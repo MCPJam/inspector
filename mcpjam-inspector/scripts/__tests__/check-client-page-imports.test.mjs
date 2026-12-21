@@ -3,7 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { checkClientPageImports } from "../../client/scripts/check-client-page-imports.mjs";
+import {
+  checkClientPageImports,
+  describeProblems,
+} from "../../client/scripts/check-client-page-imports.mjs";
 
 const roots = [];
 after(() => {
@@ -73,9 +76,7 @@ test("fails a Playground tool or package reached through other modules", async (
   });
   const report = await check(root);
   assert.deepEqual(
-    report.unexpected
-      .map(({ to, rule, chain }) => ({ to, rule, chain }))
-      .sort((a, b) => a.rule.localeCompare(b.rule)),
+    report.unexpected.map(({ to, rule, chain }) => ({ to, rule, chain })),
     [
       {
         to: "posthog-js",
@@ -87,6 +88,11 @@ test("fails a Playground tool or package reached through other modules", async (
           "posthog-js",
         ],
       },
+    ],
+  );
+  assert.deepEqual(
+    report.tools.map(({ to, rule, chain }) => ({ to, rule, chain })),
+    [
       {
         to: "client/src/components/playground-tools/trace.tsx",
         rule: "playground-tool",
@@ -98,6 +104,131 @@ test("fails a Playground tool or package reached through other modules", async (
       },
     ],
   );
+});
+
+test("fails a Playground tool the page reaches, naming it, even when baselined", async () => {
+  const THREAD = "client/src/components/chat-v2/thread.tsx";
+  const LOGS = "client/src/components/logger-view.tsx";
+  const SESSIONS = "client/src/components/chat-v2/history/ChatHistoryRail.tsx";
+  const root = fixture({
+    [PAGE]: [
+      'import { LoggerView } from "@/components/logger-view";',
+      'import { Thread } from "@/components/chat-v2/thread";',
+      "export const page = [LoggerView, Thread];",
+      "",
+    ].join("\n"),
+    [THREAD]:
+      'import { ChatHistoryRail } from "./history/ChatHistoryRail";\nexport const Thread = ChatHistoryRail;\n',
+    [LOGS]: "export function LoggerView() {}\n",
+    [SESSIONS]: "export function ChatHistoryRail() {}\n",
+  });
+  const baselined = [
+    { group: "client-workspace", from: PAGE, to: LOGS, owner: "PR 6" },
+    { group: "client-workspace", from: THREAD, to: SESSIONS, owner: "PR 6" },
+  ];
+  const report = await check(root, { baseline: baselined });
+  assert.deepEqual(report.unexpected, []);
+  assert.deepEqual(report.stale, []);
+  assert.deepEqual(describeProblems(report), [
+    `Playground tool "logs" (${LOGS}) is reachable from client-workspace: ${PAGE} > ${LOGS}. Draw it from devtools.view("logs"); a Playground tool is never baselined`,
+    `Playground tool "sessions" (${SESSIONS}) is reachable from client-workspace: ${PAGE} > ${THREAD} > ${SESSIONS}. Draw it from devtools.view("sessions"); a Playground tool is never baselined`,
+  ]);
+});
+
+test("fails a Playground tool behind a baselined crossing", async () => {
+  const ADAPTER = "client/src/stores/adapter.ts";
+  const LOGS = "client/src/components/logger-view.tsx";
+  const root = fixture({
+    [PAGE]:
+      'import { adapter } from "@/stores/adapter";\nexport const page = adapter;\n',
+    [ADAPTER]:
+      'import { LoggerView } from "@/components/logger-view";\nexport const adapter = LoggerView;\n',
+    [LOGS]: "export function LoggerView() {}\n",
+  });
+  const baselined = [
+    { group: "client-workspace", from: PAGE, to: ADAPTER, owner: "PR 6" },
+  ];
+  const report = await check(root, { baseline: baselined });
+  assert.deepEqual(report.unexpected, []);
+  assert.deepEqual(report.stale, []);
+  assert.deepEqual(describeProblems(report), [
+    `Playground tool "logs" (${LOGS}) is reachable from client-workspace: ${PAGE} > ${ADAPTER} > ${LOGS}. Draw it from devtools.view("logs"); a Playground tool is never baselined`,
+  ]);
+});
+
+test("lets the handle's views import a tool, while the page imports the handle only as a type", async () => {
+  const HANDLE =
+    "client/src/components/playground-tools/playground-tools-handle.ts";
+  const tree = {
+    "client/src/components/playground-tools/tool-views.ts":
+      'import { LoggerView } from "@/components/logger-view";\nexport const VIEWS = { logs: LoggerView };\n',
+    // The handle names its views as a type; its mount site passes them.
+    [HANDLE]:
+      'import type { VIEWS } from "./tool-views";\nexport type PlaygroundToolsHandle = typeof VIEWS;\nexport const createPlaygroundTools = (views: typeof VIEWS) => views;\n',
+    "client/src/components/logger-view.tsx":
+      "export function LoggerView() {}\n",
+  };
+  const byType = fixture({
+    ...tree,
+    [PAGE]:
+      'import type { PlaygroundToolsHandle } from "@/components/playground-tools/playground-tools-handle";\nexport const devtools: PlaygroundToolsHandle | undefined = undefined;\n',
+  });
+  assert.deepEqual(describeProblems(await check(byType)), []);
+  const byValue = fixture({
+    ...tree,
+    [PAGE]:
+      'import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";\nexport const devtools = createPlaygroundTools();\n',
+  });
+  assert.deepEqual(describeProblems(await check(byValue)), [
+    `the devtools handle's ${HANDLE} is reachable from client-workspace: ${PAGE} > ${HANDLE}. Import the handle only as a type`,
+    `${PAGE} imports ${HANDLE}; only PLAYGROUND_TOOL_IMPORTERS may`,
+  ]);
+});
+
+test("fails a handle that loads its views, and a view that loads its own map", async () => {
+  const HANDLE =
+    "client/src/components/playground-tools/playground-tools-handle.ts";
+  const VIEWS = "client/src/components/playground-tools/tool-views.ts";
+  const TRACE = "client/src/components/evals/trace-viewer.tsx";
+  const root = fixture({
+    [PAGE]: "export const page = 1;\n",
+    [HANDLE]:
+      'import { VIEWS } from "./tool-views";\nexport const createPlaygroundTools = () => VIEWS;\n',
+    [VIEWS]:
+      'import { TraceViewer } from "@/components/evals/trace-viewer";\nexport const VIEWS = { TraceViewer };\n',
+    [TRACE]:
+      'import { VIEWS } from "@/components/playground-tools/tool-views";\nexport function TraceViewer() {\n  return VIEWS;\n}\n',
+  });
+  const report = await check(root, {
+    toolImporters: ["@/components/evals/trace-viewer"],
+  });
+  assert.deepEqual(describeProblems(report), [
+    `the devtools handle loads ${VIEWS}: ${HANDLE} > ${VIEWS}. It imports views only as types; its mount site passes them`,
+    `${VIEWS} is loaded back by a view it draws: ${VIEWS} > ${TRACE} > ${VIEWS}. A view must not import its own view map`,
+  ]);
+});
+
+test("fails a view drawn from a module no Playground tool lists", async () => {
+  const VIEWS = "client/src/components/playground-tools/tool-views.ts";
+  const root = fixture({
+    [PAGE]: "export const page = 1;\n",
+    [VIEWS]: [
+      'import { LoggerView } from "@/components/logger-view";',
+      'import { FlameGraph } from "@/components/evals/flame-graph";',
+      'import { TokenPopover } from "./token-popover";',
+      "export const VIEWS = { LoggerView, FlameGraph, TokenPopover };",
+      "",
+    ].join("\n"),
+    "client/src/components/playground-tools/token-popover.tsx":
+      "export function TokenPopover() {}\n",
+    "client/src/components/logger-view.tsx":
+      "export function LoggerView() {}\n",
+    "client/src/components/evals/flame-graph.tsx":
+      "export function FlameGraph() {}\n",
+  });
+  assert.deepEqual(describeProblems(await check(root)), [
+    `${VIEWS} draws a view from client/src/components/evals/flame-graph.tsx; list it in shared/playground-tool-modules.ts`,
+  ]);
 });
 
 test("passes a crossing the baseline lists, and fails a baseline entry that no longer occurs", async () => {

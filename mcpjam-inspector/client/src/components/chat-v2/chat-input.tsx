@@ -2285,7 +2285,9 @@ export function ChatInput({
                   onOpenChange={onModelSelectorOpenChange}
                   isLoading={isLoading}
                   hasMessages={hasMessages}
-                  enableMultiModel={enableMultiModel}
+                  enableMultiModel={
+                    enableMultiModel && devtools?.has("compare")
+                  }
                   multiModelEnabled={multiModelEnabled}
                   selectedModels={effectiveSelectedModels}
                   onSelectedModelsChange={onSelectedModelsChange}
