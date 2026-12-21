@@ -45,10 +45,13 @@ it.skipIf(!(await isChromiumInstalled()) && !process.env.CI)(
         arguments: { message: "late fixture call" },
       },
     ]);
-    expect(await gate.forTurn("lease", "turn")).toMatchObject([
+    const lease = { leaseId: "lease", generation: 1 };
+    expect(await gate.forTurn(lease, "turn")).toMatchObject([
       { state: "result", toolName: "echo" },
     ]);
-    expect(await gate.forTurn("another", "turn")).toEqual([]);
+    expect(
+      await gate.forTurn({ ...lease, leaseId: "another" }, "turn"),
+    ).toEqual([]);
   },
   60000,
 );

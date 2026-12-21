@@ -316,7 +316,7 @@ it.skipIf(!(await isChromiumInstalled()) && !process.env.CI)(
     expect([...rows.values()]).toMatchObject([
       { leaseId, held: true, turnId: "turn" },
     ]);
-    expect(await desk.calls.forTurn(leaseId, "turn")).toMatchObject([
+    expect(await desk.calls.forTurn(winner.lease, "turn")).toMatchObject([
       { state: "result" },
     ]);
     expect(await desk.release(leaseId)).toBe("sending");

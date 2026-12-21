@@ -37,7 +37,9 @@ export function mountWebClientRuntime(
     setWebClientEnvironment(createHostedWebClientEnvironmentFactory({
       service,
       frontDesk: (client, projectId, actor) =>
-        hostedDesk(client, projectId, actor, serviceCalls(client)),
+        hostedDesk(client, projectId, actor, (owner) =>
+          serviceCalls(client, owner),
+        ),
     }));
     setWebRecovery(service ? createHostedWebRecovery(service) : undefined);
     return;
