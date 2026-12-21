@@ -18,6 +18,7 @@ import {
 import { PlatformApiClient } from "../platform/client.js";
 import { PlatformApiError } from "../platform/errors.js";
 import type { PlatformClientDetail } from "../platform/types.js";
+import type { HostJson } from "../host-config/public-types.js";
 import { setupStep } from "./deadline.js";
 import { refusal, SuiteFileRunError } from "./errors.js";
 import type { SuiteFilePlan } from "./preflight.js";
@@ -228,6 +229,18 @@ export async function resolveProjectClient(args: {
 
 /** A run's plan, with the project's client once it is read (`withProjectClient`). */
 export type ClientPlan = SuiteFilePlan & { client?: ResolvedProjectClient };
+
+/**
+ * What tool discovery reads from the config the run uses: a `--host`
+ * template's, else the project client's, so the catalog the cases are checked
+ * against matches what the engine runs.
+ */
+export function discoveryConfig(
+  plan: ClientPlan
+): Pick<Partial<HostJson>, "respectToolVisibility" | "modelVisibleMcpToolResults"> {
+  // The client's saved config is the same host-config DTO a template carries.
+  return plan.host?.json ?? (plan.client?.json as Partial<HostJson> | undefined) ?? {};
+}
 
 /**
  * The plan with the project's client the app's engine runs it on, read before
