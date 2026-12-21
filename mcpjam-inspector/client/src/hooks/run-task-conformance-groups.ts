@@ -40,7 +40,7 @@ export function timeoutSnapshot(state: TaskRunState, target: string) {
     state.partial ? [...state.results, state.partial] : state.results,
     state.options.checkIds ?? MCP_TASKS_CHECK_IDS,
     target,
-    "Run timed out after " + state.seconds + " seconds",
+    `The run reached its ${state.seconds}-second limit. Check the task status before running the checks again.`,
     state.deadline - state.started
   );
 }

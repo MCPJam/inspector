@@ -204,7 +204,10 @@ it("shares the shrinking total run budget across task groups", async () => {
   ).toBe(true);
 });
 
-it("does not start another group after the total deadline aborts", async () => {
+it("does not start another group after the total deadline aborts", async ({ onTestFinished }) => {
+  // Keep the last millisecond available until the first request triggers abort.
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  onTestFinished(() => clock.mockRestore());
   const controller = new AbortController();
   run.mockImplementationOnce(async () => {
     controller.abort(new Error("Run timed out after 1 seconds"));
