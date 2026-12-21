@@ -286,6 +286,9 @@ cases:
     expect(formatLocalEvalRunSummary(report.report)).toContain(
       `client "Team default" (the project's default)`
     );
+    expect(renderLocalRunHtmlSection(report.report, (text) => text)).toContain(
+      `client "Team default" (the project's default)`
+    );
   });
 
   it("falls back to the default client's seed when the server marks none, and says so", async () => {
