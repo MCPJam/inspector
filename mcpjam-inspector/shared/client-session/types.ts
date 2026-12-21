@@ -10,7 +10,9 @@ export type Capability = { available: true } | { available: false; reason: strin
 type PendingOwner = { ownerId: string; requestId: string; expiresAt?: number };
 /**
  * `call` and `form` are what the person is shown, for an adapter whose
- * messages don't already carry them, such as a run's text transcript.
+ * messages don't already carry them, such as a run's text transcript. A
+ * sign-in's server name, progress and failure are shown with it, since no
+ * message carries them.
  */
 export type PendingItem = PendingOwner & (
   | { kind: "approval"; source: "mcp" | "page-tool" | "event-tool" | "vendor-runtime" | "harness-forwarding" | "plugin";
@@ -19,7 +21,11 @@ export type PendingItem = PendingOwner & (
       form?: HostedElicitationRequestEvent }
   | { kind: "consent"; consent: "local-browser" | "local-computer" | "stdio-command" | "local-harness" }
   | { kind: "confirm"; confirm: "download" | "checkout" | "open-link" | "display-mode"; instanceId: string }
-  | { kind: "sign-in"; serverId: string }
+  | { kind: "sign-in"; serverId: string; serverName?: string;
+      /** A sign-in under way, which nothing should start again. */
+      connecting?: boolean;
+      /** Why the last sign-in didn't finish, in words for the person. */
+      failure?: string }
   | { kind: "draft"; instanceId: string }
 );
 
