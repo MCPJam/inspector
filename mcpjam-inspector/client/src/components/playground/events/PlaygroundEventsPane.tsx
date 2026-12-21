@@ -25,7 +25,7 @@ import { useCurrentSearchParam } from "@/lib/app-navigation";
 import { EventJsonEditor } from "@/components/events/SubscribeForm";
 import { EventDataView } from "@/components/events/EventsFeedPanel";
 import { simulationDataFromSchema } from "@/components/events/event-utils";
-import { AddPlaygroundEvent } from "./AddPlaygroundEvent";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { bindingStatus } from "./binding-status";
 import { EventConnectionCard } from "./EventConnectionCard";
 import {
@@ -35,6 +35,10 @@ import {
 
 export function PlaygroundEventsPane() {
   const runtime = usePlaygroundEvents();
+  // Connect event comes only from the Playground's devtools handle.
+  const AddPlaygroundEvent = useClientPageDevtools()?.view(
+    "event-test-connections",
+  );
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<{
     binding: PlaygroundEventBinding;
@@ -50,7 +54,9 @@ export function PlaygroundEventsPane() {
         <Button
           variant="ghost"
           size="sm"
-          disabled={!!runtime.unavailable || !runtime.enabled}
+          disabled={
+            !!runtime.unavailable || !runtime.enabled || !AddPlaygroundEvent
+          }
           onClick={() => {
             void runtime.refresh();
             setAdding(true);
@@ -122,7 +128,7 @@ export function PlaygroundEventsPane() {
           Leaving Playground or switching clients pauses automatic replies. Server subscriptions stay active.
         </p>
       ) : null}
-      {runtime.enabled && adding ? (
+      {runtime.enabled && adding && AddPlaygroundEvent ? (
         <AddPlaygroundEvent
           runtime={runtime}
           onClose={() => setAdding(false)}
