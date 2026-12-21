@@ -483,6 +483,7 @@ test("records start and payment without uploading results or analytics", async (
     // The project's default client, read before the run starts.
     "/api/v1/projects/project_fixture/clients",
     "/api/v1/projects/project_fixture/clients/client_default",
+    "/api/v1/projects/project_fixture/skills",
     "/api/v1/projects/project_fixture/eval-ingest/start-run",
     "/api/v1/projects/project_fixture/eval-ingest/pay-iteration",
   ]);
