@@ -2283,11 +2283,14 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       const message =
         lastEngineError?.message ??
         "The turn failed: the engine returned no trace.";
+      const effectiveCode =
+        lastEngineError?.code ?? lastEngineError?.infra?.code;
+      const effectiveStatus =
+        lastEngineError?.httpStatus ?? lastEngineError?.infra?.httpStatus;
       const rateLimited =
-        lastEngineError?.httpStatus === 429 ||
-        lastEngineError?.httpStatus === 503 ||
-        (lastEngineError?.code !== undefined &&
-          rateLimitCodes.has(lastEngineError.code)) ||
+        effectiveStatus === 429 ||
+        effectiveStatus === 503 ||
+        (effectiveCode !== undefined && rateLimitCodes.has(effectiveCode)) ||
         runtime.classifyFailure(message) === "rate_limited";
       captureTurnEvent(c, {
         startedAt,
