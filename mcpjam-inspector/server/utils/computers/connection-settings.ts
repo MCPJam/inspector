@@ -49,7 +49,9 @@ export function resetOperatorSettingsForTests() {
 }
 
 export function hasConnectionConfig() {
-  const operator = initOperatorSettings();
+  // A preflight before bootstrap must not freeze a partially loaded environment.
+  const operator =
+    operatorSettings === undefined ? readOperatorSettings() : operatorSettings;
   return operator !== "invalid" && Boolean(operator || checkSettings?.apiKey);
 }
 
