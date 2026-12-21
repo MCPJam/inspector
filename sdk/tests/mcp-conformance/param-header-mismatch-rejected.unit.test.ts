@@ -151,7 +151,9 @@ describe("the requests S124 sends", () => {
     const { seen } = await run();
     for (const request of seen) {
       expect(request.headers.get("MCP-Protocol-Version")).toBe("2026-07-28");
-      expect(request.headers.get("Mcp-Method")).toBe(record(request.body).method);
+      expect(request.headers.get("Mcp-Method")).toBe(
+        record(request.body).method
+      );
     }
     const [call] = toolCalls(seen);
     expect(call!.headers.get("Mcp-Name")).toBe(REGION_TOOL);
@@ -166,8 +168,12 @@ describe("the requests S124 sends", () => {
     const later = seen.slice(discover + 1);
     expect(later.length).toBeGreaterThan(0);
     for (const request of later) {
-      expect(LISTED_VERSIONS).toContain(request.headers.get("MCP-Protocol-Version"));
-      expect(LISTED_VERSIONS).toContain(meta(request)[PROTOCOL_VERSION_META_KEY]);
+      expect(LISTED_VERSIONS).toContain(
+        request.headers.get("MCP-Protocol-Version")
+      );
+      expect(LISTED_VERSIONS).toContain(
+        meta(request)[PROTOCOL_VERSION_META_KEY]
+      );
     }
   });
 
@@ -245,7 +251,11 @@ describe("mismatchedParamHeaderValue", () => {
     ["false", "boolean", "true"],
     ["5", "integer", "6"],
     ["-1", "integer", "0"],
-    [String(Number.MAX_SAFE_INTEGER), "integer", String(Number.MAX_SAFE_INTEGER - 1)],
+    [
+      String(Number.MAX_SAFE_INTEGER),
+      "integer",
+      String(Number.MAX_SAFE_INTEGER - 1),
+    ],
     // Past the safe range, 1 more rounds back to the same number.
     ["100000000000000000000", "integer", "0"],
     ["eu", "string", "mcpjam-mismatch"],

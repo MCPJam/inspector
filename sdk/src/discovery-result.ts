@@ -2,17 +2,19 @@
 export class DiscoveryResultError extends Error {
   constructor(
     readonly resultType: unknown,
-    readonly protocolVersion?: string,
+    readonly protocolVersion?: string
   ) {
-    super(resultType === "input_required"
-      ? 'server/discover returned "input_required", which the MCP spec forbids for this request'
-      : `Unrecognized resultType ${JSON.stringify(resultType)} in server/discover reply`);
+    super(
+      resultType === "input_required"
+        ? 'server/discover returned "input_required", which the MCP spec forbids for this request'
+        : `Unrecognized resultType ${JSON.stringify(resultType)} in server/discover reply`
+    );
   }
 }
 
 export function requireCompleteDiscovery(
   result: Record<string, unknown>,
-  protocolVersion?: string,
+  protocolVersion?: string
 ): void {
   if (result.resultType !== undefined && result.resultType !== "complete") {
     throw new DiscoveryResultError(result.resultType, protocolVersion);
@@ -20,7 +22,7 @@ export function requireCompleteDiscovery(
 }
 
 export function discoveryFieldProblems(
-  result: Record<string, unknown>,
+  result: Record<string, unknown>
 ): string[] {
   const problems: string[] = [];
   const { supportedVersions, capabilities } = result;
@@ -43,8 +45,10 @@ export function discoveryFieldProblems(
 
 export function discoveryErrorMessage(
   status: number,
-  rpcError?: { code: number; message: string },
+  rpcError?: { code: number; message: string }
 ): string {
   const message = `server/discover did not return a result (HTTP ${status})`;
-  return rpcError ? `${message}: ${rpcError.code} ${rpcError.message}` : message;
+  return rpcError
+    ? `${message}: ${rpcError.code} ${rpcError.message}`
+    : message;
 }

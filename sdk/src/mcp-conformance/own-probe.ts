@@ -4,7 +4,7 @@
  */
 export function ownOrShared<P>(
   own: P | null | undefined,
-  shared: P | undefined,
+  shared: P | undefined
 ): P | undefined {
   return own === undefined ? shared : (own ?? undefined);
 }
@@ -18,18 +18,18 @@ interface ProgressProbes<P> {
 /** The tool one progress check calls: its own, else the shared `progressProbe`. */
 export function progressToolFor<P>(
   config: ProgressProbes<P>,
-  checkId: string,
+  checkId: string
 ): P | undefined {
   switch (checkId) {
     case "progress-token-from-active-request":
       return ownOrShared(
         config.progressTokenFromActiveRequestProbe,
-        config.progressProbe,
+        config.progressProbe
       );
     case "progress-only-while-in-progress":
       return ownOrShared(
         config.progressOnlyWhileInProgressProbe,
-        config.progressProbe,
+        config.progressProbe
       );
     default:
       return config.progressProbe;

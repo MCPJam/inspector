@@ -17,10 +17,7 @@ import type {
   ConformanceRunReportV1,
   ConformanceSuiteKind,
 } from "./conformance-run-types.js";
-import {
-  backendFetch,
-  isMcpjamDeploymentError,
-} from "./deployment/address.js";
+import { backendFetch, isMcpjamDeploymentError } from "./deployment/address.js";
 import { resolveDeployment } from "./deployment/resolve.js";
 
 export const DEFAULT_MCPJAM_PROJECT = "default";
@@ -171,8 +168,8 @@ async function postJson(
         typeof parsed.message === "string"
           ? parsed.message
           : typeof parsed.error === "string"
-          ? parsed.error
-          : `Conformance ingest failed (${response.status})`;
+            ? parsed.error
+            : `Conformance ingest failed (${response.status})`;
       throw new Error(message);
     }
     return parsed;

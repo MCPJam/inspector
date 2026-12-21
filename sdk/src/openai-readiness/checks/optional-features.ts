@@ -159,8 +159,8 @@ export function runOpenAIOptionalFeatureChecks(
           ? "claimed"
           : "not-evaluated"
         : observed
-        ? "supported"
-        : "unsupported";
+          ? "supported"
+          : "unsupported";
 
     badges.push({
       id: spec.id,

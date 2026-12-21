@@ -53,7 +53,11 @@ function json(
   });
 }
 
-function sse(chunks: Array<string | Error>, holdOpen = false, signal?: AbortSignal | null) {
+function sse(
+  chunks: Array<string | Error>,
+  holdOpen = false,
+  signal?: AbortSignal | null
+) {
   const encoder = new TextEncoder();
   return new Response(
     new ReadableStream<Uint8Array>({
@@ -66,7 +70,12 @@ function sse(chunks: Array<string | Error>, holdOpen = false, signal?: AbortSign
           controller.enqueue(encoder.encode(chunk));
         }
         if (!holdOpen) controller.close();
-        else signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        else
+          signal?.addEventListener(
+            "abort",
+            () => controller.error(signal.reason),
+            { once: true }
+          );
       },
     }),
     { status: 200, headers: { "content-type": "text/event-stream" } }
@@ -83,7 +92,11 @@ function server(answers: Answer[], protocolVersion: string, resume?: Resume) {
   let next = 0;
   return (async (_input: RequestInfo | URL, init?: RequestInit) => {
     const method = String(init?.method ?? "GET").toUpperCase();
-    if (method === "GET" && resume && new Headers(init?.headers).get("last-event-id") === "poll") {
+    if (
+      method === "GET" &&
+      resume &&
+      new Headers(init?.headers).get("last-event-id") === "poll"
+    ) {
       return resume(init?.signal);
     }
     if (method !== "POST") return new Response(null, { status: 405 });
@@ -120,7 +133,9 @@ function server(answers: Answer[], protocolVersion: string, resume?: Resume) {
       case "poll":
         return sse(["id: poll\nretry: 0\ndata:\n\n"]);
       case "batched-answer":
-        return sse([`id: batch-${body.id}\nretry: 1000\ndata: ${JSON.stringify([reply])}\n\n`]);
+        return sse([
+          `id: batch-${body.id}\nretry: 1000\ndata: ${JSON.stringify([reply])}\n\n`,
+        ]);
       case "no-answer":
         return sse([notice]);
       case "open-after-answer":
@@ -129,7 +144,7 @@ function server(answers: Answer[], protocolVersion: string, resume?: Resume) {
       case "partial-at-close":
         return sse(
           [frame, 'data: {"jsonrpc":"2.0","method":'],
-          answer === "open-after-answer-with-partial-event",
+          answer === "open-after-answer-with-partial-event"
         );
       case "silent":
         return sse([], true);
@@ -162,7 +177,11 @@ function server(answers: Answer[], protocolVersion: string, resume?: Resume) {
   }) as typeof fetch;
 }
 
-async function run(answers: Answer[], protocolVersion = "2025-11-25", resume?: Resume) {
+async function run(
+  answers: Answer[],
+  protocolVersion = "2025-11-25",
+  resume?: Resume
+) {
   const config = normalizeMCPConformanceConfig({
     serverUrl: "https://acceptance.example.test/mcp",
     protocolVersion,
@@ -204,9 +223,7 @@ describe("Functional SSE Streams grades only the streams that came back", () => 
 
     expect(result.status).toBe("skipped");
     expect(result.skipReason).toBe("could-not-run");
-    expect(result.error?.message).toContain(
-      "An SSE stream was cut off"
-    );
+    expect(result.error?.message).toContain("An SSE stream was cut off");
     expect(result.details).toMatchObject({
       // The probe varies with the declared capabilities; a failure names it.
       probeMethod: "tools/list",
@@ -310,7 +327,7 @@ describe("Functional SSE Streams needs each stream to carry its own response", (
         skipReason: "could-not-run",
         error: { message: expect.stringContaining("was cut off") },
       });
-    },
+    }
   );
 
   it("warns when a stream stays silent until the deadline", async () => {
@@ -351,26 +368,40 @@ describe("Functional SSE Streams validates all messages", () => {
     "grades the final polling attempt after a connection reset on %s",
     async (version) => {
       const reply = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
-      for (const recovery of ["reset", "HTTP 500", "HTTP 405", "reply", "clean close"]) {
+      for (const recovery of [
+        "reset",
+        "HTTP 500",
+        "HTTP 405",
+        "reply",
+        "clean close",
+      ]) {
         let attempts = 0;
         const result = await run(["poll"], version, () => {
-          if (++attempts === 1 || recovery === "reset") throw new Error("connection reset");
-          if (recovery === "HTTP 500") return new Response(null, { status: 500 });
-          if (recovery === "HTTP 405") return new Response(null, { status: 405 });
+          if (++attempts === 1 || recovery === "reset")
+            throw new Error("connection reset");
+          if (recovery === "HTTP 500")
+            return new Response(null, { status: 500 });
+          if (recovery === "HTTP 405")
+            return new Response(null, { status: 405 });
           return sse(recovery === "reply" ? [reply] : []);
         });
         expect(attempts).toBe(2);
         if (recovery === "reset" || recovery === "HTTP 500") {
           expect(result).toMatchObject({
-            status: "skipped", skipReason: "could-not-run",
-            error: { message: expect.stringContaining(recovery === "reset" ? "connection reset" : "HTTP 500") },
+            status: "skipped",
+            skipReason: "could-not-run",
+            error: {
+              message: expect.stringContaining(
+                recovery === "reset" ? "connection reset" : "HTTP 500"
+              ),
+            },
             details: { unreadStreams: [0] },
           });
         } else {
           expect(result.status).toBe("passed");
         }
       }
-    },
+    }
   );
 
   it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
@@ -378,15 +409,27 @@ describe("Functional SSE Streams validates all messages", () => {
     async (version) => {
       const own = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
       const other = 'data: {"jsonrpc":"2.0","id":1001,"result":{}}\n\n';
-      for (const chunks of [[other, own], [own, other]]) {
-        const result = await run(["poll", "no-answer", "sse"], version, () => sse(chunks));
+      for (const chunks of [
+        [other, own],
+        [own, other],
+      ]) {
+        const result = await run(["poll", "no-answer", "sse"], version, () =>
+          sse(chunks)
+        );
         expect(result).toMatchObject({
           status: "failed",
-          error: { message: expect.stringContaining("response for a different request") },
-          details: { streamIndexes: [0], eventIndex: chunks.indexOf(other) + 1 },
+          error: {
+            message: expect.stringContaining(
+              "response for a different request"
+            ),
+          },
+          details: {
+            streamIndexes: [0],
+            eventIndex: chunks.indexOf(other) + 1,
+          },
         });
       }
-    },
+    }
   );
 
   it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
@@ -399,7 +442,9 @@ describe("Functional SSE Streams validates all messages", () => {
         run(["poll"], version, (signal) => sse([reply, partial], true, signal)),
         run(["poll"], version, () => sse([])),
         run(["poll"], version, () => sse([reply, partial])),
-        run(["poll"], version, () => sse([reply, new Error("connection reset")])),
+        run(["poll"], version, () =>
+          sse([reply, new Error("connection reset")])
+        ),
       ]);
       expect(silent).toMatchObject({
         status: "skipped",
@@ -417,8 +462,12 @@ describe("Functional SSE Streams validates all messages", () => {
           details: { unansweredStreams: [], eventCounts: [2, 1, 1] },
         });
       }
-      expect(broken.details?.readErrors).toEqual(["connection reset", undefined, undefined]);
-    },
+      expect(broken.details?.readErrors).toEqual([
+        "connection reset",
+        undefined,
+        undefined,
+      ]);
+    }
   );
 
   it.each(["{", '{"jsonrpc":"2.0","id":1000}'])(
@@ -427,14 +476,23 @@ describe("Functional SSE Streams validates all messages", () => {
       const result = await run([{ before: `data: ${data}\n\n` }]);
       expect(result.status).toBe("failed");
       expect(result.error?.message).toContain("malformed JSON-RPC");
-      expect(result.details).toMatchObject({ streamIndexes: [0], eventIndex: 0 });
-    },
+      expect(result.details).toMatchObject({
+        streamIndexes: [0],
+        eventIndex: 0,
+      });
+    }
   );
 
   it("fails when two streams carry the same notification event", async () => {
     const result = await run([
-      { before: 'id: notice\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n' },
-      { before: 'id: notice\ndata: {"method":"notifications/tools/list_changed","jsonrpc":"2.0"}\n\n' },
+      {
+        before:
+          'id: notice\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
+      },
+      {
+        before:
+          'id: notice\ndata: {"method":"notifications/tools/list_changed","jsonrpc":"2.0"}\n\n',
+      },
     ]);
     expect(result.status).toBe("failed");
     expect(result.error?.message).toContain("same JSON-RPC message");
@@ -444,34 +502,43 @@ describe("Functional SSE Streams validates all messages", () => {
   it("fails when another stream also delivers a response to the same request", async () => {
     const result = await run([
       "sse",
-      { before: 'id: other\ndata: {"jsonrpc":"2.0","id":1000,"result":{"tools":[]}}\n\n' },
+      {
+        before:
+          'id: other\ndata: {"jsonrpc":"2.0","id":1000,"result":{"tools":[]}}\n\n',
+      },
     ]);
     expect(result.status).toBe("failed");
     expect(result.error?.message).toContain("same JSON-RPC message");
     expect(result.details).toMatchObject({ streamIndexes: [0, 1] });
   });
 
-  it.each([["id: first\n", "id: second\n"], ["", ""]])(
+  it.each([
+    ["id: first\n", "id: second\n"],
+    ["", ""],
+  ])(
     "passes separate notifications with identical payloads and event ID fields %j and %j",
     async (first, second) => {
-      const notice = 'data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n';
+      const notice =
+        'data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n';
       const result = await run([
         { before: `${first}${notice}` },
         { before: `${second}${notice}` },
       ]);
       expect(result.status).toBe("passed");
-    },
+    }
   );
 
   it("ignores empty and non-message events like the client SDK", async () => {
-    const result = await run([{ before: "id: prime\ndata:\n\nevent: custom\ndata: hello\n\n" }]);
+    const result = await run([
+      { before: "id: prime\ndata:\n\nevent: custom\ndata: hello\n\n" },
+    ]);
     expect(result.status).toBe("passed");
   });
 
   it("accepts an SSE batch only on 2025-03-26", async () => {
     expect((await run(["batched-answer"], "2025-03-26")).status).toBe("passed");
-    expect((await run(["batched-answer"], "2025-06-18")).error?.message).toContain(
-      "malformed JSON-RPC",
-    );
+    expect(
+      (await run(["batched-answer"], "2025-06-18")).error?.message
+    ).toContain("malformed JSON-RPC");
   });
 });

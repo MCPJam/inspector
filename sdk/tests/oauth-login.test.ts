@@ -4,7 +4,7 @@ import { runOAuthLogin } from "../src/oauth-login.js";
 function jsonResponse(
   body: unknown,
   status = 200,
-  headers: Record<string, string> = {},
+  headers: Record<string, string> = {}
 ): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -107,7 +107,7 @@ describe("runOAuthLogin", () => {
         completeHeadlessAuthorization: jest.fn(async () => ({
           code: "auth-code",
         })),
-      },
+      }
     );
 
     expect(result.completed).toBe(true);
@@ -115,7 +115,7 @@ describe("runOAuthLogin", () => {
     expect(result.credentials.accessToken).toBe("access-token");
     expect(result.credentials.refreshToken).toBe("refresh-token");
     expect(result.credentials.clientId).toBe(
-      DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL,
+      DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL
     );
     expect(result.authorizationUrl).toContain(`${authServerUrl}/authorize`);
   });
@@ -198,7 +198,7 @@ describe("runOAuthLogin", () => {
         completeHeadlessAuthorization: jest.fn(async () => ({
           code: "auth-code",
         })),
-      },
+      }
     );
 
     expect(result.completed).toBe(true);
@@ -270,7 +270,7 @@ describe("runOAuthLogin", () => {
         completeHeadlessAuthorization: jest.fn(async () => {
           throw new Error("Authorization server served an interactive page");
         }),
-      },
+      }
     );
 
     expect(result.completed).toBe(false);
@@ -337,7 +337,7 @@ describe("runOAuthLogin", () => {
     // PRM advertises the origin — a valid path-prefix of the server URL, but
     // a DIFFERENT string than the canonical server URL.
     const { serverUrl, fetchFn } = setupClientCredentialsFetch(
-      "https://mcp.example.com",
+      "https://mcp.example.com"
     );
 
     const performClientCredentialsGrant = jest.fn(async () => ({
@@ -371,7 +371,7 @@ describe("runOAuthLogin", () => {
         },
         fetchFn,
       },
-      { performClientCredentialsGrant: performClientCredentialsGrant as any },
+      { performClientCredentialsGrant: performClientCredentialsGrant as any }
     );
 
     expect(result.error).toBeUndefined();
@@ -383,7 +383,7 @@ describe("runOAuthLogin", () => {
 
   it("fails the login flow when PRM advertises an unusable resource identifier", async () => {
     const { serverUrl, fetchFn } = setupClientCredentialsFetch(
-      "urn:example:not-a-url",
+      "urn:example:not-a-url"
     );
 
     const performClientCredentialsGrant = jest.fn();
@@ -406,7 +406,7 @@ describe("runOAuthLogin", () => {
         },
         fetchFn,
       },
-      { performClientCredentialsGrant: performClientCredentialsGrant as any },
+      { performClientCredentialsGrant: performClientCredentialsGrant as any }
     );
 
     expect(result.completed).toBe(false);

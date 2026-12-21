@@ -69,9 +69,7 @@ export interface DialectEngineFactories {
  * `$id`, so sharing an instance across servers could cross-pollinate `$id`
  * lookups).
  */
-export class DialectDispatchingJsonSchemaValidator
-  implements jsonSchemaValidator
-{
+export class DialectDispatchingJsonSchemaValidator implements jsonSchemaValidator {
   private draft2020Validator?: jsonSchemaValidator;
   private draft07Validator?: jsonSchemaValidator;
   private readonly engines: DialectEngineFactories;

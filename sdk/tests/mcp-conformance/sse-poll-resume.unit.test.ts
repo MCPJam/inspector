@@ -234,11 +234,13 @@ function scriptedServer(options: {
         return sse(`id: poll.${encode(message)}\n${retry}data: \n\n`, 500);
       case "no-response":
         return sse(
-          `id: no-response.${body.id}\n${retry}event: message\ndata: ${JSON.stringify({
-            jsonrpc: "2.0",
-            method: "notifications/message",
-            params: { level: "info", data: "Working on it" },
-          })}\n\n`
+          `id: no-response.${body.id}\n${retry}event: message\ndata: ${JSON.stringify(
+            {
+              jsonrpc: "2.0",
+              method: "notifications/message",
+              params: { level: "info", data: "Working on it" },
+            }
+          )}\n\n`
         );
       case "cut":
         return sse(`id: 1\nevent: message\ndata: {"jsonrpc":"2.0","id":`);
@@ -492,11 +494,17 @@ describe("resumePolledStream", () => {
 describe("raw probes on a server that hands its streams to polling", () => {
   it("detects a broadcast response delivered on a resumed stream", async () => {
     const fetch = scriptedServer({ sent: [], answer: "poll", retryMs: 1 });
-    const reply = (id: number) => ({ jsonrpc: "2.0", id, result: { tools: [] } });
+    const reply = (id: number) => ({
+      jsonrpc: "2.0",
+      id,
+      result: { tools: [] },
+    });
     const frame = (id: number) => `data: ${JSON.stringify(reply(id))}\n\n`;
     const otherStreamCursor = `poll.${encode(reply(1001))}`;
     const ctx = context(async (input, init) => {
-      if (new Headers(init?.headers).get("Last-Event-ID") === otherStreamCursor) {
+      if (
+        new Headers(init?.headers).get("Last-Event-ID") === otherStreamCursor
+      ) {
         return sse(frame(1000) + frame(1001));
       }
       return fetch(input, init);
@@ -504,7 +512,7 @@ describe("raw probes on a server that hands its streams to polling", () => {
 
     const results = await runTransportChecks(
       ctx,
-      new Set<MCPCheckId>(["server-sse-streams-functional"]),
+      new Set<MCPCheckId>(["server-sse-streams-functional"])
     );
 
     expect(byId(results, "server-sse-streams-functional")).toMatchObject({

@@ -6,9 +6,7 @@
 import { absentParamHeaderDeclarations } from "../../conformance-absent-param-header.js";
 import { needsSetupDetails } from "../../conformance-input.js";
 import { checkToolArgs } from "../../conformance-tool-args.js";
-import {
-  buildMcpParamHeaders,
-} from "../../mcp-client-manager/mcp-header-mirror.js";
+import { buildMcpParamHeaders } from "../../mcp-client-manager/mcp-header-mirror.js";
 import {
   answeredInFrontOfServer,
   dispatched,
@@ -39,7 +37,10 @@ function property(object: unknown, key: string): unknown {
 
 function matchingReply(response: RawHttpResult) {
   for (const message of jsonRpcMessages(dispatched(response))) {
-    if (property(message, "jsonrpc") !== "2.0" || property(message, "id") !== REQUEST_ID) {
+    if (
+      property(message, "jsonrpc") !== "2.0" ||
+      property(message, "id") !== REQUEST_ID
+    ) {
       continue;
     }
     const error = property(message, "error");
@@ -50,7 +51,11 @@ function matchingReply(response: RawHttpResult) {
     if (typeof code === "number" && typeof errorMessage === "string") {
       return { error: { code } };
     }
-    if (result !== null && typeof result === "object" && !Array.isArray(result)) {
+    if (
+      result !== null &&
+      typeof result === "object" &&
+      !Array.isArray(result)
+    ) {
       return { hasResult: true };
     }
   }
@@ -70,9 +75,9 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
       id: number,
       fixture: ParamHeaderToolCall,
       headers: Record<string, string>,
-      omitted: string[],
+      omitted: string[]
     ) => Promise<RawHttpResult>;
-  },
+  }
 ): Promise<MCPCheckResult> {
   let available = false;
   for (const { name, inputSchema } of deps.listing.tools) {
@@ -88,20 +93,28 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
         const value = path.reduce<unknown>(property, args);
         return value === undefined || value === null;
       });
-      if (omitted.length === 0 || checkToolArgs(inputSchema, args).verdict !== "valid") {
+      if (
+        omitted.length === 0 ||
+        checkToolArgs(inputSchema, args).verdict !== "valid"
+      ) {
         continue;
       }
-      const absentHeaders = omitted.map(({ headerName }) => `Mcp-Param-${headerName}`);
+      const absentHeaders = omitted.map(
+        ({ headerName }) => `Mcp-Param-${headerName}`
+      );
       const paramHeaders = buildMcpParamHeaders(scan.declarations, args);
       // A missing header for a supplied value can itself trigger -32020.
-      if (Object.keys(paramHeaders).length + omitted.length !== scan.declarations.length) {
+      if (
+        Object.keys(paramHeaders).length + omitted.length !==
+        scan.declarations.length
+      ) {
         continue;
       }
       const result = await deps.send(
         REQUEST_ID,
         fixture,
         paramHeaders,
-        absentHeaders,
+        absentHeaders
       );
       const reply = matchingReply(result);
       const error = reply?.error;
@@ -116,7 +129,7 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
         return couldNotRunResult(
           meta,
           inFrontOfServerMessage(`tools/call ${name}`, result),
-          details,
+          details
         );
       }
       if (reply?.hasResult) {
@@ -128,24 +141,31 @@ export async function runParamHeaderNotExpectedWhenAbsentCheck(
           meta,
           Date.now() - startedAt,
           `MCPJam sent tools/call ${name} with no ${headers} header for the absent parameter(s). The server returned JSON-RPC -32020 (HTTP ${result.status}). A server must not expect the header for an omitted or null parameter.`,
-          details,
+          details
         );
       }
       return couldNotRunResult(
         meta,
         `tools/call ${name} returned HTTP ${result.status}${error ? ` with JSON-RPC ${error.code}` : ""}. No tool result or header validation error was observed.`,
-        details,
+        details
       );
     }
   }
   if (!deps.listing.complete) {
     return couldNotRunResult(
       meta,
-      "The tools listing could not be read to the end, so whether an eligible tool call can run is unknown.",
+      "The tools listing could not be read to the end, so whether an eligible tool call can run is unknown."
     );
   }
   if (!available) {
-    return notApplicableResult(meta, "No listed tool declares an optional x-mcp-header argument.");
+    return notApplicableResult(
+      meta,
+      "No listed tool declares an optional x-mcp-header argument."
+    );
   }
-  return couldNotRunResult(meta, INPUT_HINT, needsSetupDetails("absentParamHeaderProbe", INPUT_HINT));
+  return couldNotRunResult(
+    meta,
+    INPUT_HINT,
+    needsSetupDetails("absentParamHeaderProbe", INPUT_HINT)
+  );
 }

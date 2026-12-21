@@ -77,12 +77,12 @@ function loadSecretKeyPair(): boolean {
     const nextPublicKey = createPublicKey(nextPrivateKey);
     setKeyPair(nextPrivateKey, nextPublicKey);
     mintLogger.info(
-      "XAA issuer: using signing key pair from XAA_IDP_PRIVATE_KEY secret.",
+      "XAA issuer: using signing key pair from XAA_IDP_PRIVATE_KEY secret."
     );
     return true;
   } catch (error) {
     mintLogger.warn(
-      `XAA issuer: XAA_IDP_PRIVATE_KEY is set but could not be parsed, falling back (${error instanceof Error ? error.message : String(error)})`,
+      `XAA issuer: XAA_IDP_PRIVATE_KEY is set but could not be parsed, falling back (${error instanceof Error ? error.message : String(error)})`
     );
     return false;
   }
@@ -122,12 +122,12 @@ function loadPersistedLocalKeyPair(): boolean {
     const publicPem = readFileSync(publicPath, "utf-8");
     setKeyPair(createPrivateKey(privatePem), createPublicKey(publicPem));
     mintLogger.info(
-      `XAA issuer: using signing key pair from ${path.dirname(privatePath)}`,
+      `XAA issuer: using signing key pair from ${path.dirname(privatePath)}`
     );
     return true;
   } catch (error) {
     mintLogger.warn(
-      `XAA issuer: failed to load signing key pair, regenerating (${error instanceof Error ? error.message : String(error)})`,
+      `XAA issuer: failed to load signing key pair, regenerating (${error instanceof Error ? error.message : String(error)})`
     );
     return false;
   }
@@ -137,7 +137,7 @@ function generateEphemeralKeyPair(): void {
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
   setKeyPair(pair.privateKey, pair.publicKey);
   mintLogger.warn(
-    "XAA issuer: falling back to ephemeral signing keys; assertions will change after restart.",
+    "XAA issuer: falling back to ephemeral signing keys; assertions will change after restart."
   );
 }
 
@@ -168,7 +168,7 @@ export function initXAAIdpKeyPair(): void {
       createAndPersistLocalKeyPair();
     } catch (error) {
       mintLogger.warn(
-        `XAA issuer: failed to persist signing key pair, using ephemeral keys (${error instanceof Error ? error.message : String(error)})`,
+        `XAA issuer: failed to persist signing key pair, using ephemeral keys (${error instanceof Error ? error.message : String(error)})`
       );
       generateEphemeralKeyPair();
     }
@@ -185,7 +185,7 @@ export function getXAAIssuerUrl(baseUrl: string): string {
 export function getXAAIdpPrivateKey(): KeyObject {
   if (!privateKey) {
     throw new Error(
-      "XAA issuer keys not initialized. Call initXAAIdpKeyPair() first.",
+      "XAA issuer keys not initialized. Call initXAAIdpKeyPair() first."
     );
   }
 
@@ -199,7 +199,7 @@ export function getXAAIdpPublicKeyObject(): KeyObject {
 export function getXAAIdpJwks(): { keys: XAAIdpJwk[] } {
   if (!jwks) {
     throw new Error(
-      "XAA issuer keys not initialized. Call initXAAIdpKeyPair() first.",
+      "XAA issuer keys not initialized. Call initXAAIdpKeyPair() first."
     );
   }
 
@@ -209,7 +209,7 @@ export function getXAAIdpJwks(): { keys: XAAIdpJwk[] } {
 function getXAAIdpPublicKeyObjectOrThrow(): KeyObject {
   if (!publicKey) {
     throw new Error(
-      "XAA issuer keys not initialized. Call initXAAIdpKeyPair() first.",
+      "XAA issuer keys not initialized. Call initXAAIdpKeyPair() first."
     );
   }
 

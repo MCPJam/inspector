@@ -24,5 +24,7 @@ export const CHANGE_PLACES: Readonly<Record<MockChangeTarget, Place>> = {
 /** The path of one field of a change in the definition: `prompts.<name>.description`. */
 export function mockPathOf(change: MockChange, detailPath: string): string {
   const map = CHANGE_PLACES[change.target].map;
-  return map === undefined ? detailPath : `${map}.${change.name ?? ""}.${detailPath}`;
+  return map === undefined
+    ? detailPath
+    : `${map}.${change.name ?? ""}.${detailPath}`;
 }

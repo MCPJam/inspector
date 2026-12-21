@@ -68,11 +68,7 @@ function atLeast(level: LoggingLevel, threshold: LoggingLevel): boolean {
 export interface LoggingFixtureOptions {
   /** Default preserves the original unrequested-logging fixture. */
   mode?:
-    | "unrequested"
-    | "conforming"
-    | "ignores-level"
-    | "silent"
-    | "tool-error";
+    "unrequested" | "conforming" | "ignores-level" | "silent" | "tool-error";
   /** Limit a tool error to one probe stage, or fail every call when absent. */
   failAt?: "unrequested" | "debug" | "warning";
   levels?: readonly LoggingLevel[];
@@ -104,11 +100,9 @@ export function buildLoggingFixtureServer(
       // The reserved `_meta` envelope only exists on the modern era; the SDK
       // lifts `LOG_LEVEL_META_KEY` into it keyed by the full string.
       const envelope = ctx.mcpReq.envelope as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
       const requested = envelope?.[LOG_LEVEL_META_KEY] as
-        | LoggingLevel
-        | undefined;
+        LoggingLevel | undefined;
 
       if (
         options.mode === "tool-error" &&

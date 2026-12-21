@@ -42,7 +42,9 @@ const wireCursorSchema = z.string().nullable().optional();
 /**
  * The single normalization point for the draft's "absent means `null`" rule.
  */
-export function normalizeCursor(cursor: string | null | undefined): string | null {
+export function normalizeCursor(
+  cursor: string | null | undefined
+): string | null {
   return cursor === undefined ? null : cursor;
 }
 
@@ -87,11 +89,9 @@ export const eventOccurrenceSchema = z
   .object({
     eventId: z.string().min(1),
     name: z.string().min(1),
-    timestamp: z
-      .string()
-      .refine((value) => !Number.isNaN(Date.parse(value)), {
-        message: "timestamp must be an ISO 8601 date-time",
-      }),
+    timestamp: z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
+      message: "timestamp must be an ISO 8601 date-time",
+    }),
     data: z.looseObject({}),
     cursor: wireCursorSchema,
     _meta: z.record(z.string(), z.unknown()).optional(),
@@ -237,9 +237,11 @@ export const eventsActiveNotificationParamsSchema = z
   })
   .loose();
 
-export const eventsEventNotificationParamsSchema = eventOccurrenceSchema.extend({
-  _meta: pushMetaSchema,
-});
+export const eventsEventNotificationParamsSchema = eventOccurrenceSchema.extend(
+  {
+    _meta: pushMetaSchema,
+  }
+);
 
 export const eventsHeartbeatNotificationParamsSchema = z
   .object({

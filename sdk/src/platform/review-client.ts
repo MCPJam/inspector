@@ -57,24 +57,35 @@ type Evidence = {
   truncated: boolean;
 };
 type Match = Evidence & { reason: string };
-export type ReviewEvidence = ReviewScope & Evidence & {
-  current: Match[];
-  previous: Match[];
-  partial: boolean;
-};
+export type ReviewEvidence = ReviewScope &
+  Evidence & {
+    current: Match[];
+    previous: Match[];
+    partial: boolean;
+  };
 export type ReviewDecision =
   | { status: "stale"; nextAction: "refresh_review" }
   | (ReviewScope & { findingId: string } & (
-    | { status: "proposed"; nextAction: "await_member_decision" }
-    | { status: "dismissed"; nextAction: "stop" }
-    | { status: "accepted"; decidedAt: number; nextAction: "check_experiment_eligibility" | "stop" }
-  ));
+        | { status: "proposed"; nextAction: "await_member_decision" }
+        | { status: "dismissed"; nextAction: "stop" }
+        | {
+            status: "accepted";
+            decidedAt: number;
+            nextAction: "check_experiment_eligibility" | "stop";
+          }
+      ));
 
-const project = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
+const project = (projectId: string) =>
+  `/projects/${encodeURIComponent(projectId)}`;
 
 type ApprovalMockPin = { kind: "mock"; serverId: string; mockVersion: number };
-type PreviewPin = { kind: "preview"; serverId: string; buildId: string; catalogHash: string };
-export type BenchmarkApprovalRef = { projectId:string;requestId:string };
+type PreviewPin = {
+  kind: "preview";
+  serverId: string;
+  buildId: string;
+  catalogHash: string;
+};
+export type BenchmarkApprovalRef = { projectId: string; requestId: string };
 export type BenchmarkApproval = BenchmarkApprovalRef & {
   selection?: {
     skillScope?: PlatformBenchmarkPlan["skillScope"];
@@ -82,53 +93,134 @@ export type BenchmarkApproval = BenchmarkApprovalRef & {
     caseIds: string[];
     environmentIds: string[];
     repetitions: number;
-    approvedPreview?: { climbId: string; control: PreviewPin; candidate: PreviewPin; readOnly: true };
+    approvedPreview?: {
+      climbId: string;
+      control: PreviewPin;
+      candidate: PreviewPin;
+      readOnly: true;
+    };
   };
   pins?: { testCaseId: string; evalScenarioRevisionId?: string }[];
-  approvedMock?: { climbId: string; control: ApprovalMockPin; candidate: ApprovalMockPin };
+  approvedMock?: {
+    climbId: string;
+    control: ApprovalMockPin;
+    candidate: ApprovalMockPin;
+  };
   verificationOf?: string;
-  suiteId:string;planHash:string;inputHash:string;expiresAt:number;limitMicros:number;
+  suiteId: string;
+  planHash: string;
+  inputHash: string;
+  expiresAt: number;
+  limitMicros: number;
   remainingMicros?: number;
   requiredMicros?: number;
-  coveredCosts:string[];allowedVariants:string[];requiresNarrowing:boolean;
-  status:ApprovalStatus["status"] | "running" | "pending" | "declined" | "stale"; allowanceId?:string;
+  coveredCosts: string[];
+  allowedVariants: string[];
+  requiresNarrowing: boolean;
+  status:
+    ApprovalStatus["status"] | "running" | "pending" | "declined" | "stale";
+  allowanceId?: string;
 };
 
 export abstract class ReviewClient extends MockServerClient {
   requestBenchmarkApproval(
-    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];skillScope?:PlatformBenchmarkPlan["skillScope"];verificationOf?:string;limitMicros?:number;approvedMock?: {climbId:string;control:ApprovalMockPin;candidate:ApprovalMockPin};approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
-    options?:Options
-  ):Promise<BenchmarkApprovalRef>{
-    return this.request("POST", `${project(projectId)}/benchmark-approvals`, { body }, options);
+    {
+      projectId,
+      ...body
+    }: {
+      projectId: string;
+      suiteId: string;
+      caseIds?: string[];
+      environmentIds?: string[];
+      skillScope?: PlatformBenchmarkPlan["skillScope"];
+      verificationOf?: string;
+      limitMicros?: number;
+      approvedMock?: {
+        climbId: string;
+        control: ApprovalMockPin;
+        candidate: ApprovalMockPin;
+      };
+      approvedPreview?: {
+        climbId: string;
+        control: PreviewPin;
+        candidate: PreviewPin;
+        readOnly: true;
+      };
+      repetitions: number;
+      planHash: string;
+      inputHash: string;
+    },
+    options?: Options
+  ): Promise<BenchmarkApprovalRef> {
+    return this.request(
+      "POST",
+      `${project(projectId)}/benchmark-approvals`,
+      { body },
+      options
+    );
   }
 
-  getBenchmarkApproval({ projectId,requestId }:BenchmarkApprovalRef,options?:Options):Promise<BenchmarkApproval>{
-    return this.request("GET", `${project(projectId)}/benchmark-approvals/${encodeURIComponent(requestId)}`, {}, options);
+  getBenchmarkApproval(
+    { projectId, requestId }: BenchmarkApprovalRef,
+    options?: Options
+  ): Promise<BenchmarkApproval> {
+    return this.request(
+      "GET",
+      `${project(projectId)}/benchmark-approvals/${encodeURIComponent(requestId)}`,
+      {},
+      options
+    );
   }
 
   getApprovalStatus(
     { projectId, planHash, allowanceId }: ApprovalRef,
     options?: Options
   ): Promise<ApprovalStatus> {
-    return this.request("GET", `${project(projectId)}/eval-approval-status`, {
-      query: { planHash, allowanceId },
-    }, options);
+    return this.request(
+      "GET",
+      `${project(projectId)}/eval-approval-status`,
+      {
+        query: { planHash, allowanceId },
+      },
+      options
+    );
   }
 
   searchReviewEvidence(
-    { projectId, runId, suiteId, sessionId }: ReviewScope & { sessionId: string },
+    {
+      projectId,
+      runId,
+      suiteId,
+      sessionId,
+    }: ReviewScope & { sessionId: string },
     options?: Options
   ): Promise<ReviewEvidence> {
     const path = `${project(projectId)}/eval-runs/${encodeURIComponent(runId)}/review-evidence`;
-    return this.request("GET", path, { query: { suiteId, sessionId } }, options);
+    return this.request(
+      "GET",
+      path,
+      { query: { suiteId, sessionId } },
+      options
+    );
   }
 
   getReviewStatus(
-    { projectId, runId, suiteId, findingId, decidedAt }: ReviewScope & { findingId: string; decidedAt?: number },
+    {
+      projectId,
+      runId,
+      suiteId,
+      findingId,
+      decidedAt,
+    }: ReviewScope & { findingId: string; decidedAt?: number },
     options?: Options
   ): Promise<ReviewDecision> {
     const path = `${project(projectId)}/eval-runs/${encodeURIComponent(runId)}/review-status`;
-    return this.request("GET", path, { query: { suiteId, findingId, decidedAt } }, options);
+    return this.request(
+      "GET",
+      path,
+      { query: { suiteId, findingId, decidedAt } },
+      options
+    );
   }
 
   /** The sessions of an eval run worth reading, each with a digest. */
@@ -165,7 +257,12 @@ export abstract class ReviewClient extends MockServerClient {
     options?: Options
   ): Promise<{ id: string }> {
     const { projectId, ...body } = params;
-    return this.request("POST", `${project(projectId)}/session-notes`, { body }, options);
+    return this.request(
+      "POST",
+      `${project(projectId)}/session-notes`,
+      { body },
+      options
+    );
   }
 
   /** Changes the body of a note the caller wrote through an agent. */
@@ -174,16 +271,27 @@ export abstract class ReviewClient extends MockServerClient {
     options?: Options
   ): Promise<{ id: string; updated: true }> {
     const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
-    return this.request("PATCH", path, { body: { body: params.body } }, options);
+    return this.request(
+      "PATCH",
+      path,
+      { body: { body: params.body } },
+      options
+    );
   }
 
   /** Removes a note the caller wrote through an agent. */
-  removeSessionNote(params: { projectId: string; noteId: string }, options?: Options): Promise<{ id: string; removed: true }> {
+  removeSessionNote(
+    params: { projectId: string; noteId: string },
+    options?: Options
+  ): Promise<{ id: string; removed: true }> {
     const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
     return this.request("DELETE", path, {}, options);
   }
 
-  getFindingResolution(params: Acceptance & { outcomeRunId?: string }, options?: Options): Promise<FindingResolution> {
+  getFindingResolution(
+    params: Acceptance & { outcomeRunId?: string },
+    options?: Options
+  ): Promise<FindingResolution> {
     const { projectId, decidedAt, ...scope } = params;
     return this.request(
       "GET",
@@ -198,22 +306,40 @@ export abstract class ReviewClient extends MockServerClient {
     options?: Options
   ): Promise<EvalBacktestDraft> {
     const { projectId, ...body } = params;
-    return this.request("POST", `${project(projectId)}/review-findings/evaluator-draft`, { body }, options);
+    return this.request(
+      "POST",
+      `${project(projectId)}/review-findings/evaluator-draft`,
+      { body },
+      options
+    );
   }
 
   proposeReviewFindings(
-    params: { projectId: string; runId: string; suiteId?: string; findings: PlatformReviewFindingInput[] },
+    params: {
+      projectId: string;
+      runId: string;
+      suiteId?: string;
+      findings: PlatformReviewFindingInput[];
+    },
     options?: Options
   ): Promise<{ findingIds: string[] }> {
     const path = `${project(params.projectId)}/eval-runs/${encodeURIComponent(params.runId)}/review-findings`;
-    return this.request("POST", path, { body: { suiteId: params.suiteId, findings: params.findings } }, options);
+    return this.request(
+      "POST",
+      path,
+      { body: { suiteId: params.suiteId, findings: params.findings } },
+      options
+    );
   }
 
   /** A run's findings and suggestions, or (with `status: "accepted"`) the project's accepted findings. */
   listReviewFindings(
     params: { projectId: string; runId?: string; status?: "accepted" },
     options?: Options
-  ): Promise<{ findings: PlatformReviewFinding[]; suggestions?: PlatformReviewSuggestion[] }> {
+  ): Promise<{
+    findings: PlatformReviewFinding[];
+    suggestions?: PlatformReviewSuggestion[];
+  }> {
     const { projectId, runId, status } = params;
     return this.request(
       "GET",

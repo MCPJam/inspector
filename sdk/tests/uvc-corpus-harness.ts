@@ -29,7 +29,7 @@ import { PREDICATE_KINDS } from "../src/contract/grader-stage.js";
 const CORPUS_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
   "fixtures",
-  "uvc-corpus",
+  "uvc-corpus"
 );
 
 /** Did the detector fire correctly, against what is literally in the transcript? */
@@ -59,12 +59,12 @@ export function loadUvcCorpus(): CorpusItem[] {
     .sort()
     .map((name) => {
       const item = JSON.parse(
-        readFileSync(join(CORPUS_DIR, name), "utf8"),
+        readFileSync(join(CORPUS_DIR, name), "utf8")
       ) as CorpusItem;
       const stem = name.slice(0, -".json".length);
       if (item.id !== stem) {
         throw new Error(
-          `uvc-corpus: ${name} declares id "${item.id}"; the id must equal the filename stem`,
+          `uvc-corpus: ${name} declares id "${item.id}"; the id must equal the filename stem`
         );
       }
       // Every expectation is parsed through the REAL schema, not cast into
@@ -77,7 +77,7 @@ export function loadUvcCorpus(): CorpusItem[] {
         if (!parsed.success) {
           throw new Error(
             `uvc-corpus: ${name} authors a predicate the validator refuses: ` +
-              `${parsed.error.issues[0]?.message ?? "invalid"}`,
+              `${parsed.error.issues[0]?.message ?? "invalid"}`
           );
         }
       }
@@ -88,13 +88,12 @@ export function loadUvcCorpus(): CorpusItem[] {
 /** The observed outcome of one expectation, in the corpus's own vocabulary. */
 export function observe(
   transcript: IterationTranscript,
-  predicate: Predicate,
+  predicate: Predicate
 ): { observation: CorpusObservation; reason: string } {
   const result = evaluatePredicate(transcript, predicate);
   const status = (result as { status?: string }).status;
   return {
-    observation:
-      status === "error" ? "error" : result.passed ? "pass" : "fail",
+    observation: status === "error" ? "error" : result.passed ? "pass" : "fail",
     reason: result.reason,
   };
 }
@@ -129,7 +128,7 @@ function kindOf(predicate: Predicate): string {
  * what to do with the numbers.
  */
 export function summarizeUvcCorpus(
-  corpus: CorpusItem[] = loadUvcCorpus(),
+  corpus: CorpusItem[] = loadUvcCorpus()
 ): CorpusReport {
   const known = new Set<string>(PREDICATE_KINDS as readonly string[]);
   const byKind = new Map<string, KindReport>();
@@ -157,7 +156,7 @@ export function summarizeUvcCorpus(
       const { observation } = observe(item.transcript, expectation.predicate);
       if (observation !== expectation.observation) {
         report.detectorErrors.push(
-          `${item.id}: expected ${expectation.observation}, got ${observation}`,
+          `${item.id}: expected ${expectation.observation}, got ${observation}`
         );
         continue;
       }
@@ -187,7 +186,7 @@ export function summarizeUvcCorpus(
  */
 export function meetsCorpusSeedBar(
   kind: string,
-  report: CorpusReport = summarizeUvcCorpus(),
+  report: CorpusReport = summarizeUvcCorpus()
 ): boolean {
   const entry = report.byKind.get(kind);
   if (!entry || !entry.implemented || entry.evaluated === 0) return false;
@@ -198,7 +197,7 @@ export function meetsCorpusSeedBar(
 
 /** One line per kind, for a PR body. */
 export function formatCorpusReport(
-  report: CorpusReport = summarizeUvcCorpus(),
+  report: CorpusReport = summarizeUvcCorpus()
 ): string {
   const lines = [...report.byKind.values()]
     .sort((a, b) => a.kind.localeCompare(b.kind))
@@ -208,7 +207,7 @@ export function formatCorpusReport(
           `${entry.detectorErrors.length} detector error(s), ` +
           `${entry.misleadingFirings.length} misleading firing(s), ` +
           `${entry.usefulFirings} useful firing(s)`
-        : `${entry.kind}: not implemented yet (corpus labels present)`,
+        : `${entry.kind}: not implemented yet (corpus labels present)`
     );
   return [
     `uvc-corpus: ${report.items} items, ${report.expectations} expectations`,

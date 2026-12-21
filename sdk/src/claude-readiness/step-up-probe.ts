@@ -33,7 +33,7 @@ export interface ClaudeStepUpProbeOptions {
  */
 export async function probeStepUpChallenge(
   mode: Extract<ClaudeIntrusiveMode, { enabled: true }>,
-  options: ClaudeStepUpProbeOptions,
+  options: ClaudeStepUpProbeOptions
 ): Promise<NonNullable<ClaudeIntrusiveObservations["stepUp"]>> {
   assertArmed(mode);
   const toolName = mode.protectedToolName;

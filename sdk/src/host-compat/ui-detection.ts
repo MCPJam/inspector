@@ -22,7 +22,7 @@ export enum HostCompatBridge {
 }
 
 export function detectHostCompatBridgeFromMeta(
-  toolMeta: Record<string, unknown> | undefined,
+  toolMeta: Record<string, unknown> | undefined
 ): HostCompatBridge | null {
   // Require a real template string — `Boolean({})` would otherwise bucket
   // malformed metadata (e.g. `openai/outputTemplate: {}`) as a widget.

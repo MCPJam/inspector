@@ -53,9 +53,7 @@ export async function runGetStatusValidCheck(
     }
   }
   const details = {
-    observedStatuses: [
-      ...new Set(states.map((state) => state.status ?? null)),
-    ],
+    observedStatuses: [...new Set(states.map((state) => state.status ?? null))],
     inspectedAnswers: states.length,
   };
   context.checks.push(

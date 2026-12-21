@@ -436,9 +436,9 @@ export function validateXaaTokenExchangeSubject(
     typeof payload.aud === "string"
       ? [payload.aud]
       : Array.isArray(payload.aud) &&
-        payload.aud.every((entry) => typeof entry === "string")
-      ? payload.aud
-      : [];
+          payload.aud.every((entry) => typeof entry === "string")
+        ? payload.aud
+        : [];
   if (!audiences.includes(expectedIdpClientId)) {
     throw new Error("The subject token's aud must include client_id");
   }

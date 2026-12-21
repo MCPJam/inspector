@@ -151,7 +151,10 @@ export type HttpExchangeLogEvent = {
 
 export type HttpExchangeLogger = (event: HttpExchangeLogEvent) => void;
 
-function requestMethodOf(input: Parameters<typeof fetch>[0], init?: RequestInit): string {
+function requestMethodOf(
+  input: Parameters<typeof fetch>[0],
+  init?: RequestInit
+): string {
   if (init?.method) return init.method.toUpperCase();
   if (typeof input === "object" && input !== null && "method" in input) {
     return String((input as Request).method).toUpperCase();
@@ -200,7 +203,8 @@ export function wrapFetchForHttpLogging(
   fetchFn?: typeof fetch,
   credentialHeaderNames: readonly string[] = []
 ): typeof fetch {
-  const base = fetchFn ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
+  const base =
+    fetchFn ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   const credentialHeaders = new Set(
     credentialHeaderNames.map((name) => name.toLowerCase())
   );

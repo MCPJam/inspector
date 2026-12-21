@@ -99,8 +99,7 @@ describe("reasoning effort on the wire (installed @ai-sdk providers)", () => {
       effort: "low",
     })!;
     const body = await captureBody(
-      (fetch) =>
-        createGoogle({ apiKey: "k", fetch })("gemini-3-pro"),
+      (fetch) => createGoogle({ apiKey: "k", fetch })("gemini-3-pro"),
       options,
       {
         candidates: [
@@ -175,8 +174,7 @@ describe("reasoning effort on the wire (installed @ai-sdk providers)", () => {
                 {}
               )
             : await captureBody(
-                (fetch) =>
-                  createGoogle({ apiKey: "k", fetch })(modelId),
+                (fetch) => createGoogle({ apiKey: "k", fetch })(modelId),
                 options,
                 {}
               );

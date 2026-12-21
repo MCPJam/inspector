@@ -194,7 +194,7 @@ export class ElicitationManager {
   hasPendingForServer(
     serverId: string,
     maxAgeMs?: number,
-    startedAfterSequence?: number,
+    startedAfterSequence?: number
   ): boolean {
     const now = Date.now();
     let pending = false;
@@ -354,8 +354,7 @@ export class ElicitationManager {
     if (this.globalCallback) {
       client.setRequestHandler(ElicitRequestMethod, async (request, extra) => {
         const params = (request as { params?: unknown }).params as
-          | Record<string, any>
-          | undefined;
+          Record<string, any> | undefined;
 
         const mode = readElicitationMode(params);
         assertElicitationModeDeclared(serverId, mode, declaredCapability);
@@ -371,22 +370,25 @@ export class ElicitationManager {
 
         const pendingToken = this.beginPending(serverId);
         try {
-          return await this.globalCallback!({
-            requestId: reqId,
-            serverId,
-            mode,
-            message: params?.message,
-            // Form mode only. `schema` is the legacy alias some servers
-            // still send; url-mode params carry neither.
-            schema: params?.requestedSchema ?? params?.schema,
-            // URL mode only — absent for form requests.
-            url: typeof params?.url === "string" ? params.url : undefined,
-            elicitationId:
-              typeof params?.elicitationId === "string"
-                ? params.elicitationId
-                : undefined,
-            relatedTaskId,
-          }, extra?.mcpReq?.signal ?? extra?.signal);
+          return await this.globalCallback!(
+            {
+              requestId: reqId,
+              serverId,
+              mode,
+              message: params?.message,
+              // Form mode only. `schema` is the legacy alias some servers
+              // still send; url-mode params carry neither.
+              schema: params?.requestedSchema ?? params?.schema,
+              // URL mode only — absent for form requests.
+              url: typeof params?.url === "string" ? params.url : undefined,
+              elicitationId:
+                typeof params?.elicitationId === "string"
+                  ? params.elicitationId
+                  : undefined,
+              relatedTaskId,
+            },
+            extra?.mcpReq?.signal ?? extra?.signal
+          );
         } finally {
           this.endPending(pendingToken);
         }
@@ -413,7 +415,8 @@ export class ElicitationManager {
     // Drop this server's in-flight entries: it's gone, so a handler that never
     // settles must not pin `hasPendingForServer` true forever.
     for (const [token, entry] of this.pendingElicitationEntries) {
-      if (entry.serverId === serverId) this.pendingElicitationEntries.delete(token);
+      if (entry.serverId === serverId)
+        this.pendingElicitationEntries.delete(token);
     }
     // A handler still in flight from the OLD connection can't corrupt a
     // reconnected one carrying the same id: its `endPending` removes only its

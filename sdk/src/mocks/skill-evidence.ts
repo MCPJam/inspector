@@ -58,15 +58,28 @@ const byUri = (a: { uri: string }, b: { uri: string }) =>
 function observation(turn: Turn): Observation {
   return {
     discovery: turn.discovery,
-    skills: turn.skills.map(({ uri, manifestDigest, delivery, files }) => ({
-      uri,
-      manifestDigest,
-      delivery,
-      files: files.map(({ uri, digest }) => ({ uri, digest })).sort(byUri),
-    })).sort(byUri),
-    reads: turn.reads.map(({ skillUri, uri, status, digest }) => ({
-      skillUri, uri, status, digest,
-    })).sort((a, b) => a.skillUri === b.skillUri ? byUri(a, b) : a.skillUri < b.skillUri ? -1 : 1),
+    skills: turn.skills
+      .map(({ uri, manifestDigest, delivery, files }) => ({
+        uri,
+        manifestDigest,
+        delivery,
+        files: files.map(({ uri, digest }) => ({ uri, digest })).sort(byUri),
+      }))
+      .sort(byUri),
+    reads: turn.reads
+      .map(({ skillUri, uri, status, digest }) => ({
+        skillUri,
+        uri,
+        status,
+        digest,
+      }))
+      .sort((a, b) =>
+        a.skillUri === b.skillUri
+          ? byUri(a, b)
+          : a.skillUri < b.skillUri
+            ? -1
+            : 1
+      ),
   };
 }
 
@@ -85,24 +98,35 @@ function index(arm: Arm | null, keys: Map<string, Key>) {
     const files = new Map<string, { owner: string; digest?: string }>();
     for (const skill of observed.skills) {
       const fingerprint = JSON.stringify([skill.manifestDigest, skill.files]);
-      if (manifests.has(skill.uri) && manifests.get(skill.uri) !== fingerprint) complete = false;
+      if (manifests.has(skill.uri) && manifests.get(skill.uri) !== fingerprint)
+        complete = false;
       manifests.set(skill.uri, fingerprint);
       for (const file of skill.files) {
         if (files.has(file.uri) || !file.digest) complete = false;
         files.set(file.uri, { owner: skill.uri, digest: file.digest });
       }
     }
-    if (observed.reads.some((read) =>
-      read.status !== "verified" || !read.digest || files.get(read.uri)?.owner !== read.skillUri ||
-      files.get(read.uri)?.digest !== read.digest
-    )) complete = false;
+    if (
+      observed.reads.some(
+        (read) =>
+          read.status !== "verified" ||
+          !read.digest ||
+          files.get(read.uri)?.owner !== read.skillUri ||
+          files.get(read.uri)?.digest !== read.digest
+      )
+    )
+      complete = false;
   }
   return { turns, complete };
 }
 
 type Indexed = ReturnType<typeof index>;
 
-function compare(before: Indexed, after: Indexed, keys: Map<string, Key>): Comparison {
+function compare(
+  before: Indexed,
+  after: Indexed,
+  keys: Map<string, Key>
+): Comparison {
   const changed = new Set<string>();
   let complete = before.complete && after.complete;
   for (const [id, key] of keys) {
@@ -123,7 +147,9 @@ function compare(before: Indexed, after: Indexed, keys: Map<string, Key>): Compa
 }
 
 /** Compare observed delivery and reads independently of saved mock settings. */
-export function diffRoundSkills(input: RoundSkillEvidence): RoundSkillDifference {
+export function diffRoundSkills(
+  input: RoundSkillEvidence
+): RoundSkillDifference {
   const keys = new Map<string, Key>();
   const candidate = index(input.candidate, keys);
   const parent = index(input.parent, keys);

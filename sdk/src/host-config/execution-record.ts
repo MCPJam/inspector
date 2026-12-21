@@ -63,8 +63,7 @@ export const EXECUTION_DEVIATION_KINDS = [
 export type KnownExecutionDeviationKind =
   (typeof EXECUTION_DEVIATION_KINDS)[number];
 export type ExecutionDeviationKind =
-  | KnownExecutionDeviationKind
-  | (string & {});
+  KnownExecutionDeviationKind | (string & {});
 
 /** How the run's provider was offered, snapshotted at run start. */
 export type ExecutionOffering = {
@@ -144,12 +143,22 @@ function finiteNumber(value: unknown): number | undefined {
     : undefined;
 }
 
-function readRequested(value: unknown): RecordedRequestedModelSelection | undefined {
+function readRequested(
+  value: unknown
+): RecordedRequestedModelSelection | undefined {
   if (!isRecord(value)) return undefined;
   const { origin, ownKeyOnly, ...selection } = value;
-  if (origin !== undefined && origin !== "backfill" && origin !== "platform") return undefined;
-  if (ownKeyOnly !== undefined && (ownKeyOnly !== true || value.source !== "legacy")) return undefined;
-  const markers: Pick<RecordedRequestedModelSelection, "origin" | "ownKeyOnly"> = {
+  if (origin !== undefined && origin !== "backfill" && origin !== "platform")
+    return undefined;
+  if (
+    ownKeyOnly !== undefined &&
+    (ownKeyOnly !== true || value.source !== "legacy")
+  )
+    return undefined;
+  const markers: Pick<
+    RecordedRequestedModelSelection,
+    "origin" | "ownKeyOnly"
+  > = {
     ...(origin ? { origin } : {}),
     ...(ownKeyOnly ? { ownKeyOnly: true } : {}),
   };
@@ -452,8 +461,8 @@ export function describeExecutionAttempts(record: ExecutionRecord): string[] {
       attempt.outcome === "ok"
         ? "ok"
         : attempt.outcome === "error"
-        ? `failed${attempt.code ? ` (${attempt.code})` : ""}`
-        : `${attempt.outcome}${attempt.code ? ` (${attempt.code})` : ""}`;
+          ? `failed${attempt.code ? ` (${attempt.code})` : ""}`
+          : `${attempt.outcome}${attempt.code ? ` (${attempt.code})` : ""}`;
     return `Attempt ${index + 1}: ${executionRailLabel(attempt.rail)} · ${
       attempt.wireModelId
     } · ${outcome}`;

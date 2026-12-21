@@ -72,16 +72,18 @@ describe("S092: at most one state in the OAuth authorization response", () => {
         response === "duplicate-state-different"
       ) {
         expect(checks[0]?.error?.message).toBe(
-          "The authorization response included the state parameter more than once.",
+          "The authorization response included the state parameter more than once."
         );
       }
       if (response === "no-redirect") {
         expect(checks[0]?.error?.message).toBe(
-          "An earlier step failed, so this check did not run. Fix that step and run again.",
+          "An earlier step failed, so this check did not run. Fix that step and run again."
         );
       }
       const report = toConformanceReport(result);
-      const reportCase = report.groups[0]?.cases.find((entry) => entry.id === checkId);
+      const reportCase = report.groups[0]?.cases.find(
+        (entry) => entry.id === checkId
+      );
       expect(reportCase?.status).toBe(status);
       expect(reportCase?.pending).toBeUndefined();
       expect(report.score?.pending).toBe(0);
@@ -93,7 +95,7 @@ describe("S092: at most one state in the OAuth authorization response", () => {
       });
       const authorization = wire.filter(
         ({ path, redirectUri }) =>
-          path === "/authorize" && redirectUri === callback,
+          path === "/authorize" && redirectUri === callback
       );
       expect(authorization).toEqual(
         response === "plain"
@@ -105,7 +107,7 @@ describe("S092: at most one state in the OAuth authorization response", () => {
                 authorization: null,
                 redirectUri: callback,
               },
-            ],
+            ]
       );
       expect(wire.some(({ path }) => path === "/callback")).toBe(false);
       const tokenIndex = wire.findIndex(({ path }) => path === "/token");
@@ -115,7 +117,7 @@ describe("S092: at most one state in the OAuth authorization response", () => {
         response === "duplicate-state-different"
       ) {
         expect(tokenIndex).toBeGreaterThan(
-          wire.findIndex(({ path }) => path === "/authorize"),
+          wire.findIndex(({ path }) => path === "/authorize")
         );
       } else {
         expect(tokenIndex).toBe(-1);

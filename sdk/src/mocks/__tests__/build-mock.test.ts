@@ -371,7 +371,9 @@ describe.each<Era>(["legacy", "modern"])("buildMock (%s era)", (era) => {
       );
     expect(failure?.data).toMatchObject({
       mockCode: "mock_binding_invalid",
-      issues: [{ path: "tools.add.params.a.fixed", code: "value_incompatible" }],
+      issues: [
+        { path: "tools.add.params.a.fixed", code: "value_incompatible" },
+      ],
     });
     expect(state.calls).toHaveLength(0);
   });
@@ -381,14 +383,22 @@ describe.each<Era>(["legacy", "modern"])("buildMock (%s era)", (era) => {
       {
         tools: {
           echo: {
-            answer: { from: "saved", cases: [{ result: { content: [{ type: "text", text: "saved" }] } }] },
+            answer: {
+              from: "saved",
+              cases: [
+                { result: { content: [{ type: "text", text: "saved" }] } },
+              ],
+            },
           },
         },
       },
       era,
       ["echo"]
     );
-    const result = await client.callTool({ name: "echo", arguments: { message: "x" } });
+    const result = await client.callTool({
+      name: "echo",
+      arguments: { message: "x" },
+    });
     expect(result.content).toEqual([{ type: "text", text: "saved" }]);
   });
 });

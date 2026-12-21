@@ -37,7 +37,7 @@ function answers(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     return raw;
@@ -49,12 +49,12 @@ function rejectsAfter(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     throw new SdkError(
       SdkErrorCode.InvalidResult,
-      "Invalid result for prompts/get",
+      "Invalid result for prompts/get"
     );
   };
 }
@@ -192,9 +192,9 @@ describe("prompt-embedded-resource-uri-valid", () => {
         expect.objectContaining({
           cacheMode: "bypass",
           rawResponseCapture: expect.any(RawPromptResultCapture),
-        }),
+        })
       );
-    },
+    }
   );
 
   it.each(["", "not a uri", "/greeting", "hello:{x}", "hello:<x>"])(
@@ -213,7 +213,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
           ],
         },
       });
-    },
+    }
   );
 
   it.each([
@@ -224,7 +224,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
     async (problem, block) => {
       const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
       getPrompt.mockImplementation(
-        rejectsAfter(promptResult({ type: "text", text: "Intro" }, block)),
+        rejectsAfter(promptResult({ type: "text", text: "Intro" }, block))
       );
 
       const result = await getCheck().run(context);
@@ -232,10 +232,12 @@ describe("prompt-embedded-resource-uri-valid", () => {
       expect(result).toMatchObject({
         status: "failed",
         details: {
-          invalidUris: [{ promptName: "hello-prompt", messageIndex: 1, problem }],
+          invalidUris: [
+            { promptName: "hello-prompt", messageIndex: 1, problem },
+          ],
         },
       });
-    },
+    }
   );
 
   it.each([
@@ -263,7 +265,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
           ],
         },
       });
-    },
+    }
   );
 
   it.each([
@@ -304,7 +306,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
   it("does not apply to a prompt that returns no embedded resource", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockImplementation(
-      answers(promptResult({ type: "text", text: "Hello" })),
+      answers(promptResult({ type: "text", text: "Hello" }))
     );
 
     const result = await getCheck().run(context);
@@ -318,7 +320,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
   it("asks for a login when prompts/get is refused", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockRejectedValue(
-      new MCPAuthError("Authorization required", 401),
+      new MCPAuthError("Authorization required", 401)
     );
 
     const result = await getCheck().run(context);
@@ -344,7 +346,7 @@ describe("prompt-embedded-resource-uri-valid", () => {
     });
     getPrompt
       .mockImplementationOnce(
-        answers(promptResult(resource("hello://greeting"))),
+        answers(promptResult(resource("hello://greeting")))
       )
       .mockRejectedValueOnce(new MCPAuthError("Authorization required", 401))
       .mockImplementationOnce(rejectsAfter(promptResult(resource())));
@@ -372,7 +374,7 @@ describe("prompt-embedded-resource-uri-valid prompt pick", () => {
       },
     });
     getPrompt.mockImplementation(
-      answers(promptResult(resource("hello://greeting"))),
+      answers(promptResult(resource("hello://greeting")))
     );
 
     const result = await getCheck().run(context);
@@ -385,7 +387,7 @@ describe("prompt-embedded-resource-uri-valid prompt pick", () => {
     expect(getPrompt).toHaveBeenCalledWith(
       "server-1",
       { name: "picked-prompt", arguments: { name: "Ada" } },
-      expect.anything(),
+      expect.anything()
     );
   });
 
@@ -417,7 +419,7 @@ describe("prompt-embedded-resource-uri-valid prompt pick", () => {
       normalizeMCPConformanceConfig({
         serverUrl: "http://localhost:3000/mcp",
         promptOverrides: { [CHECK_ID]: null } as never,
-      }),
+      })
     ).toThrow(`promptOverrides.${CHECK_ID} requires a non-empty promptName`);
   });
 });

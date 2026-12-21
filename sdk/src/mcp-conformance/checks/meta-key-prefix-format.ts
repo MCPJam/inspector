@@ -84,7 +84,9 @@ function recordedResult({ message, requestMethod }: ObservedWireMessage) {
   return undefined;
 }
 
-export function recordedMetadataPayload(observation: ObservedWireMessage): unknown {
+export function recordedMetadataPayload(
+  observation: ObservedWireMessage
+): unknown {
   const { message } = observation;
   if (!isObject(message) || message.jsonrpc !== "2.0") return undefined;
   const method = message.method;
@@ -99,9 +101,13 @@ export function recordedMetadataPayload(observation: ObservedWireMessage): unkno
   return message.params;
 }
 
-export function hasRecordedPingResult(observations: readonly ObservedWireMessage[]): boolean {
+export function hasRecordedPingResult(
+  observations: readonly ObservedWireMessage[]
+): boolean {
   return observations.some(
-    (observation) => observation.requestMethod === "ping" && recordedResult(observation) !== undefined
+    (observation) =>
+      observation.requestMethod === "ping" &&
+      recordedResult(observation) !== undefined
   );
 }
 
@@ -181,12 +187,19 @@ export const META_KEY_PREFIX_CHECK: MCPClientCheckDefinition = {
         await pingForMetadata(ctx);
       } catch (error) {
         ctx.config.signal?.throwIfAborted();
-        const observed = gradeAfterPingFailure(observations, Date.now() - startedAt);
+        const observed = gradeAfterPingFailure(
+          observations,
+          Date.now() - startedAt
+        );
         if (observed) return observed;
         return couldNotRunResult(
           metadata,
           "The server did not return a usable ping reply to check for metadata.",
-          { pingFailed: true, reason: errorMessage(error), status: getNumericStatus(error) }
+          {
+            pingFailed: true,
+            reason: errorMessage(error),
+            status: getNumericStatus(error),
+          }
         );
       }
     }

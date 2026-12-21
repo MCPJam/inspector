@@ -37,7 +37,7 @@ function answers(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     return raw;
@@ -49,12 +49,12 @@ function rejectsAfter(raw: unknown) {
   return async (
     _serverId: string,
     _params: unknown,
-    options?: GetPromptOptions,
+    options?: GetPromptOptions
   ) => {
     options?.rawResponseCapture?.record(raw);
     throw new SdkError(
       SdkErrorCode.InvalidResult,
-      "Invalid result for prompts/get",
+      "Invalid result for prompts/get"
     );
   };
 }
@@ -240,7 +240,7 @@ describe("prompt-image-mime-type-valid", () => {
       [CHECK_ID]: { promptName: "image-prompt" },
     };
     getPrompt.mockImplementation(
-      answers(promptResult(image({ mimeType: "image/png" }))),
+      answers(promptResult(image({ mimeType: "image/png" })))
     );
 
     const result = await getCheck().run(context);
@@ -279,7 +279,7 @@ describe("prompt-image-mime-type-valid", () => {
     async (_case, fields, problem, reply) => {
       const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
       getPrompt.mockImplementation(
-        reply(promptResult({ type: "text", text: "Intro" }, image(fields))),
+        reply(promptResult({ type: "text", text: "Intro" }, image(fields)))
       );
 
       const result = await getCheck().run(context);
@@ -292,15 +292,15 @@ describe("prompt-image-mime-type-valid", () => {
           ],
         },
       });
-    },
+    }
   );
 
   it("can't grade a good MIME type in a reply the SDK rejected", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockImplementation(
       rejectsAfter(
-        promptResult(image({ data: "not base64!", mimeType: "image/png" })),
-      ),
+        promptResult(image({ data: "not base64!", mimeType: "image/png" }))
+      )
     );
 
     const result = await getCheck().run(context);
@@ -316,7 +316,7 @@ describe("prompt-image-mime-type-valid", () => {
   it("S1: a text-only prompt doesn't apply", async () => {
     const { context, getPrompt } = makeContext({ promptGets: ONE_PROMPT });
     getPrompt.mockImplementation(
-      answers(promptResult({ type: "text", text: "Hello!" })),
+      answers(promptResult({ type: "text", text: "Hello!" }))
     );
 
     const result = await getCheck().run(context);

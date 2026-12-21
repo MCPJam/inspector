@@ -71,7 +71,10 @@ export function readInputKeyTimeline(
   received: unknown[],
   taskId: string
 ): InputKeyEvent[] {
-  const requests = new Map<string, { method: string; params: Record<string, unknown> }>();
+  const requests = new Map<
+    string,
+    { method: string; params: Record<string, unknown> }
+  >();
   for (const message of sent) {
     if (!isRecord(message) || !isRecord(message.params)) continue;
     if (message.method !== "tasks/get" && message.method !== "tasks/update")
@@ -303,11 +306,16 @@ function oneRequestResult(
   const id = INPUT_KEY_ONE_REQUEST_ID;
   const { findings } = observation;
   if (context.wire === "extension" && findings.swapped) {
-    return failed(id, Date.now() - startedAt, swappedMessage(findings.swapped), {
-      key: findings.swapped.key,
-      firstRequest: findings.swapped.firstRequest,
-      laterRequest: findings.swapped.laterRequest,
-    });
+    return failed(
+      id,
+      Date.now() - startedAt,
+      swappedMessage(findings.swapped),
+      {
+        key: findings.swapped.key,
+        firstRequest: findings.swapped.firstRequest,
+        laterRequest: findings.swapped.laterRequest,
+      }
+    );
   }
   const early = withoutInputRequests(id, context, observation);
   if (early) return early;
@@ -387,7 +395,11 @@ function answerNotFollowed(
     if (findings.ended) return undefined;
     // A later answer the server rejected stopped the run, not a time limit.
     if (context.rejectedInputLeg) {
-      return answersRejected(id, context.rejectedInputLeg, findings.deliveredKeys);
+      return answersRejected(
+        id,
+        context.rejectedInputLeg,
+        findings.deliveredKeys
+      );
     }
     // The run stops at once when the task waits on a key it has no answer
     // for, so no time limit was reached: the answer is the setup to add.

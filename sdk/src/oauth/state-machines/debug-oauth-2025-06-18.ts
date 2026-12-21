@@ -41,10 +41,7 @@ import {
   mergeHeadersForResourceMetadataRequest,
   normalizeHeaders,
 } from "./shared/headers.js";
-import {
-  generateRandomString,
-  generateCodeChallenge,
-} from "./shared/pkce.js";
+import { generateRandomString, generateCodeChallenge } from "./shared/pkce.js";
 import { buildResourceMetadataUrl } from "./shared/urls.js";
 import {
   AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER,
@@ -95,16 +92,14 @@ export type { OAuthFlowStep, OAuthFlowState };
 export { EMPTY_OAUTH_FLOW_STATE };
 
 // Configuration for creating the state machine (2025-06-18 specific)
-export interface DebugOAuthStateMachineConfig
-  extends BaseOAuthStateMachineConfig {
+export interface DebugOAuthStateMachineConfig extends BaseOAuthStateMachineConfig {
   registrationStrategy?: RegistrationStrategy2025_06_18; // dcr | preregistered only
 }
 
 // Sequence-diagram previews must show the resource value the flow actually
 // sends (the decision persisted at PRM discovery), not the raw server URL.
-const previewResourceValue = (
-  flowState: OAuthFlowState,
-): string | undefined => resolveFlowResourceValue(flowState);
+const previewResourceValue = (flowState: OAuthFlowState): string | undefined =>
+  resolveFlowResourceValue(flowState);
 
 /**
  * Build the sequence of actions for the 2025-06-18 OAuth flow
@@ -113,7 +108,7 @@ const previewResourceValue = (
  */
 export function buildActions_2025_06_18(
   flowState: OAuthFlowState,
-  registrationStrategy: "dcr" | "preregistered",
+  registrationStrategy: "dcr" | "preregistered"
 ): DiagramAction[] {
   return buildOAuthSequenceDiagramActions(flowState, registrationStrategy, {
     protocolVersion: "2025-06-18",
@@ -143,7 +138,7 @@ function buildAuthServerMetadataUrls(authServerUrl: string): string[] {
 
 // Factory function to create the 2025-06-18 state machine
 export const createDebugOAuthStateMachine = (
-  config: DebugOAuthStateMachineConfig,
+  config: DebugOAuthStateMachineConfig
 ): OAuthStateMachine => {
   const {
     state: initialState,
@@ -176,25 +171,23 @@ export const createDebugOAuthStateMachine = (
   // without emulation each keeps today's value exactly.
   const mcpProtocolVersionHeader = resolveEmulatedMcpVersion(
     emulation,
-    "2025-06-18",
+    "2025-06-18"
   );
   const initializeProtocolVersion = resolveEmulatedMcpVersion(
     emulation,
-    resolveInitializeProtocolVersion("2025-06-18"),
+    resolveInitializeProtocolVersion("2025-06-18")
   );
   const sendResource = shouldSendResourceIndicator(emulation);
   const dynamicRegistrationDefaults = applyEmulationToDcrMetadata(
     dynamicRegistration ?? {},
-    emulation,
+    emulation
   );
 
   if (
     registrationStrategy === "dcr" &&
     !dynamicRegistrationDefaults.client_name
   ) {
-    throw new Error(
-      "Dynamic registration metadata must include client_name",
-    );
+    throw new Error("Dynamic registration metadata must include client_name");
   }
 
   // Helper to get current state (use getState if provided, otherwise use initial state)
@@ -243,9 +236,10 @@ export const createDebugOAuthStateMachine = (
       resolvePreregisteredClientAuth(clientSecret);
     const preregInfo: Record<string, any> = {
       "Client ID": clientId,
-      "Client Secret": clientSecret || hasClientSecret
-        ? "Configured"
-        : "Not provided (public client)",
+      "Client Secret":
+        clientSecret || hasClientSecret
+          ? "Configured"
+          : "Not provided (public client)",
       "Token Auth Method": tokenEndpointAuthMethod,
       Note: note,
     };
@@ -259,7 +253,7 @@ export const createDebugOAuthStateMachine = (
         "received_client_credentials",
         "preregistered-fallback",
         "Pre-registered Client",
-        preregInfo,
+        preregInfo
       ),
     };
   };
@@ -349,7 +343,7 @@ export const createDebugOAuthStateMachine = (
                     clientName: "MCPJam Inspector",
                     clientVersion: "1.0.0",
                     id: 1,
-                  }),
+                  })
                 ),
               });
 
@@ -383,10 +377,10 @@ export const createDebugOAuthStateMachine = (
                 const wwwAuthenticateHeader =
                   response.headers["www-authenticate"];
                 const challengeParams = parseBearerAuthenticateParameters(
-                  wwwAuthenticateHeader,
+                  wwwAuthenticateHeader
                 );
                 const challengedScopes = parseScopeString(
-                  challengeParams.scope,
+                  challengeParams.scope
                 );
 
                 // Add info log for WWW-Authenticate header
@@ -402,7 +396,7 @@ export const createDebugOAuthStateMachine = (
                           ? { scope: challengedScopes.join(" ") }
                           : {}),
                         "Received from": state.serverUrl || "Unknown",
-                      },
+                      }
                     )
                   : state.infoLogs;
 
@@ -411,7 +405,7 @@ export const createDebugOAuthStateMachine = (
                     state,
                     infoLogs,
                     "received_401_unauthorized",
-                    responseData,
+                    responseData
                   );
                 }
 
@@ -435,7 +429,7 @@ export const createDebugOAuthStateMachine = (
                   {
                     message: "Server allows anonymous access",
                     note: "Proceeding with OAuth discovery for authenticated features",
-                  },
+                  }
                 );
 
                 updateState({
@@ -455,7 +449,7 @@ export const createDebugOAuthStateMachine = (
                 });
                 throw new UnexpectedProbeStatusError(
                   probe.message,
-                  response.status,
+                  response.status
                 );
               }
             } catch (error) {
@@ -465,7 +459,7 @@ export const createDebugOAuthStateMachine = (
                 throw error;
               }
               throw new Error(
-                `Failed to request MCP server: ${error instanceof Error ? error.message : String(error)}`,
+                `Failed to request MCP server: ${error instanceof Error ? error.message : String(error)}`
               );
             }
             break;
@@ -473,7 +467,7 @@ export const createDebugOAuthStateMachine = (
           case "received_401_unauthorized": {
             // Step 3: Extract resource metadata URL and prepare request
             const challengeParams = parseBearerAuthenticateParameters(
-              state.wwwAuthenticateHeader,
+              state.wwwAuthenticateHeader
             );
             // SEP-2350: a caller-supplied PRM URL (the step-up challenge's
             // `resource_metadata` hint) wins over the value re-derived from the
@@ -486,7 +480,7 @@ export const createDebugOAuthStateMachine = (
             // Fallback to building the URL if not found in header
             if (!extractedResourceMetadataUrl && state.serverUrl) {
               extractedResourceMetadataUrl = buildResourceMetadataUrl(
-                state.serverUrl,
+                state.serverUrl
               );
             }
 
@@ -542,7 +536,7 @@ export const createDebugOAuthStateMachine = (
             const attempts: HttpHistoryEntry[] = [];
 
             const normalizeHeaders = (
-              headers?: HeadersInit,
+              headers?: HeadersInit
             ): Record<string, string> => {
               if (!headers) return {};
               if (headers instanceof Headers) {
@@ -559,7 +553,7 @@ export const createDebugOAuthStateMachine = (
                 Object.entries(headers).map(([key, value]) => [
                   key,
                   String(value),
-                ]),
+                ])
               );
             };
 
@@ -572,7 +566,7 @@ export const createDebugOAuthStateMachine = (
                 serverUrl,
                 requestUrl,
                 customHeaders,
-                normalizeHeaders(init.headers as HeadersInit | undefined),
+                normalizeHeaders(init.headers as HeadersInit | undefined)
               );
 
               const historyEntry: HttpHistoryEntry = pendingHistoryEntry
@@ -656,7 +650,7 @@ export const createDebugOAuthStateMachine = (
                 await discoverOAuthProtectedResourceMetadata(
                   state.serverUrl,
                   metadataOptions,
-                  loggingFetch,
+                  loggingFetch
                 );
 
               const finalHistory = [...historyWithoutPlaceholder, ...attempts];
@@ -711,7 +705,7 @@ export const createDebugOAuthStateMachine = (
                   {
                     Finding: authorizationServerSelection.error,
                     "Using instead": authorizationServerUrl,
-                  },
+                  }
                 );
               }
 
@@ -744,7 +738,7 @@ export const createDebugOAuthStateMachine = (
             } catch (error) {
               const updatedHistory = markLatestHttpEntryAsError(
                 [...historyWithoutPlaceholder, ...attempts],
-                toLogErrorDetails(error),
+                toLogErrorDetails(error)
               );
 
               updateState({
@@ -752,9 +746,7 @@ export const createDebugOAuthStateMachine = (
                 httpHistory: updatedHistory,
               });
 
-              throw new Error(
-                describeResourceMetadataRequestFailure(error),
-              );
+              throw new Error(describeResourceMetadataRequestFailure(error));
             }
             break;
 
@@ -765,7 +757,7 @@ export const createDebugOAuthStateMachine = (
             }
 
             const authServerUrls = buildAuthServerMetadataUrls(
-              state.authorizationServerUrl,
+              state.authorizationServerUrl
             );
 
             const authServerRequest = {
@@ -801,7 +793,7 @@ export const createDebugOAuthStateMachine = (
             }
 
             const urlsToTry = buildAuthServerMetadataUrls(
-              state.authorizationServerUrl,
+              state.authorizationServerUrl
             );
             let authServerMetadata = null;
             const discoveryAttempts: AuthorizationServerMetadataAttempt[] = [];
@@ -812,7 +804,7 @@ export const createDebugOAuthStateMachine = (
               try {
                 const requestHeaders = mergeHeadersForAuthServer(
                   customHeaders,
-                  {},
+                  {}
                 );
 
                 // Update request URL as we try different endpoints
@@ -871,25 +863,23 @@ export const createDebugOAuthStateMachine = (
 
             // Validate required AS metadata fields per RFC 8414
             if (!authServerMetadata.issuer) {
-              throw new Error(
-                AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER,
-              );
+              throw new Error(AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER);
             }
             if (!authServerMetadata.authorization_endpoint) {
               throw new Error(
-                "Authorization server metadata missing 'authorization_endpoint'",
+                "Authorization server metadata missing 'authorization_endpoint'"
               );
             }
             if (!authServerMetadata.token_endpoint) {
               throw new Error(
-                "Authorization server metadata missing 'token_endpoint'",
+                "Authorization server metadata missing 'token_endpoint'"
               );
             }
             if (
               !authServerMetadata.response_types_supported?.includes("code")
             ) {
               throw new Error(
-                "Authorization server does not support 'code' response type",
+                "Authorization server does not support 'code' response type"
               );
             }
 
@@ -914,7 +904,7 @@ export const createDebugOAuthStateMachine = (
             if (!supportedMethods.includes("S256")) {
               console.warn(
                 "Authorization server may not support S256 PKCE method. Supported methods:",
-                supportedMethods,
+                supportedMethods
               );
               // Add warning to state but continue
               updateState({
@@ -967,9 +957,10 @@ export const createDebugOAuthStateMachine = (
               // Add info log for pre-registered client
               const preregInfo: Record<string, any> = {
                 "Client ID": clientId,
-                "Client Secret": clientSecret || hasClientSecret
-                  ? "Configured"
-                  : "Not provided (public client)",
+                "Client Secret":
+                  clientSecret || hasClientSecret
+                    ? "Configured"
+                    : "Not provided (public client)",
                 "Token Auth Method": tokenEndpointAuthMethod,
                 Note: "Using pre-registered client credentials from server config (skipped DCR)",
               };
@@ -979,7 +970,7 @@ export const createDebugOAuthStateMachine = (
                 "received_client_credentials",
                 "dcr",
                 "Pre-registered Client",
-                preregInfo,
+                preregInfo
               );
 
               updateState({
@@ -1004,14 +995,16 @@ export const createDebugOAuthStateMachine = (
                 supportedScopes: scopesSupported,
               });
 
-              const registrationRequest = buildDynamicClientRegistrationRequest({
-                registrationEndpoint:
-                  state.authorizationServerMetadata.registration_endpoint,
-                redirectUri,
-                dynamicRegistrationDefaults,
-                scope: requestedScopeValue,
-                customHeaders,
-              });
+              const registrationRequest = buildDynamicClientRegistrationRequest(
+                {
+                  registrationEndpoint:
+                    state.authorizationServerMetadata.registration_endpoint,
+                  redirectUri,
+                  dynamicRegistrationDefaults,
+                  scope: requestedScopeValue,
+                  customHeaders,
+                }
+              );
 
               // Update state with the request
               updateState({
@@ -1041,10 +1034,9 @@ export const createDebugOAuthStateMachine = (
                 return;
               }
 
-              const fallbackClient =
-                await loadFallbackPreregisteredClient(
-                  "Authorization server did not advertise registration_endpoint; using pre-registered client credentials.",
-                );
+              const fallbackClient = await loadFallbackPreregisteredClient(
+                "Authorization server did not advertise registration_endpoint; using pre-registered client credentials."
+              );
 
               if (!fallbackClient) {
                 updateState({
@@ -1058,8 +1050,7 @@ export const createDebugOAuthStateMachine = (
                 currentStep: "received_client_credentials",
                 clientId: fallbackClient.clientId,
                 clientSecret: fallbackClient.clientSecret,
-                tokenEndpointAuthMethod:
-                  fallbackClient.tokenEndpointAuthMethod,
+                tokenEndpointAuthMethod: fallbackClient.tokenEndpointAuthMethod,
                 infoLogs: fallbackClient.infoLogs,
                 error: undefined,
                 isInitiatingAuth: false,
@@ -1104,7 +1095,7 @@ export const createDebugOAuthStateMachine = (
               }
 
               const fallbackClient = await loadFallbackPreregisteredClient(
-                dcr.fallbackNote,
+                dcr.fallbackNote
               );
 
               if (!fallbackClient) {
@@ -1119,8 +1110,7 @@ export const createDebugOAuthStateMachine = (
                 currentStep: "received_client_credentials",
                 clientId: fallbackClient.clientId,
                 clientSecret: fallbackClient.clientSecret,
-                tokenEndpointAuthMethod:
-                  fallbackClient.tokenEndpointAuthMethod,
+                tokenEndpointAuthMethod: fallbackClient.tokenEndpointAuthMethod,
                 infoLogs: fallbackClient.infoLogs,
                 error: undefined,
                 isInitiatingAuth: false,
@@ -1149,7 +1139,7 @@ export const createDebugOAuthStateMachine = (
               "received_client_credentials",
               "dcr",
               "Dynamic Client Registration",
-              dcr.infoLogData,
+              dcr.infoLogData
             );
 
             updateState({
@@ -1157,7 +1147,7 @@ export const createDebugOAuthStateMachine = (
               clientId: dcr.credentials.clientId,
               clientSecret: dcr.credentials.clientSecret,
               tokenEndpointAuthMethod: normalizeRegisteredClientAuthMethod(
-                dcr.clientInfo,
+                dcr.clientInfo
               ),
               lastResponse: dcr.response,
               httpHistory: dcr.httpHistory,
@@ -1190,7 +1180,7 @@ export const createDebugOAuthStateMachine = (
                       resource:
                         "(omitted — emulated client does not send RFC 8707 resource)",
                     }),
-              },
+              }
             );
 
             updateState({
@@ -1215,14 +1205,14 @@ export const createDebugOAuthStateMachine = (
             }
 
             const authUrl = new URL(
-              state.authorizationServerMetadata.authorization_endpoint,
+              state.authorizationServerMetadata.authorization_endpoint
             );
             authUrl.searchParams.set("response_type", "code");
             authUrl.searchParams.set("client_id", state.clientId);
             authUrl.searchParams.set("redirect_uri", redirectUri);
             authUrl.searchParams.set(
               "code_challenge",
-              state.codeChallenge || "",
+              state.codeChallenge || ""
             );
             authUrl.searchParams.set("code_challenge_method", "S256");
             authUrl.searchParams.set("state", state.state || "");
@@ -1250,7 +1240,7 @@ export const createDebugOAuthStateMachine = (
               "Authorization URL",
               {
                 url: authUrl.toString(),
-              },
+              }
             );
 
             updateState({
@@ -1301,7 +1291,7 @@ export const createDebugOAuthStateMachine = (
               clientSecret: state.clientSecret,
               tokenEndpointAuthMethod: resolveEmulatedTokenAuthMethod(
                 emulation,
-                state.tokenEndpointAuthMethod,
+                state.tokenEndpointAuthMethod
               ),
             });
 
@@ -1367,7 +1357,7 @@ export const createDebugOAuthStateMachine = (
 
             if (!state.codeVerifier) {
               throw new Error(
-                "PKCE code_verifier is missing - cannot exchange token",
+                "PKCE code_verifier is missing - cannot exchange token"
               );
             }
 
@@ -1378,7 +1368,7 @@ export const createDebugOAuthStateMachine = (
                 clientSecret: state.clientSecret,
                 tokenEndpointAuthMethod: resolveEmulatedTokenAuthMethod(
                   emulation,
-                  state.tokenEndpointAuthMethod,
+                  state.tokenEndpointAuthMethod
                 ),
               });
 
@@ -1412,7 +1402,7 @@ export const createDebugOAuthStateMachine = (
                     ...clientAuth.headers,
                   },
                   body: tokenRequestBody.toString(),
-                },
+                }
               );
 
               const tokenResponseData = {
@@ -1454,7 +1444,7 @@ export const createDebugOAuthStateMachine = (
                 (log) =>
                   log.id !== "auth-code" &&
                   log.id !== "oauth-tokens" &&
-                  log.id !== "token",
+                  log.id !== "token"
               );
 
               let tokenInfoLogs = existingLogs;
@@ -1527,7 +1517,7 @@ export const createDebugOAuthStateMachine = (
                       : [formatted.aud];
 
                     const isValidAudience = audArray.some(
-                      (aud: string) => aud === expectedResource,
+                      (aud: string) => aud === expectedResource
                     );
 
                     audienceNote._validation = {
@@ -1670,7 +1660,7 @@ export const createDebugOAuthStateMachine = (
                 "Protocol Version": "2025-06-18",
                 Client: "MCPJam Inspector v1.0.0",
                 Endpoint: state.serverUrl,
-              },
+              }
             );
 
             // Update state with the request
@@ -1716,7 +1706,7 @@ export const createDebugOAuthStateMachine = (
                     clientName: "MCPJam Inspector",
                     clientVersion: "1.0.0",
                     id: 2,
-                  }),
+                  })
                 ),
               });
 
@@ -1792,7 +1782,7 @@ export const createDebugOAuthStateMachine = (
                   "authenticated_mcp_request",
                   "mcp-protocol",
                   "MCP Server Information",
-                  protocolInfo,
+                  protocolInfo
                 );
               } else if (isSSE) {
                 // SSE streaming response but no MCP response parsed yet
@@ -1809,7 +1799,7 @@ export const createDebugOAuthStateMachine = (
                     Events: response.body?.events
                       ? `${response.body.events.length} events parsed`
                       : "No events parsed",
-                  },
+                  }
                 );
               } else if (mcpResponse?.result?.protocolVersion) {
                 // JSON response - extract protocol version from response body
@@ -1838,7 +1828,7 @@ export const createDebugOAuthStateMachine = (
                   "authenticated_mcp_request",
                   "mcp-protocol",
                   "MCP Server Information",
-                  protocolInfo,
+                  protocolInfo
                 );
               }
 
@@ -1886,7 +1876,7 @@ export const createDebugOAuthStateMachine = (
                   request: currentState.lastRequest,
                   error: errorDetails,
                 },
-                { level: "error", error: errorDetails },
+                { level: "error", error: errorDetails }
               );
 
               updateState({
@@ -1922,12 +1912,12 @@ export const createDebugOAuthStateMachine = (
             response: currentState.lastResponse,
             error: errorDetails,
           },
-          { level: "error", error: errorDetails },
+          { level: "error", error: errorDetails }
         );
 
         const updatedHistory = markLatestHttpEntryAsError(
           currentState.httpHistory,
-          errorDetails,
+          errorDetails
         );
 
         const updates: Partial<OAuthFlowState> = {

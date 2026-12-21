@@ -64,7 +64,10 @@ export function mintTestCertificate(): TestCertificate {
 export function trustingFetch(certificate: TestCertificate): typeof fetch {
   const dispatcher = new Agent({ connect: { ca: certificate.cert } });
   return ((input: any, init?: any) =>
-    undiciFetch(input, { ...init, dispatcher }) as unknown as Promise<Response>) as typeof fetch;
+    undiciFetch(input, {
+      ...init,
+      dispatcher,
+    }) as unknown as Promise<Response>) as typeof fetch;
 }
 
 export interface HttpsInboxHandle {
@@ -95,9 +98,16 @@ export async function startHttpsInbox(options?: {
       req.on("end", () => {
         const path = req.url ?? "/";
         const match = /^\/i\/([a-z2-7]+)\/s\/([a-z2-7]+)$/.exec(path);
-        const respond = (status: number, body?: unknown, headers?: Record<string, string>) => {
+        const respond = (
+          status: number,
+          body?: unknown,
+          headers?: Record<string, string>
+        ) => {
           requests.push({ path, status });
-          res.writeHead(status, { "content-type": "application/json", ...headers });
+          res.writeHead(status, {
+            "content-type": "application/json",
+            ...headers,
+          });
           res.end(body === undefined ? "" : JSON.stringify(body));
         };
         if (req.method !== "POST" || !match || match[1] !== inbox.inboxId) {
@@ -124,7 +134,9 @@ export async function startHttpsInbox(options?: {
   const origin = `https://127.0.0.1:${port}`;
   inbox = new MemoryEventInbox({
     publicOrigin: origin,
-    ...(options?.pendingTtlMs !== undefined ? { pendingTtlMs: options.pendingTtlMs } : {}),
+    ...(options?.pendingTtlMs !== undefined
+      ? { pendingTtlMs: options.pendingTtlMs }
+      : {}),
     ...(options?.clock ? { clock: options.clock } : {}),
     ...(options?.maxUndispatched !== undefined
       ? { maxUndispatched: options.maxUndispatched }

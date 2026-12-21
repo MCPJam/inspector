@@ -47,8 +47,7 @@ export type GoalCompletionScorerOptions = {
   timeoutMs?: number;
   /** Limits from the selected provider or its tokenizer; never guessed from the model name. */
   modelLimits:
-    | JudgeModelLimits
-    | ((evidence: JudgeEvidence) => Promise<JudgeModelLimits>);
+    JudgeModelLimits | ((evidence: JudgeEvidence) => Promise<JudgeModelLimits>);
   /** Resolve recorded artifacts and tool catalogs when the runner stores them externally. */
   evidence?: (
     context: ScorerContextV1
@@ -182,8 +181,11 @@ export function goalCompletionScorer(
       const servingLimits = {
         ...limits,
         artifactInputTokens: input.evidence.artifacts?.length
-          ? limits.artifactInputTokens ??
-            goalJudgeArtifactTokenUpperBound(options.model, input.evidence.artifacts)
+          ? (limits.artifactInputTokens ??
+            goalJudgeArtifactTokenUpperBound(
+              options.model,
+              input.evidence.artifacts
+            ))
           : 0,
       };
       const { input: prepared, request } = prepareJudgeRequest(

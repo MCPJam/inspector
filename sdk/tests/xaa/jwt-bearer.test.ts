@@ -75,7 +75,10 @@ describe("buildJwtBearerRequest", () => {
   });
 
   it("requires both credentials for client_secret_basic and _post", () => {
-    for (const method of ["client_secret_basic", "client_secret_post"] as const) {
+    for (const method of [
+      "client_secret_basic",
+      "client_secret_post",
+    ] as const) {
       expect(() =>
         buildJwtBearerRequest({
           assertion: "a",

@@ -103,7 +103,7 @@ describe("neither readiness report is a conformance score", () => {
     // would corrupt the number and the policy at once.
     expect(toConformanceReport(claudeResult()).score).toBeUndefined();
     expect(
-      toConformanceReport(gradeOpenAIReadiness(openaiEvidence())).score,
+      toConformanceReport(gradeOpenAIReadiness(openaiEvidence())).score
     ).toBeUndefined();
   });
 });
@@ -112,7 +112,7 @@ describe("the OpenAI report's contents", () => {
   it("renders one group per lane", () => {
     const report = toConformanceReport(gradeOpenAIReadiness(openaiEvidence()));
     expect(report.groups.map((group) => group.id)).toContain(
-      "submission-artifacts",
+      "submission-artifacts"
     );
     expect(report.groups.map((group) => group.id)).toContain("plugin-package");
   });
@@ -131,7 +131,7 @@ describe("the OpenAI report's contents", () => {
   it("renders manual-review findings as advisories, not failures", () => {
     const report = toConformanceReport(gradeOpenAIReadiness(openaiEvidence()));
     const kinds = new Set(
-      (report.advisories ?? []).map((advisory) => advisory.kind),
+      (report.advisories ?? []).map((advisory) => advisory.kind)
     );
     expect(kinds.has("manual-review")).toBe(true);
   });

@@ -102,16 +102,30 @@ const NOUN: Record<Exclude<MockChangeTarget, "server" | "tool">, string> = {
   resourceTemplate: "resource template",
 };
 /** Fields that say what an entry does rather than what it lists: no listing has them. */
-const NOT_LISTED = new Set(["hidden", "answer", "state", "messages", "text", "blob"]);
+const NOT_LISTED = new Set([
+  "hidden",
+  "answer",
+  "state",
+  "messages",
+  "text",
+  "blob",
+]);
 
-function listed(listing: ServerListing | undefined, family: Family, key: string): Obj | undefined {
+function listed(
+  listing: ServerListing | undefined,
+  family: Family,
+  key: string
+): Obj | undefined {
   const items = listing?.[family];
   if (!Array.isArray(items)) return undefined;
-  return items.find((item): item is Obj => isObj(item) && item[KEY_OF[family]] === key);
+  return items.find(
+    (item): item is Obj => isObj(item) && item[KEY_OF[family]] === key
+  );
 }
 
 /** Whether the listing has the family at all: a large one is saved with its tools only. */
-const hasFamily = (listing: ServerListing | undefined, family: Family) => Array.isArray(listing?.[family]);
+const hasFamily = (listing: ServerListing | undefined, family: Family) =>
+  Array.isArray(listing?.[family]);
 
 /** The real tool behind a tool entry: the one it renames, else its own name. */
 function realToolOf(name: string, entry: MockTool | undefined): string {
@@ -134,13 +148,18 @@ function realValue(
   const head = keys[0] ?? "";
   if (change.target === "server") {
     if (head === "instructions") return json(listing.instructions);
-    if (head === "serverInfo") return json(at(listing.serverInfo, keys.slice(1)));
-    if (head === "capabilities") return json(at(listing.capabilities, keys.slice(1)));
+    if (head === "serverInfo")
+      return json(at(listing.serverInfo, keys.slice(1)));
+    if (head === "capabilities")
+      return json(at(listing.capabilities, keys.slice(1)));
     return undefined;
   }
   if (NOT_LISTED.has(head)) return undefined;
   const family = FAMILY_OF[change.target];
-  const key = change.target === "tool" ? realToolOf(change.name ?? "", entry) : (change.name ?? "");
+  const key =
+    change.target === "tool"
+      ? realToolOf(change.name ?? "", entry)
+      : (change.name ?? "");
   const item = listed(listing, family, key);
   if (change.target === "tool" && head === "params") {
     const param = at(item, ["inputSchema", "properties", keys[1] ?? ""]);
@@ -149,7 +168,10 @@ function realValue(
   return json(at(item, keys));
 }
 
-function toolEntry(definition: MockDefinition | undefined, name?: string): MockTool | undefined {
+function toolEntry(
+  definition: MockDefinition | undefined,
+  name?: string
+): MockTool | undefined {
   return name === undefined ? undefined : definition?.tools?.[name];
 }
 
@@ -166,19 +188,41 @@ export function roundChanges(
   return diffMockDefinitions(before, after).flatMap((change) =>
     change.details.map((detail): RoundFieldChange => {
       // Each side falls back to the real tool its own entry answers from.
-      const beforeEntry = toolEntry(before, change.name) ?? toolEntry(after, change.name);
-      const afterEntry = toolEntry(after, change.name) ?? toolEntry(before, change.name);
+      const beforeEntry =
+        toolEntry(before, change.name) ?? toolEntry(after, change.name);
+      const afterEntry =
+        toolEntry(after, change.name) ?? toolEntry(before, change.name);
       // A JSON null is a value the mock stated, so only a missing one is the server's.
-      const was = detail.before !== undefined ? detail.before : realValue(listing, change, detail.path, beforeEntry);
-      const now = detail.after !== undefined ? detail.after : realValue(listing, change, detail.path, afterEntry);
+      const was =
+        detail.before !== undefined
+          ? detail.before
+          : realValue(listing, change, detail.path, beforeEntry);
+      const now =
+        detail.after !== undefined
+          ? detail.after
+          : realValue(listing, change, detail.path, afterEntry);
       return {
         target: change.target,
         ...(change.name === undefined ? {} : { name: change.name }),
         path: mockPathOf(change, detail.path),
         kind: detail.kind,
-        summary: roundSummary(change, detail, hasFamily(listing, "tools") && was === undefined),
-        ...(was === undefined ? {} : { before: was, beforeFrom: detail.before === undefined ? "server" : "mock" }),
-        ...(now === undefined ? {} : { after: now, afterFrom: detail.after === undefined ? "server" : "mock" }),
+        summary: roundSummary(
+          change,
+          detail,
+          hasFamily(listing, "tools") && was === undefined
+        ),
+        ...(was === undefined
+          ? {}
+          : {
+              before: was,
+              beforeFrom: detail.before === undefined ? "server" : "mock",
+            }),
+        ...(now === undefined
+          ? {}
+          : {
+              after: now,
+              afterFrom: detail.after === undefined ? "server" : "mock",
+            }),
       };
     })
   );
@@ -189,12 +233,18 @@ export function roundChanges(
  * before the round, where the real server's listing has none either: the round
  * gave the tool or parameter a description rather than rewriting one.
  */
-function roundSummary(change: MockChange, detail: MockFieldChange, nothingBefore: boolean): string {
+function roundSummary(
+  change: MockChange,
+  detail: MockFieldChange,
+  nothingBefore: boolean
+): string {
   if (detail.path === "seed") return "Changed the records the mock starts from";
   if (nothingBefore && change.target === "tool" && detail.kind !== "removed") {
-    if (detail.path === "description") return `Gave "${change.name}" a description`;
+    if (detail.path === "description")
+      return `Gave "${change.name}" a description`;
     const param = /^params\.([^.]+)\.description$/.exec(detail.path);
-    if (param) return `Gave the parameter "${param[1]}" of "${change.name}" a description`;
+    if (param)
+      return `Gave the parameter "${param[1]}" of "${change.name}" a description`;
   }
   return detail.summary;
 }
@@ -211,23 +261,38 @@ function serverInstruction(detail: MockFieldChange): string | null {
       ? `Stop declaring the server's "${key}" capability.`
       : `Change the server's "${key}" capability.`;
   }
-  if (head === "pageSize") return "List tools, prompts and resources in pages of this many entries.";
-  if (head === "completions") return "Suggest these completions for prompt and template arguments.";
+  if (head === "pageSize")
+    return "List tools, prompts and resources in pages of this many entries.";
+  if (head === "completions")
+    return "Suggest these completions for prompt and template arguments.";
   return `Change the server's ${words(detail.path)}.`;
 }
 
 /** `absent`: the real server's listing was read, and it has no value here. */
-function toolInstruction(name: string, detail: MockFieldChange, absent: boolean): string | null {
+function toolInstruction(
+  name: string,
+  detail: MockFieldChange,
+  absent: boolean
+): string | null {
   const q = `"${name}"`;
   const [head, second, third] = detail.path.split(".");
-  if (head === "hidden" || detail.path === "answer.tool" || detail.path === "answer.from") return null;
+  if (
+    head === "hidden" ||
+    detail.path === "answer.tool" ||
+    detail.path === "answer.from"
+  )
+    return null;
   if (head === "params") {
     const p = `the parameter "${second}"`;
     if (third === "hidden") return `Remove ${p} from the tool ${q}.`;
-    if (third === "fixed") return `Remove ${p} from the tool ${q}, and use this value for it in the server.`;
-    return absent ? `Give ${p} of the tool ${q} this description.` : `Change the description of ${p} of the tool ${q}.`;
+    if (third === "fixed")
+      return `Remove ${p} from the tool ${q}, and use this value for it in the server.`;
+    return absent
+      ? `Give ${p} of the tool ${q} this description.`
+      : `Change the description of ${p} of the tool ${q}.`;
   }
-  if (head === "annotations") return `Set the "${second}" annotation of the tool ${q}.`;
+  if (head === "annotations")
+    return `Set the "${second}" annotation of the tool ${q}.`;
   if (head === "_meta") return `Set "${second}" in the _meta of the tool ${q}.`;
   if (detail.path === "answer.arguments") {
     return `Use these argument values on every call of the tool ${q}, whatever the client sends.`;
@@ -235,14 +300,18 @@ function toolInstruction(name: string, detail: MockFieldChange, absent: boolean)
   if (detail.path === "answer.cases") {
     return `Make the tool ${q} answer as these saved cases did: each is an input it matched and the result the mock returned.`;
   }
-  if (head === "state") return `Make the tool ${q} keep records the way the mock did.`;
+  if (head === "state")
+    return `Make the tool ${q} keep records the way the mock did.`;
   const what = words(detail.path);
-  return absent ? `Give the tool ${q} this ${what}.` : `Change the ${what} of the tool ${q}.`;
+  return absent
+    ? `Give the tool ${q} this ${what}.`
+    : `Change the ${what} of the tool ${q}.`;
 }
 
 function itemInstruction(noun: string, name: string, path: string): string {
   const q = `"${name}"`;
-  if (path === "text" || path === "blob") return `Change the content of the ${noun} ${q}.`;
+  if (path === "text" || path === "blob")
+    return `Change the content of the ${noun} ${q}.`;
   return `Change the ${words(path)} of the ${noun} ${q}.`;
 }
 
@@ -272,7 +341,8 @@ function toolChanges(
     return [{ ...base, instruction: `Stop listing the tool "${name}".` }];
   }
   const real = realToolOf(name, entry);
-  const isNew = hasFamily(listing, "tools") && listed(listing, "tools", real) === undefined;
+  const isNew =
+    hasFamily(listing, "tools") && listed(listing, "tools", real) === undefined;
   if (isNew) {
     // The entry was parsed from the definition's JSON, so it is JSON.
     const tool: Obj = { ...entry };
@@ -301,9 +371,15 @@ function toolChanges(
   for (const detail of change.details) {
     if (detail.kind === "removed") continue;
     const now = realValue(listing, change, detail.path, entry);
-    const instruction = toolInstruction(name, detail, hasFamily(listing, "tools") && now === undefined);
+    const instruction = toolInstruction(
+      name,
+      detail,
+      hasFamily(listing, "tools") && now === undefined
+    );
     if (!instruction) continue;
-    const standIn = saved && (detail.path === "answer.cases" || detail.path.startsWith("state"));
+    const standIn =
+      saved &&
+      (detail.path === "answer.cases" || detail.path.startsWith("state"));
     out.push({
       ...base,
       path: mockPathOf(change, detail.path),
@@ -316,16 +392,32 @@ function toolChanges(
   return out;
 }
 
-function itemChanges(change: MockChange, best: MockDefinition, listing: ServerListing | undefined): ServerChange[] {
+function itemChanges(
+  change: MockChange,
+  best: MockDefinition,
+  listing: ServerListing | undefined
+): ServerChange[] {
   const target = change.target as Exclude<MockChangeTarget, "server" | "tool">;
   const family = FAMILY_OF[target];
   const name = change.name ?? "";
   const entry = ((best[family] ?? {}) as Record<string, Obj>)[name];
   const base = { target, name, path: `${family}.${name}` };
   if (!entry) return [];
-  if (entry.hidden) return [{ ...base, instruction: `Stop listing the ${NOUN[target]} "${name}".` }];
-  if (hasFamily(listing, family) && listed(listing, family, name) === undefined) {
-    return [{ ...base, instruction: `Add the ${NOUN[target]} "${name}".`, to: entry as JsonValue }];
+  if (entry.hidden)
+    return [
+      { ...base, instruction: `Stop listing the ${NOUN[target]} "${name}".` },
+    ];
+  if (
+    hasFamily(listing, family) &&
+    listed(listing, family, name) === undefined
+  ) {
+    return [
+      {
+        ...base,
+        instruction: `Add the ${NOUN[target]} "${name}".`,
+        to: entry as JsonValue,
+      },
+    ];
   }
   return change.details
     .filter((detail) => detail.kind !== "removed")
@@ -357,10 +449,12 @@ export function serverChanges(
   const renamed = renames(best);
   return diffMockDefinitions(base, best).flatMap((change): ServerChange[] => {
     if (change.kind === "removed") return [];
-    if (change.target === "tool") return toolChanges(change, best, listing, renamed);
+    if (change.target === "tool")
+      return toolChanges(change, best, listing, renamed);
     if (change.target !== "server") return itemChanges(change, best, listing);
     return change.details.flatMap((detail): ServerChange[] => {
-      const instruction = detail.kind === "removed" ? null : serverInstruction(detail);
+      const instruction =
+        detail.kind === "removed" ? null : serverInstruction(detail);
       if (!instruction) return [];
       const now = realValue(listing, change, detail.path);
       return [

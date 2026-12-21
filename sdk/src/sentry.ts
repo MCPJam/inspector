@@ -158,7 +158,11 @@ async function loadSentry(): Promise<LoadedSentry | null> {
           sendDefaultPii: false,
           sendClientReports: true,
           stackParser: sentry.defaultStackParser,
-          transport: (options) => boundary(sentry.makeNodeTransport(options), options.recordDroppedEvent),
+          transport: (options) =>
+            boundary(
+              sentry.makeNodeTransport(options),
+              options.recordDroppedEvent
+            ),
         });
         client.init();
 

@@ -100,9 +100,7 @@ export function getNumericStatus(error: unknown): number | undefined {
   }
 
   const code =
-    "code" in error && typeof error.code === "number"
-      ? error.code
-      : undefined;
+    "code" in error && typeof error.code === "number" ? error.code : undefined;
   return code;
 }
 
@@ -206,9 +204,10 @@ export function readUnsupportedVersionFailure(
     // greedy non-whitespace capture takes the sentence's period with it and
     // reports the server as offering "2025-06-18.".
     if (typeof named.message === "string") {
-      const offered = /protocol version is not supported:\s*(\d{4}-\d{2}-\d{2})/i.exec(
-        named.message
-      );
+      const offered =
+        /protocol version is not supported:\s*(\d{4}-\d{2}-\d{2})/i.exec(
+          named.message
+        );
       if (offered) {
         return { supported: [offered[1]] };
       }
@@ -435,7 +434,7 @@ export type InsufficientScopeChallenge = {
  */
 function findInCauseChain<T>(
   error: unknown,
-  visit: (node: any) => T | undefined,
+  visit: (node: any) => T | undefined
 ): T | undefined {
   const seen = new Set<unknown>();
   let current: any = error;
@@ -480,7 +479,7 @@ function isInsufficientScopeNode(node: any): boolean {
 export function isInsufficientScopeError(error: unknown): boolean {
   return (
     findInCauseChain(error, (node) =>
-      isInsufficientScopeNode(node) ? true : undefined,
+      isInsufficientScopeNode(node) ? true : undefined
     ) === true
   );
 }
@@ -502,7 +501,7 @@ export function isInsufficientScopeError(error: unknown): boolean {
  * a bare `insufficient_scope` is still a step-up request.
  */
 export function extractInsufficientScopeChallenge(
-  error: unknown,
+  error: unknown
 ): InsufficientScopeChallenge | undefined {
   return findInCauseChain(error, (node) => {
     if (!isInsufficientScopeNode(node)) return undefined;
@@ -551,7 +550,7 @@ export function extractInsufficientScopeChallenge(
  * route stamps it, so a value found here is dropped.
  */
 function httpErrorDataChallenge(
-  node: unknown,
+  node: unknown
 ): AuthChallengeSignal | undefined {
   if (!node || typeof node !== "object") return undefined;
   const { code, data } = node as {
@@ -579,7 +578,7 @@ function httpErrorDataChallenge(
  * Every field originates from the resource server. Treat it as untrusted.
  */
 export function extractAuthChallenge(
-  error: unknown,
+  error: unknown
 ): AuthChallengeSignal | undefined {
   return findInCauseChain(error, (node) => {
     const fromData = httpErrorDataChallenge(node);
@@ -617,7 +616,7 @@ export function extractAuthChallenge(
  */
 export function attachAuthChallenge(
   error: unknown,
-  challenge: AuthChallengeSignal,
+  challenge: AuthChallengeSignal
 ): void {
   if (!error || typeof error !== "object") return;
   if (extractAuthChallenge(error)) return;

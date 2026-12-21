@@ -15,7 +15,7 @@ afterEach(() => {
 describe("mcpjamUserAgent", () => {
   it("names MCPJam and its version, and keeps the old token at the end", () => {
     expect(mcpjamUserAgent("3.24.0")).toBe(
-      "MCPJam/3.24.0 (+https://mcpjam.com) MCP-Inspector/1.0",
+      "MCPJam/3.24.0 (+https://mcpjam.com) MCP-Inspector/1.0"
     );
   });
 });
@@ -23,7 +23,7 @@ describe("mcpjamUserAgent", () => {
 describe("the default User-Agent", () => {
   it("uses the SDK's own version until an app sets one", () => {
     expect(getDefaultUserAgent()).toMatch(
-      /^MCPJam\/(unknown|\d+\.\d+\.\d+\S*) \(\+https:\/\/mcpjam\.com\) MCP-Inspector\/1\.0$/,
+      /^MCPJam\/(unknown|\d+\.\d+\.\d+\S*) \(\+https:\/\/mcpjam\.com\) MCP-Inspector\/1\.0$/
     );
   });
 
@@ -31,7 +31,7 @@ describe("the default User-Agent", () => {
     setDefaultUserAgent(mcpjamUserAgent("3.24.0"));
 
     expect(getDefaultUserAgent()).toBe(
-      "MCPJam/3.24.0 (+https://mcpjam.com) MCP-Inspector/1.0",
+      "MCPJam/3.24.0 (+https://mcpjam.com) MCP-Inspector/1.0"
     );
   });
 

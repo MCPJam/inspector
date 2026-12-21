@@ -495,8 +495,9 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
 
   it.each([null, 42, "", " "])("rejects malformed harness %j", (harness) => {
     const host = { ...minimalHost("broken"), harness };
-    expect(hostCompatCatalogSchema.safeParse({ hostsById: { host } }).success)
-      .toBe(false);
+    expect(
+      hostCompatCatalogSchema.safeParse({ hostsById: { host } }).success
+    ).toBe(false);
   });
 
   it("strips unknown keys instead of failing", () => {

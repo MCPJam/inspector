@@ -22,8 +22,7 @@ export interface ContextCompactionRecordBinding {
   chatId: string;
 }
 
-export interface ContextCompactionRecordLookupOptions
-  extends Partial<ContextCompactionRecordBinding> {
+export interface ContextCompactionRecordLookupOptions extends Partial<ContextCompactionRecordBinding> {
   keys?: readonly ContextCompactionSigningKey[];
   requireSignature?: boolean;
 }
@@ -38,10 +37,7 @@ function messageParts(message: ContextCompactionMessage): unknown[] {
   return [];
 }
 
-function metadataValue(
-  value: unknown,
-  field: "compaction" | "usage"
-): unknown {
+function metadataValue(value: unknown, field: "compaction" | "usage"): unknown {
   const object = asObject(value);
   if (!object) return undefined;
   for (const key of ["providerOptions", "providerMetadata"] as const) {
@@ -97,7 +93,7 @@ function digestableToolCalls(message: ContextCompactionMessage): {
 }
 
 async function digestableMessage(
-  message: ContextCompactionMessage,
+  message: ContextCompactionMessage
 ): Promise<{ value: string; unverifiableUserMedia: boolean }> {
   const role = typeof message.role === "string" ? message.role : "";
   const media =
@@ -111,7 +107,9 @@ async function digestableMessage(
     value: JSON.stringify({
       role,
       userText: role === "user" ? digestableUserText(message) : "",
-      ...(media.fingerprints.length > 0 ? { userMedia: media.fingerprints } : {}),
+      ...(media.fingerprints.length > 0
+        ? { userMedia: media.fingerprints }
+        : {}),
       ...(mixedUserContent ? { userContent: media.ordered } : {}),
       toolCalls: role === "assistant" ? digestableToolCalls(message) : [],
     }),
@@ -129,9 +127,7 @@ async function prefixDigests(
     const digestable = await digestableMessage(message);
     hasUnverifiableUserMedia ||= digestable.unverifiableUserMedia;
     const previous = digests[digests.length - 1];
-    digests.push(
-      await sha256Hex(previous + "\n" + digestable.value),
-    );
+    digests.push(await sha256Hex(previous + "\n" + digestable.value));
     unverifiableUserMedia.push(hasUnverifiableUserMedia);
   }
   return { digests, unverifiableUserMedia };
@@ -142,7 +138,9 @@ export async function digestContextCompactionPrefix(
   covers: number
 ): Promise<string> {
   if (!Number.isSafeInteger(covers) || covers < 1 || covers > messages.length) {
-    throw new RangeError("Compaction covers must name a non-empty message prefix.");
+    throw new RangeError(
+      "Compaction covers must name a non-empty message prefix."
+    );
   }
   return (await prefixDigests(messages)).digests[covers];
 }
@@ -207,9 +205,7 @@ function bytesFromBase64Url(value: string): ArrayBuffer | undefined {
 }
 
 function validKey(key: ContextCompactionSigningKey): boolean {
-  return (
-    /^[A-Za-z0-9_-]{1,64}$/.test(key.id) && key.secret.length > 0
-  );
+  return /^[A-Za-z0-9_-]{1,64}$/.test(key.id) && key.secret.length > 0;
 }
 
 async function importHmacKey(
@@ -239,7 +235,10 @@ export async function signContextCompactionRecord(
     cryptoKey,
     signaturePayload(record, binding)
   );
-  return { ...record, sig: "v1." + key.id + "." + base64Url(new Uint8Array(signature)) };
+  return {
+    ...record,
+    sig: "v1." + key.id + "." + base64Url(new Uint8Array(signature)),
+  };
 }
 
 export async function verifyContextCompactionRecord(
@@ -310,7 +309,11 @@ function usageFromValue(value: unknown): ContextCompactionUsage | undefined {
 export function findLatestUsage(
   messages: readonly ContextCompactionMessage[]
 ): ContextCompactionUsage | undefined {
-  for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex -= 1) {
+  for (
+    let messageIndex = messages.length - 1;
+    messageIndex >= 0;
+    messageIndex -= 1
+  ) {
     const message = messages[messageIndex];
     const parts = messageParts(message);
     for (let partIndex = parts.length - 1; partIndex >= 0; partIndex -= 1) {

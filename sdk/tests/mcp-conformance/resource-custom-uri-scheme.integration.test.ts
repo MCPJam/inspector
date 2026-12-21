@@ -2,7 +2,10 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
-import type { MCPCheckId, MCPCheckResult } from "../../src/mcp-conformance/types.js";
+import type {
+  MCPCheckId,
+  MCPCheckResult,
+} from "../../src/mcp-conformance/types.js";
 import { createFixtureHandler } from "../support/dual-era-fixture.js";
 
 const CHECK: MCPCheckId = "resource-custom-uri-scheme-rfc3986";
@@ -61,7 +64,7 @@ interface RpcResponse {
 /** `version` is what the fixture answers `initialize` with, whatever was asked. */
 async function serveLegacy(
   version: string,
-  options: FixtureOptions,
+  options: FixtureOptions
 ): Promise<string> {
   const server = http.createServer((req, res) => {
     let body = "";
@@ -77,23 +80,27 @@ async function serveLegacy(
         return;
       }
       const method = request.method ?? "";
-      const result: Record<string, unknown> = {
-        initialize: {
-          protocolVersion: version,
-          capabilities: { resources: {} },
-          serverInfo: { name: "resource-scheme-fixture", version: "1.0.0" },
-        },
-        "tools/list": { tools: [] },
-        "prompts/list": { prompts: [] },
-        "resources/list": { resources: options.resources ?? [] },
-        "resources/templates/list": { resourceTemplates: options.templates ?? [] },
-        ping: {},
-      }[method] ?? {};
-      const listing = method === "resources/list"
-        ? "resources"
-        : method === "resources/templates/list"
-          ? "resourceTemplates"
-          : undefined;
+      const result: Record<string, unknown> =
+        {
+          initialize: {
+            protocolVersion: version,
+            capabilities: { resources: {} },
+            serverInfo: { name: "resource-scheme-fixture", version: "1.0.0" },
+          },
+          "tools/list": { tools: [] },
+          "prompts/list": { prompts: [] },
+          "resources/list": { resources: options.resources ?? [] },
+          "resources/templates/list": {
+            resourceTemplates: options.templates ?? [],
+          },
+          ping: {},
+        }[method] ?? {};
+      const listing =
+        method === "resources/list"
+          ? "resources"
+          : method === "resources/templates/list"
+            ? "resourceTemplates"
+            : undefined;
       if (listing !== undefined && options.failedListing === listing) {
         const reply = failedReply(options, request.id);
         res
@@ -103,9 +110,9 @@ async function serveLegacy(
           .end(reply.body);
         return;
       }
-      res.writeHead(200, { "content-type": "application/json" }).end(
-        JSON.stringify({ jsonrpc: "2.0", id: request.id, result }),
-      );
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -115,7 +122,7 @@ async function serveLegacy(
       new Promise<void>((resolve) => {
         server.closeAllConnections();
         server.close(() => resolve());
-      }),
+      })
   );
   return `http://127.0.0.1:${port}/mcp`;
 }
@@ -124,19 +131,21 @@ async function modernFetch(options: FixtureOptions): Promise<typeof fetch> {
   const handler = createFixtureHandler();
   return async (input, init) => {
     const request = new Request(input, init);
-    const requestBody = request.method === "POST"
-      ? (await request.clone().json()) as RpcRequest
-      : undefined;
+    const requestBody =
+      request.method === "POST"
+        ? ((await request.clone().json()) as RpcRequest)
+        : undefined;
     const method = request.headers.get("mcp-method") ?? requestBody?.method;
     const response = await handler.fetch(request);
     if (method !== "resources/list" && method !== "resources/templates/list") {
       return response;
     }
 
-    const original = await response.json() as RpcResponse;
+    const original = (await response.json()) as RpcResponse;
     const headers = new Headers(response.headers);
     headers.delete("content-length");
-    const listing = method === "resources/list" ? "resources" : "resourceTemplates";
+    const listing =
+      method === "resources/list" ? "resources" : "resourceTemplates";
     if (options.failedListing === listing) {
       const reply = failedReply(options, original.id);
       headers.set("content-type", reply.contentType);
@@ -155,7 +164,7 @@ async function modernFetch(options: FixtureOptions): Promise<typeof fetch> {
             : { resourceTemplates: options.templates ?? [] }),
         },
       }),
-      { status: response.status, headers },
+      { status: response.status, headers }
     );
   };
 }
@@ -169,11 +178,12 @@ function byId(checks: MCPCheckResult[]): MCPCheckResult {
 async function run(
   version: (typeof VERSIONS)[number],
   options: FixtureOptions = {},
-  checkIds: MCPCheckId[] = [CHECK],
+  checkIds: MCPCheckId[] = [CHECK]
 ) {
-  const serverUrl = version === "2026-07-28"
-    ? "http://localhost/mcp"
-    : await serveLegacy(version, options);
+  const serverUrl =
+    version === "2026-07-28"
+      ? "http://localhost/mcp"
+      : await serveLegacy(version, options);
   return new MCPConformanceTest({
     serverUrl,
     protocolVersion: version,
@@ -186,48 +196,60 @@ async function run(
 }
 
 describe("resource custom URI scheme RFC 3986", () => {
-  it.each(VERSIONS)("passes hello://greeting on %s only when the rule applies", async (version) => {
-    const result = await run(version, {
-      resources: [{ uri: "hello://greeting", name: "greeting" }],
-    });
-    expect(byId(result.checks).status).toBe(
-      version === "2025-03-26" ? "skipped" : "passed",
-    );
-    if (version === "2025-03-26") {
-      expect(byId(result.checks).skipReason).toBe("not-applicable");
+  it.each(VERSIONS)(
+    "passes hello://greeting on %s only when the rule applies",
+    async (version) => {
+      const result = await run(version, {
+        resources: [{ uri: "hello://greeting", name: "greeting" }],
+      });
+      expect(byId(result.checks).status).toBe(
+        version === "2025-03-26" ? "skipped" : "passed"
+      );
+      if (version === "2025-03-26") {
+        expect(byId(result.checks).skipReason).toBe("not-applicable");
+      }
     }
-  });
+  );
 
-  it.each(VERSIONS)("fails 1hello_x://greeting on %s only when the rule applies", async (version) => {
-    const result = await run(version, {
-      resources: [{ uri: "1hello_x://greeting", name: "greeting" }],
-    });
-    expect(byId(result.checks).status).toBe(
-      version === "2025-03-26" ? "skipped" : "failed",
-    );
-  });
+  it.each(VERSIONS)(
+    "fails 1hello_x://greeting on %s only when the rule applies",
+    async (version) => {
+      const result = await run(version, {
+        resources: [{ uri: "1hello_x://greeting", name: "greeting" }],
+      });
+      expect(byId(result.checks).status).toBe(
+        version === "2025-03-26" ? "skipped" : "failed"
+      );
+    }
+  );
 
-  it.each(VERSIONS)("skips when resources and templates are empty on %s", async (version) => {
-    const result = await run(version);
-    expect(byId(result.checks)).toMatchObject({
-      status: "skipped",
-      skipReason: "not-applicable",
-    });
-  });
+  it.each(VERSIONS)(
+    "skips when resources and templates are empty on %s",
+    async (version) => {
+      const result = await run(version);
+      expect(byId(result.checks)).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+      });
+    }
+  );
 
   it.each([
     ["hello://{greeting}", "passed"],
     ["1hello_x://{greeting}", "failed"],
     ["{scheme:2}://{greeting}", "skipped"],
-  ] as const)("checks only a literal template scheme in %s", async (uriTemplate, status) => {
-    const result = await run("2025-11-25", {
-      templates: [{ name: "greeting", uriTemplate }],
-    });
-    expect(byId(result.checks).status).toBe(status);
-    if (status === "skipped") {
-      expect(byId(result.checks).skipReason).toBe("not-applicable");
+  ] as const)(
+    "checks only a literal template scheme in %s",
+    async (uriTemplate, status) => {
+      const result = await run("2025-11-25", {
+        templates: [{ name: "greeting", uriTemplate }],
+      });
+      expect(byId(result.checks).status).toBe(status);
+      if (status === "skipped") {
+        expect(byId(result.checks).skipReason).toBe("not-applicable");
+      }
     }
-  });
+  );
 
   it.each(["resources", "resourceTemplates"] as const)(
     "does not treat a failed %s listing as an empty surface",
@@ -237,7 +259,7 @@ describe("resource custom URI scheme RFC 3986", () => {
         status: "skipped",
         skipReason: "could-not-run",
       });
-    },
+    }
   );
 
   // No revision requires resources/templates/list, so "method not found"
@@ -252,7 +274,7 @@ describe("resource custom URI scheme RFC 3986", () => {
       });
       expect(byId(result.checks).status).toBe("passed");
       expect(result.outcome).toBe("passed");
-    },
+    }
   );
 
   // 2026-07-28 answers an unknown method with HTTP 404 and -32601. The code
@@ -268,7 +290,7 @@ describe("resource custom URI scheme RFC 3986", () => {
         failedMessage: "No such operation",
       });
       expect(byId(result.checks).status).toBe("passed");
-    },
+    }
   );
 
   it.each(["2025-11-25", "2026-07-28"] as const)(
@@ -284,7 +306,7 @@ describe("resource custom URI scheme RFC 3986", () => {
         status: "skipped",
         skipReason: "could-not-run",
       });
-    },
+    }
   );
 
   it.each<[string, FixtureOptions]>([
@@ -307,37 +329,42 @@ describe("resource custom URI scheme RFC 3986", () => {
     async (_listing, options) => {
       const result = await run("2025-11-25", options);
       expect(byId(result.checks).status).toBe("failed");
-    },
+    }
   );
 
   it("does not change Resources List grading for a malformed scheme", async () => {
     const result = await run(
       "2025-11-25",
       { resources: [{ uri: "1hello_x://greeting", name: "greeting" }] },
-      ["resources-list", CHECK],
+      ["resources-list", CHECK]
     );
-    expect(result.checks.find((check) => check.id === "resources-list")?.status)
-      .toBe("passed");
+    expect(
+      result.checks.find((check) => check.id === "resources-list")?.status
+    ).toBe("passed");
     expect(byId(result.checks).status).toBe("failed");
   });
 
   // A run that tested nothing must never read as passed: on 2025-03-26 the
   // check itself carries the login wall, as an era-skipped selection does.
-  it.each(VERSIONS)("never lets a login wall pass the run on %s", async (version) => {
-    const result = await new MCPConformanceTest({
-      serverUrl: "http://127.0.0.1:1234/mcp",
-      protocolVersion: version,
-      fetchFn: async () => new Response("Authentication required", { status: 401 }),
-      checkIds: [CHECK],
-      readinessIds: [],
-      __suppressTelemetry: true,
-    }).run();
-    expect(byId(result.checks)).toMatchObject({
-      status: "skipped",
-      skipReason: "could-not-run",
-    });
-    expect(result.outcome).toBe("incomplete");
-  });
+  it.each(VERSIONS)(
+    "never lets a login wall pass the run on %s",
+    async (version) => {
+      const result = await new MCPConformanceTest({
+        serverUrl: "http://127.0.0.1:1234/mcp",
+        protocolVersion: version,
+        fetchFn: async () =>
+          new Response("Authentication required", { status: 401 }),
+        checkIds: [CHECK],
+        readinessIds: [],
+        __suppressTelemetry: true,
+      }).run();
+      expect(byId(result.checks)).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(result.outcome).toBe("incomplete");
+    }
+  );
 
   it.each([
     ["2025-03-26", "2025-03-26"],
@@ -360,17 +387,19 @@ describe("resource custom URI scheme RFC 3986", () => {
         status: "skipped",
         skipReason: "not-applicable",
         error: {
-          message: "This check applies from protocol version 2025-06-18 onward.",
+          message:
+            "This check applies from protocol version 2025-06-18 onward.",
         },
       });
-    },
+    }
   );
 
   it("preserves auth results for other checks in a mixed selection", async () => {
     const result = await new MCPConformanceTest({
       serverUrl: "http://127.0.0.1:1234/mcp",
       protocolVersion: "2025-03-26",
-      fetchFn: async () => new Response("Authentication required", { status: 401 }),
+      fetchFn: async () =>
+        new Response("Authentication required", { status: 401 }),
       checkIds: [CHECK, "resources-list"],
       readinessIds: [],
       __suppressTelemetry: true,
@@ -379,7 +408,9 @@ describe("resource custom URI scheme RFC 3986", () => {
       status: "skipped",
       skipReason: "not-applicable",
     });
-    expect(result.checks.find((check) => check.id === "resources-list")).toMatchObject({
+    expect(
+      result.checks.find((check) => check.id === "resources-list")
+    ).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
     });
@@ -402,7 +433,9 @@ describe("resource custom URI scheme RFC 3986", () => {
         message: "This check applies from protocol version 2025-06-18 onward.",
       },
     });
-    expect(result.checks.find((check) => check.id === "resources-list")).toMatchObject({
+    expect(
+      result.checks.find((check) => check.id === "resources-list")
+    ).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
     });
@@ -419,8 +452,9 @@ describe("resource custom URI scheme RFC 3986", () => {
       readinessIds: [],
       __suppressTelemetry: true,
     }).run();
-    expect(result.checks.find((check) => check.id === "resources-list")?.status)
-      .toBe("failed");
+    expect(
+      result.checks.find((check) => check.id === "resources-list")?.status
+    ).toBe("failed");
     expect(byId(result.checks)).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",

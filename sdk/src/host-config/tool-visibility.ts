@@ -21,7 +21,7 @@ import type { HostExecutionPolicy } from "./host-policy.js";
  */
 export interface ToolMetadataSource {
   getAllToolsMetadata(
-    serverId: string,
+    serverId: string
   ): Record<string, Record<string, unknown>>;
 }
 
@@ -51,7 +51,7 @@ export type ToolExposureSignals = {
  */
 export function filterAppOnlyTools(
   tools: Record<string, unknown>,
-  source: ToolMetadataSource,
+  source: ToolMetadataSource
 ): void {
   // Cache per-server metadata maps so we don't repeatedly clone them.
   const metaByServer = new Map<
@@ -87,7 +87,7 @@ export function filterAppOnlyTools(
 export function applyVisibilityPolicyAndCountSignals(
   tools: Record<string, unknown>,
   source: ToolMetadataSource,
-  policy: HostExecutionPolicy,
+  policy: HostExecutionPolicy
 ): ToolExposureSignals {
   const toolsTotalBefore = Object.keys(tools).length;
   if (policy.respectToolVisibility !== false) {
@@ -114,7 +114,7 @@ export function applyToolDescriptionOverrides<
   T extends { name: string; description?: string },
 >(
   tools: readonly T[],
-  overrides: Readonly<Record<string, string>> | undefined,
+  overrides: Readonly<Record<string, string>> | undefined
 ): { tools: T[]; applied: number; missing: string[] } {
   if (!overrides || Object.keys(overrides).length === 0) {
     return { tools: [...tools], applied: 0, missing: [] };

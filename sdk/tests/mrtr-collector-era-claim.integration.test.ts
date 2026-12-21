@@ -236,9 +236,8 @@ describe("an MRTR collector's elicitation claim follows the negotiated era", () 
     expect(
       (
         manager.getInitializationInfo("fixture")?.clientCapabilities as
-          | { elicitation?: unknown }
-          | undefined
-      )?.elicitation,
+          { elicitation?: unknown } | undefined
+      )?.elicitation
     ).toEqual({ form: {} });
     const result = (await manager.executeTool(
       "fixture",
@@ -280,7 +279,7 @@ describe("an MRTR collector's elicitation claim follows the negotiated era", () 
       )) as ToolText;
       expect(result.content[0]?.text).toBe("form:accept");
       expect(callback).toHaveBeenCalledOnce();
-    },
+    }
   );
 
   it.each([
@@ -311,7 +310,10 @@ describe("an MRTR collector's elicitation claim follows the negotiated era", () 
       expect(capabilities?.elicitation).toBeUndefined();
       const error = await manager
         .executeTool("fixture", "confirm", { topic: "fruit" })
-        .then(() => undefined, (e: unknown) => e);
+        .then(
+          () => undefined,
+          (e: unknown) => e
+        );
       expect((error as { code?: number })?.code).toBe(-32021);
       expect((error as { message?: string })?.message).toMatch(
         /client capabilities do not declare/i

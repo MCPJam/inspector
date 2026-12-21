@@ -9,7 +9,10 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { Client, CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/client";
+import {
+  Client,
+  CLIENT_CAPABILITIES_META_KEY,
+} from "@modelcontextprotocol/client";
 import {
   TasksExtListenMetaSeamError,
   resolveListenMetaTarget,
@@ -58,7 +61,11 @@ describe("declaration injection", () => {
     );
 
     const capabilities = seen?.[CLIENT_CAPABILITIES_META_KEY] as
-      | { extensions?: Record<string, unknown>; elicitation?: unknown; roots?: unknown }
+      | {
+          extensions?: Record<string, unknown>;
+          elicitation?: unknown;
+          roots?: unknown;
+        }
       | undefined;
     expect(capabilities?.extensions?.[TASKS_EXT]).toEqual({});
     // Unrelated declared capabilities survive: this widens the envelope, it
@@ -80,7 +87,9 @@ describe("declaration injection", () => {
     );
 
     const extensions = (
-      seen?.[CLIENT_CAPABILITIES_META_KEY] as { extensions?: Record<string, unknown> }
+      seen?.[CLIENT_CAPABILITIES_META_KEY] as {
+        extensions?: Record<string, unknown>;
+      }
     )?.extensions;
     expect(extensions?.["com.example/other"]).toEqual({ a: 1 });
     expect(extensions?.[TASKS_EXT]).toEqual({});
@@ -96,19 +105,17 @@ describe("declaration injection", () => {
 
     const after = readEnvelope(client);
     const capsInside = inside?.[CLIENT_CAPABILITIES_META_KEY] as
-      | { extensions?: Record<string, unknown> }
-      | undefined;
+      { extensions?: Record<string, unknown> } | undefined;
     const capsAfter = after?.[CLIENT_CAPABILITIES_META_KEY] as
-      | { extensions?: Record<string, unknown> }
-      | undefined;
+      { extensions?: Record<string, unknown> } | undefined;
 
     expect(capsInside?.extensions?.[TASKS_EXT]).toEqual({});
     // The next request on this client is NOT declared. This is what keeps the
     // opt-in per-request rather than connection-wide.
     expect(capsAfter?.extensions?.[TASKS_EXT]).toBeUndefined();
-    expect(
-      Object.prototype.hasOwnProperty.call(client, ENVELOPE_MEMBER)
-    ).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(client, ENVELOPE_MEMBER)).toBe(
+      false
+    );
   });
 
   it("restores the envelope when the call throws synchronously", () => {
@@ -118,9 +125,9 @@ describe("declaration injection", () => {
         throw new Error("boom");
       })
     ).toThrow("boom");
-    expect(
-      Object.prototype.hasOwnProperty.call(client, ENVELOPE_MEMBER)
-    ).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(client, ENVELOPE_MEMBER)).toBe(
+      false
+    );
   });
 
   it("restores the envelope when the call rejects", async () => {
@@ -130,9 +137,9 @@ describe("declaration injection", () => {
         throw new Error("late boom");
       })
     ).rejects.toThrow("late boom");
-    expect(
-      Object.prototype.hasOwnProperty.call(client, ENVELOPE_MEMBER)
-    ).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(client, ENVELOPE_MEMBER)).toBe(
+      false
+    );
   });
 });
 
@@ -157,9 +164,9 @@ describe("fail loud", () => {
     // Simulates upstream moving the request literal below an `await`, or
     // dropping the envelope from listen entirely. Either way the declaration
     // did not reach the wire, and a conforming server would answer -32021.
-    await expect(
-      withTasksExtensionEnvelope(client, {}, call)
-    ).rejects.toThrow(TasksExtListenMetaSeamError);
+    await expect(withTasksExtensionEnvelope(client, {}, call)).rejects.toThrow(
+      TasksExtListenMetaSeamError
+    );
     expect(call).toHaveBeenCalled();
   });
 

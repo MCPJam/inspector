@@ -45,7 +45,7 @@ describe("XAA diagnostic redaction", () => {
     for (const field of CONSUMED_CREDENTIAL_FIELDS) {
       expect(
         (REDACTED_DIAGNOSTIC_KEYS as readonly string[]).includes(field),
-        `${field} is consumed as live data and must not be redacted in place`,
+        `${field} is consumed as live data and must not be redacted in place`
       ).toBe(false);
     }
   });

@@ -47,8 +47,7 @@ export interface XmlDocumentLike {
  * may not catch.
  */
 export type XmlParseResult =
-  | { ok: true; document: XmlDocumentLike }
-  | { ok: false; reason: string };
+  { ok: true; document: XmlDocumentLike } | { ok: false; reason: string };
 
 export type XmlParseFn = (source: string) => XmlParseResult;
 
@@ -71,8 +70,7 @@ export interface ImageDimensions {
 }
 
 export type ImageDimensionsResult =
-  | { ok: true; dimensions: ImageDimensions }
-  | { ok: false; reason: string };
+  { ok: true; dimensions: ImageDimensions } | { ok: false; reason: string };
 
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
 
@@ -330,9 +328,11 @@ function platformParseXml(source: string): XmlParseResult {
     return { ok: false, reason: NO_XML_PARSER_REASON };
   }
   try {
-    const document = new (Parser as new () => {
-      parseFromString(text: string, type: string): XmlDocumentLike;
-    })().parseFromString(source, "image/svg+xml");
+    const document = new (
+      Parser as new () => {
+        parseFromString(text: string, type: string): XmlDocumentLike;
+      }
+    )().parseFromString(source, "image/svg+xml");
     const root = document.documentElement;
     if (root && localName(root.nodeName) === "parsererror") {
       return { ok: false, reason: "the document is not well-formed XML" };
@@ -361,7 +361,7 @@ function localName(nodeName: string): string {
  */
 function decodeSvg(
   source: string,
-  parseXml: XmlParseFn,
+  parseXml: XmlParseFn
 ): ImageDimensionsResult {
   const parsed = parseXml(source);
   if (!parsed.ok) {
@@ -435,7 +435,7 @@ function looksLikeSvg(bytes: Uint8Array): boolean {
  */
 export function readImageDimensions(
   bytes: Uint8Array,
-  options: ReadImageDimensionsOptions = {},
+  options: ReadImageDimensionsOptions = {}
 ): ImageDimensionsResult {
   if (bytes.length === 0) return { ok: false, reason: "the file is empty" };
 
@@ -445,7 +445,7 @@ export function readImageDimensions(
   if (looksLikeSvg(bytes)) {
     return decodeSvg(
       textDecoder.decode(bytes),
-      options.parseXml ?? platformParseXml,
+      options.parseXml ?? platformParseXml
     );
   }
 
@@ -458,7 +458,7 @@ export function readImageDimensions(
 /** The MIME type these bytes actually are, for contradicting a declared one. */
 export function sniffImageMimeType(
   bytes: Uint8Array,
-  options: ReadImageDimensionsOptions = {},
+  options: ReadImageDimensionsOptions = {}
 ): string | undefined {
   const result = readImageDimensions(bytes, options);
   if (!result.ok) return undefined;

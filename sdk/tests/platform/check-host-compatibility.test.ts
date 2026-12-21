@@ -60,14 +60,14 @@ function makeClient(toolMeta: Record<string, unknown>, resourceHtml: string) {
 }
 
 const verdictById = (
-  result: Awaited<ReturnType<typeof checkHostCompatibilityOperation.execute>>,
+  result: Awaited<ReturnType<typeof checkHostCompatibilityOperation.execute>>
 ) => Object.fromEntries(result.hosts.map((h) => [h.hostId, h.verdict]));
 
 describe("checkHostCompatibilityOperation — pagination", () => {
   /** Serves `tools/list` pages driven by an explicit cursor -> page script. */
   function makePagingClient(
     pageFor: (cursor: string | undefined) => Record<string, unknown>,
-    seen: Array<string | undefined>,
+    seen: Array<string | undefined>
   ) {
     const fetchMock = vi.fn(async (target: unknown, init?: RequestInit) => {
       const path = new URL(String(target)).pathname;
@@ -84,7 +84,7 @@ describe("checkHostCompatibilityOperation — pagination", () => {
       }
       return Response.json(
         { code: "NOT_FOUND", message: path },
-        { status: 404 },
+        { status: 404 }
       );
     });
     return new PlatformApiClient({
@@ -106,12 +106,12 @@ describe("checkHostCompatibilityOperation — pagination", () => {
         cursor === undefined
           ? { items: [{ name: "a", _meta: {} }], nextCursor: "" }
           : { items: [{ name: "b", _meta: {} }] },
-      seen,
+      seen
     );
 
     const result = await checkHostCompatibilityOperation.execute(
       { project: "Proj", server: "Echo" },
-      { client },
+      { client }
     );
 
     // Page two was fetched with the empty-string cursor, and the walk reached
@@ -130,12 +130,12 @@ describe("checkHostCompatibilityOperation — pagination", () => {
       const seen: Array<string | undefined> = [];
       const client = makePagingClient(
         () => ({ items: [{ name: "a", _meta: {} }], nextCursor: constant }),
-        seen,
+        seen
       );
 
       const result = await checkHostCompatibilityOperation.execute(
         { project: "Proj", server: "Echo" },
-        { client },
+        { client }
       );
 
       // Not truncated at page two; bounded by our own cap instead.
@@ -149,11 +149,11 @@ describe("checkHostCompatibilityOperation", () => {
   it("returns per-host verdicts for a widget server", async () => {
     const client = makeClient(
       { ui: { resourceUri: "ui://chart" } },
-      "<div>just markup</div>",
+      "<div>just markup</div>"
     );
     const result = await checkHostCompatibilityOperation.execute(
       { server: "Echo" },
-      { client },
+      { client }
     );
     expect(result.server.name).toBe("Echo");
     expect(result.widgets.total).toBe(1);
@@ -168,16 +168,16 @@ describe("checkHostCompatibilityOperation", () => {
   it("scans the widget HTML and surfaces capability findings", async () => {
     const client = makeClient(
       { ui: { resourceUri: "ui://chart" } },
-      "window.openai.sendFollowUpMessage()", // → needs `message`
+      "window.openai.sendFollowUpMessage()" // → needs `message`
     );
     const result = await checkHostCompatibilityOperation.execute(
       { server: "Echo" },
-      { client },
+      { client }
     );
     const cursor = result.hosts.find((h) => h.hostId === "cursor");
     expect(cursor?.verdict).toBe("degraded"); // Cursor lacks `message`
     expect(
-      cursor?.findings.some((f) => f.code === "capability_unsupported"),
+      cursor?.findings.some((f) => f.code === "capability_unsupported")
     ).toBe(true);
     // Claude supports `message` → still works.
     expect(verdictById(result).claude).toBe("works");
@@ -189,10 +189,16 @@ describe("checkHostCompatibilityOperation — tool-result sign-in challenges", (
   function makeToolsClient(tools: Array<Record<string, unknown>>) {
     const fetchMock = vi.fn(async (target: unknown) => {
       const path = new URL(String(target)).pathname;
-      if (path === "/api/v1/projects") return Response.json({ items: [PROJECT] });
-      if (/\/servers$/.test(path)) return Response.json({ items: [HTTP_SERVER] });
-      if (/\/servers\/[^/]+\/tools$/.test(path)) return Response.json({ items: tools });
-      return Response.json({ code: "NOT_FOUND", message: path }, { status: 404 });
+      if (path === "/api/v1/projects")
+        return Response.json({ items: [PROJECT] });
+      if (/\/servers$/.test(path))
+        return Response.json({ items: [HTTP_SERVER] });
+      if (/\/servers\/[^/]+\/tools$/.test(path))
+        return Response.json({ items: tools });
+      return Response.json(
+        { code: "NOT_FOUND", message: path },
+        { status: 404 }
+      );
     });
     return new PlatformApiClient({
       baseUrl: "https://api.example.com/api/v1",
@@ -208,13 +214,12 @@ describe("checkHostCompatibilityOperation — tool-result sign-in challenges", (
         host.id,
         authChallengePolicyFrom(host.mcpProfile)?.toolResultAuthChallenge ??
           AUTH_CHALLENGE_POLICY_DEFAULTS.toolResultAuthChallenge,
-      ]),
+      ])
     );
   }
 
-  const finding = (
-    host: { findings: Array<{ code: string }> } | undefined,
-  ) => host?.findings.find((f) => f.code === "tool_result_auth_challenge_ignored");
+  const finding = (host: { findings: Array<{ code: string }> } | undefined) =>
+    host?.findings.find((f) => f.code === "tool_result_auth_challenge_ignored");
 
   it("keeps top-level securitySchemes and warns exactly the passthrough hosts", async () => {
     const result = await checkHostCompatibilityOperation.execute(
@@ -227,11 +232,12 @@ describe("checkHostCompatibilityOperation — tool-result sign-in challenges", (
             securitySchemes: [{ type: "oauth2", scopes: ["orders:read"] }],
           },
         ]),
-      },
+      }
     );
     // Pinned by id, so a wrong catalog value fails here instead of moving
     // the expected set along with it.
-    const byId = (id: string) => result.hosts.find((host) => host.hostId === id);
+    const byId = (id: string) =>
+      result.hosts.find((host) => host.hostId === id);
     expect(finding(byId("claude"))).toMatchObject({ tools: ["get_orders"] });
     expect(finding(byId("chatgpt"))).toBeUndefined();
     const actions = resolvedActionById();
@@ -245,10 +251,10 @@ describe("checkHostCompatibilityOperation — tool-result sign-in challenges", (
           tools: ["get_orders"],
         });
         expect((warned as { detail: string }).detail).toMatch(
-          /as an ordinary error/,
+          /as an ordinary error/
         );
         expect((warned as { remediation: string }).remediation).toMatch(
-          /HTTP 401 and a `WWW-Authenticate: Bearer/,
+          /HTTP 401 and a `WWW-Authenticate: Bearer/
         );
       } else {
         expect(warned, host.hostId).toBeUndefined();
@@ -296,32 +302,39 @@ describe("checkHostCompatibilityOperation — tool-result sign-in challenges", (
             _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
           },
         ]),
-      },
+      }
     );
     const passthroughHost = result.hosts.find(
-      (host) => resolvedActionById()[host.hostId] === "passthrough",
+      (host) => resolvedActionById()[host.hostId] === "passthrough"
     );
     expect(finding(passthroughHost)).toMatchObject({ tools: ["get_orders"] });
   });
 
   it("says nothing for public-only tools, and never moves a verdict", async () => {
-    const tools = [{ name: "get_weather", securitySchemes: [{ type: "noauth" }] }];
+    const tools = [
+      { name: "get_weather", securitySchemes: [{ type: "noauth" }] },
+    ];
     const plain = await checkHostCompatibilityOperation.execute(
       { server: "Echo" },
-      { client: makeToolsClient([{ name: "get_weather" }]) },
+      { client: makeToolsClient([{ name: "get_weather" }]) }
     );
     const declared = await checkHostCompatibilityOperation.execute(
       { server: "Echo" },
-      { client: makeToolsClient(tools) },
+      { client: makeToolsClient(tools) }
     );
-    expect(declared.hosts.every((host) => finding(host) === undefined)).toBe(true);
+    expect(declared.hosts.every((host) => finding(host) === undefined)).toBe(
+      true
+    );
     const withOAuth = await checkHostCompatibilityOperation.execute(
       { server: "Echo" },
       {
         client: makeToolsClient([
-          { name: "get_orders", securitySchemes: [{ type: "oauth2", scopes: [] }] },
+          {
+            name: "get_orders",
+            securitySchemes: [{ type: "oauth2", scopes: [] }],
+          },
         ]),
-      },
+      }
     );
     expect(verdictById(withOAuth)).toEqual(verdictById(plain));
   });
@@ -345,25 +358,30 @@ describe("toolResultAuthChallengeFindings", () => {
       provenance: "assumed",
       tools: ["get_orders"],
     });
-    expect(warned!.detail).toContain("Example Host shows a tool result carrying");
+    expect(warned!.detail).toContain(
+      "Example Host shows a tool result carrying"
+    );
   });
 
   it("carries the host's provenance when passthrough is stated", () => {
     const [warned] = toolResultAuthChallengeFindings(
       [OAUTH_TOOL],
-      host({ toolResultAuthChallenge: "passthrough" }),
+      host({ toolResultAuthChallenge: "passthrough" })
     );
     expect(warned?.provenance).toBe("vendor-doc");
   });
 
-  it.each(["prompt", "notify"])("does not warn a host that acts on it (%s)", (action) => {
-    expect(
-      toolResultAuthChallengeFindings(
-        [OAUTH_TOOL],
-        host({ toolResultAuthChallenge: action }),
-      ),
-    ).toEqual([]);
-  });
+  it.each(["prompt", "notify"])(
+    "does not warn a host that acts on it (%s)",
+    (action) => {
+      expect(
+        toolResultAuthChallengeFindings(
+          [OAUTH_TOOL],
+          host({ toolResultAuthChallenge: action })
+        )
+      ).toEqual([]);
+    }
+  );
 
   it("does not warn when no tool resolves to oauth2", () => {
     expect(
@@ -373,8 +391,8 @@ describe("toolResultAuthChallengeFindings", () => {
           { name: "b", securitySchemes: [{ type: "noauth" }] },
           { name: "c", securitySchemes: "oauth2" },
         ],
-        host(),
-      ),
+        host()
+      )
     ).toEqual([]);
   });
 });

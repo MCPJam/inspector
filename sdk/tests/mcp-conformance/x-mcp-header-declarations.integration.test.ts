@@ -45,7 +45,7 @@ async function serveTools(
      * caught looping.
      */
     cycleCursors?: { pages: number };
-  } = {},
+  } = {}
 ): Promise<string> {
   const pageSize = options.pageSize ?? Math.max(tools.length, 1);
   const httpServer = http.createServer((req, res) => {
@@ -61,9 +61,7 @@ async function serveTools(
       }
       const reply = (result: unknown) => {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({ jsonrpc: "2.0", id: frame.id, result }),
-        );
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result }));
       };
       if (frame.method === "server/discover") {
         reply({
@@ -104,16 +102,16 @@ async function serveTools(
           jsonrpc: "2.0",
           id: frame.id,
           error: { code: -32601, message: `no handler for ${frame.method}` },
-        }),
+        })
       );
     });
   });
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const { port } = httpServer.address() as AddressInfo;
   closers.push(
-    () => new Promise<void>((resolve) => httpServer.close(() => resolve())),
+    () => new Promise<void>((resolve) => httpServer.close(() => resolve()))
   );
   return `http://127.0.0.1:${port}/mcp`;
 }
@@ -124,7 +122,7 @@ const objectSchema = (properties: Record<string, unknown>) => ({
 });
 
 async function runCheck(
-  serverUrl: string,
+  serverUrl: string
 ): Promise<{ check: MCPCheckResult; passed: boolean }> {
   const result = await new MCPConformanceTest({
     serverUrl,
@@ -185,7 +183,10 @@ describe("tools-x-mcp-header-declarations-valid", () => {
     expect(check.error?.message).toMatch(/exclude them from tools\/list/);
     expect(check.details).toMatchObject({
       violations: [
-        { tool: "execute-sql", reason: expect.stringContaining("statically reachable") },
+        {
+          tool: "execute-sql",
+          reason: expect.stringContaining("statically reachable"),
+        },
       ],
     });
     expect(passed).toBe(false);
@@ -283,7 +284,7 @@ describe("tools-x-mcp-header-declarations-valid", () => {
           }),
         },
       ],
-      { pageSize: 1 },
+      { pageSize: 1 }
     );
 
     const { check } = await runCheck(serverUrl);
@@ -322,7 +323,9 @@ describe("tools-x-mcp-header-declarations-valid", () => {
     const serverUrl = await serveTools([], { capabilities: {} });
     const { check, passed } = await runCheck(serverUrl);
     expect(check.status).toBe("skipped");
-    expect(check.error?.message).toMatch(/does not advertise the tools capability/);
+    expect(check.error?.message).toMatch(
+      /does not advertise the tools capability/
+    );
     expect(passed).toBe(true);
   });
 
@@ -365,10 +368,10 @@ describe("x-mcp-header advice", () => {
     }).run();
 
     expect(result.checks.find((entry) => entry.id === CHECK_ID)?.status).toBe(
-      "failed",
+      "failed"
     );
     expect(
-      result.readiness?.find((entry) => /x-mcp-header/.test(entry.id)),
+      result.readiness?.find((entry) => /x-mcp-header/.test(entry.id))
     ).toBeUndefined();
   });
 });

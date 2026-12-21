@@ -272,7 +272,10 @@ describe("runSuiteFile on a case engine", () => {
       // stop cancels the iteration.
       caseEngine: async (input) => {
         await input.beforeIteration?.(1);
-        const error = await generateText({ model: input.createModel(), prompt: "Read note 7" }).then(
+        const error = await generateText({
+          model: input.createModel(),
+          prompt: "Read note 7",
+        }).then(
           () => "no refusal",
           (cause: unknown) => String(cause)
         );
@@ -298,9 +301,14 @@ describe("runSuiteFile on a case engine", () => {
     );
 
     expect(result.termination).toBe("stopped");
-    expect(result.cases[0]?.iterations[0]).toMatchObject({ status: "failed", refusal: "credentials" });
+    expect(result.cases[0]?.iterations[0]).toMatchObject({
+      status: "failed",
+      refusal: "credentials",
+    });
     // The event keeps the engine's status, as the SDK's own path sends it.
-    expect(events.find((event) => event.type === "iterationFinish")).toMatchObject({
+    expect(
+      events.find((event) => event.type === "iterationFinish")
+    ).toMatchObject({
       status: "cancelled",
       passed: false,
     });
@@ -350,10 +358,14 @@ describe("runSuiteFile on a case engine", () => {
       "iterationFinish:1",
       "iterationFinish:2",
     ]);
-    expect(events.find((event) => event.type === "iterationFinish")).toMatchObject({
+    expect(
+      events.find((event) => event.type === "iterationFinish")
+    ).toMatchObject({
       status: "completed",
       passed: true,
-      evaluatorResults: [expect.objectContaining({ evaluatorId: "predicate:read" })],
+      evaluatorResults: [
+        expect.objectContaining({ evaluatorId: "predicate:read" }),
+      ],
     });
     expect(events.find((event) => event.type === "runFinish")).toMatchObject({
       iterations: { finished: 2, passed: 2 },

@@ -39,7 +39,9 @@ export function eraGate(
   protocolVersion: string | undefined
 ): MCPCheckResult | undefined {
   const message = notApplicableMessage(check.id, era, protocolVersion);
-  return message === undefined ? undefined : notApplicableResult(check, message);
+  return message === undefined
+    ? undefined
+    : notApplicableResult(check, message);
 }
 
 /** Timeouts in a row after which the remaining client checks are skipped. */
@@ -183,7 +185,8 @@ export async function runSelectedClientChecks(
         continue;
       }
       if (
-        (result.status !== "skipped" || result.details?.serverAnswered === true) &&
+        (result.status !== "skipped" ||
+          result.details?.serverAnswered === true) &&
         !CONNECTION_DATA_CHECK_IDS.has(check.id)
       ) {
         timeoutStreak = 0;

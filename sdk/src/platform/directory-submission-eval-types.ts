@@ -74,8 +74,10 @@ export interface PlatformDirectorySubmissionEvalResult {
   }>;
 }
 
-export interface PlatformDirectorySubmissionEvals
-  extends Omit<PlatformDirectorySubmissionEvalLink, "replayed"> {
+export interface PlatformDirectorySubmissionEvals extends Omit<
+  PlatformDirectorySubmissionEvalLink,
+  "replayed"
+> {
   /** Empty until a run is linked. */
   results: PlatformDirectorySubmissionEvalResult[];
   /** The run has more iterations than one read returns; the eval run holds them all. */
@@ -109,7 +111,12 @@ export interface PlatformDirectorySubmissionEvalImport {
   skipped: Array<{
     list: PlatformDirectoryEvalCaseList;
     index: number;
-    reason: "not_an_object" | "missing_prompt" | "missing_expectation" | "too_long" | "over_limit";
+    reason:
+      | "not_an_object"
+      | "missing_prompt"
+      | "missing_expectation"
+      | "too_long"
+      | "over_limit";
   }>;
 }
 

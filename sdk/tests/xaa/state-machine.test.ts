@@ -1485,7 +1485,9 @@ describe("createXAAStateMachine", () => {
         )
       ).toBeDefined();
       expect(
-        state.infoLogs?.find((log) => log.id === "xaa-resource-metadata-skipped")
+        state.infoLogs?.find(
+          (log) => log.id === "xaa-resource-metadata-skipped"
+        )
       ).toBeDefined();
       expect(
         state.infoLogs?.find((log) => log.id === "xaa-authz-metadata-skipped")
@@ -1557,7 +1559,9 @@ describe("createXAAStateMachine", () => {
       await machine.proceedToNextStep();
       expect(state.currentStep).toBe("received_resource_metadata");
       expect(
-        state.infoLogs?.find((log) => log.id === "xaa-resource-metadata-skipped")
+        state.infoLogs?.find(
+          (log) => log.id === "xaa-resource-metadata-skipped"
+        )
       ).toBeDefined();
       expect(
         externalUrls.some((u) => u.includes("oauth-protected-resource"))

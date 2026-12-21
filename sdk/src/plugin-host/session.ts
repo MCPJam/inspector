@@ -32,10 +32,7 @@ export interface PluginOperation {
   instanceId: string;
   generation: number;
   origin:
-    | PluginInstanceIdentity["origin"]["kind"]
-    | "app"
-    | "model"
-    | "mention";
+    PluginInstanceIdentity["origin"]["kind"] | "app" | "model" | "mention";
   phase: PluginOperationPhase;
   dispatched: boolean;
   activation: boolean;

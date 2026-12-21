@@ -21,18 +21,13 @@ describe("context compaction cuts and views", () => {
   it("cuts before the latest assistant tool call and preserves its complete group", () => {
     const cut = findCompactionCut(contextCompactionFixtureMessages, false);
     expect(cut).toBe(3);
-    expect(contextCompactionFixtureMessages.slice(cut).map((message) => message.role)).toEqual([
-      "assistant",
-      "tool",
-      "assistant",
-      "user",
-    ]);
+    expect(
+      contextCompactionFixtureMessages.slice(cut).map((message) => message.role)
+    ).toEqual(["assistant", "tool", "assistant", "user"]);
   });
 
   it("leaves the previous turn's final answer out of the first-step summary", () => {
-    expect(
-      findCompactionCut(contextCompactionFixtureMessages, true)
-    ).toBe(5);
+    expect(findCompactionCut(contextCompactionFixtureMessages, true)).toBe(5);
   });
 
   it("rejects cuts that separate a tool call from its result", () => {
@@ -72,27 +67,22 @@ describe("context compaction cuts and views", () => {
       buildCompactedContextView(
         messages,
         { ...record, covers: 2 },
-        createSummary,
-      ),
+        createSummary
+      )
     ).toThrow("cannot separate a tool call from its result");
     expect(() =>
-      buildContextCompactionSummaryInput(
-        messages,
-        undefined,
-        2,
-        createSummary,
-      ),
+      buildContextCompactionSummaryInput(messages, undefined, 2, createSummary)
     ).toThrow("cannot separate a tool call from its result");
     expect(() =>
       buildContextCompactionSummaryInput(
         messages,
         { ...record, covers: 2 },
         3,
-        createSummary,
-      ),
+        createSummary
+      )
     ).toThrow("cannot separate a tool call from its result");
     expect(
-      buildContextCompactionSummaryInput(messages, undefined, 3, createSummary),
+      buildContextCompactionSummaryInput(messages, undefined, 3, createSummary)
     ).toEqual(messages.slice(0, 3));
   });
 
@@ -148,9 +138,7 @@ describe("context compaction cuts and views", () => {
   });
 
   it("preserves the newest user message when it is inside the summarized prefix", () => {
-    const messages = contextCompactionFixtureMessages.map(
-      (message) => message
-    );
+    const messages = contextCompactionFixtureMessages.map((message) => message);
     const wideRecord = { ...record, covers: messages.length };
     const view = buildCompactedContextView(
       messages,
@@ -174,7 +162,7 @@ describe("context compaction cuts and views", () => {
       (value): ContextCompactionMessage => ({
         role: "user",
         content: `<summary>${value.summary}</summary>`,
-      }),
+      })
     );
 
     expect(input).toEqual([
@@ -193,12 +181,10 @@ describe("context compaction cuts and views", () => {
       })
     );
     expect(view).toHaveLength(
-      1 + contextCompactionFixtureMessages.length - record.covers,
+      1 + contextCompactionFixtureMessages.length - record.covers
     );
     expect(view[0].content).toBe("The user compared options.");
-    expect(view[1]).toBe(
-      contextCompactionFixtureMessages[record.covers],
-    );
+    expect(view[1]).toBe(contextCompactionFixtureMessages[record.covers]);
   });
 
   it("rejects a cut that cannot name a leading prefix", () => {

@@ -61,7 +61,11 @@ describe("Tool Input Schemas Valid with no tool (7.S1)", () => {
   it.each(["2025-11-25", "2026-07-28"])(
     "is not applicable when %s lists no tools",
     async (protocolVersion) => {
-      const check = await run("tools-input-schemas-valid", protocolVersion, NONE);
+      const check = await run(
+        "tools-input-schemas-valid",
+        protocolVersion,
+        NONE
+      );
       expect(check).toMatchObject({
         status: "skipped",
         skipReason: "not-applicable",

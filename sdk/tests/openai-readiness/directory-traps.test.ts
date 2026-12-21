@@ -156,18 +156,27 @@ describe("UI checks exercised by the hosted reviewer emulator", () => {
   it("keeps a hosted run incomplete until its widget tools are rehearsed", () => {
     const findings = run(withTemplate).findings;
     expect(directoryVerdict(findings, { path: "hosted" })).toMatchObject({
-      verdict: "incomplete", failing: [], undetermined: [...UNGATHERED].sort(), notCheckedOnPath: [...DECISIONS].sort(),
+      verdict: "incomplete",
+      failing: [],
+      undetermined: [...UNGATHERED].sort(),
+      notCheckedOnPath: [...DECISIONS].sort(),
     });
     expect(directoryVerdict(findings, { path: "cli" })).toMatchObject({
-      verdict: "ready", undetermined: [], notCheckedOnPath: [...UNGATHERED, ...DECISIONS].sort(),
+      verdict: "ready",
+      undetermined: [],
+      notCheckedOnPath: [...UNGATHERED, ...DECISIONS].sort(),
     });
   });
 
   it("can require an emulator check even on a CLI-only static run", () => {
     const verdict = directoryVerdict(run(withTemplate).findings, {
-      path: "cli", checkGate: { failOn: ["openai.ui.csp-exact"] },
+      path: "cli",
+      checkGate: { failOn: ["openai.ui.csp-exact"] },
     });
-    expect(verdict).toMatchObject({ verdict: "incomplete", undetermined: ["openai.ui.csp-exact"] });
+    expect(verdict).toMatchObject({
+      verdict: "incomplete",
+      undetermined: ["openai.ui.csp-exact"],
+    });
   });
 
   it("grades a template whose evidence a caller did supply", () => {

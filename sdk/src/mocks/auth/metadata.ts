@@ -92,7 +92,10 @@ export function mockResourceMetadataAt(
  * `resource` names a sibling of the mock's URL, never a prefix of it, so a
  * client that checks it must refuse it.
  */
-export function protectedResourceMetadata(settings: MockAuthSettings, urls: MockAuthUrls): Record<string, unknown> {
+export function protectedResourceMetadata(
+  settings: MockAuthSettings,
+  urls: MockAuthUrls
+): Record<string, unknown> {
   const wrong = mockAuthFaultOn(settings.faults, "wrong-resource-in-metadata");
   return {
     resource: wrong ? `${urls.resource}-elsewhere` : urls.resource,
@@ -127,12 +130,21 @@ export function authorizationServerMetadata(
     ...(options.revocation && { revocation_endpoint: urls.revoke }),
     scopes_supported: settings.scopes.map((scope) => scope.name),
     response_types_supported: ["code"],
-    grant_types_supported: ["authorization_code", ...(tokens.refreshTokens ? ["refresh_token"] : [])],
+    grant_types_supported: [
+      "authorization_code",
+      ...(tokens.refreshTokens ? ["refresh_token"] : []),
+    ],
     ...(!mockAuthFaultOn(faults, "no-pkce-in-metadata") && {
       code_challenge_methods_supported: ["S256"],
     }),
-    token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
-    ...(registration.clientIdMetadataDocuments && { client_id_metadata_document_supported: true }),
+    token_endpoint_auth_methods_supported: [
+      "none",
+      "client_secret_basic",
+      "client_secret_post",
+    ],
+    ...(registration.clientIdMetadataDocuments && {
+      client_id_metadata_document_supported: true,
+    }),
     authorization_response_iss_parameter_supported: true,
   };
 }

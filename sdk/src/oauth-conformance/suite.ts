@@ -7,7 +7,9 @@ import type {
   OAuthConformanceSuiteResult,
 } from "./types.js";
 
-function deriveLabel(merged: OAuthConformanceConfig & { label?: string }): string {
+function deriveLabel(
+  merged: OAuthConformanceConfig & { label?: string }
+): string {
   if (merged.label) {
     return merged.label;
   }
@@ -18,7 +20,7 @@ function deriveLabel(merged: OAuthConformanceConfig & { label?: string }): strin
 function buildSuiteSummary(
   results: Array<ConformanceResult & { label: string }>,
   passed: boolean,
-  serverUrl: string,
+  serverUrl: string
 ): string {
   const total = results.length;
   const passedCount = results.filter((r) => r.passed).length;
@@ -141,7 +143,7 @@ export class OAuthConformanceSuite {
     // incomplete flow is not a pass either — it established nothing — so the
     // suite is green only when every flow passed or was inapplicable.
     const passed = results.every(
-      (r) => r.outcome === "passed" || r.outcome === "not-applicable",
+      (r) => r.outcome === "passed" || r.outcome === "not-applicable"
     );
 
     return {

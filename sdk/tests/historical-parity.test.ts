@@ -209,7 +209,9 @@ describe("parity corpus manifest", () => {
         return value;
       });
       for (const key of keys) {
-        expect(allowed.has(key), `${file.path} carries key "${key}"`).toBe(true);
+        expect(allowed.has(key), `${file.path} carries key "${key}"`).toBe(
+          true
+        );
       }
       // A URL anywhere would be a server identity that slipped the allowlist.
       expect(raw.toLowerCase()).not.toContain("http");

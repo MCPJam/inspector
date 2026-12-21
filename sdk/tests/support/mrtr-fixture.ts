@@ -10,7 +10,12 @@
  * assert against.
  */
 
-import { acceptedContent, createMcpHandler, inputRequired, McpServer } from "@modelcontextprotocol/server";
+import {
+  acceptedContent,
+  createMcpHandler,
+  inputRequired,
+  McpServer,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 export const MRTR_FIXTURE_INFO = {
@@ -41,7 +46,7 @@ export function buildMrtrFixtureServer(): McpServer {
     async ({ topic }, ctx) => {
       const answered = acceptedContent<{ answer: string }>(
         ctx.mcpReq.inputResponses,
-        "q",
+        "q"
       );
       if (!answered) {
         return inputRequired({
@@ -57,7 +62,7 @@ export function buildMrtrFixtureServer(): McpServer {
       return {
         content: [{ type: "text" as const, text: `answer:${answered.answer}` }],
       };
-    },
+    }
   );
 
   // Tool with an outputSchema, to exercise reconstructed output validation.
@@ -71,7 +76,7 @@ export function buildMrtrFixtureServer(): McpServer {
     async (_args, ctx) => {
       const answered = acceptedContent<{ answer: string }>(
         ctx.mcpReq.inputResponses,
-        "q",
+        "q"
       );
       if (!answered) {
         return inputRequired({
@@ -88,7 +93,7 @@ export function buildMrtrFixtureServer(): McpServer {
         content: [{ type: "text" as const, text: answered.answer }],
         structuredContent: { answer: answered.answer },
       };
-    },
+    }
   );
 
   // Tool that requests URL-mode input. The server SDK enforces the mode-aware
@@ -119,7 +124,7 @@ export function buildMrtrFixtureServer(): McpServer {
       return {
         content: [{ type: "text" as const, text: `consent:${consent.action}` }],
       };
-    },
+    }
   );
 
   // Prompt that requests input then embeds it.
@@ -132,7 +137,7 @@ export function buildMrtrFixtureServer(): McpServer {
     async (_args, ctx) => {
       const answered = acceptedContent<{ answer: string }>(
         ctx.mcpReq.inputResponses,
-        "q",
+        "q"
       );
       if (!answered) {
         return inputRequired({
@@ -149,11 +154,14 @@ export function buildMrtrFixtureServer(): McpServer {
         messages: [
           {
             role: "user" as const,
-            content: { type: "text" as const, text: `prompt:${answered.answer}` },
+            content: {
+              type: "text" as const,
+              text: `prompt:${answered.answer}`,
+            },
           },
         ],
       };
-    },
+    }
   );
 
   // Resource that requests input then returns content.
@@ -164,7 +172,7 @@ export function buildMrtrFixtureServer(): McpServer {
     async (_uri, ctx) => {
       const answered = acceptedContent<{ answer: string }>(
         ctx.mcpReq.inputResponses,
-        "q",
+        "q"
       );
       if (!answered) {
         return inputRequired({
@@ -186,7 +194,7 @@ export function buildMrtrFixtureServer(): McpServer {
           },
         ],
       };
-    },
+    }
   );
 
   return server;

@@ -306,7 +306,7 @@ describe("findRawTaskStates", () => {
         frame(4, "t1", "completed", { result: {} }),
       ],
       "t1",
-      GETS,
+      GETS
     );
     expect(states.map((state) => state.status)).toEqual([
       "working",
@@ -317,14 +317,14 @@ describe("findRawTaskStates", () => {
 
   it("ignores frames for another task and non-task results", () => {
     expect(findRawTaskStates([frame(1, "t2", "working")], "t1", GETS)).toEqual(
-      [],
+      []
     );
     expect(
       findRawTaskStates(
         [{ jsonrpc: "2.0", id: 1, result: { tools: [] } }],
         "t1",
-        GETS,
-      ),
+        GETS
+      )
     ).toEqual([]);
   });
 
@@ -338,15 +338,15 @@ describe("findRawTaskStates", () => {
       findRawTaskStates(
         [{ jsonrpc: "2.0", id: 1, result: { taskId: "t1" } }],
         "t1",
-        GETS,
-      ),
+        GETS
+      )
     ).toHaveLength(1);
     expect(
       findRawTaskStates(
         [{ jsonrpc: "2.0", id: 1, result: { taskId: "t1", status: 42 } }],
         "t1",
-        GETS,
-      ),
+        GETS
+      )
     ).toHaveLength(1);
   });
 
@@ -358,11 +358,15 @@ describe("findRawTaskStates", () => {
     const states = findRawTaskStates(
       [
         // id 9 is the `tools/call`, not a `tasks/get`.
-        { jsonrpc: "2.0", id: 9, result: { resultType: "task", taskId: "t1", status: "completed" } },
+        {
+          jsonrpc: "2.0",
+          id: 9,
+          result: { resultType: "task", taskId: "t1", status: "completed" },
+        },
         frame(1, "t1", "completed", { result: { content: [] } }),
       ],
       "t1",
-      GETS,
+      GETS
     );
     expect(states).toHaveLength(1);
     expect(states[0].result).toBeDefined();
@@ -376,7 +380,7 @@ describe("findRawTaskStates", () => {
         { jsonrpc: "2.0", id: "2", method: "tasks/get" },
         { jsonrpc: "2.0", method: "notifications/initialized" },
       ],
-      "tasks/get",
+      "tasks/get"
     );
     // Ids compare as strings: JSON-RPC permits either type, and a run that
     // numbered its requests must not miss a server echoing them as strings.
@@ -395,8 +399,9 @@ describe("task status is judged, not coerced", () => {
   });
 
   it("rejects a non-string status, naming the type", () => {
-    expect(validateTaskStatusPayload({ taskId: "t1", status: 42 }).violations[0])
-      .toContain("must be a string");
+    expect(
+      validateTaskStatusPayload({ taskId: "t1", status: 42 }).violations[0]
+    ).toContain("must be a string");
   });
 
   it("rejects an unrecognised status, including near-miss typos", () => {
@@ -409,13 +414,20 @@ describe("task status is judged, not coerced", () => {
   it("accepts every member of the enum", () => {
     for (const status of ["working", "cancelled"]) {
       expect(
-        validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status }).violations,
+        validateTaskStatusPayload({
+          taskId: "t1",
+          resultType: "complete",
+          status,
+        }).violations
       ).toEqual([]);
     }
     // The three with payload obligations still get them enforced.
     expect(
-      validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status: "completed" })
-        .violations[0],
+      validateTaskStatusPayload({
+        taskId: "t1",
+        resultType: "complete",
+        status: "completed",
+      }).violations[0]
     ).toContain("`result`");
   });
 });
@@ -426,7 +438,7 @@ describe("completion acknowledgements", () => {
     // a PASS from the check whose whole job is to confirm the acknowledgement.
     for (const ack of ["ok", 42, null, true]) {
       expect(
-        validateCompletionAck(ack, "tasks/update").violations[0],
+        validateCompletionAck(ack, "tasks/update").violations[0]
       ).toContain("did not return a result object");
     }
   });
@@ -435,15 +447,15 @@ describe("completion acknowledgements", () => {
     expect(
       validateCompletionAck(
         { resultType: "complete", status: "completed" },
-        "tasks/cancel",
-      ).violations[0],
+        "tasks/cancel"
+      ).violations[0]
     ).toContain("status");
   });
 
   it("rejects a present-but-wrong resultType, which misdirects the client", () => {
     expect(
       validateCompletionAck({ resultType: "task" }, "tasks/update")
-        .violations[0],
+        .violations[0]
     ).toContain('rather than "complete"');
   });
 
@@ -478,7 +490,7 @@ describe("completion acknowledgements", () => {
 
   it("passes when the raw frame carries the required resultType", () => {
     expect(
-      validateCompletionAck({}, "tasks/cancel", { resultType: "complete" }),
+      validateCompletionAck({}, "tasks/cancel", { resultType: "complete" })
     ).toEqual({ violations: [], warnings: [] });
   });
 
@@ -486,8 +498,8 @@ describe("completion acknowledgements", () => {
     expect(
       validateCompletionAck(
         { resultType: "complete", _meta: { trace: "x" } },
-        "tasks/cancel",
-      ),
+        "tasks/cancel"
+      )
     ).toEqual({ violations: [], warnings: [] });
   });
 });
@@ -791,8 +803,11 @@ describe("MCPTasksConformanceTest", () => {
     expect(
       result.checks
         .filter((c) => c.skipReason === "could-not-run")
-        .map((c) => c.id),
-    ).toEqual(["tasks-created-task-readable", "tasks-listen-no-progress-or-log"]);
+        .map((c) => c.id)
+    ).toEqual([
+      "tasks-created-task-readable",
+      "tasks-listen-no-progress-or-log",
+    ]);
     expect(result.outcome).toBe("incomplete");
     expect(result.passed).toBe(false);
     expect(result.discovery).toMatchObject({
@@ -849,7 +864,10 @@ describe("MCPTasksConformanceTest", () => {
         log("send", { method: "tools/call", id: 1 });
         log("receive", { id: 1, error: { code: -32000, message: "retry" } });
         log("send", { method: "tools/list", id: 2 });
-        log("receive", { id: 2, result: { resultType: "complete", tools: [] } });
+        log("receive", {
+          id: 2,
+          result: { resultType: "complete", tools: [] },
+        });
         log("send", { method: "tools/call", id: 3 });
         log("receive", { id: 3, result: task });
         return {
@@ -864,7 +882,9 @@ describe("MCPTasksConformanceTest", () => {
         checkIds: ["tasks-undeclared-creation-refused"],
       },
     });
-    expect(statusMap(result)["tasks-undeclared-creation-refused"]).toBe("failed");
+    expect(statusMap(result)["tasks-undeclared-creation-refused"]).toBe(
+      "failed"
+    );
   });
 
   it("fails when an undeclared tools/call smuggles a task through the manager's _meta stash", async () => {
@@ -1197,7 +1217,11 @@ describe("MCPTasksConformanceTest", () => {
     expect(guidance).toContain("--tool-name");
     expect(guidance).toContain("long_job");
     expect(result.checks.filter(isMissingInputCheck)).toHaveLength(19);
-    expect(scoreFromTasksResult(result)).toMatchObject({ score: 100, outcome: "passed", failed: 0 });
+    expect(scoreFromTasksResult(result)).toMatchObject({
+      score: 100,
+      outcome: "passed",
+      failed: 0,
+    });
   });
 
   it("shows a call that fails on args its schema rejects as a setup gap", async () => {
@@ -1890,13 +1914,15 @@ describe("undeclared task requests (-32021)", () => {
   });
 });
 
-
 it("propagates caller cancellation instead of reporting a connection failure", async () => {
   const controller = new AbortController();
   const reason = new Error("run deadline reached");
   controller.abort(reason);
   vi.spyOn(operations, "withEphemeralClient").mockRejectedValueOnce(reason);
-  await expect(new MCPTasksConformanceTest({
-    url: "https://example.test/mcp", signal: controller.signal,
-  }).run()).rejects.toBe(reason);
+  await expect(
+    new MCPTasksConformanceTest({
+      url: "https://example.test/mcp",
+      signal: controller.signal,
+    }).run()
+  ).rejects.toBe(reason);
 });

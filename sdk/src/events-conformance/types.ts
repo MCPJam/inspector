@@ -10,7 +10,10 @@
  * `{}` or NotFound, a grant clamped UP to a server minimum.
  */
 
-import type { ConformanceRunOutcome, ConformanceSkipReason } from "../conformance-outcome.js";
+import type {
+  ConformanceRunOutcome,
+  ConformanceSkipReason,
+} from "../conformance-outcome.js";
 import type { EventsProfileId } from "../events/profiles.js";
 
 export const EVENTS_CHECK_IDS = [

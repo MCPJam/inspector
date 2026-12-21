@@ -29,7 +29,7 @@ export function addInfoLog(
   id: string,
   label: string,
   data: any,
-  options: AddInfoLogOptions = {},
+  options: AddInfoLogOptions = {}
 ): Array<InfoLogEntry> {
   const { level = "info", error } = options;
 
@@ -55,7 +55,7 @@ export function addResourceMismatchWarning(
   state: OAuthFlowState,
   infoLogs: Array<InfoLogEntry>,
   decision: ResourceIndicatorDecision | undefined,
-  serverUrl: string | undefined,
+  serverUrl: string | undefined
 ): Array<InfoLogEntry> {
   if (
     !decision ||
@@ -86,7 +86,7 @@ export function addResourceMismatchWarning(
           ? "The flow will send this interoperability-safe resource, but it is not RFC 9728 compliant and strict conformance surfaces will reject it."
           : "The debugger will send the advertised resource as-is so you can observe real behavior, but MCP clients — including MCPJam's Quick OAuth and the official MCP SDK — validate it against the server URL and will refuse to connect.",
     },
-    { level: "warning" },
+    { level: "warning" }
   );
 }
 
@@ -99,7 +99,7 @@ export function addChallengeStatusWarning(
   state: OAuthFlowState,
   infoLogs: Array<InfoLogEntry> | undefined,
   step: OAuthFlowStep,
-  response: { status: number; statusText?: string },
+  response: { status: number; statusText?: string }
 ): Array<InfoLogEntry> {
   return addInfoLog(
     { ...state, infoLogs },
@@ -113,7 +113,7 @@ export function addChallengeStatusWarning(
       Expected: "401 Unauthorized",
       Note: "The server sent a WWW-Authenticate Bearer challenge, so the debugger continues OAuth discovery from it. MCP requires 401 here — clients that decide to authenticate from the status code alone, including the official MCP SDK, will not start OAuth against this server.",
     },
-    { level: "warning" },
+    { level: "warning" }
   );
 }
 
@@ -140,7 +140,7 @@ export function toLogErrorDetails(error: unknown): LogErrorDetails {
 
 export function markLatestHttpEntryAsError(
   history: OAuthFlowState["httpHistory"],
-  error: LogErrorDetails,
+  error: LogErrorDetails
 ): Array<HttpHistoryEntry> | undefined {
   if (!history || history.length === 0) {
     return history || undefined;

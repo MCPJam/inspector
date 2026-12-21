@@ -117,7 +117,9 @@ describe("the verified read cache", () => {
     for (let i = 0; i < 5; i += 1) {
       rememberVerifiedText(manager, "s", `file://${i}`, "sha256:d", text);
     }
-    expect(cachedVerifiedText(manager, "s", "file://0", "sha256:d")).toBeUndefined();
+    expect(
+      cachedVerifiedText(manager, "s", "file://0", "sha256:d")
+    ).toBeUndefined();
     for (let i = 1; i < 5; i += 1) {
       expect(cachedVerifiedText(manager, "s", `file://${i}`, "sha256:d")).toBe(
         text
@@ -135,7 +137,9 @@ describe("the verified read cache", () => {
     expect(cachedVerifiedText(manager, "s", "file://0", "sha256:d")).toBe("t");
     rememberVerifiedText(manager, "s", "file://256", "sha256:d", "t");
     expect(cachedVerifiedText(manager, "s", "file://0", "sha256:d")).toBe("t");
-    expect(cachedVerifiedText(manager, "s", "file://1", "sha256:d")).toBeUndefined();
+    expect(
+      cachedVerifiedText(manager, "s", "file://1", "sha256:d")
+    ).toBeUndefined();
   });
 
   it("refuses to cache a single text over the whole budget", () => {
@@ -147,7 +151,9 @@ describe("the verified read cache", () => {
       "sha256:d",
       "x".repeat(32 * 1024 * 1024 + 1)
     );
-    expect(cachedVerifiedText(manager, "s", FILE_URI, "sha256:d")).toBeUndefined();
+    expect(
+      cachedVerifiedText(manager, "s", FILE_URI, "sha256:d")
+    ).toBeUndefined();
   });
 
   it("drops one server's reads and keeps the others'", () => {
@@ -155,7 +161,9 @@ describe("the verified read cache", () => {
     rememberVerifiedText(manager, "s1", FILE_URI, "sha256:d", "one");
     rememberVerifiedText(manager, "s2", FILE_URI, "sha256:d", "two");
     forgetVerifiedServerSkillReads(manager, "s1");
-    expect(cachedVerifiedText(manager, "s1", FILE_URI, "sha256:d")).toBeUndefined();
+    expect(
+      cachedVerifiedText(manager, "s1", FILE_URI, "sha256:d")
+    ).toBeUndefined();
     expect(cachedVerifiedText(manager, "s2", FILE_URI, "sha256:d")).toBe("two");
   });
 

@@ -77,7 +77,10 @@ export interface EventsProfile {
   id: EventsProfileId;
   title: string;
   /** Where the host reads the capability. */
-  capabilityPlacement: ProfileFact<"capabilities.events" | "capabilities.extensions['io.modelcontextprotocol/events']">;
+  capabilityPlacement: ProfileFact<
+    | "capabilities.events"
+    | "capabilities.extensions['io.modelcontextprotocol/events']"
+  >;
   protocolVersions: ProfileFact<string[]>;
   /** Transports the host connects over. */
   transports: ProfileFact<McpTransport[]>;
@@ -175,7 +178,9 @@ export const DRAFT_PROFILE: EventsProfile = {
   },
   unsubscribesOnEnd: {
     value: true,
-    provenance: policy("Removing a subscription in MCPJam always unsubscribes."),
+    provenance: policy(
+      "Removing a subscription in MCPJam always unsubscribes."
+    ),
   },
   batching: {
     value: "off",
@@ -193,7 +198,9 @@ export const DRAFT_PROFILE: EventsProfile = {
   },
   pollFloorMs: {
     value: 1000,
-    provenance: draft("Poll-Based Delivery (nextPollMs floor, default 1000 ms)"),
+    provenance: draft(
+      "Poll-Based Delivery (nextPollMs floor, default 1000 ms)"
+    ),
   },
 };
 
@@ -276,7 +283,9 @@ export const CHATGPT_PROFILE: EventsProfile = {
   },
   pollFloorMs: {
     value: 1000,
-    provenance: policy("Poll is unsupported by ChatGPT; the draft floor applies."),
+    provenance: policy(
+      "Poll is unsupported by ChatGPT; the draft floor applies."
+    ),
   },
 };
 
@@ -293,7 +302,8 @@ export const CHATGPT_2026_09_30_PROFILE: EventsProfile = {
 
 const beta = (section: string): ProfileProvenance => ({
   kind: "documented",
-  source: "https://github.com/modelcontextprotocol/ext-events/blob/c77b84395eff0ae32f53b0516c2214fe276ed050/specification/beta/events/events.mdx",
+  source:
+    "https://github.com/modelcontextprotocol/ext-events/blob/c77b84395eff0ae32f53b0516c2214fe276ed050/specification/beta/events/events.mdx",
   section,
 });
 export const EVENTS_PROFILES: Record<EventsProfileId, EventsProfile> = {
@@ -301,15 +311,44 @@ export const EVENTS_PROFILES: Record<EventsProfileId, EventsProfile> = {
     ...DRAFT_PROFILE,
     id: BETA_PROFILE_ID,
     title: "MCP Events Beta (SEP-3415)",
-    capabilityPlacement: { value: "capabilities.extensions['io.modelcontextprotocol/events']", provenance: beta("Capability Negotiation") },
-    protocolVersions: { value: ["2026-07-28"], provenance: beta("Specification") },
-    transports: { value: ["stdio", "streamable-http"], provenance: beta("Push-Based Delivery") },
-    deliveryModes: { value: DRAFT_PROFILE.deliveryModes.value, provenance: beta("Delivery Modes") },
-    controlEnvelopes: { value: DRAFT_PROFILE.controlEnvelopes.value, provenance: beta("Non-event webhook bodies") },
-    maxBodyBytes: { value: DRAFT_PROFILE.maxBodyBytes.value, provenance: beta("Webhook security") },
-    nonRetryableStatuses: { value: DRAFT_PROFILE.nonRetryableStatuses.value, provenance: beta("Webhook event delivery; Webhook security") },
-    consentMethods: { value: DRAFT_PROFILE.consentMethods.value, provenance: beta("Webhook security") },
-    secretBytes: { value: 32, provenance: policy("CSPRNG, within the 24 to 64 byte window in the Beta specification.") },
+    capabilityPlacement: {
+      value: "capabilities.extensions['io.modelcontextprotocol/events']",
+      provenance: beta("Capability Negotiation"),
+    },
+    protocolVersions: {
+      value: ["2026-07-28"],
+      provenance: beta("Specification"),
+    },
+    transports: {
+      value: ["stdio", "streamable-http"],
+      provenance: beta("Push-Based Delivery"),
+    },
+    deliveryModes: {
+      value: DRAFT_PROFILE.deliveryModes.value,
+      provenance: beta("Delivery Modes"),
+    },
+    controlEnvelopes: {
+      value: DRAFT_PROFILE.controlEnvelopes.value,
+      provenance: beta("Non-event webhook bodies"),
+    },
+    maxBodyBytes: {
+      value: DRAFT_PROFILE.maxBodyBytes.value,
+      provenance: beta("Webhook security"),
+    },
+    nonRetryableStatuses: {
+      value: DRAFT_PROFILE.nonRetryableStatuses.value,
+      provenance: beta("Webhook event delivery; Webhook security"),
+    },
+    consentMethods: {
+      value: DRAFT_PROFILE.consentMethods.value,
+      provenance: beta("Webhook security"),
+    },
+    secretBytes: {
+      value: 32,
+      provenance: policy(
+        "CSPRNG, within the 24 to 64 byte window in the Beta specification."
+      ),
+    },
     pollFloorMs: { value: 1000, provenance: beta("Poll-Based Delivery") },
   },
   [DRAFT_PROFILE_ID]: DRAFT_PROFILE,
@@ -317,7 +356,10 @@ export const EVENTS_PROFILES: Record<EventsProfileId, EventsProfile> = {
   [CHATGPT_2026_09_30_PROFILE_ID]: CHATGPT_2026_09_30_PROFILE,
 };
 
-export function hasEventsProfileCapability(support: EventsSupport, profile: EventsProfileId): boolean {
+export function hasEventsProfileCapability(
+  support: EventsSupport,
+  profile: EventsProfileId
+): boolean {
   if (profile === BETA_PROFILE_ID) return support.beta === true;
   return support.declared && support.beta !== true;
 }
@@ -358,7 +400,9 @@ export function usableDeliveryModes(
   profile: EventsProfile,
   advertised: readonly string[]
 ): DeliveryMode[] {
-  return profile.deliveryModes.value.filter((mode) => advertised.includes(mode));
+  return profile.deliveryModes.value.filter((mode) =>
+    advertised.includes(mode)
+  );
 }
 
 /**
@@ -374,8 +418,10 @@ export function selectDeliveryMode(args: {
   forced?: DeliveryMode;
 }): DeliveryMode | undefined {
   const usable = usableDeliveryModes(args.profile, args.advertised);
-  if (args.forced) return usable.includes(args.forced) ? args.forced : undefined;
-  if (args.webhookReceiverAvailable && usable.includes("webhook")) return "webhook";
+  if (args.forced)
+    return usable.includes(args.forced) ? args.forced : undefined;
+  if (args.webhookReceiverAvailable && usable.includes("webhook"))
+    return "webhook";
   if (args.pushAvailable && usable.includes("push")) return "push";
   if (usable.includes("poll")) return "poll";
   return undefined;

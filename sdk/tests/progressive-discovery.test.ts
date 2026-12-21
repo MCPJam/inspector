@@ -328,7 +328,7 @@ describe("resolveActiveToolNames", () => {
     const state = createDiscoveryState();
     const active = resolveActiveToolNames(plan, state);
     expect(active.sort()).toEqual(
-      ["asana_create_task", "asana_get_task"].sort(),
+      ["asana_create_task", "asana_get_task"].sort()
     );
   });
 
@@ -356,7 +356,7 @@ describe("resolveActiveToolNames", () => {
         META_TOOL_LOAD,
         "asana_create_task",
         "asana_get_task",
-      ].sort(),
+      ].sort()
     );
   });
 
@@ -411,7 +411,7 @@ describe("gateToolsToActiveSubset", () => {
   it("returns the tool map unchanged when progressive is disabled", () => {
     const plan = decideProgressivePlan({ catalog, envOverride: false });
     const gated = gateToolsToActiveSubset(fullTools, plan, () =>
-      createDiscoveryState(),
+      createDiscoveryState()
     );
     expect(gated).toBe(fullTools);
   });
@@ -424,7 +424,7 @@ describe("gateToolsToActiveSubset", () => {
     await expect(exec({}, {})).rejects.toThrow(/not loaded in this step/);
     // The hint names the tool by the handle the model loads with — no id.
     await expect(exec({}, {})).rejects.toThrow(
-      'load_mcp_tools with names=["asana_create_task"]',
+      'load_mcp_tools with names=["asana_create_task"]'
     );
   });
 
@@ -432,7 +432,7 @@ describe("gateToolsToActiveSubset", () => {
     const plan = decideProgressivePlan({ catalog, envOverride: true });
     const state = createDiscoveryState();
     state.loadedToolIds.add(
-      lookupToolIdByModelName(plan.catalog, "asana_create_task")!,
+      lookupToolIdByModelName(plan.catalog, "asana_create_task")!
     );
     const gated = gateToolsToActiveSubset(fullTools, plan, () => state);
     const exec = (gated.asana_create_task as { execute: Function }).execute;
@@ -468,22 +468,55 @@ describe("hydrateDiscoveryStateFromHistory", () => {
   it("requires a matching successful load result and restores only the confirmed names", () => {
     const state = createDiscoveryState();
     const result = (toolCallId: string, names: string[]) => ({
-      role: "tool", content: [{ type: "tool-result", toolName: META_TOOL_LOAD, toolCallId,
-        output: { type: "json", value: { loaded: names.map(name => ({ name })) } } }],
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolName: META_TOOL_LOAD,
+          toolCallId,
+          output: {
+            type: "json",
+            value: { loaded: names.map((name) => ({ name })) },
+          },
+        },
+      ],
     });
-    hydrateDiscoveryStateFromHistory(state, [
-      result("orphan", ["asana_get_task"]),
-      loadCall({ names: ["asana_create_task"] }),
-      result("c1", ["asana_create_task", "asana_get_task"]),
-    ], catalog);
+    hydrateDiscoveryStateFromHistory(
+      state,
+      [
+        result("orphan", ["asana_get_task"]),
+        loadCall({ names: ["asana_create_task"] }),
+        result("c1", ["asana_create_task", "asana_get_task"]),
+      ],
+      catalog
+    );
     expect([...state.loadedToolIds]).toEqual(["asana::asana_create_task"]);
   });
   it("restores tools loaded by name", () => {
     const state = createDiscoveryState();
     const added = hydrateDiscoveryStateFromHistory(
       state,
-      [loadCall({ names: ["asana_create_task", "gone_tool"] }), { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: META_TOOL_LOAD, output: { type: "json", value: { loaded: [{ name: "asana_create_task" }], notFound: ["gone_tool"] } } }] }],
-      catalog,
+      [
+        loadCall({ names: ["asana_create_task", "gone_tool"] }),
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "c1",
+              toolName: META_TOOL_LOAD,
+              output: {
+                type: "json",
+                value: {
+                  loaded: [{ name: "asana_create_task" }],
+                  notFound: ["gone_tool"],
+                },
+              },
+            },
+          ],
+        },
+      ],
+      catalog
     );
     expect(added).toBe(1);
     expect([...state.loadedToolIds]).toEqual(["asana::asana_create_task"]);
@@ -494,7 +527,7 @@ describe("hydrateDiscoveryStateFromHistory", () => {
     const added = hydrateDiscoveryStateFromHistory(
       state,
       [loadCall({ toolIds: ["asana::asana_get_task", "gone::tool"] })],
-      catalog,
+      catalog
     );
     expect(added).toBe(0);
     expect([...state.loadedToolIds]).toEqual([]);

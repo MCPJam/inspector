@@ -258,7 +258,10 @@ describe("S147 on the results the other checks got", () => {
   it("grades a later answer to a method the check read itself (a page 2, a relist)", () => {
     const [check] = withRecordedInputRequiredMethods(
       [own()],
-      [answer("tools/list", "complete"), answer("tools/list", "input_required")],
+      [
+        answer("tools/list", "complete"),
+        answer("tools/list", "input_required"),
+      ],
       VERSION
     );
     expect(check!.status).toBe("failed");
@@ -305,7 +308,9 @@ describe("S147 on the results the other checks got", () => {
       VERSION
     );
     expect(failed!.status).toBe("failed");
-    expect(failed!.error?.message).toContain("answered completion/complete with");
+    expect(failed!.error?.message).toContain(
+      "answered completion/complete with"
+    );
 
     const [kept] = withRecordedInputRequiredMethods(
       [unanswered],
@@ -354,10 +359,18 @@ describe("S147 on the results the other checks got", () => {
       { id: "modern-server-discover", title: "Server Discover" },
       { resultTypes: {}, httpStatus: 401 }
     );
-    const crashed = failedResult(meta, 1, "Raw HTTP capture recorded no exchange");
+    const crashed = failedResult(
+      meta,
+      1,
+      "Raw HTTP capture recorded no exchange"
+    );
     const wire = [answer("completion/complete", "input_required")];
-    expect(withRecordedInputRequiredMethods([blocked], wire, VERSION)[0]).toBe(blocked);
-    expect(withRecordedInputRequiredMethods([crashed], wire, VERSION)[0]).toBe(crashed);
+    expect(withRecordedInputRequiredMethods([blocked], wire, VERSION)[0]).toBe(
+      blocked
+    );
+    expect(withRecordedInputRequiredMethods([crashed], wire, VERSION)[0]).toBe(
+      crashed
+    );
   });
 
   it("ignores answers at another version, or not tied to their request", () => {

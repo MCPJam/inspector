@@ -52,7 +52,14 @@ export interface ChatTurnInputResponse {
 
 export interface PlatformChatTurnInputState {
   turnId: string;
-  status: "pending" | "resuming" | "completed" | "failed" | "cancelled" | "expired" | "indeterminate";
+  status:
+    | "pending"
+    | "resuming"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "expired"
+    | "indeterminate";
   sessionId?: string;
   hostId?: string;
   hostConfigId?: string;
@@ -62,5 +69,9 @@ export interface PlatformChatTurnInputState {
   toolCallId?: string;
   toolName?: string;
   responseSubmitted?: boolean;
-  forms?: Array<{ key: string; message: string; requestedSchema: Record<string, unknown> }>;
+  forms?: Array<{
+    key: string;
+    message: string;
+    requestedSchema: Record<string, unknown>;
+  }>;
 }

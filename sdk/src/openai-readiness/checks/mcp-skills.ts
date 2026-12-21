@@ -123,7 +123,7 @@ export interface OpenAISkillsCheckInput {
 
 export function runOpenAIMcpSkillChecks(
   input: OpenAISkillsCheckInput,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   const shape = OPENAI_SUBMISSION_MODE_SHAPES[input.mode];
 
@@ -134,8 +134,8 @@ export function runOpenAIMcpSkillChecks(
       notApplicable(
         definition,
         stamp,
-        `a ${input.mode} submission does not import skills from the server`,
-      ),
+        `a ${input.mode} submission does not import skills from the server`
+      )
     );
   }
 
@@ -145,8 +145,8 @@ export function runOpenAIMcpSkillChecks(
         definition,
         stamp,
         "this run read no skills listing from the server",
-        missingInput(OPENAI_READINESS_INPUTS.importedSkills),
-      ),
+        missingInput(OPENAI_READINESS_INPUTS.importedSkills)
+      )
     );
   }
 
@@ -167,8 +167,8 @@ export function runOpenAIMcpSkillChecks(
           stamp,
           `this run could not read a skills listing from the server: ${
             evidence.listError ?? "the request produced no readable answer"
-          }`,
-        ),
+          }`
+        )
       );
     }
 
@@ -177,8 +177,8 @@ export function runOpenAIMcpSkillChecks(
         EXTENSION_ADVERTISED,
         stamp,
         "This submission imports skills from the server, and the server does not answer `skills/list`.",
-        { listError: evidence.listError },
-      ),
+        { listError: evidence.listError }
+      )
     );
     // Nothing below can be graded without a listing, and each says so rather
     // than reporting a vacuous pass over zero skills.
@@ -193,15 +193,15 @@ export function runOpenAIMcpSkillChecks(
         notEvaluated(
           definition,
           stamp,
-          "the server advertised no skills extension, so there was no listing to grade",
-        ),
+          "the server advertised no skills extension, so there was no listing to grade"
+        )
       );
     }
     return findings;
   }
 
   findings.push(
-    satisfied(EXTENSION_ADVERTISED, stamp, { skills: evidence.skills.length }),
+    satisfied(EXTENSION_ADVERTISED, stamp, { skills: evidence.skills.length })
   );
 
   // TWO WAYS A LISTING ENDS EARLY, and only one of them is the page cap. The
@@ -223,11 +223,11 @@ export function runOpenAIMcpSkillChecks(
           evidence.listError !== undefined
             ? `The skills listing stopped part-way with an error, so this run has not seen every skill: ${evidence.listError}`
             : "The skills listing was still paginating at the page limit, so this run has not seen every skill.",
-          { pagesWalked: evidence.pagesWalked, listError: evidence.listError },
+          { pagesWalked: evidence.pagesWalked, listError: evidence.listError }
         )
       : satisfied(LISTING_COMPLETE, stamp, {
           pagesWalked: evidence.pagesWalked,
-        }),
+        })
   );
 
   // A PARTIAL LISTING MAKES EVERY CLEAN RESULT BELOW PROVISIONAL. There are
@@ -248,7 +248,7 @@ export function runOpenAIMcpSkillChecks(
       openaiPortalIssue("mcp-skill-too-many", {
         observed: evidence.skills.length,
         expected: OPENAI_MCP_SKILL_LIMITS.maxSkills,
-      }),
+      })
     );
   }
 
@@ -265,7 +265,7 @@ export function runOpenAIMcpSkillChecks(
           subject,
           observed: skill.markdownBytes,
           expected: OPENAI_MCP_SKILL_LIMITS.maxSkillMarkdownBytes,
-        }),
+        })
       );
     }
     for (const page of skill.pages ?? []) {
@@ -275,7 +275,7 @@ export function runOpenAIMcpSkillChecks(
             subject: `${subject} → ${page.uri}`,
             observed: page.bytes,
             expected: OPENAI_MCP_SKILL_LIMITS.maxPageBytes,
-          }),
+          })
         );
       }
     }
@@ -289,7 +289,7 @@ export function runOpenAIMcpSkillChecks(
           subject,
           observed: pageCount,
           expected: OPENAI_MCP_SKILL_LIMITS.maxPagesPerSkill,
-        }),
+        })
       );
     }
     if (
@@ -301,7 +301,7 @@ export function runOpenAIMcpSkillChecks(
           subject,
           observed: skill.totalBytes,
           expected: OPENAI_MCP_SKILL_LIMITS.maxSkillTotalBytes,
-        }),
+        })
       );
     }
     combinedBytes += skill.totalBytes ?? skill.markdownBytes ?? 0;
@@ -322,7 +322,7 @@ export function runOpenAIMcpSkillChecks(
       openaiPortalIssue("mcp-skills-total-too-large", {
         observed: combinedBytes,
         expected: OPENAI_MCP_SKILL_LIMITS.maxImportedTotalBytes,
-      }),
+      })
     );
   }
 
@@ -340,7 +340,7 @@ export function runOpenAIMcpSkillChecks(
             stamp,
             partialListing
               ? partialListingReason
-              : `these skills have no total size this run could establish, so the combined figure is a floor rather than a measurement: ${unmeasured.join(", ")}`,
+              : `these skills have no total size this run could establish, so the combined figure is a floor rather than a measurement: ${unmeasured.join(", ")}`
           )
         : satisfied(WITHIN_CAPS, stamp, {
             skills: evidence.skills.length,
@@ -351,20 +351,20 @@ export function runOpenAIMcpSkillChecks(
           WITHIN_CAPS,
           stamp,
           `${issues.length} imported-skill limit(s) exceeded.`,
-          { portalIssues: issues, combinedBytes },
-        ),
+          { portalIssues: issues, combinedBytes }
+        )
   );
 
   // ---------------------------------------------------------------- digests
   const unfetched = evidence.skills.filter(
-    (skill) => skill.observedDigest === undefined,
+    (skill) => skill.observedDigest === undefined
   );
   const mismatched = evidence.skills.filter(
     (skill) =>
       skill.declaredDigest !== undefined &&
       skill.observedDigest !== undefined &&
       comparableDigest(skill.declaredDigest) !==
-        comparableDigest(skill.observedDigest),
+        comparableDigest(skill.observedDigest)
   );
 
   findings.push(
@@ -379,9 +379,9 @@ export function runOpenAIMcpSkillChecks(
             portalIssues: mismatched.map((skill) =>
               openaiPortalIssue("mcp-skill-digest-mismatch", {
                 subject: skill.name ?? skill.resourceUri,
-              }),
+              })
             ),
-          },
+          }
         )
       : // ANY unfetched skill, not only all of them. "Every declared digest
         // matches", said over the three skills that were read when five were
@@ -397,13 +397,13 @@ export function runOpenAIMcpSkillChecks(
                 ? "no skill resource was fetched, so no declared digest could be compared against its content"
                 : `${unfetched.length} of ${evidence.skills.length} skill resources were not fetched, so their declared digests were never compared: ${unfetched
                     .map(
-                      (skill) => skill.name ?? skill.resourceUri ?? "(unnamed)",
+                      (skill) => skill.name ?? skill.resourceUri ?? "(unnamed)"
                     )
-                    .join(", ")}`,
+                    .join(", ")}`
           )
         : satisfied(DIGESTS_MATCH, stamp, {
             compared: evidence.skills.length - unfetched.length,
-          }),
+          })
   );
 
   // ------------------------------------------------------------ frontmatter
@@ -416,7 +416,7 @@ export function runOpenAIMcpSkillChecks(
     if (skill.declaredFrontmatter) {
       return !checkFrontmatterDrift(
         skill.declaredFrontmatter,
-        skill.frontmatter,
+        skill.frontmatter
       ).ok;
     }
     const name = skill.frontmatter.name;
@@ -444,9 +444,9 @@ export function runOpenAIMcpSkillChecks(
             portalIssues: disagreeing.map((skill) =>
               openaiPortalIssue("mcp-skill-frontmatter-mismatch", {
                 subject: skill.name ?? skill.resourceUri,
-              }),
+              })
             ),
-          },
+          }
         )
       : // As for digests: a clean comparison over the subset that was read is
         // not a clean comparison over the submission.
@@ -460,11 +460,11 @@ export function runOpenAIMcpSkillChecks(
               ? partialListingReason
               : withFrontmatter.length === 0
                 ? "no skill's markdown was fetched, so its frontmatter could not be compared with the listing"
-                : `${evidence.skills.length - withFrontmatter.length} of ${evidence.skills.length} skills' markdown was not fetched, so their frontmatter was never compared with the listing`,
+                : `${evidence.skills.length - withFrontmatter.length} of ${evidence.skills.length} skills' markdown was not fetched, so their frontmatter was never compared with the listing`
           )
         : satisfied(FRONTMATTER_AGREES, stamp, {
             compared: withFrontmatter.length,
-          }),
+          })
   );
 
   // -------------------------------------------------------------- the snapshot
@@ -473,8 +473,8 @@ export function runOpenAIMcpSkillChecks(
       SNAPSHOT_SEMANTICS,
       stamp,
       "imported skills are copied at scan time, so what the portal holds is whatever the last Scan Tools read — this run cannot tell whether that scan is the one that was submitted",
-      { scannedAt: evidence.scannedAt, skills: evidence.skills.length },
-    ),
+      { scannedAt: evidence.scannedAt, skills: evidence.skills.length }
+    )
   );
 
   return findings;

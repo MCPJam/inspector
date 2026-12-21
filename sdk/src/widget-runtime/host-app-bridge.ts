@@ -555,7 +555,8 @@ export function registerHostBridgeHandlers(
   }
 
   const allowListing =
-    getMatrix?.()?.serverResourcesList ?? !!effectiveHostCapabilities.serverResources;
+    getMatrix?.()?.serverResourcesList ??
+    !!effectiveHostCapabilities.serverResources;
   if (allowListing) {
     bridge.onlistresources = async (params) => {
       if (!callbacks.onListResources) {

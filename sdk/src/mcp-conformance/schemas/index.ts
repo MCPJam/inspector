@@ -50,15 +50,13 @@ export interface WireSchemaDocument {
 }
 
 /** Core spec schema per protocol revision. Total over `McpProtocolVersion`. */
-export const CORE_WIRE_SCHEMAS: Record<
-  McpProtocolVersion,
-  WireSchemaDocument
-> = {
-  "2025-03-26": mcp20250326 as WireSchemaDocument,
-  "2025-06-18": mcp20250618 as WireSchemaDocument,
-  "2025-11-25": mcp20251125 as WireSchemaDocument,
-  "2026-07-28": mcp20260728 as WireSchemaDocument,
-};
+export const CORE_WIRE_SCHEMAS: Record<McpProtocolVersion, WireSchemaDocument> =
+  {
+    "2025-03-26": mcp20250326 as WireSchemaDocument,
+    "2025-06-18": mcp20250618 as WireSchemaDocument,
+    "2025-11-25": mcp20251125 as WireSchemaDocument,
+    "2026-07-28": mcp20260728 as WireSchemaDocument,
+  };
 
 /**
  * Extension schemas, keyed by the extension id a server declares.

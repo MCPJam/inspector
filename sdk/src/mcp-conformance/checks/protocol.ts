@@ -63,7 +63,7 @@ const MODERN_METHOD_NOT_FOUND_STATUS = 404;
  */
 export function invalidMethodStatusProblem(
   era: RawHttpCheckContext["config"]["era"],
-  status: number,
+  status: number
 ): string | undefined {
   if (era !== "modern" || status === MODERN_METHOD_NOT_FOUND_STATUS) {
     return undefined;
@@ -120,7 +120,7 @@ const INVALID_METHOD_ID = 99;
  *     would never exercise unknown-method handling at all.
  */
 async function sendInvalidMethodProbe(
-  ctx: RawHttpCheckContext,
+  ctx: RawHttpCheckContext
 ): Promise<RawHttpResult | { stop: LegacyHandshakeStop }> {
   if (ctx.config.era === "modern") {
     const version =
@@ -173,7 +173,7 @@ type InvalidMethodCheckId = keyof typeof INVALID_METHOD_CHECK_METADATA;
 
 export async function runProtocolChecks(
   ctx: RawHttpCheckContext,
-  selectedCheckIds: Set<MCPCheckId>,
+  selectedCheckIds: Set<MCPCheckId>
 ): Promise<MCPCheckResult[]> {
   ctx.config.signal?.throwIfAborted();
   const results: MCPCheckResult[] = [];
@@ -192,7 +192,9 @@ export async function runProtocolChecks(
   // the single source of truth shared with the other raw tracks, so a future
   // reclassification becomes a safe era-skip instead of a false failure.
   const graded: InvalidMethodCheckId[] = [];
-  for (const id of Object.keys(INVALID_METHOD_CHECK_METADATA) as InvalidMethodCheckId[]) {
+  for (const id of Object.keys(
+    INVALID_METHOD_CHECK_METADATA
+  ) as InvalidMethodCheckId[]) {
     if (!selectedCheckIds.has(id)) continue;
     if (CHECK_ERAS[id].includes(ctx.config.era)) {
       graded.push(id);
@@ -200,8 +202,8 @@ export async function runProtocolChecks(
       results.push(
         notApplicableResult(
           PROTOCOL_CHECK_METADATA[id],
-          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion),
-        ),
+          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion)
+        )
       );
     }
   }
@@ -221,13 +223,13 @@ export async function runProtocolChecks(
               Date.now() - startedAt,
               error instanceof Error ? error.message : String(error),
               undefined,
-              error,
+              error
             )
           : unansweredErrorIdResult(
               PROTOCOL_CHECK_METADATA[id],
               error,
-              ctx.config.checkTimeout,
-            ),
+              ctx.config.checkTimeout
+            )
       );
     }
     return results;
@@ -244,8 +246,8 @@ export async function runProtocolChecks(
             { method: INVALID_METHOD, id: INVALID_METHOD_ID },
             response,
             startedAt,
-            ruleStatus,
-          ),
+            ruleStatus
+          )
     );
   }
   return results;
@@ -254,14 +256,14 @@ export async function runProtocolChecks(
 function gradeInvalidMethod(
   ctx: RawHttpCheckContext,
   response: RawHttpResult | { stop: LegacyHandshakeStop },
-  startedAt: number,
+  startedAt: number
 ): MCPCheckResult {
   const meta = PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"];
   if ("stop" in response) {
     return couldNotRunResult(
       meta,
       response.stop.message,
-      response.stop.details,
+      response.stop.details
     );
   }
   // `jsonRpcError` reads JSON and SSE bodies alike off the capture, so the
@@ -282,13 +284,13 @@ function gradeInvalidMethod(
   if (
     answeredInFrontOfServer(
       response,
-      ctx.config.era === "modern" ? MODERN_METHOD_NOT_FOUND_STATUS : undefined,
+      ctx.config.era === "modern" ? MODERN_METHOD_NOT_FOUND_STATUS : undefined
     )
   ) {
     return couldNotRunResult(
       meta,
       inFrontOfServerMessage("The unknown-method request", response),
-      { status: response.status },
+      { status: response.status }
     );
   }
 
@@ -306,7 +308,7 @@ function gradeInvalidMethod(
       {
         status: response.status,
         body: response.json ?? response.bodyText,
-      },
+      }
     );
   }
 
@@ -318,14 +320,14 @@ function gradeInvalidMethod(
       {
         status: response.status,
         error: rpcError,
-      },
+      }
     );
   }
 
   // The code is right. On 2026-07-28 the status it rides on is graded too.
   const statusProblem = invalidMethodStatusProblem(
     ctx.config.era,
-    response.status,
+    response.status
   );
   if (statusProblem !== undefined) {
     return failedResult(meta, Date.now() - startedAt, statusProblem, {

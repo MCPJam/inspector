@@ -29,7 +29,11 @@ const derive = (fields: Omit<HostConfigOAuthProfileV2, "profileVersion">) =>
 describe("attempt ladder derivation", () => {
   it("collapses consecutive oauth2-* entries into one attempt, preserving order", () => {
     const out = derive({
-      authModel: verified(["oauth2-cimd", "oauth2-dcr", "oauth2-preregistered"]),
+      authModel: verified([
+        "oauth2-cimd",
+        "oauth2-dcr",
+        "oauth2-preregistered",
+      ]),
     });
     expect(out.authAttempts).toEqual([
       {
@@ -134,8 +138,18 @@ describe("completion-safe redirects", () => {
         body: "invalid_redirect_uri",
       })
     ).toBe(false);
-    expect(isInvalidRedirectUriRejection({ status: 500, body: { error: "invalid_redirect_uri" } })).toBe(false);
-    expect(isInvalidRedirectUriRejection({ status: 0, body: { error: "invalid_redirect_uri" } })).toBe(false);
+    expect(
+      isInvalidRedirectUriRejection({
+        status: 500,
+        body: { error: "invalid_redirect_uri" },
+      })
+    ).toBe(false);
+    expect(
+      isInvalidRedirectUriRejection({
+        status: 0,
+        body: { error: "invalid_redirect_uri" },
+      })
+    ).toBe(false);
   });
 
   it("only HTTP 400 spends the retry — no other 4xx may create a second client", () => {
@@ -189,7 +203,11 @@ describe("runEmulatedOAuthPreflight — completion", () => {
       ) {
         return {
           ...response,
-          body: { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "nope" } },
+          body: {
+            jsonrpc: "2.0",
+            id: 1,
+            error: { code: -32000, message: "nope" },
+          },
         };
       }
       return response;
@@ -747,7 +765,9 @@ describe("runEmulatedOAuthPreflight — diagnostics hygiene", () => {
         value: secret,
       },
       requestExecutor: async () => {
-        throw new Error(`socket reset while sending X-Acme-Tenant-Token: ${secret}`);
+        throw new Error(
+          `socket reset while sending X-Acme-Tenant-Token: ${secret}`
+        );
       },
     });
 

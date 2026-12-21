@@ -91,11 +91,7 @@ export type FeatureOwner =
 
 /** Maturity of the document that defines the feature. */
 export type FeatureStage =
-  | "stable"
-  | "beta"
-  | "experimental"
-  | "sketch"
-  | "early-access";
+  "stable" | "beta" | "experimental" | "sketch" | "early-access";
 
 /** Where the feature is defined; used for the pinned spec link. */
 export type FeatureSpecSource =
@@ -141,11 +137,7 @@ export type FeatureSetupKind =
 
 /** Conformance suites whose check ids map onto features. */
 export type ConformanceSuiteKey =
-  | "protocol"
-  | "apps"
-  | "tasks"
-  | "events"
-  | "oauth";
+  "protocol" | "apps" | "tasks" | "events" | "oauth";
 
 /** `${suite}:${checkId}`, e.g. "protocol:tools-list". */
 export type ConformanceCheckRef = `${ConformanceSuiteKey}:${string}`;
@@ -306,11 +298,7 @@ export type ProbeScalar = string | number | boolean | null;
 export type ProbeValue = ProbeScalar | readonly ProbeScalar[];
 
 export type ProbeStatus =
-  | "ok"
-  | "failed"
-  | "skipped"
-  | "not-applicable"
-  | "abandoned";
+  "ok" | "failed" | "skipped" | "not-applicable" | "abandoned";
 
 /** Check status as conformance reports it, narrowed to what we store. */
 export type CheckStatus = "passed" | "failed" | "skipped" | "warned";
@@ -529,7 +517,11 @@ export interface FeatureEvidence {
   capturedAt?: number;
   detail?: string;
   count?: number;
-  ref?: { runId?: string; check?: ConformanceCheckRef; probeId?: ServerProbeId };
+  ref?: {
+    runId?: string;
+    check?: ConformanceCheckRef;
+    probeId?: ServerProbeId;
+  };
 }
 
 export interface FeatureAssessment {

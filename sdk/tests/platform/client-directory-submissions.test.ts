@@ -112,7 +112,10 @@ describe("directory submission client methods", () => {
       plugin: null,
       attempt: null,
     });
-    await client.startDirectorySubmissionRun({ ...SCOPE, pluginVersionId: "pv-1" });
+    await client.startDirectorySubmissionRun({
+      ...SCOPE,
+      pluginVersionId: "pv-1",
+    });
 
     expect(requests.map((request) => request.body)).toEqual([
       { expectedRevision: 2, plugin: { pluginVersionId: "pv-1" }, attempt: 2 },
@@ -124,7 +127,11 @@ describe("directory submission client methods", () => {
   it("declares the launcher on answer writes only, which labels an agent's answers", async () => {
     const { client, requests } = recordingClient();
     await client.getDirectorySubmission(SCOPE);
-    await client.updateDirectorySubmission({ ...SCOPE, expectedRevision: 1, title: "Draft" });
+    await client.updateDirectorySubmission({
+      ...SCOPE,
+      expectedRevision: 1,
+      title: "Draft",
+    });
     expect(requests[0]!.launcher).toBeNull();
     expect(JSON.parse(requests[1]!.launcher ?? "{}")).toMatchObject({
       kind: "cli",

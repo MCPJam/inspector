@@ -54,14 +54,18 @@ describe("S235 missing client capabilities rejected", () => {
   it("F2: fails on another code, -32600", async () => {
     const check = await run({ missing: "code32600" });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("The server refused it with -32600.");
+    expect(check.error?.message).toContain(
+      "The server refused it with -32600."
+    );
     expect(check.details).toMatchObject({ jsonRpcCode: -32600 });
   });
 
   it("fails on the header error code, -32020", async () => {
     const check = await run({ missing: "code32020" });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("The server refused it with -32020.");
+    expect(check.error?.message).toContain(
+      "The server refused it with -32020."
+    );
   });
 
   it("fails a bare 400: the server refused but sent no error code", async () => {

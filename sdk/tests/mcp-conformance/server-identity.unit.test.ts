@@ -57,7 +57,7 @@ describe("readServerIdentity", () => {
       readServerIdentity({
         ...stamped(IDENTITY),
         serverInfo: { name: "other", version: "9" },
-      }),
+      })
     ).toEqual(IDENTITY);
   });
 
@@ -65,16 +65,18 @@ describe("readServerIdentity", () => {
     ["no _meta at all", { capabilities: {} }],
     ["a _meta without the key", { _meta: {} }],
   ])("finds none in %s", (_label, payload) => {
-    expect(readServerIdentity(payload as Record<string, unknown>)).toBeUndefined();
+    expect(
+      readServerIdentity(payload as Record<string, unknown>)
+    ).toBeUndefined();
   });
 
   it.each([null, "Hello MCP"])(
     "keeps a malformed _meta value %j ahead of the fallback",
     (identity) => {
       expect(
-        readServerIdentity({ ...stamped(identity), serverInfo: IDENTITY }),
+        readServerIdentity({ ...stamped(identity), serverInfo: IDENTITY })
       ).toBe(identity);
-    },
+    }
   );
 });
 
@@ -114,7 +116,7 @@ describe("the Server Identity advice", () => {
       details: { metaKey: SERVER_INFO_META_KEY },
     });
     expect((outcome as { message: string }).message).toContain(
-      `has no ${SERVER_INFO_META_KEY} in _meta`,
+      `has no ${SERVER_INFO_META_KEY} in _meta`
     );
     // A missed SHOULD, not behaviour the spec merely illustrates.
     expect(outcome).not.toHaveProperty("informational");
@@ -151,7 +153,7 @@ describe("when the advice asks the server", () => {
             ? { result }
             : { error: { code: -32603, message: "down" } }),
         }),
-        { headers: { "content-type": "application/json" } },
+        { headers: { "content-type": "application/json" } }
       );
     }) as unknown as typeof fetch;
     return { fetchFn, asked };
@@ -160,7 +162,7 @@ describe("when the advice asks the server", () => {
   function context(
     fetchFn: typeof fetch,
     protocolVersion: "2025-11-25" | "2026-07-28",
-    extra: Partial<RawHttpCheckContext> = {},
+    extra: Partial<RawHttpCheckContext> = {}
   ): RawHttpCheckContext {
     const config = normalizeMCPConformanceConfig({
       serverUrl: SERVER_URL,
@@ -175,7 +177,7 @@ describe("when the advice asks the server", () => {
   it("sends one server/discover on 2026-07-28 and reports what it found", async () => {
     const server = serverAnswering({ capabilities: {} });
     const outcomes = await collectRawAdvice(
-      context(server.fetchFn, "2026-07-28"),
+      context(server.fetchFn, "2026-07-28")
     );
 
     expect(server.asked).toEqual(["server/discover"]);
@@ -193,7 +195,7 @@ describe("when the advice asks the server", () => {
           headers: {},
           json: { jsonrpc: "2.0", id: 1, result: stamped(IDENTITY) },
         } as never,
-      }),
+      })
     );
 
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -206,7 +208,7 @@ describe("when the advice asks the server", () => {
     // There the name is `InitializeResult.serverInfo`, a required member.
     const server = serverAnswering({ capabilities: {} });
     const outcomes = await collectRawAdvice(
-      context(server.fetchFn, "2025-11-25"),
+      context(server.fetchFn, "2025-11-25")
     );
 
     expect(server.asked).toEqual([]);
@@ -217,7 +219,7 @@ describe("when the advice asks the server", () => {
     const server = serverAnswering(undefined);
 
     expect(
-      await collectRawAdvice(context(server.fetchFn, "2026-07-28")),
+      await collectRawAdvice(context(server.fetchFn, "2026-07-28"))
     ).toEqual([]);
   });
 });
@@ -225,7 +227,7 @@ describe("when the advice asks the server", () => {
 describe("Modern Client Handshake's description", () => {
   it("no longer promises a server identity", () => {
     expect(PROTOCOL_CHECK_CATALOG["modern-client-handshake"].description).toBe(
-      "The official client negotiates the modern revision and receives the server's capabilities.",
+      "The official client negotiates the modern revision and receives the server's capabilities."
     );
   });
 });

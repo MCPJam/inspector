@@ -54,8 +54,8 @@ afterEach(async () => {
         new Promise<void>((resolve) => {
           server.closeAllConnections?.();
           server.close(() => resolve());
-        }),
-    ),
+        })
+    )
   );
 });
 
@@ -64,8 +64,8 @@ async function start(
     req: http.IncomingMessage,
     res: http.ServerResponse,
     body: Record<string, any> | undefined,
-    origin: string,
-  ) => void,
+    origin: string
+  ) => void
 ): Promise<string> {
   let origin = "";
   const server = http.createServer((req, res) => {
@@ -187,7 +187,7 @@ async function startProtectedServer(issuer: string): Promise<string> {
             jsonrpc: "2.0",
             id: body?.id,
             error: { code: -32601, message: "Method not found" },
-          },
+          }
     );
   });
 }
@@ -222,7 +222,7 @@ function discoveryHits(mcpOrigin: string): Hit[] {
 function dialHits(mcpOrigin: string): Hit[] {
   return hits.filter(
     (hit) =>
-      isEndpoint(hit, mcpOrigin) && hit.method === "POST" && !isProbe(hit),
+      isEndpoint(hit, mcpOrigin) && hit.method === "POST" && !isProbe(hit)
   );
 }
 
@@ -241,15 +241,14 @@ describe("Claude readiness keeps the credential on the MCP endpoint", () => {
     expect(hits.some((hit) => hit.origin === issuer)).toBe(true);
     expect(
       hits.some(
-        (hit) => hit.path === "/.well-known/oauth-protected-resource/mcp",
-      ),
+        (hit) => hit.path === "/.well-known/oauth-protected-resource/mcp"
+      )
     ).toBe(true);
     expect(
       hits.some(
         (hit) =>
-          hit.rpc === "initialize" &&
-          hit.client === "mcpjam-claude-readiness",
-      ),
+          hit.rpc === "initialize" && hit.client === "mcpjam-claude-readiness"
+      )
     ).toBe(true);
 
     expect(discoveryHits(origin).filter(carriesCredential)).toEqual([]);
@@ -277,16 +276,14 @@ describe("Claude readiness keeps the credential on the MCP endpoint", () => {
       servedWithoutCredentials: false,
     });
     expect(finding("claude.auth.unauthenticated-challenge")?.status).toBe(
-      "satisfied",
+      "satisfied"
     );
     expect(
-      finding("claude.auth.challenge-names-resource-metadata")?.status,
+      finding("claude.auth.challenge-names-resource-metadata")?.status
     ).toBe("satisfied");
     expect(finding("claude.auth.prm-discoverable")?.status).toBe("satisfied");
     // And the token still did its job: the dial listed the protected tools.
-    expect(evidence.tools?.map((tool) => tool.name)).toEqual([
-      "get_my_orders",
-    ]);
+    expect(evidence.tools?.map((tool) => tool.name)).toEqual(["get_my_orders"]);
   });
 
   it("gives the deprecated `headers` option the same narrow scope", async () => {
@@ -300,9 +297,7 @@ describe("Claude readiness keeps the credential on the MCP endpoint", () => {
     });
 
     expect(discoveryHits(origin).filter(carriesCredential)).toEqual([]);
-    expect(evidence.tools?.map((tool) => tool.name)).toEqual([
-      "get_my_orders",
-    ]);
+    expect(evidence.tools?.map((tool) => tool.name)).toEqual(["get_my_orders"]);
   });
 });
 
@@ -321,9 +316,7 @@ describe("Muse readiness keeps the credential on the MCP endpoint", () => {
     const dial = dialHits(origin);
     expect(dial.map((hit) => hit.rpc)).toContain("tools/list");
     expect(dial.every((hit) => hit.authorization === TOKEN)).toBe(true);
-    expect(evidence.tools?.map((tool) => tool.name)).toEqual([
-      "get_my_orders",
-    ]);
+    expect(evidence.tools?.map((tool) => tool.name)).toEqual(["get_my_orders"]);
   });
 });
 
@@ -343,9 +336,8 @@ describe("OpenAI readiness keeps the credential on the MCP endpoint", () => {
     expect(
       hits.some(
         (hit) =>
-          hit.rpc === "initialize" &&
-          hit.client === "mcpjam-openai-readiness",
-      ),
+          hit.rpc === "initialize" && hit.client === "mcpjam-openai-readiness"
+      )
     ).toBe(true);
 
     expect(discoveryHits(origin).filter(carriesCredential)).toEqual([]);
@@ -388,9 +380,7 @@ describe("OpenAI readiness keeps the credential on the MCP endpoint", () => {
     expect(evidence.auth?.unauthenticated?.status).toBe(401);
     expect(finding("openai.auth.challenge")?.status).toBe("satisfied");
     expect(finding("openai.auth.prm-discoverable")?.status).toBe("satisfied");
-    expect(evidence.tools?.map((tool) => tool.name)).toEqual([
-      "get_my_orders",
-    ]);
+    expect(evidence.tools?.map((tool) => tool.name)).toEqual(["get_my_orders"]);
   });
 });
 

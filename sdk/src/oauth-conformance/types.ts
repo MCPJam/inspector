@@ -21,10 +21,14 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 // These are validation checks that do NOT belong in OAuthFlowStep
 // (the interactive debugger state machine never enters these states).
 
-export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
-export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID = "oauth_as_metadata_json_object";
-export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID = "oauth_as_metadata_content_type";
-export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID = "oauth_as_metadata_issuer_match";
+export const OAUTH_TOKEN_VALIDATION_CHECK_ID =
+  "oauth_token_validated_before_processing";
+export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID =
+  "oauth_as_metadata_json_object";
+export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID =
+  "oauth_as_metadata_content_type";
+export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID =
+  "oauth_as_metadata_issuer_match";
 
 export type OAuthConformanceCheckId =
   | "verify_profile_shape"
@@ -147,7 +151,8 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_authorization_response_single_code: {
     title: "OAuth Check: One Authorization Code",
-    summary: "Check that the OAuth callback does not repeat the code parameter.",
+    summary:
+      "Check that the OAuth callback does not repeat the code parameter.",
     teachableMoments: [],
   },
   oauth_authorization_response_single_state: {
@@ -158,7 +163,8 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_token_response_no_store: {
     title: "OAuth Check: Token Response Cache-Control",
-    summary: "Check that a successful OAuth token response includes the Cache-Control: no-store directive.",
+    summary:
+      "Check that a successful OAuth token response includes the Cache-Control: no-store directive.",
     teachableMoments: [
       "OAuth 2.1 §3.2.3 requires no-store so HTTP caches do not store responses that contain tokens.",
     ],
@@ -181,7 +187,8 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_as_metadata_status: {
     title: "Authorization Server Metadata Status",
-    summary: "Check that the authorization server returns HTTP 200 with its discovery metadata.",
+    summary:
+      "Check that the authorization server returns HTTP 200 with its discovery metadata.",
     teachableMoments: [],
   },
   oauth_as_endpoints_https: {
@@ -403,10 +410,7 @@ export type OAuthSkipReason = ConformanceSkipReason;
  * expresses.
  */
 export type OAuthRunOutcome =
-  | "passed"
-  | "failed"
-  | "incomplete"
-  | "not-applicable";
+  "passed" | "failed" | "incomplete" | "not-applicable";
 
 export interface StepResult {
   intrusiveness?: "active" | "passive";
@@ -495,7 +499,7 @@ export interface TrackedRequestOptions {
 
 export type TrackedRequestFn = (
   request: OAuthHttpRequest,
-  options?: TrackedRequestOptions,
+  options?: TrackedRequestOptions
 ) => Promise<OAuthRequestResult>;
 
 export interface AuthorizationCodeResult {

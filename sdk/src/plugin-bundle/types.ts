@@ -131,10 +131,7 @@ export type PluginParserProfile = "strict" | "openai-compatible";
 
 /** Where the manifest came from. Only `agent-plugins` exists under `strict`. */
 export type PluginBundleLayout =
-  | "agent-plugins"
-  | "codex"
-  | "agent-legacy"
-  | "claude";
+  "agent-plugins" | "codex" | "agent-legacy" | "claude";
 
 /**
  * Parser revision per profile. Bumped whenever the same bytes can normalize

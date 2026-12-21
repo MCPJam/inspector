@@ -5,9 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 let sseConstructedCount = 0;
 
 vi.mock("@modelcontextprotocol/client", async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import("@modelcontextprotocol/client")
-  >();
+  const actual =
+    await importOriginal<typeof import("@modelcontextprotocol/client")>();
   class SpySSEClientTransport extends actual.SSEClientTransport {
     constructor(url: URL, opts?: Record<string, unknown>) {
       super(url, opts as never);
@@ -131,9 +130,13 @@ describe("MCPClientManager Automatic legacy fallback", () => {
 
   it("retains the established connection after its startup caller is cancelled", async () => {
     const controller = new AbortController();
-    const client = await manager.connectToServer("retained", { url: fixture.url }, { signal: controller.signal });
+    const client = await manager.connectToServer(
+      "retained",
+      { url: fixture.url },
+      { signal: controller.signal }
+    );
     controller.abort();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(manager.getConnectionStatus("retained")).toBe("connected");
     await expect(client.listTools()).resolves.toBeDefined();
   });

@@ -119,7 +119,7 @@ const COMMERCE_RESTRICTIONS: OpenAICheckDefinition = {
   class: "required",
   source: openaiPolicySource(
     "guides/product-checkout-conversion-spec",
-    "§Requirements",
+    "§Requirements"
   ),
   provenance: "declared",
   intrusiveness: "passive",
@@ -211,7 +211,7 @@ function promotionalHits(text: string): string[] {
 
 export function runOpenAIPolicyChecks(
   evidence: OpenAIPolicyEvidence,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   const { profile } = evidence;
 
@@ -221,14 +221,14 @@ export function runOpenAIPolicyChecks(
   const gradeCopy = (
     definition: OpenAICheckDefinition,
     copy: { field: string; text: string }[],
-    absent: () => OpenAIReadinessFinding,
+    absent: () => OpenAIReadinessFinding
   ): OpenAIReadinessFinding => {
     if (copy.length === 0) return absent();
     const hits = copy.flatMap((entry) =>
       promotionalHits(entry.text).map((phrase) => ({
         field: entry.field,
         phrase,
-      })),
+      }))
     );
     return hits.length === 0
       ? satisfied(definition, stamp, { fieldsRead: copy.length })
@@ -245,7 +245,7 @@ export function runOpenAIPolicyChecks(
                 observed: [...new Set(hits.map((hit) => hit.field))].join(", "),
               }),
             ],
-          },
+          }
         );
   };
 
@@ -257,24 +257,25 @@ export function runOpenAIPolicyChecks(
       notApplicable(
         NON_PROMOTIONAL_PACKAGE,
         stamp,
-        "this run inspected no package, so there is no package copy to read",
-      ),
-    ),
+        "this run inspected no package, so there is no package copy to read"
+      )
+    )
   );
 
   findings.push(
     gradeCopy(
       NON_PROMOTIONAL_LISTING,
-      evidence.listingMetadata ?? (profile
-        ? [
-            { field: "listing.name", text: profile.name },
-            {
-              field: "listing.shortDescription",
-              text: profile.shortDescription,
-            },
-            { field: "listing.description", text: profile.description },
-          ]
-        : []),
+      evidence.listingMetadata ??
+        (profile
+          ? [
+              { field: "listing.name", text: profile.name },
+              {
+                field: "listing.shortDescription",
+                text: profile.shortDescription,
+              },
+              { field: "listing.description", text: profile.description },
+            ]
+          : []),
       () =>
         notEvaluated(
           NON_PROMOTIONAL_LISTING,
@@ -282,9 +283,13 @@ export function runOpenAIPolicyChecks(
           evidence.listingMetadata !== undefined
             ? "This rehearsal has no listing text to check. Supply the listing name and descriptions in the plugin package."
             : "no submission profile was supplied, so there is no listing copy to read",
-          missingInput(evidence.listingMetadata !== undefined ? "listing text" : OPENAI_READINESS_INPUTS.submissionProfile),
-        ),
-    ),
+          missingInput(
+            evidence.listingMetadata !== undefined
+              ? "listing text"
+              : OPENAI_READINESS_INPUTS.submissionProfile
+          )
+        )
+    )
   );
 
   // Whether a plugin carries advertising is not visible in a listing form, and
@@ -295,8 +300,8 @@ export function runOpenAIPolicyChecks(
     notEvaluated(
       NO_ADVERTISING,
       stamp,
-      "no declared field states whether the plugin carries advertising; a reviewer sees this by using it",
-    ),
+      "no declared field states whether the plugin carries advertising; a reviewer sees this by using it"
+    )
   );
 
   findings.push(
@@ -305,7 +310,7 @@ export function runOpenAIPolicyChecks(
           COMMERCE_RESTRICTIONS,
           stamp,
           "this plugin sells something; conformance to the checkout conversion spec is beyond what this run inspects",
-          { hasCommerce: true },
+          { hasCommerce: true }
         )
       : // No observed commerce surface and no declaration of one. Treated as
         // inapplicable rather than unevaluable, on the same basis as the UI
@@ -315,8 +320,8 @@ export function runOpenAIPolicyChecks(
         notApplicable(
           COMMERCE_RESTRICTIONS,
           stamp,
-          "this run observed no checkout surface and the submission declares none, so the commerce rules do not attach",
-        ),
+          "this run observed no checkout surface and the submission declares none, so the commerce rules do not attach"
+        )
   );
 
   // -------------------------------------------------------------- judgement
@@ -330,30 +335,30 @@ export function runOpenAIPolicyChecks(
       "whether this plugin is the submitter's own work, or authorized by whoever owns the service it fronts, cannot be established from a submission",
       {
         attested: profile?.attestations.ownsOrIsAuthorizedForService === true,
-      },
-    ),
+      }
+    )
   );
   findings.push(
     notEvaluated(
       PREDICTABLE_SIDE_EFFECTS,
       stamp,
-      "whether a tool does what a user would expect needs someone to run it; the annotations say what it CLAIMS",
-    ),
+      "whether a tool does what a user would expect needs someone to run it; the annotations say what it CLAIMS"
+    )
   );
   findings.push(
     notEvaluated(
       RESPONSE_MINIMIZATION,
       stamp,
-      "whether a tool returns more than the task needs is visible only in its responses, which this run does not collect",
-    ),
+      "whether a tool returns more than the task needs is visible only in its responses, which this run does not collect"
+    )
   );
   findings.push(
     notEvaluated(
       PRIVACY_CONSISTENCY,
       stamp,
       "whether the declared data types match what the plugin actually collects needs a person to read the privacy policy alongside the tools",
-      { declaredDataTypes: profile?.privacyPolicyDataTypes ?? [] },
-    ),
+      { declaredDataTypes: profile?.privacyPolicyDataTypes ?? [] }
+    )
   );
 
   return findings;

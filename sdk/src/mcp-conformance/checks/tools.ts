@@ -22,7 +22,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
       const startedAt = Date.now();
       try {
         const refusal = declaredListRefusal(
-          ctx.initializationInfo?.serverCapabilities?.tools !== undefined,
+          ctx.initializationInfo?.serverCapabilities?.tools !== undefined
         );
         const result = await ctx.manager.listTools(ctx.serverId, undefined, {
           cacheMode: "bypass",
@@ -42,7 +42,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
             `Invalid tool definitions at indexes: ${invalidTools.join(", ")}`,
             {
               toolCount: result.tools?.length ?? 0,
-            },
+            }
           );
         }
 
@@ -89,7 +89,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
           return couldNotRunResult(
             this,
             `The server refused tools/list (${errorMessage(refused)}), so there was no input schema to check`,
-            { toolCount: 0 },
+            { toolCount: 0 }
           );
         }
 
@@ -99,7 +99,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
           return notApplicableResult(
             this,
             "The server lists no tools, so there is no input schema to check",
-            { toolCount: 0 },
+            { toolCount: 0 }
           );
         }
 
@@ -107,17 +107,15 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
         const unsupported: typeof violations = [];
 
         for (const tool of tools) {
-          const schema = tool.inputSchema as Record<string, unknown> | undefined;
+          const schema = tool.inputSchema as
+            Record<string, unknown> | undefined;
           if (!schema) {
             violations.push({ tool: tool.name, reason: "missing inputSchema" });
             continue;
           }
 
           const violationCount = violations.length;
-          if (
-            schema.type !== undefined &&
-            schema.type !== "object"
-          ) {
+          if (schema.type !== undefined && schema.type !== "object") {
             violations.push({
               tool: tool.name,
               reason: `inputSchema.type is "${String(schema.type)}", expected "object"`,
@@ -161,7 +159,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
             this,
             Date.now() - startedAt,
             `${violations.length} tool(s) have invalid inputSchema: ${violations.map((v) => `${v.tool} (${v.reason})`).join(", ")}`,
-            { violations, ...(unsupported.length > 0 ? { unsupported } : {}) },
+            { violations, ...(unsupported.length > 0 ? { unsupported } : {}) }
           );
         }
 
@@ -169,7 +167,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
           return couldNotRunResult(
             this,
             `Could not validate inputSchema for ${unsupported.map(({ tool, reason }) => `${tool} (${reason})`).join(", ")}`,
-            { unsupported },
+            { unsupported }
           );
         }
 

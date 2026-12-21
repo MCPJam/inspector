@@ -49,7 +49,7 @@ async function serveHeaderFixture(options: HeaderFixtureOptions) {
       options.caseSensitiveHeaderNames
         ? sentNames.includes(canonical)
         : sentNames.some(
-            (name) => name.toLowerCase() === canonical.toLowerCase(),
+            (name) => name.toLowerCase() === canonical.toLowerCase()
           );
 
     void (async () => {
@@ -77,7 +77,7 @@ async function serveHeaderFixture(options: HeaderFixtureOptions) {
               code: -32020,
               message: `Missing required header(s): ${missing.join(", ")}`,
             },
-          }),
+          })
         );
         return;
       }
@@ -93,7 +93,7 @@ async function serveHeaderFixture(options: HeaderFixtureOptions) {
             supportedVersions: [MODERN],
             capabilities: {},
           },
-        }),
+        })
       );
     })();
   });
@@ -107,7 +107,7 @@ async function serveHeaderFixture(options: HeaderFixtureOptions) {
         // keep-alive sockets open, and without this the promise never settles.
         server.closeAllConnections();
         server.close(() => resolve());
-      }),
+      })
   );
   return `http://127.0.0.1:${port}/mcp`;
 }
@@ -136,7 +136,10 @@ describe("modern-missing-method-header-rejected", () => {
     const result = await run({ requireMethodHeader: true }, [ID]);
     const check = byId(result.checks, ID);
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
-    expect(check.details).toMatchObject({ httpStatus: 400, jsonRpcCode: -32020 });
+    expect(check.details).toMatchObject({
+      httpStatus: 400,
+      jsonRpcCode: -32020,
+    });
   });
 
   it("fails a server that serves the request anyway", async () => {
@@ -153,7 +156,7 @@ describe("modern-header-names-case-insensitive", () => {
   it("passes a server that compares header names case-insensitively", async () => {
     const result = await run(
       { requireMethodHeader: true, requireProtocolVersionHeader: true },
-      [ID],
+      [ID]
     );
     const check = byId(result.checks, ID);
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
@@ -174,7 +177,7 @@ describe("modern-header-names-case-insensitive", () => {
         requireProtocolVersionHeader: true,
         caseSensitiveHeaderNames: true,
       },
-      [ID],
+      [ID]
     );
     const check = byId(result.checks, ID);
     expect(check.status).toBe("failed");

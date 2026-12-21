@@ -9,22 +9,24 @@ describe("prompt-embedded-resource-mime-type", () => {
   it("fails a missing MIME type even when another prompt needs a login", async () => {
     const check = PROMPT_CHECKS.find(({ id }) => String(id) === CHECK_ID);
     if (!check) throw new Error(`Missing ${CHECK_ID} definition`);
-    const getPrompt = vi.fn(async (_serverId: string, params: { name: string }) => {
-      if (params.name === "locked") {
-        throw new MCPAuthError("Authorization required", 401);
-      }
-      return {
-        messages: [
-          {
-            role: "user",
-            content: {
-              type: "resource",
-              resource: { uri: "hello://greeting", text: "Hello" },
+    const getPrompt = vi.fn(
+      async (_serverId: string, params: { name: string }) => {
+        if (params.name === "locked") {
+          throw new MCPAuthError("Authorization required", 401);
+        }
+        return {
+          messages: [
+            {
+              role: "user",
+              content: {
+                type: "resource",
+                resource: { uri: "hello://greeting", text: "Hello" },
+              },
             },
-          },
-        ],
-      };
-    });
+          ],
+        };
+      }
+    );
     const context = {
       manager: { getPrompt },
       client: {},

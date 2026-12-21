@@ -157,7 +157,7 @@ export const CLAUDE_OBSERVATION_CATALOG: DirectoryObservationCatalog<
 
 /** Validate raw provider output as this publisher's envelope, or say why not. */
 export function parseClaudeExperienceObservations(
-  value: unknown,
+  value: unknown
 ): DirectoryObservationParseResult<ClaudeObservationKind, ClaudeObservationId> {
   return parseDirectoryObservationEnvelope(value, CLAUDE_OBSERVATION_SCHEMA);
 }
@@ -165,7 +165,7 @@ export function parseClaudeExperienceObservations(
 /** Turn a validated envelope into experience-lane findings. */
 export function mapClaudeObservationsToFindings(
   envelope: ClaudeExperienceObservations | undefined,
-  stamp: DirectoryCheckStamp,
+  stamp: DirectoryCheckStamp
 ): ClaudeReadinessFinding[] {
   return mapObservationsToFindings<
     ClaudeReadinessLane,

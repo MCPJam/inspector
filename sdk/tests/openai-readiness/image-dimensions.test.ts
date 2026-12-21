@@ -46,7 +46,7 @@ const be32 = (value: number): Uint8Array =>
     (value >>> 24) & 0xff,
     (value >>> 16) & 0xff,
     (value >>> 8) & 0xff,
-    value & 0xff,
+    value & 0xff
   );
 
 const be16 = (value: number): Uint8Array =>
@@ -59,7 +59,7 @@ function png(width: number, height: number): Uint8Array {
     utf8("IHDR"),
     be32(width),
     be32(height),
-    bytes(8, 6, 0, 0, 0), // depth, colour type, compression, filter, interlace
+    bytes(8, 6, 0, 0, 0) // depth, colour type, compression, filter, interlace
   );
 }
 
@@ -97,7 +97,7 @@ describe("PNG", () => {
       utf8("iTXt"),
       be32(512),
       be32(512),
-      bytes(8, 6, 0, 0, 0),
+      bytes(8, 6, 0, 0, 0)
     );
     expect(readImageDimensions(malformed)).toEqual({
       ok: false,
@@ -126,7 +126,7 @@ describe("JPEG", () => {
     const jpeg = concat(
       bytes(0xff, 0xd8),
       segment(0xe1, utf8("Exif\0\0".padEnd(64, "x"))),
-      sof0(2048, 2048),
+      sof0(2048, 2048)
     );
     expect(readImageDimensions(jpeg)).toEqual({
       ok: true,
@@ -138,10 +138,10 @@ describe("JPEG", () => {
     const jpeg = concat(
       bytes(0xff, 0xd8),
       segment(0xdb, utf8("quantisation")),
-      segment(0xc2, concat(bytes(8), be16(96), be16(48), bytes(3))),
+      segment(0xc2, concat(bytes(8), be16(96), be16(48), bytes(3)))
     );
     expect(
-      readImageDimensions(jpeg).ok && readImageDimensions(jpeg),
+      readImageDimensions(jpeg).ok && readImageDimensions(jpeg)
     ).toMatchObject({ dimensions: { widthPx: 48, heightPx: 96 } });
   });
 
@@ -151,7 +151,7 @@ describe("JPEG", () => {
     const jpeg = concat(
       bytes(0xff, 0xd8),
       bytes(0xff, 0xff, 0xff),
-      sof0(64, 64),
+      sof0(64, 64)
     );
     expect(readImageDimensions(jpeg).ok).toBe(true);
   });
@@ -191,7 +191,7 @@ describe("WebP", () => {
       utf8("WEBP"),
       utf8(chunk),
       bytes(0, 0, 0, 0),
-      payload,
+      payload
     );
 
   it("reads a lossy VP8 keyframe", () => {
@@ -201,7 +201,7 @@ describe("WebP", () => {
       bytes(0, 0, 0),
       bytes(0x9d, 0x01, 0x2a),
       bytes(200 & 0xff, (200 >> 8) & 0x3f),
-      bytes(100 & 0xff, (100 >> 8) & 0x3f),
+      bytes(100 & 0xff, (100 >> 8) & 0x3f)
     );
     expect(readImageDimensions(riff("VP8 ", payload))).toEqual({
       ok: true,
@@ -220,8 +220,8 @@ describe("WebP", () => {
         packed & 0xff,
         (packed >>> 8) & 0xff,
         (packed >>> 16) & 0xff,
-        (packed >>> 24) & 0xff,
-      ),
+        (packed >>> 24) & 0xff
+      )
     );
     expect(readImageDimensions(riff("VP8L", payload))).toEqual({
       ok: true,
@@ -239,13 +239,13 @@ describe("WebP", () => {
       bytes(
         (width - 1) & 0xff,
         ((width - 1) >> 8) & 0xff,
-        ((width - 1) >> 16) & 0xff,
+        ((width - 1) >> 16) & 0xff
       ),
       bytes(
         (height - 1) & 0xff,
         ((height - 1) >> 8) & 0xff,
-        ((height - 1) >> 16) & 0xff,
-      ),
+        ((height - 1) >> 16) & 0xff
+      )
     );
     expect(readImageDimensions(riff("VP8X", payload))).toEqual({
       ok: true,
@@ -258,7 +258,7 @@ describe("WebP", () => {
       utf8("RIFF"),
       bytes(0, 0, 0, 0),
       utf8("WAVE"),
-      utf8("fmt "),
+      utf8("fmt ")
     );
     expect(readImageDimensions(wav)).toEqual({
       ok: false,
@@ -276,7 +276,7 @@ describe("WebP", () => {
 describe("SVG", () => {
   it("prefers a numeric width/height pair", () => {
     expect(
-      readImageDimensions(utf8('<svg width="64" height="64"></svg>')),
+      readImageDimensions(utf8('<svg width="64" height="64"></svg>'))
     ).toEqual({
       ok: true,
       dimensions: { widthPx: 64, heightPx: 64, format: "svg" },
@@ -285,7 +285,7 @@ describe("SVG", () => {
 
   it("accepts a unit suffix on the pair", () => {
     expect(
-      readImageDimensions(utf8('<svg width="64px" height="64px"/>')).ok,
+      readImageDimensions(utf8('<svg width="64px" height="64px"/>')).ok
     ).toBe(true);
   });
 
@@ -294,8 +294,8 @@ describe("SVG", () => {
     // yields no pixel dimension — and must not be accepted as one.
     expect(
       readImageDimensions(
-        utf8('<svg width="100%" height="100%" viewBox="0 0 48 48"/>'),
-      ),
+        utf8('<svg width="100%" height="100%" viewBox="0 0 48 48"/>')
+      )
     ).toEqual({
       ok: true,
       dimensions: { widthPx: 48, heightPx: 48, format: "svg" },
@@ -304,7 +304,7 @@ describe("SVG", () => {
 
   it("reads a comma-separated viewBox", () => {
     expect(readImageDimensions(utf8('<svg viewBox="0,0,120,120"/>')).ok).toBe(
-      true,
+      true
     );
   });
 
@@ -325,13 +325,13 @@ describe("SVG", () => {
     const svg =
       '<svg viewBox="0 0 32 32"><rect width="999" height="999"/></svg>';
     expect(
-      readImageDimensions(utf8(svg)).ok && readImageDimensions(utf8(svg)),
+      readImageDimensions(utf8(svg)).ok && readImageDimensions(utf8(svg))
     ).toMatchObject({ dimensions: { widthPx: 32, heightPx: 32 } });
   });
 
   it("refuses XML whose root is not an svg", () => {
     expect(
-      readImageDimensions(utf8('<html><svg width="10" height="10"/></html>')),
+      readImageDimensions(utf8('<html><svg width="10" height="10"/></html>'))
     ).toEqual({ ok: false, reason: "SVG has no `svg` root element" });
   });
 
@@ -349,7 +349,7 @@ describe("SVG", () => {
 
   it("refuses a zero-sized viewBox", () => {
     expect(readImageDimensions(utf8('<svg viewBox="0 0 0 0"/>')).ok).toBe(
-      false,
+      false
     );
   });
 
@@ -357,7 +357,7 @@ describe("SVG", () => {
     const result = readImageDimensions(utf8('<svg width="10" height="10">'));
     expect(result.ok).toBe(false);
     expect(!result.ok && result.reason).toMatch(
-      /not well-formed|no `svg` root/,
+      /not well-formed|no `svg` root/
     );
   });
 });
@@ -388,12 +388,12 @@ describe("format detection", () => {
       bytes(8),
       be16(10),
       be16(10),
-      bytes(3),
+      bytes(3)
     );
     expect(sniffImageMimeType(jpeg)).toBe("image/jpeg");
     expect(sniffImageMimeType(png(1, 1))).toBe("image/png");
     expect(sniffImageMimeType(utf8('<svg viewBox="0 0 1 1"/>'))).toBe(
-      "image/svg+xml",
+      "image/svg+xml"
     );
     expect(sniffImageMimeType(utf8("nonsense"))).toBeUndefined();
   });

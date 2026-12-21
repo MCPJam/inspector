@@ -41,7 +41,9 @@ export abstract class ReportClient extends ToolErrorsClient {
   }
 
   /** The signed-in reviewer's effective defaults after access checks. */
-  getReportPreferences(options?: RequestOptions): Promise<PlatformReportPreferences> {
+  getReportPreferences(
+    options?: RequestOptions
+  ): Promise<PlatformReportPreferences> {
     return this.request("GET", "/report-preferences", {}, options);
   }
 
@@ -50,7 +52,12 @@ export abstract class ReportClient extends ToolErrorsClient {
     patch: Partial<PlatformReportPreferences>,
     options?: RequestOptions
   ): Promise<PlatformReportPreferences> {
-    return this.request("PATCH", "/report-preferences", { body: patch }, options);
+    return this.request(
+      "PATCH",
+      "/report-preferences",
+      { body: patch },
+      options
+    );
   }
 
   /** A report with one version's document: `version`, else the latest. */
@@ -72,7 +79,13 @@ export abstract class ReportClient extends ToolErrorsClient {
 
   /** One page of the project's reports, newest first. Continue with the same project, server and query. */
   listReports(
-    params: { projectId: string; serverId?: string; limit?: number; cursor?: string; query?: string },
+    params: {
+      projectId: string;
+      serverId?: string;
+      limit?: number;
+      cursor?: string;
+      query?: string;
+    },
     options?: RequestOptions
   ): Promise<PlatformPage<PlatformReportSummary>> {
     const { projectId, serverId, limit, cursor, query } = params;

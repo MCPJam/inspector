@@ -1,8 +1,5 @@
 import { describeTokenRequestFailure } from "../../oauth/state-machines/shared/response-error.js";
-import type {
-  ClientCredentialsResult,
-  TrackedRequestFn,
-} from "../types.js";
+import type { ClientCredentialsResult, TrackedRequestFn } from "../types.js";
 
 export interface ClientCredentialsInput {
   tokenEndpoint: string;
@@ -41,7 +38,7 @@ export async function performClientCredentialsGrant({
 
   if (tokenEndpointAuthMethod === "client_secret_basic") {
     const encoded = Buffer.from(`${clientId}:${clientSecret}`).toString(
-      "base64",
+      "base64"
     );
     headers.Authorization = `Basic ${encoded}`;
   } else {

@@ -27,7 +27,7 @@ import {
  * `schemas/index.ts` in the same commit.
  */
 const SCHEMA_DIR = fileURLToPath(
-  new URL("../../src/mcp-conformance/schemas/", import.meta.url),
+  new URL("../../src/mcp-conformance/schemas/", import.meta.url)
 );
 
 /** file name → SHA-256 of its bytes, as vendored. */
@@ -55,7 +55,7 @@ describe("vendored spec schemas are unmodified copies", () => {
     "%s matches its recorded digest",
     (fileName) => {
       expect(digestOf(fileName)).toBe(EXPECTED_DIGESTS[fileName]);
-    },
+    }
   );
 
   /**
@@ -85,9 +85,7 @@ describe("vendored spec schemas are unmodified copies", () => {
       // Every vendored document declares a dialect; a stub or an empty object
       // would not.
       expect(typeof document.$schema).toBe("string");
-      expect(
-        document.definitions ?? document.$defs,
-      ).toBeTypeOf("object");
+      expect(document.definitions ?? document.$defs).toBeTypeOf("object");
     }
   });
 });

@@ -17,7 +17,7 @@ function canonicalizeJsonValue(value: unknown): unknown {
         // environments — `localeCompare` without an explicit locale is
         // host-dependent and can reorder non-ASCII keys per environment.
         .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-        .map(([key, nestedValue]) => [key, canonicalizeJsonValue(nestedValue)]),
+        .map(([key, nestedValue]) => [key, canonicalizeJsonValue(nestedValue)])
     );
   }
 
@@ -36,7 +36,7 @@ export function stableStringifyJson(value: unknown): string {
  */
 export function extractMethod(
   message: unknown,
-  protocol?: "mcp-apps" | "openai-apps",
+  protocol?: "mcp-apps" | "openai-apps"
 ): string {
   // OpenAI Apps: extract from "type" (e.g., "openai:callTool" → "callTool").
   if (protocol === "openai-apps") {

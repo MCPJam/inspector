@@ -615,13 +615,17 @@ export function featureAvailabilityFromReport(
   );
   if (features["evals-preview"]) {
     const rows = report.organizations ?? [];
-    const selected = organizationId === undefined
-      ? rows
-      : rows.filter((row) => row.organizationId === organizationId);
+    const selected =
+      organizationId === undefined
+        ? rows
+        : rows.filter((row) => row.organizationId === organizationId);
     const target = selected.length === 1 ? selected[0] : undefined;
     if (target?.organizationId && target.enabled.includes("evals-preview")) {
-      for (const [name, required] of Object.entries(scopedPreviewRequirements)) {
-        if (required.every((key) => target.enabled.includes(key))) features[name] = true;
+      for (const [name, required] of Object.entries(
+        scopedPreviewRequirements
+      )) {
+        if (required.every((key) => target.enabled.includes(key)))
+          features[name] = true;
       }
     }
     for (const [name, required] of Object.entries(previewRequirements)) {
@@ -651,7 +655,8 @@ export function isOperationAvailable(
   if (feature === null) return true;
   if (!featureOn(features, feature)) return false;
   return (
-    (!isScopedPreviewOperation(name) && !Object.hasOwn(previewRequirements, name)) ||
+    (!isScopedPreviewOperation(name) &&
+      !Object.hasOwn(previewRequirements, name)) ||
     (Object.hasOwn(features, name) && features[name] === true)
   );
 }

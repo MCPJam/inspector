@@ -14,7 +14,12 @@ function mayBeAbsent(schema: unknown, path: readonly string[]): boolean {
 /** The declarations needed to construct and judge a valid S488 call. */
 export function absentParamHeaderDeclarations(schema: unknown) {
   const scan = scanXMcpHeaderDeclarations(schema);
-  if (!scan.valid || scan.declarations.some(({ type }) => type === "number")) return;
-  const optional = scan.declarations.filter(({ path }) => mayBeAbsent(schema, path));
-  return optional.length ? { declarations: scan.declarations, optional } : undefined;
+  if (!scan.valid || scan.declarations.some(({ type }) => type === "number"))
+    return;
+  const optional = scan.declarations.filter(({ path }) =>
+    mayBeAbsent(schema, path)
+  );
+  return optional.length
+    ? { declarations: scan.declarations, optional }
+    : undefined;
 }

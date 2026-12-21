@@ -193,7 +193,9 @@ describe("conformance run ping", () => {
 
   it("tries once and never rejects when the network fails", async () => {
     network.mockRejectedValueOnce(new TypeError("fetch failed"));
-    await expect(telemetry.captureConformanceRun("sdk", RUN)).resolves.toBeUndefined();
+    await expect(
+      telemetry.captureConformanceRun("sdk", RUN)
+    ).resolves.toBeUndefined();
     expect(network).toHaveBeenCalledTimes(1);
   });
 
@@ -325,7 +327,11 @@ describe("sdk_run_completed", () => {
         batch: [
           {
             event: "eval_test_run_triggered",
-            properties: { iterations: 1, concurrency: 1, sdk_version: "unknown" },
+            properties: {
+              iterations: 1,
+              concurrency: 1,
+              sdk_version: "unknown",
+            },
           },
           {
             event: "conformance_run_triggered",

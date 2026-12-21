@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ generate: vi.fn(), model: vi.fn(() => ({})) }));
+const mocks = vi.hoisted(() => ({
+  generate: vi.fn(),
+  model: vi.fn(() => ({})),
+}));
 vi.mock("ai", () => ({ generateObject: mocks.generate }));
 vi.mock("../src/model-factory.js", () => ({
   createModelFromString: mocks.model,

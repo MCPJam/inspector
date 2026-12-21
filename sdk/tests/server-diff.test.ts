@@ -240,7 +240,7 @@ describe("diffServerSnapshots", () => {
             arguments: [{ name: "name", required: true }],
           },
         ],
-      }),
+      })
     );
 
     expect(result.passed).toBe(false);
@@ -253,7 +253,7 @@ describe("diffServerSnapshots", () => {
   it("classifies resource template support removal as breaking", () => {
     const result = diffServerSnapshots(
       makeSnapshot({ resourceTemplatesSupported: true }),
-      makeSnapshot({ resourceTemplatesSupported: false }),
+      makeSnapshot({ resourceTemplatesSupported: false })
     );
 
     expect(result.passed).toBe(false);
