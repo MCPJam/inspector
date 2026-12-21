@@ -206,6 +206,8 @@ import {
   exportReportOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
+  settleHeldSendOperation,
   deleteServerAccountOperation,
   PlatformApiClient,
   readServerResourceOperation,
@@ -437,6 +439,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   // exist is refused, so the delete never moves runs onto another account.
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
+  settleHeldSendOperation,
   deleteServerAccountOperation,
   callServerToolOperation,
   renderServerWidgetOperation,

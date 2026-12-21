@@ -58,6 +58,12 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   widget: "eval step picker widget check ids",
 };
 
+// These routes have no UI caller, so the app scan alone cannot guard them.
+export const HELD_CONNECTOR_OPERATIONS = {
+  "webClientTurns:heldLeases": "list_held_connectors",
+  "webClientTurns:settleHeldSend": "settle_held_send",
+};
+
 /**
  * App calls whose capability agents reach through a DIFFERENT function: the
  * backend function → the operation that covers it.
