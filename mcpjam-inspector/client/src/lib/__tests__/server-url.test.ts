@@ -1,7 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { normalizeServerUrl } from "../server-url";
 
 describe("normalizeServerUrl", () => {
+  it("works in browsers without URL.canParse", () => {
+    class LegacyURL extends URL {}
+    Object.defineProperty(LegacyURL, "canParse", { value: undefined });
+    vi.stubGlobal("URL", LegacyURL);
+    try {
+      expect(normalizeServerUrl("example.com")).toBe("https://example.com");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([
     [" localhost:3000/mcp ", "http://localhost:3000/mcp"],
     ["127.0.0.1:3000/mcp", "http://127.0.0.1:3000/mcp"],
