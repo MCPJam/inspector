@@ -91,6 +91,13 @@ export interface LocalModelGatewayOptions {
   /** Absolute upstream base, from the broker's `proxyBaseUrl`. */
   upstreamBaseUrl: string;
   /**
+   * Instead of `lease` and `upstreamBaseUrl`: the caller sends each request
+   * on a lease it holds itself (a headless run's project lease, `headless.ts`).
+   * Given the provider path (`/v1/messages`, `/v1/responses`); this gateway
+   * signs nothing and the lease never enters it.
+   */
+  upstreamFetch?: (path: string, init: RequestInit) => Promise<Response>;
+  /**
    * Pids the gateway will serve. A connection whose owning process is not in
    * this set is refused even with a valid capability — the capability reaches
    * the child in its environment and is written to the bridge's start config,
@@ -172,7 +179,8 @@ export async function startLocalModelGateway(
 ): Promise<LocalModelGateway> {
   const sessionCapability = randomBytes(32).toString("base64url");
   const capabilityBytes = Buffer.from(sessionCapability, "utf8");
-  const parsedJti = leaseJti(options.lease);
+  const callerUpstream = options.upstreamFetch;
+  const parsedJti = callerUpstream ? "caller" : leaseJti(options.lease);
   if (parsedJti === null) {
     throw new Error(
       "the harness model lease is not a token this gateway can bind a proof " +
@@ -183,7 +191,7 @@ export async function startLocalModelGateway(
   let lease: string = options.lease;
   let held = false;
   let firstGeneration: HarnessModelRequestReceipt | undefined;
-  const upstream = new URL(options.upstreamBaseUrl);
+  const upstream = new URL(callerUpstream ? "https://caller.invalid" : options.upstreamBaseUrl);
   // The lease is a bearer token on every forwarded request. Plaintext is only
   // ever acceptable when the bytes do not leave the machine, which is what the
   // conformance harness's mock upstream is.
@@ -339,7 +347,7 @@ export async function startLocalModelGateway(
       refuse(res, 404, "endpoint not allowed");
       return;
     }
-    const pop = await signProxiedRequest({
+    const pop = callerUpstream ? "" : await signProxiedRequest({
       method,
       path: proofOfPossessionPath(stripQuery(target.pathname)),
       jti,
@@ -352,9 +360,28 @@ export async function startLocalModelGateway(
       ? (firstGeneration = countRequestTools(body))
       : undefined;
 
+    const requestBody = body as unknown as BodyInit;
     let upstreamResponse: Response;
     try {
-      const pending = doFetch(target.toString(), {
+      const pending = callerUpstream ? callerUpstream(
+        // An OpenAI child posts `/responses` under its `/v1` base.
+        path.startsWith("/v1/") ? path : `/v1${path}`,
+        {
+          method,
+          headers: {
+            "content-type": "application/json",
+            accept: String(req.headers.accept ?? "application/json"),
+            ...(typeof req.headers["anthropic-version"] === "string"
+              ? { "anthropic-version": req.headers["anthropic-version"] }
+              : {}),
+            ...(typeof req.headers["anthropic-beta"] === "string"
+              ? { "anthropic-beta": req.headers["anthropic-beta"] }
+              : {}),
+          },
+          body: requestBody,
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        },
+      ) : doFetch(target.toString(), {
         method,
         headers: {
           // Rebuilt, not forwarded: the child's headers are not ours to relay,
@@ -371,7 +398,7 @@ export async function startLocalModelGateway(
             ? { "anthropic-beta": req.headers["anthropic-beta"] }
             : {}),
         },
-        body: body as unknown as BodyInit,
+        body: requestBody,
         // A cross-origin redirect strips `Authorization` per the fetch spec and
         // strips neither `x-mcpjam-harness-lease` nor the proof of possession,
         // so following one would hand the lease to whoever the upstream named.

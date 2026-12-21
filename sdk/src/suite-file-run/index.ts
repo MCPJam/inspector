@@ -14,6 +14,8 @@ export type {
   SuiteFileCaseEngineInput,
   SuiteFileCaseEngineIteration,
   SuiteFileCaseEngineResult,
+  SuiteFileLocalHarness,
+  SuiteFileLocalHarnessCheck,
 } from "./case-engine.js";
 export { SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION } from "./case-engine.js";
 export {

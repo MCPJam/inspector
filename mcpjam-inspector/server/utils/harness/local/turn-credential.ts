@@ -30,6 +30,7 @@ import {
   type RuntimeLoginScope,
 } from "./runtime-login.js";
 import type { LocalRuntimeCredential } from "./runtimes/types.js";
+import { headlessLocalHarness } from "./headless.js";
 
 export interface TurnCredential {
   readonly kind: LocalRuntimeCredential["kind"];
@@ -104,9 +105,68 @@ export type OpenTurnCredentialResult =
 export async function openTurnCredential(
   args: OpenTurnCredentialArgs,
 ): Promise<OpenTurnCredentialResult> {
+  const headless = headlessLocalHarness();
+  if (headless) {
+    return args.credential.kind === "gateway"
+      ? openCallerGateway(args, args.credential, headless.modelFetch)
+      : {
+          ok: false,
+          status: "credential-unavailable",
+          message: "This client signs in to its own vendor, which a local `mcpjam test` run can't do. Run the suite in MCPJam's cloud.",
+        };
+  }
   return args.credential.kind === "gateway"
     ? openGateway(args, args.credential)
     : openRuntimeLogin(args, args.credential);
+}
+
+/**
+ * A headless run's gateway (`headless.ts`): the caller sends every model
+ * request on its own project lease, so nothing here is minted or revoked.
+ */
+function openCallerGateway(
+  args: OpenTurnCredentialArgs,
+  credential: Extract<LocalRuntimeCredential, { kind: "gateway" }>,
+  upstreamFetch: (path: string, init: RequestInit) => Promise<Response>,
+): OpenTurnCredentialResult {
+  let gateway: LocalModelGateway | null = null;
+  return {
+    ok: true,
+    credential: {
+      kind: "gateway",
+      brokerRunId: null,
+      get gateway() {
+        return gateway;
+      },
+      async listen() {
+        const startedAt = Date.now();
+        try {
+          gateway = await startLocalModelGateway({
+            lease: "",
+            upstreamBaseUrl: "",
+            upstreamFetch,
+            isSupervisedPid: args.isSupervisedPid,
+          });
+        } catch (error) {
+          return {
+            ok: false,
+            status: "gateway-unavailable",
+            message: `The local model gateway could not start: ${error instanceof Error ? error.message : String(error)}`,
+          };
+        }
+        return { ok: true, auth: credential.childAuth(gateway), readyMs: Date.now() - startedAt };
+      },
+      hold() {
+        gateway?.hold();
+      },
+      rebind() {
+        throw new Error("A local run's gateway has no lease to rebind.");
+      },
+      revoke: async () => {
+        gateway?.revoke();
+      },
+    },
+  };
 }
 
 async function openGateway(

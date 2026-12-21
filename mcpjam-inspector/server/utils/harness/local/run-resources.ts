@@ -213,7 +213,7 @@ export function assertLocalHarnessCapabilities(args: { builtInToolIds?: readonly
  * Windows; one with its own shell needs only a git that honours the per-run
  * config overrides.
  */
-async function assertUnattendedGit(harnessId: SupportedLocalHarnessId): Promise<void> {
+export async function assertUnattendedGit(harnessId: SupportedLocalHarnessId): Promise<void> {
   const name = harnessDisplayName(harnessId);
   let stdout: string;
   try {
