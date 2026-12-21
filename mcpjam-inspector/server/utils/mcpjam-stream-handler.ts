@@ -2399,6 +2399,7 @@ export function parseStreamErrorChunkText(errorText: string): {
       statusCode?: unknown;
       isRetryable?: unknown;
       retryAfter?: unknown;
+      retryAfterMs?: unknown;
       refusal?: unknown;
       details?: unknown;
     };
@@ -2413,11 +2414,17 @@ export function parseStreamErrorChunkText(errorText: string): {
         !Array.isArray(body.refusal)
           ? (body.refusal as Record<string, unknown>)
           : undefined;
-      const positiveRetryAfterMs =
-        typeof body.retryAfter === "number" &&
-        Number.isFinite(body.retryAfter) &&
-        body.retryAfter > 0
+      const rawRetryAfter =
+        typeof body.retryAfter === "number"
           ? body.retryAfter
+          : typeof body.retryAfterMs === "number"
+            ? body.retryAfterMs
+            : undefined;
+      const positiveRetryAfterMs =
+        typeof rawRetryAfter === "number" &&
+        Number.isFinite(rawRetryAfter) &&
+        rawRetryAfter > 0
+          ? rawRetryAfter
           : undefined;
       return {
         message,
