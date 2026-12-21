@@ -139,7 +139,7 @@ A promoted session gives a case whose prompts a person actually typed. Unlike ge
 
 | Failure | What to do |
 | --- | --- |
-| "Couldn't list tools for `<server>`: …" (`400 VALIDATION_ERROR`, detail code `tool_snapshot_capture_failed`) | Tool discovery (`tools/list`) failed for at least one selected suite server, so authoring (generate or import) was refused before creating a job or spending quota or credits. Fix the server connection and try again. |
+| "Couldn't reach `<server>`. Reconnect it in Servers or pick another server in Suite settings." or "Couldn't list tools from `<server>`: …" | Tool discovery (`tools/list`) failed for at least one selected suite server before generation started. Reconnect the server in **Servers** or pick another server in **Suite settings**, then try again. |
 | "No tools are marked read-only on these servers." | Retrying fails the same way. Click **Change generation settings** and pick **Read and write**, or add read-only annotations to your tools. |
 | Any other failure, including "No read-only cases matched the selected scope." | Click **Retry generation**; a second attempt can succeed. |
 
