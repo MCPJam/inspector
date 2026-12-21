@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { ConformanceDeadlineError } from "../../shared/conformance-deadline.js";
 import conformanceWeb from "../conformance.js";
 
 /**
@@ -72,6 +73,13 @@ describe("POST /api/web/conformance/tasks — hosted budget", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("reports an expired run as a timeout on the final step", async () => {
+    runTasksConformanceMock.mockRejectedValueOnce(new ConformanceDeadlineError());
+    const response = await post({ projectId: "p1", serverId: "s1", remainingRunTimeoutMs: 500 });
+    expect(response.status).toBe(504);
+    expect(await response.json()).toMatchObject({ code: "TIMEOUT" });
   });
 
   it("forwards per-check overrides on the hosted path", async () => {

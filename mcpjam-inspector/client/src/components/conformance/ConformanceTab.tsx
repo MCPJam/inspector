@@ -1,3 +1,4 @@
+import { useTaskServerRecovery } from "@/hooks/use-task-server-recovery";
 /**
  * The Conformance page: picks the server, opens the setup steps and a
  * server's Settings, lists servers with runs, and hands each run to
@@ -339,17 +340,7 @@ export function ConformanceTab({
       servers[0]!;
     onSelectServer(next.name);
   }, [servers, onSelectServer, selectionIsOffered, selectionIsReconnecting, server?.name]);
-  const checkedRecovery = useRef(false);
-  useEffect(() => {
-    if (!findPendingTask || !onSelectServer || checkedRecovery.current || start || setupTarget) return;
-    let active = true;
-    void findPendingTask().then((name) => {
-      if (!active) return;
-      checkedRecovery.current = true;
-      if (name && name !== server?.name) onSelectServer(name);
-    }).catch(() => { if (active) checkedRecovery.current = true; });
-    return () => { active = false; };
-  }, [findPendingTask, onSelectServer, server?.name, start, setupTarget]);
+  useTaskServerRecovery(start || setupTarget ? undefined : findPendingTask, onSelectServer, server?.name);
 
   const beginRun = (
     serverName: string,

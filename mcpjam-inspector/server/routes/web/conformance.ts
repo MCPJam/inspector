@@ -1,5 +1,5 @@
 import { mockDialForRequest } from "./mock-dial.js";
-import { conformanceDeadlineFields } from "../shared/conformance-deadline.js";
+import { ConformanceDeadlineError, conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { Hono } from "hono";
 import { withTasksDeadline } from "./tasks-deadline.js";
 import { z } from "zod";
@@ -494,6 +494,7 @@ conformanceWeb.post("/tasks", async (c) =>
     const config = await resolveHostedServerConfig(c, bearerToken, body, (id) => {
       authorizedConnectionId = id;
     });
+    let budgetStartedAt = requestStartedAt;
     let parsed = parseWithSchema(tasksSchema, body);
     if (parsed.taskClaim) {
       const client = createConvexClient(await getConvexBearerForRequest(c), c.req.raw.signal);
@@ -503,10 +504,19 @@ conformanceWeb.post("/tasks", async (c) =>
         projectId:String(body.projectId),serverId:String(body.serverId),...parsed.taskClaim,authorizedConnectionId,
       });
       if (!claim) throw new WebRouteError(409,ErrorCode.VALIDATION_ERROR,"This Tasks step is no longer active.");
-      parsed = parseWithSchema(tasksSchema,{
+      // Convex already deducted authorization time. Compare both budgets
+      // at the claim, then only charge work done after that point.
+      budgetStartedAt = Date.now();
+      const browserRemaining = parsed.remainingRunTimeoutMs === undefined
+        ? claim.remaining
+        : parsed.remainingRunTimeoutMs - (budgetStartedAt - requestStartedAt);
+      const remaining = Math.min(browserRemaining, claim.remaining);
+      if (remaining <= 0) throw new WebRouteError(504, ErrorCode.TIMEOUT,
+        "The run timed out. Check the task status before running the checks again.");
+      parsed = parseWithSchema(tasksSchema, {
         ...JSON.parse(claim.request),
-        runTimeoutSeconds:parsed.runTimeoutSeconds,
-        remainingRunTimeoutMs:Math.min(parsed.remainingRunTimeoutMs ?? claim.remaining,claim.remaining),
+        runTimeoutSeconds: parsed.runTimeoutSeconds,
+        remainingRunTimeoutMs: remaining,
       });
     } else if (parsed.taskStep?.resume) {
       throw new WebRouteError(400,ErrorCode.VALIDATION_ERROR,"A hosted task continuation requires a claim.");
@@ -515,7 +525,7 @@ conformanceWeb.post("/tasks", async (c) =>
     try {
       const bounded = parsed.runTimeoutSeconds !== undefined || parsed.remainingRunTimeoutMs !== undefined;
       const run = (signal: AbortSignal) => runTasksConformance({
-        ...config, requestStartedAt, signal,
+        ...config, requestStartedAt: budgetStartedAt, signal,
         runTimeoutSeconds: parsed.runTimeoutSeconds,
         remainingRunTimeoutMs: parsed.remainingRunTimeoutMs,
         protocolVersion: parsed.protocolVersion,
@@ -534,6 +544,9 @@ conformanceWeb.post("/tasks", async (c) =>
       );
       return { success: true, result };
     } catch (error) {
+      if (error instanceof ConformanceDeadlineError)
+        throw new WebRouteError(504, ErrorCode.TIMEOUT,
+          "The run timed out. Check the task status before running the checks again.");
       throw toWebError(error);
     }
   })
