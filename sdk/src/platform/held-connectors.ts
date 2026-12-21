@@ -59,7 +59,7 @@ export const listHeldConnectorsOperation: PlatformOperation<
   readOnly: true,
   permalink: noPermalink(
     "route-not-addressable",
-    "Held leases have no dedicated page."
+    "No held-connectors/:leaseId page exists for a held lease."
   ),
   inputSchema: scope,
   async execute(input, context) {
