@@ -62,9 +62,9 @@ describe("ConnectStep", () => {
     expect(props.onAttemptChange).toHaveBeenLastCalledWith(["Acme"]);
   });
 
-  it("explains an incomplete URL and sends nothing", () => {
+  it.each(["https://", "ftp://example.com"])("rejects %s", (value) => {
     const { props } = setup();
-    typeUrl("mcp.acme");
+    typeUrl(value);
     act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
     expect(props.onConnect).not.toHaveBeenCalled();
     expect(screen.getByText(/Enter a full URL/)).toBeVisible();
@@ -127,7 +127,7 @@ describe("ConnectStep", () => {
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         "value",
-      )?.set?.call(input, URL_VALUE);
+      )?.set?.call(input, "mcp.acme.dev/mcp");
       input.dispatchEvent(
         new InputEvent("input", {
           bubbles: true,
@@ -135,6 +135,9 @@ describe("ConnectStep", () => {
         }),
       );
     });
+    expect(input).toHaveValue(URL_VALUE);
+    fireEvent.blur(input);
+    act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
     expect(props.onConnect).toHaveBeenCalledTimes(1);
   });
 
@@ -195,7 +198,11 @@ describe("ConnectStep", () => {
 
   it("accepts a localhost URL", () => {
     const { props } = setup();
-    typeUrl("http://localhost:3001/mcp");
+    typeUrl("localhost:3001/mcp");
+    const field = screen.getByLabelText("Server URL");
+    fireEvent.blur(field);
+    expect(field).toHaveValue("http://localhost:3001/mcp");
+    expect(props.onConnect).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
     expect(props.onConnect).toHaveBeenCalledWith(
       expect.objectContaining({ url: "http://localhost:3001/mcp" }),

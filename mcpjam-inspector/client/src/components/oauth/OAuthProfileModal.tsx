@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { INVALID_SERVER_URL, normalizeServerUrl } from "@/lib/server-url";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Switch } from "@mcpjam/design-system/switch";
@@ -101,25 +102,6 @@ const createHeaderRow = (initial?: Partial<HeaderRow>): HeaderRow => {
 const PREREGISTERED_CLIENT_ID_ERROR =
   "Client ID is required for pre-registered registration. Add one under " +
   "Advanced settings, or switch Registration to Dynamic (DCR).";
-
-function normalizeServerUrl(input: string): string | null {
-  const value = input.trim();
-  if (!value || /^[\\/]/.test(value)) return null;
-
-  // A numeric port makes localhost:3000 a host, not a custom URL scheme.
-  const hasScheme = /^[a-z][a-z\d+.-]*:(?!\d+(?:[/?#]|$))/i.test(value);
-  const candidate = hasScheme ? value : `https://${value}`;
-  if (!URL.canParse(candidate)) return null;
-  const parsed = new URL(candidate);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-  if (/^\.+$/.test(parsed.hostname)) return null;
-  if (hasScheme) {
-    return /^https?:\/\//i.test(value) ? value : parsed.href;
-  }
-  return ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
-    ? `http://${value}`
-    : candidate;
-}
 
 const describeRegistrationStrategy = (strategy: string): string => {
   if (strategy === "cimd") return "CIMD (URL-based)";
@@ -265,7 +247,7 @@ export function OAuthProfileModal({
 
     const serverUrl = resolveServerUrl();
     if (!serverUrl) {
-      setError("Enter a valid server URL starting with http:// or https://.");
+      setError(INVALID_SERVER_URL);
       return null;
     }
 

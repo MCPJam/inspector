@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { INVALID_SERVER_URL, normalizeServerUrl } from "@/lib/server-url";
 import { useReducedMotion } from "framer-motion";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Button } from "@mcpjam/design-system/button";
@@ -397,20 +398,24 @@ export function FirstRunOnboardingOverlay({
   const connectWithInitialDefaults = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const trimmedUrlOrCommand = serverUrlOrCommand.trim();
-      if (!trimmedUrlOrCommand) {
+      const target = resolveTarget(serverUrlOrCommand);
+      if (!target) {
         trackFirstRunConnectionFailed({ serverKind: "personal" }, "validation");
-        setServerUrlError("Enter a server URL or command.");
+        setServerUrlError(
+          serverUrlOrCommand.trim()
+            ? INVALID_SERVER_URL
+            : "Enter a server URL or command.",
+        );
         return;
       }
 
       setServerUrlError(null);
-      setServerUrlOrCommand(trimmedUrlOrCommand);
+      setServerUrlOrCommand(target);
       // The choice screen starts a new server connection. Always derive its
       // identity from the URL entered here instead of reusing a name hydrated
       // from an earlier OAuth recovery attempt.
-      const inferredName = deriveServerName(trimmedUrlOrCommand);
-      const inferredTransport = /^https?:\/\//i.test(trimmedUrlOrCommand)
+      const inferredName = deriveServerName(target);
+      const inferredTransport = /^https?:\/\//i.test(target)
         ? "http"
         : "stdio";
       setServerName(inferredName);
@@ -418,7 +423,7 @@ export function FirstRunOnboardingOverlay({
       onConnectOwnServer({
         name: inferredName,
         transport: inferredTransport,
-        urlOrCommand: trimmedUrlOrCommand,
+        urlOrCommand: target,
         authentication: "auto",
       });
     },
@@ -556,8 +561,11 @@ export function FirstRunOnboardingOverlay({
   const submitServerDetails = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const trimmedUrlOrCommand = serverUrlOrCommand.trim();
-      if (!trimmedUrlOrCommand) {
+      const target = resolveTarget(
+        serverUrlOrCommand,
+        serverTransport,
+      );
+      if (!target) {
         trackFirstRunConnectionFailed(
           {
             serverKind: "personal",
@@ -566,17 +574,21 @@ export function FirstRunOnboardingOverlay({
           },
           "validation",
         );
-        setServerUrlError("Enter a server URL or command.");
+        setServerUrlError(
+          serverUrlOrCommand.trim()
+            ? INVALID_SERVER_URL
+            : "Enter a server URL or command.",
+        );
         return;
       }
 
       setServerUrlError(null);
-      setServerUrlOrCommand(trimmedUrlOrCommand);
+      setServerUrlOrCommand(target);
       if (!validateSelectedAuthentication()) return;
       onConnectOwnServer(
         buildServerDraft(
-          serverName.trim() || deriveServerName(trimmedUrlOrCommand),
-          trimmedUrlOrCommand,
+          serverName.trim() || deriveServerName(target),
+          target,
         ),
       );
     },
@@ -970,6 +982,10 @@ export function FirstRunOnboardingOverlay({
                   spellCheck={false}
                   autoComplete="off"
                   value={serverUrlOrCommand}
+                  onBlur={() => {
+                    const target = resolveTarget(serverUrlOrCommand);
+                    if (target) setServerUrlOrCommand(target);
+                  }}
                   aria-invalid={serverUrlError ? true : undefined}
                   onChange={(event) => {
                     setServerUrlOrCommand(event.target.value);
@@ -1280,6 +1296,13 @@ export function FirstRunOnboardingOverlay({
                     className="h-10 border-border bg-card font-mono text-[11.5px] shadow-none"
                     spellCheck={false}
                     value={serverUrlOrCommand}
+                    onBlur={() => {
+                      const target = resolveTarget(
+                        serverUrlOrCommand,
+                        serverTransport,
+                      );
+                      if (target) setServerUrlOrCommand(target);
+                    }}
                     aria-invalid={serverUrlError ? true : undefined}
                     onChange={(event) => {
                       setServerUrlOrCommand(event.target.value);
@@ -1413,6 +1436,26 @@ function ConnectionFailureNotice({ error }: { error: string }) {
       ) : null}
     </div>
   );
+}
+
+function resolveTarget(value: string, transport?: "http" | "stdio") {
+  const input = value.trim();
+  if (transport === "stdio") return input;
+  // The initial local field also accepts executables and command lines.
+  if (!transport && !HOSTED_MODE) {
+    if (/^[a-z]:[\\/]/i.test(input)) return input;
+    if (/^[a-z][\w+.-]*:/i.test(input)) return normalizeServerUrl(input);
+    const host = input.split(/[/?#]/, 1)[0];
+    if (
+      /\s/.test(input) ||
+      !host ||
+      /^\.+$/.test(host) ||
+      (!host.includes(".") && !/^localhost$|^\[/i.test(host))
+    ) {
+      return input;
+    }
+  }
+  return normalizeServerUrl(input);
 }
 
 export function deriveServerName(urlOrCommand: string): string {

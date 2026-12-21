@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { normalizeServerUrl } from "@/lib/server-url";
 import { Button } from "@mcpjam/design-system/button";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
@@ -166,20 +167,21 @@ export function ConnectStep({
   };
 
   const start = (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed) return;
-    if (!looksLikeUrl(trimmed)) {
+    if (!value.trim()) return;
+    const resolved = normalizeServerUrl(value);
+    if (!resolved || !looksLikeUrl(resolved)) {
       setError("Enter a full URL, like https://mcp.example.com/mcp.");
       return;
     }
+    setUrl(resolved);
     const saved = Object.values(servers).find(
-      (candidate) => urlOf(candidate) === trimmed,
+      (candidate) => urlOf(candidate) === resolved,
     );
-    const name = saved?.name ?? nameFor(trimmed, servers);
+    const name = saved?.name ?? nameFor(resolved, servers);
     const formData: ServerFormData = {
       name,
       type: "http",
-      url: trimmed,
+      url: resolved,
       useOAuth: true,
       authMethod: "auto",
     };
@@ -267,6 +269,7 @@ export function ConnectStep({
           aria-invalid={error ? true : undefined}
           placeholder="https://mcp.example.com/mcp"
           value={url}
+          onBlur={() => setUrl(normalizeServerUrl(url) ?? url)}
           onChange={onChange}
         />
         <FieldError>{error}</FieldError>
