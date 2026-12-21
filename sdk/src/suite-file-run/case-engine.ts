@@ -29,8 +29,12 @@ export type SuiteFileCaseEngineInput = {
   testCase: ResolvedEvalSuiteFileCase;
   /** The model the caller planned for the case, on its own key or its lease. */
   model: { id: string; provider: string };
-  /** Builds that model. The engine resolves no credentials of its own. */
-  createModel: () => LanguageModel;
+  /**
+   * Builds that model. The engine resolves no credentials of its own, and
+   * passes the iteration the model is for, so a provider refusal is labeled
+   * on that iteration (an engine that passes none: on the case alone).
+   */
+  createModel: (iterationNumber?: number) => LanguageModel;
   /** Connected to every target server. */
   manager: MCPClientManager;
   /**

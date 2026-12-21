@@ -215,7 +215,9 @@ export const runSuiteFileCaseLocally: SuiteFileCaseEngine = async (input) => {
       convexAuthToken: NO_BACKEND_BEARER,
       mcpClientManager: input.manager,
       recorder: local.recorder,
-      createModel: () => input.createModel(),
+      // Per iteration, so the caller can tell which iteration a refusal hit.
+      createModel: (_definition, { iterationNumber }) =>
+        input.createModel(iterationNumber),
       ...(input.iterationConcurrency
         ? { iterationConcurrency: input.iterationConcurrency }
         : {}),

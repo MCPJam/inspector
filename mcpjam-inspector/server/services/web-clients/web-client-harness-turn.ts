@@ -348,6 +348,7 @@ export async function runWebClientHarnessTurn(
         promptIndex,
         modelId,
         failed,
+        unread: result.ok && result.ledgerUnread === true,
       }),
       finishReason: failed ? "error" : "stop",
       modelId,
@@ -403,7 +404,7 @@ export async function runWebClientHarnessTurn(
     };
     const messageHistory = [
       ...messages,
-      ...webTurnMessages(result.page.conversation, calls, result.turnId),
+      ...webTurnMessages(result.page.conversation, calls, result.turnId, result.ledgerUnread),
     ];
     stream.calls(calls);
     stream.reply(result.page.conversation.replyText);
