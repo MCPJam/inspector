@@ -223,6 +223,17 @@ export const localEvalRunMetadataSchema = z
         host: z
           .object({
             templateId: z.string().nullable(),
+            /** The project's client the cases ran on (the file's, else its default). */
+            client: z
+              .object({
+                id: z.string(),
+                name: z.string(),
+                source: z.enum(["file", "default"]),
+                configId: z.string().optional(),
+                versionNumber: z.number().int().optional(),
+              })
+              .strict()
+              .optional(),
             clientInfo: z
               .object({ name: z.string(), version: z.string().optional() })
               .strict()
@@ -238,7 +249,8 @@ export const localEvalRunMetadataSchema = z
               name: z.string(),
               id: z.string().optional(),
               servers: z.array(z.string()).optional(),
-              executed: z.literal(false),
+              /** Whether the cases ran on this client (the file's first, on the app's engine). */
+              executed: z.boolean(),
             })
             .strict()
         ),
@@ -693,9 +705,12 @@ function defaultsOf(meta: LocalEvalRunMetadata): "app" | "SDK" {
 export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   const meta = report.metadata;
   const lines: string[] = [];
+  const client = meta.execution.host.client;
   const host = meta.execution.host.templateId
     ? `emulated host "${meta.execution.host.templateId}"`
-    : `no host template (${defaultsOf(meta)} defaults)`;
+    : client
+      ? `client "${client.name}"${client.source === "default" ? " (the project's default)" : ""}`
+      : `no host template (${defaultsOf(meta)} defaults)`;
   lines.push(
     `Local run — ${VERDICT_WORD[meta.verdict]} (${meta.verdictAuthority}; local execution, ${host})`
   );
