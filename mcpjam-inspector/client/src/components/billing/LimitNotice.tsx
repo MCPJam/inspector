@@ -140,7 +140,7 @@ function ActionControl({
   const label = confirmed
     ? move.action === "copy_message"
       ? "Copied"
-      : "Sent to owner"
+      : "Request sent"
     : move.label;
 
   if (inAlert && isPrimary) {
@@ -227,13 +227,17 @@ export function LimitNotice({
     );
 
     const tertiary = resolved.tertiaryLink ? (
-      <button
-        type="button"
-        onClick={() => onAction?.(resolved.tertiaryLink!)}
-        className="w-full pt-1 text-center text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-      >
-        {resolved.tertiaryLink.label}
-      </button>
+      <div className="pt-1 text-center">
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          onClick={() => onAction?.(resolved.tertiaryLink!)}
+          className="h-auto p-0 text-xs font-medium"
+        >
+          {resolved.tertiaryLink.label}
+        </Button>
+      </div>
     ) : null;
 
     const illustration =
@@ -297,6 +301,10 @@ export function LimitNotice({
         ? Clock
         : AlertTriangle;
 
+  const stackActionsBelow =
+    Boolean(resolved.primaryMove || resolved.secondaryMove) &&
+    resolved.whatHappened.length > 90;
+
   return (
     <Alert
       data-testid={`limit-notice-${surface}`}
@@ -311,12 +319,26 @@ export function LimitNotice({
     >
       <Icon data-slot="alert-icon" aria-hidden="true" />
       <div className="col-start-2 flex min-w-0 flex-col gap-2">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-          <div className="min-w-0 flex-1 basis-56 space-y-0.5 wrap-anywhere">
+        <div
+          className={cn(
+            "flex min-w-0 gap-x-4 gap-y-2.5",
+            stackActionsBelow
+              ? "flex-col items-start"
+              : "flex-wrap items-center justify-between",
+          )}
+        >
+          <div
+            className={cn(
+              "min-w-0 space-y-0.5 wrap-anywhere",
+              stackActionsBelow ? "w-full" : "flex-1 basis-56",
+            )}
+          >
             <p className="font-medium text-foreground">{resolved.title}</p>
-            <p className="text-muted-foreground text-pretty">
-              {resolved.whatHappened}
-            </p>
+            {resolved.whatHappened ? (
+              <p className="text-muted-foreground text-pretty">
+                {resolved.whatHappened}
+              </p>
+            ) : null}
           </div>
           {resolved.primaryMove || resolved.secondaryMove ? (
             <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -347,13 +369,15 @@ export function LimitNotice({
         </div>
         {resolved.tertiaryLink ? (
           <div>
-            <button
+            <Button
               type="button"
+              variant="link"
+              size="sm"
               onClick={() => onAction?.(resolved.tertiaryLink!)}
-              className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              className="h-auto p-0 text-xs font-medium"
             >
               {resolved.tertiaryLink.label}
-            </button>
+            </Button>
           </div>
         ) : null}
       </div>
