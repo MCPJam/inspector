@@ -4,11 +4,16 @@
  * test, the cross-surface contract and V17). It is mounted as a swarm run
  * mounts it (`browser-session-context.ts`): the run adapter's view for the
  * model's page, a pending approval drawn inert, and one App in the real
- * renderer. On the client page, the run may present its client.
+ * renderer. On the client page, the run may present its client. The same
+ * page also draws a tester's session, for the contract's user-testing entry.
  */
 import { build } from "esbuild";
 import type { Page } from "playwright";
 import { vi } from "vitest";
+import {
+  createTesterClientSession,
+  type TesterChatSource,
+} from "../../../../client/src/hooks/tester-client-session";
 import {
   createRunClientSession,
   modelPageView,
@@ -159,5 +164,80 @@ export async function openRunPage(options: {
     vi.fn(async () => {}),
   );
   if (options.clientPage) await harness.showClientPage();
+  return { page: harness["page"]!, harness };
+}
+
+/**
+ * A tester's chat on a study link, from the fixture session: its
+ * conversation, the call waiting on the tester's approval, and the server
+ * waiting on the tester to sign in, which a tester's page draws in the
+ * conversation.
+ */
+export function testerChat(
+  profile: TesterChatSource["profile"],
+): TesterChatSource {
+  return {
+    sessionId: "workspace",
+    scenarioId: "study",
+    profile,
+    messages: [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Find a seat for me" }] },
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          { type: "text", text: "Here is the seat map." },
+          {
+            type: "tool-reserve_seat",
+            toolCallId: "call-9",
+            state: "approval-requested",
+            input: { seat: 12 },
+            approval: { id: "approval-9" },
+          },
+        ],
+      },
+    ],
+    status: "ready",
+    pendingElicitations: [],
+    signIns: [{ serverId: "parts", serverName: "Parts", connecting: false }],
+    send: vi.fn(async () => true),
+    stop: vi.fn(),
+    respondToElicitation: vi.fn(async () => true),
+    addToolApprovalResponse: vi.fn(async () => true),
+    signIn: vi.fn(async () => true),
+  };
+}
+
+/**
+ * Opens the client page drawn from a tester's session (`user-testing`),
+ * through the client page bundle `openRunPage` opens, in the client's style.
+ * The bundle's page services are a run's, so the page draws no live chat:
+ * no call's approval in its card and no App inline, which the study's own
+ * services add. The caller disposes it.
+ */
+export async function openTesterPage(options: {
+  profile: TesterChatSource["profile"];
+  hostStyle?: string;
+}): Promise<RunPageFixture> {
+  const tester = createTesterClientSession();
+  tester.show(testerChat(options.profile));
+  const presentation: HarnessPresentation = {
+    sharedWorkspace: FIXTURE_PRESENTATION.sharedWorkspace,
+    ...(options.hostStyle && { hostStyle: options.hostStyle }),
+  };
+  const harness = new McpAppBrowserHarness({
+    callTool: async () => ({ content: [{ type: "text", text: "ok" }] }),
+    readResource: vi.fn(),
+    getWorkspacePresentation: () => presentation,
+    clientPage: clientPageRun(
+      {
+        view: () => tester.session.view(),
+        dispatch: (intent) => tester.session.dispatch(intent),
+      },
+      () => presentation,
+    ),
+    budgets: { renderTimeoutMs: 4000, settleTimeoutMs: 600, paintTimeoutMs: 800 },
+  });
+  await harness.showWorkspace();
   return { page: harness["page"]!, harness };
 }

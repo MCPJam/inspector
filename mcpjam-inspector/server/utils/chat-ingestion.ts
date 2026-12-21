@@ -289,9 +289,9 @@ export interface PersistedTurnTrace {
   runUnloadedToolCalls?: boolean;
   engineVersion?: string;
   /**
-   * The client page a run's turn was drawn on, which `engineVersion` can't
-   * say. Inside the turn trace like `skillsAtTurn`; a turn drawn on any other
-   * page carries none.
+   * The client page a run's or a tester's turn was drawn on, which
+   * `engineVersion` can't say. Inside the turn trace like `skillsAtTurn`; a
+   * turn drawn on any other page carries none.
    */
   clientPage?: ClientPageStamp;
   setupAtTurn?: SetupAtTurn;

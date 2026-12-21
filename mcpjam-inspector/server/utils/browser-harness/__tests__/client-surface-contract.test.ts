@@ -6,10 +6,13 @@
  * resolver. A surface added to the registry without an entry here fails (V16).
  *
  * A surface on the client page renders its top-level page from the fixture
- * session. A surface not yet switched is covered as it is today: by its page
- * where this file can render it, and otherwise by the tests named in its
- * entry. Each such entry names the PR that switches it, which moves it to
- * `client-page`, so this file grows with every switch.
+ * session, or, where this file can't bundle that page, the client page drawn
+ * from its own adapter's session, naming the tests that cover the rest. Each
+ * shows the client parts its session supplies. A surface not yet switched is
+ * covered as it is today: by its page where this file can render it, and
+ * otherwise by the tests named in its entry. Each such entry names the PR
+ * that switches it, which moves it to `client-page`, so this file grows with
+ * every switch.
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -43,6 +46,7 @@ import { isChromiumInstalled } from "../../mcp-app-browser-harness";
 import {
   appDocumentHtml,
   openRunPage,
+  openTesterPage,
   SEAT_MAP_APP,
   type RunPageFixture,
 } from "./client-page-fixture";
@@ -121,9 +125,56 @@ async function todaysRunPage(): Promise<PageProbe> {
   );
 }
 
+/**
+ * A tester's page: the client page drawn from the tester adapter's own
+ * session, with the fixture's client, in the client page bundle the swarm
+ * entry opens.
+ */
+async function testersPage(): Promise<PageProbe> {
+  const { hostStyle, mcpProfile } = CLIENT;
+  return probe(
+    await openTesterPage({ profile: { hostStyle, mcpProfile }, hostStyle }),
+  );
+}
+
+/** What a client page shows of the client, for the fixture session's client. */
+const CLIENT_PARTS: readonly Named[] = [
+  { role: "region", name: "Conversation" },
+  { role: "complementary", name: "App sidebar" },
+  { role: "button", name: "Parts library" },
+  { role: "button", name: "Chat" },
+  { role: "tablist", name: "Side panel" },
+  { role: "tab", name: "Seat map" },
+  // The approval waiting on the persona, drawn inert, and the composer.
+  { role: "button", name: "Approve" },
+  { role: "textbox", name: "Message…" },
+];
+
+/**
+ * What a tester's page shows of the client. A tester's session has no App
+ * catalog, so the page draws no Apps sidebar or side panel. A call's approval
+ * is drawn in its card by the study's live chat, which this render doesn't
+ * have. The server waiting on a sign-in shows its card in the conversation.
+ */
+const TESTER_PARTS: readonly Named[] = [
+  { role: "region", name: "Conversation" },
+  { role: "region", name: "Sign in to Parts" },
+  { role: "button", name: "Connect" },
+  { role: "textbox", name: "Message…" },
+];
+
 type Coverage =
-  /** On the client page: its top-level page, from the fixture session. */
-  | { page: "client-page"; open: () => Promise<PageProbe> }
+  /**
+   * On the client page: its top-level page, from the fixture session, with
+   * the client parts its session supplies, and the tests that cover what
+   * this file can't render of it.
+   */
+  | {
+      page: "client-page";
+      open: () => Promise<PageProbe>;
+      parts: readonly Named[];
+      coveredBy?: readonly string[];
+    }
   /** Not yet on the client page: today's page, by `open` or by the tests named. */
   | {
       page: "today";
@@ -164,18 +215,21 @@ const CONTRACT: Record<ClientSurfaceId, Coverage> = {
     switchesIn: "PR 17",
     coveredBy: ["client/src/components/evals/__tests__/trace-viewer.test.tsx"],
   },
-  // PR 13b switches this to `client-page`, opening the study page with
-  // `client-page-user-testing` on (`study-client-page.tsx`) from this
-  // fixture's client and session.
+  // The study page with `client-page-user-testing` on runs inside the whole
+  // Inspector app: its page services read Convex, auth and the app's stores,
+  // which this file can't bundle. So it opens the lightest real render, the
+  // client page drawn from the tester adapter's session. The study frame,
+  // and what the study's live chat draws, are covered by the tests named.
   "user-testing": {
-    page: "today",
-    switchesIn: "PR 13b",
+    page: "client-page",
+    open: testersPage,
+    parts: TESTER_PARTS,
     coveredBy: [
-      "client/src/components/hosted/__tests__/ScenarioChatPage.test.tsx",
+      "client/src/components/hosted/__tests__/ScenarioChatPage.client-page.test.tsx",
       "e2e/visual/study-page.spec.ts",
     ],
   },
-  swarms: { page: "client-page", open: swarmRunPage },
+  swarms: { page: "client-page", open: swarmRunPage, parts: CLIENT_PARTS },
   evals: {
     page: "today",
     switchesIn: "PR 12",
@@ -186,19 +240,6 @@ const CONTRACT: Record<ClientSurfaceId, Coverage> = {
   events: { page: "no-screen", surface: "events" },
   "real-client-harness-runs": { page: "vendor-client" },
 };
-
-/** What a client page shows of the client, for the fixture session's client. */
-const CLIENT_PARTS: readonly Named[] = [
-  { role: "region", name: "Conversation" },
-  { role: "complementary", name: "App sidebar" },
-  { role: "button", name: "Parts library" },
-  { role: "button", name: "Chat" },
-  { role: "tablist", name: "Side panel" },
-  { role: "tab", name: "Seat map" },
-  // The approval waiting on the persona, drawn inert, and the composer.
-  { role: "button", name: "Approve" },
-  { role: "textbox", name: "Message…" },
-];
 
 /** Every Playground tool name and piece of product chrome `surface` shows but may not. */
 async function forbiddenShown(page: PageProbe, surface: ClientSurfaceId) {
@@ -249,23 +290,23 @@ it.each(CLIENT_SURFACE_IDS)("covers %s by how it shows the client", (id) => {
   if (layouts.includes("no-screen")) expect(coverage.page).toBe("no-screen");
   else if (layouts.includes("vendor-client")) expect(coverage.page).toBe("vendor-client");
   else expect(["client-page", "today"]).toContain(coverage.page);
-  if (coverage.page !== "today") return;
-  // Today's coverage stays where its entry says, until the surface switches.
-  for (const path of coverage.coveredBy) expect(existsSync(`${INSPECTOR}${path}`), path).toBe(true);
+  if (coverage.page !== "today" && coverage.page !== "client-page") return;
+  // The tests an entry names stay where it says.
+  for (const path of coverage.coveredBy ?? []) expect(existsSync(`${INSPECTOR}${path}`), path).toBe(true);
 });
 
 describe.skipIf(!CHROMIUM_AVAILABLE)("surfaces with a screen", () => {
-  it("show the same client parts for the same client on the client page", async () => {
+  it("show the client parts their session supplies for the same client, each once, on the client page", async () => {
     const seen = new Map<ClientSurfaceId, number[]>();
     for (const id of surfacesOn("client-page")) {
       const coverage = CONTRACT[id];
       if (coverage.page !== "client-page") continue;
       const page = await open(coverage);
-      seen.set(id, await Promise.all(CLIENT_PARTS.map((part) => page.count(part))));
+      seen.set(id, await Promise.all(coverage.parts.map((part) => page.count(part))));
     }
-    expect([...seen.keys()]).toContain("swarms");
+    expect([...seen.keys()]).toEqual(expect.arrayContaining(["swarms", "user-testing"]));
     for (const [id, parts] of seen) {
-      expect(parts, `${id} shows every client part once`).toEqual(CLIENT_PARTS.map(() => 1));
+      expect(parts, `${id} shows every client part once`).toEqual(parts.map(() => 1));
     }
   }, 90_000);
 

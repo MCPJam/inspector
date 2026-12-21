@@ -23,6 +23,7 @@ import {
 } from "@/components/chat-v2/shared/model-helpers";
 import { toast } from "sonner";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
+import type { HostedRuntimeContext } from "@/lib/hosted-runtime-context";
 
 const mockState = vi.hoisted(() => ({
   stoppedTurnBlocksSend: undefined as boolean | undefined,
@@ -839,6 +840,54 @@ describe("useChatSession hosted mode", () => {
       surface: "preview",
     });
     unmount();
+  });
+
+  it("sends a study's client page stamp with each of its turns", async () => {
+    const clientPage = { version: "1", bundle: "3.33.0+web@1766318400000" };
+    const { unmount } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        hostedContext: {
+          projectId: "project-1",
+          selectedServerIds: ["server-id-1"],
+          scenarioId: "cbx_test",
+          accessVersion: 1,
+          clientPage,
+        },
+      }),
+    );
+
+    expect(lastTransportOptions.body()).toMatchObject({
+      scenarioId: "cbx_test",
+      clientPage,
+    });
+    unmount();
+  });
+
+  it("sends no client page stamp without a study, nor a study without one", async () => {
+    const contexts: HostedRuntimeContext[] = [
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-id-1"],
+        clientPage: { version: "1", bundle: "3.33.0+web" },
+      },
+      {
+        projectId: "project-1",
+        selectedServerIds: ["server-id-1"],
+        scenarioId: "cbx_test",
+        accessVersion: 1,
+      },
+    ];
+    for (const hostedContext of contexts) {
+      const { unmount } = renderHook(() =>
+        useChatSession({ selectedServers: ["server-1"], hostedContext }),
+      );
+      expect(lastTransportOptions.body()).toMatchObject({
+        projectId: "project-1",
+      });
+      expect(lastTransportOptions.body()).not.toHaveProperty("clientPage");
+      unmount();
+    }
   });
 
   it("never ships WebMCP ui_* tools from the generic hook", async () => {

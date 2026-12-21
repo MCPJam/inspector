@@ -24,6 +24,7 @@ import { advertisedPageToolsOnly } from "../../utils/chat-v2-orchestration.js";
 import { eventToolsFromBody } from "./event-tools-body.js";
 import { eventAtTurnFromBody } from "./event-at-turn-body.js";
 import { appMessageAtTurnFromBody } from "./app-message-at-turn-body.js";
+import { clientPageFromBody } from "./client-page-body.js";
 import { buildDirectHostConfig } from "../../utils/chat-ingestion.js";
 import { resolveHostTraceContext } from "@mcpjam/sdk";
 import { streamWebChatTurn } from "../../utils/web-chat-turn.js";
@@ -275,6 +276,8 @@ export async function handleManagedChatTurn(
       // The Playground's own conversation only, like `eventTools`.
       const eventAtTurn = isDirectChat ? eventAtTurnFromBody(body.eventAtTurn) : undefined;
       const appMessageAtTurn = isDirectChat ? appMessageAtTurnFromBody(body.appMessageAtTurn) : undefined;
+      // A study session says which page it drew; no other turn here is drawn on the client page.
+      const clientPage = turnMode === "recorded" ? clientPageFromBody(body.clientPage) : undefined;
       // The turn's servers minus the ones a plugin contributed, for the
       // trace's host config (see where it is built below).
       const pluginServerIdSet = new Set(
@@ -582,6 +585,7 @@ export async function handleManagedChatTurn(
             : {}),
           ...(eventAtTurn ? { eventAtTurn } : {}),
           ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
+          ...(clientPage ? { clientPage } : {}),
           ...(environmentSpec ? { setupEnvironment: environmentSpec } : {}),
           // A study whose Library could not be read ran with unknown skills.
           setupSkillProvenanceIncomplete:

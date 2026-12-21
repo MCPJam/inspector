@@ -570,6 +570,82 @@ describe("web routes — chat-v2 hosted mode", () => {
     expect(persistContext.req.raw).toBeInstanceOf(Request);
   });
 
+  describe("the client page a study turn was drawn on", () => {
+    const STAMP = { version: "1", bundle: "3.33.0+web@1766318400000" };
+    const turn = (fields: Record<string, unknown>) => ({
+      projectId: "project-1",
+      selectedServerIds: ["server-1"],
+      chatSessionId: "chat-session-1",
+      messages: [{ role: "user", parts: [{ type: "text", text: "Plan a trip" }] }],
+      model: { id: "openai/gpt-5-mini", provider: "openai", name: "GPT-5 Mini" },
+      ...fields,
+    });
+    const study = { scenarioId: "cbx_1", accessVersion: 1, surface: "share_link" };
+    const persistedTrace = () =>
+      persistChatSessionToConvexMock.mock.calls[0]?.[0]?.turnTrace;
+
+    it("records the study page's stamp on the turn trace, and nothing else it sent", async () => {
+      const { app, token } = createWebTestApp();
+      const response = await postJson(
+        app,
+        "/api/web/chat-v2",
+        turn({ ...study, clientPage: { ...STAMP, page: "client" } }),
+        token,
+      );
+
+      expect(response.status).toBe(200);
+      expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceType: "scenario", scenarioId: "cbx_1" }),
+        expect.anything(),
+      );
+      expect(persistedTrace()).toMatchObject({ turnId: "trace_turn_test" });
+      expect(persistedTrace().clientPage).toEqual(STAMP);
+    });
+
+    it("records nothing new for a study turn on today's page", async () => {
+      const { app, token } = createWebTestApp();
+      const response = await postJson(app, "/api/web/chat-v2", turn(study), token);
+
+      expect(response.status).toBe(200);
+      expect(persistedTrace()).toMatchObject({ turnId: "trace_turn_test" });
+      expect(persistedTrace()).not.toHaveProperty("clientPage");
+    });
+
+    it("refuses a malformed stamp on a study turn before the turn runs", async () => {
+      const { app, token } = createWebTestApp();
+      const response = await postJson(
+        app,
+        "/api/web/chat-v2",
+        turn({ ...study, clientPage: { version: "1" } }),
+        token,
+      );
+
+      expect(response.status).toBe(400);
+      expect(handleMCPJamFreeChatModelMock).not.toHaveBeenCalled();
+      expect(persistChatSessionToConvexMock).not.toHaveBeenCalled();
+    });
+
+    it("ignores a stamp sent outside a study session, well-formed or not", async () => {
+      for (const clientPage of [STAMP, { version: "1" }]) {
+        persistChatSessionToConvexMock.mockClear();
+        const { app, token } = createWebTestApp();
+        const response = await postJson(
+          app,
+          "/api/web/chat-v2",
+          turn({ clientPage }),
+          token,
+        );
+
+        expect(response.status).toBe(200);
+        expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(
+          expect.objectContaining({ sourceType: "direct" }),
+          expect.anything(),
+        );
+        expect(persistedTrace()).not.toHaveProperty("clientPage");
+      }
+    });
+  });
+
   it("validates a pageTools snapshot and forwards it, so a hosted turn can offer a page's own tools", async () => {
     // The Playground's "Page tools" opt-in was local-only while this route
     // ignored the field: the model would have been offered tools whose calls
