@@ -13,17 +13,21 @@
  *  - `client-tool`: the vendor's own tool (claude.ai's `ToolSearch`) or
  *    another connector's, which never comes through MCPJam: shown, not graded.
  *
- * The ledger holds hashes only. Each call's real arguments and result come
- * from the turn's own call channel (`turn-calls.ts`), joined by ledger entry
- * id, or by tool use id when the ledger is on another replica, or else by
- * tool and in order, as `time-only`.
+ * The wire is the turn's receipts (`turn-receipts.ts`). A hosted turn's carry
+ * the arguments the server got, as the backend's ledger kept them; this
+ * process's ledger holds hashes only. A refused receipt is shown with its
+ * reason and never graded. Each call's answer, and the arguments a receipt
+ * lacks, come from the turn's own call channel (`turn-calls.ts`), joined by
+ * ledger entry id, or by tool use id when the backend keeps the row under its
+ * own id or the call landed on another replica, or else by tool and in
+ * order, as `time-only`.
  */
 import type { ModelMessage } from "ai";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { harnessToolOutputError, toToolResultOutput } from "../../utils/harness/tool-result-output.js";
 import { isRecord } from "./forwarding-wire.js";
-import type { TurnCall, TurnCallOutcome } from "./turn-calls.js";
+import type { TurnCall, TurnCallOutcome, TurnReceipt } from "./turn-calls.js";
 import type { LedgerEntry } from "./tool-call-ledger.js";
 import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
 import type {
@@ -47,6 +51,7 @@ export type WebToolCall = {
   policyBlockId?: string;
   serverId?: string;
   state?: LedgerEntry["state"];
+  refusalReason?: string;
   forwardedAt?: string;
   settledAt?: string;
   /** When the vendor's saved conversation says it made the call, for a call no request carried. */
@@ -61,10 +66,10 @@ export type WebToolCall = {
 
 /** Joins the wire's calls to the conversation's, as described above. */
 export function matchWebToolCalls(args: {
-  wire: readonly LedgerEntry[];
+  wire: readonly TurnReceipt[];
   conversation: readonly ConversationToolCall[];
   serverOfConnector: (connectorId: string) => string | undefined;
-  /** The calls the run's tool policy refused, which never reach the wire. */
+  /** The calls the run's tool policy refused; a local gate's never reach the wire. */
   blocked?: readonly Pick<
     HarnessPolicyBlockRecord,
     "toolName" | "toolCallId"
@@ -95,9 +100,19 @@ export function matchWebToolCalls(args: {
       ...(args.serverOfConnector(entry.connectorId)
         ? { serverId: args.serverOfConnector(entry.connectorId) }
         : {}),
-      state: entry.state,
+      ...(entry.state === "refused"
+        ? { refusalReason: entry.reason }
+        : {
+            state: entry.state,
+            ...(entry.arguments !== undefined ? { input: entry.arguments } : {}),
+            // Kept as an upload the ledger never serves: not graded unless
+            // the turn's own channel has them exact.
+            ...(entry.arguments === undefined && entry.argsInBlob
+              ? { inexactArguments: true as const }
+              : {}),
+            ...(entry.settledAt ? { settledAt: entry.settledAt } : {}),
+          }),
       forwardedAt: entry.forwardedAt,
-      ...(entry.settledAt ? { settledAt: entry.settledAt } : {}),
     });
   }
   // A refused call that carries no id (ChatGPT's) takes the one its refusal
@@ -142,21 +157,33 @@ export function matchWebToolCalls(args: {
 
 /**
  * Gives each call its raw arguments and answer from the turn's channel. A
- * call the ledger here never saw, forwarded on another replica, joins by its
- * tool use id. With none to join on (ChatGPT sends none), it pairs with the
+ * call the ledger here never saw, forwarded on another replica, or one the
+ * backend's ledger keeps under its own id, joins by its tool use id. With none to join on (ChatGPT sends none), it pairs with the
  * conversation's next unpaired call of the same tool, in order, as
  * `matchWebToolCalls` pairs the ledger's; failing that, it is added as
  * `wire-only`.
  */
 export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly TurnCall[]): WebToolCall[] {
   const unused = new Set(turnCalls);
-  const take = (found: TurnCall | undefined) => (found && unused.delete(found) ? found : undefined);
-  const joined = calls.map((call) => {
+  const take = (matches: (each: TurnCall) => boolean) => {
+    const found = [...unused].find(matches);
+    if (found) unused.delete(found);
+    return found;
+  };
+  // A refused call reached no server, so nothing came back for it.
+  const joinable = (call: WebToolCall) => call.refusalReason === undefined;
+  // Every call's own entry first, so one joined by tool use id never takes another's.
+  const own = calls.map((call) =>
+    joinable(call) && call.ledgerEntryId !== undefined
+      ? take((each) => each.ledgerEntryId === call.ledgerEntryId)
+      : undefined,
+  );
+  const joined = calls.map((call, index) => {
     const raw =
-      take(turnCalls.find((each) => call.ledgerEntryId !== undefined && each.ledgerEntryId === call.ledgerEntryId)) ??
-      (call.match === "client-tool"
-        ? undefined
-        : take(turnCalls.find((each) => call.toolUseId !== undefined && each.toolUseId === call.toolUseId)));
+      own[index] ??
+      (joinable(call) && call.match !== "client-tool" && call.toolUseId !== undefined
+        ? take((each) => each.toolUseId === call.toolUseId)
+        : undefined);
     return raw ? fromTurnCall(raw, call) : call;
   });
   for (const raw of [...unused]) {
@@ -173,15 +200,17 @@ export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly
 }
 
 function fromTurnCall(raw: TurnCall, call: WebToolCall): WebToolCall {
+  const { inexactArguments: _, ...rest } = call;
   return {
-    ...call,
+    ...rest,
     ...(call.match === "narration-only" ? { match: "wire-only" as const } : {}),
     ledgerEntryId: raw.ledgerEntryId,
     ...(raw.toolUseId && !call.toolUseId ? { toolUseId: raw.toolUseId } : {}),
     ...(raw.serverId && !call.serverId ? { serverId: raw.serverId } : {}),
-    input: raw.arguments,
+    // The receipt's arguments, else the channel's, exact or not as it says.
+    input: call.input ?? raw.arguments,
     ...(raw.outcome ? { outcome: raw.outcome } : {}),
-    ...(raw.inexactArguments ? { inexactArguments: true as const } : {}),
+    ...(call.input === undefined && raw.inexactArguments ? { inexactArguments: true as const } : {}),
   };
 }
 
@@ -227,8 +256,18 @@ export function webTurnMessages(
   conversation: SavedConversation,
   calls: readonly WebToolCall[],
   turnId: string,
+  unread = false,
 ): ModelMessage[] {
-  const reply: ModelMessage = { role: "assistant", content: [{ type: "text", text: conversation.replyText }] };
+  const incomplete = unread || calls.some((call) =>
+    call.state === "forwarded" || call.state === "lost" ||
+    (call.match !== "client-tool" && call.match !== "narration-only" &&
+      call.state === undefined && call.refusalReason === undefined)
+  );
+  const reply: ModelMessage = {
+    role: "assistant",
+    content: [{ type: "text", text: conversation.replyText }],
+    ...(incomplete ? { providerOptions: { mcpjam: { webLedgerIncomplete: true } } } : {}),
+  };
   if (calls.length === 0) return [reply];
   const ids = calls.map((call, index) => webToolCallId(call, index, turnId));
   const answered = calls.flatMap((call, index) => (call.outcome ? [{ call, id: ids[index]!, outcome: call.outcome }] : []));
@@ -239,6 +278,8 @@ export function webTurnMessages(
       {
         mcpjam: {
           webClientMatch: call.match,
+          webReceipt: call.state === "result" || call.state === "error",
+          ...(call.refusalReason !== undefined ? { webRefusal: call.refusalReason } : {}),
           ...(call.ledgerEntryId ? { ledgerEntryId: call.ledgerEntryId } : {}),
           ...(call.inexactArguments ? { inexactArguments: true } : {}),
         },
@@ -321,7 +362,7 @@ export function webTurnSpans(args: {
   return [
     step,
     ...args.calls.map((call, index): EvalTraceSpan => {
-      const onWire = call.match !== "narration-only" && call.match !== "client-tool";
+      const onWire = call.refusalReason === undefined && call.match !== "narration-only" && call.match !== "client-tool";
       // A call from another replica has no ledger state here, only its answer.
       const failed = call.state
         ? call.state === "error" || call.state === "lost"
@@ -339,7 +380,8 @@ export function webTurnSpans(args: {
         endMs: clientTool ? startMs : Math.max(startMs, offset(call.settledAt, total)),
         promptIndex: args.promptIndex,
         stepIndex: 0,
-        status: failed ? "error" : "ok",
+        status: failed || call.refusalReason !== undefined ? "error" : "ok",
+        ...(call.refusalReason ? { error: call.refusalReason } : {}),
         toolCallId: webToolCallId(call, index, args.turnId),
         toolName: call.toolName,
         toolOrigin: clientTool ? "native" : "mcp",
