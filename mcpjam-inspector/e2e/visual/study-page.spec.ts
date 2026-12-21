@@ -1,5 +1,5 @@
 import { expect, test } from "@chromatic-com/playwright";
-import type { Page } from "@playwright/test";
+import { test as playwrightTest, type Page } from "@playwright/test";
 import {
   PLAYGROUND_TOOL_NAMES,
   PRODUCT_CHROME_NAMES,
@@ -107,40 +107,41 @@ async function takeTheStudy(page: Page) {
   await expect(page.getByText(ASSISTANT_TEXT)).toBeVisible();
 }
 
-test("product light: study-page on the client page", async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  const failures = await prepareApp(
-    context,
-    "light",
-    clientPageStudy((study) => study),
-    baseURL,
-  );
-  page.on("pageerror", (error) => failures.push(error.message));
-  await takeTheStudy(page);
-  await expectOnlyTheClient(page);
-  // The study keeps its bar around the page.
-  await expect(page.getByRole("banner").getByRole("heading")).toHaveText(
-    "ChatGPT",
-  );
-  expect(failures).toEqual([]);
-});
+// Accessibility checks, not screens: plain Playwright, so they write no
+// Chromatic archive (`scripts/visual/check-app-archives.mjs` expects one per
+// registered screen and theme).
+playwrightTest(
+  "product light: study-page on the client page",
+  async ({ page, context, baseURL }) => {
+    const failures = await prepareApp(
+      context,
+      "light",
+      clientPageStudy((study) => study),
+      baseURL,
+    );
+    page.on("pageerror", (error) => failures.push(error.message));
+    await takeTheStudy(page);
+    await expectOnlyTheClient(page);
+    // The study keeps its bar around the page.
+    await expect(page.getByRole("banner").getByRole("heading")).toHaveText(
+      "ChatGPT",
+    );
+    expect(failures).toEqual([]);
+  },
+);
 
-test("product light: study-page on the client page without optional context", async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  const failures = await prepareApp(
-    context,
-    "light",
-    clientPageStudy(({ chatUi: _tasksAndRating, ...study }) => study),
-    baseURL,
-  );
-  page.on("pageerror", (error) => failures.push(error.message));
-  await takeTheStudy(page);
-  await expectOnlyTheClient(page);
-  expect(failures).toEqual([]);
-});
+playwrightTest(
+  "product light: study-page on the client page without optional context",
+  async ({ page, context, baseURL }) => {
+    const failures = await prepareApp(
+      context,
+      "light",
+      clientPageStudy(({ chatUi: _tasksAndRating, ...study }) => study),
+      baseURL,
+    );
+    page.on("pageerror", (error) => failures.push(error.message));
+    await takeTheStudy(page);
+    await expectOnlyTheClient(page);
+    expect(failures).toEqual([]);
+  },
+);
