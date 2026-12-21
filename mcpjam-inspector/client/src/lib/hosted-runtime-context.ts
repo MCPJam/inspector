@@ -3,6 +3,7 @@ import type {
   HostedExecutionTarget,
 } from "@/shared/execution-target";
 import type { HiddenEnvironmentVenue } from "@/lib/plugins/hidden-environment";
+import type { ClientPageStamp } from "@/shared/client-page-version";
 
 export type HostedAccessErrorDetail = {
   status: number;
@@ -136,6 +137,11 @@ export type HostedRuntimeContext = {
   scenarioId?: string;
   accessVersion?: number;
   scenarioSurface?: "preview" | "share_link";
+  /**
+   * The client page a study session draws, for each of its turns' traces.
+   * Set only by the study page's client page, and sent only with `scenarioId`.
+   */
+  clientPage?: ClientPageStamp;
   /**
    * Silent re-redeem trigger. Called when a scenario-aware Convex mutation
    * reports `scenario_access_stale` — the owner re-runs

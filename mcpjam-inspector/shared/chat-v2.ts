@@ -4,6 +4,7 @@ import type { ModelDefinition } from "./types";
 import type { EventToolsSnapshot } from "./event-agent-tools";
 import type { EventAtTurn } from "./event-at-turn";
 import type { AppMessageAtTurn } from "./app-message-at-turn";
+import type { ClientPageStamp } from "./client-page-version";
 import type {
   McpToolResultImageRenderingPolicy,
   ModelReasoningEffort,
@@ -228,6 +229,12 @@ export interface ChatV2Request {
    * trace for export only; it changes nothing about what the model sees.
    */
   appMessageAtTurn?: AppMessageAtTurn;
+  /**
+   * The client page a study turn was drawn on, sent by the study page from a
+   * session that draws it. Recorded on the turn trace; the server reads it on
+   * study turns only, and it changes nothing about what the model sees.
+   */
+  clientPage?: ClientPageStamp;
   /**
    * SEP-1865 `ui/update-model-context` snapshots for the next model turn.
    *

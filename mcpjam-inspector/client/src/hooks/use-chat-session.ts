@@ -2350,6 +2350,7 @@ export function useChatSession(
     : pickedTarget === hostedTargetKeyValue ? "picked" : selectionIntent;
   const hostedAccessVersion = hostedContext?.accessVersion;
   const hostedScenarioSurface = hostedContext?.scenarioSurface;
+  const hostedClientPage = hostedContext?.clientPage;
   // Published-scenario runtime sessions must use the org-aware web engine
   // on every platform — their servers resolve by Convex id, which the
   // local /api/mcp engine can't connect. See HostedRuntimeContext.
@@ -4543,6 +4544,9 @@ export function useChatSession(
         ...(hostedScenarioId && hostedScenarioSurface
           ? { surface: hostedScenarioSurface }
           : {}),
+        ...(hostedScenarioId && hostedClientPage
+          ? { clientPage: hostedClientPage }
+          : {}),
       };
     };
 
@@ -4820,6 +4824,7 @@ export function useChatSession(
     hiddenPluginServerIds,
     hostedAccessVersion,
     hostedScenarioSurface,
+    hostedClientPage,
     getOllamaBaseUrl,
     getAzureBaseUrl,
     hostStyle,

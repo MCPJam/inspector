@@ -29,6 +29,7 @@ import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { ResumeExecutionTarget } from "@/shared/execution-target";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
+import type { ClientPageStamp } from "@/shared/client-page-version";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
@@ -456,6 +457,8 @@ export interface WebChatTurnPersistContext {
   eventAtTurn?: EventAtTurn;
   /** The App whose `ui/message` started this turn: turn trace only, for export. */
   appMessageAtTurn?: AppMessageAtTurn;
+  /** The client page a study turn was drawn on (`clientPageFromBody`): turn trace only. */
+  clientPage?: ClientPageStamp;
 }
 
 /**
@@ -1700,6 +1703,7 @@ export async function streamChatTurn(
             ...(persist.appMessageAtTurn
               ? { appMessageAtTurn: persist.appMessageAtTurn }
               : {}),
+            ...(persist.clientPage ? { clientPage: persist.clientPage } : {}),
           };
         })(),
         ...(persist.expectedVersion !== undefined
@@ -1734,6 +1738,7 @@ export async function streamChatTurn(
       ...(persist.appMessageAtTurn
         ? { appMessageAtTurn: persist.appMessageAtTurn }
         : {}),
+      ...(persist.clientPage ? { clientPage: persist.clientPage } : {}),
     }),
     c,
   });

@@ -12,6 +12,7 @@ import {
   type ScenarioSession,
 } from "@/lib/scenario-session";
 import { clearHostedOAuthResumeMarker } from "@/lib/hosted-oauth-resume";
+import { CLIENT_APP_PAGE_STAMP } from "@/lib/client-page-stamp";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { AppStateProvider } from "@/state/app-state-context";
 import type { AppState } from "@/state/app-types";
@@ -440,6 +441,35 @@ describe("ScenarioChatPage with the client page", () => {
           studyFlagStorageKey("client-page-user-testing", "sbx_page"),
         ),
       ).toBeNull();
+    });
+
+    it("stamps the study's turns with the client page only when it is on", async () => {
+      consentAlreadyGiven();
+      writeStudy();
+      const view = renderPage();
+      expect(
+        await screen.findByRole("region", { name: "Conversation" }),
+      ).toBeInTheDocument();
+      expect(chat.options?.hostedContext).toMatchObject({
+        scenarioId: "sbx_page",
+        clientPage: CLIENT_APP_PAGE_STAMP,
+      });
+      view.unmount();
+
+      // A new study session with the switch off: today's chat, with no stamp.
+      sessionStorage.clear();
+      flags.clientPage = false;
+      chat.options = undefined;
+      consentAlreadyGiven();
+      writeStudy();
+      renderPage();
+      expect(
+        await screen.findByTestId("scenario-chat-tab"),
+      ).toBeInTheDocument();
+      expect(chat.options).toBeUndefined();
+      const todays = mockPlaygroundChat.mock.lastCall?.[0];
+      expect(todays).toMatchObject({ hostedContext: { scenarioId: "sbx_page" } });
+      expect(todays).not.toHaveProperty(["hostedContext", "clientPage"]);
     });
 
     it("is read once per study session: a change or a reload keeps the page", async () => {

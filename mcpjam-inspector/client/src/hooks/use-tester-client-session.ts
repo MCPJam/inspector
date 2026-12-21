@@ -7,6 +7,7 @@ import {
 import { useActiveMcpProfile } from "@/contexts/active-mcp-profile-context";
 import { useScenarioHostStyle } from "@/contexts/scenario-client-style-context";
 import type { ExecutionConfig } from "@/lib/chat-execution-config";
+import { CLIENT_APP_PAGE_STAMP } from "@/lib/client-page-stamp";
 import type { HostedOAuthRequiredDetails } from "@/lib/hosted-oauth-required";
 import type { HostedRuntimeContext } from "@/lib/hosted-runtime-context";
 import {
@@ -52,9 +53,14 @@ export function useTesterClientSession(study: TesterChatInput) {
   const [, setContext, updateModelContext, , , reserveContext] =
     useWidgetModelContextQueue();
   const { onOAuthRequired, serverNames } = study;
+  // This session only ever draws the client page, so each of its turns says so.
+  const hostedContext = useMemo(
+    () => ({ ...study.hostedContext, clientPage: CLIENT_APP_PAGE_STAMP }),
+    [study.hostedContext],
+  );
   const chat = useChatSession({
     selectedServers: serverNames,
-    hostedContext: study.hostedContext,
+    hostedContext,
     executionConfig: study.executionConfig,
     mcpToolResultImageRendering:
       study.executionConfig.mcpToolResultImageRendering,
