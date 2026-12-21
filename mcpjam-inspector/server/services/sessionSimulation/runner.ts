@@ -1369,9 +1369,9 @@ export async function runSyntheticHostSession(
             },
           }
         : {}),
-      // The persona's own clicks on the client page's parts are the person
-      // acting, so they skip the App approval gate; a question the call raises
-      // still reaches the persona through its invocation.
+      // The persona's own clicks on the client page (an App entry or one of
+      // its parts) are the person acting, so they skip the App approval gate;
+      // a question the call raises still reaches the persona through its invocation.
       ...(manager
         ? {
             callPersonTool: (serverId: string, toolName: string, args: Record<string, unknown>) => {
