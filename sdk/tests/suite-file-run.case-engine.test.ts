@@ -311,6 +311,69 @@ describe("runSuiteFile on a case engine", () => {
     ).toEqual(["CREDENTIALS_REJECTED"]);
   });
 
+  it("labels a rate limit on the iteration it hit, and not on one a retry recovered", async () => {
+    const rateLimited = () =>
+      new APICallError({
+        message: "Too Many Requests",
+        url: "https://api.anthropic.com/v1/messages",
+        requestBodyValues: {},
+        statusCode: 429,
+        isRetryable: false,
+      });
+    let built = 0;
+    const { run } = createSuiteFileRunner({
+      // Iteration 1's model is limited once, then answers; iteration 2's never does.
+      createLanguageModel: (model) => {
+        built += 1;
+        const recovers = built === 1;
+        return scriptedModel(model, (context) =>
+          recovers && context.callIndex > 0 ? { text: "done" } : { error: rateLimited() }
+        ) as never;
+      },
+      // Each iteration builds its own model and tries its call twice, as the
+      // app's retries do. They overlap: iteration 2 runs out of attempts
+      // before iteration 1's retry recovers, so that recovery mustn't clear
+      // iteration 2's label.
+      caseEngine: async (input) => {
+        const models = new Map<number, ReturnType<typeof input.createModel>>();
+        for (const iterationNumber of [1, 2]) {
+          await input.beforeIteration?.(iterationNumber);
+          models.set(iterationNumber, input.createModel(iterationNumber));
+        }
+        const errors = new Map<number, string | undefined>();
+        for (const iterationNumber of [1, 2, 2, 1]) {
+          if (errors.has(iterationNumber) && errors.get(iterationNumber) === undefined) continue;
+          errors.set(
+            iterationNumber,
+            await generateText({ model: models.get(iterationNumber)!, prompt: "Read note 7", maxRetries: 0 }).then(
+              () => undefined,
+              (cause: unknown) => String(cause)
+            )
+          );
+        }
+        const iterations: SuiteFileCaseEngineIteration[] = [1, 2].map((iterationNumber) => ({
+          iterationNumber,
+          status: "failed",
+          passed: false,
+          error: errors.get(iterationNumber) ?? "read_note was never called",
+          toolCalls: [],
+          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+          durationMs: 1,
+        }));
+        return { iterations };
+      },
+    });
+
+    const result = await run(suite({ iterations: 2 }), options());
+
+    expect(result.cases[0]?.iterations.map((iteration) => iteration.refusal)).toEqual([
+      undefined,
+      "rateLimited",
+    ]);
+    // A rate limit stops nothing and raises no run issue.
+    expect(result.termination).not.toBe("stopped");
+  });
+
   it("reports each iteration's run events, as the SDK's own path does", async () => {
     const events: EvalRunEvent[] = [];
     const score = {

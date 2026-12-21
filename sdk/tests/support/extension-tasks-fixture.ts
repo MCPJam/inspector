@@ -226,6 +226,16 @@ export interface ExtensionTasksMisbehavior {
    */
   missingCapabilityStatus?: number;
   /**
+   * Answer `tasks/get|update|cancel` as this when the request declared no
+   * extension AND names a task this server never issued, before the capability
+   * check runs: the answers ruling CQT-185-B grades. A JSON-RPC error
+   * (`httpStatus` defaults to 200), or `"served"` for a plain empty result. A
+   * method left out is answered as usual.
+   */
+  undeclaredUnknownTask?: Partial<
+    Record<UnknownTaskMethod, { code: number; httpStatus?: number } | "served">
+  >;
+  /**
    * Refuse a `"task"` tool's `tools/call` that did not declare the extension
    * with `-32021`, instead of answering it synchronously (tasks.md:63 allows
    * either).
@@ -568,6 +578,8 @@ interface TaskEntry {
   cancelRequested: boolean;
 }
 
+type UnknownTaskMethod = "tasks/get" | "tasks/update" | "tasks/cancel";
+
 class JsonRpcFailure extends Error {
   constructor(
     readonly code: number,
@@ -807,10 +819,30 @@ export async function serveExtensionTasksFixture(
     }
   }
 
+  function answerUndeclaredUnknownTask(
+    method: string,
+    params: Record<string, unknown> | undefined
+  ): Record<string, unknown> | undefined {
+    const answer =
+      misbehavior.undeclaredUnknownTask?.[method as UnknownTaskMethod];
+    const taskId = params?.taskId;
+    if (!answer || declaresTasksExtension(params)) return undefined;
+    if (typeof taskId === "string" && store.has(taskId)) return undefined;
+    if (answer === "served") return { resultType: "complete" };
+    throw new JsonRpcFailure(
+      answer.code,
+      `Refused before the capability check: ${method} ${String(taskId)}`,
+      undefined,
+      answer.httpStatus
+    );
+  }
+
   function handle(
     method: string,
     params: Record<string, unknown> | undefined
   ): Record<string, unknown> {
+    const unknownTaskAnswer = answerUndeclaredUnknownTask(method, params);
+    if (unknownTaskAnswer) return unknownTaskAnswer;
     switch (method) {
       case "server/discover":
         return {
