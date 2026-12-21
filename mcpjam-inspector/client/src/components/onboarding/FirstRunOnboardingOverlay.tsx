@@ -1441,8 +1441,8 @@ function ConnectionFailureNotice({ error }: { error: string }) {
 function resolveTarget(value: string, transport?: "http" | "stdio") {
   const input = value.trim();
   if (transport === "stdio") return input;
-  // The initial local field also accepts executables and command lines.
-  if (!transport && !HOSTED_MODE) {
+  // The initial field also accepts executables and command lines.
+  if (!transport) {
     if (/^[a-z]:[\\/]/i.test(input)) return input;
     if (/^[a-z][\w+.-]*:/i.test(input)) return normalizeServerUrl(input);
     const host = input.split(/[/?#]/, 1)[0];
