@@ -1,8 +1,6 @@
-import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import {
   generateWebhookSecret,
-  isValidWebhookSecret,
   type EventsProfile,
 } from "@mcpjam/sdk/events";
 import {
@@ -41,6 +39,7 @@ import {
   type EventsContext,
   type EventsTargetOptions,
 } from "./events-context.js";
+import { resolveSecretFile, type ResolvedSecret } from "../lib/events-secret.js";
 import { registerWatch } from "./events-watch.js";
 
 export type { EventsCommandOptions, EventsTargetOptions } from "./events-context.js";
@@ -154,16 +153,9 @@ function registerPoll(events: Command): void {
 // subscribe / unsubscribe
 // ---------------------------------------------------------------------------
 
-interface ResolvedSecret {
-  secret: string;
-  source: "file" | "generated";
-  path?: string;
-}
-
 /**
- * The only place a secret is written is `--secret-file`, created 0600. An
- * existing non-empty file is READ instead, so re-running `subscribe` with the
- * same file refreshes the same subscription with the same secret.
+ * Without `--secret-file` the generated secret is not saved anywhere, so say
+ * so; with one, `resolveSecretFile` reads or writes it (shared with watch).
  */
 function resolveSecret(secretFile: string | undefined, ctx: EventsContext): ResolvedSecret {
   if (secretFile === undefined) {
@@ -172,45 +164,7 @@ function resolveSecret(secretFile: string | undefined, ctx: EventsContext): Reso
     );
     return { secret: generateWebhookSecret(), source: "generated" };
   }
-  let existing: string | undefined;
-  try {
-    const stats = statSync(secretFile);
-    if (stats.isDirectory()) throw usageError(`--secret-file is a directory: ${secretFile}`);
-    existing = readFileSync(secretFile, "utf8").trim();
-    // Windows reports 0o666 for every writable file and ignores chmod, so the
-    // bits say nothing about who can read it and the advice cannot be followed.
-    if (existing && process.platform !== "win32" && (stats.mode & 0o077) !== 0) {
-      ctx.warn(
-        `Warning: ${secretFile} is readable by other users (mode ${(stats.mode & 0o777).toString(8)}); chmod 600 it.`,
-      );
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      if (error instanceof Error && error.name === "CliError") throw error;
-      throw usageError(`Cannot read --secret-file ${secretFile}.`, {
-        source: (error as NodeJS.ErrnoException).code ?? String(error),
-      });
-    }
-  }
-  if (existing) {
-    if (!isValidWebhookSecret(existing)) {
-      throw usageError(
-        `--secret-file ${secretFile} does not hold a valid webhook secret (whsec_ + base64 of 24–64 bytes).`,
-      );
-    }
-    return { secret: existing, source: "file", path: secretFile };
-  }
-  const secret = generateWebhookSecret();
-  try {
-    writeFileSync(secretFile, `${secret}\n`, { mode: 0o600 });
-    // `mode` applies only on creation; an existing empty file keeps its own.
-    chmodSync(secretFile, 0o600);
-  } catch (error) {
-    throw usageError(`Cannot write --secret-file ${secretFile}.`, {
-      source: (error as NodeJS.ErrnoException).code ?? String(error),
-    });
-  }
-  return { secret, source: "generated", path: secretFile };
+  return resolveSecretFile(secretFile, ctx.warn);
 }
 
 function defaultTtlMs(profile: EventsProfile): number | null | undefined {
@@ -232,7 +186,7 @@ function registerSubscribe(events: Command): void {
         .option("--no-expiry", "Request no expiry (ttlMs: null)")
         .option(
           "--secret-file <path>",
-          "Read the webhook secret from this file, or write a newly generated one to it (mode 0600)",
+          "Read the webhook secret from this file (one line: whsec_ + base64 of 24–64 bytes), or write a newly generated one to it (mode 0600)",
         )
         .option("--cursor <cursor>", "Replay from this cursor (default: null, start from now)")
         .option("--max-age-ms <ms>", "maxAgeMs for the request", (value: string) =>
