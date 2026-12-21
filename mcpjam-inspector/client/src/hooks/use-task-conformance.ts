@@ -81,6 +81,7 @@ export function useTaskConformance({
       const preview = timeoutSnapshot(state, serverName);
       taskRecovery.preview = preview;
       if (state.deadline <= Date.now()) {
+        taskRecovery.retained = false;
         setTasks({
           status: "done",
           result: preview,

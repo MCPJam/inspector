@@ -126,6 +126,7 @@ export class TaskRecovery {
     state.deadline = saved.deadline;
     if (state.deadline <= Date.now() && key) localStorage.removeItem(key);
     this.start(saved);
+    this.retained = state.deadline > Date.now();
     return state;
   }
   async session(
@@ -134,6 +135,8 @@ export class TaskRecovery {
   ): Promise<TaskSession> {
     const generation = this.generation;
     const key = await this.key;
+    if (isHostedMode() && !this.remote)
+      throw new Error("Save this server to the project, then run the Tasks checks again.");
     const runId =
       this.current?.runId ??
       (await this.pendingId) ??
@@ -141,12 +144,15 @@ export class TaskRecovery {
     signal?.throwIfAborted();
     if (!runId)
       throw new Error("Couldn't save this run, so no task was started. Try running the checks again.");
+    const assertActive = () => {
+        signal?.throwIfAborted();
+        if (generation !== this.generation) throw new Error("This run changed while you were viewing it. Run the checks again to see current results.");
+    };
     let version = this.current?.version ?? 0;
     return {
       state,
       save: async (next, preview, group) => {
-        signal?.throwIfAborted();
-        if (generation !== this.generation) throw new Error("This run changed while you were viewing it. Run the checks again to see current results.");
+        assertActive();
         this.preview = preview;
         const data = {
           runId,
@@ -175,6 +181,7 @@ export class TaskRecovery {
         }
         if (key) {
           const write = () => {
+            assertActive();
             const existing = read(key);
             if (
               version &&

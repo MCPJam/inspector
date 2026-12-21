@@ -220,7 +220,8 @@ async function resolveHostedHttpConfig(
 async function resolveHostedServerConfig(
   c: any,
   bearerToken: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  onAccount?: (id: string | null) => void
 ): Promise<MCPServerConfig> {
   const wsBody = parseWithSchema(projectServerSchema, body);
   const auth = await authorizeServer(
@@ -235,6 +236,7 @@ async function resolveHostedServerConfig(
     }
   );
 
+  onAccount?.(auth.oauthCredentialId ?? null);
   const revealed =
     auth.serverConfig.transportType === "http" && !auth.serverConfig.mock
       ? await savedHeadersForConformance(auth, {
@@ -488,14 +490,17 @@ conformanceWeb.post("/tasks", async (c) =>
     const bearerToken = assertBearerToken(c);
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
-    const config = await resolveHostedServerConfig(c, bearerToken, body);
+    let authorizedConnectionId: string | null = null;
+    const config = await resolveHostedServerConfig(c, bearerToken, body, (id) => {
+      authorizedConnectionId = id;
+    });
     let parsed = parseWithSchema(tasksSchema, body);
     if (parsed.taskClaim) {
       const client = createConvexClient(await getConvexBearerForRequest(c), c.req.raw.signal);
       const claim = await client.mutation(makeFunctionReference<"mutation",{
-        projectId:string;serverId:string;runId:string;version:number;
+        projectId:string;serverId:string;runId:string;version:number;authorizedConnectionId:string|null;
       },{request:string;remaining:number}|null>("conformanceTaskProgress:consume"),{
-        projectId:String(body.projectId),serverId:String(body.serverId),...parsed.taskClaim,
+        projectId:String(body.projectId),serverId:String(body.serverId),...parsed.taskClaim,authorizedConnectionId,
       });
       if (!claim) throw new WebRouteError(409,ErrorCode.VALIDATION_ERROR,"This Tasks step is no longer active.");
       parsed = parseWithSchema(tasksSchema,{
@@ -520,10 +525,12 @@ conformanceWeb.post("/tasks", async (c) =>
         pollTimeoutMs: bounded ? parsed.pollTimeoutMs :
           Math.min(parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS, HOSTED_TASKS_POLL_TIMEOUT_MS),
       });
-      const {result} = bounded ? await run(c.req.raw.signal) : await withTasksDeadline(
+      // Leave room for cleanup before the proxy closes this request.
+      const requestBudget = bounded ? 90_000 : HOSTED_TASKS_DEADLINE_MS;
+      const {result} = await withTasksDeadline(
         signal => run(AbortSignal.any([signal, c.req.raw.signal])),
-        HOSTED_TASKS_DEADLINE_MS,
-        `Tasks conformance exceeded the hosted request budget (${HOSTED_TASKS_DEADLINE_MS}ms)`,
+        Math.max(1, requestBudget - (Date.now() - requestStartedAt)),
+        `Tasks conformance exceeded the hosted request budget (${requestBudget}ms)`,
       );
       return { success: true, result };
     } catch (error) {

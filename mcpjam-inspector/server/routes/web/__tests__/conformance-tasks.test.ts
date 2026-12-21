@@ -143,7 +143,10 @@ describe("POST /api/web/conformance/tasks — hosted budget", () => {
     expect(config.inputResponses).toEqual(inputResponses);
   });
 
-  it("answers 504 when the whole run outlives the request budget", async () => {
+  it.each([
+    [{}, 28000],
+    [{ runTimeoutSeconds: 120, remainingRunTimeoutMs: 120000, pollTimeoutMs: 120000 }, 90000],
+  ] as const)("answers 504 when the request exceeds its budget (%j)", async (options, budget) => {
     vi.useFakeTimers();
     let cleanedUp = false;
     runTasksConformanceMock.mockImplementation(
@@ -162,12 +165,12 @@ describe("POST /api/web/conformance/tasks — hosted budget", () => {
         }),
     );
 
-    const pending = post({ projectId: "p1", serverId: "s1" });
+    const pending = post({ projectId: "p1", serverId: "s1", ...options });
     let answered = false;
     void pending.then(() => {
       answered = true;
     });
-    await vi.advanceTimersByTimeAsync(28_000);
+    await vi.advanceTimersByTimeAsync(budget);
     expect(runTasksConformanceMock.mock.calls[0][0].signal.aborted).toBe(true);
     expect(answered).toBe(false);
     expect(cleanedUp).toBe(false);

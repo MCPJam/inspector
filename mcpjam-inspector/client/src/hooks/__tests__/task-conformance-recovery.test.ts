@@ -6,7 +6,17 @@ import {
   type TaskRunState,
 } from "../run-task-conformance-groups";
 
-vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: () => false }));
+const hosted = vi.hoisted(() => vi.fn(() => false));
+vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: hosted }));
+
+it("requires a saved hosted server before creating a task", async () => {
+  hosted.mockReturnValue(true);
+  try {
+    await expect(new TaskRecovery("unsaved").session()).rejects.toThrow("Save this server");
+  } finally {
+    hosted.mockReturnValue(false);
+  }
+});
 
 it("keeps the History id and original inputs only in the matching local project", async () => {
   vi.stubGlobal("crypto", webcrypto);
@@ -36,6 +46,18 @@ it("keeps the History id and original inputs only in the matching local project"
     const reopened = new TaskRecovery("server", target);
     expect(await reopened.restore(signal)).toEqual(state);
     expect(reopened.resumeRunId).toBe("history-id");
+    const expired = { ...state, deadline: Date.now() - 1 };
+    await (await reopened.session()).save(expired, timeoutSnapshot(expired, "server"));
+    const late = new TaskRecovery("server", target);
+    expect(await late.restore(signal)).toEqual(expired);
+    expect(late.retained).toBe(false);
+    expect(late.resumeRunId).toBe("history-id");
+    const stale = await reopened.session();
+    vi.stubGlobal("navigator", { locks: { request: (_: string, write: () => void) => {
+      reopened.start();
+      write();
+    } } });
+    await expect(stale.save(state, timeoutSnapshot(state, "server"))).rejects.toThrow("run changed");
     await reopened.finish();
     expect(
       await new TaskRecovery("server", target).restore(signal),

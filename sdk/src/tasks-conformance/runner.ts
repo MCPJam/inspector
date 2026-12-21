@@ -26,11 +26,21 @@ export class MCPTasksConformanceTest {
     // The normalized config drops it, so read it from the caller's config.
     this.suppressTelemetry = config.__suppressTelemetry === true;
   }
+  private groupConfig(group: ReturnType<typeof planTasksConformance>[number]) {
+    return {
+      ...this.config,
+      toolName: undefined,
+      toolArguments: undefined,
+      inputResponses: undefined,
+      checkOverrides: undefined,
+      ...group,
+    };
+  }
   /** Inspect one group until its next scheduled read, closing this connection. */
   async runStep(resume?: TaskPollCursor): Promise<MCPTasksConformanceResult> {
     const groups = planTasksConformance(this.config);
     if (groups.length !== 1) throw new Error("Expected one Tasks check group");
-    const runner = new TaskGroupRunner({ ...this.config, ...groups[0] });
+    const runner = new TaskGroupRunner(this.groupConfig(groups[0]));
     runner.step = { resume };
     return runner.run();
   }
@@ -43,14 +53,7 @@ export class MCPTasksConformanceTest {
     const results: MCPTasksConformanceResult[] = [];
     for (const group of planTasksConformance(this.config)) {
       this.config.signal?.throwIfAborted();
-      const config = {
-        ...this.config,
-        toolName: undefined,
-        toolArguments: undefined,
-        inputResponses: undefined,
-        checkOverrides: undefined,
-        ...group,
-      };
+      const config = this.groupConfig(group);
       if (!progress) {
         results.push(await new TaskGroupRunner(config).run());
         continue;
@@ -60,7 +63,9 @@ export class MCPTasksConformanceTest {
       do {
         config.signal?.throwIfAborted();
         const runner = new TaskGroupRunner(config);
-        runner.step = { resume: partial?.nextPoll };
+        // Stdio tasks belong to the child process. Keep it alive for the entire group.
+        if (!("command" in config.serverConfig))
+          runner.step = { resume: partial?.nextPoll };
         partial = combineTaskSteps(partial, await runner.run(), group.checkIds);
         progress(
           unfinishedTaskChecks(

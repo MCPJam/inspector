@@ -54,6 +54,17 @@ it.each([true, false])(
       const start = Date.now();
       const first = await test().runStep();
       expect(first.nextPoll?.nextPollAt).toBeGreaterThanOrEqual(start + 31000);
+      const lost = unfinishedTaskChecks(
+        [],
+        checkIds,
+        "server",
+        "Lost connection",
+        1
+      );
+      const recovered = combineTaskSteps(first, lost, checkIds);
+      const passed = first.checks.filter((check) => check.status === "passed");
+      expect(passed.length).toBeGreaterThan(0);
+      expect(recovered.checks).toEqual(expect.arrayContaining(passed));
       const expired = unfinishedTaskChecks(
         [first],
         checkIds,

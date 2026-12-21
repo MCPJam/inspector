@@ -173,15 +173,21 @@ export function combineTaskSteps(
   const prior = previous.checks.filter(
     (check) =>
       check.status === "failed" ||
-      (check.id === "tasks-update-ack-shape" &&
-        check.status === "passed" &&
-        current.checks.every(
-          (c) => c.id !== check.id || c.status !== "failed"
-        )) ||
+      check.status === "passed" ||
       !current.checks.some((next) => next.id === check.id)
   );
   const result = mergeTasksConformanceResults(
-    [{ ...previous, checks: prior }, current],
+    [
+      { ...previous, checks: prior },
+      {
+        ...current,
+        checks: current.checks.filter(
+          (next) =>
+            next.status !== "skipped" ||
+            !prior.some((check) => check.id === next.id)
+        ),
+      },
+    ],
     selected
   );
   if (current.nextPoll) result.nextPoll = current.nextPoll;
