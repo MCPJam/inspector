@@ -36,12 +36,13 @@ beforeEach(async () => {
   const realFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.startsWith(PROXY)) {
+    const parsed = new URL(url);
+    if (parsed.origin === new URL(PROXY).origin) {
       proxied.push({ url, lease: new Headers(init?.headers).get("x-mcpjam-harness-lease") });
       return Response.json({ ok: true });
     }
-    if (!url.startsWith(PLATFORM)) return realFetch(input, init);
-    const path = new URL(url).pathname;
+    if (parsed.origin !== PLATFORM) return realFetch(input, init);
+    const path = parsed.pathname;
     if (path === "/api/v1/me") return Response.json({ id: "u1", email: "dev@example.test", name: "Dev" });
     if (path === "/api/v1/projects/proj_1/clients") {
       return Response.json({ items: [{ id: "h1", name: "Claude Code client", isDefault: true }] });
