@@ -86,7 +86,8 @@ function StudyClientPage({
             connecting: isHostedOAuthBusy(state.status),
             failure:
               state.status === "error"
-                ? state.errorMessage || "Couldn't finish signing in."
+                ? state.errorMessage ||
+                  "Couldn't finish signing in. Try signing in again."
                 : undefined,
           }))
         : NO_SIGN_INS,
