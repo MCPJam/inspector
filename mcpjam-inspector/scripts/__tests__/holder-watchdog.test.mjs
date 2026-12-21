@@ -16,8 +16,6 @@ function holdersDir(pids) {
   return dir;
 }
 
-const waitFor = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 test("counts live holders and deletes the files of exited processes", () => {
   const dir = holdersDir([101, 202]);
   try {
@@ -43,7 +41,15 @@ test("falls back to the file name when a holder file is unreadable", () => {
   }
 });
 
-test("stops only after two checks in a row with no live holder", async () => {
+// The watchdog's checks run on timers. Real ones run late on a loaded CI
+// runner and miss a fixed wait, so these tests drive mocked timers instead,
+// 10 ms at a time: a mocked tick doesn't run a timer scheduled during it.
+const advance = (t, ms) => {
+  for (let elapsed = 0; elapsed < ms; elapsed += 10) t.mock.timers.tick(10);
+};
+
+test("stops only after two checks in a row with no live holder", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const dir = holdersDir([101]);
   let alive = true;
   let idle = 0;
@@ -57,10 +63,10 @@ test("stops only after two checks in a row with no live holder", async () => {
     firstCheckDelayMs: 0,
   });
   try {
-    await waitFor(40);
+    advance(t, 40);
     assert.equal(idle, 0, "a live holder keeps MCPJam up");
     alive = false;
-    await waitFor(60);
+    advance(t, 60);
     assert.equal(idle, 1, "onIdle runs once");
   } finally {
     stop();
@@ -68,7 +74,8 @@ test("stops only after two checks in a row with no live holder", async () => {
   }
 });
 
-test("a holder that arrives between checks restarts the two-check count", async () => {
+test("a holder that arrives between checks restarts the two-check count", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const dir = holdersDir([]);
   let idle = 0;
   const stop = startHolderWatchdog({
@@ -82,18 +89,18 @@ test("a holder that arrives between checks restarts the two-check count", async 
   });
   try {
     // The first check finds no holder: one idle check so far.
-    await waitFor(30);
+    advance(t, 30);
     const holder = join(dir, "404.json");
     writeFileSync(holder, JSON.stringify({ pid: 404 }));
-    await waitFor(250);
+    advance(t, 250);
     assert.equal(idle, 0, "a live holder keeps MCPJam up");
 
     rmSync(holder);
     // One check after the holder leaves is not enough. If the count had not
     // restarted, the idle check from before would make this the second.
-    await waitFor(60);
+    advance(t, 60);
     assert.equal(idle, 0, "the earlier idle check was not forgotten");
-    await waitFor(300);
+    advance(t, 300);
     assert.equal(idle, 1, "two idle checks in a row stop MCPJam");
   } finally {
     stop();
