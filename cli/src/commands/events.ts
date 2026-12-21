@@ -386,12 +386,12 @@ function registerConformance(events: Command): void {
           )
           .option(
             "--trigger-tool <name>",
-            "A tool whose call makes the server emit a matching event. The delivery checks need a trigger: this or --trigger-url. Not with --trigger-url.",
+            "Call this tool to make the server publish a matching event during the run, so the delivery checks can run. Can't be combined with --trigger-url.",
           )
           .option("--trigger-args <json>", "Arguments for --trigger-tool, as a JSON object")
           .option(
             "--trigger-url <url>",
-            "POST to this http(s) URL to make the server emit a matching event, for servers that publish from upstream and have no such tool. Not with --trigger-tool.",
+            "POST to this http(s) URL to make the server publish a matching event during the run, for servers with no tool that does it. Can't be combined with --trigger-tool.",
           )
           .option(
             "--trigger-body <json>",
