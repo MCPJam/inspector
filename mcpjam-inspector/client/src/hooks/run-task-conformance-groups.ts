@@ -119,7 +119,7 @@ export async function runTaskConformanceGroups(
     if (state.inFlight) {
       interrupt(
         group,
-        "Inspector closed before the response arrived. The request was not repeated."
+        "Inspector closed before the response arrived and didn't repeat the request. Check the task status before running the checks again."
       );
       await save();
       continue;

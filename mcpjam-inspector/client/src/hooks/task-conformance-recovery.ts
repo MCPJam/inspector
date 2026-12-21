@@ -146,7 +146,7 @@ export class TaskRecovery {
       state,
       save: async (next, preview, group) => {
         signal?.throwIfAborted();
-        if (generation !== this.generation) throw new Error("The run changed.");
+        if (generation !== this.generation) throw new Error("This run changed while you were viewing it. Run the checks again to see current results.");
         this.preview = preview;
         const data = {
           runId,
