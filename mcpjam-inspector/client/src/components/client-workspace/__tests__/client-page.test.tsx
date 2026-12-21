@@ -5,6 +5,7 @@ import {
   fireEvent,
   render as renderBare,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
@@ -234,6 +235,119 @@ describe("ClientPage", () => {
         : screen.queryAllByText(name);
       expect(found, `${role ?? "text"} ${String(name)}`).toEqual([]);
     }
+  });
+
+  it("offers each App's quick action and settings, and dispatches them", async () => {
+    const { dispatch } = makePage({
+      apps: {
+        entries: {
+          servers: [
+            {
+              ...CATALOG.servers[0]!,
+              settings: {},
+              entries: [
+                ...CATALOG.servers[0]!.entries,
+                {
+                  kind: "quick-action",
+                  toolName: "library",
+                  title: "New part",
+                },
+              ],
+            },
+          ],
+        },
+        open: [],
+      },
+    });
+    const sidebar = screen.getByRole("complementary", { name: "App sidebar" });
+    fireEvent.click(within(sidebar).getByRole("button", { name: "New part" }));
+    fireEvent.pointerDown(
+      within(sidebar).getByRole("button", { name: "Parts library options" }),
+      { button: 0, ctrlKey: false, pointerType: "mouse" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+    expect(dispatch.mock.calls.map(([intent]) => intent)).toEqual([
+      expect.objectContaining({
+        kind: "quick-action",
+        serverId: "parts",
+        toolName: "library",
+      }),
+      expect.objectContaining({ kind: "settings", serverId: "parts" }),
+    ]);
+  });
+
+  it("draws a server's open settings in the side panel and saves them through the session", async () => {
+    const document = {
+      schema: {
+        type: "object",
+        properties: { sound: { type: "boolean", title: "Sound" } },
+      },
+      values: { sound: true },
+    };
+    const { dispatch } = makePage({
+      apps: {
+        entries: {
+          servers: [{ ...CATALOG.servers[0]!, settings: { document } }],
+        },
+        open: [
+          OPEN[0]!,
+          {
+            id: "settings:parts",
+            serverId: "parts",
+            title: "Parts settings",
+            active: true,
+            kind: "settings",
+          },
+        ],
+      },
+    });
+    const settings = screen.getByRole("region", { name: "Parts settings" });
+    expect(
+      within(screen.getByRole("tablist", { name: "Side panel" })).getByRole(
+        "tab",
+        { name: "Parts settings" },
+      ),
+    ).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(within(settings).getByRole("switch"));
+    fireEvent.click(
+      within(settings).getByRole("button", { name: "Save settings" }),
+    );
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "settings",
+          serverId: "parts",
+          set: { sound: false },
+        }),
+      ),
+    );
+  });
+
+  it("opens a plugin link in a reply in the App whose tool it names", () => {
+    const { dispatch } = makePage({
+      messages: [
+        {
+          id: "m1",
+          role: "assistant",
+          parts: [
+            {
+              type: "text",
+              text: "[Open the library](chatgpt://plugins/server-parts/app/library)",
+            },
+          ],
+        },
+      ],
+      apps: { entries: { ...CATALOG, deepLinks: "chatgpt" }, open: [] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open the library" }));
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "open-app",
+        serverId: "parts",
+        toolName: "library",
+        entrypoint: "global",
+      }),
+    );
   });
 
   it("gives a shell the same parts to lay out itself", () => {

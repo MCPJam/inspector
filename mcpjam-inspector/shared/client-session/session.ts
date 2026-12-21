@@ -7,6 +7,7 @@ const groupForIntent = {
   send: "conversation", stop: "conversation", edit: "conversation", decide: "approvals",
   answer: "questions", consent: "consents", confirm: "apps", "sign-in": "sign-in",
   "send-draft": "apps", "open-app": "plugins", "close-app": "apps", "select-app": "apps",
+  "quick-action": "plugins", settings: "plugins", mention: "plugins",
   "retry-discovery": "plugins", navigate: "browser", "invoke-page-tool": "browser",
   "attach-skill": "skills", "detach-skill": "skills", "test-event": "events",
 } as const satisfies Record<ClientIntentInput["kind"], CapabilityGroup>;

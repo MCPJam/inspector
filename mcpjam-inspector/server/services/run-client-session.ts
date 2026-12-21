@@ -6,12 +6,13 @@ import type {
   Capability, CapabilityGroup, ClientDecision, ClientIntent, IntentReceipt, PendingItem, SessionView,
 } from "../../shared/client-session/types";
 import { effectiveHarnessId } from "../../shared/harness-descriptors";
-import type { HarnessPresentation, RunWorkspaceIntent } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunAppCatalog, RunAppPartIntent, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
 import type { RunAppCatalogHost } from "./run-app-catalog";
 
 /** What the run page's sidebar, side panel and App tabs do. */
 export interface RunWorkspaceActions {
+  /** Opens an App or retries its discovery; on the client page, also its quick action, settings or @-mention search. */
   open(intent: RunWorkspaceIntent): Promise<void>;
   select(instanceId: string): Promise<void>;
   close(instanceId: string): Promise<void>;
@@ -37,6 +38,17 @@ export function runMessages(presentation: HarnessPresentation): UIMessage[] {
     });
   }
   return messages;
+}
+
+/**
+ * Whether the run's catalog offers `intent`'s part on its server. A part the
+ * client doesn't show, or the server doesn't declare, is unsupported.
+ */
+function offersAppPart(catalog: RunAppCatalog | undefined, intent: RunAppPartIntent): boolean {
+  const server = catalog?.servers.find(({ serverId }) => serverId === intent.serverId);
+  if (intent.kind === "settings") return !!server?.settings;
+  if (intent.kind === "mention") return !!server?.mentions;
+  return !!server?.entries.some(({ kind, toolName }) => kind === "quick-action" && toolName === intent.toolName);
 }
 
 const DECISION_GROUPS = ["approvals", "questions", "consents", "sign-in", "tasks"] as const satisfies readonly CapabilityGroup[];
@@ -124,6 +136,14 @@ export function createRunClientSession(input: {
         await workspace.open({ kind: "open-app", serverId, toolName, entrypoint });
       } else if (intent.kind === "retry-discovery") {
         await workspace.open({ kind: "retry-discovery", serverId: intent.serverId });
+      } else if (intent.kind === "quick-action" || intent.kind === "settings" || intent.kind === "mention") {
+        const part: RunAppPartIntent = intent.kind === "quick-action"
+          ? { kind: intent.kind, serverId: intent.serverId, toolName: intent.toolName }
+          : intent.kind === "settings"
+            ? { kind: intent.kind, serverId: intent.serverId, ...(intent.set && { set: intent.set }) }
+            : { kind: intent.kind, serverId: intent.serverId, query: intent.query };
+        if (!offersAppPart(presentation().appCatalog, part)) return { ok: false, reason: "unsupported" };
+        await workspace.open(part);
       } else if (intent.kind === "select-app" || intent.kind === "close-app") {
         // A tab that closed since the click is no target any more.
         if (!openApps().some((app) => app.id === intent.instanceId)) return { ok: false, reason: "stale" };

@@ -36,6 +36,58 @@ describe("listWorkspaceEntries", () => {
     ]);
     expect(listWorkspaceEntries(undefined)).toEqual([]);
   });
+
+  it("adds the client page's App parts, and its reply links, only on the client page", () => {
+    const parts = presentation([{
+        serverId: "parts", name: "Client parts", entries: [
+          { kind: "global", toolName: "board", title: "Board" },
+          { kind: "quick-action", toolName: "board", title: "Add card" },
+        ],
+        settings: {
+          document: {
+            schema: {
+              type: "object",
+              properties: {
+                density: { type: "string", title: "Card density", enum: ["comfortable", "compact"] },
+                sound: { type: "boolean", title: "Sound" },
+                label: { type: "string", title: "Label" },
+              },
+            },
+            values: { density: "comfortable", sound: true, label: "Mine" },
+          },
+        },
+        mentions: { toolName: "search_mentions" },
+      }]);
+    const shown: HarnessPresentation = {
+      ...parts,
+      appCatalog: { ...parts.appCatalog!, deepLinks: "chatgpt" },
+      messages: [
+        { role: "user", text: "Open chatgpt://plugins/server-parts/app/board" },
+        {
+          role: "assistant",
+          text: "Open [the board](chatgpt://plugins/server-parts/app/board), or chatgpt://plugins/server-parts/app/board or [docs](https://example.com) or [Board](chatgpt://plugins/x/app/board).",
+        },
+      ],
+    };
+    const board = { kind: "open-app", serverId: "parts", toolName: "board", entrypoint: "global" };
+    const save = (set: Record<string, string | boolean>) => ({ kind: "settings", serverId: "parts", set });
+    expect(listWorkspaceEntries(shown, true)).toEqual([
+      { role: "button", name: "Board", intent: board },
+      { role: "button", name: "Add card", intent: { kind: "quick-action", serverId: "parts", toolName: "board" } },
+      { role: "menuitem", name: "Settings", intent: { kind: "settings", serverId: "parts" } },
+      { role: "option", name: "Card density: compact", intent: save({ density: "compact" }) },
+      { role: "switch", name: "Sound", intent: save({ sound: false }) },
+      { role: "option", name: "Client parts", intent: { kind: "mention", serverId: "parts", query: "" } },
+      { role: "button", name: "the board", intent: board },
+      { role: "button", name: "chatgpt://plugins/server-parts/app/board", intent: board },
+    ]);
+    expect(listWorkspaceEntries(shown)).toEqual([{ role: "button", name: "Board", intent: board }]);
+    // A client that opens no plugin links, or another runtime's, offers none.
+    expect(listWorkspaceEntries({ ...shown, appCatalog: parts.appCatalog }, true).map(({ name }) => name))
+      .not.toContain("the board");
+    expect(listWorkspaceEntries({ ...shown, appCatalog: { ...parts.appCatalog!, deepLinks: "codex" } }, true)
+      .map(({ name }) => name)).not.toContain("the board");
+  });
 });
 
 describe("workspaceEntryFor", () => {
