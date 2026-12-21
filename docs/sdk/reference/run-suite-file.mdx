@@ -8,7 +8,7 @@ icon: "book"
 SDK 10, CLI 6, Vitest 0.3, and later versions require an MCPJam login or `sk_` API key for every eval, including BYOK runs with uploads disabled. Earlier versions do not.
 </Note>
 
-`runSuiteFile(sourceText, options)` runs an MCPJam suite file locally and decides it with the v2 verdict policy. Direct `runSuiteFile()` runs cases on the SDK's `EvalTest` defaults (`iterationTimeoutMs: 120000`, `maxSteps: 10`); [`mcpjam test`](/cli/local-evals) passes `@mcpjam/inspector/eval-engine` through `createSuiteFileRunner({ caseEngine })` to run with the app's eval engine (per-step grading, up to 20 model steps per turn, 10-minute default iteration timeout).
+`runSuiteFile(sourceText, options)` runs an MCPJam suite file locally and decides it with the v2 verdict policy. It runs cases on the SDK's `EvalTest` defaults (`iterationTimeoutMs: 120000`, `maxSteps: 10`); by contrast, [`mcpjam test`](/cli/local-evals) internally runs cases on the app's eval engine (`@mcpjam/inspector/eval-engine`, with per-step grading, up to 20 model steps per turn, and a 10-minute default iteration timeout).
 
 It takes **explicit** configuration: server bindings, provider keys, and an optional callback that returns an MCPJam connection. Every run resolves MCPJam identity; when the callback is absent, it uses the SDK credential resolver. It does not discover suite files, print, write artifacts or exit the process. It never uploads results and sends no usage telemetry; that belongs to the caller.
 

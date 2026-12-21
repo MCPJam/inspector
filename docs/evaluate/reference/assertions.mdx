@@ -317,7 +317,7 @@ On a case set to `replace`, the scorecard reads "Suite evaluators replaced for t
 | **Must pass** (default) | Fails the iteration. | `role: required` |
 | **Report only** | Is shown on the result and never fails the iteration. | `role: advisory` |
 
-The six assertions marked "Report only" above are heuristics and cannot be **Must pass**: the picker labels them **Report only**, and a save that marks one `required` is refused. The route check is always **Must pass**. When available, an assertion's editor shows a **Must pass** / **Report only** control under **Effect on verdict**.
+The six assertions marked "Report only" above are heuristics and cannot be **Must pass**: the editor offers only **Report only** for these; a suite file or API save that sets `required` is refused. The route check is always **Must pass**. When available, an assertion's editor shows a **Must pass** / **Report only** control under **Effect on verdict**.
 
 <CardGroup cols={3}>
   <Card title="Write a case" icon="pencil" href="/evaluate/write-a-case">
