@@ -76,6 +76,15 @@ export async function restoreWebProfile(
   }
 }
 
+function requirePublicUrl(url: string | undefined): string {
+  if (!url?.startsWith("https://")) {
+    throw new Error(
+      "The vendor's app can't reach this Inspector: it has no public HTTPS address. Set its public URL, then run again.",
+    );
+  }
+  return url;
+}
+
 export function createHostedWebClientEnvironmentFactory(
   options: {
     service?: WebClientService;
@@ -92,24 +101,22 @@ export function createHostedWebClientEnvironmentFactory(
     if (!actor) {
       throw new Error("This run has no MCPJam user to act as. Start it again while signed in.");
     }
+    const env = options.env ?? process.env;
+    const port = env.MCPJAM_QA_FIXTURE_VENDOR;
+    const useFixture = port && port !== "0";
+    const configuredUrl = useFixture ? undefined : requirePublicUrl(configuredInspectorPublicUrl());
     if (!turn.bearer) {
       throw new Error("A hosted browser needs the run's MCPJam session. Start the run again while signed in.");
     }
     const bearer = turn.bearer;
     const { convexUrl, serviceToken } = getInternalBackendConfig("Claude web and ChatGPT web");
     const frontDesk = await options.frontDesk?.(service, turn.projectId, actor);
-    const env = options.env ?? process.env;
-    const fixture = env.MCPJAM_QA_FIXTURE_VENDOR && env.MCPJAM_QA_FIXTURE_VENDOR !== "0"
+    const fixture = useFixture
       ? (await import("./qa-fixture-vendor.js")).fixtureVendor(env, frontDesk)
       : undefined;
-    const publicBaseUrl = fixture
-      ? await (await import("./public-origin.js")).webClientsRelay.ensureOrigin(bearer)
-      : configuredInspectorPublicUrl();
-    if (!publicBaseUrl?.startsWith("https://")) {
-      throw new Error(
-        "The vendor's app can't reach this Inspector: it has no public HTTPS address. Set its public URL, then run again.",
-      );
-    }
+    const publicBaseUrl = configuredUrl ?? requirePublicUrl(
+      await (await import("./public-origin.js")).webClientsRelay.ensureOrigin(bearer),
+    );
     const hosted = createHostedWebClientEnvironment({
       ...(frontDesk ? { frontDesk } : {}),
       service,
