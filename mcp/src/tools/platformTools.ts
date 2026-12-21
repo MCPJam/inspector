@@ -207,7 +207,6 @@ import {
   listServerAccountsOperation,
   getServerAccountOperation,
   listHeldConnectorsOperation,
-  settleHeldSendOperation,
   deleteServerAccountOperation,
   PlatformApiClient,
   readServerResourceOperation,
@@ -440,7 +439,6 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   listServerAccountsOperation,
   getServerAccountOperation,
   listHeldConnectorsOperation,
-  settleHeldSendOperation,
   deleteServerAccountOperation,
   callServerToolOperation,
   renderServerWidgetOperation,
@@ -756,6 +754,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
 
 /** Every SDK operation not exposed by the generic MCP catalog, with policy. */
 export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
+  settle_held_send:
+    "A project admin must check the chat before settling a send. Use the CLI, SDK or REST.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   show_servers: "Registered by the dedicated show_servers MCP Apps tool.",

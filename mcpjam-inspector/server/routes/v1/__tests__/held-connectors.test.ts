@@ -95,6 +95,13 @@ it.each([
   expect((await post(decision)).status).toBe(status);
   expect(mutation).toHaveBeenCalledTimes(1);
 });
+it("distinguishes an already-settled send from a new audited decision", async () => {
+  mutation.mockResolvedValueOnce({ ok: false, reason: "already_settled" });
+  const res = await post(decision);
+  expect(res.status).toBe(409);
+  expect(await res.text()).toContain("already settled");
+  expect(mutation).toHaveBeenCalledTimes(1);
+});
 it("does not confirm an opposite settlement", async () => {
   mutation.mockResolvedValueOnce({ ok: true, entry: { state: "not_sent" } });
   expect((await post(decision)).status).toBe(409);

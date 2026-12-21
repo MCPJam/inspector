@@ -3112,7 +3112,7 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   delete_secret:
     "Hard-revokes a credential — the row and the encrypted value both go, and nothing here can put it back; the agent proposes authoring, never destruction.",
   settle_held_send:
-    "A project admin must verify the external chat before recording an irreversible send decision. Use the CLI, MCP, SDK or REST.",
+    "A project admin must verify the external chat before recording an irreversible send decision. Use the CLI, SDK or REST.",
   // SERVER ACCOUNT WRITES, on the same three grounds as the secrets above.
   upload_server_account_tokens:
     "The access token is an argument, so it would reach model context and the turn transcript before any approval could run. Available on REST, the SDK and the CLI, where the caller controls where the token comes from.",

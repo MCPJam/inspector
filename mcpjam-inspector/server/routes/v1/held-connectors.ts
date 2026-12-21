@@ -29,7 +29,11 @@ const settle = makeFunctionReference<
   | { ok: true; entry: HeldSendResult | null }
   | {
       ok: false;
-      reason: "stale_generation" | "unknown_send" | "forwarded_call";
+      reason:
+        | "stale_generation"
+        | "unknown_send"
+        | "forwarded_call"
+        | "already_settled";
     }
 >("webClientTurns:settleHeldSend");
 
@@ -71,6 +75,13 @@ heldConnectors.post(`${path}/settle`, async (c) => {
       throw translateConvexWriteError(error, { resource, notFoundMessage });
     });
   if (!result.ok) {
+    if (result.reason === "already_settled") {
+      throw new WebRouteError(
+        409,
+        ErrorCode.CONFLICT,
+        "This send was already settled. List held connectors again.",
+      );
+    }
     if (result.reason === "unknown_send") {
       throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Held send not found.");
     }
