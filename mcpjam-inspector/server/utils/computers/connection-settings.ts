@@ -44,6 +44,13 @@ export function initOperatorSettings() {
   return operatorSettings;
 }
 
+export function requireValidOperatorSettings() {
+  const operator = initOperatorSettings();
+  if (operator === "invalid")
+    throw new Error("Check the E2B endpoint and set E2B_API_KEY.");
+  return operator;
+}
+
 export function resetOperatorSettingsForTests() {
   operatorSettings = undefined;
 }
@@ -83,9 +90,7 @@ export function connectionSettings(
     throw new Error("The connection does not match this Computer. Try again.");
 
   if (result.data.pool === "e2b") {
-    const operator = initOperatorSettings();
-    if (operator === "invalid")
-      throw new Error("Check the E2B endpoint and set E2B_API_KEY.");
+    const operator = requireValidOperatorSettings();
     if (operator) return operator;
   } else if (!result.data.apiUrl || !result.data.domain) {
     throw new Error("This pool requires an explicit API URL and domain.");

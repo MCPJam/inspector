@@ -1,3 +1,4 @@
+import { requireValidOperatorSettings } from "../../utils/computers/connection-settings.js";
 import { runningSandboxConnection } from "../../utils/computers/attach-sandbox.js";
 /**
  * VALIDATE-ON-STAGING — the ONLY live E2B/Convex seam construction for
@@ -369,6 +370,7 @@ export function liveBrowserSessionDeps(): BrowserSessionDeps {
   return {
     sessionService: new BrowserSessionService(),
     reserveDesktop: async ({ bearer, projectId, signal }) => {
+      requireValidOperatorSettings();
       const reserved = await ensureComputerReady({
         bearer,
         projectId,
