@@ -119,6 +119,19 @@ describe("ConnectStep", () => {
     expect(props.onRemove).not.toHaveBeenCalled();
   });
 
+  it("reuses a saved root URL when the bare host is entered", () => {
+    const { props } = setup({
+      Acme: {
+        ...server("disconnected"),
+        config: { url: new URL("https://acme.dev/") },
+      },
+    });
+    typeUrl("acme.dev");
+    act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
+    expect(props.onConnect).not.toHaveBeenCalled();
+    expect(props.onReconnect).toHaveBeenCalledWith("Acme");
+  });
+
   it("starts connecting right away on paste", () => {
     const { props } = setup();
     const input = screen.getByLabelText("Server URL");

@@ -33,9 +33,12 @@ interface Attempt {
 }
 
 function urlOf(server: ServerWithName | undefined): string | null {
-  return server?.config && "url" in server.config
-    ? String(server.config.url)
-    : null;
+  if (!server?.config || !("url" in server.config)) return null;
+  try {
+    return new URL(String(server.config.url)).href;
+  } catch {
+    return null;
+  }
 }
 
 function nameFor(url: string, servers: Record<string, ServerWithName>) {
@@ -174,8 +177,9 @@ export function ConnectStep({
       return;
     }
     setUrl(resolved);
+    const href = new URL(resolved).href;
     const saved = Object.values(servers).find(
-      (candidate) => urlOf(candidate) === resolved,
+      (candidate) => urlOf(candidate) === href,
     );
     const name = saved?.name ?? nameFor(resolved, servers);
     const formData: ServerFormData = {
