@@ -1318,7 +1318,7 @@ function openTunnel(grant) {
     `x-mcpjam-preview-key: ${grant.key}`,
     ...Object.entries(grant.upstreamHeaders).map(([k, v]) => `${k}: ${v}`)
   ].join("\r\n");
-  return new Promise((resolve3, reject) => {
+  return new Promise((resolve4, reject) => {
     const socket = secure ? tls.connect({ host: url.hostname, servername: url.hostname, port }) : net.connect(port, url.hostname);
     socket.once(
       secure ? "secureConnect" : "connect",
@@ -1345,7 +1345,7 @@ function openTunnel(grant) {
       socket.off("close", onClose);
       const rest = buf.subarray(end + 4);
       if (rest.length) socket.unshift(rest);
-      resolve3(socket);
+      resolve4(socket);
     };
     const onClose = () => reject(new Error("tunnel_closed"));
     socket.on("data", onData);
@@ -1508,11 +1508,11 @@ var WorkspacePreviewRelay = class {
   }
 };
 function listen(server, port, host2) {
-  return new Promise((resolve3, reject) => {
+  return new Promise((resolve4, reject) => {
     server.once("error", reject);
     server.listen(port, host2, () => {
       server.off("error", reject);
-      resolve3();
+      resolve4();
     });
   });
 }
@@ -1652,8 +1652,8 @@ function createVideoRecorder(options) {
     }
     let settleExit = () => {
     };
-    const exited = new Promise((resolve3) => {
-      settleExit = resolve3;
+    const exited = new Promise((resolve4) => {
+      settleExit = resolve4;
     });
     const entry = {
       id: args.id,
@@ -1745,13 +1745,13 @@ function createVideoRecorder(options) {
       let timer;
       await Promise.race([
         entry.exited,
-        new Promise((resolve3) => {
+        new Promise((resolve4) => {
           timer = setTimer(() => {
             try {
               entry.child.kill("SIGKILL");
             } catch {
             }
-            resolve3();
+            resolve4();
           }, graceMs);
         })
       ]);
@@ -2027,6 +2027,7 @@ var BrowserdRequestHandler = class {
   captureTypedText;
   recorder;
   profileExport;
+  stopForSnapshot;
   preview;
   /**
    * How many frame streams are open, asked of the stream host.
@@ -2078,6 +2079,7 @@ var BrowserdRequestHandler = class {
     this.captureTypedText = deps.captureTypedText === true;
     this.recorder = deps.recorder;
     this.profileExport = deps.profileExport;
+    this.stopForSnapshot = deps.stopForSnapshot;
     this.preview = deps.preview;
   }
   /**
@@ -2116,7 +2118,8 @@ var BrowserdRequestHandler = class {
    * check from failing the first.
    */
   authorize(req) {
-    if (!constantTimeEquals(presentedBearer(req.authorization), this.token)) {
+    const presented = req.authorization === void 0 ? req.browserdToken ?? "" : presentedBearer(req.authorization);
+    if (!constantTimeEquals(presented, this.token)) {
       return { status: 401 };
     }
     if (req.origin !== void 0) {
@@ -2172,6 +2175,16 @@ var BrowserdRequestHandler = class {
         this.suspensionId = null;
         this.completedSuspensions.add(body.operationId);
         return { status: 200, body: { ok: true, bootId: this.bootId } };
+      }
+      if (body.action === "stop_for_snapshot" && this.stopForSnapshot) {
+        if (this.suspensionId && this.suspensionId !== body.operationId || this.completedSuspensions.has(body.operationId) || !this.tryRetireIfIdle())
+          return { status: 409 };
+        try {
+          await this.stopForSnapshot();
+          return { status: 200, body: { ok: true, bootId: this.bootId } };
+        } catch {
+          return { status: 503, body: { error: "snapshot_not_ready" } };
+        }
       }
       if (body.action !== "prepare_sleep") return { status: 400 };
       if (this.completedSuspensions.has(body.operationId) || this.completedSuspensions.size >= 4096)
@@ -4081,7 +4094,7 @@ var DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
 var BodyTooLargeError = class extends Error {
 };
 function readRequestBody(req, limitBytes) {
-  return new Promise((resolve3, reject) => {
+  return new Promise((resolve4, reject) => {
     const chunks = [];
     let size = 0;
     let refused = false;
@@ -4096,7 +4109,7 @@ function readRequestBody(req, limitBytes) {
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve3(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve4(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
 }
@@ -4141,18 +4154,19 @@ function createDaemonServer(handler, options = {}) {
       writeResponse(res, { status: 404 });
       return;
     }
+    const request2 = {
+      method: req.method ?? "GET",
+      path,
+      origin: headerValue(req.headers.origin),
+      authorization: headerValue(req.headers.authorization),
+      browserdToken: headerValue(req.headers["x-mcpjam-browserd-token"]),
+      query
+    };
     if (path === "/v1/frames") {
       frames.handle({
         req,
         res,
-        daemonRequest: {
-          method: req.method ?? "GET",
-          path,
-          origin: headerValue(req.headers.origin),
-          authorization: headerValue(req.headers.authorization),
-          body: "",
-          query
-        }
+        daemonRequest: { ...request2, body: "" }
       });
       return;
     }
@@ -4168,14 +4182,7 @@ function createDaemonServer(handler, options = {}) {
           return;
         }
       }
-      const response = await handler.handle({
-        method: req.method ?? "GET",
-        path,
-        origin: headerValue(req.headers.origin),
-        authorization: headerValue(req.headers.authorization),
-        body,
-        query
-      });
+      const response = await handler.handle({ ...request2, body });
       writeResponse(res, response);
     })().catch(() => {
       if (!res.headersSent) writeResponse(res, { status: 500 });
@@ -4222,6 +4229,7 @@ function buildBrowserdStack(driver, config) {
     ...config.video ? { setVideoTier: (tier) => config.video?.setTier(tier) } : {},
     ...config.recorder ? { recorder: config.recorder } : {},
     ...config.profileExport ? { profileExport: config.profileExport } : {},
+    stopForSnapshot: config.stopForSnapshot,
     ...config.preview ? { preview: config.preview } : {}
   });
   const { server, frames } = createDaemonServer(handler, {
@@ -5850,8 +5858,8 @@ var SessionBarrier = class {
   request(size) {
     this.pending = size;
     if (this.pendingSince === 0) this.pendingSince = this.now();
-    const settled = new Promise((resolve3) => {
-      this.requestWaiters.push(resolve3);
+    const settled = new Promise((resolve4) => {
+      this.requestWaiters.push(resolve4);
     });
     this.clearTimer(this.debounceHandle);
     this.debounceHandle = this.setTimer(() => {
@@ -5905,7 +5913,7 @@ var SessionBarrier = class {
     this.resizing = this.apply(size).catch(() => {
     }).then(() => {
       this.resizing = null;
-      for (const resolve3 of waiters) resolve3();
+      for (const resolve4 of waiters) resolve4();
       this.maybeResize();
     });
   }
@@ -7238,8 +7246,8 @@ var WebMcpBridge = class {
       }
       throw error;
     }
-    const output = await new Promise((resolve3, reject) => {
-      const waiter = { resolve: resolve3, reject, cdp: owner };
+    const output = await new Promise((resolve4, reject) => {
+      const waiter = { resolve: resolve4, reject, cdp: owner };
       const early = this.earlyResponses.get(invocationId);
       if (early) {
         this.earlyResponses.delete(invocationId);
@@ -7803,8 +7811,8 @@ function createTabViewport(cdp, options) {
       try {
         await Promise.race([
           stop(),
-          new Promise((resolve3) => {
-            timer = setTimeout(resolve3, 1e3);
+          new Promise((resolve4) => {
+            timer = setTimeout(resolve4, 1e3);
           })
         ]);
       } finally {
@@ -8019,8 +8027,8 @@ async function settleBridge(page) {
   try {
     await Promise.race([
       page.webmcp().catch(() => null),
-      new Promise((resolve3) => {
-        timer = setTimeout(() => resolve3(null), BRIDGE_SETTLE_MS);
+      new Promise((resolve4) => {
+        timer = setTimeout(() => resolve4(null), BRIDGE_SETTLE_MS);
       })
     ]);
   } finally {
@@ -9753,8 +9761,8 @@ var ChromiumDriver = class {
     this.stopPageCreated?.();
     await Promise.race([
       Promise.allSettled([...this.pendingTabs.values()]),
-      new Promise((resolve3) => {
-        const timer2 = setTimeout(resolve3, CLOSE_PENDING_TAB_GRACE_MS);
+      new Promise((resolve4) => {
+        const timer2 = setTimeout(resolve4, CLOSE_PENDING_TAB_GRACE_MS);
         timer2.unref?.();
       })
     ]);
@@ -9771,8 +9779,8 @@ var ChromiumDriver = class {
     try {
       await Promise.race([
         rendererCleanup,
-        new Promise((resolve3) => {
-          timer = setTimeout(resolve3, CLOSE_SURFACE_GRACE_MS);
+        new Promise((resolve4) => {
+          timer = setTimeout(resolve4, CLOSE_SURFACE_GRACE_MS);
         })
       ]);
     } finally {
@@ -10851,11 +10859,11 @@ ${headers.map(
   server.on("upgrade", (req, socket, head) => {
     void tunnel(req, socket, head, true);
   });
-  await new Promise((resolve3, reject) => {
+  await new Promise((resolve4, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
       server.off("error", reject);
-      resolve3();
+      resolve4();
     });
   });
   const address = server.address();
@@ -10870,7 +10878,7 @@ ${headers.map(
     unsubscribe?.();
     unregister();
     for (const socket of sockets) socket.destroy();
-    await new Promise((resolve3) => server.close(() => resolve3()));
+    await new Promise((resolve4) => server.close(() => resolve4()));
   };
   server.on("error", () => {
     void close();
@@ -10982,11 +10990,11 @@ async function bundledChromiumMajorVersion() {
   try {
     const { createRequire } = await import("node:module");
     const { readFileSync: readFileSync2 } = await import("node:fs");
-    const { dirname, join: join5 } = await import("node:path");
+    const { dirname, join: join6 } = await import("node:path");
     const require_ = createRequire(import.meta.url);
     const root = dirname(require_.resolve("playwright-core/package.json"));
     resolved = chromiumMajorFromManifest(
-      readFileSync2(join5(root, "browsers.json"), "utf8")
+      readFileSync2(join6(root, "browsers.json"), "utf8")
     );
   } catch {
   }
@@ -11575,9 +11583,9 @@ async function launchBrowserdContext(options) {
   }
   if (policy && options.contextMode !== "ephemeral" && options.userDataDir) {
     const { rm: rm2 } = await import("node:fs/promises");
-    const { join: join5 } = await import("node:path");
+    const { join: join6 } = await import("node:path");
     for (const cache of ["Service Worker", "Cache", "Code Cache"]) {
-      await rm2(join5(options.userDataDir, "Default", cache), {
+      await rm2(join6(options.userDataDir, "Default", cache), {
         recursive: true,
         force: true
       });
@@ -11629,6 +11637,7 @@ async function launchBrowserdContext(options) {
       customExecutable: Boolean(options.executablePath)
     }) : void 0;
     const launchArgs = {
+      ...options.daemonHandlesSignals ? { handleSIGINT: false, handleSIGTERM: false } : {},
       ...proxy ? { proxy: proxy.proxy } : {},
       headless: options.headless ?? false,
       ...options.channel ? { channel: options.channel } : {},
@@ -11705,8 +11714,8 @@ function cookieDomainsFor(host2) {
 }
 var CONTEXT_CLOSE_GRACE_MS = 1e4;
 function closeGrace(ms = CONTEXT_CLOSE_GRACE_MS) {
-  return new Promise((resolve3) => {
-    const timer = setTimeout(resolve3, ms);
+  return new Promise((resolve4) => {
+    const timer = setTimeout(resolve4, ms);
     timer.unref?.();
   });
 }
@@ -11933,7 +11942,7 @@ function isPublicWebUrl(raw) {
   }
   return WEB_PROTOCOLS.has(url.protocol) && isPublicHost(url.hostname);
 }
-function createPublicNetworkPolicy(resolve3 = lookup) {
+function createPublicNetworkPolicy(resolve4 = lookup) {
   return {
     isActive: () => true,
     onRevoked: () => () => {
@@ -11944,7 +11953,7 @@ function createPublicNetworkPolicy(resolve3 = lookup) {
       if (!Number.isInteger(port) || port < 1 || port > 65535 || !isPublicHost(name)) {
         throw new BrowserPolicyError(REFUSED);
       }
-      const addresses = isIP(name) ? [{ address: name, family: isIP(name) }] : await resolve3(name, { all: true, verbatim: true });
+      const addresses = isIP(name) ? [{ address: name, family: isIP(name) }] : await resolve4(name, { all: true, verbatim: true });
       if (addresses.length === 0 || addresses.some(({ address }) => !isPublicHost(address))) {
         throw new BrowserPolicyError(REFUSED);
       }
@@ -12342,12 +12351,15 @@ async function emptyExcept(dir, keep) {
     await rm(join4(dir, entry), { recursive: true, force: true });
   }
 }
-async function withProfileClaim(userDataDir, boot) {
+async function withProfileClaim(userDataDir, boot, holdUntilExit = false) {
   const claim = await takeProfileClaim(userDataDir);
   try {
-    return await boot();
-  } finally {
+    const result = await boot();
+    if (!holdUntilExit) claim?.close();
+    return result;
+  } catch (error) {
     claim?.close();
+    throw error;
   }
 }
 async function takeProfileClaim(userDataDir) {
@@ -12548,6 +12560,7 @@ function readBrowserdConfig(env = process.env, mintToken = defaultMintToken) {
     ...tokenFile ? { tokenFile } : {},
     ...env.MCPJAM_BROWSERD_PROFILE_ARCHIVE?.trim() ? { profileArchivePath: env.MCPJAM_BROWSERD_PROFILE_ARCHIVE.trim() } : {},
     freshProfile: env.MCPJAM_BROWSERD_FRESH_PROFILE === "1",
+    ...env.MCPJAM_BROWSERD_SINGLE_WRITER === "1" && env.MCPJAM_BROWSERD_EPHEMERAL !== "true" ? { singleWriter: true } : {},
     // Only a daemon that had to mint its own token was started by the box.
     startedBy: supplied.length === 0 && tokenFile ? "prelaunch" : "inspector"
   };
@@ -12616,19 +12629,71 @@ function defaultHashFile(path) {
   return createHash3("sha256").update(readFileSync(path)).digest("hex");
 }
 
+// server/services/browserd/daemon/volume-profile.ts
+import { readFile as readFile3, readdir as readdir3, readlink as readlink2 } from "node:fs/promises";
+import { join as join5, resolve as resolve3 } from "node:path";
+async function lockPid(dir) {
+  try {
+    const target = await readlink2(join5(dir, "SingletonLock"));
+    const pid = Number(target.match(/-(\d+)$/)?.[1]);
+    return Number.isSafeInteger(pid) && pid > 0 ? pid : void 0;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return void 0;
+    throw error;
+  }
+}
+async function commandLine(pid) {
+  try {
+    return (await readFile3(`/proc/${pid}/cmdline`, "utf8")).split("\0");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return void 0;
+    throw error;
+  }
+}
+async function reclaimVolumeProfile(dir) {
+  if (process.platform !== "linux")
+    throw new Error("unsupported_profile_volume");
+  const result = await clearStaleSingletonLock(dir, async () => {
+    const pid = await lockPid(dir);
+    const args = pid && await commandLine(pid);
+    return {
+      pid,
+      live: Boolean(args && args.includes(`--user-data-dir=${resolve3(dir)}`))
+    };
+  });
+  if (result.heldBy) throw new Error("profile_in_use");
+  if (result.failed.length) throw new Error("profile_lock_cleanup_failed");
+}
+async function closeVolumeProfile(dir, context) {
+  const pid = await lockPid(dir);
+  if (!pid || !context.isConnected()) throw new Error("browser_not_running");
+  await context.close();
+  if (context.isConnected() || await commandLine(pid))
+    throw new Error("browser_not_stopped");
+  if ((await readdir3(dir)).some((name) => name.startsWith("Singleton")))
+    throw new Error("profile_still_locked");
+  const prefs = JSON.parse(
+    await readFile3(join5(dir, "Default", "Preferences"), "utf8")
+  );
+  if (prefs?.profile?.exit_type !== "Normal")
+    throw new Error("profile_unclean_exit");
+}
+
 // server/services/browserd/daemon/main.ts
 function log(message) {
   process.stderr.write(`[mcpjam-browserd] ${message}
 `);
 }
 function runShell(command) {
-  return new Promise((resolve3) => {
+  return new Promise((resolve4) => {
     execFile(
       "/bin/sh",
       ["-c", command],
       { timeout: 1e4 },
       (error, _stdout, stderr) => {
-        resolve3({
+        resolve4({
           exitCode: error ? error.code ?? 1 : 0,
           stderr: typeof stderr === "string" ? stderr : void 0
         });
@@ -12651,15 +12716,20 @@ async function main() {
   const bundleHash = readBundleHash();
   const context = await withProfileClaim(
     config.userDataDir,
-    async () => launchBrowserdContext({
-      userDataDir: config.userDataDir,
-      profileImported: await prepareBrowserProfile(config),
-      headless: config.headless,
-      extraArgs: extraArgsFor(config),
-      contextMode: config.contextMode,
-      deviceScaleFactor: config.deviceScaleFactor,
-      ...config.networkPolicy === "public" ? { egressPolicy: createPublicNetworkPolicy() } : {}
-    })
+    async () => {
+      if (config.singleWriter) await reclaimVolumeProfile(config.userDataDir);
+      return launchBrowserdContext({
+        ...config.singleWriter ? { daemonHandlesSignals: true, channel: "chromium" } : {},
+        userDataDir: config.userDataDir,
+        profileImported: await prepareBrowserProfile(config),
+        headless: config.headless,
+        extraArgs: extraArgsFor(config),
+        contextMode: config.contextMode,
+        deviceScaleFactor: config.deviceScaleFactor,
+        ...config.networkPolicy === "public" ? { egressPolicy: createPublicNetworkPolicy() } : {}
+      });
+    },
+    config.singleWriter
   );
   const lease = new HandoffLease();
   let encoder;
@@ -12745,7 +12815,22 @@ async function main() {
     return { width, height };
   };
   const preview = new WorkspacePreviewRelay();
+  let stopping;
+  const stopBrowser = () => stopping ??= stop();
+  async function stop() {
+    stack.closeStreams();
+    try {
+      await recorder?.finalize({ graceMs: 2e3 });
+      video?.dispose();
+      await preview.close();
+      if (config.singleWriter)
+        await closeVolumeProfile(config.userDataDir, context);
+    } finally {
+      await driver.close();
+    }
+  }
   const stack = buildBrowserdStack(driver, {
+    ...config.singleWriter ? { stopForSnapshot: stopBrowser } : {},
     token: config.token,
     preview,
     lease,
@@ -12794,14 +12879,13 @@ async function main() {
   const shutdown = async (signal) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    stack.closeStreams();
-    await recorder?.finalize({ graceMs: 2e3 }).catch(() => {
-    });
-    video?.dispose();
-    await preview.close();
     stack.server.close();
-    await driver.close().catch(() => {
-    });
+    try {
+      await stopBrowser();
+    } catch {
+      log("could not confirm clean browser shutdown");
+      process.exit(1);
+    }
     log(`shut down on ${signal}`);
     process.exit(0);
   };

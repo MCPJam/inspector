@@ -31,6 +31,9 @@ describe("browserd server adapter (over a real socket)", () => {
     const stack = buildBrowserdStack(stubDriver(), {
       token: TOKEN,
       bodyLimitBytes: 256,
+      stopForSnapshot: async () => {
+        throw new Error("profile_unclean_exit");
+      },
       profileExport: async () => new Uint8Array([31, 139, 8, 0]),
     });
     server = stack.server;
@@ -52,6 +55,23 @@ describe("browserd server adapter (over a real socket)", () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 
+  it("checks the alternate credential on requests and streams without overriding Authorization", async () => {
+    const headers = { "X-MCPJam-Browserd-Token": TOKEN };
+    const url = `${base}/v1/status`;
+    expect((await fetch(url, { headers })).status).toBe(200);
+    for (const path of [url, `${base}/v1/frames`]) {
+      for (const [extra, status] of [
+        [{ origin: "https://example.test" }, 403],
+        [{ authorization: "Bearer invalid" }, 401],
+        [{ "X-MCPJam-Browserd-Token": "invalid" }, 401],
+      ] as const) {
+        const res = await fetch(path, { headers: { ...headers, ...extra } });
+        expect(res.status).toBe(status);
+        expect(await res.text()).not.toContain(TOKEN);
+      }
+    }
+  });
+
   it("serves a profile export as raw gzip bytes", async () => {
     const res = await fetch(`${base}/v1/profile/export`, {
       method: "POST",
@@ -62,6 +82,25 @@ describe("browserd server adapter (over a real socket)", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(
       new Uint8Array([31, 139, 8, 0]),
     );
+  });
+
+  it("rejects stale stops and stays retired after an unconfirmed close", async () => {
+    const headers = { authorization: `Bearer ${TOKEN}` };
+    const stop = (id: string) =>
+      fetch(`${base}/v1/lifecycle`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          action: "stop_for_snapshot",
+          bootId: id,
+          operationId: "pause",
+        }),
+      });
+    expect((await stop("old")).status).toBe(409);
+    const result = await stop(bootId);
+    expect(result.status).toBe(503);
+    expect(await result.json()).toEqual({ error: "snapshot_not_ready" });
+    expect((await fetch(`${base}/v1/status`, { headers })).status).toBe(503);
   });
 
   it("401s a command with no bearer", async () => {

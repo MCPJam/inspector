@@ -118,6 +118,7 @@ export interface DaemonRequest {
   origin: string | undefined;
   /** The raw `authorization` header value, if any. */
   authorization: string | undefined;
+  browserdToken?: string;
   /** The raw request body (already size-limited by the adapter). */
   body: string;
   /**
@@ -297,6 +298,7 @@ export interface BrowserdHandlerDeps {
    * the cookies and site storage of each origin in `excludeOrigins`.
    */
   profileExport?: (options: { excludeOrigins: readonly string[] }) => Promise<Uint8Array>;
+  stopForSnapshot?: () => Promise<void>;
   /** Serves workspace ports on this box's loopback; hosted daemons only. */
   preview?: Pick<WorkspacePreviewRelay, "grant">;
 }
@@ -333,6 +335,7 @@ export class BrowserdRequestHandler {
   private readonly captureTypedText: boolean;
   private readonly recorder: BrowserdHandlerDeps["recorder"];
   private readonly profileExport: BrowserdHandlerDeps["profileExport"];
+  private readonly stopForSnapshot: BrowserdHandlerDeps["stopForSnapshot"];
   private readonly preview: BrowserdHandlerDeps["preview"];
   /**
    * How many frame streams are open, asked of the stream host.
@@ -397,6 +400,7 @@ export class BrowserdRequestHandler {
     this.captureTypedText = deps.captureTypedText === true;
     this.recorder = deps.recorder;
     this.profileExport = deps.profileExport;
+    this.stopForSnapshot = deps.stopForSnapshot;
     this.preview = deps.preview;
   }
 
@@ -443,7 +447,12 @@ export class BrowserdRequestHandler {
   authorize(req: DaemonRequest): DaemonResponse | undefined {
     // No `WWW-Authenticate` (browserd is not an OAuth resource server) and no
     // body — a 401 says nothing about why.
-    if (!constantTimeEquals(presentedBearer(req.authorization), this.token)) {
+    // A proxy may strip Authorization. Never override one it did forward.
+    const presented =
+      req.authorization === undefined
+        ? (req.browserdToken ?? "")
+        : presentedBearer(req.authorization);
+    if (!constantTimeEquals(presented, this.token)) {
       return { status: 401 };
     }
     // DNS-rebinding defence: every legitimate caller is server-side and sends no
@@ -524,6 +533,21 @@ export class BrowserdRequestHandler {
         this.suspensionId = null;
         this.completedSuspensions.add(body.operationId);
         return { status: 200, body: { ok: true, bootId: this.bootId } };
+      }
+      if (body.action === "stop_for_snapshot" && this.stopForSnapshot) {
+        if (
+          (this.suspensionId && this.suspensionId !== body.operationId) ||
+          this.completedSuspensions.has(body.operationId) ||
+          !this.tryRetireIfIdle()
+        )
+          return { status: 409 };
+        // Terminal even on failure: Chromium may already be partway down.
+        try {
+          await this.stopForSnapshot();
+          return { status: 200, body: { ok: true, bootId: this.bootId } };
+        } catch {
+          return { status: 503, body: { error: "snapshot_not_ready" } };
+        }
       }
       if (body.action !== "prepare_sleep") return { status: 400 };
       if (
