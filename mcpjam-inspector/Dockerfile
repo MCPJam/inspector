@@ -68,6 +68,7 @@ COPY chat-ui/package.json ./chat-ui/package.json
 COPY widget-react/package.json ./widget-react/package.json
 COPY mcpjam-inspector/package.json ./mcpjam-inspector/package.json
 COPY mcpjam-inspector/scripts/patch-harness-approvals.mjs ./mcpjam-inspector/scripts/patch-harness-approvals.mjs
+COPY eval-engine/package.json eval-engine/postinstall.mjs ./eval-engine/
 
 COPY soundcheck/package.json ./soundcheck/package.json
 COPY mcp/package.json ./mcp/package.json

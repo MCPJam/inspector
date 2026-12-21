@@ -38,6 +38,19 @@ test("a packages-only release builds no desktop apps and makes no GitHub release
   assert.equal(plan.release_tag, "");
 });
 
+test("the eval engine's first release, after the Inspector's version is out, is packages-only", () => {
+  const plan = planRelease({
+    unpublished: [{ name: "@mcpjam/eval-engine", newVersion: "3.33.0" }],
+    inspectorVersion: "3.33.0",
+    inspectorReleaseExists: true,
+  });
+  assert.equal(plan.scope, "packages-only");
+  assert.equal(plan.publish_any, "true");
+  assert.equal(plan.publish_eval_engine, "true");
+  assert.equal(plan.publish_inspector, "false");
+  assert.equal(plan.build_inspector_artifacts, "false");
+});
+
 test("completes an Inspector release whose desktop build failed after npm: desktop-only", () => {
   const plan = planRelease({ unpublished: [], inspectorVersion: "3.15.0", inspectorReleaseExists: false });
   assert.equal(plan.scope, "desktop-only");

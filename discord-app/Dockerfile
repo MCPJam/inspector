@@ -12,6 +12,7 @@ COPY package.json package-lock.json ./
 COPY sdk/package.json sdk/
 COPY cli/package.json cli/
 COPY mcpjam-inspector/package.json mcpjam-inspector/
+COPY eval-engine/package.json eval-engine/
 COPY design-system/package.json design-system/
 COPY chat-ui/package.json chat-ui/
 COPY widget-react/package.json widget-react/

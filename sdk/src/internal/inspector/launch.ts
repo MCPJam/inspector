@@ -1,5 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, openSync, renameSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -80,6 +88,87 @@ function quoteCmdArgument(arg: string): string {
   return `"${arg}${arg.slice(end)}"`;
 }
 
+/**
+ * Where `npx` starts the Inspector from: a folder of MCPJam's own, with a
+ * `package.json` so npm stops there. Started from the folder the command ran
+ * in, npm reads that project's `.npmrc`, which can point `@mcpjam` at another
+ * registry and have npx run whatever it serves.
+ */
+export function neutralNpxDirectory(home = os.homedir()): string {
+  const dir = path.join(home, ".mcpjam", "inspector-launch");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const manifest = path.join(dir, "package.json");
+  if (!existsSync(manifest)) {
+    writeFileSync(manifest, '{ "private": true }\n', { mode: 0o600 });
+  }
+  return dir;
+}
+
+/**
+ * How npx starts the Inspector when it isn't installed: npm's own npx, found
+ * from the running Node, not whatever `npx` is first on PATH. From an npm
+ * script or `npm exec`, PATH starts with the project's `node_modules/.bin`,
+ * which can hold an `npx` of the project's own.
+ */
+export function inspectorNpxInvocation(
+  args: readonly string[],
+  {
+    execPath = process.execPath,
+    env = process.env,
+    platform = process.platform,
+    exists = existsSync,
+  }: {
+    execPath?: string;
+    env?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+    exists?: (file: string) => boolean;
+  } = {},
+): { invocation: NpxInvocation; env: NodeJS.ProcessEnv } {
+  const dir = path.dirname(execPath);
+  const npxCli = [
+    // Windows installers and nvm-windows put npm next to node.exe.
+    path.join(dir, "node_modules", "npm", "bin", "npx-cli.js"),
+    // Every POSIX prefix layout: system, nvm, volta, Homebrew, Docker.
+    path.join(dir, "..", "lib", "node_modules", "npm", "bin", "npx-cli.js"),
+    // The npm running this command, when an npm script or `npm exec` did.
+    ...(env.npm_execpath
+      ? [path.join(path.dirname(env.npm_execpath), "npx-cli.js")]
+      : []),
+  ].find((candidate) => exists(candidate));
+  return {
+    invocation: npxCli
+      ? { command: execPath, args: [npxCli, ...args], shell: false }
+      : npxInvocation(args, platform),
+    env: npxLaunchEnv(env, platform),
+  };
+}
+
+/**
+ * The environment npx starts with: no project `node_modules/.bin` on PATH,
+ * and, when npm ran this command, none of the `npm_config_*` settings npm
+ * resolved from the project's `.npmrc` and passed down.
+ */
+export function npxLaunchEnv(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const separator = platform === "win32" ? ";" : ":";
+  const underNpm =
+    env.npm_command !== undefined || env.npm_lifecycle_event !== undefined;
+  const next: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (underNpm && /^npm_config_/i.test(key)) continue;
+    next[key] =
+      key.toUpperCase() === "PATH" && value !== undefined
+        ? value
+            .split(separator)
+            .filter((entry) => !/node_modules[\\/]\.bin[\\/]?$/.test(entry))
+            .join(separator)
+        : value;
+  }
+  return next;
+}
+
 export async function startInspector(
   baseUrl: string,
   timeoutMs: number,
@@ -90,13 +179,16 @@ export async function startInspector(
   const startScriptPath = resolveStartScriptPath?.();
   const localStartScriptPath =
     startScriptPath && existsSync(startScriptPath) ? startScriptPath : undefined;
-  const invocation: NpxInvocation = localStartScriptPath
+  const { invocation, env: launchEnv } = localStartScriptPath
     ? {
-        command: process.execPath,
-        args: [localStartScriptPath, "--port", port, "--no-open"],
-        shell: false,
+        invocation: {
+          command: process.execPath,
+          args: [localStartScriptPath, "--port", port, "--no-open"],
+          shell: false,
+        } satisfies NpxInvocation,
+        env: process.env,
       }
-    : npxInvocation([
+    : inspectorNpxInvocation([
         "-y",
         "@mcpjam/inspector@latest",
         "--port",
@@ -114,11 +206,11 @@ export async function startInspector(
       windowsHide: true,
       cwd: localStartScriptPath
         ? path.dirname(localStartScriptPath)
-        : process.cwd(),
+        : neutralNpxDirectory(),
       detached: true,
       stdio: ["ignore", logFd, logFd],
       env: {
-        ...process.env,
+        ...launchEnv,
         MCPJAM_SESSION_TOKEN:
           process.env.MCPJAM_SESSION_TOKEN ??
           randomBytes(24).toString("base64url"),

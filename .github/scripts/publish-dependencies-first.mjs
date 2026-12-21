@@ -84,12 +84,14 @@ export function publishFirst(
 
 /**
  * Each dependency, in order, before `changeset publish` publishes the
- * packages that need it: the SDK needs the evaluators, and the CLI and the
- * Inspector need the SDK. A failure stops before the next one.
+ * packages that need it: the SDK needs the evaluators, the CLI and the
+ * Inspector need the SDK, and the CLI needs the eval engine. A failure stops
+ * before the next one.
  */
 export const DEPENDENCIES_FIRST = Object.freeze([
   { name: "@mcpjam/evaluators", dir: "evaluators" },
   { name: "@mcpjam/sdk", dir: "sdk" },
+  { name: "@mcpjam/eval-engine", dir: "eval-engine" },
 ]);
 
 export function publishDependenciesFirst(readVersion, publish = publishFirst) {

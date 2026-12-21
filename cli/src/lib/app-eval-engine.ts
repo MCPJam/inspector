@@ -1,6 +1,6 @@
 /**
  * The engine `mcpjam test` runs each case on: the MCPJam app's own eval
- * engine, `@mcpjam/inspector/eval-engine`. The same code grades a suite in
+ * engine, `@mcpjam/eval-engine`. The same code grades a suite in
  * the app, so a suite file gets the same per-turn grading, step and time
  * limits and verdicts here as there. Nothing it records is uploaded.
  */
@@ -19,13 +19,13 @@ export type AppEvalEngine = Pick<
 >;
 
 export async function loadAppEvalEngine(): Promise<AppEvalEngine> {
-  let engine: typeof import("@mcpjam/inspector/eval-engine");
+  let engine: typeof import("@mcpjam/eval-engine");
   try {
-    engine = await import("@mcpjam/inspector/eval-engine");
+    engine = await import("@mcpjam/eval-engine");
   } catch (error) {
     throw cliError(
       "EVAL_ENGINE_UNAVAILABLE",
-      `Couldn't load MCPJam's eval engine (@mcpjam/inspector), which mcpjam test runs suites on: ${
+      `Couldn't load MCPJam's eval engine (@mcpjam/eval-engine), which mcpjam test runs suites on: ${
         error instanceof Error ? error.message : String(error)
       }. Reinstall @mcpjam/cli, then run the suite again.`,
       LOCAL_TEST_EXIT.setup
@@ -37,15 +37,12 @@ export async function loadAppEvalEngine(): Promise<AppEvalEngine> {
   ) {
     throw cliError(
       "EVAL_ENGINE_MISMATCH",
-      `The installed @mcpjam/inspector speaks eval engine contract ${engine.EVAL_ENGINE_CONTRACT_VERSION}, and this mcpjam speaks ${SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION}. Reinstall @mcpjam/cli so the two match, then run the suite again.`,
+      `The installed @mcpjam/eval-engine speaks contract ${engine.EVAL_ENGINE_CONTRACT_VERSION}, and this mcpjam speaks ${SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION}. Reinstall @mcpjam/cli so the two match, then run the suite again.`,
       LOCAL_TEST_EXIT.setup
     );
   }
   return {
     caseEngine: engine.runSuiteFileCase,
-    // Absent from an engine built before real agents ran locally.
-    ...(engine.checkLocalHarness
-      ? { checkLocalHarness: engine.checkLocalHarness }
-      : {}),
+    checkLocalHarness: engine.checkLocalHarness,
   };
 }

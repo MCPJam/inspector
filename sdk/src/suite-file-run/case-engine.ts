@@ -2,7 +2,7 @@
  * The contract between `runSuiteFile` and an engine that runs one case.
  *
  * `mcpjam test` runs each case on the MCPJam app's own eval engine
- * (`@mcpjam/inspector/eval-engine`), so a suite file gets the grading, budgets
+ * (`@mcpjam/eval-engine`), so a suite file gets the grading, budgets
  * and verdicts a hosted run gives it. `runSuiteFile` keeps everything around
  * the case: validation, credentials, metering, connecting the servers, the
  * tool policy snapshot, the v2 decision and the report.

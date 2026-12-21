@@ -149,7 +149,7 @@ type LanguageModelFactory = (
  * The runner's injectable seams.
  *
  * `caseEngine` is how `mcpjam test` runs each case on the MCPJam app's own
- * eval engine (`@mcpjam/inspector/eval-engine`); without it, cases run on the
+ * eval engine (`@mcpjam/eval-engine`); without it, cases run on the
  * SDK's `EvalTest`.
  *
  * @internal The rest are for the SDK's and the CLI's own tests: a
