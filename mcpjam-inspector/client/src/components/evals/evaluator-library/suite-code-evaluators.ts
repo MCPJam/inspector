@@ -133,6 +133,25 @@ export function requiredRoleRefusal(
     : "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.";
 }
 
+/** Why Goal Completion cannot be set to Must pass when grading isn't enforcing. */
+export function goalCompletionRequiredRoleRefusal(
+  mode: SuiteGradingMode,
+): string | undefined {
+  return mode === "enforce"
+    ? undefined
+    : "This suite's grading settings do not let Goal Completion fail an iteration. Choose Report only.";
+}
+
+/** Notice shown when a suite already saved Goal Completion as Must pass while grading isn't enforcing. */
+export function goalCompletionSavedRequiredNotice(
+  mode: SuiteGradingMode,
+  role: "required" | "advisory",
+): string | undefined {
+  return mode !== "enforce" && role === "required"
+    ? "This suite cannot run with Goal Completion set to Must pass. Choose Report only."
+    : undefined;
+}
+
 /** Why runs won't start with the evaluators the suite holds, if they won't. */
 export function codeEvaluatorRunRefusal(
   code: Pick<SuiteCodeEvaluators, "evaluators" | "gradingMode">,

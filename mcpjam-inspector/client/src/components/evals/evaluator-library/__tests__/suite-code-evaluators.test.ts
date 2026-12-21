@@ -9,6 +9,8 @@ import {
   CODE_EVALUATORS_NEED_GRADING_COPY,
   codeEvaluatorRunRefusal,
   codeMethodAvailability,
+  goalCompletionRequiredRoleRefusal,
+  goalCompletionSavedRequiredNotice,
   requiredRoleRefusal,
   suiteCodeEvaluators,
   suiteGradingMode,
@@ -108,6 +110,19 @@ describe("Required", () => {
     expect(requiredRoleRefusal("enforce")).toBeUndefined();
     expect(requiredRoleRefusal("dual_write")).toBe(
       "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.",
+    );
+    expect(goalCompletionRequiredRoleRefusal("enforce")).toBeUndefined();
+    expect(goalCompletionRequiredRoleRefusal("off")).toBe(
+      "This suite's grading settings do not let Goal Completion fail an iteration. Choose Report only.",
+    );
+    expect(
+      goalCompletionSavedRequiredNotice("enforce", "required"),
+    ).toBeUndefined();
+    expect(
+      goalCompletionSavedRequiredNotice("off", "advisory"),
+    ).toBeUndefined();
+    expect(goalCompletionSavedRequiredNotice("off", "required")).toBe(
+      "This suite cannot run with Goal Completion set to Must pass. Choose Report only.",
     );
   });
 });

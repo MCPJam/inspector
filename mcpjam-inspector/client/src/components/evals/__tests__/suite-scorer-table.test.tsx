@@ -44,6 +44,7 @@ function renderTable(
     availableModels?: Parameters<typeof SuiteScorerTable>[0]["availableModels"];
     onManageOrgProviders?: () => void;
     stageFacts?: Parameters<typeof SuiteScorerTable>[0]["stageFacts"];
+    gradingMode?: Parameters<typeof SuiteScorerTable>[0]["gradingMode"];
   } = {},
 ) {
   const onPredicatesChange = vi.fn();
@@ -66,6 +67,7 @@ function renderTable(
       onManageOrgProviders={overrides.onManageOrgProviders}
       stageFacts={overrides.stageFacts}
       capabilities={overrides.capabilities}
+      gradingMode={overrides.gradingMode}
       passOrFailHint={PASS_OR_FAIL_HINT}
       judgeHint={JUDGE_HINT}
     />,
@@ -364,6 +366,7 @@ describe("SuiteScorerTable", () => {
 
   it("offers Required with no reviewer labels at all", () => {
     renderTable({
+      gradingMode: "enforce",
       capabilities: {
         suiteId: "s",
         organizationId: "o",
@@ -394,6 +397,65 @@ describe("SuiteScorerTable", () => {
     ).toBeEnabled();
     // The threshold stays editable.
     expect(screen.getByRole("spinbutton", { name: "Judge threshold" })).toBeTruthy();
+  });
+
+  it("disables Must pass for Goal Completion when the grading engine is off", () => {
+    renderTable({ gradingMode: "off" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    const judgeRole = screen.getByRole("group", { name: "Judge role" });
+    expect(
+      within(judgeRole).getByRole("button", { name: "Must pass" }),
+    ).toBeDisabled();
+    expect(
+      within(judgeRole).getByRole("button", { name: "Report only" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByText(
+        "This suite's grading settings do not let Goal Completion fail an iteration. Choose Report only.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("enables Must pass for Goal Completion when the grading engine is in enforce mode", async () => {
+    const user = userEvent.setup();
+    const { onJudgeConfigChange } = renderTable({ gradingMode: "enforce" });
+    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    const judgeRole = screen.getByRole("group", { name: "Judge role" });
+    const mustPass = within(judgeRole).getByRole("button", {
+      name: "Must pass",
+    });
+    expect(mustPass).toBeEnabled();
+    await user.click(mustPass);
+    const [next] = onJudgeConfigChange.mock.calls.at(-1)!;
+    expect(next.goalCompletion).toMatchObject({ role: "required" });
+  });
+
+  it("shows an inline note pointing to Report only when Must pass is already saved with the engine off", async () => {
+    const user = userEvent.setup();
+    const { onJudgeConfigChange } = renderTable({
+      gradingMode: "off",
+      judgeConfig: { goalCompletion: { role: "required" } },
+    });
+    const note =
+      "This suite cannot run with Goal Completion set to Must pass. Choose Report only.";
+    // Visible immediately on the row before expanding Edit evaluators.
+    expect(screen.getByText(note)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    const judgeRole = screen.getByRole("group", { name: "Judge role" });
+    const mustPass = within(judgeRole).getByRole("button", {
+      name: "Must pass",
+    });
+    expect(mustPass).toHaveAttribute("aria-pressed", "true");
+    expect(mustPass).toBeDisabled();
+
+    const reportOnly = within(judgeRole).getByRole("button", {
+      name: "Report only",
+    });
+    expect(reportOnly).toBeEnabled();
+    await user.click(reportOnly);
+    const [next] = onJudgeConfigChange.mock.calls.at(-1)!;
+    expect(next.goalCompletion).toMatchObject({ role: "advisory" });
   });
 
   it("lists library categories that have kinds", async () => {
