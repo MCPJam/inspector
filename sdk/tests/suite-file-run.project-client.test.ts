@@ -7,9 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSuiteFileRunner } from "../src/suite-file-run/run-suite-file.js";
 import {
   ProjectClientRefusal,
+  discoveryConfig,
   resolveProjectClient,
 } from "../src/suite-file-run/project-client.js";
-import { formatLocalEvalRunSummary } from "../src/suite-file-run/report.js";
+import {
+  formatLocalEvalRunSummary,
+  renderLocalRunHtmlSection,
+} from "../src/suite-file-run/report.js";
 import { SuiteFileRunError } from "../src/suite-file-run/errors.js";
 import type {
   SuiteFileCaseEngineInput,
@@ -163,6 +167,16 @@ describe("resolveProjectClient", () => {
     }
   });
 
+  it("has tools discovered with the client's saved visibility settings, as the engine runs them", () => {
+    const client = { json: { respectToolVisibility: false, modelVisibleMcpToolResults: { mode: "all" } } };
+    expect(discoveryConfig({ client } as never)).toEqual(client.json);
+    // A --host template's settings win, as they do for the engine.
+    expect(discoveryConfig({ client, host: { json: { respectToolVisibility: true } } } as never)).toEqual({
+      respectToolVisibility: true,
+    });
+    expect(discoveryConfig({} as never)).toEqual({});
+  });
+
   it("refuses a client the file names but the project doesn't have, or one with its own agent loop", async () => {
     const { fetch } = platformFetch({
       list: [],
@@ -296,6 +310,9 @@ cases:
     expect(report.report.metadata.execution.declaredHosts).toEqual([
       { name: "Support bot", executed: true },
     ]);
+    // The client that ran isn't reported as one that didn't.
+    expect(formatLocalEvalRunSummary(report.report)).not.toContain("Declared hosts not executed");
+    expect(renderLocalRunHtmlSection(report.report, (text) => text)).not.toContain("Declared hosts not executed");
 
     const missing = run(suite(hosts), { list: [], details: {} });
     const refusal = await missing.result.then(
