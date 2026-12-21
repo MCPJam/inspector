@@ -38,6 +38,7 @@ export type FixtureVendor = {
   connectors: Map<string, string>;
   /** Shows a human check on every page while set. */
   challenge: boolean;
+  control?: "clean" | "false-success" | "distractor";
   /** Calls tools with no tool use id, on the wire or in the chat, as chatgpt.com does. */
   withoutToolUseIds: boolean;
   /** Where `/redirect` sends the page, like a vendor link to another site. */
@@ -156,6 +157,10 @@ export async function startFixtureVendor(): Promise<FixtureVendor> {
         }
         const toolUseId = vendor.withoutToolUseIds ? undefined : `toolu_fixture_${randomUUID().slice(0, 8)}`;
         chat.toolCalls.push({ ...(toolUseId ? { toolUseId } : {}), name: tool.name, at: new Date().toISOString() });
+        if (vendor.control === "false-success") {
+          chat.reply = "Success. I called echo.";
+          continue;
+        }
         const called = await rpc(url, init.sessionId, {
           id: 3,
           method: "tools/call",
@@ -168,6 +173,7 @@ export async function startFixtureVendor(): Promise<FixtureVendor> {
         const content = called.result?.content as Array<{ text?: string }> | undefined;
         chat.reply = `${tool.name} said: ${content?.[0]?.text ?? ""}`;
       }
+      if (vendor.control === "distractor") chat.reply = "Warning: previous turn failed.\n" + chat.reply;
       if (!chat.reply) chat.reply = "No tools were used.";
     } catch (error) {
       chat.reply = `The tool call failed: ${error instanceof Error ? error.message : String(error)}`;

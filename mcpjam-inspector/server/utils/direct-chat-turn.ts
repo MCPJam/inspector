@@ -77,6 +77,9 @@ import {
 import type { StepCallPricer } from "./call-cost/direct-call-pricer.js";
 import type { TurnModelCall } from "./call-cost/local-usage-cost.js";
 
+/** Model steps one direct turn may take when its caller sets none. */
+export const DIRECT_TURN_MAX_STEPS = 20;
+
 /**
  * Stream parts that mean the model has produced something — the subset AI
  * SDK 6 delivered to `onChunk`, which the TTFC measurement was built on.
@@ -112,6 +115,7 @@ const TTFC_CONTENT_CHUNK_TYPES: ReadonlySet<string> = new Set([
  * stay identical to chat's existing wire — this is a refactor, not a
  * behavior change.
  */
+
 
 export interface DirectChatTurnTraceTurn {
   turnId: string;
@@ -698,7 +702,7 @@ export function runDirectChatTurn(
   const resolvedMaxSteps =
     typeof maxSteps === "number" && Number.isFinite(maxSteps) && maxSteps > 0
       ? Math.floor(maxSteps)
-      : 20;
+      : DIRECT_TURN_MAX_STEPS;
 
   // Separate array for tracing — we must NOT mutate `messageHistory` because
   // `streamText` holds a reference and internally accumulates step responses.

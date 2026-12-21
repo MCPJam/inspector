@@ -93,8 +93,13 @@ vi.mock("@/components/sidebar/nav-main", () => ({
 }));
 
 vi.mock("@/components/sidebar/sidebar-credits", () => ({
-  SidebarCredits: () => (
-    <button data-testid="sidebar-see-credits">Credits</button>
+  SidebarCredits: ({ isGuest }: { isGuest?: boolean }) => (
+    <button
+      data-testid="sidebar-see-credits"
+      data-guest={String(Boolean(isGuest))}
+    >
+      Credits
+    </button>
   ),
 }));
 
@@ -328,7 +333,7 @@ describe("sidebar invite CTA", () => {
     ).toBeTruthy();
   });
 
-  it("hides Credits from guests, who have no organization to bill", () => {
+  it("renders guest Credits for hosted guests and hides it while auth resolves", () => {
     mockUseConvexAuth.mockReturnValue({
       isAuthenticated: false,
       isLoading: false,
@@ -338,8 +343,20 @@ describe("sidebar invite CTA", () => {
     });
 
     // The organization stays set so this isolates the auth half of the gate:
-    // with it also cleared, the assertion would pass even if the
-    // `isAuthenticated && user` check were dropped entirely.
+    // hosted guests mount SidebarCredits in guest mode (no org billing) rather
+    // than the signed-in organization mode.
+    const { unmount } = renderSidebar();
+
+    expect(screen.getByTestId("sidebar-see-credits")).toHaveAttribute(
+      "data-guest",
+      "true",
+    );
+
+    unmount();
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: true,
+    });
     renderSidebar();
 
     expect(screen.queryByTestId("sidebar-see-credits")).not.toBeInTheDocument();

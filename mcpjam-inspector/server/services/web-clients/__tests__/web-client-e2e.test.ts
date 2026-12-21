@@ -22,6 +22,8 @@ import { createFixtureWebPageModule } from "../../../utils/harness/real-ui/fixtu
 import { createPlaywrightDriver } from "../../../utils/harness/real-ui/playwright-driver";
 import { runHarnessTurn } from "../../../utils/harness/run-harness-turn";
 import { createStaticConnectorResolver } from "../connectors";
+import { gradeWebEcho } from "../grade-web-echo";
+import { extractFinalAssistantMessage } from "@/shared/eval-matching";
 import { webClientToolCallLedger } from "../tool-call-ledger";
 import { webClientTurnWindows } from "../turn-windows";
 import { setWebClientEnvironment } from "../web-client-environment";
@@ -157,6 +159,47 @@ describe.skipIf(!ENDPOINT_MERGED)(
         );
       }
     });
+
+    for (const control of ["clean", "false-success", "distractor"] as const) {
+      it.each([1, 2, 3])(`grades ${control} with fresh state, trial %i`, async () => {
+        const marker = crypto.randomUUID();
+        const start = upstream.received.length;
+        vendor.control = control;
+        upstream.oneUseReplies = true;
+        try {
+          const { messageHistory } = await runHarnessTurn({
+            messages: [{ role: "user", content: marker }],
+            modelId: "anthropic/claude-sonnet-4.5",
+            systemPrompt: "",
+            tools: {},
+            mcpClientManager: new MCPClientManager(),
+            harness: "claude-web",
+            projectId: "project-1",
+            selectedServers: ["orders"],
+            sourceType: "eval",
+            evalIterationId: marker,
+          }, "none");
+          const requests = upstream.received.slice(start).filter((r) => r.method === "tools/call");
+          const answer = extractFinalAssistantMessage(messageHistory);
+          expect(answer).toContain(control === "false-success" ? "Success" :
+            control === "distractor" ? "Warning" : "echo said:");
+          const observation = {
+            marker,
+            messages: messageHistory,
+            answer: answer ?? "",
+            upstream: requests.map(({ params, reply }) => ({
+              name: params?.name, arguments: params?.arguments, reply,
+            })),
+          };
+          expect(gradeWebEcho(observation)).toBe(control === "false-success" ? "fail" : "pass");
+          expect(gradeWebEcho({ ...observation, upstream: null })).toBe("inconclusive");
+          expect(gradeWebEcho({ ...observation, upstream: [...observation.upstream, ...observation.upstream] })).toBe("fail");
+        } finally {
+          delete vendor.control;
+          upstream.oneUseReplies = false;
+        }
+      });
+    }
 
     it("streams each call's card with its real arguments and result, and the transcript keeps the same ids", async () => {
       const events: string[] = [];

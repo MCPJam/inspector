@@ -597,6 +597,8 @@ export type HostConfigMcpProfileV1 = {
     // OpenAI plugin extensions (sidebar Apps, file viewers, forms, …) this
     // client offers. Absent → the client style's default.
     pluginExtensions?: HostConfigPluginExtensionsV1;
+    // Host policy only. Omitted profiles block widget calls to model-only tools.
+    blockModelOnlyCalls?: boolean;
     // Budgets for plugin App context. Absent → MCPJam's defaults.
     modelContextPolicy?: HostConfigModelContextPolicyV1;
   };
@@ -678,8 +680,13 @@ export type McpAppsCapabilities = {
   openLinks?: boolean;
   serverTools?: boolean;
   serverResources?: boolean;
+  /** Allow widget resources/list. Older profiles follow the resource read capability. */
+  serverResourcesList?: boolean;
   logging?: boolean;
   updateModelContext?: boolean;
+  /** Pass accepted widget context to the model. Omit for legacy delivery
+   * behavior or when the catalog has no contextDelivery.delivered result. */
+  contextDelivery?: boolean;
   message?: boolean;
   /** Content types advertised in hostCapabilities.message. */
   messageContent?: {

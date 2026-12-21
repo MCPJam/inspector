@@ -1,0 +1,66 @@
+{
+  "harnessStartupRequestId": "<id-1>",
+  "hostedTaskOwnerVersion": 1,
+  "hostedTaskOwnerRequestId": "<id-2>",
+  "hostedTaskOwnerScope": "[\"owned-task-v1\",\"ffffffffffffffffffffffffffffffff\",\"visual-user\"]",
+  "model": {
+    "id": "openai/gpt-5-mini",
+    "name": "GPT-5 Mini",
+    "provider": "openai",
+    "hosted": true,
+    "guestAllowed": true,
+    "contextLength": 400000,
+    "supportedParameters": [
+      "tools",
+      "tool_choice",
+      "max_tokens"
+    ],
+    "catalogObservedAt": "<timestamp>"
+  },
+  "systemPrompt": "You help people plan short trips. Use the weather tool for forecasts.",
+  "projectId": "ffffffffffffffffffffffffffffffff",
+  "clientCapabilities": {
+    "extensions": {
+      "io.modelcontextprotocol/ui": {
+        "mimeTypes": [
+          "text/html;profile=mcp-app"
+        ]
+      }
+    }
+  },
+  "accessScope": "chat_v2",
+  "scenarioId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "accessVersion": 1,
+  "selectedServerIds": [
+    "dddddddddddddddddddddddddddddddd"
+  ],
+  "selectedServerNames": [
+    "Weather"
+  ],
+  "chatSessionId": "<id-3>",
+  "hostedElicitationVersion": 1,
+  "hostedHarnessInputVersion": 1,
+  "hostedMrtrVersion": 1,
+  "hostedTasksVersion": 1,
+  "surface": "share_link",
+  "requireToolApproval": false,
+  "respectToolVisibility": true,
+  "appTools": [],
+  "id": "<id-3>",
+  "messages": [
+    {
+      "parts": [
+        {
+          "type": "text",
+          "text": "What's the weather in Lisbon this weekend?"
+        }
+      ],
+      "id": "<id-4>",
+      "role": "user",
+      "metadata": {
+        "timestampMs": "<timestamp>"
+      }
+    }
+  ],
+  "trigger": "submit-message"
+}

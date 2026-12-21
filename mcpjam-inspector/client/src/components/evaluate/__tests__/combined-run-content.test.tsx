@@ -41,15 +41,15 @@ vi.mock("../run-error-breakdown", () => ({
   useRunErrorBreakdownToast: (...args: unknown[]) => mocks.toast(...args),
 }));
 vi.mock("../../evals/use-server-quality", () => ({
-  useServerQuality: (run: EvalSuiteRun, options: unknown) => {
-    mocks.generation(run._id, options);
+  useServerQuality: (run: EvalSuiteRun) => {
+    mocks.generation(run._id);
     return {
       pending: false,
       failedGeneration: false,
       error: null,
       unavailable: false,
       canRequest: true,
-      requestServerQuality: (...args: unknown[]) =>
+      requestFindings: (...args: unknown[]) =>
         mocks.requestInsight(run._id, ...args),
     };
   },
@@ -432,11 +432,6 @@ describe("combined run report", () => {
       "a",
     );
     expect(mocks.requestInsight).not.toHaveBeenCalled();
-    expect(
-      mocks.generation.mock.calls.every(
-        ([, options]) => options.autoRequest === false,
-      ),
-    ).toBe(true);
     await user.click(screen.getByRole("button", { name: "Open evidence C" }));
     expect(onOpenIteration).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: "Open evidence A" }));

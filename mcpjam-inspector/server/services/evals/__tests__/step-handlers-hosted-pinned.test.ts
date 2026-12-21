@@ -4,6 +4,7 @@
 // is mocked — a pinned turn must never reach it; the follow-up test asserts
 // the executor drains widget `ui/message` follow-ups into it afterwards.
 import { describe, it, expect, vi } from "vitest";
+import { resolvePairedPin } from "../paired-pin";
 import { buildHostedStepHandlers } from "../step-handlers";
 import {
   createStepExecutionState,
@@ -82,6 +83,76 @@ function makeCtx(
 }
 
 describe("buildHostedStepHandlers — pinned toolCall", () => {
+  it.each([
+    ["Fixed search", undefined, 1],
+    ["Old display name", "original", 1],
+    ["Fixed search", "unrelated", 0],
+    ["srv-1", undefined, 0],
+  ] as const)(
+    "binds hosted %s (%s) to the reviewed candidate only",
+    async (serverName, serverId, calls) => {
+      const preview = {
+        kind: "preview" as const,
+        buildId: "one",
+        catalogHash: "hash",
+        serverId: "original",
+      };
+      const ctx = makeCtx(makeAcc(), makeBrowser(), {
+        resolvePinnedServerKey: (pin: Parameters<typeof resolvePairedPin>[1]) =>
+          resolvePairedPin(
+            {
+              experiment: {
+                number: 2,
+                climbId: "climb",
+                version: 1,
+                requestKey: "key",
+                serverId: "original",
+                baselineRunId: "source",
+                parentRunId: "control",
+                kind: "change",
+                mockServerId: "srv-1",
+                mockVersion: 0,
+                summary: "Reviewed candidate",
+                removals: [],
+                pair: {
+                  planHash: "plan",
+                  control: preview,
+                  controlRunId: "control",
+                  candidate: { ...preview, serverId: "srv-1", buildId: "two" },
+                },
+              },
+              armExecution: { ownsExecution: true },
+              climbServerInstructionLabel: {
+                serverId: "srv-1",
+                label: "Fixed search",
+              },
+            },
+            pin,
+          ),
+      });
+      const step = Object.freeze({
+        kind: "toolCall" as const,
+        id: "call0",
+        toolName: "search",
+        serverName,
+        ...(serverId && { serverId }),
+        arguments: { query: "MCPJam" },
+      });
+      await buildHostedStepHandlers(ctx).onToolCall({
+        step,
+        stepIndex: 0,
+        turnOrdinal: 0,
+      });
+      expect(ctx.mcpClientManager.executeTool).toHaveBeenCalledTimes(calls);
+      if (calls)
+        expect(ctx.mcpClientManager.executeTool).toHaveBeenCalledWith(
+          "srv-1",
+          "search",
+          step.arguments,
+        );
+    },
+  );
+
   it("executes the pinned tool, appends the text pair, and never touches the backend", async () => {
     const acc = makeAcc();
     const browser = makeBrowser();

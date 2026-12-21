@@ -897,6 +897,213 @@ describe("project run history metrics", () => {
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
+  it("shows the rolled-up model for a settled SDK run without fetching iterations", async () => {
+    const row = makeRow({
+      source: "sdk",
+      client: { name: "SDK harness", source: "sdk" },
+    });
+    const iterations = [
+      {
+        _id: "i1",
+        suiteRunId: row._id,
+        status: "completed",
+        result: "passed",
+        tokensUsed: 1000,
+        startedAt: 1000,
+        updatedAt: 2000,
+        testCaseSnapshot: { model: "claude-haiku-4-5-20251001" },
+      },
+    ] as any;
+    setRows([
+      summaryRow(row, { metrics: runMetricsFromIterations(iterations) }),
+    ]);
+    render(
+      <ProjectRunsTable
+        projectId="proj_1"
+        onSelectRun={vi.fn()}
+        historyMetricsEnabled
+        evaluateLayout
+      />,
+    );
+    expect(
+      within(
+        await inTable().findByTestId("expanded-run-models"),
+      ).getByText("Claude Haiku 4.5"),
+    ).toBeVisible();
+    const dataRow = inTable().getByRole("button", { name: "Open run #1" });
+    const cells = within(dataRow).getAllByRole("cell");
+    expect(cells[2]).toHaveTextContent("-");
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it("shows both saved client and rolled-up model for a settled SDK run", async () => {
+    const row = makeRow({
+      source: "sdk",
+      namedHostId: "cursor",
+      client: {
+        name: "Cursor",
+        source: "attached_host",
+        namedHostId: "cursor",
+      },
+    });
+    const iterations = [
+      {
+        _id: "i1",
+        suiteRunId: row._id,
+        status: "completed",
+        result: "passed",
+        tokensUsed: 1000,
+        startedAt: 1000,
+        updatedAt: 2000,
+        testCaseSnapshot: { model: "claude-haiku-4-5-20251001" },
+      },
+    ] as any;
+    setRows([
+      summaryRow(row, { metrics: runMetricsFromIterations(iterations) }),
+    ]);
+    render(
+      <ProjectRunsTable
+        projectId="proj_1"
+        onSelectRun={vi.fn()}
+        historyMetricsEnabled
+        evaluateLayout
+      />,
+    );
+    expect(
+      within(
+        await inTable().findByTestId("expanded-run-models"),
+      ).getByText("Claude Haiku 4.5"),
+    ).toBeVisible();
+    const dataRow = inTable().getByRole("button", { name: "Open run #1" });
+    const cells = within(dataRow).getAllByRole("cell");
+    expect(cells[2]).toHaveTextContent("Cursor");
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it("shows rolled-up models for a settled multi-model hosted run without effectiveModelId", async () => {
+    const row = makeRow({
+      source: "ui",
+      namedHostId: "cursor",
+      client: {
+        name: "Cursor",
+        source: "attached_host",
+        namedHostId: "cursor",
+      },
+    });
+    const iterations = [
+      {
+        _id: "i1",
+        suiteRunId: row._id,
+        status: "completed",
+        result: "passed",
+        tokensUsed: 1000,
+        startedAt: 1000,
+        updatedAt: 2000,
+        testCaseSnapshot: { model: "claude-haiku-4-5-20251001" },
+      },
+      {
+        _id: "i2",
+        suiteRunId: row._id,
+        status: "completed",
+        result: "passed",
+        tokensUsed: 1200,
+        startedAt: 1000,
+        updatedAt: 2500,
+        testCaseSnapshot: { model: "openai/gpt-5" },
+      },
+    ] as any;
+    setRows([
+      summaryRow(row, { metrics: runMetricsFromIterations(iterations) }),
+    ]);
+    render(
+      <ProjectRunsTable
+        projectId="proj_1"
+        onSelectRun={vi.fn()}
+        historyMetricsEnabled
+        evaluateLayout
+      />,
+    );
+    const expanded = await inTable().findByTestId("expanded-run-models");
+    expect(within(expanded).getByText("Claude Haiku 4.5")).toBeVisible();
+    expect(within(expanded).getByText("GPT-5")).toBeVisible();
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it("keeps in-progress run model and pass rate from fetched iterations", async () => {
+    const row = makeRow({
+      _id: "run_in_progress",
+      status: "running",
+      result: "pending",
+      completedAt: null,
+      durationMs: null,
+      source: "sdk",
+      client: { name: "SDK harness", source: "sdk" },
+      summary: { total: 2, passed: 1, failed: 0, passRate: 0.5 },
+    });
+    setRows([summaryRow(row)]);
+    mocks.query.mockImplementation(async (name: string) => {
+      if (name === "testSuites:getTestSuiteRun") return row;
+      return {
+        page: [
+          {
+            _id: "i1",
+            suiteRunId: row._id,
+            status: "completed",
+            result: "passed",
+            tokensUsed: 500,
+            startedAt: 1000,
+            updatedAt: 2000,
+            testCaseSnapshot: { model: "claude-haiku-4-5-20251001" },
+          },
+          {
+            _id: "i2",
+            suiteRunId: row._id,
+            status: "running",
+            result: "pending",
+            startedAt: 2000,
+            updatedAt: 2500,
+            testCaseSnapshot: { model: "claude-haiku-4-5-20251001" },
+          },
+        ],
+        isDone: true,
+        continueCursor: "",
+      };
+    });
+
+    const { unmount } = render(
+      <ProjectRunsTable
+        projectId="proj_1"
+        onSelectRun={vi.fn()}
+        historyMetricsEnabled
+        evaluateLayout
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        within(inTable().getByTestId("expanded-run-models")).getByText(
+          "Claude Haiku 4.5",
+        ),
+      ).toBeVisible(),
+    );
+    expect(inTable().getByText("50%")).toBeVisible();
+    expect(inTable().getByText("1/2")).toBeVisible();
+
+    unmount();
+    render(
+      <ProjectRunsTable
+        projectId="proj_1"
+        onSelectRun={vi.fn()}
+        historyMetricsEnabled
+      />,
+    );
+    await waitFor(() =>
+      expect(inTable().getAllByText("50%")).toHaveLength(2),
+    );
+    expect(
+      inTable().getAllByLabelText("- · Claude Haiku 4.5"),
+    ).toHaveLength(2);
+  });
+
   it("renders Ding Dong as flat runs with Suite Health", async () => {
     arrangeHistory();
     const onSelectRun = vi.fn();

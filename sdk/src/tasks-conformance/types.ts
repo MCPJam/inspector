@@ -44,6 +44,8 @@ export const MCP_TASKS_CHECK_IDS = [
   "tasks-input-requests-complete",
   "tasks-listen-no-progress-or-log",
   "tasks-partial-update-keeps-unanswered",
+  // Needs no task of its own: it asks about an id the server never issued.
+  "tasks-undeclared-unknown-task-rejected",
 ] as const;
 
 export type MCPTasksCheckId = (typeof MCP_TASKS_CHECK_IDS)[number];
