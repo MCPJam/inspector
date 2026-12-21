@@ -196,7 +196,7 @@ cases:
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      return url.startsWith(PLATFORM) ? fetch(input, init) : realFetch(input, init);
+      return new URL(url).origin === PLATFORM ? fetch(input, init) : realFetch(input, init);
     });
     const inputs: SuiteFileCaseEngineInput[] = [];
     const runner = createSuiteFileRunner({
