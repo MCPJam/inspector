@@ -341,3 +341,38 @@ describe("RunDiffView — skill changes", () => {
     expect(screen.getByText("Removed")).toBeInTheDocument();
   });
 });
+
+describe("RunDiffView — client pages", () => {
+  beforeEach(() => {
+    mocks.getRunDiff.mockReset();
+    mocks.getRunDiff.mockResolvedValue(makeDiff());
+  });
+
+  function renderWithPages(base: string | null, compare: string | null) {
+    render(
+      <RunDiffView
+        baseRunId="base-run-123"
+        compareRunId="compare-run-456"
+        clientPages={
+          new Map([
+            ["base-run-123", base],
+            ["compare-run-456", compare],
+          ])
+        }
+      />,
+    );
+  }
+
+  it("names both versions when the runs come from either side of a switch (V26)", async () => {
+    renderWithPages(null, "1");
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "The base run used the original page and the compared run used client page v1. Some of these changes can come from the page.",
+    );
+  });
+
+  it("says nothing new when both runs used the same page", async () => {
+    renderWithPages("1", "1");
+    expect(await screen.findByText("Find checkout total")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+});

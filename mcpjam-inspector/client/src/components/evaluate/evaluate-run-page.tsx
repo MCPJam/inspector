@@ -73,6 +73,7 @@ import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { RunFact } from "./run-fact";
 import { RunActivity } from "./run-header-activity";
 import { RunAccountFacts, launchAccounts } from "./run-account-facts";
+import { RunClientPageFacts, type ClientPages } from "./run-client-page";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
 
 /** Hidden until we are ready to expose report export on this page. */
@@ -144,6 +145,7 @@ export function EvaluateRunPage({
   onViewChange,
   ciTarget,
   preview,
+  clientPages,
   children,
 }: {
   preview?: boolean;
@@ -174,6 +176,8 @@ export function EvaluateRunPage({
   onViewChange?: (view: "review" | undefined) => void;
   /** Offers Run in CI/CD for this suite. Absent outside a project. */
   ciTarget?: { projectId: string; suiteId: string };
+  /** The client page each run the suite view holds used, for the header's label. */
+  clientPages?: ClientPages;
   children: ReactNode;
 }) {
   const reviewEnabled = useFeatureFlagEnabled("session-review-enabled");
@@ -317,6 +321,7 @@ export function EvaluateRunPage({
                     <RunFact icon={Repeat2}>{plural(scope.iterations, "iteration")}</RunFact>
                   </span>
                 )}
+                <RunClientPageFacts targets={targets} clientPages={clientPages} hostNamesById={hostNamesById} />
                 <RunActivity runs={targets} iterations={iterations} />
               </div>
               {journeyRevisionId && import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && (

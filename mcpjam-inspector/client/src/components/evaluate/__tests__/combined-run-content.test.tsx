@@ -787,3 +787,57 @@ describe("whole launch error toast", () => {
     expect(last()).toMatchObject({ errored: 1, finished: 3 });
   });
 });
+
+describe("combined run report — the client page each run used", () => {
+  const previousLaunch = ["p1", "p2", "p3"].map((id, index) =>
+    run(id, index < 2 ? "cursor" : "chatgpt", "gpt-5.1", {
+      runGroupId: "prev",
+      runNumber: 4,
+      createdAt: 500 + index,
+    }),
+  );
+  // The previous launch's rows, so the hero compares against it.
+  const previousRows = previousLaunch.map((member, index) =>
+    iteration(`prev-${index}`, member._id, "passed"),
+  );
+  const renderWithPages = (
+    pages: Array<[string, string | null]>,
+    allIterations = [...previousRows, ...iterations],
+  ) =>
+    render(
+      <CombinedRunContent
+        {...props}
+        siblingRuns={[...previousLaunch, ...runs]}
+        allIterations={allIterations}
+        previousRunId="p1"
+        clientPages={new Map(pages)}
+      />,
+    );
+  const original = previousLaunch.map(
+    (member): [string, string | null] => [member._id, null],
+  );
+
+  it("says so beside the deltas when the previous launch used another page", () => {
+    renderWithPages([...original, ["1", "1"], ["2", "1"], ["3", "1"]]);
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Run #4 used the original page and this run used client page v1. Some of these changes can come from the page.",
+    );
+  });
+
+  it("says this launch used more than one page when its runs differ", () => {
+    renderWithPages([...original, ["1", "1"], ["2", null], ["3", null]]);
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Run #4 used the original page and this run used more than one page.",
+    );
+  });
+
+  it("says nothing new when both launches used the same page", () => {
+    renderWithPages([...original, ["1", null], ["2", null], ["3", null]]);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("says nothing while the hero shows no deltas against the previous launch", () => {
+    renderWithPages([...original, ["1", "1"], ["2", "1"], ["3", "1"]], iterations);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+});

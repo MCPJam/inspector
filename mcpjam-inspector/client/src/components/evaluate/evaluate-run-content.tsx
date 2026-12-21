@@ -35,6 +35,7 @@ import {
   summarizeRunChanges,
 } from "./evaluate-run-diff-model";
 import { useEvalRunCompare } from "./use-eval-run-compare";
+import { RunClientPageSinceNote, type ClientPages } from "./run-client-page";
 import { UnifiedFindingsSection } from "./unified-findings-section";
 import { RunResultsMatrix } from "./run-results-matrix";
 import { RunDescriptionExperimentCard } from "./run-description-experiment-card";
@@ -94,6 +95,7 @@ export function SingleRunContent({
   onEditScripts,
   onEditJudge,
   renderJudgeRecovery,
+  clientPages,
 }: {
   projectId: string | null | undefined;
   run: EvalSuiteRun;
@@ -121,6 +123,8 @@ export function SingleRunContent({
     label?: string,
   ) => ReactNode;
   fallbackBody?: ReactNode;
+  /** The client page each run the suite view holds used, for the note beside the changes. */
+  clientPages?: ClientPages;
 }) {
   // Terminal only, matching `RunDecisionSummarySection`: a running row has no
   // decision to read, and asking anyway spends a request per poll to be told so.
@@ -436,6 +440,12 @@ export function SingleRunContent({
             "no case changed state"}
         </p>
       ) : null}
+      {/* Only beside a comparison the page shows: the line above, or the hero's deltas. */}
+      <RunClientPageSinceNote
+        runs={[run]}
+        previousRuns={changeSummary || previousIterations ? previousLaunch : []}
+        clientPages={clientPages}
+      />
 
       <div className="min-w-0">
         <RunResultsMatrix

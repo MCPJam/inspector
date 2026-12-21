@@ -652,3 +652,51 @@ describe("EvaluateRunContent", () => {
     expect(screen.queryByTestId("run-advisory-section")).toBeNull();
   });
 });
+
+describe("EvaluateRunContent — the client page each run used", () => {
+  const previous = {
+    _id: "run_0",
+    status: "completed",
+    result: "failed",
+    runNumber: 4,
+    createdAt: 1_000,
+  } as unknown as EvalSuiteRun;
+  const current = { ...RUN, runNumber: 5, createdAt: 2_000 } as EvalSuiteRun;
+
+  // The previous run's rows, so the hero compares against it.
+  const previousRows = [
+    { _id: "prev_1", suiteRunId: "run_0", result: "passed", status: "completed" },
+  ] as unknown as EvalIteration[];
+  const renderWithPages = (
+    before: string | null,
+    now: string | null,
+    allIterations: EvalIteration[] = previousRows,
+  ) =>
+    renderContent({
+      run: current,
+      previousRunId: "run_0",
+      siblingRuns: [previous, current],
+      allIterations,
+      clientPages: new Map([
+        ["run_0", before],
+        ["run_1", now],
+      ]),
+    });
+
+  it("says so beside the changes when the previous run used another page", () => {
+    renderWithPages(null, "1");
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Run #4 used the original page and this run used client page v1. Some of these changes can come from the page.",
+    );
+  });
+
+  it("says nothing new when the previous run used the same page", () => {
+    renderWithPages("1", "1");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("says nothing while the page shows no comparison with the previous run", () => {
+    renderWithPages(null, "1", []);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+});

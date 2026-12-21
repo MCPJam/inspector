@@ -72,6 +72,7 @@ import { SwarmLaunchNotice } from "./swarm-launch-notice";
 import { SwarmMcpTrafficNotice } from "./swarm-mcp-traffic-notice";
 import { useResumeSwarmLaunch } from "./use-resume-swarm-launch";
 import { SwarmRunWindowNotice } from "./swarm-run-window-notice";
+import { SwarmRunClientPage } from "./swarm-run-client-page";
 import { useSwarmRunDetail } from "./use-swarm-run-detail";
 
 /** What Run again relaunches: the swarm run, and its goals. */
@@ -439,6 +440,7 @@ export function SwarmRunDetail({
                   {hasHostedExecution ? "Local + cloud" : "Ran locally"}
                 </span>
               )}
+              <SwarmRunClientPage runIds={runIds} />
               {showRunState && (
                 <span
                   className={cn(

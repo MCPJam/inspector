@@ -815,3 +815,36 @@ describe("a run cancelled during a write", () => {
     ).toBeVisible();
   });
 });
+
+describe("the client page a run used", () => {
+  const renderWithPages = (clientPages?: Map<string, string | null>) =>
+    render(
+      <EvaluateRunPage
+        run={makeRun({ _id: "run-a" })}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+        clientPages={clientPages}
+      >
+        <div>run body</div>
+      </EvaluateRunPage>,
+    );
+
+  it("names the recorded version in the header", () => {
+    renderWithPages(new Map([["run-a", "1"]]));
+    expect(
+      within(screen.getByTestId("evaluate-run-header")).getByText(
+        "Client page v1",
+      ),
+    ).toBeVisible();
+  });
+
+  it("adds nothing for a run with no record, or one the page holds no record of", () => {
+    const { unmount } = renderWithPages(new Map([["run-a", null]]));
+    expect(screen.queryByTestId("evaluate-run-client-page")).toBeNull();
+    unmount();
+    renderWithPages();
+    expect(screen.queryByTestId("evaluate-run-client-page")).toBeNull();
+  });
+});
