@@ -1,0 +1,50 @@
+{
+  "version": "1",
+  "runOnlyTools": {
+    "evals": [
+      "widget_tools",
+      "widget_call_tool"
+    ],
+    "swarms": [
+      "widget_tools",
+      "widget_call_tool",
+      "computer",
+      "finish_widget"
+    ]
+  },
+  "page": [
+    "- complementary \"App sidebar\":",
+    "  - region \"Apps\":",
+    "    - heading \"Apps\" [level=2]",
+    "    - list:",
+    "      - listitem:",
+    "        - button \"Parts library\"",
+    "      - listitem:",
+    "        - button \"Chat\"",
+    "- region \"Conversation\":",
+    "  - paragraph: Find a seat for me",
+    "  - button \"Copy message\"",
+    "  - article:",
+    "    - paragraph: Here is the seat map.",
+    "    - button \"Copy message\"",
+    "  - button \"Reserve seat\"",
+    "  - button \"Approve\"",
+    "  - button \"Deny\"",
+    "  - text: Input",
+    "  - button \"Toggle root\" [expanded]",
+    "  - text: \"{\"",
+    "  - button \"Copy root\"",
+    "  - text: \"\\\"seat\\\": 12\"",
+    "  - button \"Copy root.seat\"",
+    "  - text: \"}\"",
+    "  - button \"Expand JSON\"",
+    "  - textbox \"Message…\"",
+    "  - button \"Start voice input\"",
+    "  - button \"Send message\" [disabled]",
+    "- tablist \"Side panel\":",
+    "  - tab \"Seat map\" [selected]",
+    "  - button \"Close Seat map\"",
+    "  - button \"Open a panel\"",
+    "- iframe"
+  ]
+}

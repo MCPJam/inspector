@@ -13,6 +13,7 @@ import {
 } from "../computer-use-tool";
 import type { McpAppBrowserHarness } from "../mcp-app-browser-harness";
 import { logger } from "../logger";
+import { modelToolOwner } from "../../../shared/client-presentation/model-tools";
 
 describe("resolveComputerUseToolVersion", () => {
   it("resolves every mapped model id to its version", () => {
@@ -311,6 +312,25 @@ describe("buildComputerUseTools", () => {
       (tools.finish_widget as { inputSchema?: unknown }).inputSchema,
     ).toBeDefined();
   });
+
+  it.each([{ wireFormat: true }, { wireFormat: false }])(
+    "marks both tools as the run's own, which no client offers (wire format: $wireFormat)",
+    ({ wireFormat }) => {
+      const { harness } = stubHarness();
+      const tools = buildComputerUseTools({
+        version: "20251124",
+        harness,
+        getActiveToolCallId: () => "tc-1",
+        viewport: { width: 1280, height: 800 },
+        wireFormat,
+      });
+      for (const tool of [tools.computer, tools.finish_widget]) {
+        expect(modelToolOwner(tool)).toBe("run");
+        // Their origin, which traces read, stays as it was.
+        expect(tool).not.toHaveProperty("_toolOrigin");
+      }
+    },
+  );
 
   it("computer.execute drives the harness and toModelOutput renders the result", async () => {
     const { harness, executeAction } = stubHarness();

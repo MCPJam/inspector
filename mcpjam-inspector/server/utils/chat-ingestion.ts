@@ -39,6 +39,7 @@ import type { LiveChatTraceUsage } from "@/shared/live-chat-trace";
 import type { ChatOrigin } from "./chat-origin.js";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
+import type { ClientPageStamp } from "@/shared/client-page-version";
 import { serviceCredentialHeaders } from "../services/service-credential.js";
 
 const DEFAULT_INGEST_TIMEOUT_MS = 5_000;
@@ -287,6 +288,12 @@ export interface PersistedTurnTrace {
   clientActionsOmitted?: number;
   runUnloadedToolCalls?: boolean;
   engineVersion?: string;
+  /**
+   * The client page a run's turn was drawn on, which `engineVersion` can't
+   * say. Inside the turn trace like `skillsAtTurn`; a turn drawn on any other
+   * page carries none.
+   */
+  clientPage?: ClientPageStamp;
   setupAtTurn?: SetupAtTurn;
   connectionsAtTurn?: Array<{
     serverId: string;

@@ -5,7 +5,11 @@ import { NATIVE_APP_HANDOFF } from "../utils/harness/shared/app-handoff.js";
 
 export const WIDGET_TOOL_VERBS = ["widget_tools", "widget_call_tool"];
 
-/** Fixed verbs let every engine discover a view rendered during its turn. */
+/**
+ * Fixed verbs let every engine discover a view rendered during its turn. No
+ * client offers them, so they belong to the run, which records them as
+ * run-only (`shared/client-presentation/model-tools.ts`).
+ */
 export function buildWidgetToolVerbs(
   harness: () => McpAppBrowserHarness,
   trackAppFollowUps?: boolean,
@@ -22,7 +26,7 @@ export function buildWidgetToolVerbs(
             tools: [],
           },
       }),
-      { _toolOrigin: "builtin", needsApproval: false },
+      { _toolOrigin: "builtin", _toolOwner: "run", needsApproval: false },
     ),
     widget_call_tool: Object.assign(
       tool({
@@ -65,7 +69,7 @@ export function buildWidgetToolVerbs(
           };
         },
       }),
-      { _toolOrigin: "builtin", needsApproval: false },
+      { _toolOrigin: "builtin", _toolOwner: "run", needsApproval: false },
     ),
   };
 }

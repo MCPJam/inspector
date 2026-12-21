@@ -249,6 +249,9 @@ import { provisionAttemptSandbox } from "../swarm-sandbox.js";
 import { harnessBoxHeartbeatIntervalMs } from "../../../utils/harness/harness-box.js";
 import { nativeMcpApprovalDriver } from "../../../utils/harness/scoped-native-approval.js";
 import { registerSwarmNativeWidgetPolicyCases } from "./swarm-runner-native-widget-policy.cases.js";
+import { CLIENT_PAGE_VERSION } from "../../../../shared/client-page-version";
+import { resolveClientPresentation } from "../../../../shared/client-presentation/resolve";
+import { HARNESS_CLIENT_PAGE_BUNDLE_HASH } from "../../../utils/browser-harness/HarnessPageBundle.generated";
 
 const TURN_TRACE = {
   turnId: "turn-1",
@@ -2302,4 +2305,146 @@ it("runs an agent-loop target with its MCPJam client selection", async () => {
   expect(terminalReports()).toEqual(expect.arrayContaining([
     expect.objectContaining({ status: "succeeded" }),
   ]));
+});
+
+describe("the client page switch (HARN-266)", () => {
+  // A target MCPJam's own loop runs, with no box, whose client saved an
+  // OpenAI form claim that its plugin setting turns off.
+  const emulated: TargetOverrides = {
+    builtInToolIds: [],
+    computer: undefined,
+    computerEnvironment: undefined,
+    hostStyle: "chatgpt",
+    mcpProfile: {
+      profileVersion: 1,
+      apps: { pluginExtensions: { enabled: false } },
+    },
+    clientCapabilities: {
+      elicitation: { form: {} },
+      extensions: {
+        "io.modelcontextprotocol/ui": {},
+        "openai/elicitation": { form: {} },
+      },
+    },
+  };
+  // A Playground tool, which no client page's model gets, and a server's tool.
+  const preparedTools = {
+    list_project_servers: { _toolOrigin: "builtin", _toolOwner: "playground" },
+    search_flights: { _serverId: "server-1" },
+  };
+
+  /** One session of one target, keeping what each of its parts was given. */
+  async function runOneSession(target: TargetOverrides, clientPage?: boolean) {
+    personaDrivesOneTurn();
+    prepareChatV2Mock.mockResolvedValue({
+      allTools: preparedTools,
+      enhancedSystemPrompt: "enhanced",
+      resolvedTemperature: undefined,
+      progressivePlan: undefined,
+      discoveryState: undefined,
+    });
+    createBrowserSessionContextMock.mockImplementation(() => ({
+      ...fakeBrowserContext(),
+      startWorkspace: vi.fn(async () => {}),
+      listPersonaAppControls: vi.fn(async () => []),
+      performClientAction: vi.fn(),
+    }));
+    const opts = baseOpts(target);
+    const connectedFor: PinnedHostExecutionSpec[] = [];
+    await startJourneyRun({
+      ...opts,
+      ...(clientPage !== undefined ? { clientPage } : {}),
+      managerFactory: (host, hooks) => {
+        connectedFor.push(host);
+        return opts.managerFactory(host, hooks);
+      },
+    });
+    const traces = persistChatSessionToConvexMock.mock.calls.flatMap(
+      ([options]) => {
+        const { turnTrace } = options as { turnTrace?: Record<string, unknown> };
+        return turnTrace ? [turnTrace] : [];
+      },
+    );
+    expect(traces.length).toBeGreaterThan(0);
+    return {
+      pinned: opts.hosts[0]!,
+      connectedFor,
+      traces,
+      page: createBrowserSessionContextMock.mock.calls[0]![0],
+      tools: turnOptions().tools as Record<string, unknown>,
+    };
+  }
+
+  it("V14: off, a session presents today's client: its pinned capabilities, today's page, every tool and unstamped turns", async () => {
+    sharedInterfaceEnabledMock.mockResolvedValue(true);
+    const run = await runOneSession(emulated);
+
+    // Each connection, the persona's grounding and the session alike.
+    expect(run.connectedFor.length).toBeGreaterThan(1);
+    for (const host of run.connectedFor) expect(host).toBe(run.pinned);
+    expect(run.page).toMatchObject({ clientPage: false });
+    expect(run.page.presentedClient).toBeUndefined();
+    expect(Object.keys(run.tools)).toEqual([
+      "list_project_servers",
+      "search_flights",
+    ]);
+    for (const trace of run.traces) expect(trace).not.toHaveProperty("clientPage");
+    // Off, the shared interface is read per target and per session, as before.
+    expect(sharedInterfaceEnabledMock).toHaveBeenCalled();
+  });
+
+  it("on, a session presents its client through the resolver, as the Playground does, and stamps each turn", async () => {
+    const run = await runOneSession(emulated, true);
+
+    // Every connection the target makes, the persona's grounding included.
+    expect(run.connectedFor.length).toBeGreaterThan(1);
+    for (const host of run.connectedFor) {
+      expect(host).toEqual({
+        ...run.pinned,
+        clientCapabilities: resolveClientPresentation(run.pinned, "playground")
+          .mcpCapabilities,
+      });
+      expect(host.clientCapabilities).toEqual({
+        elicitation: { form: {} },
+        extensions: { "io.modelcontextprotocol/ui": {} },
+      });
+    }
+    expect(run.page).toMatchObject({
+      clientPage: true,
+      presentedClient: {
+        mcpProfile: emulated.mcpProfile,
+        hostContext: resolveClientPresentation(run.pinned, "swarms").hostContext,
+      },
+    });
+    expect(Object.keys(run.tools)).toEqual(["search_flights"]);
+    for (const trace of run.traces) {
+      expect(trace).toMatchObject({
+        clientPage: {
+          version: CLIENT_PAGE_VERSION,
+          bundle: HARNESS_CLIENT_PAGE_BUNDLE_HASH,
+        },
+      });
+    }
+    // The launch read the shared interface once for the run.
+    expect(sharedInterfaceEnabledMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps today's path for a real client harness, whatever the switch says", async () => {
+    const run = await runOneSession(
+      { harness: "codex", modelId: "gpt-5-nano", hostStyle: "codex-cli" },
+      true,
+    );
+
+    expect(run.connectedFor.length).toBeGreaterThan(0);
+    for (const host of run.connectedFor) expect(host).toBe(run.pinned);
+    expect(run.page.clientPage).not.toBe(true);
+    expect(run.page.presentedClient).toBeUndefined();
+    expect(Object.keys(run.tools)).toEqual([
+      "list_project_servers",
+      "search_flights",
+    ]);
+    for (const trace of run.traces) expect(trace).not.toHaveProperty("clientPage");
+    // Its target reads the shared interface itself, as every target did.
+    expect(sharedInterfaceEnabledMock).toHaveBeenCalled();
+  });
 });

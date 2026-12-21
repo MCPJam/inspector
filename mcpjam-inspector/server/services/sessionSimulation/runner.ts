@@ -2,6 +2,7 @@ import { needsFirstPromptGate, startupDeadline, withinStartup } from "../../util
 import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
 import { projectWorkspaceTranscript } from "../../../shared/unattended-workspace";
 import type { RunAppCatalogHost } from "../run-app-catalog";
+import type { RunClientPage } from "./run-client-page.js";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
 import { formatPersonaToolObservations } from "./persona-tool-observations.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
@@ -556,8 +557,11 @@ export interface SyntheticHostSessionAdapter {
   enablePersonaAppClicks?: boolean;
   /** The Swarm target's approval presentation passed rollout admission. */
   personaApprovalPresentationAdmitted?: true;
-  /** The run's page is the client page (`client-page-swarms`, read once for the run). */
-  clientPageAdmitted?: true;
+  /**
+   * The run's page is the client page (`client-page-swarms`, read once at the
+   * run's launch), and how the session presents its client there.
+   */
+  clientPage?: RunClientPage;
   preferenceBinding?: typeof swarmPreferenceBinding;
   /** Surface persona driver: choose a simulated user message and optional app control. */
   nextPersonaTurn(
@@ -707,10 +711,15 @@ export async function runSyntheticHostSession(
     };
   }
 
+  // A session on the client page keeps its run's read of the shared interface at launch.
   const sharedWorkspaceEnabled =
     adapter.personaApprovalPresentationAdmitted ??
-    (Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
-      await sharedInterfaceEnabled(authHeader));
+    (adapter.clientPage !== undefined ||
+      (Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
+        await sharedInterfaceEnabled(authHeader)));
+  // On the client page the model gets only the tools its surface allows, as a
+  // Playground turn's does; off it, every tool, as before.
+  const presentedTools = (tools: ToolSet) => adapter.clientPage?.admitTools(tools) ?? tools;
   const presentClientDecisions = !!nextPersonaClientAction && sharedWorkspaceEnabled;
   const sessionStartedAt = Date.now();
   const harnessDeadlineAt = persist.sourceType === "swarm" ? startupDeadline(sessionStartedAt) : undefined;
@@ -1313,7 +1322,8 @@ export async function runSyntheticHostSession(
     browser = await createBrowserSessionContext({
       model: String(modelDefinition.id),
       ...(sharedWorkspaceEnabled && {
-        clientPage: adapter.clientPageAdmitted === true,
+        clientPage: adapter.clientPage !== undefined,
+        presentedClient: adapter.clientPage?.client,
         getWorkspacePresentation: () => projectWorkspaceTranscript(
           lastTranscript,
           runtime.clientWorkspaceHost?.hostContext,
@@ -1640,13 +1650,13 @@ export async function runSyntheticHostSession(
             ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
             // `computer` / `finish_widget` merge into the advertised set; the
             // prepareAdvertisedTools hook hides them until a widget is mounted.
-            tools: {
+            tools: presentedTools({
               ...(clientDriver && !harness
                 ? withPersonaToolApprovals(prepared.allTools, selectedServerIds, clientDriver, requireToolApproval)
                 : prepared.allTools),
               ...browser!.computerWidgetTools,
               ...browser!.viewTools,
-            },
+            }),
             hooks: {
               onToolCall: (event) => {
                 if (
@@ -1856,6 +1866,7 @@ export async function runSyntheticHostSession(
                 }
               : {}),
             ...turnActions.snapshot,
+            ...(adapter.clientPage && { clientPage: adapter.clientPage.stamp }),
             ...(sessionSkills.skillsAtTurn
               ? { skillsAtTurn: sessionSkills.skillsAtTurn }
               : {}),
