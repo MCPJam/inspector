@@ -1,55 +1,39 @@
 /**
- * The client page a swarm run's goal runs used (HARN-266, acceptance
- * criterion 7), beside the run's heading. Each goal run records the page its
- * own launch read, so one swarm run can hold goal runs from both sides of a
- * switch; the label then says how many used each page.
- *
- * The swarm run's view doesn't carry the record, so each goal run is read as
- * the Run tab already reads it, and Convex shares that subscription.
+ * The client page a swarm goal run used (HARN-266, acceptance criterion 7),
+ * beside the session the Run tab shows. It reads the goal run that tab
+ * already subscribes to, so it adds no read. A run with no record used the
+ * original page and shows nothing.
  */
-import { makeFunctionReference } from "convex/server";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
 import {
-  useRunClientPages,
-  type RunRecordQuery,
-} from "@/hooks/use-run-client-pages";
-import {
   CLIENT_PAGE_HINT,
-  clientPageLabels,
-  type RecordedRun,
+  clientPageLabel,
+  type RunClientPage,
 } from "@/lib/client-page-labels";
-import { SWARM_QUERIES } from "@/lib/swarm-api";
 
-const goalRunQuery: RunRecordQuery = makeFunctionReference<
-  "query",
-  { runId: string },
-  RecordedRun | null
->(SWARM_QUERIES.getJourneyRun);
-
-export function SwarmRunClientPage({ runIds }: { runIds: readonly string[] }) {
-  const pages = useRunClientPages(goalRunQuery, runIds);
-  if (!pages) return null;
-  const labels = clientPageLabels(
-    runIds,
-    (runId) => pages.get(runId) ?? null,
-    (covered) => `${covered.length} of ${runIds.length} goal runs`,
-  );
-  return labels.map((label) => (
-    <Tooltip key={label}>
+export function GoalRunClientPage({
+  page,
+}: {
+  /** Undefined until the goal run has answered. */
+  page: RunClientPage | undefined;
+}) {
+  if (!page) return null;
+  return (
+    <Tooltip>
       <TooltipTrigger asChild>
         <span
           tabIndex={0}
-          className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+          className="shrink-0 rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
           data-testid="swarm-run-client-page"
         >
-          {label}
+          {clientPageLabel(page)}
         </span>
       </TooltipTrigger>
       <TooltipContent>{CLIENT_PAGE_HINT}</TooltipContent>
     </Tooltip>
-  ));
+  );
 }

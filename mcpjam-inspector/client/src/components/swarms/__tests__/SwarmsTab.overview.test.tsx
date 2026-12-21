@@ -295,8 +295,6 @@ let personasData: unknown = [persona];
 let overviewThrows = false;
 let waveSignalsData: SwarmWaveSignals | undefined;
 let usageBreakdown: UsageBreakdown | undefined;
-/** What `getJourneyRun` answers for every goal run; undefined holds them loading. */
-let goalRunRecord: unknown;
 
 vi.mock("convex/react", () => {
   const mock = {
@@ -358,8 +356,6 @@ vi.mock("convex/react", () => {
             })
           : undefined;
       }
-      case "journeyRuns:getJourneyRun":
-        return goalRunRecord;
       case "swarmWaveInsights:getWaveSignals":
         return waveSignalsData;
       case "chatSessions:getSwarmUsageBreakdown":
@@ -498,7 +494,6 @@ beforeEach(() => {
   overviewThrows = false;
   waveSignalsData = undefined;
   usageBreakdown = undefined;
-  goalRunRecord = undefined;
   launchJourneyRunMock.mockReset();
   launchSwarmRunMock.mockReset();
   resumeSwarmRunMock.mockReset();
@@ -1071,21 +1066,6 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     Object.assign(navigator, {
       clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
     });
-  });
-
-  it("names the client page its goal runs used beside the heading", async () => {
-    goalRunRecord = { runnerCapabilities: ["harness-execution", "client-page:1"] };
-    renderTab("run-2b");
-    expect(await screen.findByTestId("swarm-run-client-page")).toHaveTextContent(
-      "Client page v1",
-    );
-  });
-
-  it("adds nothing beside the heading for goal runs with no record", async () => {
-    goalRunRecord = { runnerCapabilities: ["harness-execution"] };
-    renderTab("run-2b");
-    expect(await screen.findByTestId("swarm-run-detail-title")).toBeTruthy();
-    expect(screen.queryByTestId("swarm-run-client-page")).toBeNull();
   });
 
   it("renders title and detail tabs for a known wave", async () => {

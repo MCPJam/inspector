@@ -21,9 +21,9 @@ function isRecord(value: unknown): value is RecordedRun {
 
 /**
  * The client page each of `runIds` used, for a page that holds no record of
- * them, through the by-id read its own surface already makes, so Convex shares
- * the subscription with that surface. Undefined until every run has answered:
- * a label from some of them would pass those off as all of them.
+ * them: each run is read by id with `query`, which Convex shares with any
+ * other reader of the same run. Undefined until every run has answered: a
+ * label from some of them would pass those off as all of them.
  */
 export function useRunClientPages(
   query: RunRecordQuery,
