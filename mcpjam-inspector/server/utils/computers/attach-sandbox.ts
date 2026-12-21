@@ -94,6 +94,19 @@ async function readRunningSandboxConnection(
     );
   }
   const settings = connectionSettings(responseSettings.value, target);
+  // The SDK reads E2B_SANDBOX_URL even when sandboxUrl is an empty string.
+  if (pool !== "e2b" && !/^[a-z0-9_-]+$/i.test(sandboxId))
+    throw new SandboxAttachmentError(
+      "sandbox_attach_failed",
+      "Invalid sandbox ID.",
+    );
+  const routing =
+    pool === "e2b"
+      ? {}
+      : {
+          debug: false,
+          sandboxUrl: `https://${ConnectionConfig.envdPort}-${sandboxId}.${settings.domain}`,
+        };
   if (!preparedByBroker) {
     await requireReadyPolicy(target, signal, deadline);
     const prepared = await prepareSandboxConnection({
@@ -112,7 +125,7 @@ async function readRunningSandboxConnection(
         "Could not prepare this sandbox. Try again.",
       );
   }
-  const config = new ConnectionConfig({ ...options, ...settings });
+  const config = new ConnectionConfig({ ...options, ...settings, ...routing });
   const response = await new ApiClient(config).api.GET(
     "/sandboxes/{sandboxID}",
     {
@@ -147,8 +160,10 @@ async function readRunningSandboxConnection(
   return {
     ...options,
     ...settings,
+    ...routing,
     sandboxId,
-    sandboxDomain: data.domain ?? undefined,
+    sandboxDomain:
+      pool === "e2b" ? (data.domain ?? undefined) : settings.domain,
     envdVersion: data.envdVersion,
     envdAccessToken: data.envdAccessToken,
     privateAppPorts: data.network?.allowPublicTraffic === false,

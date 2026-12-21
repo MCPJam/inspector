@@ -23,7 +23,11 @@
  * `remote-data-plane.ts` — see `initComputersStartup` there for ordering
  * (bootstrap MUST resolve before discovery decides whether to delegate).
  */
-import { setCheckSettings } from "./connection-settings.js";
+import {
+  initOperatorSettings,
+  resetOperatorSettingsForTests,
+  setCheckSettings,
+} from "./connection-settings.js";
 import { z } from "zod";
 import { HOSTED_MODE } from "../../config.js";
 import { logger } from "../logger.js";
@@ -116,6 +120,7 @@ let verdictRefreshTimer: ReturnType<typeof setInterval> | null = null;
 let staleVerdictReported = false;
 
 export function resetComputersRuntimeConfigBootstrapForTests(): void {
+  resetOperatorSettingsForTests();
   setCheckSettings();
   bootstrapPromise = null;
   lastFailureAtMs = null;
@@ -431,6 +436,10 @@ export function initComputersRuntimeConfigBootstrap(
       return outcome;
     });
   }
+  if (initOperatorSettings() === "invalid")
+    logger.warn(
+      "Local Computer connections disabled. Check the E2B endpoint and set E2B_API_KEY.",
+    );
   bootstrapPromise = runBootstrap(deps.sleep ?? defaultSleep);
   return bootstrapPromise;
 }

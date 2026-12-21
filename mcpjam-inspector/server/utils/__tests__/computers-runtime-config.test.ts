@@ -100,6 +100,15 @@ describe("initComputersRuntimeConfigBootstrap", () => {
     expect(isComputersDataPlaneConfigured()).toBe(true);
   });
 
+  it.each(["E2B_API_URL", "E2B_DOMAIN"])(
+    "disables local attachment at boot when %s has no operator key",
+    async (key) => {
+      process.env[key] = "operator.example.test";
+      await initComputersRuntimeConfigBootstrap({ sleep: instantSleep });
+      expect(isComputersDataPlaneConfigured()).toBe(false);
+    },
+  );
+
   it("never overwrites env vars that are already set", async () => {
     process.env.E2B_API_KEY = "operator-key";
     await initComputersRuntimeConfigBootstrap({ sleep: instantSleep });

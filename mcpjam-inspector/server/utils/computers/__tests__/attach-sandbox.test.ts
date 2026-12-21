@@ -309,15 +309,43 @@ it("re-reads connection settings on desktop reconnect and scopes both policy bar
     expect(args).toMatchObject({ pool: "e2b", providerComputerId: "box-1" });
 });
 
-it("blocks partial operator settings before wake or vendor I/O", async () => {
-  vi.stubEnv("E2B_API_KEY", "operator-only");
+it("ignores E2B sandbox routing for other pools", async () => {
+  vi.stubEnv("E2B_SANDBOX_URL", "https://wrong.example.test");
+  vi.stubEnv("E2B_DEBUG", "true");
   try {
-    await expect(attachRunningSandbox("box-1")).rejects.toThrow(
-      "Set E2B_API_KEY together",
+    control.descriptor.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...opts,
+        provider: "e2b",
+        pool: "other",
+        providerComputerId: "box-1",
+        domain: "pool.example.test",
+      },
+    });
+    const connection = await runningSandboxConnection("box-1", {}, "other");
+    expect(connection).toMatchObject({
+      debug: false,
+      sandboxDomain: "pool.example.test",
+      sandboxUrl: "https://49983-box-1.pool.example.test",
+    });
+    expect(new Sandbox(connection).getHost(80)).toBe(
+      "80-box-1.pool.example.test",
     );
-    expect(control.prepare).not.toHaveBeenCalled();
-    expect(requests).toHaveLength(0);
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("does not wake a broker-prepared box that fell asleep", async () => {
+  control.descriptor.mockResolvedValueOnce({
+    ok: false,
+    status: 409,
+    code: "sandbox_asleep",
+  });
+  await expect(attachBrokerPreparedSandbox("box-1")).rejects.toMatchObject({
+    code: "sandbox_asleep",
+  });
+  expect(control.prepare).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
 });

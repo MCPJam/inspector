@@ -31,7 +31,9 @@ const mocks = vi.hoisted(() => {
 const { FakeCommandExitError } = mocks;
 const sandboxState = mocks;
 
-vi.mock("../../computers/attach-sandbox.js", () => {
+vi.mock("../../computers/attach-sandbox.js", async (importOriginal) => {
+  const { SandboxAttachmentError } =
+    await importOriginal<typeof import("../../computers/attach-sandbox.js")>();
   const connection = (id: string) => ({
         sandboxId: id,
         commands: { run: mocks.run },
@@ -39,6 +41,7 @@ vi.mock("../../computers/attach-sandbox.js", () => {
         getHost: (p: number) => `host-${p}.e2b.dev`,
       });
   return {
+    SandboxAttachmentError,
     attachRunningSandbox: async (id: string, opts?: Record<string, unknown>) => {
       await mocks.connect(id, opts);
       return connection(id);
@@ -56,6 +59,7 @@ vi.mock("e2b", () => ({
   SandboxNotFoundError: mocks.FakeSandboxNotFoundError,
 }));
 
+import { SandboxAttachmentError } from "../../computers/attach-sandbox.js";
 import { BOX_MEMORY_COMMAND } from "../box-memory.js";
 import { reapHarnessBridgesCommand } from "../bridge-reaper.js";
 import { runtimeReadAheadCommand } from "../runtime-read-ahead.js";
@@ -129,6 +133,21 @@ describe("broker-prepared connection", () => {
     await p.resumeSession!({ sessionId: "session" });
     expect(sandboxState.brokerConnect).toHaveBeenCalledTimes(1);
     expect(sandboxState.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a sleeping broker box as sandbox setup without a second wake", async () => {
+    sandboxState.brokerConnect.mockRejectedValueOnce(
+      new SandboxAttachmentError("sandbox_asleep", "paused"),
+    );
+    const provider = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      connectionPreparedByBroker: () => true,
+    });
+    await expect(provider.createSession()).rejects.toMatchObject({
+      name: "HarnessInfraSetupError",
+      evidence: { source: "sandbox_setup", code: "sandbox_asleep" },
+    });
+    expect(sandboxState.connect).not.toHaveBeenCalled();
   });
 
   it("does not fall back to a wake when an acknowledged box disappears", async () => {

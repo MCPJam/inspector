@@ -22,8 +22,35 @@ export function setCheckSettings(settings?: Settings) {
   checkSettings = settings;
 }
 
+function readOperatorSettings():
+  | ReturnType<typeof explicitSettings>
+  | "invalid"
+  | null {
+  const apiKey = process.env.E2B_API_KEY?.trim();
+  const apiUrl = process.env.E2B_API_URL?.trim();
+  const domain = process.env.E2B_DOMAIN?.trim();
+  if (!apiKey) return apiUrl || domain ? "invalid" : null;
+  try {
+    return explicitSettings(apiKey, apiUrl, domain);
+  } catch {
+    return "invalid";
+  }
+}
+
+let operatorSettings: ReturnType<typeof readOperatorSettings> | undefined;
+
+export function initOperatorSettings() {
+  if (operatorSettings === undefined) operatorSettings = readOperatorSettings();
+  return operatorSettings;
+}
+
+export function resetOperatorSettingsForTests() {
+  operatorSettings = undefined;
+}
+
 export function hasConnectionConfig() {
-  return Boolean(checkSettings?.apiKey || process.env.E2B_API_KEY?.trim());
+  const operator = initOperatorSettings();
+  return operator !== "invalid" && Boolean(operator || checkSettings?.apiKey);
 }
 
 export function checkSandboxSettings() {
@@ -54,16 +81,12 @@ export function connectionSettings(
     throw new Error("The connection does not match this Computer. Try again.");
 
   if (result.data.pool === "e2b") {
-    const apiKey = process.env.E2B_API_KEY?.trim();
-    const apiUrl = process.env.E2B_API_URL?.trim();
-    const domain = process.env.E2B_DOMAIN?.trim();
-    if (apiKey || apiUrl || domain) {
-      if (!apiKey || !(apiUrl || domain))
-        throw new Error(
-          "Set E2B_API_KEY together with E2B_API_URL or E2B_DOMAIN, or remove both overrides.",
-        );
-      return explicitSettings(apiKey, apiUrl, domain);
-    }
+    const operator = initOperatorSettings();
+    if (operator === "invalid")
+      throw new Error("Check the E2B endpoint and set E2B_API_KEY.");
+    if (operator) return operator;
+  } else if (!result.data.apiUrl || !result.data.domain) {
+    throw new Error("This pool requires an explicit API URL and domain.");
   }
   const { apiKey, apiUrl, domain } = result.data;
   if (!apiKey)

@@ -367,8 +367,12 @@ function classifyProviderCall(
 }
 
 const CAPACITY_CODES = new Set(["at_capacity", "sandbox_at_capacity"]);
-/** The box itself is gone or past its ceiling. */
-const SANDBOX_GONE_CODES = new Set(["sandbox_not_found", "sandbox_expiring"]);
+/** The box itself cannot be used by this trial. */
+const SANDBOX_UNAVAILABLE_CODES = new Set([
+  "sandbox_not_found",
+  "sandbox_expiring",
+  "sandbox_asleep",
+]);
 
 /**
  * A web client turn that stopped on the vendor's page, by its failure kind: a
@@ -428,7 +432,7 @@ function classifySetup(
   if (code && CAPACITY_CODES.has(code)) {
     return { class: "capacity", layer, retryable: true };
   }
-  if (code && SANDBOX_GONE_CODES.has(code)) {
+  if (code && SANDBOX_UNAVAILABLE_CODES.has(code)) {
     return { class: "sandbox", layer: "sandbox", retryable: false };
   }
   if (code && isAccountLimitCode(code)) {

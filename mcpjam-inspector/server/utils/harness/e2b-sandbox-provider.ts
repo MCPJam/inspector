@@ -2,6 +2,7 @@ import { resolveE2BPortEndpoint } from "./e2b-port-endpoint.js";
 import {
   attachRunningSandbox,
   attachBrokerPreparedSandbox,
+  SandboxAttachmentError,
 } from "../computers/attach-sandbox.js";
 /**
  * E2B-backed `HarnessV1SandboxProvider` for running the AI SDK **Claude Code
@@ -343,6 +344,15 @@ export function createE2BHarnessSandboxProvider(
       requestTimeoutMs: opts.connectTimeoutMs,
       ...(connectSignal ? { signal: connectSignal } : {}),
     }).catch((error: unknown) => {
+      if (
+        error instanceof SandboxAttachmentError &&
+        error.code === "sandbox_asleep"
+      ) {
+        throw new HarnessInfraSetupError(error.message, {
+          source: "sandbox_setup",
+          code: error.code,
+        });
+      }
       // TYPED by the vendor SDK: the box is gone (killed on its timeout, or
       // reaped). Our sandbox layer failed — never the model, never the server
       // under test — so the eval infra classifier can exclude the trial.

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectionSettings } from "../connection-settings.js";
+import {
+  connectionSettings,
+  resetOperatorSettingsForTests,
+} from "../connection-settings.js";
 
 const target = { providerComputerId: "box-a", pool: "e2b" };
 const descriptor = {
@@ -11,6 +14,7 @@ const descriptor = {
 };
 
 beforeEach(() => {
+  resetOperatorSettingsForTests();
   for (const key of ["E2B_API_KEY", "E2B_API_URL", "E2B_DOMAIN"])
     vi.stubEnv(key, undefined);
 });
@@ -35,15 +39,28 @@ describe("Computer connection settings", () => {
     );
   });
 
-  it.each(["E2B_API_KEY", "E2B_API_URL", "E2B_DOMAIN"])(
-    "refuses an isolated %s",
-    (key) => {
-      vi.stubEnv(key, "partial");
-      expect(() => connectionSettings(descriptor, target)).toThrow(
-        "Set E2B_API_KEY together",
-      );
-    },
-  );
+  it("uses the default endpoint with an operator key alone", () => {
+    vi.stubEnv("E2B_API_KEY", "operator-key");
+    expect(connectionSettings(descriptor, target)).toEqual({
+      apiKey: "operator-key",
+      apiUrl: "https://api.e2b.app",
+      domain: "e2b.app",
+    });
+  });
+
+  it("does not re-read operator settings during reconnect", () => {
+    vi.stubEnv("E2B_API_KEY", "operator-key");
+    const first = connectionSettings(descriptor, target);
+    vi.stubEnv("E2B_API_URL", "https://changed.example.test");
+    expect(connectionSettings(descriptor, target)).toEqual(first);
+  });
+
+  it.each(["apiUrl", "domain"])("requires %s outside E2B", (key) => {
+    const other = { ...target, pool: "other" };
+    expect(() =>
+      connectionSettings({ ...descriptor, ...other, [key]: null }, other),
+    ).toThrow("explicit");
+  });
 
   it("keeps identical vendor IDs in different pools isolated", () => {
     vi.stubEnv("E2B_API_KEY", "operator-key");
