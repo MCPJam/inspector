@@ -138,6 +138,7 @@ describe("FirstRunOnboardingOverlay", () => {
 
   it.each([
     ["example.com/mcp", "https://example.com/mcp", "http"],
+    ["mcp.example.sh", "https://mcp.example.sh", "http"],
     ["npx -y example.com", "npx -y example.com", "stdio"],
     ["mcp-server.exe", "mcp-server.exe", "stdio"],
     ["my-server", "my-server", "stdio"],
