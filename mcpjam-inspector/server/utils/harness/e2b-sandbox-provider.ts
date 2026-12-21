@@ -83,9 +83,6 @@ export interface E2BHarnessSandboxProviderOptions {
    *  `resolve-sandbox.ts`). The box must already be AWAKE: `ensureComputerReady`
    *  wakes it; attachment cannot wake a hibernated box. */
   sandboxId: string;
-  /** E2B API key. Defaults to the `E2B_API_KEY` env the data plane already
-   *  holds (same as `server/utils/computers/run-command.ts`). */
-  apiKey?: string;
   /** Working dir inside the sandbox. E2B's default home for the computer
    *  template. */
   defaultWorkingDirectory?: string;
@@ -343,7 +340,6 @@ export function createE2BHarnessSandboxProvider(
       ? attachBrokerPreparedSandbox
       : attachRunningSandbox;
     const sandbox = await attach(opts.sandboxId, {
-      apiKey: opts.apiKey,
       requestTimeoutMs: opts.connectTimeoutMs,
       ...(connectSignal ? { signal: connectSignal } : {}),
     }).catch((error: unknown) => {

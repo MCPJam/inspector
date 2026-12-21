@@ -2,13 +2,9 @@
  * Boot-time bootstrap of the computers data-plane credentials from Convex.
  *
  * A deployed inspector holds ONE computers-related credential — the
- * environment-root `INSPECTOR_SERVICE_TOKEN` — and derives the rest here:
- * `GET /internal/v1/computers/runtime-config` (service-token gated,
- * mcpjam-backend `convex/http.ts`) returns the vendor key + terminal-token
- * secret, which this module writes into `process.env` so every downstream
- * consumer (the E2B SDK reads `process.env.E2B_API_KEY` ambiently; the token
- * helpers read their env keys) works unchanged and the cheap synchronous
- * `isComputersDataPlaneConfigured()` gate stays synchronous.
+ * environment-root service token. Only the terminal secret is applied to
+ * the environment. Computer connections fetch their own settings; boot
+ * settings are retained separately for disposable GitHub checks.
  *
  * Invariants:
  *   - Env always wins: a key is only written when currently unset, so a
@@ -27,6 +23,7 @@
  * `remote-data-plane.ts` — see `initComputersStartup` there for ordering
  * (bootstrap MUST resolve before discovery decides whether to delegate).
  */
+import { setCheckSettings } from "./connection-settings.js";
 import { z } from "zod";
 import { HOSTED_MODE } from "../../config.js";
 import { logger } from "../logger.js";
@@ -88,30 +85,6 @@ export function getInspectorServiceToken(): string | null {
   return getServiceCredential();
 }
 
-/** The env keys bootstrap may fill. No data-plane secret here: the data plane
- *  authenticates to Convex with the service token (control-plane-client
- *  `authHeaders`). */
-function applyRuntimeConfigToEnv(config: {
-  e2bApiKey: string;
-  e2bApiUrl: string | null;
-  e2bDomain: string | null;
-  e2bTemplateId: string | null;
-  terminalTokenSecret: string | null;
-}): void {
-  const entries: Array<[string, string | null]> = [
-    ["E2B_API_KEY", config.e2bApiKey],
-    ["E2B_API_URL", config.e2bApiUrl],
-    ["E2B_DOMAIN", config.e2bDomain],
-    ["E2B_TEMPLATE_ID", config.e2bTemplateId],
-    ["COMPUTERS_TERMINAL_TOKEN_SECRET", config.terminalTokenSecret],
-  ];
-  for (const [key, value] of entries) {
-    if (value && !process.env[key]?.trim()) {
-      process.env[key] = value;
-    }
-  }
-}
-
 type BootstrapOutcome =
   | "applied"
   | "skipped" // no service token / convex url
@@ -143,6 +116,7 @@ let verdictRefreshTimer: ReturnType<typeof setInterval> | null = null;
 let staleVerdictReported = false;
 
 export function resetComputersRuntimeConfigBootstrapForTests(): void {
+  setCheckSettings();
   bootstrapPromise = null;
   lastFailureAtMs = null;
   hostedBrowserExposable = null;
@@ -399,7 +373,13 @@ async function fetchRuntimeConfigOnce(
   if (!parsed.data.enabled) {
     return "unavailable";
   }
-  applyRuntimeConfigToEnv(parsed.data);
+  const { e2bApiKey, e2bApiUrl, e2bDomain, terminalTokenSecret } = parsed.data;
+  setCheckSettings({ apiKey: e2bApiKey, apiUrl: e2bApiUrl, domain: e2bDomain });
+  if (
+    terminalTokenSecret &&
+    !process.env.COMPUTERS_TERMINAL_TOKEN_SECRET?.trim()
+  )
+    process.env.COMPUTERS_TERMINAL_TOKEN_SECRET = terminalTokenSecret;
   logger.info("[computers] data-plane credentials bootstrapped from Convex");
   return "applied";
 }

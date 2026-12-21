@@ -18,11 +18,13 @@ import {
 } from "../attach-sandbox.js";
 
 const control = vi.hoisted(() => ({
+  descriptor: vi.fn(),
   status: vi.fn(),
   prepare: vi.fn(),
   token: vi.fn(),
 }));
 vi.mock("../control-plane-client.js", () => ({
+  getSandboxConnection: control.descriptor,
   getSandboxEgressStatus: control.status,
   prepareSandboxConnection: control.prepare,
   getSandboxTrafficToken: control.token,
@@ -58,6 +60,16 @@ afterAll(async () => {
   );
 });
 beforeEach(() => {
+  control.descriptor.mockReset().mockResolvedValue({
+    ok: true,
+    value: {
+      ...opts,
+      pool: "e2b",
+      provider: "e2b",
+      providerComputerId: "box-1",
+      domain: null,
+    },
+  });
   requests.length = 0;
   responseBody = data;
   responseStatus = 200;
@@ -135,6 +147,7 @@ describe("controlled sandbox attachment", () => {
     const connection = await runningSandboxConnection("box-1", opts);
     expect(connection).toEqual({
       ...opts,
+      domain: "e2b.app",
       sandboxId: "box-1",
       sandboxDomain: "e2b.test",
       envdVersion: "0.2.0",
@@ -267,4 +280,44 @@ it("preserves missing-sandbox classification from backend preparation", async ()
     SandboxNotFoundError,
   );
   expect(requests).toHaveLength(0);
+});
+
+it("re-reads connection settings on desktop reconnect and scopes both policy barriers", async () => {
+  const first = await runningSandboxConnection("box-1");
+  expect(first.apiKey).toBe(opts.apiKey);
+  control.descriptor.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      ...opts,
+      apiKey: "next-key",
+      pool: "e2b",
+      provider: "e2b",
+      providerComputerId: "box-1",
+      domain: "next.test",
+    },
+  });
+  const next = await runningSandboxConnection("box-1");
+  expect(next.apiKey).toBe("next-key");
+  expect(next.domain).toBe("next.test");
+  expect(next.sandboxDomain).toBe(data.domain);
+  expect(control.descriptor).toHaveBeenCalledTimes(2);
+  expect(control.status).toHaveBeenCalledTimes(4);
+  for (const [args] of [
+    ...control.status.mock.calls,
+    ...control.prepare.mock.calls,
+  ])
+    expect(args).toMatchObject({ pool: "e2b", providerComputerId: "box-1" });
+});
+
+it("blocks partial operator settings before wake or vendor I/O", async () => {
+  vi.stubEnv("E2B_API_KEY", "operator-only");
+  try {
+    await expect(attachRunningSandbox("box-1")).rejects.toThrow(
+      "Set E2B_API_KEY together",
+    );
+    expect(control.prepare).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
