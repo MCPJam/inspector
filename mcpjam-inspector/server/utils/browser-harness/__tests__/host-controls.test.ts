@@ -37,6 +37,26 @@ describe("listWorkspaceEntries", () => {
     expect(listWorkspaceEntries(undefined)).toEqual([]);
   });
 
+  it("lists the page's own controls first, and leaves out a name an App entry shares", () => {
+    const request = { ownerId: "parts", requestId: "call-3" };
+    const controls: WorkspaceEntry[] = [
+      { role: "button", name: "Connect", intent: { kind: "sign-in", request, action: "open" } },
+      { role: "button", name: "Not now", intent: { kind: "sign-in", request, action: "dismiss" } },
+    ];
+    const entries = listWorkspaceEntries(presentation([
+      {
+        serverId: "parts", name: "Parts", entries: [
+          { kind: "global", toolName: "library", title: "Parts library" },
+          { kind: "global", toolName: "later", title: "Not now" },
+        ],
+      },
+    ]), { controls });
+    expect(entries).toEqual([
+      controls[0],
+      { role: "button", name: "Parts library", intent: { kind: "open-app", entrypoint: "global", serverId: "parts", toolName: "library" } },
+    ]);
+  });
+
   it("adds the client page's App parts, and its reply links, only on the client page", () => {
     const parts = presentation([{
         serverId: "parts", name: "Client parts", entries: [
@@ -71,7 +91,7 @@ describe("listWorkspaceEntries", () => {
     };
     const board = { kind: "open-app", serverId: "parts", toolName: "board", entrypoint: "global" };
     const save = (set: Record<string, string | boolean>) => ({ kind: "settings", serverId: "parts", set });
-    expect(listWorkspaceEntries(shown, true)).toEqual([
+    expect(listWorkspaceEntries(shown, { controls: [] })).toEqual([
       { role: "button", name: "Board", intent: board },
       { role: "button", name: "Add card", intent: { kind: "quick-action", serverId: "parts", toolName: "board" } },
       { role: "menuitem", name: "Settings", intent: { kind: "settings", serverId: "parts" } },
@@ -83,9 +103,9 @@ describe("listWorkspaceEntries", () => {
     ]);
     expect(listWorkspaceEntries(shown)).toEqual([{ role: "button", name: "Board", intent: board }]);
     // A client that opens no plugin links, or another runtime's, offers none.
-    expect(listWorkspaceEntries({ ...shown, appCatalog: parts.appCatalog }, true).map(({ name }) => name))
+    expect(listWorkspaceEntries({ ...shown, appCatalog: parts.appCatalog }, { controls: [] }).map(({ name }) => name))
       .not.toContain("the board");
-    expect(listWorkspaceEntries({ ...shown, appCatalog: { ...parts.appCatalog!, deepLinks: "codex" } }, true)
+    expect(listWorkspaceEntries({ ...shown, appCatalog: { ...parts.appCatalog!, deepLinks: "codex" } }, { controls: [] })
       .map(({ name }) => name)).not.toContain("the board");
   });
 });

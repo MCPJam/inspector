@@ -33,6 +33,8 @@ type Question = {
   mode?: "url" | "form";
   serverId?: string;
   toolName?: string;
+  /** A task's input request, which the client shows as the task's own. */
+  task?: true;
 };
 
 type Invocation = { serverId: string; toolName: string; id?: string };
@@ -329,7 +331,7 @@ export function createPersonaClientDriver(options: {
     question: Question,
     signal?: AbortSignal,
   ): Promise<InputReply> {
-    const { message, schema, serverId, toolName, mode } = question;
+    const { message, schema, serverId, toolName, mode, task } = question;
     const invocation = invocationFor(serverId, toolName);
     return decide<InputReply>({
       request: { kind: "question", message, schema },
@@ -354,6 +356,7 @@ export function createPersonaClientDriver(options: {
             mode: "form",
             expiresAt: Date.now() + replyTimeoutMs,
           },
+          ...(task && { task }),
         },
         expected,
       }),
@@ -390,7 +393,8 @@ export function createPersonaClientDriver(options: {
 
   const elicitationCallback: ElicitationCallback = (request) => answer(request);
   const taskHandlers: TaskInputHandlers = {
-    elicitation: (params, ctx) => answer(fromParams(params, ctx.serverId)),
+    elicitation: (params, ctx) =>
+      answer({ ...fromParams(params, ctx.serverId), task: true }),
   };
 
   return {

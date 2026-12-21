@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
 import { admitRunApp, readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
 import { createRunClientSession } from "./run-client-session";
+import { runSignIn, type RunToolResult } from "./run-sign-in";
 import { createRunAppParts, type RunAppParts } from "./run-app-parts";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
@@ -1272,6 +1273,12 @@ export async function createBrowserSessionContext(
     }
   };
 
+  // A server that asks the person to sign in gets the client's sign-in card on the run's page.
+  const noteSignIn = async (call: RunToolResult) => {
+    const signIn = params.clientPage && workspaceOptions && await runSignIn(call, mcpClientManager, workspaceOptions);
+    if (signIn) runClient?.askSignIn(signIn);
+  };
+
   const handleEngineToolResult = async (
     event: MCPJamToolResultEvent,
   ): Promise<void> => {
@@ -1284,6 +1291,7 @@ export async function createBrowserSessionContext(
     const toolInput = inputByToolCallId.get(toolCallId);
     inputByToolCallId.delete(toolCallId);
     if (!serverId || !toolName) return;
+    await noteSignIn({ toolCallId, toolName, serverId, result: event.rawResult ?? event.output });
     if (event.isError) return;
     await renderIfRenderable({
       toolCallId,
@@ -1304,6 +1312,7 @@ export async function createBrowserSessionContext(
     >,
   ): Promise<void> => {
     if (!chunk.serverId) return;
+    await noteSignIn({ toolCallId: chunk.toolCallId, toolName: chunk.toolName, serverId: chunk.serverId, result: chunk.output });
     await renderIfRenderable({
       toolCallId: chunk.toolCallId,
       toolName: chunk.toolName,

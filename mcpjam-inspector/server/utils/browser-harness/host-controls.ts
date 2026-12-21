@@ -5,19 +5,22 @@ import {
   deepLinkApp, type HarnessPresentation, type RunAppOpenIntent, type RunAppPartIntent,
 } from "../../../shared/unattended-workspace";
 import type { ScriptedStepResult } from "../mcp-app-browser-harness";
+import type { PageHostIntent } from "./client-page-run";
 
 /**
  * The run page's App entries as host controls: the sidebar's global entries
  * and the side panel's thread entries, and on the client page each App's
- * quick action, settings and @-mention search. The persona, a script or an
- * eval agent step uses one with a `scope: "host"` click, with or without a
- * mounted App, through the intent a click on the control sends. The model
- * under test can't: its input stays inside its App (`model-input-gate.ts`).
+ * quick action, settings and @-mention search, and the controls the person
+ * answers, such as a sign-in's. The persona, a script or an eval agent step
+ * uses one with a `scope: "host"` click, with or without a mounted App,
+ * through the intent a click on the control sends. The model under test
+ * can't: its input stays inside its App (`model-input-gate.ts`).
  */
 export interface WorkspaceEntry {
   role: "button" | "menuitem" | "option" | "switch";
   name: string;
-  intent: RunAppOpenIntent | RunAppPartIntent;
+  /** An App entry's open, an App part's intent, or a page control's, such as a sign-in's Not now. */
+  intent: RunAppOpenIntent | RunAppPartIntent | PageHostIntent;
 }
 
 /** The App panel's own host controls; an entry with one of their names is left out. */
@@ -65,14 +68,19 @@ function deepLinks({ messages = [], appCatalog }: HarnessPresentation): Workspac
 
 /**
  * Each control the page offers, by the role and name the sidebar (a button)
- * or the side panel's menu (a menu item) shows it with. `parts` adds the
- * client page's: an App row's quick action (a button) and its "Settings"
- * (a menu item), an open settings' choices, and a server in the composer's
- * @-mention list (an option). A name two controls share is left out, so a
- * control always resolves to one intent.
+ * or the side panel's menu (a menu item) shows it with. On the client page,
+ * its own `controls` come first, such as a sign-in's Connect and Not now,
+ * and each App's parts follow: an App row's quick action (a button) and its
+ * "Settings" (a menu item), an open settings' choices, and a server in the
+ * composer's @-mention list (an option). A name two controls share is left
+ * out, so a control always resolves to one intent.
  */
-export function listWorkspaceEntries(presentation: HarnessPresentation | undefined, parts = false): WorkspaceEntry[] {
-  const entries: WorkspaceEntry[] = [];
+export function listWorkspaceEntries(
+  presentation: HarnessPresentation | undefined,
+  clientPage?: { controls: readonly WorkspaceEntry[] },
+): WorkspaceEntry[] {
+  const parts = clientPage !== undefined;
+  const entries: WorkspaceEntry[] = [...(clientPage?.controls ?? [])];
   for (const server of presentation?.appCatalog?.servers ?? []) {
     const { serverId, name: serverName, entries: declared } = server;
     for (const { kind, toolName, title, unopenable } of declared) {

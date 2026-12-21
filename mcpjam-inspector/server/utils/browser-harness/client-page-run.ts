@@ -1,6 +1,9 @@
 import type { Page } from "playwright";
-import type { ClientIntent, IntentReceipt, SessionView } from "../../../shared/client-session/types";
+import type { ClientIntent, ClientIntentInput, IntentReceipt, SessionView } from "../../../shared/client-session/types";
 import type { HarnessPresentation } from "../../../shared/unattended-workspace";
+
+/** What a page control the person uses, beside the App entries, asks of the run. */
+export type PageHostIntent = Extract<ClientIntentInput, { kind: "sign-in" }>;
 
 /**
  * The run page on the client page (`client-page-swarms`): what the harness
@@ -77,7 +80,7 @@ type AdmittedApp = Omit<ClientPageApp, "csp" | "proxy"> & {
 /** The harness's side of a run's client page. */
 export function clientPageRun(session: ClientPageSession, presentation: () => HarnessPresentation) {
   const frame = (): ClientPageFrame => ({ view: session.view(), presentation: presentation() });
-  return {
+  const run = {
     /** Draws the latest view; a page that can't load fails the run's setup. */
     async show(page: Page): Promise<void> {
       // As JSON: Playwright's types for the view's messages run too deep, as do the page's.
@@ -85,6 +88,32 @@ export function clientPageRun(session: ClientPageSession, presentation: () => Ha
         (globalThis as typeof globalThis & { __mcpjamHarness: { showClientPage?: (frame: ClientPageFrame) => string | undefined } })
           .__mcpjamHarness.showClientPage?.(JSON.parse(json)), JSON.stringify(frame()));
       if (failure) throw new ClientPageSetupError(failure);
+    },
+    /**
+     * The page's controls that the persona, a script or an eval agent step
+     * uses as the person, beside the App entries: the first waiting sign-in's
+     * Connect and Not now, so each name is one control. The model under test
+     * can't reach them (`model-input-gate.ts`), and its page draws them inert.
+     */
+    hostControls(): Array<{ role: "button"; name: string; intent: PageHostIntent }> {
+      const item = session.view().pending.find((each) => each.kind === "sign-in");
+      if (!item) return [];
+      const request = { ownerId: item.ownerId, requestId: item.requestId };
+      return [
+        { role: "button", name: "Connect", intent: { kind: "sign-in", request, action: "open" } },
+        { role: "button", name: "Not now", intent: { kind: "sign-in", request, action: "dismiss" } },
+      ];
+    },
+    /** Takes a page control's intent through the run's session, as the person, and draws the result. */
+    async act(page: Page, intent: PageHostIntent): Promise<void> {
+      const { sessionId, selectionId } = session.view();
+      const receipt = await session.dispatch({ ...intent, target: { sessionId, selectionId }, id: crypto.randomUUID() });
+      if (!receipt.ok) {
+        throw new Error(receipt.reason === "refused" && intent.action === "open"
+          ? "Sign-in can't start in a run. Connect this server with OAuth before the run, then run it again."
+          : `The sign-in could not be answered (${receipt.reason}).`);
+      }
+      await run.show(page);
     },
     /**
      * What the page needs to show an App whose sandbox proxy the harness
@@ -104,5 +133,6 @@ export function clientPageRun(session: ClientPageSession, presentation: () => Ha
       return "refused" in admitted ? Promise.resolve(admitted.refused) : session.dispatch(admitted.intent);
     },
   };
+  return run;
 }
 export type ClientPageRun = ReturnType<typeof clientPageRun>;

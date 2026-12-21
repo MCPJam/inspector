@@ -55,6 +55,7 @@ export const PLAYGROUND_TOOL_MODULES: Readonly<
   "add-server": ["@/components/connection/AddServerModal"],
   "event-test-triggers": [
     "@/components/playground/events/PlaygroundEventsPane",
+    "@/components/playground/events/EventTriggerButton",
   ],
   "event-test-connections": [
     "@/components/playground/events/AddPlaygroundEvent",

@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { AuthChallengeSignal } from "@mcpjam/sdk/browser";
 import type { HarnessSurface } from "../harness-descriptors";
 import type { HostedElicitationRequestEvent } from "../hosted-elicitation";
 import type { RunAppCatalog } from "../unattended-workspace";
@@ -19,9 +20,26 @@ export type PendingItem = PendingOwner & (
       form?: HostedElicitationRequestEvent }
   | { kind: "consent"; consent: "local-browser" | "local-computer" | "stdio-command" | "local-harness" }
   | { kind: "confirm"; confirm: "download" | "checkout" | "open-link" | "display-mode"; instanceId: string }
-  | { kind: "sign-in"; serverId: string }
+  | { kind: "sign-in"; serverId: string; card?: SignInCard }
   | { kind: "draft"; instanceId: string }
 );
+
+/**
+ * A server's request that the person sign in, as the client's sign-in card
+ * shows it, for an adapter whose messages don't carry the card.
+ */
+export interface SignInCard {
+  serverName: string;
+  /** The MCP server's origin, never its authorization server's. */
+  serverOrigin: string;
+  /** The call the server refused until the person signs in. */
+  toolName: string;
+  signal: AuthChallengeSignal;
+  /** How the client handles the challenge, for the card's details. */
+  explanation: string;
+  /** When the card says the request expired. */
+  expiresAt: number;
+}
 
 export interface SessionView {
   sessionId: string;
