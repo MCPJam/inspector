@@ -2,6 +2,7 @@
  * The spans a web turn persists, and what each one lets a reader trust.
  */
 import { describe, expect, it } from "vitest";
+import { webLedgerIncomplete } from "@/shared/eval-tool-call-projection";
 import type { TurnCall } from "../turn-calls";
 import {
   matchWebToolCalls,
@@ -23,7 +24,7 @@ const call = (state: WebToolCall["state"], ledgerEntryId: string): WebToolCall =
   ...(state === "forwarded" ? {} : { settledAt: "2026-11-20T08:00:02.000Z" }),
 });
 
-const turn = (calls: WebToolCall[], over: { turnId?: string; failed?: boolean } = {}) =>
+const turn = (calls: WebToolCall[], over: { turnId?: string; failed?: boolean; unread?: boolean } = {}) =>
   webTurnSpans({
     calls,
     turnId: over.turnId ?? "turn-1",
@@ -32,6 +33,7 @@ const turn = (calls: WebToolCall[], over: { turnId?: string; failed?: boolean } 
     promptIndex: 0,
     modelId: "anthropic/claude-sonnet-4.5",
     ...(over.failed ? { failed: true } : {}),
+    ...(over.unread ? { unread: true } : {}),
   });
 
 const narrated: WebToolCall = { toolName: "echo", match: "narration-only" };
@@ -57,6 +59,16 @@ describe("webTurnSpans", () => {
       [true, "complete"],
       [false, "complete"],
     ]);
+  });
+
+  it("calls the evidence incomplete when the turn's ledger could not be read, even for calls the channel saw", () => {
+    const channelOnly: WebToolCall = { toolName: "echo", match: "wire-only", ledgerEntryId: "chan-1" };
+    const status = (unread: boolean) =>
+      turn([channelOnly, narrated], { unread })
+        .filter((span) => span.category === "tool")
+        .map((span) => span.evidenceStatus);
+    expect(status(false)).toEqual(["complete", "complete"]);
+    expect(status(true)).toEqual(["incomplete", "incomplete"]);
   });
 
   it("names a call with no id of its own within its turn, in the spans and the transcript", () => {
@@ -206,6 +218,49 @@ describe("withTurnCalls", () => {
       ["search", "time-only", "e2"],
       ["other", "wire-only", "e4"],
     ]);
+  });
+
+  describe("a receipt the backend keeps under its own id, with no tool use id to join on", () => {
+    const receipt = (ledgerEntryId: string, toolName = "search"): WebToolCall => ({
+      toolName,
+      match: "time-only",
+      ledgerEntryId,
+      state: "result",
+      input: { q: ledgerEntryId },
+      forwardedAt: "2026-11-20T08:00:01.000Z",
+      settledAt: "2026-11-20T08:00:02.000Z",
+    });
+    const answer = { isError: false, result: { hits: 1 }, at: 2 };
+
+    it("takes its channel record, with the server's answer, and leaves the ledger complete", () => {
+      const calls = withTurnCalls([receipt("backend-1")], [raw("channel-1", "search", { outcome: answer })]);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ state: "result", match: "time-only", input: { q: "backend-1" }, outcome: answer });
+      expect(webLedgerIncomplete(webTurnMessages(saved, calls, "turn-1"))).toBe(false);
+    });
+
+    it("never takes a record another call owns by its own id", () => {
+      const calls = withTurnCalls(
+        [receipt("channel-1"), receipt("backend-2")],
+        [raw("channel-1", "search", { outcome: answer }), raw("channel-2", "search", { outcome: { ...answer, at: 3 } })],
+      );
+      expect(calls.map((call) => [call.input, call.outcome?.at])).toEqual([
+        [{ q: "channel-1" }, 2],
+        [{ q: "backend-2" }, 3],
+      ]);
+    });
+
+    it("does not take a record that names its own tool use id, or one of another tool", () => {
+      const calls = withTurnCalls(
+        [receipt("backend-1")],
+        [raw("channel-1", "search", { toolUseId: "toolu_other" }), raw("channel-2", "fetch")],
+      );
+      expect(calls.map((call) => [call.match, call.state])).toEqual([
+        ["time-only", "result"],
+        ["wire-only", undefined],
+        ["wire-only", undefined],
+      ]);
+    });
   });
 
   it("never pairs a raw call with a call the run's policy refused", () => {

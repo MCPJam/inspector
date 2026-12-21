@@ -348,6 +348,7 @@ export async function runWebClientHarnessTurn(
         promptIndex,
         modelId,
         failed,
+        unread: result.ok && result.ledgerUnread === true,
       }),
       finishReason: failed ? "error" : "stop",
       modelId,

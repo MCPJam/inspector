@@ -27,6 +27,7 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
 
 import { requiresToolReceipt, webLedgerIncomplete } from "@/shared/eval-tool-call-projection";
 import type { ModelMessage } from "ai";
+import { sanitizePredicate } from "@mcpjam/sdk/predicates";
 import type {
   TranscriptToolDeclaration,
   TranscriptToolInventoryEntry,
@@ -569,12 +570,20 @@ async function runAssertStep(
     webLedgerIncomplete(state.messages)
   ) {
     const reason = "The turn's tool call record is incomplete.";
+    // A check that never ran stores the predicate an evaluated one does: with
+    // its argument values redacted, or the two hash to different scorers and
+    // a sensitive value reaches the persisted row.
     state.assertionResults.push({
       stepId: step.id,
       stepIndex,
       passed: false,
       reason,
-      predicateResult: { predicate: step.assertion, passed: false, status: "error", reason },
+      predicateResult: scrubCaseSecrets<PredicateResult>({
+        predicate: sanitizePredicate(step.assertion),
+        passed: false,
+        status: "error",
+        reason,
+      }),
     });
     return;
   }
