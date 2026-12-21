@@ -86,6 +86,9 @@ export function firstPublication(
     )
       return false;
     const previous = versionAt(run.head_sha, dir);
+    // The package didn't exist yet at that run, so no run up to it could
+    // have published it: as good as the bump to this version.
+    if (previous === undefined) return /^\d+\.\d+\.\d+$/.test(version);
     if (previous !== version) {
       const stable = /^\d+\.\d+\.\d+$/;
       return (
@@ -133,6 +136,12 @@ if (
       : [],
     versionAt(sha, dir) {
       execFileSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"]);
+      // Only a path the commit doesn't have reads as "no package yet"; any
+      // other failure still stops the plan.
+      const tree = execFileSync("git", ["ls-tree", "--name-only", sha, `${dir}/package.json`], {
+        encoding: "utf8",
+      });
+      if (!tree.trim()) return undefined;
       return JSON.parse(
         execFileSync("git", ["show", `${sha}:${dir}/package.json`]),
       ).version;

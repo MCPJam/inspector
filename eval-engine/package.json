@@ -1,0 +1,93 @@
+{
+  "name": "@mcpjam/eval-engine",
+  "version": "3.33.0",
+  "description": "The MCPJam app's eval engine on its own, for mcpjam test and the Python SDK, without the Inspector app",
+  "license": "Apache-2.0",
+  "author": "MCPJam (https://mcpjam.com)",
+  "homepage": "https://mcpjam.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MCPJam/inspector.git",
+    "directory": "eval-engine"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./dist/eval-engine.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "index.d.ts",
+    "postinstall.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "npm run build:eval-engine -w @mcpjam/inspector && node scripts/build.mjs",
+    "postinstall": "node postinstall.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/amazon-bedrock": "^5.0.113",
+    "@ai-sdk/anthropic": "^4.0.78",
+    "@ai-sdk/azure": "^4.0.99",
+    "@ai-sdk/deepseek": "^3.0.63",
+    "@ai-sdk/google": "^4.0.93",
+    "@ai-sdk/harness": "1.0.158",
+    "@ai-sdk/harness-acp": "1.0.97",
+    "@ai-sdk/harness-claude-code": "1.0.162",
+    "@ai-sdk/harness-cursor": "1.0.72",
+    "@ai-sdk/harness-opencode": "1.0.160",
+    "@ai-sdk/mistral": "^4.0.62",
+    "@ai-sdk/openai": "^4.0.91",
+    "@ai-sdk/provider-utils": "^5.0.54",
+    "@ai-sdk/xai": "^5.0.20",
+    "@axiomhq/js": "^2.0.0",
+    "@cfworker/json-schema": "^4.1.1",
+    "@hono/node-server": "^2.1.6",
+    "@modelcontextprotocol/client": "2.3.1",
+    "@modelcontextprotocol/ext-apps": "^1.7.4",
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@modelcontextprotocol/server": "2.3.1",
+    "@noble/hashes": "^2.4.0",
+    "@openai/mcp-extensions": "0.2.0",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
+    "@sentry/node": "10.75.0",
+    "@xmldom/xmldom": "^0.8.13",
+    "ai": "7.0.137",
+    "ajv": "^8.20.0",
+    "convex": "^1.46.0",
+    "dotenv": "^18.0.5",
+    "e2b": "^2.62.2",
+    "hono": "^4.13.16",
+    "https-proxy-agent": "^7.0.6",
+    "jose": "^6.2.12",
+    "jszip": "^3.10.2",
+    "ollama-ai-provider-v2": "^4.0.1",
+    "posthog-node": "5.54.1",
+    "proper-lockfile": "4.1.2",
+    "re2js": "^2.8.7",
+    "tar": "^8.0.2",
+    "undici": "^7.30.0",
+    "ws": "^8.22.0",
+    "xml-crypto": "^6.3.2",
+    "xpath": "^0.0.34",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.5"
+  },
+  "optionalDependencies": {
+    "@e2b/desktop": "^2.4.0",
+    "playwright": "1.63.0",
+    "sharp": "^0.35.4"
+  },
+  "devDependencies": {
+    "@mcpjam/inspector": "3.33.0",
+    "es-module-lexer": "1.7.0"
+  }
+}

@@ -1,7 +1,8 @@
 /**
  * The engine a suite file run from Python runs on: the app's, when
- * `@mcpjam/inspector` is installed where the run starts, as `mcpjam test`
- * runs it; else the SDK's own runner, with a warning that says why.
+ * `@mcpjam/eval-engine` (or `@mcpjam/inspector`, which carries it) is
+ * installed where the run starts, as `mcpjam test` runs it; else the SDK's
+ * own runner, with a warning that says why.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -34,22 +35,33 @@ export const runSuiteFileCase = async (input) => ({
 });
 `;
 
-async function install(at: string, version = 1): Promise<string> {
-  const engineDir = join(at, "node_modules", "@mcpjam", "inspector", "dist", "server");
+/** The engine as a package installs it: its own, or the Inspector's copy. */
+async function install(at: string, version = 1, from: "eval-engine" | "inspector" = "eval-engine"): Promise<string> {
+  const packageDir = join(at, "node_modules", "@mcpjam", from);
+  const engineDir = from === "eval-engine" ? join(packageDir, "dist") : join(packageDir, "dist", "server");
   await mkdir(engineDir, { recursive: true });
   await writeFile(join(engineDir, "eval-engine.js"), ENGINE(version));
-  await writeFile(join(at, "node_modules", "@mcpjam", "inspector", "package.json"), '{"type":"module"}');
+  await writeFile(join(packageDir, "package.json"), '{"type":"module"}');
   return join(engineDir, "eval-engine.js");
 }
 
 describe("the Python driver's engine", () => {
-  it("is the app's when @mcpjam/inspector is installed for the run's directory", async () => {
-    await install(dir);
-    const nested = join(dir, "suites", "nightly");
-    await mkdir(nested, { recursive: true });
-    const engine = await loadDriverEvalEngine({}, nested);
-    expect(engine.warning).toBeUndefined();
-    expect(typeof engine.runtime.caseEngine).toBe("function");
+  it.each(["eval-engine", "inspector"] as const)(
+    "is the app's when @mcpjam/%s is installed for the run's directory",
+    async (from) => {
+      await install(dir, 1, from);
+      const nested = join(dir, "suites", "nightly");
+      await mkdir(nested, { recursive: true });
+      const engine = await loadDriverEvalEngine({}, nested);
+      expect(engine.warning).toBeUndefined();
+      expect(typeof engine.runtime.caseEngine).toBe("function");
+    }
+  );
+
+  it("prefers the engine's own package to the Inspector's copy", async () => {
+    await install(dir, 1, "eval-engine");
+    await install(dir, 99, "inspector");
+    await expect(loadDriverEvalEngine({}, dir)).resolves.toMatchObject({ runtime: { caseEngine: expect.any(Function) } });
   });
 
   it("is the SDK's own runner otherwise, with a warning, or on purpose without one", async () => {

@@ -51,6 +51,8 @@ export function planRelease({ unpublished, inspectorVersion, inspectorReleaseExi
       : selected.evaluators || selected.sdk || selected.cli
         ? "full"
         : "inspector-only";
+  // The engine is versioned with the Inspector (`.changeset/config.json`'s
+  // `fixed`), so it ships in the same releases and adds no scope of its own.
   const version = selected.inspector ? releases.get("@mcpjam/inspector").newVersion : desktopOnly ? inspectorVersion : "";
   return {
     scope,
@@ -58,6 +60,7 @@ export function planRelease({ unpublished, inspectorVersion, inspectorReleaseExi
     publish_evaluators: String(selected.evaluators),
     publish_sdk: String(selected.sdk),
     publish_cli: String(selected.cli),
+    publish_eval_engine: String(selected.evalEngine),
     publish_inspector: String(selected.inspector),
     // PyPI, apart from publish_any: a Python-only release runs no npm job.
     publish_python: String(selected.python),
@@ -77,10 +80,12 @@ function selectRelease({ unpublished, inspectorVersion, inspectorReleaseExists }
     evaluators: releases.has("@mcpjam/evaluators"),
     sdk: releases.has("@mcpjam/sdk"),
     cli: releases.has("@mcpjam/cli"),
+    evalEngine: releases.has("@mcpjam/eval-engine"),
     inspector: releases.has("@mcpjam/inspector"),
     python: releases.has("@mcpjam/python"),
   };
-  const publishAny = selected.evaluators || selected.sdk || selected.cli || selected.inspector;
+  const publishAny =
+    selected.evaluators || selected.sdk || selected.cli || selected.evalEngine || selected.inspector;
   const desktopOnly = !publishAny && Boolean(inspectorVersion) && !inspectorReleaseExists;
   return { releases, selected, publishAny, desktopOnly };
 }

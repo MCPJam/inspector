@@ -30,7 +30,7 @@ import { refusal } from "./errors.js";
 import type { ClientPlan } from "./project-client.js";
 import type { McpjamInferenceConnection } from "./types.js";
 
-/** The engine's check (`@mcpjam/inspector/eval-engine`'s `checkLocalHarness`). */
+/** The engine's check (`@mcpjam/eval-engine`'s `checkLocalHarness`). */
 export type LocalHarnessChecker = (args: {
   harness: string;
   projectId: string;
@@ -98,7 +98,7 @@ export async function withLocalHarness(
   const client = plan.client?.name ?? name;
   if (!args.check) {
     throw refuse(
-      `The client "${client}" runs ${name}, and this @mcpjam/inspector can't run it on this machine. Update @mcpjam/cli, or run the suite in MCPJam's cloud with \`mcpjam cloud eval run --file <file>\`.`,
+      `The client "${client}" runs ${name}, and the installed eval engine can't run it on this machine. Update @mcpjam/cli, or run the suite in MCPJam's cloud with \`mcpjam cloud eval run --file <file>\`.`,
       "unsupported"
     );
   }

@@ -1,8 +1,8 @@
 """Running MCPJam suite files, and the engine helpers that go with them.
 
 ``run_suite_file`` runs a suite file the way ``mcpjam test`` does: on the
-MCPJam app's eval engine when ``@mcpjam/inspector`` is installed where the run
-starts, else on the SDK's own runner, with a warning (``MCPJAM_EVAL_ENGINE``
+MCPJam app's eval engine when ``@mcpjam/eval-engine`` is installed where the
+run starts, else on the SDK's own runner, with a warning (``MCPJAM_EVAL_ENGINE``
 chooses). It returns its result as data, except ``result["report"]``: a ``StructuredRunReport``
 the engine keeps, which the ``render_*`` functions turn into JSON, JUnit XML,
 HTML or a summary. MCPJam identity comes from ``MCPJAM_API_KEY``; hosted

@@ -290,6 +290,7 @@ jobs:
       first_publications: ${{ steps.plan.outputs.first_publications }}
       publish_sdk: ${{ steps.plan.outputs.publish_sdk }}
       publish_cli: ${{ steps.plan.outputs.publish_cli }}
+      publish_eval_engine: ${{ steps.plan.outputs.publish_eval_engine }}
       publish_inspector: ${{ steps.plan.outputs.publish_inspector }}
       publish_python: ${{ steps.plan.outputs.publish_python }}
       build_inspector_artifacts: ${{ steps.plan.outputs.build_inspector_artifacts }}
@@ -911,12 +912,20 @@ jobs:
         if: |
           fromJSON(needs.preflight.outputs.publish_sdk) ||
           fromJSON(needs.preflight.outputs.publish_cli) ||
+          fromJSON(needs.preflight.outputs.publish_eval_engine) ||
           fromJSON(needs.preflight.outputs.publish_inspector)
         run: npm run build -w @mcpjam/sdk
 
       - name: Build CLI
         if: fromJSON(needs.preflight.outputs.publish_cli)
         run: npm run build -w @mcpjam/cli
+
+      # Before the Inspector's build: it bundles the engine into the
+      # Inspector's dist/server, which the Inspector build then replaces
+      # whole (and maps for Sentry), so nothing rewrites that tarball's files.
+      - name: Build the eval engine package
+        if: fromJSON(needs.preflight.outputs.publish_eval_engine)
+        run: npm run build -w @mcpjam/eval-engine
 
       # Without this the tarball's MCPJam host row falls back to the catalog's
       # hand-stamped date, so `npx` shows a "Verified" date that stops moving
@@ -967,10 +976,12 @@ jobs:
           PUBLISH_EVALUATORS: ${{ needs.preflight.outputs.publish_evaluators }}
           PUBLISH_SDK: ${{ needs.preflight.outputs.publish_sdk }}
           PUBLISH_CLI: ${{ needs.preflight.outputs.publish_cli }}
+          PUBLISH_EVAL_ENGINE: ${{ needs.preflight.outputs.publish_eval_engine }}
           PUBLISH_INSPECTOR: ${{ needs.preflight.outputs.publish_inspector }}
 
-      # @mcpjam/inspector has no prepublishOnly hook, so the dist that reaches
-      # npm is THIS one — publish-packages cannot rebuild it. sdk/cli do rebuild
+      # @mcpjam/inspector and @mcpjam/eval-engine have no prepublishOnly hook,
+      # so the dist that reaches npm is THIS one — publish-packages cannot
+      # rebuild it. sdk/cli do rebuild
       # via prepublishOnly; theirs are carried anyway so the publish job can
       # assert it has a complete, already-smoked package set.
       - name: Upload built package dists
@@ -981,6 +992,7 @@ jobs:
             evaluators/dist
             sdk/dist
             cli/dist
+            eval-engine/dist
             mcpjam-inspector/dist
           if-no-files-found: error
           retention-days: 7
@@ -1098,6 +1110,7 @@ jobs:
           PUBLISH_EVALUATORS: ${{ needs.preflight.outputs.publish_evaluators }}
           PUBLISH_SDK: ${{ needs.preflight.outputs.publish_sdk }}
           PUBLISH_CLI: ${{ needs.preflight.outputs.publish_cli }}
+          PUBLISH_EVAL_ENGINE: ${{ needs.preflight.outputs.publish_eval_engine }}
           PUBLISH_INSPECTOR: ${{ needs.preflight.outputs.publish_inspector }}
         run: |
           fail() { echo "::error::$1" >&2; exit 1; }
@@ -1111,14 +1124,21 @@ jobs:
             [ -f cli/dist/index.js ] || fail "cli/dist is missing from the npm-dists artifact."
           fi
 
+          if [ "$PUBLISH_EVAL_ENGINE" = "true" ]; then
+            [ -f eval-engine/dist/eval-engine.js ] && [ -f eval-engine/dist/patch-harness-approvals.mjs ] \
+              || fail "eval-engine/dist is missing from the npm-dists artifact — publishing now would ship a CLI engine with no code."
+          fi
+
           if [ "$PUBLISH_INSPECTOR" = "true" ]; then
             [ -f mcpjam-inspector/dist/client/index.html ] \
               || fail "mcpjam-inspector/dist/client is missing — publishing now would ship an inspector with no UI."
           fi
 
       # Changesets publishes concurrently, so the CLI and the Inspector could
-      # reach npm before the SDK they need. The evaluators, then the SDK, go
-      # first, each only once npm serves the one before.
+      # reach npm before the SDK they need, and the CLI before its eval engine.
+      # The evaluators, the SDK, then the engine go first, each only once npm
+      # serves the one before. The step keeps its name: earlier runs' evidence
+      # (dependency-publish-evidence.mjs) is read by it.
       # Keep a stale preflight refusal distinct from a failed write so a
       # fresh dispatch can still prove both publishers were skipped.
       - name: Verify dependencies without current write permission
@@ -1136,7 +1156,7 @@ jobs:
         # Keep Changesets' independent registry read from retrying either
         # dependency on a stale 404. Only this disposable checkout is changed.
         run: |
-          npm pkg set private=true --json --workspace evaluators --workspace sdk
+          npm pkg set private=true --json --workspace evaluators --workspace sdk --workspace eval-engine
           npx changeset publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

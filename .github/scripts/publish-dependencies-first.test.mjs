@@ -246,6 +246,33 @@ test("3.31: canceled before assignment, skipped, then one publish across two att
   assert.equal(writes, 1);
 });
 
+test("a package's first release may publish: no release run before it had the package", () => {
+  const run = (id) => ({
+    id,
+    run_number: id,
+    run_attempt: 1,
+    head_sha: String(id),
+    status: "completed",
+    head_branch: "main",
+  });
+  const history = {
+    runs: [run(250), run(249), run(248)],
+    runId: 250,
+    number: 250,
+    attempt: 1,
+    // Added at 249's commit, which never published it.
+    versionAt: (sha) => (sha === "248" ? undefined : "3.34.0"),
+    jobsFor: () => [
+      { name: "publish-packages", run_attempt: 1, status: "completed", conclusion: "skipped", steps: [] },
+    ],
+  };
+  assert.equal(firstPublication(history, "eval-engine", "3.34.0"), true);
+  // A run that had it and may have written it still refuses.
+  const wrote = { ...history, jobsFor: () => [{ name: "publish-packages", run_attempt: 1, status: "completed", conclusion: "failure", steps: [] }] };
+  assert.equal(firstPublication(wrote, "eval-engine", "3.34.0"), false);
+  assert.equal(firstPublication(history, "eval-engine", "3.34.0-beta.1"), false);
+});
+
 test("a verified read-only dependency cannot fail a second lookup in the writer", () => {
   const env = {
     GITHUB_RUN_ID: "247",
@@ -262,6 +289,7 @@ test("a verified read-only dependency cannot fail a second lookup in the writer"
       writes.push(name);
       return { status: 0 };
     }
+    if (spec === "@mcpjam/eval-engine@1.0.0") return { status: 0, stdout: '"1.0.0"' };
     if (spec === "@mcpjam/evaluators@1.0.0")
       return ++reads === 1 ? { status: 0, stdout: '"1.0.0"' } : missing;
     return writes.length ? { status: 0, stdout: '"12.5.0"' } : missing;
@@ -510,23 +538,24 @@ test("registry and publish errors stop the dependent release", () => {
   );
 });
 
-test("publishes the evaluators, then the SDK, before changeset publishes what needs them", () => {
+test("publishes the evaluators, the SDK, then the CLI's eval engine, before changeset publishes what needs them", () => {
   assert.deepEqual(
     DEPENDENCIES_FIRST.map(({ name }) => name),
-    ["@mcpjam/evaluators", "@mcpjam/sdk"],
+    ["@mcpjam/evaluators", "@mcpjam/sdk", "@mcpjam/eval-engine"],
   );
   const order = [];
   const result = publishDependenciesFirst(
-    (dir) => ({ evaluators: "0.4.0", sdk: "12.4.0" })[dir],
+    (dir) => ({ evaluators: "0.4.0", sdk: "12.4.0", "eval-engine": "3.34.0" })[dir],
     (name, version) => {
       order.push(`${name}@${version}`);
-      return name === "@mcpjam/sdk" ? "published" : "already-published";
+      return name === "@mcpjam/evaluators" ? "already-published" : "published";
     },
   );
-  assert.deepEqual(order, ["@mcpjam/evaluators@0.4.0", "@mcpjam/sdk@12.4.0"]);
+  assert.deepEqual(order, ["@mcpjam/evaluators@0.4.0", "@mcpjam/sdk@12.4.0", "@mcpjam/eval-engine@3.34.0"]);
   assert.deepEqual(result, [
     ["@mcpjam/evaluators", "already-published"],
     ["@mcpjam/sdk", "published"],
+    ["@mcpjam/eval-engine", "published"],
   ]);
 });
 

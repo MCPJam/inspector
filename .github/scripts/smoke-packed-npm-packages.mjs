@@ -22,6 +22,11 @@ const packageSpecs = {
     dir: "sdk",
     publish: boolEnv("PUBLISH_SDK"),
   },
+  evalEngine: {
+    workspace: "@mcpjam/eval-engine",
+    dir: "eval-engine",
+    publish: boolEnv("PUBLISH_EVAL_ENGINE"),
+  },
   cli: {
     workspace: "@mcpjam/cli",
     dir: "cli",
@@ -78,6 +83,19 @@ try {
       { cwd: installDir },
     );
 
+  if (packageSpecs.evalEngine.publish)
+    run(
+      "node",
+      [
+        "--input-type=module",
+        "-e",
+        "const e = await import('@mcpjam/eval-engine'); if (typeof e.runSuiteFileCase !== 'function' || typeof e.checkLocalHarness !== 'function' || typeof e.EVAL_ENGINE_CONTRACT_VERSION !== 'number') throw new Error('@mcpjam/eval-engine is missing its exports');",
+      ],
+      { cwd: installDir },
+    );
+
+  // `mcpjam test` below runs on this install's @mcpjam/eval-engine: the
+  // packed one when this release ships it, else the one npm serves.
   if (packageSpecs.cli.publish) {
     run("npx", ["--no-install", "mcpjam", "--help"], {
       cwd: installDir,

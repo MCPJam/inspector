@@ -7,7 +7,12 @@
     }
   ],
   "commit": false,
-  "fixed": [],
+  "fixed": [
+    [
+      "@mcpjam/inspector",
+      "@mcpjam/eval-engine"
+    ]
+  ],
   "linked": [],
   "access": "public",
   "baseBranch": "main",
