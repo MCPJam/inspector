@@ -93,6 +93,7 @@ import {
 import { setupStep } from "./deadline.js";
 import {
   reportedHost,
+  discoveryConfig,
   withProjectClient,
   type ClientPlan,
 } from "./project-client.js";
@@ -439,6 +440,7 @@ async function executeSuiteFile(
     }
 
     events.emit({ type: "setup", stage: "discover" });
+    const discovery = discoveryConfig(plan);
     let byServer: Record<string, ToolSet>;
     try {
       byServer = (await setupStep(
@@ -447,11 +449,11 @@ async function executeSuiteFile(
         runController.signal,
         () =>
           activeManager.getToolsForAiSdkByServer(plan.targetServers, {
-            includeAppOnly: plan.host?.json.respectToolVisibility === false,
-            ...(plan.host?.json.modelVisibleMcpToolResults !== undefined
+            includeAppOnly: discovery.respectToolVisibility === false,
+            ...(discovery.modelVisibleMcpToolResults !== undefined
               ? {
                   modelVisibleMcpToolResults:
-                    plan.host.json.modelVisibleMcpToolResults,
+                    discovery.modelVisibleMcpToolResults,
                 }
               : {}),
           })
