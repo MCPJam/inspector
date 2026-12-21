@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ASK_OWNER_EMAIL_NOTICE,
+  formatBillingRequestNotice,
   buildLimitCopyMessage,
   formatWaitDuration,
   isByokEligible,
@@ -303,7 +303,9 @@ describe("resolveLimitPresentation", () => {
     expect(res.primaryMove?.action).toBe("ask_owner");
     expect(res.primaryMove?.label).toBe("Request upgrade");
     expect(res.secondaryMove?.action).toBe("copy_message");
-    expect(res.whatHappened).toContain(ASK_OWNER_EMAIL_NOTICE);
+    expect(res.whatHappened).toContain(
+      formatBillingRequestNotice("Request upgrade"),
+    );
   });
 
   it("handles Enterprise owners and members across credits, plan_limit, and spend_budget", () => {
@@ -323,7 +325,9 @@ describe("resolveLimitPresentation", () => {
     expect(entMember.primaryMove?.action).toBe("ask_owner");
     expect(entMember.primaryMove?.label).toBe("Request credits");
     expect(entMember.secondaryMove?.action).toBe("copy_message");
-    expect(entMember.whatHappened).toContain(ASK_OWNER_EMAIL_NOTICE);
+    expect(entMember.whatHappened).toContain(
+      formatBillingRequestNotice("Request credits"),
+    );
   });
 
   it("keeps P2 headline as Auto-reload is paused and keeps spend_budget distinct from Out of MCPJam credits", () => {
@@ -361,8 +365,11 @@ describe("resolveLimitPresentation", () => {
       },
       { plan: "pro", role: "member", activity: "evaluate" },
     );
-    expect(spendCapMember.primaryMove?.label).toBe("Ask owner");
+    expect(spendCapMember.primaryMove?.label).toBe("Ask to update");
     expect(spendCapMember.secondaryMove?.label).toBe("Copy message");
+    expect(spendCapMember.whatHappened).toContain(
+      formatBillingRequestNotice("Ask to update"),
+    );
 
     const spendCapGuest = resolveLimitPresentation(
       {
@@ -384,8 +391,45 @@ describe("resolveLimitPresentation", () => {
       },
       { plan: "pro", role: "member", activity: "evaluate" },
     );
-    expect(declinedMember.primaryMove?.label).toBe("Ask owner to update card");
+    expect(declinedMember.primaryMove?.label).toBe("Ask to update card");
     expect(declinedMember.secondaryMove?.label).toBe("Copy message");
+    expect(declinedMember.whatHappened).toContain(
+      "Your organization's card was declined",
+    );
+    expect(declinedMember.whatHappened).toContain(
+      formatBillingRequestNotice("Ask to update card"),
+    );
+  });
+
+  it("strips API key mentions when no Use own API key button is shown and uses daily reset wording on Free", () => {
+    const pgRefusal: LimitRefusal = {
+      ...CREDITS_REFUSAL,
+      summary:
+        "You've used all your MCPJam credits for this billing period. Adding your own API key covers model calls in Playground, not hosted runs.",
+    };
+    const guest = resolveLimitPresentation(pgRefusal, {
+      plan: "guest",
+      role: "guest",
+      activity: "playground",
+    });
+    expect(guest.whatHappened).not.toContain("API key");
+
+    const proOwner = resolveLimitPresentation(pgRefusal, {
+      plan: "pro",
+      role: "owner",
+      activity: "playground",
+      topUpEligible: true,
+    });
+    expect(proOwner.whatHappened).not.toContain("API key");
+
+    const freeOwner = resolveLimitPresentation(pgRefusal, {
+      plan: "free",
+      role: "owner",
+      activity: "evaluate",
+    });
+    expect(freeOwner.whatHappened).not.toContain("billing period");
+    expect(freeOwner.whatHappened).toContain("Free credits reset daily");
+    expect(freeOwner.whatHappened).not.toContain("API key");
   });
 
   it("builds scenario-specific Copy message strings", () => {
