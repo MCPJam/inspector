@@ -18,7 +18,7 @@ describe("LiveTraceTimelineEmptyState", () => {
     expect(within(root).getByTestId("trace-viewer-mock")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Example of the user → agent → server timeline, including tool calls, latency, and token usage\. Your live trace appears after you send a message\./,
+        /Sample user → agent → server timeline, including tool calls, latency, and token usage\. Your live trace appears after you send a message\./,
       ),
     ).toBeInTheDocument();
   });

@@ -16,7 +16,7 @@ export function LiveTraceTimelineEmptyState({ testId }: { testId: string }) {
       data-testid={testId}
     >
       <p className="shrink-0 px-1 text-center text-xs text-muted-foreground">
-        Example of the user → agent → server timeline, including tool calls,
+        Sample user → agent → server timeline, including tool calls,
         latency, and token usage. Your live trace appears after you send a
         message.
       </p>

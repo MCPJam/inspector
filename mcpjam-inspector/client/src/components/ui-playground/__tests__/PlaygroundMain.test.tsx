@@ -5503,7 +5503,7 @@ describe("PlaygroundMain", () => {
       ).toBeInTheDocument();
       expect(within(pending).getByTestId("trace-raw-view")).toBeInTheDocument();
       expect(
-        screen.getByText(/Example of the JSON payload sent to the model/i)
+        screen.getByText(/Sample JSON payload sent to the model/i)
       ).toBeInTheDocument();
     });
 
