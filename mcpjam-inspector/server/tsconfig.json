@@ -32,6 +32,7 @@
     "dist",
     "utils/browser-harness/host-page.ts",
     "utils/browser-harness/client-control-view.tsx",
-    "utils/browser-harness/host-workspace.tsx"
+    "utils/browser-harness/host-workspace.tsx",
+    "utils/browser-harness/client-page-host.tsx"
   ]
 }

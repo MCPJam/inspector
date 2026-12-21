@@ -556,6 +556,8 @@ export interface SyntheticHostSessionAdapter {
   enablePersonaAppClicks?: boolean;
   /** The Swarm target's approval presentation passed rollout admission. */
   personaApprovalPresentationAdmitted?: true;
+  /** The run's page is the client page (`client-page-swarms`, read once for the run). */
+  clientPageAdmitted?: true;
   preferenceBinding?: typeof swarmPreferenceBinding;
   /** Surface persona driver: choose a simulated user message and optional app control. */
   nextPersonaTurn(
@@ -1311,6 +1313,7 @@ export async function runSyntheticHostSession(
     browser = await createBrowserSessionContext({
       model: String(modelDefinition.id),
       ...(sharedWorkspaceEnabled && {
+        clientPage: adapter.clientPageAdmitted === true,
         getWorkspacePresentation: () => projectWorkspaceTranscript(
           lastTranscript,
           runtime.clientWorkspaceHost?.hostContext,

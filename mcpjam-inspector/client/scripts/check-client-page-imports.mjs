@@ -27,7 +27,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
  * approval card the run page's decision view renders, with the form card.
  */
 export const GROUPS = {
-  "run-page": ["server/utils/browser-harness/host-page.ts"],
+  "run-page": [
+    "server/utils/browser-harness/host-page.ts",
+    "server/utils/browser-harness/client-page-host.tsx",
+  ],
   "client-workspace": ["client/src/components/client-workspace/"],
   "study-frame": ["client/src/components/hosted/study-frame/"],
   "conversation-thread": ["client/src/components/chat-v2/thread.tsx"],

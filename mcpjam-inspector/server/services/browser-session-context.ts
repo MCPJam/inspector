@@ -12,6 +12,7 @@ import { currentAppToolVisibility } from "../utils/browser-harness/current-tool"
 import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
 import { entryControls, readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
 import { workspaceEntryFor } from "../utils/browser-harness/host-controls";
+import { ClientPageSetupError, clientPageRun } from "../utils/browser-harness/client-page-run";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
  * any runner that mocks a user session (eval iterations, synthetic scenario
@@ -274,6 +275,8 @@ export interface WidgetStepOutcome {
 
 export interface CreateBrowserSessionContextParams {
   getWorkspacePresentation?: () => HarnessPresentation;
+  /** The shared workspace draws the client page, read once at the run's start (`client-page-swarms`). */
+  clientPage?: boolean;
   /** Driver model id for model-driven turns (text + MCP tool calls + widget
    *  render). Omitted for model-free sessions (a pinned-tool-call / render-check
    *  iteration). NOTE: this no longer governs Computer Use — see
@@ -549,6 +552,10 @@ export async function createBrowserSessionContext(
       .filter(({ intent }) => launcherInstances.get(launcherKey(intent)) !== shown),
   });
   const retryingServers = new Set<string>();
+  const sessionForPage = () => {
+    if (!runClient) throw new Error("The run's client page has no session yet.");
+    return runClient;
+  };
   const presentation = (): HarnessPresentation => ({
     ...readWorkspacePresentation?.(),
     ...(workspaceId && { sharedWorkspace: { id: workspaceId }, appCatalog }),
@@ -684,6 +691,9 @@ export async function createBrowserSessionContext(
         getWorkspacePresentation: presentation,
         onWorkspaceIntent,
         canOpenWorkspaceApps: true,
+        ...(params.clientPage && {
+          clientPage: clientPageRun({ view: () => sessionForPage().pageView(), dispatch: (intent) => sessionForPage().session.dispatch(intent) }, presentation),
+        }),
         hostCapabilities: params.hostCapabilities,
         blockModelOnlyCalls: params.blockModelOnlyCalls,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
@@ -1217,6 +1227,8 @@ export async function createBrowserSessionContext(
         }
       }
     } catch (err) {
+      // The run stops rather than show its Apps another way.
+      if (err instanceof ClientPageSetupError) throw err;
       logger.warn(`[${scope}] widget render failed`, {
         toolName: args.toolName,
         error: err instanceof Error ? err.message : String(err),
@@ -1476,14 +1488,28 @@ export async function createBrowserSessionContext(
       if (disposed) throw new Error("The browser session has ended.");
       workspaceOptions = options;
       workspaceId ??= randomUUID();
-      runClient ??= createRunClientSession({
-        sessionId: workspaceId,
-        host: options.host,
-        surface: scope === "sessionSimulation" ? "swarms" : "evals",
-        presentation,
-        perform: (action, signal) => ensureControlHarness().performClientAction(action, signal),
-        ended: () => disposed,
-      });
+      if (!runClient) {
+        runClient = createRunClientSession({
+          sessionId: workspaceId,
+          host: options.host,
+          surface: scope === "sessionSimulation" ? "swarms" : "evals",
+          presentation,
+          openApps: () => widgetHarnessRef.current?.openApps() ?? [],
+          // The client page's sidebar, side panel and tabs act through the run's own launcher.
+          ...(params.clientPage && { workspace: {
+            open: async (intent) => { await onWorkspaceIntent(intent); await ensureWidgetHarness().showWorkspace(); },
+            select: async (id) => { await ensureWidgetHarness().showMountedApp(id); },
+            close: (id) => ensureWidgetHarness().dismissWidget(id),
+          } }),
+          perform: (action, signal) => ensureControlHarness().performClientAction(action, signal),
+          ended: () => disposed,
+        });
+        // A pending decision shows, drawn inert, on the model's page.
+        if (params.clientPage) runClient.session.subscribe(() => {
+          void widgetHarnessRef.current?.showClientPage().catch((error: unknown) =>
+            logger.warn(`[${scope}] client page update failed`, { errorName: error instanceof Error ? error.name : typeof error }));
+        });
+      }
       if (options.discoverApps && mcpClientManager) {
         appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
       }

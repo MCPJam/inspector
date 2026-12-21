@@ -7,7 +7,7 @@ import {
   resolveBrowserHostCapabilities,
   resolveBrowserWidgetSettings,
 } from "../../utils/browser-host-capabilities.js";
-import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
+import { clientPageSwarmsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import { orgKeyHarnessName } from "@/shared/org-key-surfaces";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
@@ -880,6 +880,12 @@ async function runJourneyFanOut(
   // what let an unavailable service turn into a silently degraded green run —
   // the same shape as the harness gate below.
   const ephemeralSandboxes = canProvisionSwarmSandboxes();
+  // Read once for the run, so every session in it shows the same run page. A
+  // read that fails is off, as every rollout read is.
+  const clientPageSwarms = getBearer().then((bearer) => clientPageSwarmsEnabled(`Bearer ${bearer}`)).catch((error: unknown) => {
+    logger.warn("[swarm.runner] could not read the client page switch; it stays off", { runId, error: error instanceof Error ? error.message : String(error) });
+    return false;
+  });
 
   // --- Run one target's sessions SEQUENTIALLY ------------------------------
   const runTarget = async (target: PinnedHostExecutionSpec): Promise<void> => {
@@ -993,6 +999,7 @@ async function runJourneyFanOut(
       // where the shared client interface is rolled out to the launcher. The
       // PostHog flag is the one switch; there is no deployment env var.
       const personaClientActions = await sharedInterfaceEnabled(`Bearer ${bearer}`);
+      const clientPage = personaClientActions && (await clientPageSwarms);
       let requiresPersonaApprovals = false;
 
       // B-isolation F4/phase 6 — a harness target runs on ITS OWN disposable box
@@ -1754,6 +1761,7 @@ async function runJourneyFanOut(
                   ...(requiresPersonaApprovals && !harnessTargetBlockedReason
                     ? { personaApprovalPresentationAdmitted: true }
                     : {}),
+                  ...(clientPage ? { clientPageAdmitted: true } : {}),
                   nextPersonaClientAction: async (transcriptSoFar, clientAction, signal) =>
                     (await swarmPersonaNextTurn(convexHttpUrl, sessionBearer, {
                       projectId,

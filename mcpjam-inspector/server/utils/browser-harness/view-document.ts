@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Frame, Page, Request, Route } from "playwright";
 import {
   SANDBOX_VIEW_DENY_POLICY,
   sandboxViewHeaders,
 } from "../sandbox-view-response.js";
+import { renderRunPageProxyHtml } from "../../routes/apps/mcp-apps/sandbox-proxy-html.js";
 
 function navigationFrame(request: Request): Frame | null {
   if (!request.isNavigationRequest()) return null;
@@ -70,11 +71,27 @@ export class HarnessViewDocument {
   }
 
   mountWidget(id: string, html: string, policy: string, egress: string[]): string {
+    return this.admit(id, () => html, policy, egress);
+  }
+
+  /**
+   * The sandbox proxy the real MCP Apps renderer mounts, at the App's own
+   * origin. The proxy writes the App into its one child frame, so the App
+   * runs at that origin too, and takes only `html`, from the run page.
+   */
+  mountProxy(id: string, html: string, policy: string, egress: string[]): { url: string; htmlSha256: string } {
+    const htmlSha256 = createHash("sha256").update(html).digest("hex");
+    const url = this.admit(id, (hostOrigin) =>
+      renderRunPageProxyHtml({ htmlSha256, hostOrigin, admissionId: id }), policy, egress);
+    return { url, htmlSha256 };
+  }
+
+  private admit(id: string, body: (hostOrigin: string) => string, policy: string, egress: string[]): string {
     if (!this.current) throw new Error("The App host document has not loaded.");
     const origin = `https://${randomUUID()}.mcpjam-app.invalid`;
     const url = `${origin}/view`;
     this.widgets.set(id, {
-      url, origin, html, egress,
+      url, origin, html: body(this.current.origin), egress,
       policy: `${policy}; frame-ancestors ${this.current.origin}`,
     });
     return url;
