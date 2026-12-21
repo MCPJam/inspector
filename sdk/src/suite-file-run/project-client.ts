@@ -65,6 +65,7 @@ function localClientConfig(detail: PlatformClientDetail): {
   json: Record<string, unknown>;
   harness?: string;
   notes: string[];
+  allVisibleSkills: boolean;
 } {
   const json = structuredClone(detail.config);
   const notes: string[] = [];
@@ -79,18 +80,43 @@ function localClientConfig(detail: PlatformClientDetail): {
   }
   delete json.computer;
   delete json.browserProfileId;
-  const skills = isRecord(json.skillSelection)
-    ? json.skillSelection.skillIds
-    : undefined;
+  const selection = json.skillSelection;
+  const skills = isRecord(selection) ? selection.skillIds : undefined;
   if (Array.isArray(skills) && skills.length > 0) {
-    notes.push("its saved skills, which a local run doesn't load");
+    notes.push(SKILLS_NOTE);
   }
   delete json.skillSelection;
   const harness =
     typeof json.harness === "string" && json.harness !== "emulated"
       ? json.harness
       : undefined;
-  return { json, ...(harness ? { harness } : {}), notes };
+  return {
+    json,
+    ...(harness ? { harness } : {}),
+    notes,
+    // No saved choice, or "all visible": the app loads every skill the
+    // project shows, so whether anything is left out depends on the project.
+    allVisibleSkills:
+      selection == null ||
+      (isRecord(selection) && selection.mode === "all-visible"),
+  };
+}
+
+const SKILLS_NOTE = "its saved skills, which a local run doesn't load";
+
+/** Whether the project shows any skill; unknown counts as yes, so it is said. */
+async function projectHasSkills(
+  api: PlatformApiClient,
+  projectId: string,
+  signal: AbortSignal
+): Promise<boolean> {
+  try {
+    const page = await api.listProjectSkills({ projectId }, { signal });
+    return page.items.length > 0;
+  } catch {
+    signal.throwIfAborted();
+    return true;
+  }
 }
 
 export async function resolveProjectClient(args: {
@@ -168,6 +194,12 @@ export async function resolveProjectClient(args: {
     );
   }
   const local = localClientConfig(detail);
+  if (
+    local.allVisibleSkills &&
+    (await projectHasSkills(api, projectId, args.signal))
+  ) {
+    local.notes.push(SKILLS_NOTE);
+  }
   if (named && args.declaredHosts.length > 1) {
     local.notes.push(
       `the file's other clients (${args.declaredHosts
