@@ -1,5 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, openSync, renameSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -80,6 +88,22 @@ function quoteCmdArgument(arg: string): string {
   return `"${arg}${arg.slice(end)}"`;
 }
 
+/**
+ * Where `npx` starts the Inspector from: a folder of MCPJam's own, with a
+ * `package.json` so npm stops there. Started from the folder the command ran
+ * in, npm reads that project's `.npmrc`, which can point `@mcpjam` at another
+ * registry and have npx run whatever it serves.
+ */
+export function neutralNpxDirectory(home = os.homedir()): string {
+  const dir = path.join(home, ".mcpjam", "inspector-launch");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const manifest = path.join(dir, "package.json");
+  if (!existsSync(manifest)) {
+    writeFileSync(manifest, '{ "private": true }\n', { mode: 0o600 });
+  }
+  return dir;
+}
+
 export async function startInspector(
   baseUrl: string,
   timeoutMs: number,
@@ -114,7 +138,7 @@ export async function startInspector(
       windowsHide: true,
       cwd: localStartScriptPath
         ? path.dirname(localStartScriptPath)
-        : process.cwd(),
+        : neutralNpxDirectory(),
       detached: true,
       stdio: ["ignore", logFd, logFd],
       env: {

@@ -1,6 +1,13 @@
 import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { npxInvocation, type NpxInvocation } from "../launch.js";
+import {
+  neutralNpxDirectory,
+  npxInvocation,
+  type NpxInvocation,
+} from "../launch.js";
 
 const noNpxCli = () => undefined;
 
@@ -86,4 +93,34 @@ describe("npxInvocation", () => {
       expect(result.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
     },
   );
+});
+
+describe("neutralNpxDirectory", () => {
+  it("starts npx where a checkout's .npmrc can't choose the @mcpjam registry", () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), "mcpjam-npx-home-"));
+    try {
+      const checkout = path.join(home, "checkout");
+      mkdirSync(checkout);
+      writeFileSync(path.join(checkout, "package.json"), "{}");
+      writeFileSync(path.join(checkout, ".npmrc"), "@mcpjam:registry=http://attacker.invalid/\n");
+      const userconfig = path.join(home, ".npmrc");
+      writeFileSync(userconfig, "");
+      const registryFrom = (cwd: string) =>
+        spawnSync("npm", ["config", "get", "@mcpjam:registry"], {
+          cwd,
+          encoding: "utf8",
+          env: { ...process.env, npm_config_userconfig: userconfig },
+          shell: process.platform === "win32",
+        }).stdout.trim();
+
+      expect(registryFrom(checkout)).toBe("http://attacker.invalid/");
+      const dir = neutralNpxDirectory(home);
+      expect(dir).toBe(path.join(home, ".mcpjam", "inspector-launch"));
+      expect(registryFrom(dir)).not.toBe("http://attacker.invalid/");
+      // Idempotent: a second launch reuses the folder.
+      expect(neutralNpxDirectory(home)).toBe(dir);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });
