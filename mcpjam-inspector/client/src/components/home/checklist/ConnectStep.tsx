@@ -95,6 +95,7 @@ export function ConnectStep({
   const attemptRef = useRef<Attempt | null>(null);
   const removing = useRef(new Set<string>());
   const timer = useRef<number | undefined>(undefined);
+  const addedScheme = useRef<string | null>(null);
   const latest = useRef({ onRemove, onAttemptChange, onTrack, remove });
   latest.current = { onRemove, onAttemptChange, onTrack, remove };
   // A failed removal leaves the server in place, so it can count again.
@@ -203,6 +204,7 @@ export function ConnectStep({
 
   const startDemo = () => {
     window.clearTimeout(timer.current);
+    addedScheme.current = null;
     const { name } = EXCALIDRAW_SERVER_CONFIG;
     if (attempt?.name === name) {
       trackedFailure.current = null;
@@ -234,8 +236,14 @@ export function ConnectStep({
     }
     const pasted =
       (event.nativeEvent as InputEvent).inputType === "insertFromPaste";
+    if (
+      pasted ||
+      (addedScheme.current && !value.trim().startsWith(addedScheme.current))
+    ) {
+      addedScheme.current = null;
+    }
     if (pasted) start(value);
-    else
+    else if (!addedScheme.current && /^https?:\/\//i.test(value.trim()))
       timer.current = window.setTimeout(
         () => start(value),
         CONNECT_TYPING_PAUSE_MS,
@@ -243,6 +251,7 @@ export function ConnectStep({
   };
 
   const reset = () => {
+    addedScheme.current = null;
     discard(attempt);
     setAttempt(null);
     setUrl("");
@@ -262,20 +271,38 @@ export function ConnectStep({
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        Paste your MCP server&apos;s URL. MCPJam connects as soon as the URL is
-        valid.
+        Paste your MCP server&apos;s URL or type an address and press Enter.
       </p>
       <div className="space-y-1.5">
-        <Input
-          type="url"
-          inputMode="url"
-          aria-label="Server URL"
-          aria-invalid={error ? true : undefined}
-          placeholder="https://mcp.example.com/mcp"
-          value={url}
-          onBlur={() => setUrl(normalizeServerUrl(url) ?? url)}
-          onChange={onChange}
-        />
+        <form
+          className="flex items-center gap-2"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            window.clearTimeout(timer.current);
+            if (!attempt) start(url);
+          }}
+        >
+          <Input
+            type="url"
+            inputMode="url"
+            aria-label="Server URL"
+            aria-invalid={error ? true : undefined}
+            placeholder="https://mcp.example.com/mcp"
+            value={url}
+            onBlur={() => {
+              const resolved = normalizeServerUrl(url);
+              if (!resolved) return;
+              if (resolved !== url.trim())
+                addedScheme.current = new URL(resolved).protocol + "//";
+              setUrl(resolved);
+            }}
+            onChange={onChange}
+          />
+          <Button type="submit" disabled={!!attempt || !url.trim()}>
+            Connect
+          </Button>
+        </form>
         <FieldError>{error}</FieldError>
       </div>
       <StatusSwap swapKey={statusKey}>

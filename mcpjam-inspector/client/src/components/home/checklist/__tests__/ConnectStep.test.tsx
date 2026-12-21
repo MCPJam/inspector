@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ServerWithName } from "@/state/app-types";
 import { CONNECT_TYPING_PAUSE_MS, ConnectStep } from "../ConnectStep";
 
@@ -49,6 +50,46 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("ConnectStep", () => {
+  it("waits for Enter when typing a bare address in stages", async () => {
+    const { props } = setup();
+    const input = screen.getByLabelText("Server URL");
+    typeUrl("mcp.example.com");
+    act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
+    expect(props.onConnect).not.toHaveBeenCalled();
+    expect(input).toHaveValue("mcp.example.com");
+
+    typeUrl("mcp.example.com:8443/mcp");
+    fireEvent.blur(input);
+    act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
+    expect(props.onConnect).not.toHaveBeenCalled();
+    expect(input).toHaveValue("https://mcp.example.com:8443/mcp");
+    vi.useRealTimers();
+    input.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(props.onConnect).toHaveBeenCalledTimes(1);
+    expect(props.onConnect).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "https://mcp.example.com:8443/mcp" }),
+      expect.anything(),
+    );
+  });
+
+  it("does not treat a scheme added on blur as an explicit scheme", () => {
+    const { props } = setup();
+    typeUrl("mcp.example.com");
+    fireEvent.blur(screen.getByLabelText("Server URL"));
+    typeUrl("https://mcp.example.com:8443");
+    act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
+    expect(props.onConnect).not.toHaveBeenCalled();
+  });
+
+  it("cancels the typing timer when submitting an explicit URL", () => {
+    const { props } = setup();
+    typeUrl(URL_VALUE);
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
+    expect(props.onConnect).toHaveBeenCalledTimes(1);
+  });
+
   it("starts connecting once typing pauses on a valid URL", () => {
     const { props } = setup();
     typeUrl(URL_VALUE);
@@ -65,6 +106,7 @@ describe("ConnectStep", () => {
   it.each(["https://", "ftp://example.com"])("rejects %s", (value) => {
     const { props } = setup();
     typeUrl(value);
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
     expect(props.onConnect).not.toHaveBeenCalled();
     expect(screen.getByText(/Enter a full URL/)).toBeVisible();
@@ -127,6 +169,7 @@ describe("ConnectStep", () => {
       },
     });
     typeUrl("acme.dev");
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
     expect(props.onConnect).not.toHaveBeenCalled();
     expect(props.onReconnect).toHaveBeenCalledWith("Acme");
@@ -217,6 +260,8 @@ describe("ConnectStep", () => {
     expect(field).toHaveValue("http://localhost:3001/mcp");
     expect(props.onConnect).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(CONNECT_TYPING_PAUSE_MS));
+    expect(props.onConnect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(props.onConnect).toHaveBeenCalledWith(
       expect.objectContaining({ url: "http://localhost:3001/mcp" }),
       expect.anything(),
