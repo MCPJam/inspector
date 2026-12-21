@@ -2388,6 +2388,8 @@ export function parseStreamErrorChunkText(errorText: string): {
   code?: string;
   statusCode?: number;
   isRetryable?: boolean;
+  retryAfterMs?: number;
+  refusal?: Record<string, unknown>;
   details?: string;
 } {
   try {
@@ -2396,6 +2398,8 @@ export function parseStreamErrorChunkText(errorText: string): {
       message?: unknown;
       statusCode?: unknown;
       isRetryable?: unknown;
+      retryAfter?: unknown;
+      refusal?: unknown;
       details?: unknown;
     };
     if (body && typeof body === "object") {
@@ -2403,6 +2407,18 @@ export function parseStreamErrorChunkText(errorText: string): {
         typeof body.message === "string" && body.message.trim().length > 0
           ? body.message
           : errorText;
+      const structuredRefusal =
+        body.refusal &&
+        typeof body.refusal === "object" &&
+        !Array.isArray(body.refusal)
+          ? (body.refusal as Record<string, unknown>)
+          : undefined;
+      const positiveRetryAfterMs =
+        typeof body.retryAfter === "number" &&
+        Number.isFinite(body.retryAfter) &&
+        body.retryAfter > 0
+          ? body.retryAfter
+          : undefined;
       return {
         message,
         ...(typeof body.code === "string" ? { code: body.code } : {}),
@@ -2412,6 +2428,10 @@ export function parseStreamErrorChunkText(errorText: string): {
         ...(typeof body.isRetryable === "boolean"
           ? { isRetryable: body.isRetryable }
           : {}),
+        ...(positiveRetryAfterMs !== undefined
+          ? { retryAfterMs: positiveRetryAfterMs }
+          : {}),
+        ...(structuredRefusal ? { refusal: structuredRefusal } : {}),
         ...(typeof body.details === "string" ? { details: body.details } : {}),
       };
     }
@@ -2545,17 +2565,51 @@ function parseEngineErrorBody(
       refusal?: unknown;
     };
     if (body && typeof body === "object") {
+      const structuredRefusal =
+        body.refusal &&
+        typeof body.refusal === "object" &&
+        !Array.isArray(body.refusal)
+          ? (body.refusal as Record<string, unknown>)
+          : undefined;
+      const hasV2Refusal = structuredRefusal?.version === 2;
+      const isGatewayCapacityCode =
+        typeof body.code === "string" &&
+        (body.code === "mcpjam_rate_limit" ||
+          body.code === "provider_overloaded" ||
+          body.code === "provider_rate_limit" ||
+          body.code === "spending_reservation_busy" ||
+          (body.code === "provider_error" &&
+            (status === 502 || status === 503 || status === 504)));
+      const refusalFacts =
+        structuredRefusal?.facts &&
+        typeof structuredRefusal.facts === "object" &&
+        !Array.isArray(structuredRefusal.facts)
+          ? (structuredRefusal.facts as Record<string, unknown>)
+          : undefined;
+      const refusalRetryAfterMs =
+        typeof refusalFacts?.retryAfterMs === "number" &&
+        Number.isFinite(refusalFacts.retryAfterMs) &&
+        refusalFacts.retryAfterMs > 0
+          ? refusalFacts.retryAfterMs
+          : undefined;
+      const positiveRetryAfterMs =
+        typeof body.retryAfter === "number" &&
+        Number.isFinite(body.retryAfter) &&
+        body.retryAfter > 0
+          ? body.retryAfter
+          : refusalRetryAfterMs;
       return {
         message: body.error
-          ? body.details
-            ? `${body.error} ${body.details}`
-            : body.error
+          ? hasV2Refusal || isGatewayCapacityCode
+            ? body.error
+            : body.details
+              ? `${body.error} ${body.details}`
+              : body.error
           : `Backend stream error: ${status} ${bodyText}`,
         ...(typeof body.code === "string" && body.code ? { code: body.code } : {}),
         ...(body.details ? { details: body.details } : {}),
-        ...(typeof body.retryAfter === "number" &&
-        Number.isFinite(body.retryAfter)
-          ? { retryAfterMs: body.retryAfter }
+        ...(positiveRetryAfterMs !== undefined
+          ? { retryAfterMs: positiveRetryAfterMs }
           : {}),
         ...(typeof body.isRetryable === "boolean"
           ? { isRetryable: body.isRetryable }
@@ -2573,11 +2627,7 @@ function parseEngineErrorBody(
         ...(typeof body.outstandingHolds === "number"
           ? { outstandingHolds: body.outstandingHolds }
           : {}),
-        ...(body.refusal &&
-        typeof body.refusal === "object" &&
-        !Array.isArray(body.refusal)
-          ? { refusal: body.refusal as Record<string, unknown> }
-          : {}),
+        ...(structuredRefusal ? { refusal: structuredRefusal } : {}),
         ...(typeof body.code === "string" && body.code
           ? { infra: backendModelEvidence(body.code, body.statusCode) }
           : {}),
@@ -6437,6 +6487,10 @@ export async function runChatEngineLoop(
           ...(streamFailure.isRetryable !== undefined
             ? { isRetryable: streamFailure.isRetryable }
             : {}),
+          ...(streamFailure.retryAfterMs !== undefined
+            ? { retryAfterMs: streamFailure.retryAfterMs }
+            : {}),
+          ...(streamFailure.refusal ? { refusal: streamFailure.refusal } : {}),
           ...(streamFailure.details ? { details: streamFailure.details } : {}),
           ...(loopFailureCode ? { code: loopFailureCode } : {}),
           ...(loopInfra ? { infra: loopInfra } : {}),

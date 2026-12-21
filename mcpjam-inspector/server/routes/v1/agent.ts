@@ -1783,7 +1783,8 @@ agent.post("/projects/:projectId/agent", async (c) => {
         ...(lastEngineError?.refusal
           ? { refusal: lastEngineError.refusal }
           : {}),
-        ...(lastEngineError?.retryAfterMs !== undefined
+        ...(typeof lastEngineError?.retryAfterMs === "number" &&
+        lastEngineError.retryAfterMs > 0
           ? { retryAfterMs: lastEngineError.retryAfterMs }
           : {}),
       };

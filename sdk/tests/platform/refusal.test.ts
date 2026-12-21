@@ -85,4 +85,23 @@ describe("platformRefusalHint", () => {
       "Wait before retrying; do not retry in a loop."
     );
   });
+
+  it("omits zero retryAfterMs so non-retryable denials never report Retry after 0s", () => {
+    expect(
+      describePlatformRefusal(refusal429({ retryAfterMs: 0, isRetryable: false }))
+    ).not.toHaveProperty("retryAfterSeconds");
+  });
+
+  it("uses billing-manager wording for owner_or_admin targetUrl hints", () => {
+    expect(
+      platformRefusalHint({
+        status: 429,
+        code: "RATE_LIMITED",
+        actor: "owner_or_admin",
+        targetUrl: "https://app.mcpjam.com/organizations/org_1/plans",
+      })
+    ).toBe(
+      "Whoever manages billing for your organization can resolve this at https://app.mcpjam.com/organizations/org_1/plans."
+    );
+  });
 });

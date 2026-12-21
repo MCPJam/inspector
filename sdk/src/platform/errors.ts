@@ -220,7 +220,7 @@ export function describePlatformRefusal(
       ? error.retryAfter
       : typeof retryAfterMs === "number" &&
           Number.isFinite(retryAfterMs) &&
-          retryAfterMs >= 0
+          retryAfterMs > 0
         ? Math.ceil(retryAfterMs / 1000)
         : undefined;
   const refusal: PlatformRefusal = { status: error.status, code: error.code };
@@ -266,7 +266,7 @@ export function describePlatformRefusal(
 export function platformRefusalHint(refusal: PlatformRefusal): string {
   if (refusal.targetUrl) {
     return refusal.actor === "owner_or_admin"
-      ? `An organization owner or admin can resolve this at ${refusal.targetUrl}.`
+      ? `Whoever manages billing for your organization can resolve this at ${refusal.targetUrl}.`
       : `Resolve this at ${refusal.targetUrl}.`;
   }
   const when =
