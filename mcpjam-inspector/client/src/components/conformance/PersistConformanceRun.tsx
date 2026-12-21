@@ -7,8 +7,7 @@ import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-ti
  * (no Convex provider) stay Convex-free. Creates the run on first start,
  * upserts each suite as it settles, heartbeats while work is in flight,
  * and finalizes once every requested suite is terminal. A run the page
- * leaves before it finalizes (navigating away, switching server, closing the
- * tab) is cancelled, so History does not show it TIMED OUT.
+ * leaves before finalization stays open only when Tasks can resume.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -244,7 +243,7 @@ export function PersistConformanceRun({
       !shouldStartPersistedRun({
         runVersion,
         startedVersion: startedVersionRef.current,
-        isExecuting,
+        isExecuting: isExecuting || !!snapshotRef.current.taskRecovery?.resumeRunId,
       })
     ) {
       return;

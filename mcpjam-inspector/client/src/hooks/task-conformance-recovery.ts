@@ -19,7 +19,7 @@ export type TaskStore = {
   load: (args: Target) => Promise<Stored | null>;
   save: (
     args: Target &
-      Omit<Stored, "busyUntil"> & { report: string; request?: string }
+      Omit<Stored, "busyUntil"> & { report: string; request?: string },
   ) => Promise<number | null>;
 };
 
@@ -27,12 +27,12 @@ async function localKey(identity: string) {
   if (!globalThis.crypto?.subtle) return undefined;
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(identity)
+    new TextEncoder().encode(identity),
   );
   return (
     "mcpjam:conformance:tasks:" +
     Array.from(new Uint8Array(digest), (x) =>
-      x.toString(16).padStart(2, "0")
+      x.toString(16).padStart(2, "0"),
     ).join("")
   );
 }
@@ -51,6 +51,7 @@ function read(key: string): Stored | null {
 export class TaskRecovery {
   private readonly key: Promise<string | undefined> | undefined;
   private readonly remote?: Target;
+  private readonly hasHistory: boolean;
   private store?: TaskStore;
   private resolveStore?: (store: TaskStore) => void;
   private readonly ready = new Promise<TaskStore>((resolve) => {
@@ -67,7 +68,12 @@ export class TaskRecovery {
 
   constructor(identity: string, target?: Target) {
     this.remote = isHostedMode() ? target : undefined;
-    this.key = isHostedMode() ? undefined : localKey(identity);
+    this.hasHistory = !!target;
+    this.key = isHostedMode()
+      ? undefined
+      : localKey(
+          JSON.stringify([identity, target?.projectId, target?.serverId]),
+        );
   }
   bind(store: TaskStore) {
     this.store = store;
@@ -80,12 +86,15 @@ export class TaskRecovery {
     this.generation++;
     this.resolveId?.();
     this.current = stored;
-    this.resumeRunId = this.remote ? stored?.runId : undefined;
+    this.resumeRunId =
+      this.hasHistory && !stored?.runId.startsWith("local-")
+        ? stored?.runId
+        : undefined;
     this.preview = undefined;
     this.detached = false;
     this.retained = !!stored;
     this.pendingId =
-      this.remote && !stored
+      this.hasHistory && !stored
         ? new Promise((resolve) => {
             this.resolveId = resolve;
           })
@@ -121,13 +130,14 @@ export class TaskRecovery {
   }
   async session(
     signal?: AbortSignal,
-    state?: TaskRunState
+    state?: TaskRunState,
   ): Promise<TaskSession> {
     const generation = this.generation;
     const key = await this.key;
     const runId =
       this.current?.runId ??
-      (this.remote ? await this.pendingId : crypto.randomUUID());
+      (await this.pendingId) ??
+      (this.remote ? undefined : "local-" + crypto.randomUUID());
     signal?.throwIfAborted();
     if (!runId)
       throw new Error("Could not save this run. No task was started.");
@@ -177,9 +187,10 @@ export class TaskRecovery {
                 ...data,
                 version: ++version,
                 busyUntil: group ? Date.now() + 12000 : 0,
-              })
+              }),
             );
             this.current = { ...data, version, busyUntil: 0 };
+            this.retained = true;
           };
           if (navigator.locks) await navigator.locks.request(key, write);
           else write();
@@ -190,10 +201,11 @@ export class TaskRecovery {
   private lost(): never {
     this.detached = true;
     throw new Error(
-      "This run ended or continued in another tab. Check History for results."
+      "This run ended or continued in another tab. Check History for results.",
     );
   }
   async finish() {
+    if (!this.remote) this.retained = false;
     const current = this.current;
     const key = await this.key;
     if (key && current) {
