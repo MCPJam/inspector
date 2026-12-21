@@ -31,6 +31,10 @@ export const AUTH_CHALLENGE_REASON = "authorization_required" as const;
 export const AUTH_CHALLENGE_PERMANENT_MESSAGE =
   "This server asked for sign-in again after you signed in. Check that your account has access to it, then try again.";
 
+/** The text for a server that asked again after the person chose Not now. */
+export const AUTH_CHALLENGE_DISMISSED_MESSAGE =
+  "This server asked you to sign in. You chose Not now for this session; reconnect the server with OAuth to sign in.";
+
 /** Where the challenge came from. A 403 step-up keeps its own wire. */
 export type AuthRequiredSource = "http_401" | "tool_result_meta";
 

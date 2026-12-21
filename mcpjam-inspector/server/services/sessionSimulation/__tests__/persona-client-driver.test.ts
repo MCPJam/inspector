@@ -3,6 +3,7 @@ import { jsonSchema, type ToolSet } from "ai";
 import { personaDeniedCallResult } from "@/shared/tool-approval";
 import { evalTraceSpanZ, type EvalTraceSpan } from "@/shared/eval-trace";
 import { wrapBackendToolsForTrace } from "../../evals/eval-trace-capture.js";
+import type { ScriptedClientAction } from "../../../utils/browser-harness/drive-client-control";
 import {
   createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
@@ -151,6 +152,25 @@ describe("goal-run client actions", () => {
     } finally {
       deadline.mockRestore();
     }
+  });
+
+  it("presents a task's input as the task's own, and a call's question as its own", async () => {
+    const signal = new AbortController().signal;
+    const present = vi.fn(async (_action: ScriptedClientAction) => {});
+    const driver = createPersonaClientDriver({
+      choose: async () => '{"action":"accept","content":{"size":"small"}}',
+      turnSignal: () => signal,
+      present,
+    });
+    const params = { message: question.message, requestedSchema: question.schema };
+    await expect(
+      driver.taskHandlers.elicitation?.(params, { serverId: "fixture", taskId: "task-1", inputKey: "size" }),
+    ).resolves.toEqual({ action: "accept", content: { size: "small" } });
+    await driver.elicitationCallback(question);
+    expect(present.mock.calls.map(([action]) => action.control)).toEqual([
+      expect.objectContaining({ kind: "question", task: true }),
+      expect.not.objectContaining({ task: true }),
+    ]);
   });
 
   it("declines if the turn expires while a decision is being presented", async () => {

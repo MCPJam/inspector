@@ -35,6 +35,7 @@ import {
 } from "./client-page-services";
 import { PageStoresProvider } from "./page-stores";
 import { runAppRailViews } from "./run-app-rail-views";
+import { SignInPart } from "./sign-in-part";
 
 /**
  * The client page: what a client shows its user, the same on every surface
@@ -164,19 +165,54 @@ function PendingDecisions() {
       );
     }
     if (item.kind === "question" && item.form) {
+      // A task's input asks in the same dialog as a call's question.
+      const group = item.mode === "task-input" ? "tasks" : "questions";
       return (
         <ElicitationRequestDialog
           key={item.requestId}
           request={item.form}
-          inert={!view.capabilities.questions.available}
+          inert={!view.capabilities[group].available}
           onRespond={({ action, content }) =>
             void send({ kind: "answer", request, action, content })
           }
         />
       );
     }
+    if (item.kind === "sign-in" && item.card) {
+      return (
+        <SignInPart
+          key={item.requestId}
+          item={item}
+          card={item.card}
+          inert={!view.capabilities["sign-in"].available}
+          send={send}
+        />
+      );
+    }
     return null;
   });
+}
+
+/** What the client tells the person beside the conversation, such as a server they put off signing in to. */
+function Notices() {
+  const { notices } = usePageSession().view;
+  if (notices.length === 0) return null;
+  return (
+    <div
+      data-client-part="notices"
+      className={`${TRANSCRIPT_COLUMN_CLASS} space-y-1 pt-3`}
+    >
+      {notices.map((notice) => (
+        <p
+          key={notice.id}
+          role="status"
+          className="text-xs text-muted-foreground"
+        >
+          {notice.message}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 type ComposerProps = ComponentProps<typeof ChatInput>;
@@ -259,6 +295,7 @@ function Conversation() {
               }
             />
             <PendingDecisions />
+            <Notices />
           </StickToBottom.Content>
           <ScrollToBottomButton />
         </div>

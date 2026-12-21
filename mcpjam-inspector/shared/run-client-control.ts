@@ -4,7 +4,12 @@ import type {
 } from "./hosted-elicitation";
 
 export type RunClientControl =
-  | { kind: "question"; request: HostedElicitationRequestEvent }
+  | {
+      kind: "question";
+      request: HostedElicitationRequestEvent;
+      /** A task's input request, rather than a call's own question. */
+      task?: true;
+    }
   | { kind: "approval"; requestId: string; toolName: string; input: Record<string, unknown> };
 
 export type RunClientIntent =

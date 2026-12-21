@@ -36,6 +36,26 @@ describe("listWorkspaceEntries", () => {
     ]);
     expect(listWorkspaceEntries(undefined)).toEqual([]);
   });
+
+  it("lists the page's own controls first, and leaves out a name an App entry shares", () => {
+    const request = { ownerId: "parts", requestId: "call-3" };
+    const controls: WorkspaceEntry[] = [
+      { role: "button", name: "Connect", intent: { kind: "sign-in", request, action: "open" } },
+      { role: "button", name: "Not now", intent: { kind: "sign-in", request, action: "dismiss" } },
+    ];
+    const entries = listWorkspaceEntries(presentation([
+      {
+        serverId: "parts", name: "Parts", entries: [
+          { kind: "global", toolName: "library", title: "Parts library" },
+          { kind: "global", toolName: "later", title: "Not now" },
+        ],
+      },
+    ]), controls);
+    expect(entries).toEqual([
+      controls[0],
+      { role: "button", name: "Parts library", intent: { kind: "open-app", entrypoint: "global", serverId: "parts", toolName: "library" } },
+    ]);
+  });
 });
 
 describe("workspaceEntryFor", () => {

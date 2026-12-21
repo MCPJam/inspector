@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { UIMessage } from "ai";
+import { AUTH_CHALLENGE_DISMISSED_MESSAGE } from "../../shared/auth-challenge";
 import { resolveClientSessionCapabilities } from "../../shared/client-session/capabilities";
 import { createClientSession } from "../../shared/client-session/session";
 import type {
@@ -9,6 +10,7 @@ import { effectiveHarnessId } from "../../shared/harness-descriptors";
 import type { HarnessPresentation, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
 import type { RunAppCatalogHost } from "./run-app-catalog";
+import type { RunSignIn } from "./run-sign-in";
 
 /** What the run page's sidebar, side panel and App tabs do. */
 export interface RunWorkspaceActions {
@@ -38,6 +40,12 @@ export function runMessages(presentation: HarnessPresentation): UIMessage[] {
   }
   return messages;
 }
+
+/** At most this many servers' sign-ins wait at once, one each, and this many notices show. */
+const MAX_SIGN_INS = 4;
+const MAX_NOTICES = 3;
+
+type SignInItem = Extract<PendingItem, { kind: "sign-in" }>;
 
 const DECISION_GROUPS = ["approvals", "questions", "consents", "sign-in", "tasks"] as const satisfies readonly CapabilityGroup[];
 const DECIDED_ELSEWHERE: Capability = { available: false, reason: "In a run, the persona or script makes this decision." };
@@ -72,6 +80,11 @@ export function createRunClientSession(input: {
   const listeners = new Set<() => void>();
   type Run = (decision: ClientIntent & ClientDecision) => Promise<void>;
   let active: { item: PendingItem; run: Run } | undefined;
+  // Sign-ins wait beside the decision being made: the call each is about has already failed.
+  let signIns: SignInItem[] = [];
+  let notices: SessionView["notices"] = [];
+  // Servers the person chose Not now for: the client says so instead of asking again.
+  const putOff = new Set<string>();
   function notify() {
     for (const listener of listeners) listener();
   }
@@ -86,22 +99,40 @@ export function createRunClientSession(input: {
       notify();
     };
   }
+  /** Connect or Not now on a server's sign-in, from the persona or script. */
+  function answerSignIn(intent: Extract<ClientIntent, { kind: "sign-in" }>): IntentReceipt {
+    const { ownerId, requestId } = intent.request;
+    const item = signIns.find((each) => each.ownerId === ownerId && each.requestId === requestId);
+    if (!item) return { ok: false, reason: "not-pending" };
+    // No one can finish a server's sign-in page in a run. Nothing was sent,
+    // so the card stays and Not now can still answer it.
+    if (intent.action === "open") return { ok: false, reason: "refused" };
+    putOff.add(item.serverId);
+    signIns = signIns.filter((each) => each !== item);
+    notify();
+    return { ok: true, outcome: "executed" };
+  }
   const session = createClientSession({
     now,
     view(): SessionView {
-      const status = ended() ? "ended" : active ? "waiting" : "idle";
+      const status = ended() ? "ended" : active || signIns.length ? "waiting" : "idle";
       const shown = presentation();
       return {
         ...selection(), status,
         client: { profileId: sessionId, harness: effectiveHarnessId(host) ?? "mcpjam", surface },
-        messages: runMessages(shown), notices: [], pending: active ? [active.item] : [],
+        messages: runMessages(shown), notices, pending: [...(active ? [active.item] : []), ...signIns],
         apps: { entries: shown.appCatalog, open: openApps() },
+        // A run's browser, skills and events stay empty: its page has nothing of them to show.
         browser: undefined, skills: { available: [], attached: [] }, events: { connections: [], recent: [] },
         ...resolveClientSessionCapabilities({
           profile: host ?? {}, surface, approvalOrigin: surface === "swarms" ? "synthetic" : "eval",
-          // The run's driver answers each question and approval it shows.
+          // The run's driver answers each question, task input and approval it shows.
           driverAdmitted: true, status,
-          connected: { approvals: true, questions: true, apps: !!workspace, plugins: !!workspace },
+          connected: {
+            approvals: true, questions: true, tasks: true,
+            // Only the client page shows a sign-in, and the persona or script answers it there.
+            "sign-in": !!workspace, apps: !!workspace, plugins: !!workspace,
+          },
         }),
       };
     },
@@ -118,6 +149,7 @@ export function createRunClientSession(input: {
         await action.run(intent);
         return { ok: true, outcome: "accepted" };
       }
+      if (intent.kind === "sign-in") return answerSignIn(intent);
       if (!workspace) return { ok: false, reason: "unsupported" };
       if (intent.kind === "open-app") {
         const { serverId, toolName, entrypoint } = intent;
@@ -140,6 +172,19 @@ export function createRunClientSession(input: {
     session,
     present,
     pageView: () => modelPageView(session.view()),
+    /** A server asked the person to sign in: its card waits until the persona or script answers. */
+    askSignIn({ serverId, requestId, card }: RunSignIn) {
+      const id = `sign-in:${serverId}`;
+      if (putOff.has(serverId)) {
+        if (notices.some((notice) => notice.id === id)) return;
+        notices = [...notices, { id, message: AUTH_CHALLENGE_DISMISSED_MESSAGE }].slice(-MAX_NOTICES);
+      } else {
+        // One card a server; Not now answers it even once it says it expired.
+        const item: SignInItem = { kind: "sign-in", serverId, ownerId: serverId, requestId, card };
+        signIns = [...signIns.filter((each) => each.serverId !== serverId), item].slice(-MAX_SIGN_INS);
+      }
+      notify();
+    },
     async drive(action: ScriptedClientAction, signal?: AbortSignal) {
       const { control, expected } = action;
       let item: PendingItem;
@@ -147,7 +192,7 @@ export function createRunClientSession(input: {
       if (control.kind === "question" && typeof expected !== "boolean") {
         const { rendezvousId, serverId, mode, expiresAt } = control.request;
         const request = { requestId: rendezvousId, ownerId: serverId };
-        item = { ...request, kind: "question", mode, expiresAt, form: control.request };
+        item = { ...request, kind: "question", mode: control.task ? "task-input" : mode, expiresAt, form: control.request };
         decision = { kind: "answer", request, action: expected.action, content: expected.content };
       } else if (control.kind === "approval" && typeof expected === "boolean") {
         const request = { requestId: control.requestId, ownerId: sessionId };

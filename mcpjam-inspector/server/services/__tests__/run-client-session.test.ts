@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { AUTH_CHALLENGE_DISMISSED_MESSAGE } from "../../../shared/auth-challenge";
 import { clientSessionContractSuite } from "../../../shared/client-session/contract-suite";
 import type {
   ClientIntent,
   ClientIntentInput,
   SessionView,
+  SignInCard,
 } from "../../../shared/client-session/types";
 import type { HarnessPresentation } from "../../../shared/unattended-workspace";
 import {
@@ -257,6 +259,161 @@ describe("the run page's intents", () => {
     await expect(dispatch({ kind: "send", text: "hi" })).resolves.toEqual({
       ok: false,
       reason: "unsupported",
+    });
+  });
+});
+
+const CARD: SignInCard = {
+  serverName: "Parts",
+  serverOrigin: "https://parts.example.com",
+  toolName: "list_orders",
+  signal: {
+    source: "tool_result_meta",
+    facets: {
+      challengeHeader: "bearer",
+      hasResourceMetadata: false,
+      hasScope: false,
+      hasErrorParams: true,
+    },
+  },
+  explanation:
+    "This host tells the user to sign in, but does not retry the call.",
+  expiresAt: 0,
+};
+const signIn = (serverId: string, requestId = `${serverId}-call`) => ({
+  serverId,
+  requestId,
+  card: CARD,
+});
+const answer = (
+  serverId: string,
+  action: "open" | "dismiss",
+  requestId = `${serverId}-call`,
+) =>
+  ({
+    kind: "sign-in",
+    request: { ownerId: serverId, requestId },
+    action,
+  }) as const;
+const workspace = () => ({ open: vi.fn(), select: vi.fn(), close: vi.fn() });
+
+describe("a server's sign-in on the run page", () => {
+  it("waits as the client's card until Not now answers it, since a run can't start the sign-in", async () => {
+    const { run, dispatch } = makeRun({ workspace: workspace() });
+    run.askSignIn(signIn("parts"));
+    const view = run.session.view();
+    expect(view.pending).toEqual([
+      {
+        kind: "sign-in",
+        serverId: "parts",
+        ownerId: "parts",
+        requestId: "parts-call",
+        card: CARD,
+      },
+    ]);
+    expect(view.status).toBe("waiting");
+    expect(view.capabilities["sign-in"]).toEqual({ available: true });
+    // Nothing was sent, so Connect leaves the card for Not now to answer.
+    await expect(dispatch(answer("parts", "open"))).resolves.toEqual({
+      ok: false,
+      reason: "refused",
+    });
+    expect(run.session.view().pending).toHaveLength(1);
+    await expect(dispatch(answer("parts", "dismiss"))).resolves.toEqual({
+      ok: true,
+      outcome: "executed",
+    });
+    expect(run.session.view()).toMatchObject({
+      pending: [],
+      status: "idle",
+      notices: [],
+    });
+  });
+
+  it("tells the person once, rather than asking again, when a server they put off asks again", async () => {
+    const { run, dispatch } = makeRun({ workspace: workspace() });
+    run.askSignIn(signIn("parts"));
+    await dispatch(answer("parts", "dismiss"));
+    run.askSignIn(signIn("parts", "second-call"));
+    run.askSignIn(signIn("parts", "third-call"));
+    expect(run.session.view()).toMatchObject({
+      pending: [],
+      notices: [
+        { id: "sign-in:parts", message: AUTH_CHALLENGE_DISMISSED_MESSAGE },
+      ],
+    });
+  });
+
+  it("keeps one card a server, at most four cards and at most three notices", async () => {
+    const { run, dispatch } = makeRun({ workspace: workspace() });
+    for (const server of ["a", "b", "c", "d", "e"])
+      run.askSignIn(signIn(server));
+    run.askSignIn(signIn("e", "newer"));
+    expect(
+      run.session.view().pending.map(({ requestId }) => requestId),
+    ).toEqual(["b-call", "c-call", "d-call", "newer"]);
+    await dispatch(answer("e", "dismiss", "newer"));
+    for (const server of ["b", "c", "d"])
+      await dispatch(answer(server, "dismiss"));
+    for (const server of ["b", "c", "d", "e"])
+      run.askSignIn(signIn(server, "again"));
+    expect(run.session.view().notices.map(({ id }) => id)).toEqual([
+      "sign-in:c",
+      "sign-in:d",
+      "sign-in:e",
+    ]);
+  });
+
+  it("takes no sign-in where the run shows no client page", async () => {
+    const { run, dispatch } = makeRun();
+    run.askSignIn(signIn("parts"));
+    expect(run.session.view().capabilities["sign-in"]).toMatchObject({
+      available: false,
+    });
+    await expect(dispatch(answer("parts", "dismiss"))).resolves.toEqual({
+      ok: false,
+      reason: "unsupported",
+    });
+  });
+});
+
+describe("a task's input on the run page", () => {
+  it("waits as the task's own while the decision page answers it", async () => {
+    const { run, perform } = makeRun();
+    let shown: SessionView | undefined;
+    perform.mockImplementation(async () => {
+      shown = run.session.view();
+    });
+    await run.drive({
+      control: {
+        kind: "question",
+        task: true,
+        request: {
+          kind: "request",
+          rendezvousId: "task-ask",
+          serverId: "parts",
+          mode: "form",
+          message: "Which city?",
+          requestedSchema: {
+            type: "object",
+            properties: { city: { type: "string" } },
+          },
+          expiresAt: Date.now() + 30_000,
+        },
+      },
+      expected: { action: "accept", content: { city: "Lima" } },
+    });
+    expect(perform).toHaveBeenCalledOnce();
+    expect(shown?.pending).toEqual([
+      expect.objectContaining({
+        kind: "question",
+        mode: "task-input",
+        requestId: "task-ask",
+      }),
+    ]);
+    expect(shown?.capabilities.tasks).toEqual({ available: true });
+    expect(modelPageView(shown!).capabilities.tasks).toMatchObject({
+      available: false,
     });
   });
 });
