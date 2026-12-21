@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
 import { admitRunApp, readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
 import { createRunClientSession } from "./run-client-session";
+import { runSignIn, type RunToolResult } from "./run-sign-in";
+import { createRunAppParts, type RunAppParts } from "./run-app-parts";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
@@ -537,6 +539,7 @@ export async function createBrowserSessionContext(
   let readWorkspacePresentation = params.getWorkspacePresentation;
   let workspaceId: string | undefined;
   let runClient: ReturnType<typeof createRunClientSession> | undefined;
+  let appParts: RunAppParts | undefined;
   let appCatalog: RunAppCatalog | undefined;
   let workspaceOptions: Parameters<BrowserSessionContext["startWorkspace"]>[0] | undefined;
   let launcherTail = Promise.resolve();
@@ -544,12 +547,13 @@ export async function createBrowserSessionContext(
   const launcherKey = (intent: RunAppOpenIntent) =>
     JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
   // The shown App's own entry would only show it again, and a persona offered
-  // it clicks it again and again, so its controls leave that entry out.
+  // it clicks it again and again, so its controls leave that entry out. While
+  // settings show in its place, the entry is the way back to it.
   const withoutShownEntry = (harness: McpAppBrowserHarness, shown: string) => ({
     visibleHostAppControl: () => harness.visibleHostAppControl(),
     captureSnapshot: (toolCallId?: string) => harness.captureSnapshot(toolCallId),
-    workspaceEntries: () => harness.workspaceEntries()
-      .filter(({ intent }) => launcherInstances.get(launcherKey(intent)) !== shown),
+    workspaceEntries: () => harness.workspaceEntries().filter(({ intent }) => intent.kind !== "open-app" ||
+      appParts?.showing() || launcherInstances.get(launcherKey(intent)) !== shown),
   });
   const retryingServers = new Set<string>();
   const sessionForPage = () => {
@@ -560,10 +564,26 @@ export async function createBrowserSessionContext(
     ...readWorkspacePresentation?.(),
     ...(workspaceId && { sharedWorkspace: { id: workspaceId }, appCatalog }),
   });
+  /** A call the person makes from the page, under the run's App tool policy, as an App's own calls are. */
+  const personCall = (serverId: string, name: string, args: Record<string, unknown>) => widgetToolCall
+    ? widgetToolCall(serverId, name, args)
+    : mcpClientManager.executeTool(serverId, name, args, {
+        request: { signal: workspaceOptions?.signal }, retry: { retries: 0, retryDelayMs: 0 },
+      });
   const onWorkspaceIntent = async (intent: RunWorkspaceIntent) => {
     const options = workspaceOptions;
     const server = options?.servers.find(({ id }) => id === intent.serverId);
     if (!options?.discoverApps || !server || !appCatalog || disposed) return;
+    if (intent.kind === "quick-action" || intent.kind === "settings" || intent.kind === "mention") {
+      const parts = appParts;
+      if (!parts) throw new Error("This App is unavailable.");
+      const run = launcherTail.then(() => {
+        if (disposed) throw new Error("The browser session has ended.");
+        return parts.run(intent);
+      });
+      launcherTail = run.then(() => undefined, () => undefined);
+      return run;
+    }
     if (intent.kind === "open-app") {
       const launch = launcherTail.then(async () => {
         if (disposed || !workspaceId) throw new Error("The browser session has ended.");
@@ -580,11 +600,7 @@ export async function createBrowserSessionContext(
         const { params, validateResult } = await admitRunApp(mcpClientManager, options.host, workspaceId, intent, options.signal);
         if (disposed) throw new Error("The browser session has ended.");
         options.signal?.throwIfAborted();
-        const result = widgetToolCall
-          ? await widgetToolCall(server.id, params.name, params.arguments)
-          : await mcpClientManager.executeTool(server.id, params.name, params.arguments, {
-              request: { signal: options.signal }, retry: { retries: 0, retryDelayMs: 0 },
-            });
+        const result = await personCall(server.id, params.name, params.arguments);
         validateResult(result);
         if (result && typeof result === "object" && "isError" in result && result.isError) {
           throw new Error("The App tool reported an error.");
@@ -602,7 +618,7 @@ export async function createBrowserSessionContext(
     if (retryingServers.has(server.id)) return;
     retryingServers.add(server.id);
     try {
-      const fresh = await readRunAppCatalog(mcpClientManager, [server], options.host, options.signal);
+      const fresh = await readRunAppCatalog(mcpClientManager, [server], options.host, options.signal, params.clientPage);
       const row = fresh?.servers[0];
       if (row && !disposed) {
         appCatalog.servers = appCatalog.servers.map((item) => item.serverId === server.id ? row : item);
@@ -693,6 +709,7 @@ export async function createBrowserSessionContext(
         canOpenWorkspaceApps: true,
         ...(params.clientPage && {
           clientPage: clientPageRun({ view: () => sessionForPage().pageView(), dispatch: (intent) => sessionForPage().session.dispatch(intent) }, presentation),
+          onShowApp: () => appParts?.hide() ?? false,
         }),
         hostCapabilities: params.hostCapabilities,
         blockModelOnlyCalls: params.blockModelOnlyCalls,
@@ -1243,6 +1260,12 @@ export async function createBrowserSessionContext(
     }
   };
 
+  // A server that asks the person to sign in gets the client's sign-in card on the run's page.
+  const noteSignIn = async (call: RunToolResult) => {
+    const signIn = params.clientPage && workspaceOptions && await runSignIn(call, mcpClientManager, workspaceOptions);
+    if (signIn) runClient?.askSignIn(signIn);
+  };
+
   const handleEngineToolResult = async (
     event: MCPJamToolResultEvent,
   ): Promise<void> => {
@@ -1255,6 +1278,7 @@ export async function createBrowserSessionContext(
     const toolInput = inputByToolCallId.get(toolCallId);
     inputByToolCallId.delete(toolCallId);
     if (!serverId || !toolName) return;
+    await noteSignIn({ toolCallId, toolName, serverId, result: event.rawResult ?? event.output });
     if (event.isError) return;
     await renderIfRenderable({
       toolCallId,
@@ -1275,6 +1299,7 @@ export async function createBrowserSessionContext(
     >,
   ): Promise<void> => {
     if (!chunk.serverId) return;
+    await noteSignIn({ toolCallId: chunk.toolCallId, toolName: chunk.toolName, serverId: chunk.serverId, result: chunk.output });
     await renderIfRenderable({
       toolCallId: chunk.toolCallId,
       toolName: chunk.toolName,
@@ -1488,18 +1513,38 @@ export async function createBrowserSessionContext(
       if (disposed) throw new Error("The browser session has ended.");
       workspaceOptions = options;
       workspaceId ??= randomUUID();
+      if (params.clientPage) appParts ??= createRunAppParts({
+        manager: mcpClientManager, host: options.host, catalog: () => appCatalog, call: personCall, signal: options.signal,
+        // A quick action whose tool has an App shows it, as opening one does.
+        show: (serverId, toolName) => {
+          const meta = mcpClientManager.getAllToolsMetadata(serverId)?.[toolName];
+          if (isRenderableMcpAppTool(meta) && !ensureWidgetHarness().hasRetainedAppCapacity()) {
+            throw new Error("Close an App before opening another one.");
+          }
+          return (toolInput, output) => renderIfRenderable({ toolCallId: randomUUID(), toolName, serverId, toolInput, output });
+        },
+      });
       if (!runClient) {
         runClient = createRunClientSession({
           sessionId: workspaceId,
           host: options.host,
           surface: scope === "sessionSimulation" ? "swarms" : "evals",
           presentation,
-          openApps: () => widgetHarnessRef.current?.openApps() ?? [],
+          openApps: () => {
+            const apps = widgetHarnessRef.current?.openApps() ?? [];
+            return appParts ? appParts.tabs(apps) : apps;
+          },
           // The client page's sidebar, side panel and tabs act through the run's own launcher.
           ...(params.clientPage && { workspace: {
             open: async (intent) => { await onWorkspaceIntent(intent); await ensureWidgetHarness().showWorkspace(); },
-            select: async (id) => { await ensureWidgetHarness().showMountedApp(id); },
-            close: (id) => ensureWidgetHarness().dismissWidget(id),
+            select: async (id) => {
+              if (appParts?.select(id)) await ensureWidgetHarness().showWorkspace();
+              else await ensureWidgetHarness().showMountedApp(id);
+            },
+            close: async (id) => {
+              if (appParts?.close(id)) await ensureWidgetHarness().showWorkspace();
+              else await ensureWidgetHarness().dismissWidget(id);
+            },
           } }),
           perform: (action, signal) => ensureControlHarness().performClientAction(action, signal),
           ended: () => disposed,
@@ -1511,7 +1556,7 @@ export async function createBrowserSessionContext(
         });
       }
       if (options.discoverApps && mcpClientManager) {
-        appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
+        appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal, params.clientPage);
       }
       const hasApps = appCatalog?.servers.some((server) => server.entries.length > 0 || server.failed);
       if (!hasApps && !options.hasClientDecisions) return;

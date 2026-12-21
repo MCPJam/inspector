@@ -5,11 +5,12 @@ import {
   fireEvent,
   render as renderBare,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { createFakeClientSession } from "@/shared/client-session/fake";
-import type { SessionView } from "@/shared/client-session/types";
+import type { SessionView, SignInCard } from "@/shared/client-session/types";
 import {
   PLAYGROUND_TOOL_NAMES,
   PRODUCT_CHROME_NAMES,
@@ -38,6 +39,30 @@ const OPEN = [
   { id: "call-2", serverId: "parts", title: "Part details", active: true },
 ];
 const PLUGINS_ON = { available: true } as const;
+const SIGN_IN_CARD: SignInCard = {
+  serverName: "Parts",
+  serverOrigin: "https://parts.example.com",
+  toolName: "list_orders",
+  signal: {
+    source: "tool_result_meta",
+    facets: {
+      challengeHeader: "bearer",
+      hasResourceMetadata: false,
+      hasScope: false,
+      hasErrorParams: true,
+    },
+  },
+  explanation:
+    "This host tells the user to sign in, but does not retry the call.",
+  expiresAt: Date.now() + 60 * 60_000,
+};
+const SIGN_IN = {
+  kind: "sign-in",
+  serverId: "parts",
+  ownerId: "parts",
+  requestId: "call-3",
+  card: SIGN_IN_CARD,
+} as const;
 
 // Every surface provides the preferences store around its page, as the run page does.
 const render = (ui: ReactNode) =>
@@ -223,6 +248,94 @@ describe("ClientPage", () => {
     );
   });
 
+  it("draws a server's sign-in as the client's own card, answered through the session where it may", async () => {
+    const { fake, dispatch } = makePage();
+    act(() =>
+      fake.update({
+        pending: [SIGN_IN],
+        capabilities: {
+          ...fake.session.view().capabilities,
+          "sign-in": { available: true },
+        },
+      }),
+    );
+    const card = screen.getByRole("region", { name: "Sign in to Parts" });
+    expect(card).toHaveTextContent(
+      "Parts (https://parts.example.com) needs you to sign in to use list_orders.",
+    );
+    expect(card).toHaveTextContent("After you sign in, run it again.");
+    fireEvent.click(within(card).getByRole("button", { name: "Connect" }));
+    // The card holds Not now until its Connect settles, as the client's does.
+    const notNow = within(card).getByRole("button", { name: "Not now" });
+    await waitFor(() => expect(notNow).toBeEnabled());
+    fireEvent.click(notNow);
+    const request = { ownerId: "parts", requestId: "call-3" };
+    expect(dispatch.mock.calls.map(([intent]) => intent)).toEqual([
+      expect.objectContaining({ kind: "sign-in", action: "open", request }),
+      expect.objectContaining({ kind: "sign-in", action: "dismiss", request }),
+    ]);
+  });
+
+  it("draws a sign-in and a task's input inert by their own groups", () => {
+    const { fake } = makePage();
+    const unavailable = {
+      available: false,
+      reason: "Decided elsewhere.",
+    } as const;
+    act(() =>
+      fake.update({
+        pending: [
+          SIGN_IN,
+          {
+            kind: "question",
+            mode: "task-input",
+            ownerId: "parts",
+            requestId: "task-ask",
+            form: {
+              kind: "request",
+              rendezvousId: "task-ask",
+              serverId: "parts",
+              mode: "form",
+              message: "Which city?",
+              requestedSchema: { type: "object", properties: {} },
+              expiresAt: Date.now() + 60_000,
+            },
+          },
+        ],
+        capabilities: {
+          ...fake.session.view().capabilities,
+          // Questions alone don't make a task's input answerable here.
+          questions: { available: true },
+          tasks: unavailable,
+          "sign-in": unavailable,
+        },
+      }),
+    );
+    expect(
+      screen
+        .getByRole("region", { name: "Sign in to Parts", hidden: true })
+        .closest("[inert]"),
+    ).not.toBeNull();
+    expect(screen.getByText("Which city?").closest("[inert]")).not.toBeNull();
+  });
+
+  it("shows the session's notices beside the conversation", () => {
+    const { fake } = makePage();
+    act(() =>
+      fake.update({
+        notices: [
+          { id: "sign-in:parts", message: "This server asked you to sign in." },
+        ],
+      }),
+    );
+    const notices = document.querySelector<HTMLElement>(
+      "[data-client-part='notices']",
+    );
+    expect(within(notices!).getByRole("status")).toHaveTextContent(
+      "This server asked you to sign in.",
+    );
+  });
+
   it("shows none of the Playground's tools or MCPJam's own chrome", () => {
     makePage();
     for (const { role, name } of [
@@ -234,6 +347,119 @@ describe("ClientPage", () => {
         : screen.queryAllByText(name);
       expect(found, `${role ?? "text"} ${String(name)}`).toEqual([]);
     }
+  });
+
+  it("offers each App's quick action and settings, and dispatches them", async () => {
+    const { dispatch } = makePage({
+      apps: {
+        entries: {
+          servers: [
+            {
+              ...CATALOG.servers[0]!,
+              settings: {},
+              entries: [
+                ...CATALOG.servers[0]!.entries,
+                {
+                  kind: "quick-action",
+                  toolName: "library",
+                  title: "New part",
+                },
+              ],
+            },
+          ],
+        },
+        open: [],
+      },
+    });
+    const sidebar = screen.getByRole("complementary", { name: "App sidebar" });
+    fireEvent.click(within(sidebar).getByRole("button", { name: "New part" }));
+    fireEvent.pointerDown(
+      within(sidebar).getByRole("button", { name: "Parts library options" }),
+      { button: 0, ctrlKey: false, pointerType: "mouse" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+    expect(dispatch.mock.calls.map(([intent]) => intent)).toEqual([
+      expect.objectContaining({
+        kind: "quick-action",
+        serverId: "parts",
+        toolName: "library",
+      }),
+      expect.objectContaining({ kind: "settings", serverId: "parts" }),
+    ]);
+  });
+
+  it("draws a server's open settings in the side panel and saves them through the session", async () => {
+    const document = {
+      schema: {
+        type: "object",
+        properties: { sound: { type: "boolean", title: "Sound" } },
+      },
+      values: { sound: true },
+    };
+    const { dispatch } = makePage({
+      apps: {
+        entries: {
+          servers: [{ ...CATALOG.servers[0]!, settings: { document } }],
+        },
+        open: [
+          OPEN[0]!,
+          {
+            id: "settings:parts",
+            serverId: "parts",
+            title: "Parts settings",
+            active: true,
+            kind: "settings",
+          },
+        ],
+      },
+    });
+    const settings = screen.getByRole("region", { name: "Parts settings" });
+    expect(
+      within(screen.getByRole("tablist", { name: "Side panel" })).getByRole(
+        "tab",
+        { name: "Parts settings" },
+      ),
+    ).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(within(settings).getByRole("switch"));
+    fireEvent.click(
+      within(settings).getByRole("button", { name: "Save settings" }),
+    );
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "settings",
+          serverId: "parts",
+          set: { sound: false },
+        }),
+      ),
+    );
+  });
+
+  it("opens a plugin link in a reply in the App whose tool it names", () => {
+    const { dispatch } = makePage({
+      messages: [
+        {
+          id: "m1",
+          role: "assistant",
+          parts: [
+            {
+              type: "text",
+              text: "[Open the library](chatgpt://plugins/server-parts/app/library)",
+            },
+          ],
+        },
+      ],
+      apps: { entries: { ...CATALOG, deepLinks: "chatgpt" }, open: [] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open the library" }));
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "open-app",
+        serverId: "parts",
+        toolName: "library",
+        entrypoint: "global",
+      }),
+    );
   });
 
   it("draws a server's sign-in as the client's card, answered through the session", () => {

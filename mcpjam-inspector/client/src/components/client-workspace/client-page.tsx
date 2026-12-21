@@ -15,6 +15,10 @@ import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bott
 import { MINIMAL_CHAT_COMPOSER_PLACEHOLDER } from "@/components/chat-v2/shared/chat-helpers";
 import { ToolApprovalCard } from "@/components/chat-v2/thread/parts/tool-approval-card";
 import { ElicitationRequestDialog } from "@/components/elicitation/ElicitationRequestDialog";
+import {
+  ChatDeepLinkProvider,
+  type ChatDeepLinkActions,
+} from "@/components/chat-v2/thread/chat-links";
 import type { RailAppTab } from "@/components/host-workspace/use-extension-rail";
 import type { PlaygroundToolsHandle } from "@/components/playground-tools/playground-tools-handle";
 import type {
@@ -24,6 +28,7 @@ import type {
   SessionView,
 } from "@/shared/client-session/types";
 import type { ModelDefinition } from "@/shared/types";
+import { deepLinkApp } from "@/shared/unattended-workspace";
 import { ClientAppsSection } from "./ClientAppsSection";
 import { AppTabButton, ClientPanelMenu } from "./ClientPanelMenu";
 import { ClientWorkspace } from "./ClientWorkspace";
@@ -37,6 +42,9 @@ import { ClientSignInCard } from "./client-sign-in-card";
 import { InClientPageProvider } from "./in-client-page";
 import { PageStoresProvider } from "./page-stores";
 import { runAppRailViews } from "./run-app-rail-views";
+import { SignInPart } from "./sign-in-part";
+import { ClientSettingsPanel } from "./client-settings-panel";
+import { useSessionMentions } from "./client-mentions";
 
 /**
  * The client page: what a client shows its user, the same on every surface
@@ -55,6 +63,8 @@ export interface ClientPageProps {
 
 interface PageSession {
   view: SessionView;
+  /** The session's view as it is now, for a part that reads it once a dispatch settles. */
+  latest: () => SessionView;
   send: (input: ClientIntentInput) => Promise<IntentReceipt>;
   slots: ClientPageProps["slots"];
 }
@@ -93,13 +103,18 @@ export function ClientPageProvider({
     },
     [session],
   );
-  const page = useMemo(() => ({ view, send, slots }), [view, send, slots]);
+  const page = useMemo(
+    () => ({ view, latest: session.view, send, slots }),
+    [view, session, send, slots],
+  );
   return (
     <ClientPageServicesProvider value={services}>
       <ClientPageDevtoolsProvider value={devtools}>
         <PageStoresProvider>
           <PageSessionContext.Provider value={page}>
-            <InClientPageProvider value>{children}</InClientPageProvider>
+            <InClientPageProvider value>
+              <SessionDeepLinks>{children}</SessionDeepLinks>
+            </InClientPageProvider>
           </PageSessionContext.Provider>
         </PageStoresProvider>
       </ClientPageDevtoolsProvider>
@@ -115,7 +130,10 @@ const NO_MODEL: ModelDefinition = { id: "", name: "", provider: "custom" };
 const NO_TOOLS = {};
 const ignore = () => undefined;
 
-/** The sidebar's global entries and the side panel's thread entries, from the session's catalog. */
+/**
+ * The sidebar's global entries, with each App's quick action and settings,
+ * and the side panel's thread entries, from the session's catalog.
+ */
 function useRail() {
   const { view, send } = usePageSession();
   const canOpen = view.capabilities.plugins.available;
@@ -127,6 +145,7 @@ function useRail() {
           await send(intent);
         },
         canOpen,
+        true,
       ),
     [view.apps.entries, send, canOpen],
   );
@@ -166,14 +185,28 @@ function PendingDecisions() {
       );
     }
     if (item.kind === "question" && item.form) {
+      // A task's input asks in the same dialog as a call's question.
+      const group = item.mode === "task-input" ? "tasks" : "questions";
       return (
         <ElicitationRequestDialog
           key={item.requestId}
           request={item.form}
-          inert={!view.capabilities.questions.available}
+          inert={!view.capabilities[group].available}
           onRespond={({ action, content }) =>
             void send({ kind: "answer", request, action, content })
           }
+        />
+      );
+    }
+    if (item.kind === "sign-in" && item.card) {
+      // A call's challenge, which a run's text transcript doesn't carry, draws the chat's own card.
+      return (
+        <SignInPart
+          key={item.requestId}
+          item={item}
+          card={item.card}
+          inert={!view.capabilities["sign-in"].available}
+          send={send}
         />
       );
     }
@@ -197,13 +230,19 @@ function PendingDecisions() {
   });
 }
 
-/** What the session tells the person beside the messages, such as why a reply failed. */
+/**
+ * What the client tells the person beside the conversation, such as why a
+ * reply failed or that they put off signing in to a server.
+ */
 function Notices() {
-  const { view } = usePageSession();
-  if (view.notices.length === 0) return null;
+  const { notices } = usePageSession().view;
+  if (notices.length === 0) return null;
   return (
-    <div className={`${TRANSCRIPT_COLUMN_CLASS} space-y-2 pb-4`}>
-      {view.notices.map((notice) => (
+    <div
+      data-client-part="notices"
+      className={`${TRANSCRIPT_COLUMN_CLASS} space-y-2 pb-4`}
+    >
+      {notices.map((notice) => (
         <p
           key={notice.id}
           role="status"
@@ -220,10 +259,15 @@ type ComposerProps = ComponentProps<typeof ChatInput>;
 
 /** The client's composer; where the session takes no message it is drawn as is but takes no input. */
 function Composer() {
-  const { view, send } = usePageSession();
+  const { view, send, latest } = usePageSession();
   const { useLiveChat } = useClientPageServices();
   const chat = useLiveChat();
   const acts = view.capabilities.conversation.available;
+  const { mentions, contextAttachments } = useSessionMentions(
+    view,
+    send,
+    latest,
+  );
   const [draft, setDraft] = useState("");
   const [prompts, setPrompts] = useState<ComposerProps["mcpPromptResults"]>([]);
   const [skills, setSkills] = useState<ComposerProps["skillResults"]>([]);
@@ -262,6 +306,8 @@ function Composer() {
         onChangeMcpPromptResults={setPrompts}
         skillResults={skills}
         onChangeSkillResults={setSkills}
+        mentions={mentions}
+        contextAttachments={contextAttachments}
         isLoading={view.status === "streaming"}
         hasMessages={view.messages.length > 0}
         minimalMode
@@ -272,6 +318,33 @@ function Composer() {
         voiceInputAuthHeaders={chat?.voiceInput?.authHeaders}
       />
     </div>
+  );
+}
+
+/** A plugin link in a reply opens the global App whose tool it names. */
+function SessionDeepLinks({ children }: { children: ReactNode }) {
+  const { view, send } = usePageSession();
+  const { notifyError } = useClientPageServices();
+  const catalog = view.apps.entries;
+  const canOpen = view.capabilities.plugins.available;
+  const deepLinks = useMemo(
+    (): ChatDeepLinkActions | null =>
+      canOpen && catalog
+        ? {
+            open: (url) => {
+              const intent = deepLinkApp(catalog, url);
+              if (intent) void send(intent);
+              else
+                notifyError(
+                  "Couldn't open this link because it doesn't match one App in this chat. Open the App from the Apps list instead.",
+                );
+            },
+          }
+        : null,
+    [catalog, canOpen, send, notifyError],
+  );
+  return (
+    <ChatDeepLinkProvider value={deepLinks}>{children}</ChatDeepLinkProvider>
   );
 }
 
@@ -336,7 +409,7 @@ function Conversation() {
 
 /** The open Apps as tabs, the "+" of thread entries, and each App drawn by the surface's App runtime. */
 function SidePanel() {
-  const { view, send } = usePageSession();
+  const { view, send, latest } = usePageSession();
   const { renderApp } = useClientPageServices();
   const rail = useRail();
   const { open } = view.apps;
@@ -346,7 +419,7 @@ function SidePanel() {
     const server = servers.find((each) => each.serverId === app.serverId);
     return {
       id: app.id,
-      kind: "app",
+      kind: app.kind ?? "app",
       title: app.title,
       serverId: app.serverId,
       serverName: server?.name ?? app.serverId,
@@ -397,7 +470,17 @@ function SidePanel() {
             hidden={app.id !== active?.id}
             className="absolute inset-0"
           >
-            {renderApp?.(app)}
+            {app.kind === "settings" ? (
+              <ClientSettingsPanel
+                serverId={app.serverId}
+                title={app.title}
+                view={view}
+                send={send}
+                latest={latest}
+              />
+            ) : (
+              renderApp?.(app)
+            )}
           </div>
         ))}
       </div>

@@ -15,6 +15,7 @@ import { LoggerView } from "@/components/logger-view";
 import { ComparePaneSelect } from "@/components/playground/ComparePaneSelect";
 import { IncludedPluginToolsSection } from "@/components/playground/IncludedPluginToolsSection";
 import { AddPlaygroundEvent } from "@/components/playground/events/AddPlaygroundEvent";
+import { EventTriggerButton } from "@/components/playground/events/EventTriggerButton";
 import { PlaygroundEventsPane } from "@/components/playground/events/PlaygroundEventsPane";
 import { EnvironmentToolsPane } from "@/components/playground/panes/EnvironmentToolsPane";
 import { MultiServerToolsPaneInner } from "@/components/playground/panes/MultiServerToolsPane";
@@ -72,8 +73,8 @@ export const PLAYGROUND_TOOL_VIEWS = {
   "results-panel": ResultsPanel,
   // A sent prompt's action, and the tip offered for a prompt asked before.
   "save-as-test-case": { SaveAsTestCaseAction, RepeatPromptTip },
-  // The Events tab: each connection's Trigger event and its dialog.
-  "event-test-triggers": PlaygroundEventsPane,
+  // The Events tab, whose test dialog the trigger on each connection's card opens.
+  "event-test-triggers": { PlaygroundEventsPane, EventTriggerButton },
   "event-test-connections": AddPlaygroundEvent,
   sessions: ChatHistoryRail,
   // The Shell tab's terminal on this machine, and on the cloud computer.

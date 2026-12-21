@@ -2,7 +2,7 @@ import { driveClientControl, type ScriptedClientAction } from "./browser-harness
 import { ModelInputGate, OUTSIDE_APP } from "./browser-harness/model-input-gate";
 import { appDocument, scriptedTarget } from "./browser-harness/app-frames";
 import { listWorkspaceEntries, openWorkspaceEntry, workspaceEntryFor, type WorkspaceEntry } from "./browser-harness/host-controls";
-import { ClientPageSetupError, type ClientPageRun } from "./browser-harness/client-page-run";
+import { ClientPageSetupError, type ClientPageRun, type PageHostIntent } from "./browser-harness/client-page-run";
 import { DEFAULT_BROWSER_HOST_CAPABILITIES } from "./browser-host-capabilities.js";
 import { MAX_RECORDED_APP_BROWSER_STEPS } from "@mcpjam/sdk/contract";
 import { HarnessViewDocument } from "./browser-harness/view-document.js";
@@ -342,6 +342,8 @@ export interface McpAppBrowserHarnessOptions {
   canOpenWorkspaceApps?: boolean;
   /** The shared workspace draws the client page (`client-page-swarms`). */
   clientPage?: ClientPageRun;
+  /** An App is about to show, so a panel the page shows in its place, such as settings, gives way; true when one did. */
+  onShowApp?: () => boolean;
   /** Dispatch a widget-initiated tools/call (app->host). */
   callTool: (
     serverId: string,
@@ -628,7 +630,8 @@ export class McpAppBrowserHarness {
   }
 
   private async selectMountedWidget(id: string, reveal = false): Promise<void> {
-    if (!this.page || (this.activeWidgetId === id && !reveal)) return;
+    const panelClosed = this.opts.onShowApp?.() ?? false;
+    if (!this.page || (this.activeWidgetId === id && !reveal && !panelClosed)) return;
     const selected = await this.page.evaluate((widgetId) =>
       (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
         .__mcpjamHarness.selectWidget(widgetId), id);
@@ -705,11 +708,17 @@ export class McpAppBrowserHarness {
     }, { value: presentation, controls: controlsOnly });
   }
 
-  /** The sidebar's and side panel's App entries, for the persona, a script or an agent step to open. */
+  /** The sidebar's and side panel's App entries, and the client page's App parts, for the persona, a script or an agent step to use. */
   workspaceEntries(): WorkspaceEntry[] {
     const presentation = this.opts.getWorkspacePresentation?.();
     return this.opts.canOpenWorkspaceApps && this.opts.onWorkspaceIntent && presentation?.sharedWorkspace && !this.closing
-      ? listWorkspaceEntries(presentation) : [];
+      ? listWorkspaceEntries(presentation, this.clientPage && { controls: this.clientPage.hostControls() }) : [];
+  }
+
+  /** A page control's intent, which goes through the run's session as the person's would. */
+  private async actOnClientPage(intent: PageHostIntent): Promise<void> {
+    if (!this.page || !this.clientPage) throw new Error("The client page is not showing.");
+    await this.clientPage.act(this.page, intent);
   }
 
   /** The intent path a click on a sidebar or side panel entry takes, shared with host steps. */
@@ -1290,6 +1299,7 @@ export class McpAppBrowserHarness {
       this.mounted.clear();
     }
     this.workspaceRecorder.open(input.toolCallId);
+    this.opts.onShowApp?.();
     this.activeWidgetId = input.toolCallId;
     this.mounted.set(input.toolCallId, {
       resourceUri: input.resourceUri,
@@ -1668,7 +1678,7 @@ export class McpAppBrowserHarness {
     if (entry) {
       return openWorkspaceEntry(input.step, entry, {
         screenshotsLeft: () => this.screenshotCount < this.budgets.totalScreenshotsPerIteration,
-        open: (intent) => this.openWorkspaceIntent(intent),
+        open: (intent) => intent.kind === "sign-in" ? this.actOnClientPage(intent) : this.openWorkspaceIntent(intent),
         screenshot: () => this.actionScreenshot(),
       }).then((result) => this.withWorkspaceRecording(result));
     }
