@@ -135,6 +135,20 @@ describe("broker-prepared connection", () => {
     expect(sandboxState.connect).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a settings outage as a sandbox setup failure", async () => {
+    sandboxState.brokerConnect.mockRejectedValueOnce(
+      new SandboxAttachmentError("sandbox_attach_failed", "unavailable", 503),
+    );
+    const provider = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      connectionPreparedByBroker: () => true,
+    });
+    await expect(provider.createSession()).rejects.toMatchObject({
+      name: "HarnessInfraSetupError",
+      evidence: { source: "sandbox_setup", httpStatus: 503 },
+    });
+  });
+
   it("reports a sleeping broker box as sandbox setup without a second wake", async () => {
     sandboxState.brokerConnect.mockRejectedValueOnce(
       new SandboxAttachmentError("sandbox_asleep", "paused"),

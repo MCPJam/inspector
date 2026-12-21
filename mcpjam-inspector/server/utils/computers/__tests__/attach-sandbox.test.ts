@@ -337,6 +337,20 @@ it("ignores E2B sandbox routing for other pools", async () => {
   }
 });
 
+it("preserves a settings outage status without forwarding the response", async () => {
+  control.descriptor.mockResolvedValueOnce({
+    ok: false,
+    status: 503,
+    error: "private response",
+  });
+  await expect(attachBrokerPreparedSandbox("box-1")).rejects.toMatchObject({
+    code: "sandbox_attach_failed",
+    httpStatus: 503,
+    message: expect.not.stringContaining("private response"),
+  });
+  expect(requests).toHaveLength(0);
+});
+
 it("does not wake a broker-prepared box that fell asleep", async () => {
   control.descriptor.mockResolvedValueOnce({
     ok: false,

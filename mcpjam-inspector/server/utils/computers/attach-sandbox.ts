@@ -21,6 +21,7 @@ export class SandboxAttachmentError extends Error {
       | "sandbox_asleep"
       | "sandbox_attach_failed",
     message: string,
+    public readonly httpStatus?: number,
   ) {
     super(message);
     this.name = "SandboxAttachmentError";
@@ -91,6 +92,7 @@ async function readRunningSandboxConnection(
     throw new SandboxAttachmentError(
       "sandbox_attach_failed",
       "Could not load this Computer’s connection settings. Try again.",
+      responseSettings.status,
     );
   }
   const settings = connectionSettings(responseSettings.value, target);

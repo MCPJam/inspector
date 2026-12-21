@@ -346,11 +346,12 @@ export function createE2BHarnessSandboxProvider(
     }).catch((error: unknown) => {
       if (
         error instanceof SandboxAttachmentError &&
-        error.code === "sandbox_asleep"
+        (error.code === "sandbox_asleep" || error.httpStatus !== undefined)
       ) {
         throw new HarnessInfraSetupError(error.message, {
           source: "sandbox_setup",
           code: error.code,
+          httpStatus: error.httpStatus,
         });
       }
       // TYPED by the vendor SDK: the box is gone (killed on its timeout, or
