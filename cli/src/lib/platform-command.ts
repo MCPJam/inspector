@@ -18,6 +18,7 @@ import {
   PlatformApiError,
   runOperationWithPermalinks,
   withPermalinkEnvelope,
+  type PlatformCiMetadataOption,
   type PlatformPermalink,
   type PlatformPermalinkPolicy,
 } from "@mcpjam/sdk/platform";
@@ -41,6 +42,7 @@ export type PlatformOptions = {
   apiKey?: string;
   apiUrl?: string;
   apiHeader?: string[];
+  ci?: PlatformCiMetadataOption;
 };
 
 export type CloudClientContext = {
@@ -61,6 +63,8 @@ export type RunPlatformOperationExtras = {
    * `--idempotency-key`, which only some commands take.
    */
   timeoutAdvice?: string;
+  /** Pre-resolved CI/git metadata for eval-run launches. */
+  ci?: PlatformCiMetadataOption;
   /**
    * Cancels the request from outside its own deadline — today that is Ctrl-C
    * during a poll. Without it the only way out of an in-flight request is the
@@ -221,7 +225,10 @@ export async function runPlatformOperation<TOutput>(
     externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
 
   try {
-    const context = buildCloudClientContext(options, timeoutMs);
+    const context = buildCloudClientContext(
+      "ci" in extras ? { ...options, ci: extras.ci } : options,
+      timeoutMs,
+    );
     const quiet = extras.quiet ?? process.argv.includes("--quiet");
     if (extras.announce !== false && quiet !== true) {
       announceCloudContext({

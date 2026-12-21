@@ -187,9 +187,12 @@ export async function prepareReportingConfig<T extends MCPJamReportingConfig>(
   input: T
 ): Promise<T> {
   const normalized = normalizeReportingConfig(snapshotReportingInput(input));
+  const hasAuth =
+    Boolean((normalized.apiKey ?? process.env.MCPJAM_API_KEY)?.trim()) ||
+    typeof (normalized as T & { getAuth?: unknown }).getAuth === "function";
   if (
     !(normalized as T & { [DISCOVERY]?: boolean })[DISCOVERY] ||
-    !(normalized.apiKey ?? process.env.MCPJAM_API_KEY)?.trim()
+    !hasAuth
   )
     return normalized;
   const git = await detectEvalGitMetadata({ signal: input.transport?.signal });

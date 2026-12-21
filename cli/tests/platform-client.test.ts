@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,10 +9,11 @@ import {
   type StoredPlatformAuth,
 } from "../src/lib/auth-store.js";
 import { CliError } from "../src/lib/output.js";
-import { PlatformApiError } from "@mcpjam/sdk/platform";
+import { PlatformApiError, RUN_LAUNCH_HEADERS } from "@mcpjam/sdk/platform";
 import {
   buildPlatformClient,
   resolveCliDeployment,
+  resolveEvalLaunchCiMetadata,
   toCliError,
 } from "../src/lib/platform-client.js";
 
@@ -364,4 +366,118 @@ test("no report hint on the command that files reports", () => {
     { command: "cloud feedback" },
   );
   assert.equal(error.message, "Something broke.");
+});
+
+test("resolveEvalLaunchCiMetadata sends commitSha and branch in a git folder, nothing outside git, and lets CI env win", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "mcpjam-eval-git-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+
+  const captureCiHeader = async (
+    ci: Awaited<ReturnType<typeof resolveEvalLaunchCiMetadata>>,
+    env: NodeJS.ProcessEnv = {},
+  ): Promise<string | null> => {
+    let seenHeader: string | null = null;
+    const fetchFn: typeof fetch = async (_input, init) => {
+      seenHeader = new Headers(init?.headers).get(RUN_LAUNCH_HEADERS.ci);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const { client } = buildPlatformClient(
+      { apiKey: "sk_test", ci },
+      { env, authFilePath: await tempAuthFile(), fetchFn, now: () => NOW },
+    );
+    await client.createEvalRun({ projectId: "proj_1", body: {} });
+    return seenHeader;
+  };
+
+  try {
+    // Outside a git repository: nothing is sent.
+    const outsideCi = await resolveEvalLaunchCiMetadata({ cwd: dir, env: {} });
+    assert.equal(outsideCi, undefined);
+    assert.equal(await captureCiHeader(outsideCi), null);
+
+    // Inside a git repository (even with uncommitted changes): commitSha and
+    // branch are sent, and dirty is omitted.
+    git("init", "-b", "feat/laptop-eval");
+    git("config", "user.email", "tests@example.test");
+    git("config", "user.name", "Tests");
+    await writeFile(path.join(dir, "a.txt"), "one");
+    git("add", "a.txt");
+    git("commit", "-m", "initial");
+    const headSha = git("rev-parse", "HEAD");
+    await writeFile(path.join(dir, "a.txt"), "dirty");
+
+    const localCi = await resolveEvalLaunchCiMetadata({ cwd: dir, env: {} });
+    assert.deepEqual(localCi, {
+      branch: "feat/laptop-eval",
+      commitSha: headSha,
+    });
+    const localHeader = await captureCiHeader(localCi);
+    assert.deepEqual(JSON.parse(localHeader!), {
+      branch: "feat/laptop-eval",
+      commitSha: headSha,
+    });
+
+    // CI env wins over local git metadata on overlapping fields.
+    const ciSha = "a".repeat(40);
+    const ciEnv: NodeJS.ProcessEnv = {
+      GITHUB_ACTIONS: "true",
+      GITHUB_SHA: ciSha,
+      GITHUB_REF_NAME: "ci-branch",
+      GITHUB_REPOSITORY: "acme/server",
+      GITHUB_RUN_ID: "42",
+    };
+    const mergedCi = await resolveEvalLaunchCiMetadata({
+      cwd: dir,
+      env: ciEnv,
+    });
+    assert.equal(mergedCi?.commitSha, ciSha);
+    assert.equal(mergedCi?.branch, "ci-branch");
+    assert.equal(mergedCi?.provider, "github_actions");
+
+    // Autodetect opt-out env vars are honored.
+    assert.equal(
+      await resolveEvalLaunchCiMetadata({
+        cwd: dir,
+        env: { MCPJAM_GIT_AUTODETECT: "0" },
+      }),
+      undefined,
+    );
+    assert.equal(
+      await resolveEvalLaunchCiMetadata({
+        cwd: dir,
+        env: { MCPJAM_GIT_AUTODETECT: "false" },
+      }),
+      undefined,
+    );
+    assert.equal(
+      await resolveEvalLaunchCiMetadata({
+        cwd: dir,
+        env: { ...ciEnv, MCPJAM_CI_AUTODETECT: "0" },
+      }),
+      undefined,
+    );
+    assert.equal(
+      await resolveEvalLaunchCiMetadata({
+        cwd: dir,
+        env: { ...ciEnv, MCPJAM_CI_AUTODETECT: "false" },
+      }),
+      undefined,
+    );
+    // MCPJAM_GIT_AUTODETECT=0 still preserves CI env metadata when in CI.
+    const ciOnly = await resolveEvalLaunchCiMetadata({
+      cwd: dir,
+      env: { ...ciEnv, MCPJAM_GIT_AUTODETECT: "0" },
+    });
+    assert.equal(ciOnly?.commitSha, ciSha);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -124,7 +124,17 @@ function GitLink({
   title?: string;
   mono?: boolean;
 }) {
-  if (!href || !label) return <span className="text-muted-foreground">—</span>;
+  if (!label) return <span className="text-muted-foreground">—</span>;
+  if (!href) {
+    return (
+      <span
+        className={`block max-w-48 truncate text-xs text-foreground ${mono ? "font-mono" : ""}`}
+        title={title ?? label}
+      >
+        {label}
+      </span>
+    );
+  }
   return (
     <a
       href={href}
@@ -174,7 +184,13 @@ export function RunBranchCell({ git }: { git: RunGitMetadataValue | null }) {
     <GitLink
       href={git?.branchUrl ?? null}
       label={git?.branch ?? null}
-      title={git?.branch ? `Open branch ${git.branch}` : undefined}
+      title={
+        git?.branch
+          ? git.branchUrl
+            ? `Open branch ${git.branch}`
+            : git.branch
+          : undefined
+      }
     />
   );
 }

@@ -226,11 +226,6 @@ function metricLabel(row: ProjectRunRow): string {
   return (row.source ?? row.suiteSource) === "sdk" ? "Pass rate" : "Accuracy";
 }
 
-export function isGithubRun(row: ProjectRunRow): boolean {
-  const origin = resolveRunOrigin(row);
-  return origin === "github_check" || origin === "github_action";
-}
-
 /**
  * The project-wide runs feed: EVERY run in the project in one list, with
  * origin as a per-row badge rather than as a separate surface.
@@ -579,7 +574,7 @@ export function ProjectRunsTable({
     const gitByRunId = new Map(
       rows.map((row) => [
         row._id,
-        isGithubRun(row) ? readRunGitMetadata(row.ciMetadata) : null,
+        row.ciMetadata ? readRunGitMetadata(row.ciMetadata) : null,
       ]),
     );
     const optionRows = rows.filter(
@@ -1526,7 +1521,7 @@ function ProjectRunTableRow({
   const canonicalUnit = summary
     ? decisionMeasurementUnitLabel(summary.counts)
     : null;
-  const git = isGithubRun(row) ? readRunGitMetadata(row.ciMetadata) : null;
+  const git = row.ciMetadata ? readRunGitMetadata(row.ciMetadata) : null;
 
   return (
     <TableRow
