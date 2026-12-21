@@ -270,7 +270,9 @@ describe("MemoryEventInbox with a fixed webhook secret", () => {
       clock: { now: () => now },
     });
     const failed = await coordinator.step(baseRecord);
-    const firstSlot = failed.patch.slotId!;
+    const firstSlot = failed.patch.slotId;
+    // Without a first slot, the "replacement differs" check below would pass trivially.
+    expect(firstSlot).toBeDefined();
     now += 2 * MINUTE;
     down = false;
     const recovered = await coordinator.step({ ...baseRecord, ...failed.patch, nextActionAt: now });
