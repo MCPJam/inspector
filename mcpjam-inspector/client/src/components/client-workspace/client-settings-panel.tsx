@@ -80,7 +80,10 @@ export function ClientSettingsPanel({
       <h2 className="text-sm font-medium">{title}</h2>
       {controller instanceof PluginSettingsError ? (
         <div role="alert" className="space-y-2">
-          <p>Couldn't show these settings.</p>
+          <p>
+            Couldn't show these settings. Close this tab and open Settings again
+            to retry.
+          </p>
           <p className="text-sm text-muted-foreground">
             {describePluginSettingsError(controller.code)}
           </p>
