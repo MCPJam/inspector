@@ -139,6 +139,7 @@ describe("FirstRunOnboardingOverlay", () => {
   it.each([
     ["example.com/mcp", "https://example.com/mcp", "http"],
     ["npx -y example.com", "npx -y example.com", "stdio"],
+    ["mcp-server.exe", "mcp-server.exe", "stdio"],
     ["my-server", "my-server", "stdio"],
   ])("handles %s without connecting on blur", (input, expected, transport) => {
     const { onConnectOwnServer } = renderOverlay({ status: "idle" }, true);

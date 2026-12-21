@@ -1448,6 +1448,7 @@ function resolveTarget(value: string, transport?: "http" | "stdio") {
     const host = input.split(/[/?#]/, 1)[0];
     if (
       /\s/.test(input) ||
+      /\.(exe|cmd|bat|ps1|sh)$/i.test(input) ||
       !host ||
       /^\.+$/.test(host) ||
       (!host.includes(".") && !/^localhost$|^\[/i.test(host))
