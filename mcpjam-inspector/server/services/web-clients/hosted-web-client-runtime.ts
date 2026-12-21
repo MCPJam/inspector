@@ -115,7 +115,7 @@ export function createHostedWebClientEnvironmentFactory(
       ? (await import("./qa-fixture-vendor.js")).fixtureVendor(env, frontDesk)
       : undefined;
     const publicBaseUrl = configuredUrl ?? requirePublicUrl(
-      await (await import("./public-origin.js")).webClientsRelay.ensureOrigin(bearer),
+      await (await import("./public-origin.js")).webClientsRelay.ensureOrigin(bearer.replace(/^Bearer\s+/i, "")),
     );
     const hosted = createHostedWebClientEnvironment({
       ...(frontDesk ? { frontDesk } : {}),
