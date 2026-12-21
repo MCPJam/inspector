@@ -545,6 +545,8 @@ describe("web routes — swarm single-host launch", () => {
       kind: "user_testing",
       launchKey: "lk-env",
       environmentIds: ["env-1"],
+      // The launch's read of the client page switch, off here; it adds no capability.
+      clientPage: false,
     });
 
     // The runner receives the SAME hosts object the backend snapshot froze —
