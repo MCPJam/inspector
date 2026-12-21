@@ -1,6 +1,7 @@
 import { startupDeadline, withinStartup } from "../utils/harness/first-prompt.js";
 import { ServerNotConnected } from "../utils/harness/client-readiness.js";
 import { executeStepsWithClientControls } from "./evals/shared-client-eval";
+import { evalIterationClientPage } from "./evals/eval-client-page.js";
 import { projectSecretsFor } from "./evals/agent-step/secrets";
 import { convexRunBackend, type EvalRunBackend } from "./evals/run-backend";
 import { recordingOutcome } from "./evals/recording-outcome";
@@ -743,6 +744,8 @@ export type RunEvalSuiteOptions = {
    * into the one the run's cleanup will read.
    */
   benchmarkWriteGuard?: BenchmarkWriteGuard;
+  /** The run draws the client page, as its start read it (`evals/eval-client-page.ts`). */
+  clientPage?: boolean;
 };
 
 const CREDITS_EXHAUSTED_NOTE =
@@ -2570,6 +2573,8 @@ type RunIterationBaseParams = {
    * rebuilds its MCP tools and reads `tasks` off the handler options.
    */
   tasks?: ToolTaskSeamOptions;
+  /** The run draws the client page (see {@link RunEvalSuiteOptions.clientPage}). */
+  clientPage?: boolean;
 };
 
 type RunIterationAiSdkParams = RunIterationBaseParams & {
@@ -3022,9 +3027,12 @@ const runHostedIteration = async (
     (t) =>
       isPinnedTurn(t) && typeof t.pinnedToolCall?.renderTimeoutMs === "number",
   )?.pinnedToolCall?.renderTimeoutMs;
+  // On the client page, the run page presents the case's client.
+  const page = evalIterationClientPage(params);
   const browser = await createBrowserSessionContext({
     enableViewTools: true,
     model: params.test.model,
+    ...(page && { clientPage: true, presentedClient: page.client }),
     mcpClientManager: params.mcpClientManager,
     injectOpenAiCompat: params.injectOpenAiCompat,
     ...resolveBrowserWidgetSettings(
@@ -3453,6 +3461,8 @@ const executeTestCase = async (params: {
   benchmarkWriteGuard?: BenchmarkWriteGuard;
   /** See {@link RunEvalSuiteOptions.extraHeaders}. */
   extraHeaders?: Record<string, string>;
+  /** See {@link RunEvalSuiteOptions.clientPage}. */
+  clientPage?: boolean;
 }) => {
   const {
     test,
@@ -3502,6 +3512,7 @@ const executeTestCase = async (params: {
     toolPolicyWarnings,
     benchmarkWriteGuard,
     extraHeaders,
+    clientPage,
   } = params;
   const testCaseId = test.testCaseId || parentTestCaseId;
   const streaming = emit != null;
@@ -3753,6 +3764,7 @@ const executeTestCase = async (params: {
           ? { toolPolicy, toolAnnotations, toolPolicyWarnings }
           : {}),
         ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
+        ...(clientPage && { clientPage }),
       };
       outcomes.push(
         await runSingleIteration(
@@ -4154,6 +4166,7 @@ const executeTestCase = async (params: {
           ? { toolPolicy, toolAnnotations, toolPolicyWarnings }
           : {}),
         ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
+        ...(clientPage && { clientPage }),
       };
       const iterationOutcome = await runSingleIteration(
         (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
@@ -4234,6 +4247,7 @@ const executeTestCase = async (params: {
           ? { toolPolicy, toolAnnotations, toolPolicyWarnings }
           : {}),
         ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
+        ...(clientPage && { clientPage }),
       };
       const iterationOutcome = await runSingleIteration(
         (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
@@ -4300,6 +4314,7 @@ const executeTestCase = async (params: {
         ? { toolPolicy, toolAnnotations, toolPolicyWarnings }
         : {}),
       ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
+      ...(clientPage && { clientPage }),
     };
     const iterationOutcome = await runSingleIteration(
       (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
@@ -4433,6 +4448,7 @@ export const runEvalSuiteWithAiSdk = async ({
   toolPolicy,
   benchmarkWriteGuard,
   extraHeaders,
+  clientPage,
 }: RunEvalSuiteOptions): Promise<RunEvalSuiteWithAiSdkResult | undefined> => {
   // One resolution for the whole run. When the launch response carried frozen
   // budgets we consume them verbatim — they are the decision, already made,
@@ -4944,6 +4960,7 @@ export const runEvalSuiteWithAiSdk = async ({
         // run's abort signal.
         ...(evalTasksSeam ? { tasks: evalTasksSeam } : {}),
         ...(extraHeaders ? { extraHeaders } : {}),
+        ...(clientPage && { clientPage }),
       });
     };
     const runOne = async (test: EvalTestCase) => {
@@ -5464,6 +5481,7 @@ const runLocalIteration = async ({
   benchmarkWriteGuard,
   effectiveSettings,
   orgLocalUsage,
+  clientPage,
 }: RunIterationAiSdkParams & {
   emit?: StreamEmit;
 }): Promise<EvalIterationOutcome> => {
@@ -5633,6 +5651,10 @@ const runLocalIteration = async ({
     }
   }
   if (test.frozenRun) iterationMetadataBase.frozenRun = test.frozenRun;
+  // On the client page, the run page presents the case's client, and the
+  // iteration records the page beside `engineVersion`.
+  const page = evalIterationClientPage({ clientPage, suiteHostConfig, test });
+  if (page) iterationMetadataBase.clientPage = { ...page.stamp };
   const resolvedSteps = resolveSteps(test);
   /** Set by attachment seeding below; applied to the executed steps. */
   let attachmentsNote: string | null = null;
@@ -5762,6 +5784,7 @@ const runLocalIteration = async ({
   // try so the finally can dispose even on a mid-stream abort.
   const browser = await createBrowserSessionContext({
     enableViewTools: true,
+    ...(page && { clientPage: true, presentedClient: page.client }),
     callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer),
     getWorkspacePresentation: () => projectWorkspaceTranscript(acc.conversationMessages, test.hostConfigOverride?.hostContext ?? suiteHostConfig?.hostContext, workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
     // Model-free (pinned-only) iterations pass no model: no Computer Use, but
@@ -6208,6 +6231,7 @@ const runLocalIteration = async ({
       toolCallTimeoutForServer,
       turnRetries: budgets.turnRetries,
       browser,
+      ...(page && { admitTools: page.admitTools }),
       mcpClientManager,
       selectedServers,
       resolvePinnedServerKey: (pinned) =>
@@ -6373,6 +6397,7 @@ const runLocalIteration = async ({
     }, browser, {
       bearer: bearerNow(convexAuthToken),
       eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      ...(page && { clientPage: true }),
       hasSavedAnswers: Boolean(test.inputAnswers?.length),
       toolApprovals: test.toolApprovals,
       requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
@@ -7137,6 +7162,7 @@ const runHostedIterationWithBrowser = async (
     toolPolicyWarnings,
     benchmarkWriteGuard,
     effectiveSettings,
+    clientPage,
   }: RunIterationBackendParams & {
     emit?: StreamEmit;
   },
@@ -7299,6 +7325,9 @@ const runHostedIterationWithBrowser = async (
       iterationMetadataBase.quickRunNamedHostId = hostPolicy.namedHostId;
     }
   }
+  // The page `runHostedIteration` drew, which the iteration records beside `engineVersion`.
+  const page = evalIterationClientPage({ clientPage, suiteHostConfig, test });
+  if (page) iterationMetadataBase.clientPage = { ...page.stamp };
   const resolvedSteps = resolveSteps(test);
 
   const iterationParams = {
@@ -8269,6 +8298,7 @@ const runHostedIterationWithBrowser = async (
     toolCallTimeoutForServer,
     iterationDeadlineAt: sandboxWait ? Date.now() + sandboxWait.clock.remainingMs() : iterationDeadlineAt,
     browser,
+    ...(page && { admitTools: page.admitTools }),
     prepared,
     modelDefinition,
     modelId,
@@ -8507,6 +8537,7 @@ const runHostedIterationWithBrowser = async (
     }, browser, {
       bearer: bearerNow(convexAuthToken),
       eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      ...(page && { clientPage: true }),
       hasSavedAnswers: Boolean(test.inputAnswers?.length),
       toolApprovals: test.toolApprovals,
       requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,

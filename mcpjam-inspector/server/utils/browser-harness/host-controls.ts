@@ -108,12 +108,31 @@ export function listWorkspaceEntries(
     named(entry).every(({ intent }) => isDeepStrictEqual(intent, entry.intent)) && named(entry)[0] === entries[index]);
 }
 
-/** The entry a host click names, by the exact role and name a persona's click records. */
-export function workspaceEntryFor(entries: readonly WorkspaceEntry[], step: ScriptedStep): WorkspaceEntry | undefined {
+/** The role and name a host click names exactly, as a persona's click records them. */
+function exactHostTarget(step: ScriptedStep) {
   if (step.kind !== "click" || step.target.scope !== "host" || (step.clickType ?? "left") !== "left") return undefined;
   const { role, css, text, testId, nth } = step.target;
-  if (!role?.exact || css || text || testId || nth !== undefined) return undefined;
-  return entries.find((entry) => entry.role === role.role && entry.name === role.name);
+  return role?.exact && !css && !text && !testId && nth === undefined ? role : undefined;
+}
+
+/** The entry a host click names, by the exact role and name a persona's click records. */
+export function workspaceEntryFor(entries: readonly WorkspaceEntry[], step: ScriptedStep): WorkspaceEntry | undefined {
+  const role = exactHostTarget(step);
+  return role && entries.find((entry) => entry.role === role.role && entry.name === role.name);
+}
+
+/**
+ * The App panel control of today's run page that a host click names.
+ * Recordings made on that page keep their host targets on the client page,
+ * which draws neither control (KES-1060's rule: an earlier recording replays
+ * on every run page, its Show app and Back to chat keeping their meaning).
+ * There, Show app shows the step's App, as the panel's button did, and Back to
+ * chat has no panel to hide, so it succeeds as it is. Every other host target
+ * resolves by the same role and name on both pages (`listWorkspaceEntries`).
+ */
+export function recordedAppPanelControl(step: ScriptedStep): string | undefined {
+  const role = exactHostTarget(step);
+  return role?.role === "button" && role.name !== undefined && APP_PANEL_CONTROLS.has(role.name) ? role.name : undefined;
 }
 
 /**

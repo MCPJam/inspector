@@ -48,6 +48,7 @@ import { getPromptIndex } from "../../../utils/live-chat-trace-stream.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
 import { resolveTurnSkills } from "../../environments/turn-skills";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
+import { admitModelTools, modelToolPolicy } from "@/shared/client-presentation/model-tools";
 import { cursorEvalReplayPrompt, rememberCursorEvalTurn } from "../cursor-eval-replay";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
 import { persistEvalTraceFanout } from "../persist-eval-trace.js";
@@ -847,6 +848,42 @@ it.each([
 // NOTE: widget `ui/message` follow-up driving moved OUT of driveHostedEvalTurn
 // (R3 deleted its internal recursion) into the step-executor's
 // `drainAndDriveFollowUps` — covered by `step-executor-followup.test.ts`.
+
+describe("the model's tools on the client page", () => {
+  beforeEach(() => {
+    runAssistantTurnMock.mockClear();
+  });
+
+  /** The tool names one turn hands the engine. */
+  async function toolNamesFor(overrides: Partial<DriveHostedEvalTurnParams>): Promise<string[]> {
+    let names: string[] | undefined;
+    runAssistantTurnMock.mockImplementationOnce(async (options) => {
+      names = Object.keys(options.tools ?? {});
+      return { messages: [], usage: {}, turnTrace: { spans: [] } } as never;
+    });
+    await driveHostedEvalTurn(baseParams({
+      prepared: {
+        allTools: {
+          search: { _serverId: "srv-1", inputSchema: {} },
+          list_project_servers: { _toolOrigin: "builtin", _toolOwner: "playground", inputSchema: {} },
+        },
+        enhancedSystemPrompt: "sys",
+      } as unknown as DriveHostedEvalTurnParams["prepared"],
+      ...overrides,
+    })).catch(() => {});
+    if (!names) throw new Error("expected the hosted turn's tools");
+    return names;
+  }
+
+  it("are only those the eval surface allows, as the run's page presents them", async () => {
+    const admitTools = <T,>(tools: Record<string, T>) => admitModelTools(tools, modelToolPolicy("evals")).tools;
+    expect(await toolNamesFor({ admitTools })).toEqual(["search"]);
+  });
+
+  it("V14: are every prepared tool off the client page, as today", async () => {
+    expect(await toolNamesFor({})).toEqual(["search", "list_project_servers"]);
+  });
+});
 
 describe("harness execution options reach the engine", () => {
   beforeEach(() => {

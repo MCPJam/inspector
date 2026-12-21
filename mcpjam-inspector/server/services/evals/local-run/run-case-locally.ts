@@ -37,6 +37,7 @@ import {
   registerInputAnswerResolver,
 } from "../input-answers.js";
 import { configuredIterationConcurrency } from "../iteration-pool.js";
+import { readLocalEvalClientPageSwitch } from "../eval-client-page.js";
 import { createLocalRun, type LocalIterationRow } from "./local-run.js";
 import { NO_BACKEND_BEARER, noBackendConvexClient } from "./no-backend.js";
 import { evalTestCaseFromSuiteFileCase } from "./suite-file-case.js";
@@ -226,6 +227,7 @@ export const runSuiteFileCaseLocally: SuiteFileCaseEngine = async (input) => {
       // A client harness named by the host runs on this machine or not at all.
       harnessRuntimeVenue: harnessOfHostConfig(hostConfig) ? "local" : "hosted",
       ...(input.toolPolicy ? { toolPolicy: input.toolPolicy } : {}),
+      ...(readLocalEvalClientPageSwitch() && { clientPage: true }),
     });
   } catch (error) {
     runError = error instanceof Error ? error.message : String(error);

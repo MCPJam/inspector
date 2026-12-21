@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ScriptedStep } from "@/shared/scripted-steps";
 import type { HarnessPresentation } from "../../../../shared/unattended-workspace";
 import { entryControls, readAppControls } from "../app-controls";
-import { listWorkspaceEntries, openWorkspaceEntry, workspaceEntryFor, type WorkspaceEntry } from "../host-controls";
+import { listWorkspaceEntries, openWorkspaceEntry, recordedAppPanelControl, workspaceEntryFor, type WorkspaceEntry } from "../host-controls";
 
 const presentation = (entries: NonNullable<HarnessPresentation["appCatalog"]>["servers"]): HarnessPresentation => ({
   sharedWorkspace: { id: "workspace" },
@@ -135,6 +135,31 @@ describe("workspaceEntryFor", () => {
       { kind: "type", target: { scope: "host", role }, text: "x" } satisfies ScriptedStep,
     ]) {
       expect(workspaceEntryFor(entries, step)).toBeUndefined();
+    }
+  });
+});
+
+describe("recordedAppPanelControl", () => {
+  const click = (target: Extract<ScriptedStep, { kind: "click" }>["target"], clickType?: "left" | "double"): ScriptedStep =>
+    ({ kind: "click", target, ...(clickType ? { clickType } : {}) });
+  const button = (name: string) => ({ role: "button", name, exact: true });
+
+  it("names today's App panel control a recorded host click targets", () => {
+    expect(recordedAppPanelControl(click({ scope: "host", role: button("Back to chat") }))).toBe("Back to chat");
+    expect(recordedAppPanelControl(click({ scope: "host", role: button("Show app") }, "left"))).toBe("Show app");
+  });
+
+  it("names none for any other click, such as an App's own button or a sidebar entry", () => {
+    for (const step of [
+      click({ role: button("Back to chat") }),
+      click({ scope: "host", role: button("Parts library") }),
+      click({ scope: "host", role: button("Show app") }, "double"),
+      click({ scope: "host", role: { ...button("Show app"), exact: false } }),
+      click({ scope: "host", role: { ...button("Show app"), role: "menuitem" } }),
+      click({ scope: "host", role: button("Show app"), nth: 0 }),
+      click({ scope: "host", text: "Show app" }),
+    ]) {
+      expect(recordedAppPanelControl(step)).toBeUndefined();
     }
   });
 });

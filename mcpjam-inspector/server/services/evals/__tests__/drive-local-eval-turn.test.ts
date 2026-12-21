@@ -19,6 +19,7 @@ import { APICallError, NoOutputGeneratedError } from "ai";
 import { toolCallMetadataOf } from "@mcpjam/sdk";
 import { deriveSpanId, deriveTraceId } from "@/shared/trace-identity";
 import { driveLocalEvalTurn, localTraceMessages } from "../drive-local-eval-turn";
+import { admitModelTools, modelToolPolicy } from "@/shared/client-presentation/model-tools";
 import type {
   DriveLocalEvalTurnParams,
   LocalModelCallSettled,
@@ -407,6 +408,37 @@ describe("driveLocalEvalTurn through the unified turn", () => {
     });
     expect(outcome).toEqual({ kind: "cancelled" });
     expect(onTurnSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe("driveLocalEvalTurn's tools on the client page", () => {
+  beforeEach(() => {
+    streamTextMock.mockReset();
+  });
+
+  /** The tool names the model call gets. */
+  async function toolNamesFor(overrides: Partial<DriveLocalEvalTurnParams>): Promise<string[]> {
+    streamTextMock.mockReturnValueOnce(streamResult());
+    await driveLocalEvalTurn(params({
+      prepared: {
+        allTools: {
+          search: { _serverId: "srv-1", inputSchema: {} },
+          list_project_servers: { _toolOrigin: "builtin", _toolOwner: "playground", inputSchema: {} },
+        },
+        enhancedSystemPrompt: "sys",
+      } as never,
+      ...overrides,
+    }));
+    return Object.keys(streamTextMock.mock.calls[0][0].tools);
+  }
+
+  it("are only those the eval surface allows, as the run's page presents them", async () => {
+    const admitTools = <T,>(tools: Record<string, T>) => admitModelTools(tools, modelToolPolicy("evals")).tools;
+    expect(await toolNamesFor({ admitTools })).toEqual(["search"]);
+  });
+
+  it("V14: are every prepared tool off the client page, as today", async () => {
+    expect(await toolNamesFor({})).toEqual(["search", "list_project_servers"]);
   });
 });
 

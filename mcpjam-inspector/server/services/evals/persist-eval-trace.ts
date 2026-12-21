@@ -1,5 +1,6 @@
 import { capRequestPayloadsForPersist } from "../../utils/live-chat-trace-stream";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
+import type { ClientPageStamp } from "@/shared/client-page-version";
 import type { ConvexHttpClient } from "convex/browser";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ModelMessage } from "ai";
@@ -199,6 +200,7 @@ type FanoutResult =
 let skillsAtTurnRefusedUntil = 0;
 let discoveryAtTurnRefusedUntil = 0;
 let recordedEvidenceRefusedUntil = 0;
+let clientPageRefusedUntil = 0;
 const OPTIONAL_TRACE_FIELD_RETRY_MS = 10 * 60_000;
 
 async function appendEvalTurnTrace(
@@ -232,6 +234,14 @@ async function appendEvalTurnTrace(
       if ("discoveryAtTurn" in payload.turn && /extra field `?discoveryAtTurn/.test(String(error))) {
         discoveryAtTurnRefusedUntil = Date.now() + OPTIONAL_TRACE_FIELD_RETRY_MS;
         const { discoveryAtTurn: _refused, ...turn } = payload.turn;
+        payload = { ...payload, turn };
+        continue;
+      }
+      if ("clientPage" in payload.turn && /extra field `?clientPage/.test(String(error))) {
+        // The iteration's metadata still records the page; only its turns lose it.
+        clientPageRefusedUntil = Date.now() + OPTIONAL_TRACE_FIELD_RETRY_MS;
+        logger.warn("[evals] the backend does not take a turn's client page yet; writing turns without it");
+        const { clientPage: _refused, ...turn } = payload.turn;
         payload = { ...payload, turn };
         continue;
       }
@@ -281,6 +291,8 @@ export async function persistEvalTraceFanout(args: {
    */
   harnessMcpByPromptIndex?: ReadonlyMap<number, HarnessMcpAtTurn>;
   discoveryAtTurn?: { engineVersion: string; runUnloadedToolCalls?: boolean };
+  /** The client page every turn of the iteration was drawn on; absent for any other page. */
+  clientPage?: ClientPageStamp;
   /**
    * The skills the iteration's turns ran with, sent with every turn: an eval
    * iteration's skills do not change between its turns. Absent when the run
@@ -453,6 +465,9 @@ export async function persistEvalTraceFanout(args: {
             ...(harnessMcpAtTurn ? { harnessMcpAtTurn } : {}),
             ...(args.discoveryAtTurn && Date.now() >= discoveryAtTurnRefusedUntil
               ? { discoveryAtTurn: args.discoveryAtTurn }
+              : {}),
+            ...(args.clientPage && Date.now() >= clientPageRefusedUntil
+              ? { clientPage: args.clientPage }
               : {}),
             ...(args.skillsAtTurn && Date.now() >= skillsAtTurnRefusedUntil
               ? { skillsAtTurn: args.skillsAtTurn }
