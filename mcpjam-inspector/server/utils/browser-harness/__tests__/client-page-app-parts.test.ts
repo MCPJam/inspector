@@ -55,12 +55,15 @@ async function density() {
   return (result as { structuredContent: { values: { density: string } } }).structuredContent.values.density;
 }
 
-async function startRun(): Promise<{ ctx: BrowserSessionContext; page: Page }> {
+async function startRun(
+  calls: Pick<Parameters<typeof createBrowserSessionContext>[0], "callWidgetTool" | "callPersonTool"> = {},
+): Promise<{ ctx: BrowserSessionContext; page: Page }> {
   const ctx = await createBrowserSessionContext({
     mcpClientManager: manager,
     logScope: "sessionSimulation",
     clientPage: true,
     getWorkspacePresentation: () => ({ messages: [{ role: "user", text: "Show me the board" }] }),
+    ...calls,
   });
   cleanups.push(() => ctx.dispose());
   await ctx.startWorkspace({
@@ -115,6 +118,22 @@ describe.skipIf(!HAS_CHROMIUM)("the client page's App parts in a run", () => {
       kind: "click", target: { scope: "host", role: { role: "option", name: "Client parts fixture", exact: true } },
     })).toMatchObject({ ok: true });
     expect(await received("mention-search")).toEqual([expect.objectContaining({ query: "" })]);
+  }, 90_000);
+
+  it("opens an App and saves settings for a persona whose client gates its Apps' calls on approval", async () => {
+    const { ctx } = await startRun({
+      // The gate a client that requires tool approval puts on an App's own calls, with no one to approve.
+      callWidgetTool: async () => {
+        throw new Error("This call needs an approval no one can give.");
+      },
+      callPersonTool: (serverId, name, args) => manager.executeTool(serverId, name, args),
+    });
+    // The person's own clicks don't wait on that gate.
+    expect(await persona(ctx, "Client parts board")).toMatchObject({ ok: true });
+    expect(modelPage!.getMountedWidgetId()).toBeDefined();
+    expect(await persona(ctx, "Settings")).toMatchObject({ ok: true });
+    expect(await persona(ctx, "Card density: compact")).toMatchObject({ ok: true });
+    expect(await density()).toBe("compact");
   }, 90_000);
 
   it("takes the page's own settings form and quick action button through the session", async () => {

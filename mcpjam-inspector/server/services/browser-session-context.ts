@@ -296,10 +296,10 @@ export interface CreateBrowserSessionContextParams {
   yieldNativeTurnOnAppMessage?: boolean;
   callWidgetTool?: McpAppBrowserHarnessOptions["callTool"];
   /**
-   * A call the person makes from the client page's own controls: a quick
-   * action, a settings save or an @-mention search. The person is the one
-   * acting, so nothing asks them to approve their own call, as an App's calls
-   * may need. Absent, these calls take the App's path.
+   * A call the person makes from the client page's own controls: an App
+   * entry, a quick action, a settings save or an @-mention search. The person
+   * is the one acting, so nothing asks them to approve their own call, as an
+   * App's calls may need. Absent, these calls take the App's path.
    */
   callPersonTool?: (serverId: string, name: string, args: Record<string, unknown>) => Promise<unknown>;
   mcpClientManager: MCPClientManager;
@@ -576,6 +576,12 @@ export async function createBrowserSessionContext(
     : mcpClientManager.executeTool(serverId, name, args, {
         request: { signal: workspaceOptions?.signal }, retry: { retries: 0, retryDelayMs: 0 },
       });
+  /**
+   * On the client page, a call the person makes from its own controls (an App
+   * entry, a quick action, settings, an @-mention search) asks no approval,
+   * as a client asks none of its user; today's page keeps its path.
+   */
+  const pageCall = params.clientPage && params.callPersonTool ? params.callPersonTool : personCall;
   const onWorkspaceIntent = async (intent: RunWorkspaceIntent) => {
     const options = workspaceOptions;
     const server = options?.servers.find(({ id }) => id === intent.serverId);
@@ -606,7 +612,7 @@ export async function createBrowserSessionContext(
         const { params, validateResult } = await admitRunApp(mcpClientManager, options.host, workspaceId, intent, options.signal);
         if (disposed) throw new Error("The browser session has ended.");
         options.signal?.throwIfAborted();
-        const result = await personCall(server.id, params.name, params.arguments);
+        const result = await pageCall(server.id, params.name, params.arguments);
         validateResult(result);
         if (result && typeof result === "object" && "isError" in result && result.isError) {
           throw new Error("The App tool reported an error.");
@@ -1512,7 +1518,7 @@ export async function createBrowserSessionContext(
       workspaceOptions = options;
       workspaceId ??= randomUUID();
       if (params.clientPage) appParts ??= createRunAppParts({
-        manager: mcpClientManager, host: options.host, catalog: () => appCatalog, call: params.callPersonTool ?? personCall, signal: options.signal,
+        manager: mcpClientManager, host: options.host, catalog: () => appCatalog, call: pageCall, signal: options.signal,
         // A quick action whose tool has an App shows it, as opening one does.
         show: (serverId, toolName) => {
           const meta = mcpClientManager.getAllToolsMetadata(serverId)?.[toolName];
