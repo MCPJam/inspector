@@ -492,5 +492,11 @@ export function buildComputerUseTools(
     },
   });
 
-  return { computer, finish_widget };
+  // A run drives its Apps by screenshots with these, which no client offers,
+  // so a run records them as its own (`shared/client-presentation/model-tools.ts`).
+  const owner = { _toolOwner: "run" as const };
+  return {
+    computer: Object.assign(computer, owner),
+    finish_widget: Object.assign(finish_widget, owner),
+  };
 }

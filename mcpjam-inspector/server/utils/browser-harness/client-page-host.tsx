@@ -24,7 +24,9 @@ import { SandboxViewAdmissionError, type WidgetHost } from "@mcpjam/widget-react
 import type { McpUiResourcePermissions } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { HostCatalogProvider } from "@/lib/host-compat/use-host-catalog";
 import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
-import { hostSnapshotFromStyle } from "@/lib/host-snapshot";
+import { SavedClientProvider } from "@/contexts/saved-client-context";
+import { DEFAULT_HOST_STYLE } from "@/lib/client-styles";
+import { hostSnapshotFromStyle, type HostSnapshot } from "@/lib/host-snapshot";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { ClientPage } from "@/components/client-workspace/client-page";
 import { NO_CLIENT_PAGE_SERVICES, type ClientPageServices } from "@/components/client-workspace/client-page-services";
@@ -34,7 +36,7 @@ import type { ClientSession, SessionView } from "@/shared/client-session/types";
 import type { HarnessPresentation } from "../../../shared/unattended-workspace";
 import type { ViewToolsPageResult } from "../webmcp-view/view-tools-page";
 import { APP_MOUNT_ATTRIBUTE, APP_PROXY_ATTRIBUTE } from "./app-frames";
-import { SHARED_ORIGIN_REFUSAL, type ClientPageApp, type ClientPageFrame } from "./client-page-run";
+import { SHARED_ORIGIN_REFUSAL, type ClientPageApp, type ClientPageClient, type ClientPageFrame } from "./client-page-run";
 import { createFollowUpForwarding } from "./follow-ups";
 import type { HostPageRenderOptions, HostPageRenderResult } from "./host-page";
 import "./host-workspace.css";
@@ -64,6 +66,7 @@ const apps = new Map<string, RunApp>();
 const followUps = createFollowUpForwarding(() => window.__mcpjamHostFollowUp);
 let workspaceId: string | undefined;
 let presentation: HarnessPresentation = {};
+let presented: ClientPageClient | undefined;
 let view: SessionView | undefined;
 const listeners = new Set<() => void>();
 
@@ -214,24 +217,39 @@ document.body.appendChild(container);
 let uncaught: unknown;
 const root = createRoot(container, { onUncaughtError: (error) => { uncaught = error; } });
 
+/**
+ * The run's client as a saved client, which the Playground hands its renderer
+ * the same way, so an App gets the same host context and capabilities there.
+ */
+function savedClient(client: ClientPageClient): HostSnapshot {
+  return {
+    hostStyle: hostSnapshotFromStyle(presentation.hostStyle)?.hostStyle ?? DEFAULT_HOST_STYLE.id,
+    mcpProfile: client.mcpProfile,
+    hostContext: { ...client.hostContext },
+  };
+}
+
 /** Draws the latest view; says why when the client page didn't load, which fails the run's setup. */
 function draw(): string | undefined {
   if (!view) return undefined;
   uncaught = undefined;
-  const theme = presentation.theme ?? "light";
+  const theme = presented?.hostContext.theme ?? presentation.theme ?? "light";
+  const saved = presented && savedClient(presented);
   flushSync(() => {
     for (const listener of listeners) listener();
     root.render(
       <HostCatalogProvider value={harnessCatalog}>
         <PreferencesStoreProvider themeMode={theme} themePreset="default">
           <HostStyledShell
-            hostSnapshot={hostSnapshotFromStyle(presentation.hostStyle)}
+            hostSnapshot={saved ?? hostSnapshotFromStyle(presentation.hostStyle)}
             activeHost={null}
             servers={null}
             themeMode={theme}
             className="run-host-shell"
           >
-            <ClientPage session={session} services={services} />
+            <SavedClientProvider value={saved ?? null}>
+              <ClientPage session={session} services={services} />
+            </SavedClientProvider>
           </HostStyledShell>
         </PreferencesStoreProvider>
       </HostCatalogProvider>,
@@ -246,6 +264,7 @@ function draw(): string | undefined {
 function show(frame: ClientPageFrame): string | undefined {
   view = frame.view;
   presentation = frame.presentation;
+  presented = frame.client;
   workspaceId = frame.presentation.sharedWorkspace?.id;
   return draw();
 }
