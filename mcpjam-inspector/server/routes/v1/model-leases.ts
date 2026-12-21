@@ -43,10 +43,12 @@ const PROXY_TIMEOUT_MS = 15_000;
 const BROKER_STATUS_TO_V1: Record<number, V1ErrorCode> = {
   400: "VALIDATION_ERROR",
   401: "UNAUTHORIZED",
+  402: "FORBIDDEN",
   403: "FORBIDDEN",
   404: "NOT_FOUND",
   409: "CONFLICT",
   429: "RATE_LIMITED",
+  503: "RATE_LIMITED",
 };
 
 function isAbortError(error: unknown): boolean {
@@ -133,13 +135,40 @@ async function callBroker(
       detail: body.error,
       fallback: "Could not complete the model lease operation",
     });
-    // `retryAfter` is seconds, and the spec documents `Retry-After` on every
-    // 429 — pass it through rather than promising a header we never send.
-    const retryAfter =
-      typeof body.retryAfter === "number" && Number.isFinite(body.retryAfter)
-        ? { "Retry-After": String(Math.max(0, Math.ceil(body.retryAfter))) }
+    const upstreamRetryAfter = response.headers.get("retry-after");
+    const retryAfter = upstreamRetryAfter
+      ? { "Retry-After": upstreamRetryAfter }
+      : typeof body.retryAfter === "number" &&
+          Number.isFinite(body.retryAfter) &&
+          body.retryAfter > 0
+        ? {
+            "Retry-After": String(
+              Math.max(
+                1,
+                Math.ceil(
+                  body.retryAfter >= 1000
+                    ? body.retryAfter / 1000
+                    : body.retryAfter,
+                ),
+              ),
+            ),
+          }
         : undefined;
-    return v1Error(c, code, message, undefined, retryAfter);
+    const details: Record<string, unknown> = {
+      ...(typeof body.code === "string" ? { reason: body.code } : {}),
+      ...(body.refusal &&
+      typeof body.refusal === "object" &&
+      !Array.isArray(body.refusal)
+        ? { refusal: body.refusal }
+        : {}),
+    };
+    return v1Error(
+      c,
+      code,
+      message,
+      Object.keys(details).length > 0 ? details : undefined,
+      retryAfter,
+    );
   } catch (error) {
     if (isAbortError(error)) {
       return v1Error(c, "TIMEOUT", "Model lease operation timed out");

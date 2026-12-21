@@ -1935,6 +1935,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           message: string;
           code?: string;
           httpStatus?: number;
+          retryAfterMs?: number;
+          refusal?: Record<string, unknown>;
           infra?: InfraFailureEvidence;
         }
       | undefined;
@@ -2101,6 +2103,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         message: string;
         code?: string;
         httpStatus?: number;
+        retryAfterMs?: number;
+        refusal?: Record<string, unknown>;
         infra?: InfraFailureEvidence;
       }) => {
         lastEngineError = event;
@@ -2265,13 +2269,23 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // trap is the same: a spend-precheck denial returns 200 with a JSON body,
     // so `onEngineError` fires while `turnTrace` is still populated. Checking
     // only for a missing trace would answer a silent empty-reply 200.
-    const rateLimitCodes = new Set(["user_rate_limit", "org_rate_limit"]);
+    const rateLimitCodes = new Set([
+      "user_rate_limit",
+      "org_rate_limit",
+      "mcpjam_rate_limit",
+      "spending_reservation_busy",
+      "spend_budget_reached",
+      "wallet_locked",
+      "auto_topup_declined",
+      "platform_free_budget_exhausted",
+    ]);
     if (!result.turnTrace || lastEngineError) {
       const message =
         lastEngineError?.message ??
         "The turn failed: the engine returned no trace.";
       const rateLimited =
         lastEngineError?.httpStatus === 429 ||
+        lastEngineError?.httpStatus === 503 ||
         (lastEngineError?.code !== undefined &&
           rateLimitCodes.has(lastEngineError.code)) ||
         runtime.classifyFailure(message) === "rate_limited";
@@ -2298,6 +2312,15 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         if (!executionOwnerToken) modelCallStarted = false;
         throw refusal;
       }
+      const retryAfterHeaders =
+        typeof lastEngineError?.retryAfterMs === "number" &&
+        lastEngineError.retryAfterMs > 0
+          ? {
+              "Retry-After": String(
+                Math.max(1, Math.ceil(lastEngineError.retryAfterMs / 1000)),
+              ),
+            }
+          : undefined;
       return v1Error(
         c,
         rateLimited ? "RATE_LIMITED" : "INTERNAL_ERROR",
@@ -2306,7 +2329,14 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           reason: rateLimited
             ? (lastEngineError?.code ?? "ORG_RATE_LIMIT")
             : "TURN_FAILED",
+          ...(lastEngineError?.refusal
+            ? { refusal: lastEngineError.refusal }
+            : {}),
+          ...(lastEngineError?.retryAfterMs !== undefined
+            ? { retryAfterMs: lastEngineError.retryAfterMs }
+            : {}),
         },
+        retryAfterHeaders,
       );
     }
 

@@ -617,6 +617,8 @@ export interface MCPJamEngineErrorEvent {
   /** Whose lane refused a `platform_capacity`: user, organization, platform. */
   scope?: string;
   outstandingHolds?: number;
+  /** Structured LimitRefusal v2 payload when the backend returned one. */
+  refusal?: Record<string, unknown>;
   /**
    * Human-readable display message. For site (1) when the body
    * parsed structured, this is `"<error> <details>"`; otherwise the
@@ -2524,6 +2526,7 @@ function parseEngineErrorBody(
   | "gatedBy"
   | "scope"
   | "outstandingHolds"
+  | "refusal"
   | "infra"
 > {
   try {
@@ -2539,6 +2542,7 @@ function parseEngineErrorBody(
       gatedBy?: string;
       scope?: string;
       outstandingHolds?: number;
+      refusal?: unknown;
     };
     if (body && typeof body === "object") {
       return {
@@ -2568,6 +2572,11 @@ function parseEngineErrorBody(
         ...(typeof body.scope === "string" ? { scope: body.scope } : {}),
         ...(typeof body.outstandingHolds === "number"
           ? { outstandingHolds: body.outstandingHolds }
+          : {}),
+        ...(body.refusal &&
+        typeof body.refusal === "object" &&
+        !Array.isArray(body.refusal)
+          ? { refusal: body.refusal as Record<string, unknown> }
           : {}),
         ...(typeof body.code === "string" && body.code
           ? { infra: backendModelEvidence(body.code, body.statusCode) }

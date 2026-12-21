@@ -714,6 +714,36 @@ describe("POST /api/v1/projects/:projectId/agent", () => {
     expect(body.code).toBe("RATE_LIMITED");
   });
 
+  it("maps 503 spending_reservation_busy and forwards LimitRefusal v2 + Retry-After", async () => {
+    const refusal = {
+      version: 2,
+      code: "spending_reservation_busy",
+      category: "platform_capacity",
+      title: "Couldn't reach the model right now",
+      summary: "The service is busy processing requests. Retry in a few seconds.",
+      facts: { retryAfterMs: 5000 },
+      recovery: { version: 2, primaryAction: "retry_after_wait", actor: "time" },
+    };
+    runUnifiedAssistantTurnMock.mockImplementation(async (opts: any) => {
+      opts.onEngineError?.({
+        message:
+          "Couldn't reach the model right now because the service is busy. Retry in a few seconds.",
+        code: "spending_reservation_busy",
+        httpStatus: 503,
+        retryAfterMs: 5000,
+        refusal,
+      });
+      return okTurnResult({ turnTrace: undefined });
+    });
+    const res = await turnRequest(makeApp(), OK_BODY);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("5");
+    expect(await res.json()).toMatchObject({
+      code: "RATE_LIMITED",
+      details: { refusal, retryAfterMs: 5000 },
+    });
+  });
+
   it("maps other engine failures to INTERNAL_ERROR", async () => {
     runUnifiedAssistantTurnMock.mockResolvedValue(
       okTurnResult({ turnTrace: undefined }),

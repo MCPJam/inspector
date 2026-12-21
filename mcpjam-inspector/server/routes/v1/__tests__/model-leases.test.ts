@@ -257,10 +257,12 @@ describe("v1 model leases", () => {
   it.each([
     [400, "VALIDATION_ERROR"],
     [401, "UNAUTHORIZED"],
+    [402, "FORBIDDEN"],
     [403, "FORBIDDEN"],
     [404, "NOT_FOUND"],
     [500, "SERVER_UNREACHABLE"],
     [502, "SERVER_UNREACHABLE"],
+    [503, "RATE_LIMITED"],
   ])("maps a broker %i to %s", async (status, code) => {
     global.fetch = vi
       .fn()
@@ -274,6 +276,52 @@ describe("v1 model leases", () => {
       { model: "anthropic/claude-sonnet-4.5" },
     );
     expect(await res.json()).toMatchObject({ code, message: "nope" });
+  });
+
+  it("forwards LimitRefusal v2 and Retry-After on 503 spending_reservation_busy", async () => {
+    const refusal = {
+      version: 2,
+      code: "spending_reservation_busy",
+      category: "platform_capacity",
+      title: "Couldn't reach the model right now",
+      summary: "The service is busy processing requests. Retry in a few seconds.",
+      facts: { retryAfterMs: 5000 },
+      recovery: { version: 2, primaryAction: "retry_after_wait", actor: "time" },
+    };
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          code: "spending_reservation_busy",
+          error:
+            "Couldn't reach the model right now because the service is busy. Retry in a few seconds.",
+          retryAfter: 5000,
+          refusal,
+        }),
+        {
+          status: 503,
+          headers: {
+            "content-type": "application/json",
+            "retry-after": "5",
+          },
+        },
+      ),
+    ) as never;
+
+    const res = await request(
+      makeApp(),
+      "/api/v1/projects/default/model-leases",
+      { model: "anthropic/claude-sonnet-4.5" },
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("5");
+    expect(await res.json()).toMatchObject({
+      code: "RATE_LIMITED",
+      details: {
+        reason: "spending_reservation_busy",
+        refusal,
+      },
+    });
   });
 
   it("treats a 200 that is not ok as a failure", async () => {

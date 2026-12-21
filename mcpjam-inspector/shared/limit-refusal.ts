@@ -99,6 +99,10 @@ export interface LimitRefusal {
   /** Plain-language 1-2 sentence summary with numbers and reset/wait timing. */
   summary: string;
   facts?: LimitFacts;
+  viewer?: {
+    role: LimitViewerRole;
+    plan: LimitViewerPlan;
+  };
   recovery: LimitRecovery;
 }
 
