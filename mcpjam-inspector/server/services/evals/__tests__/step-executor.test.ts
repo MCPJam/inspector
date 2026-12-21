@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { sanitizePredicate } from "@mcpjam/sdk/predicates";
 import type { TestStep } from "@/shared/steps";
 import {
   createStepExecutionState,
@@ -1122,6 +1123,33 @@ it("stops before the next prompt when a negative assertion lacks evidence", asyn
   });
   expect(state.assertionResults[0]?.predicateResult?.status).toBe("error");
   expect(state.skippedSteps[0]?.stepId).toBe("next");
+});
+
+it("stores a check it could not run with its argument values redacted, as an evaluated check is", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  const assertion = {
+    type: "toolCalledWith" as const,
+    toolName: "echo",
+    args: { args: { apiToken: "sk-live-secret", note: "hello" } },
+  };
+  await executeSteps({
+    steps: [{ id: "check", kind: "assert", assertion }],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  const stored = state.assertionResults[0]?.predicateResult;
+  expect(stored?.status).toBe("error");
+  expect(stored?.reason).toBe("The turn's tool call record is incomplete.");
+  expect(JSON.stringify(stored)).not.toContain("sk-live-secret");
+  // The scorer a check hashes to is the same whether it ran or not.
+  expect(stored?.predicate).toEqual(sanitizePredicate(assertion));
+  expect(stored?.predicate).toMatchObject({ args: { args: { note: "hello" } } });
 });
 
 it("uses a pinned result even when earlier web evidence is missing", async () => {

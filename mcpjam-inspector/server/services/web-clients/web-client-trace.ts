@@ -178,14 +178,38 @@ export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly
       ? take((each) => each.ledgerEntryId === call.ledgerEntryId)
       : undefined,
   );
+  const claimed = new Set<number>();
   const joined = calls.map((call, index) => {
     const raw =
       own[index] ??
       (joinable(call) && call.match !== "client-tool" && call.toolUseId !== undefined
         ? take((each) => each.toolUseId === call.toolUseId)
         : undefined);
+    if (raw) claimed.add(index);
     return raw ? fromTurnCall(raw, call) : call;
   });
+  // A receipt the backend keeps under its own id, for a vendor that sends no
+  // tool use id (ChatGPT), has nothing to join on. Its record pairs with it by
+  // tool, in order, before the conversation's narrated calls, and never with a
+  // call another record already took, nor one on another server that has a
+  // tool of the same name.
+  for (const raw of [...unused]) {
+    if (raw.toolUseId) continue;
+    const index = joined.findIndex(
+      (call, at) =>
+        !claimed.has(at) &&
+        joinable(call) &&
+        call.state !== undefined &&
+        !call.toolUseId &&
+        (!call.serverId || !raw.serverId || call.serverId === raw.serverId) &&
+        call.toolName === raw.toolName,
+    );
+    const partner = joined[index];
+    if (!partner) continue;
+    claimed.add(index);
+    unused.delete(raw);
+    joined[index] = fromTurnCall(raw, partner);
+  }
   for (const raw of [...unused]) {
     const index = joined.findIndex(
       (call) =>
@@ -339,15 +363,19 @@ export function webTurnSpans(args: {
   promptIndex: number;
   modelId: string;
   failed?: boolean;
+  /** The turn's ledger couldn't be read: its calls are unknown, not none. */
+  unread?: boolean;
 }): EvalTraceSpan[] {
   const offset = (iso: string | undefined, fallback: number) =>
     iso ? Math.max(0, Date.parse(iso) - args.startedAt) : fallback;
   const total = args.endedAt - args.startedAt;
   // The turn's, not one call's: while any call is unsettled, a call the wire
-  // never showed may simply not have been seen yet.
-  const evidenceStatus = args.calls.some((call) => call.state === "forwarded")
-    ? "incomplete"
-    : "complete";
+  // never showed may simply not have been seen yet. The same holds when the
+  // ledger was never read.
+  const evidenceStatus =
+    args.unread || args.calls.some((call) => call.state === "forwarded")
+      ? "incomplete"
+      : "complete";
   const step: EvalTraceSpan = {
     id: "web-step-0",
     name: "Web client turn",
