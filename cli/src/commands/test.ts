@@ -537,10 +537,15 @@ export function registerTestCommand(
             describeCloudCredential(options, { env }).credential.source
           ),
         };
+        const engine = dependencies.runtime?.caseEngine
+          ? undefined
+          : await loadAppEvalEngine();
         const runner = createSuiteFileRunner({
           ...dependencies.runtime,
-          caseEngine:
-            dependencies.runtime?.caseEngine ?? (await loadAppEvalEngine()),
+          caseEngine: dependencies.runtime?.caseEngine ?? engine!.caseEngine,
+          ...((dependencies.runtime?.checkLocalHarness ?? engine?.checkLocalHarness)
+            ? { checkLocalHarness: dependencies.runtime?.checkLocalHarness ?? engine?.checkLocalHarness }
+            : {}),
         });
         try {
           result = await runner.run(text, runOptions);

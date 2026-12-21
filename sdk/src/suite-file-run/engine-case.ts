@@ -36,6 +36,7 @@ import type { McpjamModelLeaseScope } from "../mcpjam-model-lease.js";
 import type { EvalRunEvents } from "../eval-run-events.js";
 import { redactTelemetryString } from "../telemetry-redaction.js";
 import type {
+  SuiteFileLocalHarness,
   SuiteFileCaseEngine,
   SuiteFileCaseEngineIteration,
   SuiteFileCaseEngineResult,
@@ -52,7 +53,7 @@ import type { AuthChallengeSignal } from "../mcp-client-manager/auth-challenge.j
 import { reportedChallenge } from "./auth-challenge-observer.js";
 import { authRequiredIssueMessage, refusalIssues } from "./case-run-base.js";
 import type { PlannedCase } from "./preflight.js";
-import type { ClientPlan } from "./project-client.js";
+import { localHarnessFor, type LocalHarnessPlan } from "./local-harness.js";
 import type {
   SuiteFileAuthRequired,
   SuiteFileCaseRun,
@@ -97,6 +98,8 @@ export type ExecuteCaseOnEngineArgs = {
   /** Meters one iteration before it starts; throws `EvalBillingError` when refused. */
   payIteration?: (iterationNumber: number) => Promise<void>;
   events: EvalRunEvents;
+  /** The client's real agent, when it runs on this machine (`local-harness.ts`). */
+  localHarness?: SuiteFileLocalHarness;
   /** The refusal the case's model calls hit, if any (from the model factory). */
   refusalFor: () => { kind?: SuiteFileRefusalAttribution; error?: string; orgPolicyCode?: string };
   /** A rate limit or outage an iteration's own model calls hit and never recovered from. */
@@ -324,6 +327,7 @@ export async function executeCaseOnEngine(
       ...(args.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: args.iterationTimeoutMs } : {}),
       ...(args.iterationConcurrency !== undefined ? { iterationConcurrency: args.iterationConcurrency } : {}),
       signal: args.signal,
+      ...(args.localHarness ? { localHarness: args.localHarness } : {}),
       beforeIteration: async (iterationNumber) => {
         try {
           await args.payIteration?.(iterationNumber);
@@ -472,7 +476,7 @@ export async function executeCaseOnEngine(
 /** What `executeCase` hands the app's engine path. */
 export type AppEngineCaseArgs = {
   engine: SuiteFileCaseEngine;
-  plan: ClientPlan;
+  plan: LocalHarnessPlan;
   planned: PlannedCase;
   base: ExecuteCaseOnEngineArgs["base"];
   credentials: ResolvedInferenceCredentials;
@@ -505,14 +509,16 @@ export const APP_DEFAULT_CLIENT: Readonly<Record<string, unknown>> = {
  * a hosted file suite stores them. `--host` never starts the real client, so
  * a template's runtime (`harness`, and the `computer` it runs on) is left out.
  */
-export function hostConfigFor(plan: ClientPlan): Record<string, unknown> {
+export function hostConfigFor(plan: LocalHarnessPlan): Record<string, unknown> {
   const { systemPrompt, temperature } = plan.settings;
   const client: Record<string, unknown> = plan.host
     ? { ...plan.host.json }
     : plan.client
       ? { ...plan.client.json }
       : { ...APP_DEFAULT_CLIENT };
-  delete client.harness;
+  // A real agent runs only for a project client this machine can run it for
+  // (`local-harness.ts`); a template's never does.
+  if (!plan.localHarness) delete client.harness;
   delete client.computer;
   return {
     ...client,
@@ -605,6 +611,14 @@ export async function executeCaseOnAppEngine(
       );
     },
     events: args.events,
+    ...(() => {
+      const localHarness = localHarnessFor(plan, {
+        leaseScope: args.leaseScope,
+        connection,
+        model: model.canonicalModel,
+      });
+      return localHarness ? { localHarness } : {};
+    })(),
     refusalFor: () => refusal,
     transientRefusalFor: (iterationNumber) => transient.get(iterationNumber)?.[0],
     onStop: args.onStop,

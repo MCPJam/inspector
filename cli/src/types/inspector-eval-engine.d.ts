@@ -5,8 +5,20 @@
  * (`mcpjam-inspector/server/eval-engine.ts` implements them).
  */
 declare module "@mcpjam/inspector/eval-engine" {
-  import type { SuiteFileCaseEngine } from "@mcpjam/sdk";
+  import type {
+    SuiteFileCaseEngine,
+    SuiteFileLocalHarnessCheck,
+  } from "@mcpjam/sdk";
 
   export const EVAL_ENGINE_CONTRACT_VERSION: number;
   export const runSuiteFileCase: SuiteFileCaseEngine;
+  /** Absent from an engine that predates real agents on this machine. */
+  export const checkLocalHarness:
+    | ((args: {
+        harness: string;
+        projectId: string;
+        subject: string;
+        email?: string;
+      }) => Promise<SuiteFileLocalHarnessCheck>)
+    | undefined;
 }

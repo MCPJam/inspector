@@ -7,12 +7,18 @@
 
 import {
   SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION,
-  type SuiteFileCaseEngine,
+  type SuiteFileRunnerRuntime,
 } from "@mcpjam/sdk";
 import { LOCAL_TEST_EXIT } from "./local-test-exit-code.js";
 import { cliError } from "./output.js";
 
-export async function loadAppEvalEngine(): Promise<SuiteFileCaseEngine> {
+/** The engine, and its check that a client's real agent can run on this machine. */
+export type AppEvalEngine = Pick<
+  SuiteFileRunnerRuntime,
+  "caseEngine" | "checkLocalHarness"
+>;
+
+export async function loadAppEvalEngine(): Promise<AppEvalEngine> {
   let engine: typeof import("@mcpjam/inspector/eval-engine");
   try {
     engine = await import("@mcpjam/inspector/eval-engine");
@@ -35,5 +41,11 @@ export async function loadAppEvalEngine(): Promise<SuiteFileCaseEngine> {
       LOCAL_TEST_EXIT.setup
     );
   }
-  return engine.runSuiteFileCase;
+  return {
+    caseEngine: engine.runSuiteFileCase,
+    // Absent from an engine built before real agents ran locally.
+    ...(engine.checkLocalHarness
+      ? { checkLocalHarness: engine.checkLocalHarness }
+      : {}),
+  };
 }
