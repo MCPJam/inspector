@@ -200,6 +200,8 @@ export type DriveLocalEvalTurnParams = {
   promptTurn: PromptTurn;
   acc: LocalEvalTurnAcc;
   browser: BrowserSessionContext;
+  /** On the client page, the tools the eval surface lets the model have (`run-client-page.ts`). */
+  admitTools?: <T>(tools: Record<string, T>) => Record<string, T>;
   mcpClientManager: MCPClientManager;
   selectedServers: string[];
   resolvePinnedServerKey: (
@@ -375,11 +377,12 @@ export async function driveLocalEvalTurn(
   sinks?.onTurnStart?.();
 
   const promptInputLength = acc.activePromptInputMessages.length;
-  const mergedTools = {
+  const merged = {
     ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, toolPolicyGate),
   } as ToolSet;
+  const mergedTools = params.admitTools?.(merged) ?? merged;
   const toolsForTurn = toolPolicyGate
     ? toolPolicyGate.wrap(mergedTools)
     : mergedTools;

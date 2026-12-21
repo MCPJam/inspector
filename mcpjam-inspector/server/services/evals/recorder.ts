@@ -51,6 +51,7 @@ import { rerunRefusalError } from "./rerun-refusal.js";
 import { mockSignInRefusalError } from "./mock-sign-in-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
+import { CLIENT_PAGE_CAPABILITY } from "../../../shared/client-page-version";
 import { EVAL_SERVER_SKILLS_CAPABILITY } from "./server-skill-manifest.js";
 import { hasServiceCredential } from "../service-credential.js";
 import type { RunCiMetadata, RunLauncher } from "../../utils/launch-context.js";
@@ -752,6 +753,7 @@ export const startSuiteRunWithRecorder = async ({
   environmentId,
   runtimeVenue,
   localHarnessIds,
+  clientPage,
   evalServerSkillObservationId,
   suiteServerSkills,
   expectedEnvironmentRevision,
@@ -863,6 +865,8 @@ export const startSuiteRunWithRecorder = async ({
    * venue it stamps is the venue this runner uses.
    */
   localHarnessIds?: readonly string[];
+  /** The run draws the client page (`eval-client-page.ts`), which it records as `client-page:<version>`. */
+  clientPage?: boolean;
   evalServerSkillObservationId?: string;
   suiteServerSkills?: boolean;
   /**
@@ -1039,6 +1043,7 @@ export const startSuiteRunWithRecorder = async ({
         ...runnerCapabilities(),
         ...(suiteServerSkills && hasServiceCredential() ? [EVAL_SERVER_SKILLS_CAPABILITY] : []),
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
+        ...(clientPage ? [CLIENT_PAGE_CAPABILITY] : []),
       ],
     };
     // Journey and manual skill admission require the member's interactive

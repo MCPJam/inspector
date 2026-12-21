@@ -27,6 +27,11 @@ export function clientPageSwarmsEnabled(trustedBearer: string): Promise<boolean>
   return rolloutEnabled("client-page-swarms", trustedBearer, true);
 }
 
+/** Eval runs draw the client page. Internal accounts only, by email, as for swarm runs. */
+export function clientPageEvalsEnabled(trustedBearer: string): Promise<boolean> {
+  return rolloutEnabled("client-page-evals", trustedBearer, true);
+}
+
 async function rolloutEnabled(flag: string, trustedBearer: string, byEmail = false): Promise<boolean> {
   const token = trustedBearer.replace(/^Bearer /i, "");
   let subject: string | undefined;

@@ -26,3 +26,14 @@ export interface ClientPageStamp {
    */
   bundle: string;
 }
+
+/**
+ * The stamp a record kept, such as an eval iteration's metadata, which its
+ * turn traces then carry; absent when it kept none or a malformed one.
+ */
+export function readClientPageStamp(value: unknown): ClientPageStamp | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const version = "version" in value ? value.version : undefined;
+  const bundle = "bundle" in value ? value.bundle : undefined;
+  return typeof version === "string" && typeof bundle === "string" ? { version, bundle } : undefined;
+}

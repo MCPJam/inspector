@@ -55,10 +55,10 @@ import {
   resolveFrozenRunGradingMode,
 } from "../../services/evals/grading-mode.js";
 import {
-  startSuiteRunWithRecorder,
   type EvalRunProvenance,
   type SuiteRunRecorder,
 } from "../../services/evals/recorder";
+import { readEvalClientPageSwitch, startSuiteRunOnItsPage } from "../../services/evals/eval-client-page.js";
 import {
   captureToolSnapshotForEvalAuthoring,
   storeReplayConfig,
@@ -3007,7 +3007,8 @@ export async function prepareEvalRun(
     // source: execute this, not the request's `mode`.
     mode: runMode,
     evalServerSkills: committedEvalServerSkills,
-  } = await startSuiteRunWithRecorder({
+    clientPage,
+  } = await startSuiteRunOnItsPage(bearerNow(convexAuthToken), {
     convexClient,
     ...(experiment ? { experiment } : {}),
     ...(request.manualSkills ? { manualSkills: request.manualSkills, manualStartClient } : {}),
@@ -3572,6 +3573,7 @@ export async function prepareEvalRun(
       ...(runToolDescriptionOverride
         ? { toolDescriptionOverride: runToolDescriptionOverride }
         : {}),
+      ...(clientPage && { clientPage }),
     });
   };
 
@@ -4374,6 +4376,8 @@ export async function runEvalTestCaseWithManager(
     return quickRunResponse(replay.iteration, true, replay.repetitions);
   }
 
+  // A quick run has no run row to record its page on: its iterations do.
+  const clientPage = await readEvalClientPageSwitch(bearerNow(convexAuthToken));
   let quickResult: Awaited<ReturnType<typeof runEvalSuiteWithAiSdk>>;
   try {
     quickResult = await runEvalSuiteWithAiSdk({
@@ -4402,6 +4406,7 @@ export async function runEvalTestCaseWithManager(
       harnessRuntimeVenue: prepared.harnessRuntimeVenue,
       ...(toolPolicy ? { toolPolicy } : {}),
       ...environmentExecutionOptions(prepared),
+      ...(clientPage && { clientPage }),
     });
   } catch (error) {
     // The runner's setup (tool loading, tool-policy checks) threw before any
@@ -4773,6 +4778,8 @@ export async function streamEvalTestCaseWithManager(
     });
   }
 
+  // A quick run has no run row to record its page on: its iterations do.
+  const clientPage = await readEvalClientPageSwitch(bearerNow(convexAuthToken));
   // Mirror runEvalSuiteWithAiSdk: when a host policy is present, fetch the
   // full tool set (including app-only) so the policy can both filter and
   // count drops honestly. Without this, app-only tools are pre-stripped by
@@ -4908,6 +4915,7 @@ export async function streamEvalTestCaseWithManager(
           ...(toolPolicy ? { toolPolicy } : {}),
           toolSignals: streamToolSignals,
           environment: runtimeEnvironment,
+          ...(clientPage && { clientPage }),
           // Environment runs: the committed rows (the runner creates none),
           // the environment id, and the frozen skill channels.
           ...(() => {

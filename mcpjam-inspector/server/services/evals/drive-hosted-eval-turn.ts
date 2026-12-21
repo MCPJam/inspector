@@ -210,6 +210,8 @@ export interface DriveHostedEvalTurnParams {
    *  The runner's post-loop verdict gate reads those failures. */
   widgetChecks?: ScriptedWidgetCheck[];
   browser: BrowserSessionContext;
+  /** On the client page, the tools the eval surface lets the model have (`run-client-page.ts`). */
+  admitTools?: <T>(tools: Record<string, T>) => Record<string, T>;
   prepared: PrepareChatV2Result;
   modelDefinition: ModelDefinition;
   /** Canonical model id override for the wire payload (wallet/quota keys). */
@@ -628,11 +630,12 @@ export async function driveHostedEvalTurn(
   // tools ride the same wrap so `computer` / `finish_widget` executions
   // land as tool spans in the trace UI like every other local tool.
   const traceCtx = createAiSdkEvalTraceContext(params.runStartedAt);
-  const mergedTools = {
+  const merged = {
     ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, params.toolPolicyGate),
   };
+  const mergedTools = params.admitTools?.(merged) ?? merged;
   const tracedTools = wrapToolSetForEvalTrace(
     params.toolPolicyGate
       ? params.toolPolicyGate.wrap(mergedTools)

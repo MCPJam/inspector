@@ -1,5 +1,7 @@
 import type { BrowserSessionContext } from "../browser-session-context";
 import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
+import { ClientPageSetupError } from "../../utils/browser-harness/client-page-run";
+import { clientPageAppsEnabled } from "./eval-client-page.js";
 import {
   createClientDecisionLog,
   withClientDecisionLog,
@@ -12,6 +14,12 @@ import { executeSteps } from "./step-executor";
 type ClientControlOptions = {
   bearer: string;
   eligible: boolean;
+  /**
+   * The iteration is on the client page, which builds on the shared client
+   * interface: its run read both at its start (`eval-client-page.ts`), so
+   * the iteration doesn't read the interface again.
+   */
+  clientPage?: true;
   hasSavedAnswers: boolean;
   host: Parameters<BrowserSessionContext["startWorkspace"]>[0]["host"];
   servers: readonly { id: string; name: string }[];
@@ -78,14 +86,15 @@ async function runWithClientControls(
   // fits, so its case needs the card and the rules' driver without rules.
   const hasModelApprovals = hasRules || agentCanApprove(params.steps, options);
   if (!options.eligible && !hasModelApprovals) return executeSteps(params);
-  if (!await sharedInterfaceEnabled(options.bearer)) {
+  if (!options.clientPage && !await sharedInterfaceEnabled(options.bearer)) {
     // No client interface to show a card on, but the case's rules still
     // decide its calls: a deny rule must keep its tool from running.
     return hasRules
       ? withCaseToolApprovals(params, undefined, options, decisions, () => executeSteps(params))
       : executeSteps(params);
   }
-  const discoverApps = options.eligible && await sharedInterfaceAppsEnabled(options.bearer);
+  const appsEnabled = options.clientPage ? clientPageAppsEnabled : sharedInterfaceAppsEnabled;
+  const discoverApps = options.eligible && await appsEnabled(options.bearer);
   try {
     await browser.startWorkspace({
       host: options.host,
@@ -94,9 +103,13 @@ async function runWithClientControls(
       hasClientDecisions: options.hasSavedAnswers || hasApprovals || hasModelApprovals,
       signal: options.signal,
     });
-  } catch {
+  } catch (error) {
     if (options.signal?.aborted || params.isAborted?.()) {
       return { state: params.state, cancelled: true, setupFailure: false };
+    }
+    // A run stops rather than show its client another way, as a swarm session does.
+    if (error instanceof ClientPageSetupError) {
+      return { state: params.state, iterationError: error.message, setupFailure: true };
     }
     return {
       state: params.state,

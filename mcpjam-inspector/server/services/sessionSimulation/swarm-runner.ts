@@ -997,7 +997,7 @@ async function runJourneyFanOut(
       // PostHog flag is the one switch; there is no deployment env var. A
       // target on the client page keeps the read its run made at launch, so
       // none of its sessions leaves the page mid-run.
-      const clientPage = opts.clientPage === true && drawsClientPage(target) ? runClientPage(target) : undefined;
+      const clientPage = opts.clientPage === true && drawsClientPage(target) ? runClientPage(target, "swarms") : undefined;
       const personaClientActions = clientPage !== undefined || await sharedInterfaceEnabled(`Bearer ${bearer}`);
       // On the client page, every connection the target makes, its setup and
       // grounding too, advertises what its client presents, as the Playground's do.
