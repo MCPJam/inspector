@@ -45,6 +45,8 @@ import {
   describeSwarmAttemptFailure,
   providerLabelForModelId,
 } from "./session-rate-limit";
+import { GoalRunClientPage } from "./swarm-run-client-page";
+import type { RunClientPage } from "@/lib/client-page-labels";
 
 export type SwarmMatrixCellOutcome =
   "pending" | "running" | "succeeded" | "failed" | "rate_limited";
@@ -364,6 +366,7 @@ export function SwarmLiveStreamPane({
   onOpenCompleted,
   fillHeight = false,
   autoFollowing = false,
+  clientPage,
 }: {
   selection: SwarmMatrixSelection | null;
   stream: JourneyRunStreamState;
@@ -386,6 +389,8 @@ export function SwarmLiveStreamPane({
    * that clicking a session stops it.
    */
   autoFollowing?: boolean;
+  /** The client page the selected session's goal run recorded, where the caller reads it. */
+  clientPage?: RunClientPage;
 }) {
   // Match playground default: Chat while the stream is live.
   const [viewMode, setViewMode] = useState<TraceViewMode>("chat");
@@ -572,10 +577,11 @@ export function SwarmLiveStreamPane({
       data-testid="swarm-live-pane"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-2">
           <p className="truncate text-[12px] font-semibold">
             Session #{selection.sessionIndex + 1}
           </p>
+          <GoalRunClientPage page={clientPage} />
         </div>
         <span className="inline-flex items-center gap-1.5 shrink-0">
           {autoFollowing ? (

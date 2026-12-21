@@ -223,6 +223,7 @@ import {
   type EvalExportDraftInput,
 } from "@/lib/evals/eval-export";
 import { sameRunTarget } from "@/lib/eval-target-key";
+import { runClientPages } from "@/lib/client-page-labels";
 import { useAppRouteContext } from "@/lib/app-route-context";
 import { readImportDialogResume } from "@/lib/import-dialog-resume";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
@@ -1445,6 +1446,17 @@ export function SuiteIterationsView({
       : null;
   // A pair URL can name a base outside the loaded history pages.
   const compareBase = useSelectedRun(suite._id, selectedCompareBaseRunId);
+  // The client page of each run this view already holds a record of, for the
+  // run page's label and the notes beside its comparisons.
+  const clientPages = useMemo(
+    () =>
+      runClientPages([
+        ...detailRows.runsById.values(),
+        selectedRunDetails,
+        compareBase.run,
+      ]),
+    [detailRows.runsById, selectedRunDetails, compareBase.run],
+  );
 
   // Resolve namedHostId → display name for any run-detail / list views
   // that want to surface which host a run was triggered against. The project
@@ -2601,6 +2613,7 @@ export function SuiteIterationsView({
                 <EvaluateRunPage
                   preview={!!previewOrigin}
                   suiteName={suite.name}
+                  clientPages={clientPages}
                   ciTarget={
                     projectId
                       ? { projectId, suiteId: suite._id }
@@ -2662,6 +2675,7 @@ export function SuiteIterationsView({
                     <EvaluateRunContent
                       projectId={projectId}
                       suiteName={suite.name}
+                      clientPages={clientPages}
                       run={selectedRunDetails}
                       iterations={caseGroupsForSelectedRun}
                       allIterations={allIterations}
@@ -3010,6 +3024,7 @@ export function SuiteIterationsView({
                   <RunDiffView
                     baseRunId={selectedCompareBaseRunId}
                     compareRunId={selectedRunDetails._id}
+                    clientPages={clientPages}
                     onBackToRun={() =>
                       openResult(
                         suite._id,

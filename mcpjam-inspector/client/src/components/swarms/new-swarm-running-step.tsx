@@ -80,6 +80,7 @@ import {
   type SwarmLaunchRow,
 } from "./swarm-launch-progress";
 import { clientDisplayName } from "@/lib/client-display-name";
+import { runClientPage, type RunClientPage } from "@/lib/client-page-labels";
 import { SwarmConversationRail } from "./swarm-conversation-rail";
 
 export type SwarmLaunchedRun = {
@@ -124,6 +125,8 @@ type RunLiveSnapshot = {
   /** Per-attempt outcomes from `journeyRunAttempts` — the authority on how a
    * cell actually went (see `resolveSwarmCellOutcome`). */
   attempts: JourneyRunAttempt[];
+  /** The client page the run recorded, read from the bridge's own run read. */
+  clientPage: RunClientPage;
 };
 
 type RunningSelection = SwarmMatrixSelection & {
@@ -389,6 +392,7 @@ function RunLiveBridge({
       targets: attributed.targets,
       sessionsPerTarget: attributed.sessionsPerTarget,
       attempts: run.attempts ?? [],
+      clientPage: runClientPage(run),
     });
   }, [hostName, onSnapshot, run, runId, sessionResults, stream]);
 
@@ -696,6 +700,7 @@ export function NewSwarmRunningStep({
             );
           }) &&
           prev.sessionsPerTarget === snapshot.sessionsPerTarget &&
+          prev.clientPage === snapshot.clientPage &&
           prev.stream === snapshot.stream &&
           prev.columns.length === snapshot.columns.length &&
           prev.columns.every(
@@ -1662,6 +1667,7 @@ export function NewSwarmRunningStep({
           attempt={selectedAttempt}
           fallbackTrace={fallbackTrace}
           runStatus={selectedRunStatus}
+          clientPage={selection ? snapshots[selection.runId]?.clientPage : undefined}
           // The session, not just "somewhere else". This used to hand the pane
           // `onLeave`, which threw away the session it was called with and left
           // the viewer on the flat Sessions list hunting for the transcript

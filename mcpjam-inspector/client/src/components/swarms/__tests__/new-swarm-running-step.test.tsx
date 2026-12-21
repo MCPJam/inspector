@@ -607,6 +607,26 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(chips[0]).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("names the client page the selected session's goal run recorded, from the run it already reads", async () => {
+    runQueryState.run = {
+      ...runFixture,
+      runnerCapabilities: ["harness-execution", "client-page:1"],
+    };
+    await renderPaneAndSelectSession();
+    const pane = await screen.findByTestId("swarm-live-pane");
+    expect(within(pane).getByTestId("swarm-run-client-page")).toHaveTextContent(
+      "Client page v1",
+    );
+  });
+
+  it("adds nothing beside the session for a goal run with no record", async () => {
+    runQueryState.run = { ...runFixture, runnerCapabilities: ["harness-execution"] };
+    await renderPaneAndSelectSession();
+    const pane = await screen.findByTestId("swarm-live-pane");
+    expect(pane).toHaveTextContent(/Session #1/i);
+    expect(within(pane).queryByTestId("swarm-run-client-page")).toBeNull();
+  });
+
   /**
    * The window cubic found: a session whose run just ended is still in the SSE
    * buffer, so `fallbackTrace` wins the merge — and the swarm stream emits no
