@@ -112,7 +112,29 @@ describe("EvalExportModal", () => {
     ).toBeDisabled();
     expect(
       screen.getByText(
-        /only available when the suite targets exactly one MCP server/i,
+        "For suites with multiple servers, open SDK code to copy or download the test file.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the no-server message when the suite has no servers configured", () => {
+    renderWithProviders(
+      <EvalExportModal
+        {...baseProps}
+        suite={{
+          ...baseProps.suite,
+          environment: { servers: [] },
+        }}
+        serverEntries={{}}
+      />,
+    );
+
+    expect(
+      screen.getByRole("tab", { name: "Prompt for agent" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Prompt for agent needs exactly one suite server, but this suite does not have a server configured yet.",
       ),
     ).toBeInTheDocument();
   });

@@ -251,7 +251,7 @@ export function EvalExportModal({
     }
 
     if (serverIds.length > 1) {
-      return "Prompt for agent is only available when the suite targets exactly one MCP server.";
+      return "For suites with multiple servers, open SDK code to copy or download the test file.";
     }
 
     return null;
