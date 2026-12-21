@@ -1,0 +1,262 @@
+import { describe, expect, it, vi } from "vitest";
+import { clientSessionContractSuite } from "../../../shared/client-session/contract-suite";
+import type {
+  ClientIntent,
+  ClientIntentInput,
+  SessionView,
+} from "../../../shared/client-session/types";
+import type { HarnessPresentation } from "../../../shared/unattended-workspace";
+import {
+  createRunClientSession,
+  modelPageView,
+  runMessages,
+  type RunWorkspaceActions,
+} from "../run-client-session";
+
+clientSessionContractSuite("run client session", (now) => {
+  let workspaceId = "run";
+  const executions: ClientIntent[] = [];
+  const adapter = createRunClientSession({
+    sessionId: "run",
+    surface: "swarms",
+    now,
+    presentation: () => ({ sharedWorkspace: { id: workspaceId } }),
+    perform: vi.fn(),
+    ended: () => false,
+  });
+  let clear = () => {};
+  return {
+    session: adapter.session,
+    executions,
+    update(state) {
+      // The run's page showing another workspace is a new selection.
+      if (state.selectionId) workspaceId = state.selectionId;
+      if (!state.pending) return;
+      clear();
+      const [item] = state.pending;
+      clear = item
+        ? adapter.present(item, async (decision) => {
+            executions.push(decision);
+          })
+        : () => {};
+    },
+  };
+});
+
+// A client with plugin extensions on, as one whose run shows a catalog has.
+const HOST = { mcpProfile: { apps: { pluginExtensions: { enabled: true } } } };
+const CATALOG = {
+  servers: [
+    {
+      serverId: "parts",
+      name: "Parts",
+      entries: [
+        {
+          kind: "global" as const,
+          toolName: "library",
+          title: "Parts library",
+        },
+      ],
+    },
+  ],
+};
+
+function makeRun(
+  options: {
+    workspace?: RunWorkspaceActions;
+    presentation?: HarnessPresentation;
+    open?: SessionView["apps"]["open"];
+  } = {},
+) {
+  const presentation = options.presentation ?? {
+    sharedWorkspace: { id: "run" },
+    appCatalog: CATALOG,
+  };
+  const perform = vi.fn(async () => {});
+  const run = createRunClientSession({
+    sessionId: "run",
+    host: HOST,
+    surface: "swarms",
+    presentation: () => presentation,
+    openApps: () => options.open ?? [],
+    workspace: options.workspace,
+    perform,
+    ended: () => false,
+  });
+  const dispatch = (input: ClientIntentInput) =>
+    run.session.dispatch({
+      ...input,
+      target: { sessionId: "run", selectionId: "run" },
+      id: crypto.randomUUID(),
+    });
+  return { run, perform, dispatch };
+}
+
+describe("the run page's view", () => {
+  it("shows the transcript's text as messages, bounded as the text projection was", () => {
+    const messages = runMessages({
+      messages: [
+        ...Array.from({ length: 120 }, (_, index) => ({
+          role: "user" as const,
+          text: `turn ${index}`,
+        })),
+        { role: "app" },
+        { role: "assistant", text: "   " },
+        { role: "assistant", text: "x".repeat(9000) },
+      ],
+    });
+    expect(messages).toHaveLength(98);
+    expect(messages[0]).toMatchObject({
+      role: "user",
+      parts: [{ type: "text", text: "turn 23" }],
+    });
+    expect(messages.at(-1)).toMatchObject({
+      role: "assistant",
+      parts: [{ type: "text", text: "x".repeat(8192) }],
+    });
+    expect(new Set(messages.map(({ id }) => id)).size).toBe(messages.length);
+  });
+
+  it("lists the open Apps and the catalog, and offers them only with a workspace to act", () => {
+    const open = [
+      { id: "call-1", serverId: "parts", title: "Parts library", active: true },
+    ];
+    const withWorkspace = makeRun({
+      open,
+      workspace: { open: vi.fn(), select: vi.fn(), close: vi.fn() },
+    }).run.session.view();
+    expect(withWorkspace.apps).toEqual({ entries: CATALOG, open });
+    expect(withWorkspace.capabilities.apps).toEqual({ available: true });
+    expect(
+      makeRun({ open }).run.session.view().capabilities.apps.available,
+    ).toBe(false);
+  });
+
+  it("draws every decision inert on the model's page and keeps the rest", () => {
+    const view = makeRun({
+      workspace: { open: vi.fn(), select: vi.fn(), close: vi.fn() },
+    }).run.session.view();
+    const page = modelPageView(view);
+    for (const group of [
+      "approvals",
+      "questions",
+      "consents",
+      "sign-in",
+      "tasks",
+    ] as const) {
+      expect(page.capabilities[group]).toMatchObject({ available: false });
+    }
+    expect(page.capabilities.apps).toEqual(view.capabilities.apps);
+    expect(page.capabilities.conversation).toEqual(
+      view.capabilities.conversation,
+    );
+    expect({ ...page, capabilities: view.capabilities }).toEqual(view);
+  });
+
+  it("shows the call a pending approval waits on while the decision page makes it", async () => {
+    const { run, perform } = makeRun();
+    let shown: SessionView | undefined;
+    perform.mockImplementation(async () => {
+      shown = run.session.view();
+    });
+    await run.drive({
+      control: {
+        kind: "approval",
+        requestId: "call-9",
+        toolName: "reserve",
+        input: { seat: 12 },
+      },
+      expected: true,
+    });
+    expect(perform).toHaveBeenCalledOnce();
+    expect(shown?.pending).toEqual([
+      {
+        kind: "approval",
+        source: "mcp",
+        requestId: "call-9",
+        ownerId: "run",
+        call: { toolName: "reserve", input: { seat: 12 } },
+      },
+    ]);
+    expect(run.session.view().pending).toEqual([]);
+  });
+});
+
+describe("the run page's intents", () => {
+  it("opens an entry and retries discovery through the workspace", async () => {
+    const workspace = {
+      open: vi.fn(async () => {}),
+      select: vi.fn(),
+      close: vi.fn(),
+    };
+    const { dispatch } = makeRun({ workspace });
+    await expect(
+      dispatch({
+        kind: "open-app",
+        serverId: "parts",
+        toolName: "library",
+        entrypoint: "global",
+      }),
+    ).resolves.toEqual({ ok: true, outcome: "executed" });
+    await expect(
+      dispatch({ kind: "retry-discovery", serverId: "parts" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(workspace.open.mock.calls).toEqual([
+      [
+        {
+          kind: "open-app",
+          serverId: "parts",
+          toolName: "library",
+          entrypoint: "global",
+        },
+      ],
+      [{ kind: "retry-discovery", serverId: "parts" }],
+    ]);
+  });
+
+  it("selects and closes only an open App", async () => {
+    const workspace = {
+      open: vi.fn(),
+      select: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+    };
+    const { dispatch } = makeRun({
+      workspace,
+      open: [
+        {
+          id: "call-1",
+          serverId: "parts",
+          title: "Parts library",
+          active: false,
+        },
+      ],
+    });
+    await expect(
+      dispatch({ kind: "select-app", instanceId: "call-1" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      dispatch({ kind: "close-app", instanceId: "call-1" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      dispatch({ kind: "close-app", instanceId: "gone" }),
+    ).resolves.toEqual({ ok: false, reason: "stale" });
+    expect(workspace.select).toHaveBeenCalledWith("call-1");
+    expect(workspace.close).toHaveBeenCalledOnce();
+  });
+
+  it("refuses the page's intents without a workspace and every message, which no run takes", async () => {
+    const { dispatch } = makeRun();
+    await expect(
+      dispatch({
+        kind: "open-app",
+        serverId: "parts",
+        toolName: "library",
+        entrypoint: "global",
+      }),
+    ).resolves.toEqual({ ok: false, reason: "unsupported" });
+    await expect(dispatch({ kind: "send", text: "hi" })).resolves.toEqual({
+      ok: false,
+      reason: "unsupported",
+    });
+  });
+});

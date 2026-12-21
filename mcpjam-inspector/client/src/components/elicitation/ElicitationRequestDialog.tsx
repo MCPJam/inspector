@@ -93,6 +93,7 @@ export function ElicitationRequestDialog({
   focusWorkspaceId,
   canRestoreFocus,
   paneLabel,
+  inert,
 }: {
   request: HostedElicitationRequestEvent | null;
   onRespond: (answer: {
@@ -105,11 +106,14 @@ export function ElicitationRequestDialog({
   focusWorkspaceId?: string;
   canRestoreFocus?: () => boolean;
   pluginForm?: React.ComponentProps<typeof ElicitationDialog>["pluginForm"];
+  /** A form drawn without taking input; a link to open isn't drawn at all. */
+  inert?: boolean;
 }) {
   // OwnedPluginFormHost must hydrate a private schema before this editor mounts.
   if (!request || request.hasPrivateSchema) return null;
 
   if (request.mode === "url") {
+    if (inert) return null;
     return (
       <UrlElicitationConsent
         request={{
@@ -153,6 +157,7 @@ export function ElicitationRequestDialog({
       loading={loading}
       paneLabel={paneLabel}
       pluginForm={pluginForm}
+      inert={inert}
     />
   );
 }

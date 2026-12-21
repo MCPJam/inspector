@@ -52,6 +52,11 @@ interface ElicitationDialogProps {
   standardMrtr?: boolean;
   focusWorkspaceId?: string;
   canRestoreFocus?: () => boolean;
+  /**
+   * Drawn as the client shows it but taking no input, for a page whose person
+   * answers elsewhere, as a run's decision page does for the model's page.
+   */
+  inert?: boolean;
   /** Explicit trusted extension composition. Ordinary MCP forms retain their controller. */
   pluginForm?: {
     profile: PluginFormProfile;
@@ -86,6 +91,7 @@ export function ElicitationDialog({
   canRestoreFocus,
   pluginForm,
   paneLabel,
+  inert = false,
 }: ElicitationDialogProps) {
   const requestId = elicitationRequest?.requestId;
   const schema = elicitationRequest?.schema;
@@ -244,6 +250,8 @@ export function ElicitationDialog({
   return (
     <Dialog
       open={!!elicitationRequest}
+      // An inert form isn't modal: a modal one would block a page that can't answer it.
+      modal={!inert}
       // × and Escape answer like Cancel, except an expired request closes locally.
       onOpenChange={(open) => {
         if (!open && expired) void onResponse("cancel");
@@ -251,6 +259,7 @@ export function ElicitationDialog({
       }}
     >
       <DialogContent
+        inert={inert}
         // A stray click outside must not discard what the user typed.
         onInteractOutside={(event) => event.preventDefault()}
         onCloseAutoFocus={returnFocus}

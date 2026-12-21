@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { ClientAnalyticsEventName } from "@/shared/analytics-events";
 import type * as ResourcesApi from "@/lib/apis/mcp-resources-api";
 import type * as ResourceTemplatesApi from "@/lib/apis/mcp-resource-templates-api";
@@ -35,6 +35,7 @@ import type * as AskUser from "@/lib/webmcp/ask-user-store";
 import type * as SignIn from "@/lib/auth-challenge-lifecycle";
 import type { presentWidgetAuthChallenge } from "@/lib/auth-challenge-chat";
 import type { AuthChallengeNoticeEvent } from "@/shared/auth-challenge";
+import type { SessionView } from "@/shared/client-session/types";
 
 /** How the surface files a report: what an error tracker indexes. */
 export interface TelemetryReport {
@@ -233,6 +234,12 @@ export interface ClientPageServices {
     usePresentAppChallenge: () => (challenge: AppCallChallenge) => void;
   };
   useMrtrElicitation: () => MrtrElicitation;
+  /**
+   * Draws one of the session's open Apps with the surface's App runtime, in
+   * the box the side panel gives it. Without it the panel lists the App but
+   * can't show it.
+   */
+  renderApp?: (app: SessionView["apps"]["open"][number]) => ReactNode;
 }
 
 /**
@@ -304,7 +311,7 @@ const NO_MRTR: MrtrElicitation = {
  * A surface that provides nothing records nothing, sends nothing, shows no
  * notice and reads every flag as off.
  */
-const NO_SERVICES: ClientPageServices = {
+export const NO_CLIENT_PAGE_SERVICES: ClientPageServices = {
   telemetry: {
     track: () => undefined,
     reportError: () => undefined,
@@ -371,8 +378,9 @@ const NO_SERVICES: ClientPageServices = {
 };
 
 /** Exported for class components, which read it as their `contextType`. */
-export const ClientPageServicesContext =
-  createContext<ClientPageServices>(NO_SERVICES);
+export const ClientPageServicesContext = createContext<ClientPageServices>(
+  NO_CLIENT_PAGE_SERVICES,
+);
 
 /** Gives the parts below it their surface's services. */
 export const ClientPageServicesProvider = ClientPageServicesContext.Provider;
