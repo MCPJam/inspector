@@ -744,6 +744,47 @@ describe("POST /api/v1/projects/:projectId/agent", () => {
     });
   });
 
+  it.each([502, 504] as const)(
+    "maps %i gateway capacity errors to RATE_LIMITED with Retry-After and LimitRefusal v2",
+    async (httpStatus) => {
+      const refusal = {
+        version: 2,
+        code: "mcpjam_rate_limit",
+        category: "platform_capacity",
+        title: "MCPJam's models are busy",
+        summary:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        facts: { retryAfterMs: 30000 },
+        recovery: {
+          version: 2,
+          primaryAction: "retry_after_wait",
+          actor: "time",
+        },
+      };
+      runUnifiedAssistantTurnMock.mockImplementation(async (opts: any) => {
+        opts.onEngineError?.({
+          message:
+            "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+          code: "provider_error",
+          httpStatus,
+          isRetryable: true,
+          retryAfterMs: 30000,
+          refusal,
+        });
+        return okTurnResult({ turnTrace: undefined });
+      });
+      const res = await turnRequest(makeApp(), OK_BODY);
+      expect(res.status).toBe(429);
+      expect(res.headers.get("retry-after")).toBe("30");
+      expect(await res.json()).toMatchObject({
+        code: "RATE_LIMITED",
+        message:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        details: { refusal, retryAfterMs: 30000 },
+      });
+    },
+  );
+
   it("maps other engine failures to INTERNAL_ERROR", async () => {
     runUnifiedAssistantTurnMock.mockResolvedValue(
       okTurnResult({ turnTrace: undefined }),

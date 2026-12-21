@@ -1531,6 +1531,7 @@ agent.post("/projects/:projectId/agent", async (c) => {
           message: string;
           code?: string;
           httpStatus?: number;
+          isRetryable?: boolean;
           retryAfterMs?: number;
           refusal?: Record<string, unknown>;
         }
@@ -1676,6 +1677,7 @@ agent.post("/projects/:projectId/agent", async (c) => {
         message: string;
         code?: string;
         httpStatus?: number;
+        isRetryable?: boolean;
         retryAfterMs?: number;
         refusal?: Record<string, unknown>;
       }) => {
@@ -1766,9 +1768,18 @@ agent.post("/projects/:projectId/agent", async (c) => {
       const message =
         lastEngineError?.message ??
         "Agent turn failed: the engine returned no turn trace.";
+      const isGatewayCapacity =
+        (lastEngineError?.httpStatus === 502 ||
+          lastEngineError?.httpStatus === 504) &&
+        (lastEngineError?.refusal?.category === "platform_capacity" ||
+          (lastEngineError?.code === "provider_error" &&
+            (lastEngineError?.isRetryable === true ||
+              (typeof lastEngineError?.retryAfterMs === "number" &&
+                lastEngineError.retryAfterMs > 0))));
       const rateLimited =
         lastEngineError?.httpStatus === 429 ||
         lastEngineError?.httpStatus === 503 ||
+        isGatewayCapacity ||
         (lastEngineError?.code !== undefined &&
           rateLimitCodes.has(lastEngineError.code)) ||
         rt.classifyFailure(message) === "rate_limited";

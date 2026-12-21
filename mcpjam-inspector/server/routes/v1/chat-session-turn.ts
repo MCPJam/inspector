@@ -1935,6 +1935,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           message: string;
           code?: string;
           httpStatus?: number;
+          isRetryable?: boolean;
           retryAfterMs?: number;
           refusal?: Record<string, unknown>;
           infra?: InfraFailureEvidence;
@@ -2103,6 +2104,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         message: string;
         code?: string;
         httpStatus?: number;
+        isRetryable?: boolean;
         retryAfterMs?: number;
         refusal?: Record<string, unknown>;
         infra?: InfraFailureEvidence;
@@ -2295,9 +2297,17 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         (infraIsNonRetryableSetup
           ? undefined
           : lastEngineError?.infra?.httpStatus);
+      const isGatewayCapacity =
+        (effectiveStatus === 502 || effectiveStatus === 504) &&
+        (lastEngineError?.refusal?.category === "platform_capacity" ||
+          (effectiveCode === "provider_error" &&
+            (lastEngineError?.isRetryable === true ||
+              (typeof lastEngineError?.retryAfterMs === "number" &&
+                lastEngineError.retryAfterMs > 0))));
       const rateLimited =
         effectiveStatus === 429 ||
         effectiveStatus === 503 ||
+        isGatewayCapacity ||
         (effectiveCode !== undefined && rateLimitCodes.has(effectiveCode)) ||
         runtime.classifyFailure(message) === "rate_limited";
       captureTurnEvent(c, {
