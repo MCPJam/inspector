@@ -5,7 +5,10 @@
  */
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { MCPClientManager } from "@mcpjam/sdk";
@@ -15,7 +18,9 @@ import {
   type ConformanceTriggerOptions,
   type ConformanceTriggerSettings,
 } from "../src/lib/events-conformance-trigger.js";
-import { errorOf, runCli } from "./support/task-cli-harness.js";
+import { startEventsFixture } from "../../sdk/tests/support/events-fixture.js";
+import { mintTestCertificate, trustingFetch } from "../../sdk/tests/support/events-tls.js";
+import { errorOf, httpTarget, jsonOf, runCli } from "./support/task-cli-harness.js";
 
 interface Seen {
   method?: string;
@@ -184,4 +189,312 @@ test("trigger URL connection refused warns and does not throw", async () => {
 
 test("no trigger flags builds no trigger", () => {
   assert.equal(buildConformanceTrigger({}, collectors().ctx, NO_CONNECTION), undefined);
+});
+
+// ---------------------------------------------------------------------------
+// Secrets never reach the output
+// ---------------------------------------------------------------------------
+
+test("a URL with a username or password is rejected without echoing it", () => {
+  for (const triggerUrl of ["http://alice:PWSECRET@127.0.0.1:1/x?token=QSECRET", "http://alice@127.0.0.1:1/x"]) {
+    assert.throws(
+      () => assertConformanceTriggerOptions({ triggerUrl }),
+      (error: Error) => {
+        assert.match(error.message, /must not contain a username or password/);
+        assert.doesNotMatch(error.message, /PWSECRET|QSECRET|alice/);
+        return true;
+      },
+    );
+  }
+});
+
+test("an invalid URL error does not echo the raw value", () => {
+  assert.throws(
+    () => assertConformanceTriggerOptions({ triggerUrl: "http://u:PWSECRET@[bad/?token=QSECRET" }),
+    (error: Error) => {
+      assert.match(error.message, /--trigger-url is not a valid URL/);
+      assert.doesNotMatch(error.message, /PWSECRET|QSECRET/);
+      return true;
+    },
+  );
+});
+
+test("CLI rejects credentials in --trigger-url before connecting and does not print them", async () => {
+  const run = await runCli([
+    "events",
+    "conformance",
+    "--trigger-url",
+    "http://user:PWSECRET@127.0.0.1:1/x?token=QSECRET",
+    ...httpTarget("http://127.0.0.1:9/mcp"),
+  ]);
+  assert.equal(run.exitCode, 2, run.stderr);
+  assert.doesNotMatch(run.stdout + run.stderr, /PWSECRET|QSECRET/);
+});
+
+test("connection refused warns with the error code and never the query string", async () => {
+  const target = await startTarget(200);
+  const url = target.url.replace("token=abc", "token=QSECRET");
+  await target.close();
+  const { ctx, warnings, statuses } = collectors();
+  await buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e");
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]!, /ECONNREFUSED/);
+  assert.doesNotMatch(warnings.join("\n") + statuses.join("\n"), /QSECRET/);
+});
+
+test("non-2xx warns without the query string", async () => {
+  const target = await startTarget(503);
+  try {
+    const { ctx, warnings, statuses } = collectors();
+    const url = target.url.replace("token=abc", "token=QSECRET");
+    await buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e");
+    assert.match(warnings[0]!, /HTTP 503/);
+    assert.doesNotMatch(warnings.join("\n") + statuses.join("\n"), /QSECRET/);
+  } finally {
+    await target.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Redirects, timeout, cleanup
+// ---------------------------------------------------------------------------
+
+for (const status of [301, 302, 303, 307, 308]) {
+  test(`a ${status} redirect warns, is not followed and is not success`, async () => {
+    const landing = await startTarget(200);
+    const redirecting = createServer((req, res) => {
+      req.resume();
+      res.statusCode = status;
+      res.setHeader("location", landing.url);
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+    const { port } = redirecting.address() as AddressInfo;
+    try {
+      const { ctx, warnings } = collectors();
+      await buildConformanceTrigger(
+        { triggerUrl: `http://127.0.0.1:${port}/go?token=QSECRET`, triggerBody: '{"a":1}' },
+        ctx,
+        NO_CONNECTION,
+      )!("e");
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0]!, new RegExp(`HTTP ${status}`));
+      assert.match(warnings[0]!, /does not follow redirects/);
+      assert.doesNotMatch(warnings[0]!, /QSECRET|token=abc/);
+      assert.deepEqual(landing.seen, [], "the redirect target must not be requested");
+    } finally {
+      await new Promise<void>((resolve) => redirecting.close(() => resolve()));
+      await landing.close();
+    }
+  });
+}
+
+test("a hung endpoint times out with the configured limit", async () => {
+  const hung = createServer(() => {
+    // Never respond.
+  });
+  await new Promise<void>((resolve) => hung.listen(0, "127.0.0.1", resolve));
+  const { port } = hung.address() as AddressInfo;
+  try {
+    const { ctx, warnings } = collectors();
+    await buildConformanceTrigger(
+      { triggerUrl: `http://127.0.0.1:${port}/x` },
+      ctx,
+      NO_CONNECTION,
+      { timeoutMs: 100 },
+    )!("e");
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /timed out after 100ms/);
+  } finally {
+    hung.closeAllConnections();
+    await new Promise<void>((resolve) => hung.close(() => resolve()));
+  }
+});
+
+test("a rejected body cancel does not turn a successful trigger into a failure", async () => {
+  const target = await startTarget(200);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    const response = new Response("ok", { status: 200 });
+    Object.defineProperty(response, "body", {
+      value: { cancel: () => Promise.reject(new Error("cancel failed")) },
+    });
+    return response;
+  }) as typeof fetch;
+  try {
+    const { ctx, warnings } = collectors();
+    await buildConformanceTrigger({ triggerUrl: target.url }, ctx, NO_CONNECTION)!("e");
+    assert.deepEqual(warnings, []);
+  } finally {
+    globalThis.fetch = realFetch;
+    await target.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// --trigger-tool (moved into this module)
+// ---------------------------------------------------------------------------
+
+test("trigger tool calls the tool with the parsed args and warns on isError or a throw", async () => {
+  const calls: Array<{ serverId: string; tool: string; args: unknown }> = [];
+  let mode: "ok" | "isError" | "throw" = "ok";
+  const manager = {
+    executeTool: async (serverId: string, tool: string, args: unknown) => {
+      calls.push({ serverId, tool, args });
+      if (mode === "throw") throw new Error("boom");
+      return mode === "isError" ? { isError: true } : {};
+    },
+  } as unknown as MCPClientManager;
+  const { ctx, warnings, statuses } = collectors();
+  const trigger = buildConformanceTrigger(
+    { triggerTool: "make_order", triggerArgs: '{"total":150}' },
+    ctx,
+    { manager, serverId: "srv" },
+  )!;
+  await trigger("order.created");
+  assert.deepEqual(calls, [{ serverId: "srv", tool: "make_order", args: { total: 150 } }]);
+  assert.match(statuses[0]!, /Triggering order\.created with tool make_order/);
+  assert.deepEqual(warnings, []);
+  mode = "isError";
+  await trigger("order.created");
+  assert.match(warnings[0]!, /make_order returned isError: true/);
+  mode = "throw";
+  await trigger("order.created");
+  assert.match(warnings[1]!, /make_order failed: boom/);
+});
+
+// ---------------------------------------------------------------------------
+// Through the real CLI
+// ---------------------------------------------------------------------------
+
+function writeCertificate(): { dir: string; cert: string; key: string } {
+  const certificate = mintTestCertificate();
+  const dir = mkdtempSync(path.join(tmpdir(), "mcpjam-trigger-url-"));
+  const cert = path.join(dir, "cert.pem");
+  const key = path.join(dir, "key.pem");
+  writeFileSync(cert, certificate.cert);
+  writeFileSync(key, certificate.key, { mode: 0o600 });
+  return { dir, cert, key };
+}
+
+const DELIVERY_CHECKS = [
+  "events-delivery-signature",
+  "events-webhook-id-equals-event-id",
+  "events-subscription-id-header",
+  "events-delivery-content-type",
+  "events-delivery-body-size",
+];
+
+/**
+ * Runs `mcpjam events conformance` with --trigger-url pointing at a local
+ * endpoint that makes the events fixture emit an event, the way a real
+ * upstream trigger would. The delivery checks only pass if the CLI wired the
+ * trigger into the runner.
+ */
+async function conformanceViaTriggerUrl(bodyFlag: (dir: string) => { args: string[]; input?: string }) {
+  const files = writeCertificate();
+  const fixture = await startEventsFixture({ deliveryFetch: trustingFetch(mintTestCertificate()) });
+  const bodies: string[] = [];
+  const trigger = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      bodies.push(Buffer.concat(chunks).toString("utf8"));
+      fixture
+        .emit("comment.created", { document_id: "doc_c", comment_id: "c1", text: "conformance" })
+        .then(() => {
+          res.statusCode = 204;
+          res.end();
+        });
+    });
+  });
+  await new Promise<void>((resolve) => trigger.listen(0, "127.0.0.1", resolve));
+  const { port } = trigger.address() as AddressInfo;
+  try {
+    const body = bodyFlag(files.dir);
+    const run = await runCli(
+      [
+        "events",
+        "conformance",
+        "--event-args",
+        'comment.created={"document_id":"doc_c"}',
+        "--tls-cert",
+        files.cert,
+        "--tls-key",
+        files.key,
+        "--trigger-url",
+        `http://127.0.0.1:${port}/emit`,
+        ...body.args,
+        ...httpTarget(fixture.url),
+      ],
+      body.input,
+    );
+    return { run, bodies };
+  } finally {
+    trigger.closeAllConnections();
+    await new Promise<void>((resolve) => trigger.close(() => resolve()));
+    await fixture.close();
+    rmSync(files.dir, { recursive: true, force: true });
+  }
+}
+
+function assertDeliveryChecksPassed(run: { exitCode: number; stdout: string; stderr: string }) {
+  assert.equal(run.exitCode, 0, run.stderr);
+  const result = jsonOf(run) as { outcome: string; checks: Array<{ id: string; status: string }> };
+  assert.equal(result.outcome, "passed");
+  for (const id of DELIVERY_CHECKS) {
+    assert.equal(result.checks.find((check) => check.id === id)?.status, "passed", id);
+  }
+}
+
+test("--trigger-url through the CLI makes the fixture emit, so the delivery checks run and pass", async () => {
+  const { run, bodies } = await conformanceViaTriggerUrl(() => ({ args: [] }));
+  assertDeliveryChecksPassed(run);
+  assert.ok(bodies.length >= 1, "the trigger endpoint was called");
+  assert.ok(bodies.every((body) => body === ""));
+});
+
+test("--trigger-body - reads the body from stdin", async () => {
+  const { run, bodies } = await conformanceViaTriggerUrl(() => ({
+    args: ["--trigger-body", "-"],
+    input: '{"total":150}',
+  }));
+  assertDeliveryChecksPassed(run);
+  assert.ok(bodies.length >= 1);
+  assert.ok(bodies.every((body) => body === '{"total":150}'));
+});
+
+test("--trigger-body @file reads the body from a file", async () => {
+  const { run, bodies } = await conformanceViaTriggerUrl((dir) => {
+    const file = path.join(dir, "body.json");
+    writeFileSync(file, '{"total":7}');
+    return { args: ["--trigger-body", `@${file}`] };
+  });
+  assertDeliveryChecksPassed(run);
+  assert.ok(bodies.length >= 1);
+  assert.ok(bodies.every((body) => body === '{"total":7}'));
+});
+
+test("--trigger-tool with --trigger-args - still reads stdin once and connects", async () => {
+  const fixture = await startEventsFixture({});
+  try {
+    const run = await runCli(
+      [
+        "events",
+        "conformance",
+        "--checks",
+        "events-capability-declared",
+        "--trigger-tool",
+        "any_tool",
+        "--trigger-args",
+        "-",
+        ...httpTarget(fixture.url),
+      ],
+      '{"a":1}',
+    );
+    assert.doesNotMatch(run.stderr, /stdin was already consumed/);
+    assert.equal(run.exitCode, 0, run.stderr);
+  } finally {
+    await fixture.close();
+  }
 });
