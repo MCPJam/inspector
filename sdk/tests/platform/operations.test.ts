@@ -2582,9 +2582,19 @@ describe("operation catalog consistency", () => {
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
     get_eval_coverage: { project: "p" },
-    explore_eval_goals: { project: "p", requestId: "r",personaId:"a",input:{manualGoal:"Plan"} },
+    explore_eval_goals: {
+      project: "p",
+      requestId: "r",
+      personaId: "a",
+      input: { manualGoal: "Plan" },
+    },
     review_eval_goals: { project: "p", requestId: "r" },
-    decide_eval_goal: { project: "p", requestId: "r",suggestionId:"manual",decision:{action:"reject"} },
+    decide_eval_goal: {
+      project: "p",
+      requestId: "r",
+      suggestionId: "manual",
+      decision: { action: "reject" },
+    },
     plan_eval_benchmark: { project: "p", suiteId: "s", repetitions: 1 },
     run_eval_benchmark: {
       project: "p",

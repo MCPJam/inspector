@@ -744,7 +744,8 @@ export class EvalSuite {
     options: RunOptions,
     groupEvents?: EvalRunEvents
   ): Promise<EvalSuiteResult> {
-    if (groupEvents) return this.runCases(scope, executor, options, groupEvents);
+    if (groupEvents)
+      return this.runCases(scope, executor, options, groupEvents);
     const iterations = options.iterations ?? this.defaults.iterations!;
     const observerErrors = new EvalObserverErrors();
     const events = new EvalRunEvents(

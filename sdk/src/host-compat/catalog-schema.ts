@@ -288,12 +288,18 @@ function requiresUnknownHarness(host: unknown): boolean {
 }
 
 export const hostCompatCatalogSchema = z.object({
-  hostsById: z.preprocess((hosts) => {
-    if (!hosts || typeof hosts !== "object" || Array.isArray(hosts)) return hosts;
-    return Object.fromEntries(
-      Object.entries(hosts).filter(([, host]) => !requiresUnknownHarness(host))
-    );
-  }, z.record(z.string(), hostCatalogHostSchema)),
+  hostsById: z.preprocess(
+    (hosts) => {
+      if (!hosts || typeof hosts !== "object" || Array.isArray(hosts))
+        return hosts;
+      return Object.fromEntries(
+        Object.entries(hosts).filter(
+          ([, host]) => !requiresUnknownHarness(host)
+        )
+      );
+    },
+    z.record(z.string(), hostCatalogHostSchema)
+  ),
 });
 
 /** The wire envelope around a catalog document. `source` is annotated by the

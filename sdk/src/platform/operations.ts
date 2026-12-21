@@ -173,7 +173,11 @@ import {
   expireMockSignInOperation,
   listMockSignInsOperation,
 } from "./mock-sign-in-operations.js";
-import { exploreEvalGoalsOperation, reviewEvalGoalsOperation, decideEvalGoalOperation } from "./goal-discovery.js";
+import {
+  exploreEvalGoalsOperation,
+  reviewEvalGoalsOperation,
+  decideEvalGoalOperation,
+} from "./goal-discovery.js";
 import { getEvalCoverageOperation } from "./eval-coverage.js";
 import {
   planEvalBenchmarkOperation,

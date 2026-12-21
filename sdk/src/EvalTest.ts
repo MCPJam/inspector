@@ -1317,7 +1317,9 @@ export class EvalTest {
             // number over a truncated run means nothing. A gating judge skipped
             // here fails closed by default, which is the correct reading of "the
             // gate never ran".
-            const executionStatus = lastAttemptTimedOut ? "timed_out" : "failed";
+            const executionStatus = lastAttemptTimedOut
+              ? "timed_out"
+              : "failed";
             iteration.executed(attempts, {
               status: controller.signal.aborted ? "cancelled" : executionStatus,
               prompts: failedPromptResults,
