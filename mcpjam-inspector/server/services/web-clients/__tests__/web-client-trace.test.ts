@@ -221,7 +221,7 @@ describe("withTurnCalls", () => {
   });
 
   describe("a receipt the backend keeps under its own id, with no tool use id to join on", () => {
-    const receipt = (ledgerEntryId: string, toolName = "search"): WebToolCall => ({
+    const receipt = (ledgerEntryId: string, toolName = "search", extra: Partial<WebToolCall> = {}): WebToolCall => ({
       toolName,
       match: "time-only",
       ledgerEntryId,
@@ -229,6 +229,7 @@ describe("withTurnCalls", () => {
       input: { q: ledgerEntryId },
       forwardedAt: "2026-11-20T08:00:01.000Z",
       settledAt: "2026-11-20T08:00:02.000Z",
+      ...extra,
     });
     const answer = { isError: false, result: { hits: 1 }, at: 2 };
 
@@ -248,6 +249,21 @@ describe("withTurnCalls", () => {
         [{ q: "channel-1" }, 2],
         [{ q: "backend-2" }, 3],
       ]);
+    });
+
+    it("takes a record of its own server's tool, not a same-named tool on another server", () => {
+      const calls = withTurnCalls(
+        [receipt("backend-1", "search", { serverId: "orders" }), receipt("backend-2", "search", { serverId: "billing" })],
+        [raw("channel-1", "search", { serverId: "billing", outcome: answer })],
+      );
+      expect(calls.map((call) => [call.serverId, call.outcome?.at])).toEqual([
+        ["orders", undefined],
+        ["billing", 2],
+      ]);
+      // A call or record with no known server still pairs by tool, as before.
+      const unknown = withTurnCalls([receipt("backend-3")], [raw("channel-3", "search", { serverId: "billing", outcome: answer })]);
+      expect(unknown).toHaveLength(1);
+      expect(unknown[0]?.outcome).toEqual(answer);
     });
 
     it("does not take a record that names its own tool use id, or one of another tool", () => {

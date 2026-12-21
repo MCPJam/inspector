@@ -191,7 +191,8 @@ export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly
   // A receipt the backend keeps under its own id, for a vendor that sends no
   // tool use id (ChatGPT), has nothing to join on. Its record pairs with it by
   // tool, in order, before the conversation's narrated calls, and never with a
-  // call another record already took.
+  // call another record already took, nor one on another server that has a
+  // tool of the same name.
   for (const raw of [...unused]) {
     if (raw.toolUseId) continue;
     const index = joined.findIndex(
@@ -200,6 +201,7 @@ export function withTurnCalls(calls: readonly WebToolCall[], turnCalls: readonly
         joinable(call) &&
         call.state !== undefined &&
         !call.toolUseId &&
+        (!call.serverId || !raw.serverId || call.serverId === raw.serverId) &&
         call.toolName === raw.toolName,
     );
     const partner = joined[index];
