@@ -16,9 +16,10 @@ describe("LiveTraceRawEmptyState", () => {
       within(root).getByTestId("raw-empty-sample-preview"),
     ).toBeInTheDocument();
     expect(within(root).getByTestId("trace-raw-view-mock")).toBeInTheDocument();
-    expect(screen.getByText(/Sample raw request/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/system prompt, tool definitions/i),
+      screen.getByText(
+        /Example of the JSON payload sent to the model \(system prompt, tool definitions, and chat messages, including model replies and tool results\)\. Your live request appears after you send a message\./,
+      ),
     ).toBeInTheDocument();
   });
 });

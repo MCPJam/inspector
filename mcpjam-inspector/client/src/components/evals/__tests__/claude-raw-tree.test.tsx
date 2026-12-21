@@ -146,7 +146,9 @@ describe("Claude Code Raw", () => {
     );
     toggle("only");
     expect(container.textContent).toContain("toolNames");
-    expect(container.textContent).not.toMatch(/Catalog|capturedRequests|Sample raw request/);
+    expect(container.textContent).not.toMatch(
+      /Catalog|capturedRequests|Example of the JSON payload sent to the model/,
+    );
   });
 
   it("labels empty definitions and generated previews separately", () => {
