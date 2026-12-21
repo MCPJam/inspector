@@ -30,6 +30,7 @@ import { UITools, ToolUIPart, DynamicToolUIPart } from "ai";
 
 import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
+import { useInClientPage } from "@/components/client-workspace/in-client-page";
 import { type DisplayMode } from "@/stores/ui-playground-store";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
@@ -62,6 +63,7 @@ import {
 } from "@/lib/client-config-v2";
 import { filterSafeExternalLinkUrls } from "@/lib/safe-external-url";
 import { TextPart } from "./text-part";
+import { ToolSignInLinks } from "./tool-sign-in-links";
 import { HarnessAgentActivity } from "../harness-agent-activity";
 import { HarnessLiveOutput } from "../harness-live-output";
 import { ToolRunNotes } from "../tool-run-notes";
@@ -275,6 +277,8 @@ export function ToolPart({
   const devtools = useClientPageDevtools();
   const CspWorkbench = devtools?.view("tool-debug-tabs");
   const hideDiagnosticsUI = minimalMode || !CspWorkbench;
+  // A client page shows a command's sign-in where the person can act on it.
+  const showSignIn = useInClientPage() && hideDiagnosticsUI;
   const hideAppControls = isDenied;
   const [userExpanded, setUserExpanded] = useState(false);
   const isExpanded = !hideDiagnosticsUI && userExpanded;
@@ -1092,6 +1096,7 @@ export function ToolPart({
       </div>
 
       <ToolResourceAttachments result={rawResultData} serverId={resourceServerId} />
+      {showSignIn ? <ToolSignInLinks output={rawResultData} /> : null}
       {webSearchRefusalCode ? (
         <WebSearchRefusalNotice code={webSearchRefusalCode} />
       ) : null}

@@ -236,6 +236,119 @@ describe("ClientPage", () => {
     }
   });
 
+  it("draws a server's sign-in as the client's card, answered through the session", () => {
+    const { fake, dispatch } = makePage();
+    const request = { ownerId: "parts", requestId: "parts#1" };
+    act(() =>
+      fake.update({
+        pending: [
+          { kind: "sign-in", ...request, serverId: "parts", serverName: "Parts" },
+        ],
+        capabilities: {
+          ...fake.session.view().capabilities,
+          "sign-in": { available: true },
+        },
+      }),
+    );
+    const card = screen.getByRole("region", { name: "Sign in to Parts" });
+    expect(card).toHaveTextContent("Parts needs you to sign in.");
+    fireEvent.click(within(card).getByRole("button", { name: "Connect" }));
+    expect(dispatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "sign-in", request, action: "open" }),
+    );
+    // The conversation stays: the card sits in it, not over it.
+    expect(
+      within(screen.getByRole("region", { name: "Conversation" })).getByText(
+        "Here is the library.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("tells the person why a reply failed", () => {
+    const { fake } = makePage();
+    act(() =>
+      fake.update({
+        notices: [{ id: "reply-failed", message: "Couldn't get a reply." }],
+      }),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Couldn't get a reply.",
+    );
+  });
+
+  it("keeps a message the session didn't take in the composer", async () => {
+    const { dispatch } = makePage();
+    dispatch.mockResolvedValue({ ok: false, reason: "refused" });
+    const composer = screen.getByPlaceholderText("Message…");
+    fireEvent.change(composer, { target: { value: "Find a bolt" } });
+    await act(async () => {
+      fireEvent.submit(composer.closest("form")!);
+    });
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "send", text: "Find a bolt" }),
+    );
+    expect(composer).toHaveValue("Find a bolt");
+  });
+
+  it("draws a live chat's tool approval in its card and decides it through the session", () => {
+    const fake = createFakeClientSession();
+    fake.update({
+      messages: [
+        {
+          id: "m1",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-reserve_seat",
+              toolCallId: "call-9",
+              input: { seat: 12 },
+              state: "approval-requested",
+              approval: { id: "approval-9" },
+            },
+          ],
+        },
+      ],
+      pending: [
+        {
+          kind: "approval",
+          source: "mcp",
+          ownerId: "call-9",
+          requestId: "approval-9",
+        },
+      ],
+    });
+    const dispatch = vi.spyOn(fake.session, "dispatch");
+    render(
+      <ClientPage
+        session={fake.session}
+        services={{
+          ...NO_CLIENT_PAGE_SERVICES,
+          useLiveChat: () => ({
+            toolsMetadata: {},
+            toolServerMap: {},
+            updateModelContext: vi.fn(),
+            optionalServers: {
+              servers: [{ serverId: "maps", serverName: "Maps", useOAuth: true }],
+              add: vi.fn(),
+            },
+          }),
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "decide",
+        approved: true,
+        request: { ownerId: "call-9", requestId: "approval-9" },
+      }),
+    );
+    // The study's optional servers stay addable from the composer.
+    expect(
+      screen.getByRole("button", { name: "Add optional server" }),
+    ).toBeInTheDocument();
+  });
+
   it("gives a shell the same parts to lay out itself", () => {
     const fake = createFakeClientSession();
     fake.update({

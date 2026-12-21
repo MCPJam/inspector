@@ -574,6 +574,8 @@ export interface UseChatSessionOptions {
     responses: Record<string, MrtrElicitationResponse>,
     origin: { chatSessionId: string; messages: readonly UIMessage[] },
   ) => void;
+  /** Told of each failed reply as it fails, for a surface that answers some itself. */
+  onError?: (error: Error) => void;
   /** A card's saved choice; its connection and settings remain authoritative. */
   pickedModelSelection?: RequestedModelSelection;
   selectionIntent?: "picked" | "inherit";
@@ -2604,6 +2606,7 @@ export function useChatSession(
     return () => { release(); for (const answer of answers.values()) answer.dispose(); answers.clear(); };
   }, [inlineFormOutcomes]);
   const onMrtrRoundAnsweredRef = useRef(options.onMrtrRoundAnswered);
+  const onErrorRef = useRef(options.onError);
   const [mrtrResumeOutcomes] = useState(createMrtrResumeOutcomes);
   const mrtrResumeSenderRef = useRef<
     | ((
@@ -4913,6 +4916,7 @@ export function useChatSession(
       mrtrResumeOutcomes.fail(error);
       inlineFormOutcomes.fail(error);
       handleChatError(error);
+      onErrorRef.current?.(error);
     },
     // Records whether the turn was aborted, for `consumeTurnAborted`. Runs in
     // the SDK's `finally` — after `setStatus({ status: "ready" })` but before
@@ -5648,6 +5652,7 @@ export function useChatSession(
   );
   mrtrResumeSenderRef.current = submitMrtrResume;
   onMrtrRoundAnsweredRef.current = options.onMrtrRoundAnswered;
+  onErrorRef.current = options.onError;
 
   // SEP-2350: hold chat-triggered scope step-ups for the duration of the turn.
   //

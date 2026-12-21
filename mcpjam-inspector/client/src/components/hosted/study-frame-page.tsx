@@ -14,28 +14,32 @@ import type { ScenarioTaskItem } from "@/types/chatUi";
 
 type StepProps = ComponentProps<typeof StudyStep>;
 
+/** The switches a study session reads once: the frame, and the client page in it. */
+type StudyFlag = "study-frame" | "client-page-user-testing";
+
 /** Beside the consent latch, in the same per-tab, per-study scope. */
-export function studyFrameStorageKey(scenarioId: string): string {
-  return `scenario-study-frame-${scenarioId}`;
+export function studyFlagStorageKey(flag: StudyFlag, scenarioId: string): string {
+  return `scenario-${flag}-${scenarioId}`;
 }
 
 /**
- * Whether this study shows the study frame (`study-frame`). The first answer
- * is kept per study in `sessionStorage`, so neither a flag change nor a
- * reload swaps the page under a tester. A flag that hasn't answered yet shows
- * today's page and keeps nothing, until a session starts there without it:
- * then "off" is kept, as for a flag that never answers.
+ * Whether `flag` is on for this study. The first answer is kept per study in
+ * `sessionStorage`, so neither a flag change nor a reload swaps the page
+ * under a tester. A flag that hasn't answered yet shows today's page and
+ * keeps nothing, until a session starts there without it: then "off" is
+ * kept, as for a flag that never answers.
  */
-function useStudyFrameEnabled(
+function useKeptStudyFlag(
+  flagKey: StudyFlag,
   scenarioId: string | null,
   sessionStarted: boolean,
 ): boolean {
-  const flag = useFeatureFlagEnabled("study-frame");
+  const flag = useFeatureFlagEnabled(flagKey);
   // The page's own copy of the decision, which holds where storage refuses it.
   const decided = useRef<{ scenarioId: string; on: boolean } | null>(null);
   if (!scenarioId) return flag === true;
   if (decided.current?.scenarioId === scenarioId) return decided.current.on;
-  const key = studyFrameStorageKey(scenarioId);
+  const key = studyFlagStorageKey(flagKey, scenarioId);
   const kept = readKept(key);
   const on =
     kept !== null ? kept === "1" : (flag ?? (sessionStarted ? false : undefined));
@@ -66,8 +70,8 @@ function keep(key: string, on: boolean): boolean {
 
 /**
  * The study page's frame, from the page's own state, when `study-frame` is
- * on for this study: the bar's contents, and the step that takes the stage
- * until the session is ready.
+ * on for this study: the bar's contents, the step that takes the stage until
+ * the session is ready, and whether the stage then holds the client page.
  */
 export function useStudyFramePage(page: {
   session: ScenarioSession | null;
@@ -87,7 +91,7 @@ export function useStudyFramePage(page: {
   tasks: readonly ScenarioTaskItem[];
   onCopyLink?: () => void;
   onReturnToStudy: () => void;
-}): { frame: StudyFrameProps | null; step: ReactNode } {
+}): { frame: StudyFrameProps | null; step: ReactNode; clientPage: boolean } {
   const { session, link, introGate, oauth, tasks } = page;
   const scenarioId = session?.payload.scenarioId ?? null;
   const stage = useStudyStage({
@@ -102,8 +106,14 @@ export function useStudyFramePage(page: {
   // or skipped, the model ready, the tools answered. On today's page the
   // composer is open to the tester by then.
   const started = page.landingReady && stage === "session";
-  const enabled = useStudyFrameEnabled(scenarioId, started);
-  if (!enabled) return { frame: null, step: null };
+  const enabled = useKeptStudyFlag("study-frame", scenarioId, started);
+  // The client page takes the frame's stage, so only a framed session keeps it.
+  const clientPage = useKeptStudyFlag(
+    "client-page-user-testing",
+    enabled ? scenarioId : null,
+    started,
+  );
+  if (!enabled) return { frame: null, step: null, clientPage: false };
 
   const preview = session?.surface === "preview";
   return {
@@ -134,6 +144,7 @@ export function useStudyFramePage(page: {
           oauth={oauth}
         />
       ),
+    clientPage,
   };
 }
 

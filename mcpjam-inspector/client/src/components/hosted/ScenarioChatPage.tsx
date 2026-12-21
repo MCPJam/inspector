@@ -8,7 +8,7 @@ import { Loader2, Link2Off, ShieldX } from "lucide-react";
 import { DetailBackLink } from "@/components/shared/detail-page-header";
 import { toast } from "@/lib/toast";
 import { Button } from "@mcpjam/design-system/button";
-import { ScenarioPlaygroundChat } from "@/components/hosted/ScenarioPlaygroundChat";
+import { StudyChat } from "@/components/hosted/study-client-page";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
 import { useApiContext } from "@/hooks/hosted/use-hosted-api-context";
@@ -1504,7 +1504,15 @@ export function ScenarioChatPage({
         {studyFrame.frame ? null : (
           <ScenarioUnreachableServersBanner serverNames={unreachableServerNames} />
         )}
-        <ScenarioPlaygroundChat
+        <StudyChat
+          clientPage={studyFrame.clientPage}
+          // A server that asks mid-session gets the client page's sign-in.
+          signIn={{
+            show: introGate.showAuthPanel,
+            pending: pendingOAuthServers,
+            authorize: authorizeServer,
+            dismiss: introGate.dismissAuthPanel,
+          }}
           connectedOrConnectingServerConfigs={scenarioServerConfigs}
           selectedServerNames={sessionServersActive.map(
             (server) => server.serverName,
@@ -1580,7 +1588,7 @@ export function ScenarioChatPage({
           onDeclineConsent={
             isPreviewSurface ? handleReturnToStudy : introGate.declineConsent
           }
-          showAuthPanel={introGate.showAuthPanel}
+          showAuthPanel={introGate.showAuthPanel && !studyFrame.clientPage}
           pendingOAuthServers={pendingOAuthServers}
           authorizeServer={authorizeServer}
           isFinishingOAuth={isFinishingOAuth}

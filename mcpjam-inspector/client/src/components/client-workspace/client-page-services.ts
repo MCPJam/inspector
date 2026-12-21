@@ -36,6 +36,8 @@ import type * as SignIn from "@/lib/auth-challenge-lifecycle";
 import type { presentWidgetAuthChallenge } from "@/lib/auth-challenge-chat";
 import type { AuthChallengeNoticeEvent } from "@/shared/auth-challenge";
 import type { SessionView } from "@/shared/client-session/types";
+import type { McpToolResultImageRenderingPolicy } from "@/lib/client-config-v2";
+import type { WidgetModelContextUpdate } from "@/lib/widget-model-context";
 
 /** How the surface files a report: what an error tracker indexes. */
 export interface TelemetryReport {
@@ -166,6 +168,31 @@ export type MrtrElicitation = Pick<
 >;
 
 /**
+ * A chat the surface runs live, for the parts that draw its real transcript
+ * and composer: which App draws each tool's result, where an App's context
+ * for the model's next turn goes, and the servers the person may still add.
+ */
+export interface LiveChat {
+  /** Each tool's `_meta`, by name: it names the App, if any, that draws a result. */
+  toolsMetadata: Record<string, Record<string, unknown>>;
+  toolServerMap: ToolsApi.ToolServerMap;
+  updateModelContext: (
+    toolCallId: string,
+    context: WidgetModelContextUpdate["context"],
+  ) => void;
+  mcpToolResultImageRendering?: McpToolResultImageRenderingPolicy;
+  optionalServers?: {
+    servers: Array<{ serverId: string; serverName: string; useOAuth: boolean }>;
+    add: (serverId: string) => void;
+  };
+  /** Whose project and servers the composer's voice input is transcribed for. */
+  voiceInput?: {
+    context?: { projectId?: string | null; selectedServerIds?: string[] };
+    authHeaders?: Record<string, string>;
+  };
+}
+
+/**
  * What a surface provides its client page. The session says what the user
  * sees and can do; these are how the page reaches the surface around it, and
  * the state the surface's chat session keeps outside its messages until the
@@ -234,6 +261,8 @@ export interface ClientPageServices {
     usePresentAppChallenge: () => (challenge: AppCallChallenge) => void;
   };
   useMrtrElicitation: () => MrtrElicitation;
+  /** Undefined where the transcript is text alone, as on the run page. */
+  useLiveChat: () => LiveChat | undefined;
   /**
    * Draws one of the session's open Apps with the surface's App runtime, in
    * the box the side panel gives it. Without it the panel lists the App but
@@ -375,6 +404,7 @@ export const NO_CLIENT_PAGE_SERVICES: ClientPageServices = {
     usePresentAppChallenge: () => ignore,
   },
   useMrtrElicitation: () => NO_MRTR,
+  useLiveChat: ignore,
 };
 
 /** Exported for class components, which read it as their `contextType`. */
