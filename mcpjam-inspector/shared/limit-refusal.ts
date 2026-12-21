@@ -215,23 +215,56 @@ function shouldSuppressCreditDialog(
   return true;
 }
 
-export const ASK_OWNER_EMAIL_NOTICE =
-  "Clicking sends an email to your organization owner on your behalf.";
+export function formatBillingRequestNotice(buttonLabel: string): string {
+  return `${buttonLabel} emails whoever manages billing for your organization.`;
+}
 
 function withAskOwnerNotice(
   summary: string,
   primaryMove: ResolvedLimitMove | null,
   secondaryMove: ResolvedLimitMove | null,
 ): string {
-  const hasAskOwner =
-    primaryMove?.action === "ask_owner" ||
-    secondaryMove?.action === "ask_owner";
-  if (!hasAskOwner) return summary;
-  if (summary.includes(ASK_OWNER_EMAIL_NOTICE)) return summary;
+  const askMove =
+    primaryMove?.action === "ask_owner"
+      ? primaryMove
+      : secondaryMove?.action === "ask_owner"
+        ? secondaryMove
+        : null;
+  if (!askMove) return summary;
+  const notice = formatBillingRequestNotice(askMove.label);
+  if (summary.includes(notice)) return summary;
   const trimmed = summary.trim();
-  if (!trimmed) return ASK_OWNER_EMAIL_NOTICE;
+  if (!trimmed) return notice;
   const separator = /[.!?]$/.test(trimmed) ? " " : ". ";
-  return `${trimmed}${separator}${ASK_OWNER_EMAIL_NOTICE}`;
+  return `${trimmed}${separator}${notice}`;
+}
+
+function stripApiKeySentence(summary: string): string {
+  return summary
+    .replace(/\s*[^.!?]*\bAPI key\b[^.!?]*[.!?]?/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function formatCreditsSummary(
+  summary: string,
+  ctx: LimitViewerContext,
+  primaryMove: ResolvedLimitMove | null,
+  secondaryMove: ResolvedLimitMove | null,
+): string {
+  const hasByok =
+    primaryMove?.action === "use_byok" || secondaryMove?.action === "use_byok";
+  let text = hasByok ? summary.trim() : stripApiKeySentence(summary);
+  if (ctx.plan === "free") {
+    text = text.replace(
+      /for this billing period\.?/gi,
+      "today. Free credits reset daily.",
+    );
+    if (!/reset/i.test(text) && /out of|used all/i.test(text)) {
+      text = `${text.replace(/[.!?]*$/, "")}. Free credits reset daily.`;
+    }
+  }
+  return text;
 }
 
 export function buildLimitCopyMessage(
@@ -286,10 +319,10 @@ function defaultLabelForAction(
       return "View usage";
     case "ask_owner":
       if (refusal.category === "spend_budget") {
-        return "Ask owner";
+        return "Ask to update";
       }
       if (refusal.code === "auto_topup_declined") {
-        return "Ask owner to update card";
+        return "Ask to update card";
       }
       if (ctx.plan === "free" || refusal.category === "plan_limit") {
         return "Request upgrade";
@@ -379,6 +412,7 @@ function resolveMemberPresentation(
   ctx: LimitViewerContext,
   options: {
     title?: string;
+    summaryOverride?: string;
     tone?: "warning" | "error";
     byok: boolean;
     suppressDialog: boolean;
@@ -395,11 +429,16 @@ function resolveMemberPresentation(
     : options.byok
       ? buildMove("use_byok", refusal, ctx)
       : buildMove("copy_message", refusal, ctx);
+  const rawSummary = options.summaryOverride ?? refusal.summary;
+  const baseSummary =
+    refusal.category === "credits" && refusal.code !== "auto_topup_declined"
+      ? formatCreditsSummary(rawSummary, ctx, primaryMove, secondaryMove)
+      : rawSummary;
   return {
     tone: options.tone ?? "warning",
     title: options.title ?? refusal.title,
     whatHappened: withAskOwnerNotice(
-      refusal.summary,
+      baseSummary,
       primaryMove,
       secondaryMove,
     ),
@@ -427,6 +466,9 @@ export function resolveLimitPresentation(
     if (!manager) {
       return resolveMemberPresentation(refusal, ctx, {
         title: "Auto-reload is paused",
+        summaryOverride: byok
+          ? "Your organization's card was declined, so automatic refills are paused. Use your own API key for Playground model calls."
+          : "Your organization's card was declined, so automatic refills are paused.",
         tone: "error",
         byok,
         suppressDialog: false,
@@ -435,7 +477,8 @@ export function resolveLimitPresentation(
     return {
       tone: "error",
       title: "Auto-reload is paused",
-      whatHappened: refusal.summary,
+      whatHappened:
+        "Your organization's card was declined, so automatic refills are paused. Update the card to resume.",
       primaryMove: buildMove("update_card", refusal, ctx, "Update card", billingUrl(ctx)),
       secondaryMove: null,
       tertiaryLink: null,
@@ -514,12 +557,14 @@ export function resolveLimitPresentation(
   // Credits exhaustion / shortfall.
   if (refusal.category === "credits") {
     if (ctx.plan === "guest" || ctx.role === "guest") {
+      const primaryMove = buildMove("sign_in", refusal, ctx, "Create free account");
+      const secondaryMove = buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx));
       return {
         tone: "warning",
         title: refusal.title,
-        whatHappened: refusal.summary,
-        primaryMove: buildMove("sign_in", refusal, ctx, "Create free account"),
-        secondaryMove: buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
+        whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
+        primaryMove,
+        secondaryMove,
         tertiaryLink: null,
         suppressDialog,
       };
@@ -529,12 +574,14 @@ export function resolveLimitPresentation(
       if (!manager) {
         return resolveMemberPresentation(refusal, ctx, { byok, suppressDialog });
       }
+      const primaryMove = buildMove("contact_support", refusal, ctx);
+      const secondaryMove = buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
       return {
         tone: "warning",
         title: refusal.title,
-        whatHappened: refusal.summary,
-        primaryMove: buildMove("contact_support", refusal, ctx),
-        secondaryMove: buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx)),
+        whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
+        primaryMove,
+        secondaryMove,
         tertiaryLink: null,
         suppressDialog,
       };
@@ -544,14 +591,16 @@ export function resolveLimitPresentation(
       if (ctx.role !== "owner") {
         return resolveMemberPresentation(refusal, ctx, { byok, suppressDialog });
       }
+      const primaryMove = buildMove("upgrade_plan", refusal, ctx, "Upgrade to Pro", "/upgrade?plan=pro");
+      const secondaryMove = byok
+        ? buildMove("use_byok", refusal, ctx)
+        : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx));
       return {
         tone: "warning",
         title: refusal.title,
-        whatHappened: refusal.summary,
-        primaryMove: buildMove("upgrade_plan", refusal, ctx, "Upgrade to Pro", "/upgrade?plan=pro"),
-        secondaryMove: byok
-          ? buildMove("use_byok", refusal, ctx)
-          : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
+        whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
+        primaryMove,
+        secondaryMove,
         tertiaryLink: null,
         suppressDialog,
       };
@@ -576,7 +625,7 @@ export function resolveLimitPresentation(
       return {
         tone: "warning",
         title: refusal.title,
-        whatHappened: refusal.summary,
+        whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
         primaryMove,
         secondaryMove,
         tertiaryLink,
@@ -597,7 +646,7 @@ export function resolveLimitPresentation(
     return {
       tone: "warning",
       title: refusal.title,
-      whatHappened: refusal.summary,
+      whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
       primaryMove,
       secondaryMove,
       tertiaryLink: null,

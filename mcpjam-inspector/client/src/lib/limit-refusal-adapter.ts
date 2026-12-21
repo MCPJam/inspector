@@ -118,15 +118,38 @@ export function buildPlatformCapacityRefusal(options?: {
 }): LimitRefusal {
   const hasCooldown =
     typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
-  const waitTitle = hasCooldown
-    ? `Too many requests right now. Try again in ${formatWaitDuration(options.retryAfterMs!)}.`
-    : "Too many requests right now. Try again in a moment.";
+  const waitText = hasCooldown
+    ? `Try again in ${formatWaitDuration(options.retryAfterMs!)}.`
+    : "Try again in a moment.";
   return {
     version: 2,
     code: "mcpjam_rate_limit",
     category: "platform_capacity",
-    title: waitTitle,
-    summary: "",
+    title: "MCPJam's model capacity is busy right now",
+    summary: `${waitText} Your credits weren't charged.`,
+    ...(hasCooldown ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
+    recovery: {
+      version: 2,
+      primaryAction: "retry_after_wait",
+      actor: "time",
+    },
+  };
+}
+
+export function buildEvalLaunchRateLimitRefusal(options?: {
+  retryAfterMs?: number;
+}): LimitRefusal {
+  const hasCooldown =
+    typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
+  const waitText = hasCooldown
+    ? `Wait ${formatWaitDuration(options.retryAfterMs!)} before starting another run.`
+    : "Wait a moment before starting another run.";
+  return {
+    version: 2,
+    code: "EVAL_RATE_LIMITED",
+    category: "rate_limit",
+    title: "Too many eval runs started at once",
+    summary: waitText,
     ...(hasCooldown ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
     recovery: {
       version: 2,
@@ -355,16 +378,9 @@ export function extractEvaluateLaunchLimitRefusal(
       targetUrl: meta.targetUrl,
     });
   }
-  if (
-    meta.code === "mcpjam_rate_limit" ||
-    meta.code === "RATE_LIMITED" ||
-    meta.status === 429 ||
-    /too\s+many\s+requests|rate[- ]limit(?:ed)?|\b429\b/i.test(combined)
-  ) {
-    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
-    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
-    return buildPlatformCapacityRefusal({
-      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
+  if (meta.code === "generation_rate_limited") {
+    return buildGenerationRateLimitRefusal({
+      retryAfterMs: meta.retryAfterMs,
       summary: fallbackMessage || meta.message,
     });
   }
@@ -373,10 +389,24 @@ export function extractEvaluateLaunchLimitRefusal(
       summary: fallbackMessage || meta.message,
     });
   }
-  if (meta.code === "generation_rate_limited") {
-    return buildGenerationRateLimitRefusal({
-      retryAfterMs: meta.retryAfterMs,
+  if (meta.code === "mcpjam_rate_limit") {
+    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
+    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
+    return buildPlatformCapacityRefusal({
+      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
       summary: fallbackMessage || meta.message,
+    });
+  }
+  if (
+    meta.code === "EVAL_RATE_LIMITED" ||
+    meta.code === "RATE_LIMITED" ||
+    meta.status === 429 ||
+    /too\s+many\s+requests|rate[- ]limit(?:ed)?|\b429\b/i.test(combined)
+  ) {
+    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
+    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
+    return buildEvalLaunchRateLimitRefusal({
+      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
     });
   }
   return null;
