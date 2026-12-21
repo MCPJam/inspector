@@ -71,17 +71,17 @@ beforeEach(() => {
 
 describe("the launch's read of the switch", () => {
   it("draws the client page only where the shared interface it builds on is on too", async () => {
-    await expect(readClientPageSwitch("jwt")).resolves.toBe(true);
+    await expect(readClientPageSwitch("jwt", "swarms")).resolves.toBe(true);
     expect(pageSwitch).toHaveBeenCalledWith("Bearer jwt");
     expect(sharedInterface).toHaveBeenCalledWith("Bearer jwt");
 
     sharedInterface.mockResolvedValue(false);
-    await expect(readClientPageSwitch("jwt")).resolves.toBe(false);
+    await expect(readClientPageSwitch("jwt", "swarms")).resolves.toBe(false);
   });
 
   it("doesn't ask about the shared interface for a run off the client page", async () => {
     pageSwitch.mockResolvedValue(false);
-    await expect(readClientPageSwitch("jwt")).resolves.toBe(false);
+    await expect(readClientPageSwitch("jwt", "swarms")).resolves.toBe(false);
     expect(sharedInterface).not.toHaveBeenCalled();
   });
 
@@ -115,7 +115,7 @@ describe("which targets draw the client page", () => {
 
 describe("a session on the client page", () => {
   it("advertises what the client presents, as the Playground's connections do", () => {
-    const { mcpCapabilities } = runClientPage(TARGET);
+    const { mcpCapabilities } = runClientPage(TARGET, "swarms");
     expect(mcpCapabilities).toEqual(
       resolveClientPresentation(TARGET, "playground").mcpCapabilities,
     );
@@ -127,12 +127,12 @@ describe("a session on the client page", () => {
   });
 
   it("gives its Apps the client's profile and presented host context", () => {
-    expect(runClientPage(TARGET).client).toEqual({
+    expect(runClientPage(TARGET, "swarms").client).toEqual({
       mcpProfile: TARGET.mcpProfile,
       hostContext: resolveClientPresentation(TARGET, "swarms").hostContext,
     });
     // The run's snapshot pins no saved host context, so it gets the defaults.
-    expect(runClientPage(TARGET).client.hostContext).toMatchObject({
+    expect(runClientPage(TARGET, "swarms").client.hostContext).toMatchObject({
       theme: "light",
       locale: "en-US",
       timeZone: "UTC",
@@ -140,7 +140,7 @@ describe("a session on the client page", () => {
   });
 
   it("stamps each turn with the page's version and the bundle's hash, within the backend's bounds", () => {
-    const { stamp } = runClientPage(TARGET);
+    const { stamp } = runClientPage(TARGET, "swarms");
     expect(stamp).toEqual({
       version: CLIENT_PAGE_VERSION,
       bundle: HARNESS_CLIENT_PAGE_BUNDLE_HASH,
@@ -159,7 +159,7 @@ describe("a session on the client page", () => {
       computer: { _toolOwner: "run" },
       search_flights: { _serverId: "flights" },
     };
-    expect(Object.keys(runClientPage(TARGET).admitTools(tools))).toEqual([
+    expect(Object.keys(runClientPage(TARGET, "swarms").admitTools(tools))).toEqual([
       "web_search",
       "widget_tools",
       "computer",
@@ -204,7 +204,7 @@ describe("V18: the model's tool names in a swarm run and in the Playground, same
       logScope: "sessionSimulation",
     });
     try {
-      const run = runClientPage(TARGET).admitTools({
+      const run = runClientPage(TARGET, "swarms").admitTools({
         ...serverTools,
         ...resolveHostTools(
           { builtInToolIds },

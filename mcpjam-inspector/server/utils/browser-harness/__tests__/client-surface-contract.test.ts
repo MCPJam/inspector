@@ -100,26 +100,18 @@ function probe({ page, harness }: RunPageFixture): PageProbe {
   };
 }
 
-/** A swarm run's page: the client page, presenting the run's client. */
-async function swarmRunPage(): Promise<PageProbe> {
+/** A run's page on the client page, presenting the run's client as `surface` resolves it. */
+async function clientRunPage(surface: "swarms" | "evals"): Promise<PageProbe> {
   return probe(
     await openRunPage({
       appHtml: await appDocumentHtml(SEAT_MAP_APP),
       hostStyle: CLIENT.hostStyle,
-      clientPage: { client: runClientPage(CLIENT).client },
+      clientPage: { client: runClientPage(CLIENT, surface).client },
     }),
   );
 }
-
-/** An eval run's page today: the run page that isn't the client page. */
-async function todaysRunPage(): Promise<PageProbe> {
-  return probe(
-    await openRunPage({
-      appHtml: await appDocumentHtml(SEAT_MAP_APP),
-      hostStyle: CLIENT.hostStyle,
-    }),
-  );
-}
+const swarmRunPage = () => clientRunPage("swarms");
+const evalRunPage = () => clientRunPage("evals");
 
 type Coverage =
   /** On the client page: its top-level page, from the fixture session. */
@@ -176,12 +168,9 @@ const CONTRACT: Record<ClientSurfaceId, Coverage> = {
     ],
   },
   swarms: { page: "client-page", open: swarmRunPage },
-  evals: {
-    page: "today",
-    switchesIn: "PR 12",
-    coveredBy: ["e2e/visual/run-page.spec.ts"],
-    open: todaysRunPage,
-  },
+  // Behind `client-page-evals`; the eval engine's own runs on the page are
+  // `services/evals/__tests__/eval-client-page.chromium.test.ts`.
+  evals: { page: "client-page", open: evalRunPage },
   api: { page: "no-screen", surface: "api" },
   events: { page: "no-screen", surface: "events" },
   "real-client-harness-runs": { page: "vendor-client" },
@@ -263,7 +252,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("surfaces with a screen", () => {
       const page = await open(coverage);
       seen.set(id, await Promise.all(CLIENT_PARTS.map((part) => page.count(part))));
     }
-    expect([...seen.keys()]).toContain("swarms");
+    expect([...seen.keys()]).toEqual(expect.arrayContaining(["swarms", "evals"]));
     for (const [id, parts] of seen) {
       expect(parts, `${id} shows every client part once`).toEqual(CLIENT_PARTS.map(() => 1));
     }
@@ -291,7 +280,7 @@ describe.each(surfacesOn("no-screen"))("%s, with no screen", (id) => {
 
   it("advertises the capabilities the client presents in a swarm run and in the Playground", () => {
     const { clientCapabilities } = noScreenPresentation(surface, CLIENT);
-    expect(clientCapabilities).toEqual(runClientPage(CLIENT).mcpCapabilities);
+    expect(clientCapabilities).toEqual(runClientPage(CLIENT, "swarms").mcpCapabilities);
     expect(clientCapabilities).toEqual(
       resolveClientPresentation(CLIENT, "playground").mcpCapabilities,
     );
@@ -309,7 +298,7 @@ describe.each(surfacesOn("no-screen"))("%s, with no screen", (id) => {
     expect(offered).toEqual(["web_search", "search_flights"]);
     // The same tools a swarm run's model gets, less the run's own.
     expect(
-      Object.keys(runClientPage(CLIENT).admitTools(tools)).filter(
+      Object.keys(runClientPage(CLIENT, "swarms").admitTools(tools)).filter(
         (name) => !["widget_tools", "computer"].includes(name),
       ),
     ).toEqual(offered);

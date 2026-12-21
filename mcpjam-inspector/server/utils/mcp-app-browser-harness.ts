@@ -1,7 +1,7 @@
 import { driveClientControl, type ScriptedClientAction } from "./browser-harness/drive-client-control";
 import { ModelInputGate, OUTSIDE_APP } from "./browser-harness/model-input-gate";
 import { appDocument, scriptedTarget } from "./browser-harness/app-frames";
-import { listWorkspaceEntries, openWorkspaceEntry, workspaceEntryFor, type WorkspaceEntry } from "./browser-harness/host-controls";
+import { listWorkspaceEntries, openWorkspaceEntry, recordedAppPanelControl, workspaceEntryFor, type WorkspaceEntry } from "./browser-harness/host-controls";
 import { ClientPageSetupError, type ClientPageRun, type PageHostIntent } from "./browser-harness/client-page-run";
 import { DEFAULT_BROWSER_HOST_CAPABILITIES } from "./browser-host-capabilities.js";
 import { MAX_RECORDED_APP_BROWSER_STEPS } from "@mcpjam/sdk/contract";
@@ -1746,6 +1746,12 @@ export class McpAppBrowserHarness {
     try {
       switch (step.kind) {
         case "click": {
+          // A recording made on today's page keeps its App panel targets on the client page.
+          const recorded = this.clientPage && recordedAppPanelControl(step);
+          if (recorded) {
+            if (recorded === "Show app") await this.selectMountedWidget(input.toolCallId, true);
+            break;
+          }
           if (step.target.scope === "host") {
             const name = await this.visibleHostAppControl();
             if (

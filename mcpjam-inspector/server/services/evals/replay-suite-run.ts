@@ -9,10 +9,8 @@ import { managerAccountsAtRun } from "../../utils/mcp-connections.js";
 import { freezeEvalRunWebAccounts } from "../web-clients/web-client-run.js";
 import { runEvalSuiteWithAiSdk } from "../evals-runner.js";
 import { caseJobKey } from "./case-jobs.js";
-import {
-  startSuiteRunWithRecorder,
-  type SuiteRunRecorder,
-} from "./recorder.js";
+import type { SuiteRunRecorder } from "./recorder.js";
+import { startSuiteRunOnItsPage } from "./eval-client-page.js";
 import {
   buildReplayManager,
   captureToolSnapshotForEvalAuthoring,
@@ -212,7 +210,8 @@ export async function prepareSuiteReplayFromRun(
       // A replay names no mode; the backend keeps the source run's.
       mode: runMode,
       executionBudgets: runExecutionBudgets,
-    } = await startSuiteRunWithRecorder({
+      clientPage,
+    } = await startSuiteRunOnItsPage(convexAuthToken, {
       convexClient,
       suiteId: replayMetadata.suiteId,
       notes,
@@ -395,6 +394,7 @@ export async function prepareSuiteReplayFromRun(
                 "Replaying this run does not carry its Project Environment through to the runner. Update the backend and retry." }),
           ...(replayToolPolicy ? { toolPolicy: replayToolPolicy } : {}),
           pinnedSkillSource: frozenSkills.pinnedSkillSource,
+          ...(clientPage && { clientPage }),
         });
       },
       cleanup,

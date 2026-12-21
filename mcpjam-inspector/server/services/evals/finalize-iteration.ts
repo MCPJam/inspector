@@ -89,6 +89,7 @@ import type { AgentActivityAssessment } from "./agent-activity.js";
 import type { PlatformGateEvidence } from "./platform-gate-rows.js";
 import { statusAfterRecording, type RecordingOutcome } from "./recording-outcome.js";
 import { refusedVendorVideoMeta, withholdsVendorVideoMeta } from "./vendor-video-meta.js";
+import { readClientPageStamp } from "../../../shared/client-page-version";
 
 /**
  * The canonical lifecycle vocabulary, imported rather than re-spelled: this
@@ -1441,6 +1442,8 @@ export async function finalizeEvalIteration(
     }
   }
 
+  // The client page the iteration drew, which each turn carries beside `engineVersion`.
+  const clientPage = readClientPageStamp(metadata?.clientPage);
   const fanout = await persistEvalTraceFanout({
     convexClient,
     ...(params.attemptId ? { attemptId: params.attemptId } : {}),
@@ -1452,6 +1455,7 @@ export async function finalizeEvalIteration(
           : {}),
       },
     } : {}),
+    ...(clientPage && { clientPage }),
     iterationId,
     iterationStartedAt: startedAt,
     messages,
