@@ -285,6 +285,12 @@ function defaultLabelForAction(
     case "view_usage":
       return "View usage";
     case "ask_owner":
+      if (refusal.category === "spend_budget") {
+        return "Ask owner";
+      }
+      if (refusal.code === "auto_topup_declined") {
+        return "Ask owner to update card";
+      }
       if (ctx.plan === "free" || refusal.category === "plan_limit") {
         return "Request upgrade";
       }
@@ -380,10 +386,7 @@ function resolveMemberPresentation(
     preferSwitchHarness?: boolean;
   },
 ): ResolvedLimitPresentation {
-  const askLabel =
-    ctx.plan === "free" || refusal.category === "plan_limit"
-      ? "Request upgrade"
-      : "Request credits";
+  const askLabel = defaultLabelForAction("ask_owner", refusal, ctx);
   const primaryMove = options.preferSwitchHarness
     ? buildMove("switch_harness", refusal, ctx)
     : buildMove("ask_owner", refusal, ctx, askLabel);
@@ -477,6 +480,17 @@ export function resolveLimitPresentation(
       refusal.title && !/out of mcpjam credits/i.test(refusal.title)
         ? refusal.title
         : "Organization spend limit reached";
+    if (ctx.plan === "guest" || ctx.role === "guest") {
+      return {
+        tone: "warning",
+        title: capTitle,
+        whatHappened: refusal.summary,
+        primaryMove: null,
+        secondaryMove: null,
+        tertiaryLink: null,
+        suppressDialog: false,
+      };
+    }
     if (!manager) {
       return resolveMemberPresentation(refusal, ctx, {
         title: capTitle,
