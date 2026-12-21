@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SuiteRunReview } from "../suite-run-review";
 import { UnifiedFindingsPanel } from "@/components/shared/actionable-insights/unified-findings-panel";
+import { extractGenerationLimitRefusal } from "@/lib/limit-refusal-adapter";
 import type { EvalCase, EvalSuite } from "../../evals/types";
 
 const suite: EvalSuite = {
@@ -54,6 +55,21 @@ describe("Evaluate LimitNotice live wiring", () => {
     expect(
       screen.queryByRole("button", { name: "Use own API key" }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  });
+
+  it("classifies generation_rate_limited HTTP 429 as daily generation plan limit, not generic platform 429", () => {
+    const refusal = extractGenerationLimitRefusal(
+      {
+        code: "generation_rate_limited",
+        status: 429,
+        message: "Daily generation limit reached.",
+      },
+      "Daily generation limit reached.",
+    );
+    expect(refusal?.category).toBe("plan_limit");
+    expect(refusal?.title).toBe("Daily generation limit reached");
+    expect(refusal?.recovery.primaryAction).toBe("upgrade_plan");
   });
 
   it("renders disabled cooldown countdown and disables Start run on 429 launch throttle", async () => {

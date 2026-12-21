@@ -449,7 +449,7 @@ export function SuiteRunReviewContent({
     <Button
       className="w-full"
       variant="outline"
-      disabled={startDisabled || cooldownBlocked}
+      disabled={startDisabled || cooldownBlocked || Boolean(limitRefusal)}
       onClick={() => void start("replay")}
       {...(nonReplayableCount ? { "aria-describedby": replayWarningId } : {})}
     >
@@ -746,7 +746,7 @@ export function SuiteRunReviewContent({
             )}
           <Button
             className="w-full"
-            disabled={startDisabled || cooldownBlocked}
+            disabled={startDisabled || cooldownBlocked || Boolean(limitRefusal)}
             onClick={() => void start("run")}
           >
             {startingAction === "run" ? (

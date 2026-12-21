@@ -378,16 +378,9 @@ export function extractEvaluateLaunchLimitRefusal(
       targetUrl: meta.targetUrl,
     });
   }
-  if (
-    meta.code === "mcpjam_rate_limit" ||
-    meta.code === "RATE_LIMITED" ||
-    meta.status === 429 ||
-    /too\s+many\s+requests|rate[- ]limit(?:ed)?|\b429\b/i.test(combined)
-  ) {
-    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
-    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
-    return buildPlatformCapacityRefusal({
-      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
+  if (meta.code === "generation_rate_limited") {
+    return buildGenerationRateLimitRefusal({
+      retryAfterMs: meta.retryAfterMs,
       summary: fallbackMessage || meta.message,
     });
   }
@@ -396,10 +389,24 @@ export function extractEvaluateLaunchLimitRefusal(
       summary: fallbackMessage || meta.message,
     });
   }
-  if (meta.code === "generation_rate_limited") {
-    return buildGenerationRateLimitRefusal({
-      retryAfterMs: meta.retryAfterMs,
+  if (meta.code === "mcpjam_rate_limit") {
+    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
+    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
+    return buildPlatformCapacityRefusal({
+      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
       summary: fallbackMessage || meta.message,
+    });
+  }
+  if (
+    meta.code === "EVAL_RATE_LIMITED" ||
+    meta.code === "RATE_LIMITED" ||
+    meta.status === 429 ||
+    /too\s+many\s+requests|rate[- ]limit(?:ed)?|\b429\b/i.test(combined)
+  ) {
+    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
+    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
+    return buildEvalLaunchRateLimitRefusal({
+      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
     });
   }
   return null;
