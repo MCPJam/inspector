@@ -648,7 +648,7 @@ describe("Sentry Replay waits for analytics consent", () => {
 });
 
 it("removes OAuth callback URLs and breadcrumbs from recovery alerts only", async () => {
-  const { captureSentryMessage } = await import("../sentry");
+  const { captureSentryMessage } = await import("../sentry-message");
   addEventProcessor.mockClear();
   captureSentryMessage("Chat sign-in recovery failed", { tags: { source: "chat_auth_resume" }, extra: { continuationId: "c1" } });
   const filter = addEventProcessor.mock.calls[0][0];

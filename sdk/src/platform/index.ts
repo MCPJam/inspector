@@ -207,6 +207,7 @@ export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
 export * from "./mock-sign-in-operations.js";
 export * from "./eval-coverage.js";
+export * from "./goal-discovery.js";
 export * from "./eval-benchmark-operations.js";
 export * from "./benchmark-approval-operations.js";
 export * from "./review-resume-operations.js";

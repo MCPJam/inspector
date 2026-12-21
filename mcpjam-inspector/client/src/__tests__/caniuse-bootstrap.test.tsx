@@ -1,6 +1,6 @@
 import { act, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-const reportBoundaryError = vi.hoisted(() => vi.fn());
+const reportCaught = vi.hoisted(() => vi.fn());
 const capabilityPage = vi.hoisted(() => vi.fn());
 const posthogInit = vi.hoisted(() => vi.fn());
 const loadedSdk = () => ({
@@ -15,15 +15,12 @@ const analyticsStarted = () =>
 
 beforeEach(() => {
   vi.resetModules();
-  reportBoundaryError.mockReset();
+  reportCaught.mockReset();
   capabilityPage.mockReset();
   posthogInit.mockReset().mockImplementation(loadedSdk);
   document.body.innerHTML = '<div id="root"></div>';
   vi.doMock("../lib/sentry", () => ({ initSentry: vi.fn() }));
-  vi.doMock("../lib/error-reporting", () => ({
-    reportBoundaryError,
-    reportCaught: vi.fn(),
-  }));
+  vi.doMock("../lib/error-reporting", () => ({ reportCaught }));
   vi.doMock("posthog-js", () => ({ default: { init: posthogInit } }));
   vi.doMock("../lib/posthog-bundled-extensions", () => ({
     preloadPosthogBundledExtensions: vi.fn(async () => {}),
@@ -92,10 +89,10 @@ it("reports a crashing page and shows the error fallback", async () => {
       await import("../caniuse-bootstrap");
     });
     expect(await screen.findByText("Something went wrong")).toBeTruthy();
-    expect(reportBoundaryError).toHaveBeenCalledWith(
+    // The root boundary reports through the Inspector's services.
+    expect(reportCaught).toHaveBeenCalledWith(
       expect.objectContaining({ message: "compare crashed" }),
-      expect.anything(),
-      "caniuse",
+      expect.objectContaining({ source: "react_boundary:caniuse" }),
     );
     await analyticsStarted();
   } finally {
@@ -115,7 +112,9 @@ it("clears stale consent before PostHog starts and offers the consent controls",
     isPostHogDisabled: false,
   }));
   const prepareAnalyticsConsentStorage = vi.fn(() => order.push("prepare"));
-  vi.doMock("../lib/analytics-consent", () => ({
+  // The page services import session privacy, which subscribes to consent.
+  vi.doMock("../lib/analytics-consent", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../lib/analytics-consent")>()),
     prepareAnalyticsConsentStorage,
   }));
   vi.doMock("../components/legal/StandaloneAnalyticsConsent", () => ({

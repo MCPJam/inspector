@@ -1,7 +1,7 @@
 {
   "name": "@mcpjam/inspector",
   "productName": "MCPJam Inspector",
-  "version": "3.32.0",
+  "version": "3.33.0",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -30,6 +30,9 @@
       "types": "./dist/lib/vite/index.d.ts",
       "import": "./dist/lib/vite/index.js",
       "require": "./dist/lib/vite/index.cjs"
+    },
+    "./eval-engine": {
+      "import": "./dist/server/eval-engine.js"
     },
     "./package.json": "./package.json"
   },
@@ -88,17 +91,21 @@
     "deps:ci": "npm --prefix .. ci --legacy-peer-deps --cache .npm-cache",
     "build:lib": "tsup --config lib/tsup.config.ts",
     "build:client": "cross-env NODE_OPTIONS=--max-old-space-size=6144 vite build --config client/vite.config.ts",
-    "pretypecheck:client": "npm run check:renderer-tier-b && npm run check:browser-viewer && npm run check:announcement-popups && npm run telemetry:catalogs",
+    "pretypecheck:client": "npm run check:renderer-tier-b && npm run check:browser-viewer && npm run check:announcement-popups && npm run check:client-page-imports && npm run telemetry:catalogs",
     "typecheck:client": "tsc --noEmit -p client/tsconfig.typecheck.json",
+    "pretypecheck:harness": "npm run telemetry:catalogs",
+    "typecheck:harness": "tsc --noEmit -p client/tsconfig.harness.json",
     "pretypecheck:server": "npm run bundle:copilot-cli-bridge",
     "typecheck:server": "node scripts/typecheck-server.mjs",
     "lint": "eslint client/src server shared --pass-on-unpruned-suppressions",
     "lint:prune": "eslint client/src server shared --prune-suppressions",
     "check:renderer-tier-b": "node client/scripts/check-renderer-tier-b-imports.mjs",
     "check:announcement-popups": "node client/scripts/check-announcement-popups.mjs",
+    "check:client-page-imports": "node client/scripts/check-client-page-imports.mjs",
     "build:client:clean": "rm -rf node_modules/.vite && cross-env FORCE_OPTIMIZE=true NODE_OPTIONS=--max-old-space-size=6144 vite build --config client/vite.config.ts",
     "prebuild:server": "npm run telemetry:catalogs && npm run bundle:caniuse-matrix",
     "build:server": "tsup --config server/tsup.config.ts && node scripts/server-sourcemaps.mjs",
+    "build:eval-engine": "npm run telemetry:catalogs && npm run bundle:sandbox-proxies && npm run bundle:browser-harness && npm run bundle:plugin-shim && npm run bundle:codex-appserver-bridge && npm run bundle:copilot-cli-bridge && npm run bundle:local-harness-layer && npm run bundle:caniuse-matrix && tsup --config server/eval-engine.tsup.config.ts",
     "start": "cross-env NODE_ENV=production node bin/start.js",
     "prettier-fix": "prettier --write .",
     "install:deps": "npm --prefix .. install --legacy-peer-deps",
@@ -141,7 +148,7 @@
     "dev:app:processes": "run-script-os",
     "dev:app:processes:default": "concurrently \"npm run telemetry:watch\" \"npm run dev:server\" \"npm run dev:client\"",
     "dev:app:processes:win32": "concurrently --raw \"npm run telemetry:watch\" \"npm run dev:server\" \"npm run dev:client\"",
-    "test:visual:app": "node scripts/visual/build.mjs && playwright test --config playwright.visual.config.ts && node scripts/visual/check-app-archives.mjs",
+    "test:visual:app": "node scripts/visual/build.mjs && node scripts/bundle-browser-harness.mjs && playwright test --config playwright.visual.config.ts && node scripts/visual/check-app-archives.mjs",
     "visual:app:upload": "node scripts/visual/check-app-archives.mjs && CHROMATIC_ARCHIVE_LOCATION=.playwright/visual-results chromatic --playwright --exit-zero-on-changes",
     "postinstall": "node scripts/patch-harness-approvals.mjs",
     "storybook": "storybook dev -p 6006",
@@ -188,7 +195,7 @@
     "@hookform/resolvers": "^5.9.1",
     "@lezer/highlight": "^1.2.5",
     "@mcp-ui/client": "^5.9.0",
-    "@mcpjam/sdk": "^12.6.0",
+    "@mcpjam/sdk": "^12.7.0",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/core": "2.3.1",
     "@modelcontextprotocol/ext-apps": "^1.7.4",

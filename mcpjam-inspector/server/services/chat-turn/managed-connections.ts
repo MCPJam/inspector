@@ -88,6 +88,7 @@ import { createHostedRpcLogCollector } from "../../routes/web/hosted-rpc-logs.js
 import { resolveXaaIssuer } from "../xaa-mint.js";
 import { resolveMrtrAuthPrincipal } from "../../utils/mrtr-hosted-collector.js";
 import { resolvePluginExtensions } from "@mcpjam/sdk/host-config/internal";
+import { resolveClientPresentation } from "@/shared/client-presentation/resolve";
 import { resolveManagedTurnSetup } from "./managed-setup.js";
 import {
   installManagedFormCapabilities,
@@ -177,13 +178,22 @@ export async function prepareManagedConnections(args: {
 
   const { hostedHarnessInput, playgroundFormConsumer, hostOwnsElicitation } =
     resolveManagedHarnessInputGate(rawBody, args.setup, !!c.get("guestId"));
-  const { effectiveClientCapabilities, enabled: elicitationEnabled } =
-    resolveElicitationGate({
-      hostAuthoritative: hostOwnsElicitation,
-      hostClientCapabilities: hostRuntimeConfig?.clientCapabilities,
-      bodyClientCapabilities: hostedBody.clientCapabilities,
-      clientVersion: hostedBody.hostedElicitationVersion,
-    });
+  const {
+    effectiveClientCapabilities: turnCapabilities,
+    enabled: elicitationEnabled,
+  } = resolveElicitationGate({
+    hostAuthoritative: hostOwnsElicitation,
+    hostClientCapabilities: hostRuntimeConfig?.clientCapabilities,
+    bodyClientCapabilities: hostedBody.clientCapabilities,
+    clientVersion: hostedBody.hostedElicitationVersion,
+  });
+  // The client presents itself from its own profile. The gate picks only
+  // whether its saved copy or a direct turn's request carries its capabilities.
+  const presentation = resolveClientPresentation(
+    { ...hostRuntimeConfig, clientCapabilities: turnCapabilities },
+    turnMode === "recorded" ? "user-testing" : "playground",
+  );
+  const effectiveClientCapabilities = presentation.mcpCapabilities;
 
   // ── Tasks (`com.mcpjam/tasks`) ──────────────────────────────────────────
   // Read from the RESOLVED host, never the body. Same authority rule as the
@@ -546,7 +556,7 @@ export async function prepareManagedConnections(args: {
   const { clientCapabilities, modernClientCapabilities } =
     installManagedFormCapabilities(
       managedElicitation,
-      pluginExtensions,
+      pluginExtensions?.capabilities.forms,
       modelFormDispatch ? { binding: modelFormDispatch.handlers } : undefined,
       !!modelMrtr || !!pluginFormPlan?.inlineServerIds?.length,
     );
@@ -778,5 +788,6 @@ export async function prepareManagedConnections(args: {
     validatedAppTools,
     validatedPageTools,
     validatedWidgetModelContext,
+    presentation,
   };
 }

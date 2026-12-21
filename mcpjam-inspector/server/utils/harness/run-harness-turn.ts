@@ -286,6 +286,7 @@ import {
 } from "./external-account-plan-wall.js";
 import { resolveOrgKeyCredentialPlan } from "./external-account-credentials.js";
 import {
+  capturesModelDispatch,
   harnessSurfaceOfSource,
   harnessSurfaceRefusal,
 } from "@/shared/harness-descriptors";
@@ -1091,13 +1092,13 @@ export async function runHarnessTurn(
       ? harnessRequestId
       : undefined;
   const claudeCapture = streamSink === "ui" && sourceType === "direct" &&
-    harnessAdapter.id === "claude-code" && !options.harnessApiInput && !options.harnessApiApproval &&
+    capturesModelDispatch(harnessAdapter.id) && !options.harnessApiInput && !options.harnessApiApproval &&
     options.isGuest === false && authHeader && chatSessionId && projectId &&
     !scenarioId && !evalIterationId && !journeyRunId &&
     (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
     ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId: interruptedRequestId ?? turnId }, projectId, async () => lastAuthorization, options.claudeEvidence)
     : undefined;
-  // A captured Claude turn uses that request ID from the start. Live Raw and
+  // A captured turn uses that request ID from the start. Live Raw and
   // every save of the turn, including a Stop save, then agree on one turn.
   const traceTurnId = claudeCapture ? interruptedRequestId ?? turnId : turnId;
   // Per-turn prompt index (user-message count − 1), computed from the inbound

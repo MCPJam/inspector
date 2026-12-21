@@ -10,6 +10,8 @@ import {
   beginCaniuseCatalogAnalytics,
   settleCaniuseCatalogAnalytics,
 } from "./lib/host-compat/caniuse-analytics";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import { initSentry } from "./lib/sentry";
 import { reportCaught } from "./lib/error-reporting";
 import { ErrorBoundary } from "./components/ui/error-boundary";
@@ -83,9 +85,12 @@ function CaniuseShell() {
 beginCaniuseCatalogAnalytics();
 appRoot.render(
   <StrictMode>
-    <ErrorBoundary name="caniuse">
-      <CaniuseShell />
-    </ErrorBoundary>
+    {/* Outside the boundary, which reports through these services. */}
+    <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+      <ErrorBoundary name="caniuse">
+        <CaniuseShell />
+      </ErrorBoundary>
+    </ClientPageServicesProvider>
   </StrictMode>,
 );
 

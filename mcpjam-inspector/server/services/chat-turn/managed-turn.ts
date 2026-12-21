@@ -16,6 +16,7 @@ import { pluginModelContextPolicy } from "../plugin-host/context-profile.js";
 import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { pluginModelContextMessage } from "../../../shared/plugin-model-context.js";
 import { toResumeExecutionTarget } from "@/shared/execution-target";
+import { capturesModelDispatch } from "@/shared/harness-descriptors";
 import { toMintedPageToolRecords } from "@/shared/declared-tools";
 import { type Context } from "hono";
 import { HOSTED_MODE } from "../../config.js";
@@ -214,6 +215,7 @@ export async function handleManagedChatTurn(
       validatedAppTools,
       validatedPageTools,
       validatedWidgetModelContext,
+      presentation,
     } = connections;
     timing.mark("connections");
     // What the turn persists under, and so what its binding check validates.
@@ -508,8 +510,8 @@ export async function handleManagedChatTurn(
             : {}),
           appTools: validatedAppTools,
           pageTools: validatedPageTools,
-          // The Playground's own conversation only: a study has no Events pane.
-          ...(isDirectChat
+          // MCP Events tools are the Playground's: a study has no Events pane.
+          ...(presentation.modelTools.playgroundTools
             ? { eventTools: eventToolsFromBody(body.eventTools) }
             : {}),
           widgetModelContext: deliverContext ? validatedWidgetModelContext : [],
@@ -699,7 +701,7 @@ export async function handleManagedChatTurn(
           claudeEvidence: ingress === "web" && !normalizedBody &&
             turnMode === "interactive" && surface === undefined && !scenarioId &&
             !scenarioParticipant && !externalAccountHarnessTurn && !harnessExecutionTarget &&
-            resolvedExecution.harness === "claude-code" && boxPlan.reason === "conversation" &&
+            capturesModelDispatch(resolvedExecution.harness) && boxPlan.reason === "conversation" &&
             scenarioBox && body.chatSessionId
             ? pinClaudeEvidence(c, hostedBody.projectId, body.chatSessionId, scenarioBox.binding.sandboxRowId)
             : undefined,
