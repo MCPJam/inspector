@@ -1,5 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
+import { withDevtools } from "@/test/devtools";
 import { EventConnectionCard } from "../EventConnectionCard";
 import type { PlaygroundEventBinding } from "../PlaygroundEventsProvider";
 import { eventTime } from "../recent-events";
@@ -25,7 +28,15 @@ const binding = (
   ...fields,
 });
 
-function renderCard(fields?: Partial<PlaygroundEventBinding>) {
+// The Playground's own handle, which alone carries the test trigger.
+const PLAYGROUND = withDevtools(
+  createPlaygroundTools("playground", PLAYGROUND_TOOL_VIEWS),
+);
+
+function renderCard(
+  fields?: Partial<PlaygroundEventBinding>,
+  { playground = true, connected = true } = {},
+) {
   const actions = {
     onTrigger: vi.fn(),
     onEdit: vi.fn(),
@@ -35,10 +46,11 @@ function renderCard(fields?: Partial<PlaygroundEventBinding>) {
     <EventConnectionCard
       binding={binding(fields)}
       status="Listening"
-      connected
+      connected={connected}
       hosted={false}
       {...actions}
     />,
+    playground ? { wrapper: PLAYGROUND } : undefined,
   );
   return actions;
 }
@@ -112,6 +124,29 @@ describe("EventConnectionCard", () => {
       ],
     });
     expect(screen.getByRole("status")).toHaveTextContent("Agent busy");
+  });
+
+  it("draws the test trigger only from the Playground's devtools, as a client draws none", () => {
+    const actions = renderCard(undefined, { playground: false });
+    fireEvent.click(
+      screen.getByRole("button", { name: /flight\.status_changed/ }),
+    );
+    expect(screen.queryByRole("button", { name: "Trigger event" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit instructions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(actions.onEdit).toHaveBeenCalledOnce();
+    expect(actions.onTogglePause).toHaveBeenCalledOnce();
+    expect(actions.onTrigger).not.toHaveBeenCalled();
+  });
+
+  it("keeps the trigger off while the server is disconnected", () => {
+    renderCard(undefined, { connected: false });
+    fireEvent.click(
+      screen.getByRole("button", { name: /flight\.status_changed/ }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Trigger event" }),
+    ).toBeDisabled();
   });
 
   it("shows a notice about the connection while closed", () => {

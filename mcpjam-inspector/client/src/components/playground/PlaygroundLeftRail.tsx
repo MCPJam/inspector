@@ -49,7 +49,7 @@ export function PlaygroundLeftRail({
   const devtools = useClientPageDevtools();
   const events = usePlaygroundEvents();
   const EventsPane = events
-    ? devtools?.view("event-test-triggers")
+    ? devtools?.view("event-test-triggers")?.PlaygroundEventsPane
     : undefined;
   const ComparePaneSelect = devtools?.view("compare")?.ComparePaneSelect;
   const IncludedPluginToolsSection =

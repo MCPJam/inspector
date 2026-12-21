@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { AuthChallengeSignal } from "@mcpjam/sdk/browser";
 import type { HarnessSurface } from "../harness-descriptors";
 import type { HostedElicitationRequestEvent } from "../hosted-elicitation";
 import type { RunAppCatalog } from "../unattended-workspace";
@@ -25,9 +26,28 @@ export type PendingItem = PendingOwner & (
       /** A sign-in under way, which nothing should start again. */
       connecting?: boolean;
       /** Why the last sign-in didn't finish, in words for the person. */
-      failure?: string }
+      failure?: string;
+      /** A call's sign-in challenge, for an adapter whose messages don't carry it, such as a run's. */
+      card?: SignInCard }
   | { kind: "draft"; instanceId: string }
 );
+
+/**
+ * A server's request that the person sign in, as the client's sign-in card
+ * shows it, for an adapter whose messages don't carry the card.
+ */
+export interface SignInCard {
+  serverName: string;
+  /** The MCP server's origin, never its authorization server's. */
+  serverOrigin: string;
+  /** The call the server refused until the person signs in. */
+  toolName: string;
+  signal: AuthChallengeSignal;
+  /** How the client handles the challenge, for the card's details. */
+  explanation: string;
+  /** When the card says the request expired. */
+  expiresAt: number;
+}
 
 export interface SessionView {
   sessionId: string;
@@ -41,7 +61,11 @@ export interface SessionView {
   pending: readonly PendingItem[];
   apps: {
     entries?: RunAppCatalog;
-    open: readonly { id: string; serverId: string; title: string; active: boolean }[];
+    /**
+     * The side panel's tabs. A `settings` tab is a server's open settings,
+     * which the page draws from that server's entry; every other tab is an App.
+     */
+    open: readonly { id: string; serverId: string; title: string; active: boolean; kind?: "settings" }[];
   };
   browser?: {
     engine: "local" | "hosted";
@@ -69,6 +93,12 @@ export type ClientIntentInput = ClientDecision
   | { kind: "edit"; messageId: string; text: string }
   | { kind: "open-app"; serverId: string; toolName: string; entrypoint: "global" | "thread" }
   | { kind: "close-app" | "select-app"; instanceId: string }
+  /** The quick action an App's global entry declares, named by that entry's tool. */
+  | { kind: "quick-action"; serverId: string; toolName: string }
+  /** Opens a server's settings; with `set`, saves those values. */
+  | { kind: "settings"; serverId: string; set?: Readonly<Record<string, string | number | boolean>> }
+  /** Searches a server's @-mentions for `query`; its entry in `apps` shows what was found. */
+  | { kind: "mention"; serverId: string; query: string }
   | { kind: "retry-discovery"; serverId: string }
   | { kind: "navigate"; tabId: string; url: string }
   | { kind: "invoke-page-tool"; tabId: string; name: string; args: Readonly<Record<string, unknown>> }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ClientDecision, ClientIntent, ClientSession, SessionView } from "./types";
+import type { ClientDecision, ClientIntent, ClientIntentInput, ClientSession, SessionView } from "./types";
 
 interface TestAdapter {
   session: ClientSession;
@@ -60,6 +60,24 @@ export function clientSessionContractSuite(name: string, makeAdapter: (now: () =
       const pending = adapter.session.dispatch(intent(adapter));
       adapter.update({ pending: [] });
       expect(await pending).toEqual({ ok: false, reason: "not-pending" });
+      expect(adapter.executions).toHaveLength(0);
+    });
+
+    it("answers an App part it can't serve as unsupported, and one for another selection as stale", async () => {
+      const adapter = prepare();
+      const { sessionId, selectionId } = adapter.session.view();
+      const parts: ClientIntentInput[] = [
+        { kind: "quick-action", serverId: "server-a", toolName: "board" },
+        { kind: "settings", serverId: "server-a", set: { density: "compact" } },
+        { kind: "mention", serverId: "server-a", query: "kick" },
+      ];
+      for (const [index, part] of parts.entries()) {
+        const id = `part-${index}`;
+        expect(await adapter.session.dispatch({ ...part, id, target: { sessionId, selectionId: "elsewhere" } }))
+          .toEqual({ ok: false, reason: "stale" });
+        expect(await adapter.session.dispatch({ ...part, id, target: { sessionId, selectionId } }))
+          .toEqual({ ok: false, reason: "unsupported" });
+      }
       expect(adapter.executions).toHaveLength(0);
     });
 

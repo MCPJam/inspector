@@ -250,6 +250,118 @@ describe.skipIf(!HAS_CHROMIUM)("the run page through the browser session", () =>
   }, 60_000);
 });
 
+/** A refused call whose result asks the person to sign in. */
+const CHALLENGED = {
+  toolCallId: "call-3", toolName: "list_orders", serverId: "parts", isError: true, stepIndex: 0, promptIndex: 0,
+  output: undefined,
+  rawResult: {
+    isError: true,
+    content: [{ type: "text", text: "Sign in to see your orders." }],
+    _meta: { "mcp/www_authenticate": ['Bearer error="invalid_token", error_description="Sign in to Parts"'] },
+  },
+};
+// A client that prompts for a sign-in a tool result asks for, as ChatGPT does.
+const PROMPTING = { ...WORKSPACE, host: { hostStyle: "chatgpt", mcpProfile: { toolResultAuthChallenge: "prompt" } } };
+
+describe.skipIf(!HAS_CHROMIUM)("a server's sign-in and a task's input on the run page", () => {
+  it("shows the client's card for a call the server refused, and the persona answers it from its controls", async () => {
+    const { manager, executeTool } = partsServer();
+    let modelPage: McpAppBrowserHarness | undefined;
+    const show = McpAppBrowserHarness.prototype.showClientPage;
+    const showSpy = vi.spyOn(McpAppBrowserHarness.prototype, "showClientPage")
+      .mockImplementation(function (this: McpAppBrowserHarness) {
+        modelPage = this;
+        return show.call(this);
+      });
+    const ctx = await createBrowserSessionContext({ mcpClientManager: manager, logScope: "sessionSimulation", clientPage: true });
+    try {
+      await ctx.startWorkspace(PROMPTING);
+      await ctx.handleEngineToolResult(CHALLENGED);
+      const page = modelPage!["page"]!;
+      const card = page.getByRole("region", { name: "Sign in to Parts", includeHidden: true });
+      await vi.waitFor(async () => expect(await card.count()).toBe(1));
+      expect(await card.evaluate((element) => element.closest("[inert]") !== null)).toBe(true);
+
+      const controls = await ctx.listPersonaAppControls();
+      expect(controls.map(({ name, scope }) => [name, scope])).toEqual([
+        ["Connect", "host"], ["Not now", "host"], ["Parts library", "host"], ["Part details", "host"],
+      ]);
+      expect(await ctx.clickPersonaAppControl(controls[0]!)).toMatchObject({ ok: false });
+      expect(await ctx.clickPersonaAppControl(controls[1]!)).toMatchObject({ ok: true });
+      expect(ctx.browserInteractionSteps.at(-1)).toMatchObject({
+        actor: "persona", ok: true, target: { scope: "host", role: "button", name: "Not now" },
+      });
+      await vi.waitFor(async () => expect(await card.count()).toBe(0));
+      expect((await ctx.listPersonaAppControls()).map(({ name }) => name)).toEqual(["Parts library", "Part details"]);
+      expect(executeTool).not.toHaveBeenCalled();
+    } finally {
+      try {
+        await ctx.dispose();
+      } finally {
+        showSpy.mockRestore();
+      }
+    }
+  }, 60_000);
+
+  it("answers a task's input on the decision page while the model's page shows it inert", async () => {
+    const { manager } = partsServer();
+    let modelPage: McpAppBrowserHarness | undefined;
+    let drawnInert: boolean | undefined;
+    const show = McpAppBrowserHarness.prototype.showClientPage;
+    const decide = McpAppBrowserHarness.prototype.performClientAction;
+    const showSpy = vi.spyOn(McpAppBrowserHarness.prototype, "showClientPage")
+      .mockImplementation(function (this: McpAppBrowserHarness) {
+        modelPage = this;
+        return show.call(this);
+      });
+    const decideSpy = vi.spyOn(McpAppBrowserHarness.prototype, "performClientAction")
+      .mockImplementation(async function (this: McpAppBrowserHarness, action, signal) {
+        const asked = modelPage!["page"]!.getByText("Which city should the order ship to?");
+        await asked.waitFor({ state: "attached" });
+        drawnInert = await asked.evaluate((element) => element.closest("[inert]") !== null);
+        return decide.call(this, action, signal);
+      });
+    const ctx = await createBrowserSessionContext({ mcpClientManager: manager, logScope: "sessionSimulation", clientPage: true });
+    try {
+      await ctx.startWorkspace({ ...WORKSPACE, hasClientDecisions: true });
+      await ctx.performClientAction({
+        control: {
+          kind: "question",
+          task: true,
+          request: {
+            kind: "request", rendezvousId: "task-ask", serverId: "parts", mode: "form",
+            message: "Which city should the order ship to?",
+            requestedSchema: { type: "object", properties: { city: { type: "string" } } },
+            expiresAt: Date.now() + 30_000,
+          },
+        },
+        expected: { action: "accept", content: { city: "Lima" } },
+      });
+      expect(drawnInert).toBe(true);
+      expect(decideSpy.mock.contexts[0]).not.toBe(modelPage);
+    } finally {
+      try {
+        await ctx.dispose();
+      } finally {
+        showSpy.mockRestore();
+        decideSpy.mockRestore();
+      }
+    }
+  }, 60_000);
+
+  it("shows nothing new with the client page's switch off", async () => {
+    const { manager } = partsServer();
+    const ctx = await createBrowserSessionContext({ mcpClientManager: manager, logScope: "sessionSimulation" });
+    try {
+      await ctx.startWorkspace(PROMPTING);
+      await ctx.handleEngineToolResult(CHALLENGED);
+      expect((await ctx.listPersonaAppControls()).map(({ name }) => name)).toEqual(["Parts library", "Part details"]);
+    } finally {
+      await ctx.dispose();
+    }
+  }, 60_000);
+});
+
 describe("the run page on the client page through the browser session", () => {
   it("stops the run when the client page can't show an App, rather than show it another way", async () => {
     const { manager } = partsServer();

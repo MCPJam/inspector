@@ -18,7 +18,10 @@ import {
 import type { ServerWithName } from "@/state/app-types";
 import { type DirectScopeStepUpReplayDescriptor } from "@/lib/scope-step-up-replay";
 import { SCOPE_STEP_UP_LIVE_TTL_MS } from "@/shared/scope-step-up";
-import { AUTH_CHALLENGE_PERMANENT_MESSAGE } from "@/shared/auth-challenge";
+import {
+  AUTH_CHALLENGE_DISMISSED_MESSAGE,
+  AUTH_CHALLENGE_PERMANENT_MESSAGE,
+} from "@/shared/auth-challenge";
 import { track } from "@/lib/analytics";
 import { reportCaught } from "@/lib/error-reporting";
 import {
@@ -45,7 +48,10 @@ export {
   clearAuthChallengeDismissed,
   isAuthChallengeDismissed,
 } from "./auth-challenge-dismissal";
-export { AUTH_CHALLENGE_PERMANENT_MESSAGE } from "@/shared/auth-challenge";
+export {
+  AUTH_CHALLENGE_DISMISSED_MESSAGE,
+  AUTH_CHALLENGE_PERMANENT_MESSAGE,
+} from "@/shared/auth-challenge";
 /**
  * Shared sign-in challenge lifecycle for Tools, Playground, Resources and Prompts.
  * - PRESENTING HAS NO SIDE EFFECTS. {@link presentAuthChallenge} decides
@@ -219,9 +225,6 @@ export function mcpServerOrigin(server: ServerWithName | undefined): string {
 // ---------------------------------------------------------------------------
 // Present
 // ---------------------------------------------------------------------------
-
-export const AUTH_CHALLENGE_DISMISSED_MESSAGE =
-  "This server asked you to sign in. You chose Not now for this session; reconnect the server with OAuth to sign in.";
 
 
 export const AUTH_CHALLENGE_PRESENT_FAILED_MESSAGE =

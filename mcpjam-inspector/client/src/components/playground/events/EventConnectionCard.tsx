@@ -9,13 +9,15 @@ import {
 } from "@mcpjam/design-system/collapsible";
 import { ReachabilityHeader } from "@/components/events/ReachabilityHeader";
 import { hasInsecureLocalReceiver } from "@/components/events/event-utils";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { eventTime, outcomeLabel } from "./recent-events";
 import type { PlaygroundEventBinding } from "./PlaygroundEventsProvider";
 
 /**
- * One connection in the Playground Events pane. Closed, it says what the
- * connection is doing and when it last fired. Open, it lists recent events and
- * the connection's actions. A problem shows either way.
+ * One live connection: a client part. Closed, it says what the connection is
+ * doing and when it last fired. Open, it lists recent events and the
+ * connection's actions. A problem shows either way. Its test trigger is a
+ * Playground tool (decision R1.5), drawn only from the devtools handle.
  */
 export function EventConnectionCard({
   binding,
@@ -30,10 +32,14 @@ export function EventConnectionCard({
   status: string;
   connected: boolean;
   hosted: boolean;
-  onTrigger: () => void;
+  /** Opens the Playground's test data for this connection. */
+  onTrigger?: () => void;
   onEdit: () => void;
   onTogglePause: () => void;
 }) {
+  const TriggerButton = useClientPageDevtools()?.view(
+    "event-test-triggers",
+  )?.EventTriggerButton;
   const [open, setOpen] = useState(false);
   const events = binding.recentEvents ?? [];
   const latest = events[0];
@@ -110,14 +116,12 @@ export function EventConnectionCard({
             </p>
           )}
           <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!connected || !binding.enabled}
-              onClick={onTrigger}
-            >
-              Trigger event
-            </Button>
+            {TriggerButton && onTrigger ? (
+              <TriggerButton
+                disabled={!connected || !binding.enabled}
+                onClick={onTrigger}
+              />
+            ) : null}
             <Button size="sm" variant="ghost" onClick={onEdit}>
               Edit instructions
             </Button>
