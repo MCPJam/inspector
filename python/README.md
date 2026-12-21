@@ -127,6 +127,15 @@ verdict, and a report that `render_structured_run_json`,
 inference (`"inference": {"mode": "byok", "provider_keys": {...}}`). For
 MCPJam-hosted inference, pass a `resolve_mcpjam` function.
 
+The cases run on the MCPJam app's own eval engine when `@mcpjam/inspector` is
+installed for the directory the run starts in
+(`npm install --save-dev @mcpjam/inspector`). They then get the app's per-turn
+grading, step and time limits and client, and the report says
+`"runner": "mcpjam-app"`. Without it they run on the SDK's own runner, and the
+result's `warnings` say so. Set `MCPJAM_EVAL_ENGINE=sdk` to choose that runner
+without the warning, or `MCPJAM_EVAL_ENGINE=<path to eval-engine.js>` to name
+an install.
+
 ## Conformance, events and more
 
 The rest of `@mcpjam/sdk` is here too, under the same names in snake_case:
