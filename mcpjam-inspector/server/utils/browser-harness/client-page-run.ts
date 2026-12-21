@@ -1,4 +1,6 @@
 import type { Page } from "playwright";
+import type { HostConfigMcpProfileV1 } from "@mcpjam/sdk/host-config/internal";
+import type { PresentedHostContext } from "../../../shared/client-presentation/host-context";
 import type { ClientIntent, ClientIntentInput, IntentReceipt, SessionView } from "../../../shared/client-session/types";
 import type { HarnessPresentation } from "../../../shared/unattended-workspace";
 
@@ -11,10 +13,22 @@ export type PageHostIntent = Extract<ClientIntentInput, { kind: "sign-in" }>;
  * the refusal; the rest is the harness's side.
  */
 
+/**
+ * The client as the page's Apps see it, which the run resolved as the
+ * Playground does (`resolveClientPresentation`): its profile, from which the
+ * renderer reads what it advertises, and the host context it hands each App.
+ */
+export interface ClientPageClient {
+  mcpProfile?: HostConfigMcpProfileV1;
+  hostContext: PresentedHostContext;
+}
+
 /** What the page draws: the session's view for the model's page, and the run's look. */
 export interface ClientPageFrame {
   view: SessionView;
   presentation: HarnessPresentation;
+  /** Absent, the page's Apps get only what its host style says. */
+  client?: ClientPageClient;
 }
 
 /** One App as the harness admitted it: its document and the proxy at its own origin. */
@@ -78,8 +92,8 @@ type AdmittedApp = Omit<ClientPageApp, "csp" | "proxy"> & {
 };
 
 /** The harness's side of a run's client page. */
-export function clientPageRun(session: ClientPageSession, presentation: () => HarnessPresentation) {
-  const frame = (): ClientPageFrame => ({ view: session.view(), presentation: presentation() });
+export function clientPageRun(session: ClientPageSession, presentation: () => HarnessPresentation, client?: ClientPageClient) {
+  const frame = (): ClientPageFrame => ({ view: session.view(), presentation: presentation(), ...(client && { client }) });
   const run = {
     /** Draws the latest view; a page that can't load fails the run's setup. */
     async show(page: Page): Promise<void> {

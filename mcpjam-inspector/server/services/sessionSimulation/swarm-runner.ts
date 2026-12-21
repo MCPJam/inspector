@@ -7,7 +7,8 @@ import {
   resolveBrowserHostCapabilities,
   resolveBrowserWidgetSettings,
 } from "../../utils/browser-host-capabilities.js";
-import { clientPageSwarmsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
+import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
+import { drawsClientPage, runClientPage } from "./run-client-page.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import { orgKeyHarnessName } from "@/shared/org-key-surfaces";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
@@ -428,6 +429,8 @@ export interface StartJourneyRunOptions {
    * ({@link swarmRunBudgets}).
    */
   budgets?: ResolvedExecutionBudgets;
+  /** The run draws the client page, as its launch read and recorded (`run-client-page.ts`). */
+  clientPage?: boolean;
 }
 
 interface RunningJourneyHandle {
@@ -880,12 +883,6 @@ async function runJourneyFanOut(
   // what let an unavailable service turn into a silently degraded green run —
   // the same shape as the harness gate below.
   const ephemeralSandboxes = canProvisionSwarmSandboxes();
-  // Read once for the run, so every session in it shows the same run page. A
-  // read that fails is off, as every rollout read is.
-  const clientPageSwarms = getBearer().then((bearer) => clientPageSwarmsEnabled(`Bearer ${bearer}`)).catch((error: unknown) => {
-    logger.warn("[swarm.runner] could not read the client page switch; it stays off", { runId, error: error instanceof Error ? error.message : String(error) });
-    return false;
-  });
 
   // --- Run one target's sessions SEQUENTIALLY ------------------------------
   const runTarget = async (target: PinnedHostExecutionSpec): Promise<void> => {
@@ -997,9 +994,16 @@ async function runJourneyFanOut(
       const targetSettings = swarmTargetSettings(target, modelDefinition);
       // The persona answers the client's approvals and clicks its Apps only
       // where the shared client interface is rolled out to the launcher. The
-      // PostHog flag is the one switch; there is no deployment env var.
-      const personaClientActions = await sharedInterfaceEnabled(`Bearer ${bearer}`);
-      const clientPage = personaClientActions && (await clientPageSwarms);
+      // PostHog flag is the one switch; there is no deployment env var. A
+      // target on the client page keeps the read its run made at launch, so
+      // none of its sessions leaves the page mid-run.
+      const clientPage = opts.clientPage === true && drawsClientPage(target) ? runClientPage(target) : undefined;
+      const personaClientActions = clientPage !== undefined || await sharedInterfaceEnabled(`Bearer ${bearer}`);
+      // On the client page, every connection the target makes, its setup and
+      // grounding too, advertises what its client presents, as the Playground's do.
+      const connect: JourneyManagerFactory = clientPage
+        ? (host, hooks) => managerFactory({ ...host, clientCapabilities: clientPage.mcpCapabilities }, hooks)
+        : managerFactory;
       let requiresPersonaApprovals = false;
 
       // B-isolation F4/phase 6 — a harness target runs on ITS OWN disposable box
@@ -1243,7 +1247,7 @@ async function runJourneyFanOut(
           goal: opts.goal,
           setupWrites: opts.setupWrites,
           modelDefinition,
-          managerFactory,
+          managerFactory: connect,
           convexHttpUrl,
           bearer,
           signal: targetSignal,
@@ -1746,7 +1750,7 @@ async function runJourneyFanOut(
             // Each attempt gets a fresh manager + browser context, scoped to THIS
             // target's pinned required servers.
             startupServerLabels: () => serverLabels,
-            managerFactory: (clientDriver) => managerFactory(target, {
+            managerFactory: (clientDriver) => connect(target, {
               clientDriver,
               onConnecting: labels => { serverLabels = labels; },
             }),
@@ -1761,7 +1765,7 @@ async function runJourneyFanOut(
                   ...(requiresPersonaApprovals && !harnessTargetBlockedReason
                     ? { personaApprovalPresentationAdmitted: true }
                     : {}),
-                  ...(clientPage ? { clientPageAdmitted: true } : {}),
+                  ...(clientPage ? { clientPage } : {}),
                   nextPersonaClientAction: async (transcriptSoFar, clientAction, signal) =>
                     (await swarmPersonaNextTurn(convexHttpUrl, sessionBearer, {
                       projectId,

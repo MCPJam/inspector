@@ -19,6 +19,7 @@ import {
   runnerCapabilities,
   swarmSponsorshipCapabilities,
 } from "./evals/runner-capabilities.js";
+import { CLIENT_PAGE_CAPABILITY } from "../../shared/client-page-version";
 import {
   parseFundingSummary,
   parseSessionFunding,
@@ -545,18 +546,21 @@ export async function fetchPinnedSkill(
  * What this process declares on `runs/create` and on the funding preview. One
  * list for both, so the preview describes exactly the allocation the launch
  * will get. A launch for the local venue also names the harnesses it will run
- * (`local-harness:<id>`), which only `runs/create` carries.
+ * (`local-harness:<id>`), and a launch on the client page the page's version
+ * (`client-page:<version>`), which only `runs/create` carries.
  */
-export function swarmRunnerCapabilities(local?: {
+export function swarmRunnerCapabilities(launch?: {
   runtimeVenue?: "hosted" | "local";
   localHarnessIds?: readonly string[];
+  clientPage?: boolean;
 }): string[] {
   return [
     ...runnerCapabilities(),
     "swarm-standard-checks-v1",
-    ...(local?.runtimeVenue === "local"
-      ? localHarnessCapabilities(local.localHarnessIds)
+    ...(launch?.runtimeVenue === "local"
+      ? localHarnessCapabilities(launch.localHarnessIds)
       : []),
+    ...(launch?.clientPage ? [CLIENT_PAGE_CAPABILITY] : []),
     ...swarmSponsorshipCapabilities(),
   ];
 }
@@ -709,6 +713,8 @@ export async function createJourneyRun(
      * instead of silently shifting conversations to the organization's credits.
      */
     expectedSponsored?: number;
+    /** The run's sessions draw the client page, which the run records. */
+    clientPage?: boolean;
   },
 ): Promise<CreateJourneyRunResult> {
   // Asserted by this process, never a caller: the runner is the only honest
@@ -717,6 +723,7 @@ export async function createJourneyRun(
   const capabilities = swarmRunnerCapabilities({
     runtimeVenue: args.runtimeVenue,
     localHarnessIds: args.localHarnessIds,
+    clientPage: args.clientPage,
   });
   const data = await postJson<{
     ok?: boolean;

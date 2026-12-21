@@ -6,7 +6,10 @@ import {
   modelToolPolicy,
 } from "@/shared/client-presentation/model-tools";
 import { registryToolOwner, resolveHostTools } from "../registry.js";
-import { WIDGET_TOOL_VERBS } from "../../../services/widget-tool-verbs.js";
+import {
+  buildWidgetToolVerbs,
+  WIDGET_TOOL_VERBS,
+} from "../../../services/widget-tool-verbs.js";
 
 // Building a workspace tool never calls the client.
 const platformClient = new PlatformApiClient({
@@ -46,6 +49,24 @@ describe("built-in tool owner tags", () => {
     expect(
       admitModelTools(tools ?? {}, modelToolPolicy("playground")).tools,
     ).toBe(tools);
+  });
+
+  it("tags the run engines' fixed verbs as the run's own, keeping their origin", () => {
+    const verbs = buildWidgetToolVerbs(() => {
+      throw new Error("Listing the verbs never reaches the harness.");
+    });
+    expect(Object.keys(verbs)).toEqual(WIDGET_TOOL_VERBS);
+    for (const verb of Object.values(verbs)) {
+      expect(modelToolOwner(verb)).toBe("run");
+      expect(verb).toMatchObject({ _toolOrigin: "builtin" });
+    }
+    // Only a run's surface keeps them.
+    expect(
+      Object.keys(admitModelTools(verbs, modelToolPolicy("swarms")).tools),
+    ).toEqual(WIDGET_TOOL_VERBS);
+    expect(
+      Object.keys(admitModelTools(verbs, modelToolPolicy("playground")).tools),
+    ).toEqual([]);
   });
 
   it("lists the run engines' fixed verbs as every run's run-only tools", () => {

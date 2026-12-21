@@ -52,6 +52,14 @@ vi.mock("../../../utils/harness/local/run-resources.js", () => ({
 }));
 vi.mock("../../../utils/harness/local/readiness.js", () => ({ ensureLocalHarnessTarget: ensureMock }));
 vi.mock("../../../utils/harness/local/acting-user.js", () => ({ resolveLocalHarnessActor: async () => ({ userId: "user-1" }) }));
+const { pageSwitchMock, sharedInterfaceMock } = vi.hoisted(() => ({
+  pageSwitchMock: vi.fn(),
+  sharedInterfaceMock: vi.fn(),
+}));
+vi.mock("../../../utils/shared-client-rollout.js", () => ({
+  clientPageSwarmsEnabled: pageSwitchMock,
+  sharedInterfaceEnabled: sharedInterfaceMock,
+}));
 
 import { launchJourneyRun } from "../launch-journey-run.js";
 import { SwarmAgentError } from "../../swarm-agent.js";
@@ -85,6 +93,8 @@ beforeEach(() => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://convex.test");
   startRunMock.mockResolvedValue(undefined);
   rolloutMock.mockResolvedValue(false);
+  pageSwitchMock.mockResolvedValue(false);
+  sharedInterfaceMock.mockResolvedValue(false);
   localMock.mockResolvedValue(true);
   queryMock.mockImplementation(async (name: string) => {
     if (name === "journeys:getJourney") return { hostIds: ["h1"] };
@@ -99,6 +109,47 @@ afterEach(() => {
 
 /** The runner is started via setImmediate; let the microtask/timer queue drain. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+describe("the client page switch", () => {
+  it("is read once, before the run exists, and the run and its runner both get the answer", async () => {
+    pageSwitchMock.mockResolvedValue(true);
+    sharedInterfaceMock.mockResolvedValue(true);
+    createRunMock.mockResolvedValue(created());
+
+    await launchJourneyRun(DEPS, INPUT);
+    await settle();
+
+    expect(pageSwitchMock).toHaveBeenCalledTimes(1);
+    expect(pageSwitchMock).toHaveBeenCalledWith("Bearer create-jwt");
+    expect(sharedInterfaceMock).toHaveBeenCalledWith("Bearer create-jwt");
+    expect(pageSwitchMock.mock.invocationCallOrder[0]).toBeLessThan(
+      createRunMock.mock.invocationCallOrder[0]!,
+    );
+    // The run records the page, and its runner draws the page it recorded.
+    expect(createRunMock.mock.calls[0]![2]).toMatchObject({ clientPage: true });
+    expect(startRunMock.mock.calls[0]![0]).toMatchObject({ clientPage: true });
+  });
+
+  it.each([
+    { pageSwitch: false, sharedInterface: true },
+    { pageSwitch: true, sharedInterface: false },
+  ])(
+    "keeps today's page unless the shared interface it builds on is on too ($pageSwitch, $sharedInterface)",
+    async ({ pageSwitch, sharedInterface }) => {
+      pageSwitchMock.mockResolvedValue(pageSwitch);
+      sharedInterfaceMock.mockResolvedValue(sharedInterface);
+      createRunMock.mockResolvedValue(created());
+
+      await launchJourneyRun(DEPS, INPUT);
+      await settle();
+
+      expect(createRunMock.mock.calls[0]![2]).toMatchObject({ clientPage: false });
+      expect(startRunMock.mock.calls[0]![0]).toMatchObject({ clientPage: false });
+      // Off, the shared interface is never asked: the run reads it per target, as before.
+      if (!pageSwitch) expect(sharedInterfaceMock).not.toHaveBeenCalled();
+    },
+  );
+});
 
 describe("launchJourneyRun", () => {
   it("creates the run with the CREATE bearer and starts the runner", async () => {

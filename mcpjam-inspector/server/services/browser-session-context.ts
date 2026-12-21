@@ -14,7 +14,7 @@ import { currentAppToolVisibility } from "../utils/browser-harness/current-tool"
 import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
 import { entryControls, readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
 import { workspaceEntryFor } from "../utils/browser-harness/host-controls";
-import { ClientPageSetupError, clientPageRun } from "../utils/browser-harness/client-page-run";
+import { ClientPageSetupError, clientPageRun, type ClientPageClient } from "../utils/browser-harness/client-page-run";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
  * any runner that mocks a user session (eval iterations, synthetic scenario
@@ -279,6 +279,8 @@ export interface CreateBrowserSessionContextParams {
   getWorkspacePresentation?: () => HarnessPresentation;
   /** The shared workspace draws the client page, read once at the run's start (`client-page-swarms`). */
   clientPage?: boolean;
+  /** The client the client page presents its Apps, as the run resolved it. */
+  presentedClient?: ClientPageClient;
   /** Driver model id for model-driven turns (text + MCP tool calls + widget
    *  render). Omitted for model-free sessions (a pinned-tool-call / render-check
    *  iteration). NOTE: this no longer governs Computer Use — see
@@ -708,7 +710,7 @@ export async function createBrowserSessionContext(
         onWorkspaceIntent,
         canOpenWorkspaceApps: true,
         ...(params.clientPage && {
-          clientPage: clientPageRun({ view: () => sessionForPage().pageView(), dispatch: (intent) => sessionForPage().session.dispatch(intent) }, presentation),
+          clientPage: clientPageRun({ view: () => sessionForPage().pageView(), dispatch: (intent) => sessionForPage().session.dispatch(intent) }, presentation, params.presentedClient),
           onShowApp: () => appParts?.hide() ?? false,
         }),
         hostCapabilities: params.hostCapabilities,
