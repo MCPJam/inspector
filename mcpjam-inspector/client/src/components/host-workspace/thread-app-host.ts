@@ -3,6 +3,7 @@ import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import type { ThreadAppHandle } from "./thread-app-api";
 import { logExtensionEvent } from "./extension-log";
 import { createSandboxViewServices } from "../chat-v2/thread/mcp-apps/sandbox-view-services";
+import type { TelemetrySink } from "@/components/client-workspace/client-page-services";
 
 /**
  * How an owned App is presented.
@@ -55,6 +56,7 @@ function ownedDocumentServices(
   host: WidgetHost,
   handle: ThreadAppHandle,
   serverId: string,
+  telemetry: TelemetrySink,
   projectId?: string,
 ): DocumentServices {
   const source = {
@@ -67,7 +69,11 @@ function ownedDocumentServices(
   const cached = projectId ? documentHosts.get(handle) : undefined;
   if (cached?.key === key && cached.html === html) return cached.services;
   const documentHost = projectId
-    ? createSandboxViewServices(() => true, () => ({ projectId, serverId }))
+    ? createSandboxViewServices(
+        { authFetch: host.services.authFetch, telemetry },
+        () => true,
+        () => ({ projectId, serverId }),
+      )
     : host.services;
   const prepareView = documentHost?.prepareSandboxView;
   const releaseView = documentHost?.releaseSandboxView;
@@ -126,11 +132,14 @@ export function createThreadAppHost(
   {
     displayBehavior,
     projectId,
+    telemetry,
   }: {
     displayBehavior?: DisplayBehavior;
     /** Captured owner project; contributed servers need no ambient name lookup. */
     projectId?: string;
-  } = {},
+    /** The page's sink, which records the owned document's admissions. */
+    telemetry: TelemetrySink;
+  },
 ): WidgetHost {
   const model = presentation === "model";
   const fixed: ChatDisplayMode =
@@ -138,7 +147,7 @@ export function createThreadAppHost(
   const unavailable = async () => {
     throw new Error("This App capability is unavailable");
   };
-  const documentServices = ownedDocumentServices(host, handle, serverId, projectId);
+  const documentServices = ownedDocumentServices(host, handle, serverId, telemetry, projectId);
   const {
     "openai/deepLink": _link,
     "openai/modelContext": _context,

@@ -1235,6 +1235,7 @@ export const startSuiteRunWithRecorder = async ({
         const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
         if (!scope.success || scope.data.version !== benchmark.mock.mockVersion) throw missingJourneyIsolation();
         benchmark.binding.run = scope.data;
+        benchmark.binding.skillScope = observedJourneySkills;
       } else if (journey) {
         const scope = journeyMockRunSchema.safeParse(response.journeyMockRun);
         if (!scope.success || scope.data.version !== journey.mockVersion) throw missingJourneyIsolation();

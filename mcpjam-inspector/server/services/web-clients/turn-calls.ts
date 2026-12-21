@@ -22,6 +22,7 @@ import {
   type RpcLogCursor,
 } from "../../utils/harness/harness-rpc-log-sink.js";
 import { logger } from "../../utils/logger.js";
+import type { HarnessPolicyBlockRecord } from "../../utils/harness/harness-proxy-policy-enforcement.js";
 import { ledgerEntryIdOfFrame, webClientScope } from "./forwarding-recorder.js";
 import { answerId, isRecord } from "./forwarding-wire.js";
 
@@ -240,4 +241,39 @@ export function watchTurnCalls(args: {
       unsubscribe();
     },
   };
+}
+
+/**
+ * A ledger row as grading reads it: a refused call with why, or a call with
+ * its state and the arguments the ledger kept, exact even when the frame was
+ * redacted.
+ */
+export type TurnReceipt = {
+  id: string;
+  connectorId: string;
+  toolName: string;
+  toolUseId?: string;
+  forwardedAt: string;
+} & (
+  | {
+      state: "refused";
+      reason: string;
+      /** A policy denial's own reason and classification. */
+      denial?: Pick<HarnessPolicyBlockRecord, "reason" | "classification">;
+    }
+  | {
+      state: "forwarded" | "result" | "error" | "lost";
+      settledAt?: string;
+      arguments?: unknown;
+      /** Kept as an upload the ledger never serves: unknown here. */
+      argsInBlob?: true;
+    }
+);
+
+export interface TurnReceiptReader {
+  /**
+   * The turn's whole ledger, or null when it can't be read: evidence
+   * unavailable, never a turn with no calls. Never a partial page.
+   */
+  forTurn(turnId: string): Promise<readonly TurnReceipt[] | null>;
 }

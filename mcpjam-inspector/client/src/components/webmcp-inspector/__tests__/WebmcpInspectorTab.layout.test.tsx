@@ -121,7 +121,9 @@ describe("WebmcpInspectorTab — three-panel workspace", () => {
   it("expands an activity row from the log rail", () => {
     render(<WebmcpInspectorTab />);
     fireEvent.click(screen.getByText("https://pizza.test/"));
-    expect(screen.getByText(/"kind": "session_started"/)).toBeInTheDocument();
+    expect(screen.getByText('"kind"').closest("pre")).toHaveTextContent(
+      '"kind": "session_started"',
+    );
   });
 
   it("swaps the left list for the invoke form without leaving the page", () => {

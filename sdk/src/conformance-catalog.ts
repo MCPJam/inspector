@@ -579,6 +579,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       "The server sends no progress or log notifications on a subscriptions/listen stream opened for a task.",
   },
+  "tasks-undeclared-unknown-task-rejected": {
+    title: "Undeclared Request For An Unknown Task Rejected",
+    description:
+      "tasks/get, tasks/update and tasks/cancel sent WITHOUT the extension declaration for a task id the server never issued must be rejected with -32021 (Missing Required Client Capability) on HTTP 400. tasks/get may answer -32602 instead: the extension makes both errors a MUST there and does not order them. On tasks/update and tasks/cancel -32602 is only a SHOULD, so -32021 is required.",
+  },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckInfo>;
 
 /**

@@ -1,7 +1,7 @@
 import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import { useQuery } from "convex/react";
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import type { HostSnapshot } from "@/lib/host-snapshot";
 import type {
   EvalTraceBrowserInteractionStepView,

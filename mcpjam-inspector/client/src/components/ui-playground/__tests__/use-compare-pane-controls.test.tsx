@@ -425,6 +425,7 @@ describe("Compare pane settings", () => {
         serverSummary: "2 servers",
         hostId: "codex",
         environmentId: null,
+        events: expect.objectContaining({ servers: ["GitHub", "Docs"], unavailable: false }),
         serverNames: null,
       },
       {
@@ -435,6 +436,7 @@ describe("Compare pane settings", () => {
         serverSummary: "2 servers",
         hostId: "cursor",
         environmentId: null,
+        events: expect.objectContaining({ servers: ["GitHub", "Docs"], unavailable: false }),
         serverNames: null,
       },
     ]);
@@ -683,6 +685,10 @@ describe("Compare pane settings", () => {
         hostId: "codex",
         environmentId: "env_1",
         environmentOverrides: { serverIds: ["srv-notion"] },
+        events: expect.objectContaining({
+          environmentServers: [expect.objectContaining({serverId: "srv-notion"})],
+          revision: 1,
+        }),
         serverNames: null,
       });
     });
@@ -700,6 +706,7 @@ describe("Compare pane settings", () => {
       expect(
         useComparePaneStore.getState().panes[0].serverSummary,
       ).toBeUndefined();
+      expect(useComparePaneStore.getState().panes[0].events?.unavailable).toBe(true);
     });
   });
 });
