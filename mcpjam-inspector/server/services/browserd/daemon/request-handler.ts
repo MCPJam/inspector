@@ -357,6 +357,7 @@ export class BrowserdRequestHandler {
    */
   private lastActivityAt: number | null = null;
   private retiring = false;
+  private snapshotState?: "stopping_for_snapshot" | "stopped_for_snapshot";
   private suspensionId: string | null = null;
   private readonly completedSuspensions = new Set<string>();
   private activeOperations = 0;
@@ -497,6 +498,10 @@ export class BrowserdRequestHandler {
       if (req.method !== "GET" && req.method !== "HEAD") {
         return { status: 405, headers: { allow: "GET, HEAD" } };
       }
+      // A liveness restart would reopen the volume mid-snapshot. Commands
+      // stay fenced by retirement even though the daemon itself is healthy.
+      if (this.snapshotState)
+        return { status: 200, body: { ok: true, state: this.snapshotState } };
       const health = await this.driver.health();
       return health.ok
         ? { status: 200, body: { ok: true } }
@@ -542,10 +547,13 @@ export class BrowserdRequestHandler {
         )
           return { status: 409 };
         // Terminal even on failure: Chromium may already be partway down.
+        this.snapshotState = "stopping_for_snapshot";
         try {
           await this.stopForSnapshot();
+          this.snapshotState = "stopped_for_snapshot";
           return { status: 200, body: { ok: true, bootId: this.bootId } };
         } catch {
+          this.snapshotState = undefined;
           return { status: 503, body: { error: "snapshot_not_ready" } };
         }
       }

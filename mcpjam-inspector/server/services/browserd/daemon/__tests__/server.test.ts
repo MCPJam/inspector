@@ -63,6 +63,9 @@ describe("browserd server adapter (over a real socket)", () => {
       for (const [extra, status] of [
         [{ origin: "https://example.test" }, 403],
         [{ authorization: "Bearer invalid" }, 401],
+        [{ authorization: "" }, 401],
+        [{ authorization: "Basic invalid" }, 401],
+        [{ "X-MCPJam-Browserd-Token": "" }, 401],
         [{ "X-MCPJam-Browserd-Token": "invalid" }, 401],
       ] as const) {
         const res = await fetch(path, { headers: { ...headers, ...extra } });
@@ -117,25 +120,31 @@ describe("browserd server adapter (over a real socket)", () => {
     expect(res.status).toBe(401);
   });
 
-  it("round-trips a valid command and echoes the minted bootId", async () => {
-    const res = await fetch(`${base}/v1/commands`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${TOKEN}` },
-      body: JSON.stringify({
-        command: {
-          commandId: "c1",
-          source: "chat",
-          action: { kind: "navigate", url: "https://x.test" },
-        },
-      }),
-    });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      status: "ok",
-      result: { ok: true, output: "navigated", settled: true },
-      bootId,
-    });
-  });
+  it.each([
+    ["authorization", `Bearer ${TOKEN}`],
+    ["X-MCPJam-Browserd-Token", TOKEN],
+  ])(
+    "round-trips a command using %s and echoes the minted bootId",
+    async (key, value) => {
+      const res = await fetch(`${base}/v1/commands`, {
+        method: "POST",
+        headers: { [key]: value },
+        body: JSON.stringify({
+          command: {
+            commandId: "c1",
+            source: "chat",
+            action: { kind: "navigate", url: "https://x.test" },
+          },
+        }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        status: "ok",
+        result: { ok: true, output: "navigated", settled: true },
+        bootId,
+      });
+    },
+  );
 
   it("rejects a replay against a different bootId as command_unknown_boot", async () => {
     const res = await fetch(`${base}/v1/commands`, {

@@ -1,13 +1,16 @@
-import { readFile, readdir, readlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readFile, readdir, readlink, realpath } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { DriverContext } from "./browser-page";
-import { clearStaleSingletonLock } from "./profile-lock";
+import { clearStaleSingletonLock, looksLikeBrowser } from "./profile-lock";
 
 async function lockPid(dir: string): Promise<number | undefined> {
   try {
     const target = await readlink(join(dir, "SingletonLock"));
     const pid = Number(target.match(/-(\d+)$/)?.[1]);
-    return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0x7fffffff)
+      throw new Error("profile_in_use");
+    return pid;
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT")
       return undefined;
@@ -15,28 +18,67 @@ async function lockPid(dir: string): Promise<number | undefined> {
   }
 }
 
-async function commandLine(pid: number): Promise<string[] | undefined> {
+function commandLine(pid: number): Promise<string> {
+  return readFile(`/proc/${pid}/cmdline`, "utf8");
+}
+
+function gone(pid: number): boolean {
   try {
-    return (await readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0");
+    process.kill(pid, 0);
+    return false;
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      return undefined;
-    throw error;
+    return error instanceof Error && "code" in error && error.code === "ESRCH";
+  }
+}
+
+async function mayOwnProfile(
+  dir: string,
+  pid: number,
+  read: typeof commandLine,
+) {
+  if (gone(pid)) return false;
+  try {
+    const title = await read(pid);
+    if (!title.replaceAll("\0", "").trim()) return true;
+    // Preserve NUL-delimited paths verbatim. Chromium can also flatten argv
+    // into a single title; a space can then be a separator or part of a path.
+    const prefix = "--user-data-dir=";
+    const args = title.split("\0").filter(Boolean);
+    const joined = args.length === 1;
+    const flags = (joined ? args[0].split(/ (?=--)/) : args).filter((arg) =>
+      arg.startsWith(prefix),
+    );
+    if (!flags.length) {
+      // Only a known non-browser can rule out a truncated command line.
+      if (title.includes("--user-data-dir") || looksLikeBrowser(args[0]))
+        return true;
+      const exe = await readlink(`/proc/${pid}/exe`);
+      return looksLikeBrowser(exe);
+    }
+    if (flags.length !== 1) return true;
+    const path = flags[0].slice(prefix.length);
+    if (!isAbsolute(path)) return true;
+    if ((await realpath(path)) === (await realpath(dir))) return true;
+    return joined && path.includes(" ");
+  } catch {
+    return true;
   }
 }
 
 // Only under an external single-writer fence and the local boot claim.
 // A previous attachment's host and PID can BOTH match this boot. Protect
 // a surviving local Chromium, not an unrelated process reusing its PID.
-export async function reclaimVolumeProfile(dir: string): Promise<void> {
+export async function reclaimVolumeProfile(
+  dir: string,
+  read = commandLine,
+): Promise<void> {
   if (process.platform !== "linux")
     throw new Error("unsupported_profile_volume");
   const result = await clearStaleSingletonLock(dir, async () => {
     const pid = await lockPid(dir);
-    const args = pid && (await commandLine(pid));
     return {
       pid,
-      live: Boolean(args && args.includes(`--user-data-dir=${resolve(dir)}`)),
+      live: pid !== undefined && (await mayOwnProfile(dir, pid, read)),
     };
   });
   if (result.heldBy) throw new Error("profile_in_use");
@@ -45,7 +87,7 @@ export async function reclaimVolumeProfile(dir: string): Promise<void> {
 
 export async function closeVolumeProfile(
   dir: string,
-  context: DriverContext,
+  context: Pick<DriverContext, "isConnected" | "close">,
 ): Promise<void> {
   const pid = await lockPid(dir);
   if (!pid || !context.isConnected()) throw new Error("browser_not_running");
@@ -53,8 +95,13 @@ export async function closeVolumeProfile(
   // for the child. The adapter also has a timeout, so verify the disk and
   // process rather than treating a settled promise as a snapshot barrier.
   await context.close();
-  if (context.isConnected() || (await commandLine(pid)))
+  if (context.isConnected() || !gone(pid))
     throw new Error("browser_not_stopped");
+  // Helpers in Playwright's detached group can outlive the browser process.
+  for (let attempt = 0; !gone(-pid); attempt++) {
+    if (attempt >= 100) throw new Error("browser_helpers_not_stopped");
+    await delay(50);
+  }
   if ((await readdir(dir)).some((name) => name.startsWith("Singleton")))
     throw new Error("profile_still_locked");
   const prefs = JSON.parse(

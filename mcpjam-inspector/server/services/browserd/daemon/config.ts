@@ -264,6 +264,8 @@ export function readBrowserdConfig(
       ? { profileArchivePath: env.MCPJAM_BROWSERD_PROFILE_ARCHIVE.trim() }
       : {}),
     freshProfile: env.MCPJAM_BROWSERD_FRESH_PROFILE === "1",
+    // Requires ReadWriteOncePod, not ReadWriteOnce: the local claim cannot
+    // fence a second pod in another network namespace on the same node.
     ...(env.MCPJAM_BROWSERD_SINGLE_WRITER === "1" &&
     env.MCPJAM_BROWSERD_EPHEMERAL !== "true"
       ? { singleWriter: true }

@@ -60,6 +60,12 @@ it
           }),
         });
         expect(res.status).toBe(200);
+        const health = await fetch(`http://127.0.0.1:${addr.port}/healthz`);
+        expect(health.status).toBe(200);
+        expect(await health.json()).toEqual({
+          ok: true,
+          state: "stopped_for_snapshot",
+        });
       }
       expect(
         (await readdir(dir)).filter((name) => name.startsWith("Singleton")),
