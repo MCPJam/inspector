@@ -39,11 +39,8 @@ import {
 } from "../../routes/web/auth.js";
 import { xaaPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import { WEB_STREAM_TIMEOUT_MS } from "../../config.js";
-import {
-  createJourneyRun,
-  finalizePendingAttempts,
-  SwarmAgentError,
-} from "../swarm-agent.js";
+import { finalizePendingAttempts, SwarmAgentError } from "../swarm-agent.js";
+import { createJourneyRunOnItsPage } from "./run-client-page.js";
 import { startJourneyRun } from "./swarm-runner.js";
 import {
   readFrozenSwarmBudgets,
@@ -397,12 +394,12 @@ async function createAndStartJourneyRun(
   const localEnabled = localHarnessIds.length > 0;
 
   // Create the run over the journey's full pinned host set (no maxHosts
-  // cap). A backend rejection (a hard host-count ceiling, a journey with no
-  // hosts, a duplicate launchKey, …) surfaces as a clear 4xx instead of a
-  // bare 500.
+  // cap), on the page its switch picks. A backend rejection (a hard
+  // host-count ceiling, a journey with no hosts, a duplicate launchKey, …)
+  // surfaces as a clear 4xx instead of a bare 500.
   let created;
   try {
-    created = await createJourneyRun(convexHttpUrl, deps.bearerToken, {
+    created = await createJourneyRunOnItsPage(convexHttpUrl, deps.bearerToken, {
       runtimeVenue: localEnabled ? "local" : "hosted",
       ...(localEnabled ? { localHarnessIds } : {}),
       projectId: input.projectId,
@@ -631,6 +628,7 @@ async function createAndStartJourneyRun(
       maxTurns: snapshot.maxTurns,
       ...(frozenBudgets.budgets ? { budgets: frozenBudgets.budgets } : {}),
       ...(created.sessions?.length ? { sessionFunding: created.sessions } : {}),
+      clientPage: created.clientPage,
       setupWrites: snapshot.setupWrites,
       goal: snapshot.goal,
       // Whether this run is rubric-graded at all. The runner only needs

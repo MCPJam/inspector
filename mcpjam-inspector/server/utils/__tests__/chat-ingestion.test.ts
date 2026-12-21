@@ -1291,6 +1291,40 @@ describe("chat-ingestion", () => {
     expect(body).not.toHaveProperty("harnessMcpAtTurn");
   });
 
+  it("carries the client page a run's turn was drawn on beside its engine version, inside the turn trace only", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, version: 2 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    ) as typeof fetch;
+    const clientPage = { version: "1", bundle: `sha256:${"a".repeat(64)}` };
+    await persistChatSessionToConvex({
+      chatSessionId: "stamp-session",
+      modelId: "anthropic/claude-haiku-4.5",
+      modelSource: "mcpjam",
+      authHeader: "Bearer bearer-token",
+      origin: "swarm",
+      startedAt: 1,
+      turnTrace: {
+        turnId: "turn-stamp",
+        promptIndex: 0,
+        startedAt: 1,
+        endedAt: 2,
+        spans: [],
+        modelId: "anthropic/claude-haiku-4.5",
+        engineVersion: "abc1234",
+        clientPage,
+      },
+    });
+    const body = JSON.parse(
+      (global.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1]
+        .body as string
+    );
+    expect(body.turnTrace).toMatchObject({ engineVersion: "abc1234", clientPage });
+    expect(body).not.toHaveProperty("clientPage");
+  });
+
   it("omits turnId for a traceless payload so the legacy path is unchanged", async () => {
     // Its own fetch mock: reading `mock.calls[0]` off an inherited one makes the
     // assertion depend on suite order rather than on this request.

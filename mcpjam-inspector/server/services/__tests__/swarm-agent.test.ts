@@ -11,6 +11,7 @@ import {
   heartbeatJourneyRun,
 } from "../swarm-agent.js";
 import { runnerCapabilities } from "../evals/runner-capabilities.js";
+import { CLIENT_PAGE_VERSION } from "../../../shared/client-page-version";
 
 /**
  * CONTRACT-LEVEL tests for the inspector→backend journey-execution boundary.
@@ -396,6 +397,40 @@ describe("swarm-agent sponsored swarm allowance — capability negotiation", () 
       "local-harness:claude-code",
       "local-harness:codex",
       "swarm-sponsorship-v1",
+    ]);
+  });
+
+  it("records the client page on a run whose launch put it there, before the sponsorship capability", async () => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "svc-token");
+    fetchMock.mockResolvedValue(Response.json(okCreateResponse()));
+
+    await createJourneyRun(CONVEX_HTTP_URL, "token", {
+      ...CREATE_ARGS,
+      clientPage: true,
+    });
+
+    expect(createBody().runnerCapabilities).toEqual([
+      ...runnerCapabilities(),
+      "swarm-standard-checks-v1",
+      `client-page:${CLIENT_PAGE_VERSION}`,
+      "swarm-sponsorship-v1",
+    ]);
+    // The flag picks the declaration; it is never a body field of its own.
+    expect(createBody()).not.toHaveProperty("clientPage");
+  });
+
+  it("records nothing new for a run off the client page (V14)", async () => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "");
+    fetchMock.mockResolvedValue(Response.json(okCreateResponse()));
+
+    await createJourneyRun(CONVEX_HTTP_URL, "token", {
+      ...CREATE_ARGS,
+      clientPage: false,
+    });
+
+    expect(createBody().runnerCapabilities).toEqual([
+      ...runnerCapabilities(),
+      "swarm-standard-checks-v1",
     ]);
   });
 
