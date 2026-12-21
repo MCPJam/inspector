@@ -822,12 +822,12 @@ test("server connect prints the authorization link even with --no-browser", asyn
     // The request lives on the deployment that made it; the key stays unsaid.
     assert.ok(
       run.stderr.includes(
-        `connect-status --request scr_1 --api-url ${fixture.baseUrl}`,
+        `connect-status --request scr_1 --api-url '${fixture.baseUrl}'`,
       ),
     );
     assert.ok(
       run.stderr.includes(
-        `connect-cancel --request scr_1 --api-url ${fixture.baseUrl}`,
+        `connect-cancel --request scr_1 --api-url '${fixture.baseUrl}'`,
       ),
     );
     assert.match(run.stderr, /Pass the same --api-key/);
@@ -1114,12 +1114,12 @@ test("server connect exits non-zero when it gave up rather than finished", async
     // The request lives on the deployment that made it; the key stays unsaid.
     assert.ok(
       run.stderr.includes(
-        `connect-status --request scr_1 --api-url ${fixture.baseUrl}`,
+        `connect-status --request scr_1 --api-url '${fixture.baseUrl}'`,
       ),
     );
     assert.ok(
       run.stderr.includes(
-        `connect-cancel --request scr_1 --api-url ${fixture.baseUrl}`,
+        `connect-cancel --request scr_1 --api-url '${fixture.baseUrl}'`,
       ),
     );
     assert.match(run.stderr, /Pass the same --api-key/);
@@ -1352,12 +1352,12 @@ test("server connect whose first status check fails still prints the request id 
     // The request lives on the deployment that made it; the key stays unsaid.
     assert.ok(
       run.stderr.includes(
-        `connect-status --request scr_1 --api-url ${fixture.baseUrl}`,
+        `connect-status --request scr_1 --api-url '${fixture.baseUrl}'`,
       ),
     );
     assert.ok(
       run.stderr.includes(
-        `connect-cancel --request scr_1 --api-url ${fixture.baseUrl}`,
+        `connect-cancel --request scr_1 --api-url '${fixture.baseUrl}'`,
       ),
     );
     assert.match(run.stderr, /Pass the same --api-key/);

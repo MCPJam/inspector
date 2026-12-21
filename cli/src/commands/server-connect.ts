@@ -67,15 +67,17 @@ function describeHandoffAudience(audience: {
 /**
  * The commands that follow or stop a request left running. A request exists
  * only on the deployment that created it, so a one-off `--api-url` goes on the
- * line. Credentials never do: a key or header passed as a flag is named, not
- * printed.
+ * line, single-quoted so zsh does not glob a bracketed IPv6 host. Credentials
+ * never do: a key or header passed as a flag is named, not printed.
  */
 function recoveryCommands(
   connectionRequestId: string,
   options: SharedPlatformOptions,
 ): { status: string; cancel: string; credentialNote: string } {
   const target = `--request ${connectionRequestId}${
-    options.apiUrl ? ` --api-url ${options.apiUrl}` : ""
+    options.apiUrl
+      ? ` --api-url '${options.apiUrl.replace(/'/g, "'\\''")}'`
+      : ""
   }`;
   return {
     status: `mcpjam cloud projects servers connect-status ${target}`,
