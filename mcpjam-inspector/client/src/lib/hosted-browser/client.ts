@@ -259,12 +259,13 @@ export async function pingHostedBrowserInput(
 export async function actOnHostedBrowserLease(
   tokens: BrowserTokenCache,
   args: { action: "acquire" | "heartbeat" | "resume"; ttlMs?: number },
-  options: { keepalive?: boolean } = {},
+  options: { keepalive?: boolean; signal?: AbortSignal } = {},
 ): Promise<{ took: boolean; lease: HostedBrowserLease; yours: boolean }> {
   const res = await authorized(tokens, "/lease", {
     method: "POST",
     body: JSON.stringify(args),
     ...(options.keepalive ? { keepalive: true } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
   // 409 is USUALLY "somebody else has it", which the route reports with the
   // lease that explains why — but the same status also means the browser
