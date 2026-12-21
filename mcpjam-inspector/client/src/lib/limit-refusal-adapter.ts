@@ -118,15 +118,38 @@ export function buildPlatformCapacityRefusal(options?: {
 }): LimitRefusal {
   const hasCooldown =
     typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
-  const waitTitle = hasCooldown
-    ? `Too many requests right now. Try again in ${formatWaitDuration(options.retryAfterMs!)}.`
-    : "Too many requests right now. Try again in a moment.";
+  const waitText = hasCooldown
+    ? `Try again in ${formatWaitDuration(options.retryAfterMs!)}.`
+    : "Try again in a moment.";
   return {
     version: 2,
     code: "mcpjam_rate_limit",
     category: "platform_capacity",
-    title: waitTitle,
-    summary: "",
+    title: "MCPJam's model capacity is busy right now",
+    summary: `${waitText} Your credits weren't charged.`,
+    ...(hasCooldown ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
+    recovery: {
+      version: 2,
+      primaryAction: "retry_after_wait",
+      actor: "time",
+    },
+  };
+}
+
+export function buildEvalLaunchRateLimitRefusal(options?: {
+  retryAfterMs?: number;
+}): LimitRefusal {
+  const hasCooldown =
+    typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
+  const waitText = hasCooldown
+    ? `Wait ${formatWaitDuration(options.retryAfterMs!)} before starting another run.`
+    : "Wait a moment before starting another run.";
+  return {
+    version: 2,
+    code: "EVAL_RATE_LIMITED",
+    category: "rate_limit",
+    title: "Too many eval runs started at once",
+    summary: waitText,
     ...(hasCooldown ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
     recovery: {
       version: 2,

@@ -564,7 +564,9 @@ describe("ErrorBox declined card", () => {
     );
     expect(screen.getByText("Auto-reload is paused")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Update card" })).toBeInTheDocument();
-    expect(screen.getByText(AUTO_TOPUP_DECLINED_MESSAGE)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Your organization's card was declined/i),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
   });
@@ -696,10 +698,10 @@ describe("ErrorBox LimitNotice live wiring", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Ask owner" }),
+      screen.getByRole("button", { name: "Ask to update" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Clicking sends an email to your organization owner on your behalf/i),
+      screen.getByText(/Ask to update emails whoever manages billing for your organization/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Use own API key" }),
@@ -717,7 +719,10 @@ describe("ErrorBox LimitNotice live wiring", () => {
       />,
     );
     expect(
-      screen.getByText("Too many requests right now. Try again in 45s."),
+      screen.getByText("MCPJam's model capacity is busy right now"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Try again in 45s\. Your credits weren't charged\./i),
     ).toBeInTheDocument();
     const retryBtn = screen.getByRole("button", { name: /Try again in/i });
     expect(retryBtn).toBeDisabled();
