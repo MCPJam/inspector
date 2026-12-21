@@ -25,6 +25,8 @@ const PLATFORM = "https://platform.test";
 type Clients = {
   list: Array<{ id: string; name: string; isDefault?: boolean }>;
   details: Record<string, { id: string; name: string; config: Record<string, unknown> }>;
+  /** The skills the project shows; none unless set. */
+  skills?: string[];
 };
 
 /** The project's `/api/v1` client routes, over `fetch`; a name or an id finds a client. */
@@ -33,6 +35,9 @@ function platformFetch(clients: Clients): { fetch: typeof fetch; paths: string[]
   const fetchImpl = (async (input: RequestInfo | URL) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     paths.push(url.pathname);
+    if (url.pathname === "/api/v1/projects/proj_1/skills") {
+      return Response.json({ items: (clients.skills ?? []).map((id) => ({ id, name: id })), nextCursor: null });
+    }
     const prefix = "/api/v1/projects/proj_1/clients";
     if (url.pathname === prefix) {
       return Response.json({ items: clients.list.map((item) => ({ configId: `cfg_${item.id}`, ...item })) });
@@ -69,6 +74,33 @@ const SAVED = {
 };
 
 describe("resolveProjectClient", () => {
+  it.each([
+    ["no saved choice", undefined, ["skill_1"], true],
+    ["all visible", { mode: "all-visible" }, ["skill_1"], true],
+    ["all visible, in a project without skills", { mode: "all-visible" }, [], false],
+    ["an explicit list", { mode: "explicit", skillIds: ["skill_1"] }, [], true],
+    ["an explicit empty list", { mode: "explicit", skillIds: [] }, ["skill_1"], false],
+  ])("says the client's skills are left out for %s only when there are some", async (_label, skillSelection, skills, said) => {
+    const { fetch, paths } = platformFetch({
+      list: [{ id: "h1", name: "Team default", isDefault: true }],
+      details: { h1: { id: "h1", name: "Team default", config: { hostStyle: "claude", ...(skillSelection ? { skillSelection } : {}) } } },
+      skills,
+    });
+    const resolution = await resolveProjectClient({
+      connection,
+      declaredHosts: [],
+      signal: new AbortController().signal,
+      fetch,
+    });
+    if (!resolution.ok) throw new Error(resolution.reason);
+    expect(resolution.client.notes.some((note) => note.includes("skills"))).toBe(said);
+    expect(resolution.client.json.skillSelection).toBeUndefined();
+    // An explicit choice answers the question itself; only "all visible" asks the project.
+    expect(paths.includes("/api/v1/projects/proj_1/skills")).toBe(
+      skillSelection === undefined || skillSelection.mode === "all-visible"
+    );
+  });
+
   it("reads the project's default client as saved, without what the run brings itself", async () => {
     const { fetch } = platformFetch({
       list: [{ id: "h1", name: "Old" }, { id: "h2", name: "Team default", isDefault: true }],
@@ -119,7 +151,11 @@ describe("resolveProjectClient", () => {
       fetch,
     });
     expect(resolution).toMatchObject({ ok: true, client: { source: "file", id: "h7" } });
-    expect(paths).toEqual(["/api/v1/projects/proj_1/clients/Support%20bot"]);
+    expect(paths).toEqual([
+      "/api/v1/projects/proj_1/clients/Support%20bot",
+      // No saved skill choice: the project's skills say whether any are left out.
+      "/api/v1/projects/proj_1/skills",
+    ]);
     if (resolution.ok) {
       expect(resolution.client.notes).toEqual([
         "the file's other clients (Other), which only `mcpjam cloud eval run --file` runs",

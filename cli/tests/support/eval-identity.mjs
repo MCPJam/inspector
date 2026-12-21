@@ -22,6 +22,11 @@ export async function evalIdentityFixture() {
       res.end(JSON.stringify({ id: "client_default", name: "MCPJam", configId: "config_default", versionNumber: 2, ownerScope: null, config: { hostStyle: "claude", temperature: 0.7, systemPrompt: "", serverIds: [] } }));
       return;
     }
+    // No skills, so dropping the client's "all visible" skills leaves nothing out.
+    if (req.url === "/api/v1/projects/project_fixture/skills") {
+      res.end(JSON.stringify({ items: [], nextCursor: null }));
+      return;
+    }
     if (req.url === "/api/v1/projects/project_fixture/eval-ingest/pay-iteration") {
       let body = "";
       for await (const chunk of req) body += chunk;
