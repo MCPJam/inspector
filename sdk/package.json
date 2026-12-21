@@ -87,6 +87,11 @@
       "import": "./dist/model-native-ids.js",
       "default": "./dist/model-native-ids.js"
     },
+    "./internal/provider-tool-names": {
+      "types": "./dist/provider-tool-names.d.ts",
+      "import": "./dist/provider-tool-names.js",
+      "default": "./dist/provider-tool-names.js"
+    },
     "./model-factory": {
       "types": "./dist/model-factory.d.ts",
       "import": "./dist/model-factory.js",
