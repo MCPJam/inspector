@@ -186,7 +186,7 @@ function registerSubscribe(events: Command): void {
         .option("--no-expiry", "Request no expiry (ttlMs: null)")
         .option(
           "--secret-file <path>",
-          "Read the webhook secret from this file, or write a newly generated one to it (mode 0600)",
+          "Read the webhook secret from this file (one line: whsec_ + base64 of 24–64 bytes), or write a newly generated one to it (mode 0600)",
         )
         .option("--cursor <cursor>", "Replay from this cursor (default: null, start from now)")
         .option("--max-age-ms <ms>", "maxAgeMs for the request", (value: string) =>

@@ -193,7 +193,7 @@ export function registerWatch(events: Command): void {
         )
         .option(
           "--secret-file <path>",
-          "Webhook mode: read the webhook secret from this file, or write a newly generated one to it (mode 0600); never printed. " +
+          "Webhook mode: read the webhook secret from this file (one line: whsec_ + base64 of 24–64 bytes), or write a newly generated one to it (mode 0600); never printed. " +
             "Use it when a gateway that verifies deliveries with its own secret sits in front of the receiver: " +
             "put that secret in the file, and pass the gateway's source URL as --public-url (the gateway must accept the /i/<inbox>/s/<slot> sub-path).",
         )
