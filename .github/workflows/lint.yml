@@ -232,6 +232,11 @@ jobs:
       - name: Typecheck inspector client
         run: npm run typecheck:client -w @mcpjam/inspector
 
+      # The run page's own files: esbuild bundles them without checking types,
+      # and the server typecheck excludes them.
+      - name: Typecheck the run page
+        run: npm run typecheck:harness -w @mcpjam/inspector
+
   # Its own job: the server typecheck builds the whole SDK first (some server
   # imports resolve through its declarations), which is most of its time.
   typecheck-server:

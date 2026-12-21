@@ -556,6 +556,7 @@ export type {
 export {
   LOCAL_EVAL_RUN_REPORT_KIND,
   LOCAL_VERDICT_AUTHORITY,
+  SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION,
   SUITE_FILE_RUN_DEFAULT_CONCURRENCY,
   SUITE_FILE_RUN_DEFAULT_ITERATION_TIMEOUT_MS,
   SUITE_FILE_RUN_DEFAULT_MAX_STEPS,
@@ -577,6 +578,10 @@ export type {
   McpjamInferenceConnection,
   RunSuiteFileOptions,
   SuiteFileAuthRequired,
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineInput,
+  SuiteFileCaseEngineIteration,
+  SuiteFileCaseEngineResult,
   SuiteFileCaseRun,
   SuiteFileImportApproval,
   SuiteFileInferenceMode,
@@ -1223,6 +1228,25 @@ export type {
   EvalSuiteResult,
   TestResult,
 } from "./EvalSuite.js";
+
+// The events an eval run sends to `onEvent`
+export type {
+  EvalCaseFinishEvent,
+  EvalCaseStartEvent,
+  EvalExecutionFinishEvent,
+  EvalIdentityEvent,
+  EvalIterationFinishEvent,
+  EvalIterationRef,
+  EvalIterationStartEvent,
+  EvalObserverCallback,
+  EvalObserverError,
+  EvalRunEvent,
+  EvalRunEventBase,
+  EvalRunFinishEvent,
+  EvalRunStartEvent,
+  EvalRunTermination,
+  EvalSetupEvent,
+} from "./eval-run-event-types.js";
 
 // Eval reporting APIs (DX-first ingestion)
 export {

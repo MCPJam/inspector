@@ -28,7 +28,13 @@ export type ToolCallRequest = {
 };
 
 export type ApprovalDecision =
-  { allow: true } | { allow: false; reason: string };
+  | { allow: true }
+  | {
+      allow: false;
+      reason: string;
+      /** Which rule refused it: the run's tool policy, or the approval switch. */
+      refusal?: "policy_denied" | "approval_required";
+    };
 
 export type TurnWindowInit = {
   connectorId: string;

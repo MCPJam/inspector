@@ -233,6 +233,16 @@ export function harnessSurfaceRefusal(id: Harness, surface: HarnessSurface): str
   return unavailableOn[surface];
 }
 
+/**
+ * Whether Playground Raw can show the tool names this runtime sends on each
+ * model request. Only a brokered runtime's requests cross MCPJam's proxy or
+ * local gateway.
+ */
+export function capturesModelDispatch(id: string | null | undefined): boolean {
+  return !!id && Object.hasOwn(HARNESS_DESCRIPTORS, id) &&
+    HARNESS_DESCRIPTORS[id as Harness].modelAccess === "broker";
+}
+
 /** The runtimes that declare no exception for `surface`. */
 export type HarnessIdOn<S extends HarnessSurface> = {
   [K in Harness]: S extends keyof (typeof HARNESS_DESCRIPTORS)[K]["unavailableOn"] ? never : K;

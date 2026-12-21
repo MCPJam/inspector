@@ -312,6 +312,11 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
  * v2026-11-26.1 → v2026-12-13.1 scores the eight checks it left pending, so
  * every shipped Tasks check counts and none runs unscored.
  *
+ * v2026-12-13.1 → v2026-12-18.1 adds `tasks-undeclared-unknown-task-rejected`
+ * as a pending check, graded by ruling CQT-185-B (a client that did not
+ * declare the extension asks for a task the server does not have). The scored
+ * set is unchanged, so no score moves; a later version promotes it.
+ *
  * A SEPARATE profile rather than a section of `mcp-protocol`, which was the
  * open design question. Two reasons settled it:
  *
@@ -326,7 +331,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
  */
 const MCP_TASKS_PROFILE: ConformanceProfile = {
   id: "mcp-tasks",
-  version: "2026-12-13.1",
+  version: "2026-12-18.1",
   scored: [
     "tasks-result-type-discipline",
     "tasks-undeclared-creation-refused",

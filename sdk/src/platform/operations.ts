@@ -173,6 +173,7 @@ import {
   expireMockSignInOperation,
   listMockSignInsOperation,
 } from "./mock-sign-in-operations.js";
+import { exploreEvalGoalsOperation, reviewEvalGoalsOperation, decideEvalGoalOperation } from "./goal-discovery.js";
 import { getEvalCoverageOperation } from "./eval-coverage.js";
 import {
   planEvalBenchmarkOperation,
@@ -19919,6 +19920,9 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
   getEvalCoverageOperation,
+  exploreEvalGoalsOperation,
+  reviewEvalGoalsOperation,
+  decideEvalGoalOperation,
   planEvalBenchmarkOperation,
   runEvalBenchmarkOperation,
   pinEvalBenchmarkJourneyOperation,

@@ -1,11 +1,8 @@
 import { X, ChevronDown, ChevronUp, SquareSlash, Loader2 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import type { SkillResult, SelectedSkillFile, SkillFile } from "./skill-types";
-import {
-  listSkillFiles,
-  readSkillFile,
-  type SkillsSource,
-} from "@/lib/apis/mcp-skills-api";
+import type { SkillsSource } from "@/lib/apis/mcp-skills-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { SkillFileTreeSelectable } from "./skill-file-tree-selectable";
 
 interface SkillResultCardProps {
@@ -36,6 +33,7 @@ export function SkillResultCard({
   const [loading, setLoading] = useState(false);
   const [loadingFile, setLoadingFile] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { listSkillFiles, readSkillFile } = useClientPageServices().skills;
 
   // Track selected file paths (SKILL.md is always selected by default via content)
   const selectedPaths = new Set(
@@ -58,7 +56,14 @@ export function SkillResultCard({
           setLoading(false);
         });
     }
-  }, [isExpanded, skillResult.name, files.length, loading, effectiveSource]);
+  }, [
+    isExpanded,
+    skillResult.name,
+    files.length,
+    loading,
+    effectiveSource,
+    listSkillFiles,
+  ]);
 
   // Handle file selection toggle
   const handleFileToggle = useCallback(
@@ -112,7 +117,7 @@ export function SkillResultCard({
         }
       }
     },
-    [skillResult, selectedPaths, onUpdate, effectiveSource],
+    [skillResult, selectedPaths, onUpdate, effectiveSource, readSkillFile],
   );
 
   // Count of additional files selected (not counting SKILL.md which is always included)

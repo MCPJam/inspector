@@ -112,6 +112,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Agents get the same draft through proposeHostedFindingEvaluator, which rechecks history access on every request.",
   "reviewFindings:verifyFix": "Only a member can confirm a fix after reviewing traces.",
   "testSuites:addFindingCheck": "Only a member can link an assertion to a private finding.",
+  "eventSubscriptions:get":
+    "Playground rechecks permission before sending a live event to an open chat. Background runs check the same subscription before dispatch.",
   "eventSubscriptions:access":
     "Gates the signed-in Events UI and supplies the allowlist for its inbox token; Events operations enforce access independently",
   "harnessApprovalCancellation:stoppedTurnBlocksSend":

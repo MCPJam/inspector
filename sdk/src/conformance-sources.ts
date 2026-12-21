@@ -365,6 +365,9 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-listen-no-progress-or-log": {
     modern: `${TASKS_EXTENSION_SPEC}#task-status-notifications`,
   },
+  "tasks-undeclared-unknown-task-rejected": {
+    modern: `${TASKS_EXTENSION_SPEC}#protocol-errors`,
+  },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckSource>;
 
 /**

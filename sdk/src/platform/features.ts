@@ -240,6 +240,9 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   get_mock_forwarding_policy: "mock-servers",
   set_mock_forwarding_policy: "mock-servers",
   get_eval_coverage: "evals-preview",
+  explore_eval_goals: "evals-preview",
+  review_eval_goals: "evals-preview",
+  decide_eval_goal: "evals-preview",
   plan_eval_benchmark: "evals-preview",
   run_eval_benchmark: "evals-preview",
   pin_eval_benchmark_journey: "evals-preview",
@@ -552,6 +555,9 @@ const scopedPreviewRequirements: Readonly<
   Record<string, readonly PlatformFeatureKey[]>
 > = {
   get_eval_coverage: [],
+  explore_eval_goals: [],
+  review_eval_goals: [],
+  decide_eval_goal: [],
   get_eval_persona_accounts: ["eval-account-selection"],
   set_eval_persona_account: ["eval-account-selection"],
 };

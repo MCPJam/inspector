@@ -9,10 +9,7 @@ import {
   CONFORMANCE_CHECKER_VERSION,
   type ConformanceProfile,
 } from "../src/conformance-profile.js";
-import {
-  computeConformanceScore,
-  scoreFromOAuthResult,
-} from "../src/conformance-score.js";
+import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
 import { toConformanceReport } from "../src/conformance-reporting.js";
 import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
 import {
@@ -31,60 +28,36 @@ import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 const PROFILE = conformanceProfile("mcp-protocol");
 
 it.each(
-  Object.keys(
-    CONFORMANCE_CHECK_METADATA
-  ) as (keyof typeof CONFORMANCE_CHECK_METADATA)[]
-)(
-  "scores a failed %s by default and respects explicit exclusions",
-  (checkId) => {
-    const evidence = {
-      title: "",
-      summary: "",
-      durationMs: 0,
-      logs: [],
-      httpAttempts: [],
-    };
-    const steps: ConformanceResult["steps"] = [
-      { ...evidence, step: "request_without_token", status: "passed" },
-      { ...evidence, step: checkId, status: "failed" },
-    ];
-    const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
-    const result: ConformanceResult = {
-      ...evidence,
-      ...verdict,
-      passed: verdict.outcome === "passed",
-      serverUrl: "https://mcp.example.com",
-      protocolVersion: "2025-11-25",
-      registrationStrategy: "preregistered",
-      steps,
-    };
-    const counts = {
-      score: 50,
-      failed: 1,
-      passed: 1,
-      pending: 0,
-      outcome: "failed",
-    };
-    expect(verdict.outcome).toBe("failed");
-    expect(scoreFromOAuthResult(result)).toMatchObject(counts);
-    const report = toConformanceReport(result);
-    expect(report.outcome).toBe("failed");
-    expect(report.score).toMatchObject(counts);
-    expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
+  Object.keys(CONFORMANCE_CHECK_METADATA) as (keyof typeof CONFORMANCE_CHECK_METADATA)[],
+)("scores a failed %s by default and respects explicit exclusions", (checkId) => {
+  const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
+  const steps: ConformanceResult["steps"] = [
+    { ...evidence, step: "request_without_token", status: "passed" },
+    { ...evidence, step: checkId, status: "failed" },
+  ];
+  const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
+  const result: ConformanceResult = {
+    ...evidence,
+    ...verdict,
+    passed: verdict.outcome === "passed",
+    serverUrl: "https://mcp.example.com",
+    protocolVersion: "2025-11-25",
+    registrationStrategy: "preregistered",
+    steps,
+  };
+  const counts = { score: 50, failed: 1, passed: 1, pending: 0, outcome: "failed" };
+  expect(verdict.outcome).toBe("failed");
+  expect(scoreFromOAuthResult(result)).toMatchObject(counts);
+  const report = toConformanceReport(result);
+  expect(report.outcome).toBe("failed");
+  expect(report.score).toMatchObject(counts);
+  expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
 
-    const excluded = toConformanceReport(result, {
-      oauthUnscoredCheckIds: [checkId],
-    });
-    expect(excluded.outcome).toBe("passed");
-    expect(excluded.score).toMatchObject({
-      score: 100,
-      failed: 0,
-      passed: 1,
-      pending: 1,
-    });
-    expect(excluded.groups[0]?.cases[1]?.pending).toBe(true);
-  }
-);
+  const excluded = toConformanceReport(result, { oauthUnscoredCheckIds: [checkId] });
+  expect(excluded.outcome).toBe("passed");
+  expect(excluded.score).toMatchObject({ score: 100, failed: 0, passed: 1, pending: 1 });
+  expect(excluded.groups[0]?.cases[1]?.pending).toBe(true);
+});
 
 function passed(id: string): OutcomeCheckLike {
   return { id, status: "passed" };
@@ -169,9 +142,7 @@ describe("conformance profile manifest", () => {
     // v2026-11-02.1 scored Multiple POST Streams. The check is gone from the
     // suite, so it must be gone from the manifest too: an entry for a deleted
     // check shrinks nothing visibly and still changes the digest.
-    expect(PROFILE.scored).not.toContain(
-      "server-accepts-multiple-post-streams"
-    );
+    expect(PROFILE.scored).not.toContain("server-accepts-multiple-post-streams");
     expect(MCP_CHECK_IDS).not.toContain("server-accepts-multiple-post-streams");
   });
 
@@ -192,7 +163,7 @@ describe("conformance profile manifest", () => {
       scored: [...PROFILE.scored].reverse(),
     };
     expect(conformanceProfileDigest(reordered)).toBe(
-      conformanceProfileDigest(PROFILE)
+      conformanceProfileDigest(PROFILE),
     );
   });
 
@@ -206,13 +177,15 @@ describe("conformance profile manifest", () => {
       scored: PROFILE.scored.slice(1),
     };
     expect(conformanceProfileDigest(edited)).not.toBe(
-      conformanceProfileDigest(PROFILE)
+      conformanceProfileDigest(PROFILE),
     );
   });
 });
 
 describe("the mcp-tasks profile", () => {
   const TASKS = conformanceProfile("mcp-tasks");
+  // Shipped by v2026-12-18.1 outside the scored set, graded by ruling CQT-185-B.
+  const PENDING_IN_2026_12_18 = "tasks-undeclared-unknown-task-rejected";
   // The eight checks v2026-12-13.1 promoted: every earlier version left them
   // pending.
   const PROMOTED_IN_2026_12_13: string[] = [
@@ -234,7 +207,7 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.id).toBe("mcp-tasks");
     expect(TASKS.id).not.toBe(PROFILE.id);
     expect(conformanceProfileDigest(TASKS)).not.toBe(
-      conformanceProfileDigest(PROFILE)
+      conformanceProfileDigest(PROFILE),
     );
   });
 
@@ -243,8 +216,8 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.scored.filter((id) => !inventory.has(id))).toEqual([]);
   });
 
-  it("scores every shipped tasks check", () => {
-    expect([...unscoredCheckIds(TASKS)]).toEqual([]);
+  it("scores every shipped tasks check but the one added pending in v2026-12-18.1", () => {
+    expect([...unscoredCheckIds(TASKS)]).toEqual([PENDING_IN_2026_12_18]);
   });
 
   it("scores the integer TTL check from v2026-10-31.1", () => {
@@ -268,22 +241,31 @@ describe("the mcp-tasks profile", () => {
         "tasks-status-payload-shape",
         "tasks-cancel-ack-shape",
         "tasks-undeclared-capability-names-requirements",
-      ])
+      ]),
     );
   });
 
   it("scores the eight pending checks and every other shipped check from v2026-12-13.1", () => {
-    expect(TASKS.scored).toEqual(
-      expect.arrayContaining(PROMOTED_IN_2026_12_13)
+    expect(TASKS.scored).toEqual(expect.arrayContaining(PROMOTED_IN_2026_12_13));
+    expect([...TASKS.scored].sort()).toEqual(
+      MCP_TASKS_CHECK_IDS.filter((id) => id !== PENDING_IN_2026_12_18).sort()
     );
-    expect([...TASKS.scored].sort()).toEqual([...MCP_TASKS_CHECK_IDS].sort());
   });
 
-  it("is v2026-12-13.1 and scores 20 checks without the two client checks", () => {
+  it("ships the unknown-task check pending in v2026-12-18.1, so no score moves", () => {
+    // Adding the check bumps the version and leaves the scored set as it was
+    // under v2026-12-13.1: a server that answers an undeclared tasks/update
+    // for an unknown task with -32602 keeps the score it had.
+    expect(MCP_TASKS_CHECK_IDS).toContain(PENDING_IN_2026_12_18);
+    expect(TASKS.scored).not.toContain(PENDING_IN_2026_12_18);
+    expect(TASKS.openRulings).toBeUndefined();
+  });
+
+  it("is v2026-12-18.1 and scores 20 checks without the two client checks", () => {
     // v2026-11-02.1 scored tasks-wire-resolvable and tasks-declaration-hygiene.
     // Both graded MCPJam's own client and are gone from the suite, so they are
     // gone from the manifest too; their rules are client tests in CI.
-    expect(TASKS.version).toBe("2026-12-13.1");
+    expect(TASKS.version).toBe("2026-12-18.1");
     expect(TASKS.scored).toHaveLength(20);
     expect(TASKS.scored).not.toContain("tasks-wire-resolvable");
     expect(TASKS.scored).not.toContain("tasks-declaration-hygiene");
@@ -334,7 +316,7 @@ describe("partitioning", () => {
   it("splits by manifest membership at write time", () => {
     const { scored, pending } = partitionByProfile(
       [passed("ping"), passed("brand-new-check")],
-      PROFILE
+      PROFILE,
     );
     expect(scored.map((c) => c.id)).toEqual(["ping"]);
     expect(pending.map((c) => c.id)).toEqual(["brand-new-check"]);
@@ -382,21 +364,30 @@ describe("open spec rulings", () => {
   });
 
   it("names each ruling's check, and leaves open only undecided rulings", () => {
+    const tasksIds: readonly string[] = MCP_TASKS_CHECK_IDS;
     for (const ruling of CONFORMANCE_RULINGS) {
-      expect(MCP_CHECK_IDS).toContain(ruling.checkId);
-      expect(PROFILE.scored).toContain(ruling.checkId);
+      // The profile that grades the check: Tasks checks belong to mcp-tasks.
+      const profile = tasksIds.includes(ruling.checkId)
+        ? conformanceProfile("mcp-tasks")
+        : PROFILE;
+      expect([...MCP_CHECK_IDS, ...MCP_TASKS_CHECK_IDS]).toContain(
+        ruling.checkId
+      );
       const decision: ConformanceRulingDecision | undefined =
         "decision" in ruling ? ruling.decision : undefined;
       if (decision) {
         // Recorded in a profile version no later than the current one, and
-        // closed there.
-        expect(decision.profileVersion <= PROFILE.version).toBe(true);
-        expect(PROFILE.openRulings ?? []).not.toContain(ruling.id);
+        // closed there. A decided ruling may sit on a check the profile has
+        // not promoted yet; it then decides what the check reports.
+        expect(decision.profileVersion <= profile.version).toBe(true);
+        expect(profile.openRulings ?? []).not.toContain(ruling.id);
         expect([ruling.currentReading, ruling.alternative]).toContain(
           decision.reading
         );
       } else {
-        expect(PROFILE.openRulings).toContain(ruling.id);
+        // An open ruling holds back answers the profile would score.
+        expect(profile.scored).toContain(ruling.checkId);
+        expect(profile.openRulings).toContain(ruling.id);
       }
     }
   });
@@ -410,6 +401,18 @@ describe("open spec rulings", () => {
     expect(conformanceRuling("SUB-A1").decision).toMatchObject({
       decidedOn: "2026-12-18",
       reading: "strict",
+      profileVersion: "2026-12-18.1",
+    });
+  });
+
+  it("records CQT-185-B as either-on-get for the pending unknown-task check", () => {
+    const ruling = conformanceRuling("CQT-185-B");
+    expect(ruling.checkId).toBe("tasks-undeclared-unknown-task-rejected");
+    expect(ruling.currentReading).toBe("capability-first");
+    expect(ruling.alternative).toBe("either-on-get");
+    expect(ruling.decision).toMatchObject({
+      decidedOn: "2026-12-18",
+      reading: "either-on-get",
       profileVersion: "2026-12-18.1",
     });
   });

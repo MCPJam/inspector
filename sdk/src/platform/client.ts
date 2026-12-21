@@ -1,14 +1,7 @@
-import {
-  evalCoverageQuerySchema,
-  type ProjectCoverageRow,
-} from "./eval-coverage.js";
-import type {
-  PlanEvalBenchmarkBody,
-  RunEvalBenchmarkBody,
-  PinEvalBenchmarkJourneyBody,
-  PlatformBenchmarkPlan,
-  PlatformBenchmarkRun,
-} from "./eval-benchmarks.js";
+import type { z } from "zod";
+import { exploreEvalGoalsSchema, reviewEvalGoalsSchema, decideEvalGoalSchema, goalReviewSchema } from "./goal-discovery.js";
+import { evalCoverageQuerySchema, type ProjectCoverageRow } from "./eval-coverage.js";
+import type { PlanEvalBenchmarkBody, RunEvalBenchmarkBody, PinEvalBenchmarkJourneyBody, PlatformBenchmarkPlan, PlatformBenchmarkRun } from "./eval-benchmarks.js";
 import type {
   ChatApprovalDecision,
   ChatMessageInput,
@@ -68,7 +61,9 @@ import type {
   PlatformSessionBrowserOpened,
   PlatformBrowserToolPolicy,
 } from "./types.js";
-import type { ModelSelection } from "../host-config/model-selection.js";
+import type {
+  ModelSelection,
+} from "../host-config/model-selection.js";
 import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
 import {
@@ -786,11 +781,7 @@ function personaAccountsPath(params: EvalPersonaAccountScope) {
   return `/projects/${encodeURIComponent(projectId)}/eval-suites/${encodeURIComponent(suiteId)}/environments/${encodeURIComponent(environmentId)}/personas/${encodeURIComponent(personaId)}/accounts`;
 }
 
-function evalJourneyPinPath(params: {
-  projectId: string;
-  suiteId: string;
-  caseId: string;
-}) {
+function evalJourneyPinPath(params: { projectId: string; suiteId: string; caseId: string }) {
   return `/projects/${encodeURIComponent(params.projectId)}/eval-suites/${encodeURIComponent(params.suiteId)}/cases/${encodeURIComponent(params.caseId)}/journey`;
 }
 
@@ -849,8 +840,8 @@ export class PlatformApiClient extends ReportClient {
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
-        ? `${options.userAgent} ${DEFAULT_PLATFORM_USER_AGENT}`
-        : DEFAULT_PLATFORM_USER_AGENT;
+      ? `${options.userAgent} ${DEFAULT_PLATFORM_USER_AGENT}`
+      : DEFAULT_PLATFORM_USER_AGENT;
     this.launchHeaders = buildLaunchHeaders(options);
     this.clientHeaders = clientDeclarationHeaders(
       this.launchHeaders?.[RUN_LAUNCH_HEADERS.launcher]
@@ -1043,8 +1034,8 @@ export class PlatformApiClient extends ReportClient {
             params.connectableOnly === undefined
               ? undefined
               : params.connectableOnly
-                ? "true"
-                : "false",
+              ? "true"
+              : "false",
           ...pageQuery({ cursor: params.cursor, limit: params.limit }),
         },
       },
@@ -1423,76 +1414,39 @@ export class PlatformApiClient extends ReportClient {
   ): Promise<PlatformSessionBrowserOpened> {
     return this.request("POST", "/chat-sessions/browser", { body }, options);
   }
-  getChatTurnApprovals(
-    turnId: string,
-    options?: RequestOptions
-  ): Promise<PlatformChatApprovalState> {
-    return this.request(
-      "GET",
-      `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`,
-      {},
-      options
-    );
+  getChatTurnApprovals(turnId: string, options?: RequestOptions): Promise<PlatformChatApprovalState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, {}, options);
   }
 
   respondToChatTurnApproval(
     turnId: string,
     decision: ChatApprovalDecision,
     options?: RequestOptions
-  ): Promise<
-    PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState
-  > {
-    return this.request(
-      "POST",
-      `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`,
-      { body: decision },
-      options
-    );
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, { body: decision }, options);
   }
 
-  getChatTurnInputs(
-    turnId: string,
-    options?: RequestOptions
-  ): Promise<PlatformChatTurnInputState> {
-    return this.request(
-      "GET",
-      `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`,
-      {},
-      options
-    );
+  getChatTurnInputs(turnId: string, options?: RequestOptions): Promise<PlatformChatTurnInputState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, {}, options);
   }
 
   respondToChatTurnInput(
     turnId: string,
     input: ChatTurnInputResponse,
-    options?: RequestOptions
-  ): Promise<
-    PlatformChatTurn | PlatformChatTurnInputState | PlatformChatApprovalState
-  > {
-    return this.request(
-      "POST",
-      `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`,
-      { body: input },
-      options
-    );
+    options?: RequestOptions,
+  ): Promise<PlatformChatTurn | PlatformChatTurnInputState | PlatformChatApprovalState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, { body: input }, options);
   }
 
   sendChatMessage(
     params: ChatMessageInput & { interactionMode: "durable" },
     options?: RequestOptions
-  ): Promise<
-    PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState
-  >;
-  sendChatMessage(
-    params: ChatMessageInput,
-    options?: RequestOptions
-  ): Promise<PlatformChatTurn>;
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState>;
+  sendChatMessage(params: ChatMessageInput, options?: RequestOptions): Promise<PlatformChatTurn>;
   sendChatMessage(
     params: ChatMessageInput & { interactionMode?: "durable" },
     options?: RequestOptions
-  ): Promise<
-    PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState
-  > {
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
     // Built field by field rather than forwarded wholesale. The route's body
     // schema is STRICT, so any extra key a caller happens to carry on its own
     // params object would turn a valid request into a 400 — and forwarding an
@@ -1503,9 +1457,7 @@ export class PlatformApiClient extends ReportClient {
       "/chat-sessions/messages",
       {
         body: {
-          ...(params.interactionMode
-            ? { interactionMode: params.interactionMode }
-            : {}),
+          ...(params.interactionMode ? { interactionMode: params.interactionMode } : {}),
           idempotencyKey: params.idempotencyKey,
           message: params.message,
           ...(params.browser !== undefined ? { browser: params.browser } : {}),
@@ -1612,8 +1564,7 @@ export class PlatformApiClient extends ReportClient {
           turnId: params.turnId,
           afterPromptIndex: params.afterPromptIndex,
           limit: params.limit,
-          includeAppRecording:
-            params.includeAppRecording === true ? "true" : undefined,
+          includeAppRecording: params.includeAppRecording === true ? "true" : undefined,
           openingToolCallId: params.openingToolCallId,
           // Serialized explicitly: the query builder takes string|number, and
           // `false` is the value that MATTERS here (it selects the cheap
@@ -2442,31 +2393,21 @@ export class PlatformApiClient extends ReportClient {
   }
 
   async launchClimbRound(
-    params: {
-      projectId: string;
-      climbId: string;
-      experiment: PlatformExperimentLaunch;
-      launch: Record<string, unknown>;
-    },
+    params: { projectId: string; climbId: string; experiment: PlatformExperimentLaunch; launch: Record<string, unknown> },
     options?: RequestOptions
   ): Promise<PlatformEvalRunCreated & { number: number }> {
     const { projectId, climbId, ...body } = params;
-    const send = () =>
-      this.request<PlatformEvalRunCreated & { number: number }>(
-        "POST",
-        `/projects/${encodeURIComponent(projectId)}/climbs/${encodeURIComponent(climbId)}/launch`,
-        { body, declareLaunch: true },
-        options
-      );
+    const send = () => this.request<PlatformEvalRunCreated & { number: number }>(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/climbs/${encodeURIComponent(climbId)}/launch`,
+      { body, declareLaunch: true },
+      options
+    );
     try {
       return await send();
     } catch (error) {
-      if (
-        options?.signal?.aborted ||
-        !(error instanceof PlatformApiError) ||
-        (error.status !== 0 && error.status < 500)
-      )
-        throw error;
+      if (options?.signal?.aborted || !(error instanceof PlatformApiError) ||
+          (error.status !== 0 && error.status < 500)) throw error;
       return send();
     }
   }
@@ -3222,6 +3163,30 @@ export class PlatformApiClient extends ReportClient {
     );
   }
 
+  exploreEvalGoals(
+    params: { projectId: string; body: z.infer<typeof exploreEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<{requestId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/explore`,
+      { body: exploreEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  reviewEvalGoals(
+    params: { projectId: string; body: z.infer<typeof reviewEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<z.infer<typeof goalReviewSchema>> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/review`,
+      { body: reviewEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  decideEvalGoal(
+    params: { projectId: string; body: z.infer<typeof decideEvalGoalSchema> },
+    options?: RequestOptions
+  ): Promise<{goalId?:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/decide`,
+      { body: decideEvalGoalSchema.parse(params.body) }, options);
+  }
+
   getEvalPersonaAccounts(
     params: EvalPersonaAccountScope,
     options?: RequestOptions
@@ -3234,23 +3199,13 @@ export class PlatformApiClient extends ReportClient {
     options?: RequestOptions
   ): Promise<{ updated: true }> {
     const { serverId, connectionId } = params;
-    return this.request(
-      "PUT",
-      personaAccountsPath(params),
-      {
-        body: { serverId, connectionId },
-      },
-      options
-    );
+    return this.request("PUT", personaAccountsPath(params), {
+      body: { serverId, connectionId },
+    }, options);
   }
 
   getEvalCoverage(
-    params: {
-      projectId: string;
-      benchmarkIds?: string[];
-      cursor?: string;
-      limit?: number;
-    },
+    params: { projectId: string; benchmarkIds?: string[]; cursor?: string; limit?: number },
     options?: RequestOptions
   ): Promise<PlatformPage<ProjectCoverageRow>> {
     const { projectId, ...input } = params;
@@ -3258,14 +3213,7 @@ export class PlatformApiClient extends ReportClient {
     return this.request(
       "GET",
       `/projects/${encodeURIComponent(projectId)}/eval-coverage`,
-      {
-        query: {
-          ...pageQuery(page),
-          benchmarkIds: benchmarkIds?.length
-            ? benchmarkIds.join(",")
-            : undefined,
-        },
-      },
+      { query: { ...pageQuery(page), benchmarkIds: benchmarkIds?.length ? benchmarkIds.join(",") : undefined } },
       options
     );
   }
@@ -3274,38 +3222,26 @@ export class PlatformApiClient extends ReportClient {
     params: { projectId: string; cursor?: string; limit?: number },
     options?: RequestOptions
   ): Promise<PlatformPage<PlatformEvalJourneyHead>> {
-    return this.request(
-      "GET",
-      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`,
-      {
-        query: { cursor: params.cursor, limit: params.limit },
-      },
-      options
-    );
+    return this.request("GET", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`, {
+      query: { cursor: params.cursor, limit: params.limit },
+    }, options);
   }
 
   getEvalJourneyRevision(
     params: { projectId: string; revisionId: string },
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyRevision> {
-    return this.request(
-      "GET",
+    return this.request("GET",
       `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/revisions/${encodeURIComponent(params.revisionId)}`,
-      {},
-      options
-    );
+      {}, options);
   }
 
   saveEvalJourney(
     params: { projectId: string; body: SaveEvalJourneyBody },
     options?: RequestOptions
   ): Promise<PlatformSavedEvalJourney> {
-    return this.request(
-      "POST",
-      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`,
-      { body: params.body },
-      options
-    );
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`,
+      { body: params.body }, options);
   }
 
   getEvalJourneyPin(
@@ -3319,77 +3255,47 @@ export class PlatformApiClient extends ReportClient {
     params: { projectId: string; body: EstimateEvalJourneyBody },
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyEstimate> {
-    return this.request(
-      "POST",
-      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
-      { body: params.body },
-      options
-    );
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
+      { body: params.body }, options);
   }
 
   planEvalBenchmark(
     params: { projectId: string; body: PlanEvalBenchmarkBody },
     options?: RequestOptions
   ): Promise<PlatformBenchmarkPlan> {
-    return this.request(
-      "POST",
-      `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/plan`,
-      { body: params.body },
-      options
-    );
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/plan`,
+      { body: params.body }, options);
   }
 
   runEvalBenchmark(
     params: { projectId: string; body: RunEvalBenchmarkBody },
     options?: RequestOptions
   ): Promise<PlatformBenchmarkRun> {
-    return this.request(
-      "POST",
-      `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/run`,
-      { body: params.body, declareLaunch: true },
-      options
-    );
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/run`,
+      { body: params.body, declareLaunch: true }, options);
   }
 
   pinEvalBenchmarkJourney(
     params: { projectId: string; body: PinEvalBenchmarkJourneyBody },
     options?: RequestOptions
-  ): Promise<{ caseId: string }> {
-    return this.request(
-      "POST",
-      `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/pin`,
-      { body: params.body },
-      options
-    );
+  ): Promise<{caseId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/pin`,
+      { body: params.body }, options);
   }
 
   runEvalJourney(
     params: { projectId: string; body: RunEvalJourneyBody },
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyRun> {
-    return this.request(
-      "POST",
-      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/run`,
-      { body: params.body, declareLaunch: true },
-      options
-    );
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/run`,
+      { body: params.body, declareLaunch: true }, options);
   }
 
   adoptEvalJourney(
-    params: {
-      projectId: string;
-      suiteId: string;
-      caseId: string;
-      body: AdoptEvalJourneyBody;
-    },
+    params: { projectId: string; suiteId: string; caseId: string; body: AdoptEvalJourneyBody },
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyPin> {
-    return this.request(
-      "PUT",
-      evalJourneyPinPath(params),
-      { body: params.body },
-      options
-    );
+    return this.request("PUT", evalJourneyPinPath(params), { body: params.body }, options);
   }
 
   /** Verified source of the imported case used by one saved iteration. */
@@ -6907,7 +6813,9 @@ export class PlatformApiClient extends ReportClient {
       projectId
     )}/shares/${encodeURIComponent(
       storedNounValue(resourceType)
-    )}/${encodeURIComponent(resourceId)}`;
+    )}/${encodeURIComponent(
+      resourceId
+    )}`;
   }
 
   getShareSettings(
@@ -7077,15 +6985,7 @@ export class PlatformApiClient extends ReportClient {
     };
     for (let retries = 0; ; retries += 1) {
       try {
-        return await this.send<T>(
-          method,
-          url,
-          path,
-          headers,
-          sent,
-          timeout,
-          options
-        );
+        return await this.send<T>(method, url, path, headers, sent, timeout, options);
       } catch (error) {
         const waitMs =
           error instanceof PlatformApiError
@@ -7130,7 +7030,9 @@ export class PlatformApiClient extends ReportClient {
     }
     const timeoutHandle = setTimeout(
       () =>
-        controller.abort(new Error(`Request timed out after ${timeoutMs}ms`)),
+        controller.abort(
+          new Error(`Request timed out after ${timeoutMs}ms`)
+        ),
       Math.max(0, timeout.at - Date.now())
     );
 
