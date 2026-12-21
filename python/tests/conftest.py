@@ -68,6 +68,10 @@ def driver_env(fixtures: dict[str, str]) -> Iterator[None]:
             "MCPJAM_API_KEY": "sk_test_fixture",
             "DO_NOT_TRACK": "1",
             "MCPJAM_GIT_AUTODETECT": "false",
+            # The SDK's own runner unless the caller picks an engine, whether
+            # or not this checkout built the app's: these fixtures script
+            # that runner's model calls.
+            "MCPJAM_EVAL_ENGINE": os.environ.get("MCPJAM_EVAL_ENGINE", "sdk"),
         }
     )
     yield

@@ -11,6 +11,10 @@ Object.assign(globalThis, {
 // Unit tests do not discover the checkout running the test; git discovery has dedicated temporary-repository tests.
 process.env.MCPJAM_GIT_AUTODETECT = "false";
 
+// The driver runs suite files on the app's engine when this checkout built
+// it; its tests pick the engine themselves (`driver/app-engine.test.ts`).
+process.env.MCPJAM_EVAL_ENGINE = "sdk";
+
 // A settings file installed on the machine running the tests must not lock or
 // invalidate them. Tests that need one point the seam at their own file.
 beforeEach(() => {

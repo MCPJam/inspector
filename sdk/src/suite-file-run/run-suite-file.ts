@@ -194,10 +194,24 @@ export async function runSuiteFile(
   sourceText: string,
   options: RunSuiteFileOptions
 ): Promise<SuiteFileRunResult> {
+  return runSuiteFileOn({}, sourceText, options);
+}
+
+/**
+ * {@link runSuiteFile} on a case engine (the Python driver's, when the app's
+ * engine is installed), with the same telemetry.
+ *
+ * @internal
+ */
+export async function runSuiteFileOn(
+  runtime: Pick<SuiteFileRunnerRuntime, "caseEngine" | "checkLocalHarness">,
+  sourceText: string,
+  options: RunSuiteFileOptions
+): Promise<SuiteFileRunResult> {
   const telemetry =
     options.surface === "cli" ? undefined : startSdkRunTelemetry("suite_file");
   try {
-    const result = await executeSuiteFile(sourceText, options, {});
+    const result = await executeSuiteFile(sourceText, options, runtime);
     void telemetry?.finish(
       result.termination === "aborted"
         ? "aborted"
