@@ -51,7 +51,6 @@ const LEGACY_EM_DASH_COPY = new Map<string, number>([
   ["components/chat-v2/thread/csp-workbench/OriginCard.tsx", 3],
   ["components/chat-v2/thread/parts/ask-user-part.tsx", 2],
   ["components/client-config/ClientConfigEditor.tsx", 8],
-  ["components/compat/HostCompatPage.tsx", 1],
   ["components/computer/BrowserPanel.tsx", 2],
   ["components/computer/ComputersUnavailableMessage.tsx", 1],
   ["components/computer/ComputerTerminal.tsx", 1],
