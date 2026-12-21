@@ -652,3 +652,41 @@ test("--trigger-header values never appear on success, non-2xx, connection refus
   assert.ok(outputs.length > 4, "the cases must have produced output to check");
   assert.doesNotMatch(outputs.join("\n"), new RegExp(HSECRET));
 });
+
+test("messages show only the URL origin, so a token in the path is never printed", async () => {
+  const target = await startTarget(503);
+  try {
+    const { ctx, warnings, statuses } = collectors();
+    const url = target.url.replace("/trigger?token=abc", "/hooks/PSECRET");
+    await buildConformanceTrigger({ triggerUrl: url }, ctx, NO_CONNECTION)!("e");
+    assert.equal(target.seen.length, 1);
+    assert.match(warnings[0]!, /HTTP 503/);
+    assert.match(statuses[0]!, /POST http:\/\/127\.0\.0\.1:\d+\.\.\./);
+    assert.doesNotMatch(warnings.join("\n") + statuses.join("\n"), /PSECRET|hooks/);
+  } finally {
+    await target.close();
+  }
+});
+
+test("an empty --trigger-url is a usage error, not a run with no trigger", async () => {
+  assert.throws(() => assertConformanceTriggerOptions({ triggerUrl: "" }), /--trigger-url must not be empty/);
+  assert.throws(
+    () => assertConformanceTriggerOptions({ triggerUrl: "", triggerTool: "make_order" }),
+    /--trigger-url must not be empty/,
+  );
+});
+
+test("a repeated --trigger-header name replaces the earlier value, as with --header", async () => {
+  const target = await startTarget(200);
+  try {
+    const { ctx } = collectors();
+    await buildConformanceTrigger(
+      { triggerUrl: target.url, triggerHeader: ["Authorization: Bearer first", "authorization: Bearer second"] },
+      ctx,
+      NO_CONNECTION,
+    )!("e");
+    assert.equal(target.headers[0]!.authorization, "Bearer second");
+  } finally {
+    await target.close();
+  }
+});

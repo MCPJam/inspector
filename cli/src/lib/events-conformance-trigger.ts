@@ -50,19 +50,24 @@ export type ConformanceTriggerPlan =
 export function parseConformanceTrigger(
   options: ConformanceTriggerOptions,
 ): ConformanceTriggerPlan | undefined {
-  if (options.triggerTool && options.triggerUrl) {
+  if (options.triggerUrl === "") {
+    // Usually an unset variable (--trigger-url "$URL"): ignoring it would run
+    // with no trigger and report the delivery checks as could-not-run.
+    throw usageError("--trigger-url must not be empty.");
+  }
+  if (options.triggerTool !== undefined && options.triggerUrl !== undefined) {
     throw usageError("--trigger-tool and --trigger-url are mutually exclusive.");
   }
   if (options.triggerArgs !== undefined && !options.triggerTool) {
     throw usageError("--trigger-args requires --trigger-tool.");
   }
-  if (options.triggerBody !== undefined && !options.triggerUrl) {
+  if (options.triggerBody !== undefined && options.triggerUrl === undefined) {
     throw usageError("--trigger-body requires --trigger-url.");
   }
-  if (options.triggerHeader?.length && !options.triggerUrl) {
+  if (options.triggerHeader?.length && options.triggerUrl === undefined) {
     throw usageError("--trigger-header requires --trigger-url.");
   }
-  if (options.triggerUrl) {
+  if (options.triggerUrl !== undefined) {
     let url: URL;
     try {
       url = new URL(options.triggerUrl);
@@ -116,8 +121,9 @@ function parseTriggerHeaders(entries: string[] | undefined): Headers {
     }
     for (const [name, value] of Object.entries(parsed ?? {})) {
       try {
-        // Rejects names or values HTTP cannot carry, such as a newline.
-        headers.append(name, value);
+        // Rejects names or values HTTP cannot carry, such as a newline. `set`,
+        // not `append`: a repeated name replaces the earlier one, as with --header.
+        headers.set(name, value);
       } catch {
         throw usageError(`${position} has a header name or value that is not valid in an HTTP request.`);
       }
@@ -126,9 +132,13 @@ function parseTriggerHeaders(entries: string[] | undefined): Headers {
   return headers;
 }
 
-/** The URL for messages: origin and path only, since a query can carry a token. */
+/**
+ * The URL for messages: origin only. The path can carry a token as well as the
+ * query (deploy hooks, `/hooks/<token>`), and these lines are printed on every
+ * run, often into CI logs.
+ */
 function describeUrl(url: URL): string {
-  return `${url.origin}${url.pathname}`;
+  return url.origin;
 }
 
 function errorMessage(error: unknown): string {
