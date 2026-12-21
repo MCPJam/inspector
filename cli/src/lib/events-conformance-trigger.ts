@@ -17,7 +17,7 @@
 
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { usageError } from "./output.js";
-import { parseJsonRecord } from "./server-config.js";
+import { parseHeadersOption, parseJsonRecord } from "./server-config.js";
 
 /** Bound on the trigger POST so a hung endpoint cannot stall the run. */
 export const TRIGGER_URL_TIMEOUT_MS = 10_000;
@@ -27,6 +27,8 @@ export interface ConformanceTriggerOptions {
   triggerArgs?: string;
   triggerUrl?: string;
   triggerBody?: string;
+  /** Repeatable `"Name: value"` entries for the `--trigger-url` request. */
+  triggerHeader?: string[];
 }
 
 export interface ConformanceTriggerContext {
@@ -39,7 +41,7 @@ export type ConformanceTriggerFn = (eventName: string) => Promise<void>;
 /** The trigger flags after validation and JSON parsing. */
 export type ConformanceTriggerPlan =
   | { kind: "tool"; name: string; args: Record<string, unknown> }
-  | { kind: "url"; url: URL; body?: string };
+  | { kind: "url"; url: URL; body?: string; headers: Headers };
 
 /**
  * Validate and parse the trigger flags. Call once, before connecting: bad
@@ -57,6 +59,9 @@ export function parseConformanceTrigger(
   if (options.triggerBody !== undefined && !options.triggerUrl) {
     throw usageError("--trigger-body requires --trigger-url.");
   }
+  if (options.triggerHeader?.length && !options.triggerUrl) {
+    throw usageError("--trigger-header requires --trigger-url.");
+  }
   if (options.triggerUrl) {
     let url: URL;
     try {
@@ -71,11 +76,18 @@ export function parseConformanceTrigger(
     }
     if (url.username || url.password) {
       throw usageError(
-        "--trigger-url must not contain a username or password. Custom auth for the trigger request is not supported.",
+        "--trigger-url must not contain a username or password. To authenticate the trigger request, use --trigger-header.",
       );
     }
     const record = parseJsonRecord(options.triggerBody, "--trigger-body");
-    return { kind: "url", url, ...(record ? { body: JSON.stringify(record) } : {}) };
+    const body = record ? JSON.stringify(record) : undefined;
+    const headers = parseTriggerHeaders(options.triggerHeader);
+    // A JSON body defaults to a JSON content type, but a user's content-type
+    // wins: `Headers` is case-insensitive, so there is never a second one.
+    if (body !== undefined && !headers.has("content-type")) {
+      headers.set("content-type", "application/json");
+    }
+    return { kind: "url", url, headers, ...(body !== undefined ? { body } : {}) };
   }
   if (options.triggerTool) {
     return {
@@ -85,6 +97,33 @@ export function parseConformanceTrigger(
     };
   }
   return undefined;
+}
+
+/**
+ * Parse the `--trigger-header` entries with the CLI's shared `--header` parser.
+ * That parser quotes the whole entry in its error, and the value is usually a
+ * credential, so a bad entry is reported by position only.
+ */
+function parseTriggerHeaders(entries: string[] | undefined): Headers {
+  const headers = new Headers();
+  (entries ?? []).forEach((entry, index) => {
+    const position = `--trigger-header (entry ${index + 1})`;
+    let parsed: Record<string, string> | undefined;
+    try {
+      parsed = parseHeadersOption([entry]);
+    } catch {
+      throw usageError(`${position} is not valid. Expected the format "Name: value".`);
+    }
+    for (const [name, value] of Object.entries(parsed ?? {})) {
+      try {
+        // Rejects names or values HTTP cannot carry, such as a newline.
+        headers.append(name, value);
+      } catch {
+        throw usageError(`${position} has a header name or value that is not valid in an HTTP request.`);
+      }
+    }
+  });
+  return headers;
 }
 
 /** The URL for messages: origin and path only, since a query can carry a token. */
@@ -144,7 +183,7 @@ export function buildConformanceTrigger(
     };
   }
   if (plan?.kind === "url") {
-    const { url, body } = plan;
+    const { url, body, headers } = plan;
     const label = describeUrl(url);
     const timeoutMs = settings.timeoutMs ?? TRIGGER_URL_TIMEOUT_MS;
     return async (eventName) => {
@@ -153,9 +192,8 @@ export function buildConformanceTrigger(
       try {
         response = await fetch(url, {
           method: "POST",
-          ...(body !== undefined
-            ? { headers: { "content-type": "application/json" }, body }
-            : {}),
+          headers,
+          ...(body !== undefined ? { body } : {}),
           // A redirect would turn the POST into a GET without the body (301,
           // 302, 303) or re-send the body to another URL (307, 308), and either
           // would look like a successful trigger.

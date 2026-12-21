@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
@@ -28,12 +28,14 @@ interface Seen {
   body: string;
 }
 
-async function startTarget(status: number): Promise<{ url: string; seen: Seen[]; close: () => Promise<void> }> {
+async function startTarget(status: number): Promise<{ url: string; seen: Seen[]; headers: IncomingHttpHeaders[]; close: () => Promise<void> }> {
   const seen: Seen[] = [];
+  const headers: IncomingHttpHeaders[] = [];
   const server: Server = createServer((req: IncomingMessage, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
+      headers.push(req.headers);
       seen.push({
         method: req.method,
         contentType: req.headers["content-type"],
@@ -48,6 +50,7 @@ async function startTarget(status: number): Promise<{ url: string; seen: Seen[];
   return {
     url: `http://127.0.0.1:${port}/trigger?token=abc`,
     seen,
+    headers,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -497,4 +500,155 @@ test("--trigger-tool with --trigger-args - still reads stdin once and connects",
   } finally {
     await fixture.close();
   }
+});
+
+// ---------------------------------------------------------------------------
+// --trigger-header
+// ---------------------------------------------------------------------------
+
+const HSECRET = "HSECRET-bearer-value";
+
+test("--trigger-header sends every header, repeated flag included, on each POST", async () => {
+  const target = await startTarget(200);
+  try {
+    const { ctx, warnings } = collectors();
+    const trigger = buildConformanceTrigger(
+      {
+        triggerUrl: target.url,
+        triggerBody: '{"a":1}',
+        triggerHeader: [`Authorization: Bearer ${HSECRET}`, "X-Api-Key:  k-123 ", "X-Tenant: acme"],
+      },
+      ctx,
+      NO_CONNECTION,
+    )!;
+    await trigger("one");
+    await trigger("two");
+    assert.equal(target.headers.length, 2);
+    for (const received of target.headers) {
+      assert.equal(received.authorization, `Bearer ${HSECRET}`);
+      assert.equal(received["x-api-key"], "k-123");
+      assert.equal(received["x-tenant"], "acme");
+      assert.equal(received["content-type"], "application/json");
+    }
+    assert.deepEqual(warnings, []);
+  } finally {
+    await target.close();
+  }
+});
+
+test("--trigger-header works with no body and adds no content type", async () => {
+  const target = await startTarget(204);
+  try {
+    const { ctx } = collectors();
+    await buildConformanceTrigger(
+      { triggerUrl: target.url, triggerHeader: ["X-Api-Key: k"] },
+      ctx,
+      NO_CONNECTION,
+    )!("e");
+    assert.equal(target.headers[0]!["x-api-key"], "k");
+    assert.equal(target.headers[0]!["content-type"], undefined);
+  } finally {
+    await target.close();
+  }
+});
+
+test("a user content-type header replaces the JSON default, whatever its case", async () => {
+  const target = await startTarget(200);
+  try {
+    const { ctx } = collectors();
+    await buildConformanceTrigger(
+      {
+        triggerUrl: target.url,
+        triggerBody: '{"a":1}',
+        triggerHeader: ["Content-Type: application/vnd.example+json"],
+      },
+      ctx,
+      NO_CONNECTION,
+    )!("e");
+    assert.deepEqual(target.seen, [
+      { method: "POST", contentType: "application/vnd.example+json", body: '{"a":1}' },
+    ]);
+  } finally {
+    await target.close();
+  }
+});
+
+test("--trigger-header without --trigger-url is a usage error", async () => {
+  assert.throws(
+    () => assertConformanceTriggerOptions({ triggerHeader: ["A: b"] }),
+    /--trigger-header requires --trigger-url/,
+  );
+  assert.throws(
+    () => assertConformanceTriggerOptions({ triggerTool: "t", triggerHeader: ["A: b"] }),
+    /--trigger-header requires --trigger-url/,
+  );
+  const run = await runCli([
+    "events",
+    "conformance",
+    "--trigger-tool",
+    "t",
+    "--trigger-header",
+    `Authorization: ${HSECRET}`,
+    ...httpTarget("http://127.0.0.1:9/mcp"),
+  ]);
+  assert.equal(run.exitCode, 2, run.stderr);
+  assert.match(JSON.stringify(errorOf(run)), /--trigger-header requires --trigger-url/);
+  assert.doesNotMatch(run.stdout + run.stderr, new RegExp(HSECRET));
+});
+
+test("a malformed --trigger-header is a usage error that does not echo the value", async () => {
+  for (const entry of [`no-separator-${HSECRET}`, `: ${HSECRET}`, `Bad Name: ${HSECRET}`, `X-Ok: ${HSECRET}\nInjected: 1`]) {
+    assert.throws(
+      () => assertConformanceTriggerOptions({ triggerUrl: "http://x.test/", triggerHeader: [entry] }),
+      (error: Error) => {
+        assert.match(error.message, /--trigger-header \(entry 1\)/);
+        assert.doesNotMatch(error.message, new RegExp(HSECRET));
+        return true;
+      },
+    );
+  }
+  const run = await runCli([
+    "events",
+    "conformance",
+    "--trigger-url",
+    "http://127.0.0.1:1/x",
+    "--trigger-header",
+    `no-separator-${HSECRET}`,
+    ...httpTarget("http://127.0.0.1:9/mcp"),
+  ]);
+  assert.equal(run.exitCode, 2, run.stderr);
+  assert.doesNotMatch(run.stdout + run.stderr, new RegExp(HSECRET));
+});
+
+test("--trigger-header values never appear on success, non-2xx, connection refused or timeout", async () => {
+  const header = [`Authorization: Bearer ${HSECRET}`];
+  const outputs: string[] = [];
+  const run = async (triggerUrl: string, settings?: ConformanceTriggerSettings) => {
+    const { ctx, warnings, statuses } = collectors();
+    await buildConformanceTrigger({ triggerUrl, triggerHeader: header }, ctx, NO_CONNECTION, settings)!("e");
+    outputs.push(...warnings, ...statuses);
+    return warnings;
+  };
+
+  const ok = await startTarget(200);
+  const bad = await startTarget(503);
+  const refused = await startTarget(200);
+  const refusedUrl = refused.url;
+  await refused.close();
+  const hung = createServer(() => {});
+  await new Promise<void>((resolve) => hung.listen(0, "127.0.0.1", resolve));
+  const { port } = hung.address() as AddressInfo;
+  try {
+    assert.deepEqual(await run(ok.url), []);
+    assert.match((await run(bad.url))[0]!, /HTTP 503/);
+    assert.match((await run(refusedUrl))[0]!, /ECONNREFUSED/);
+    assert.match((await run(`http://127.0.0.1:${port}/x`, { timeoutMs: 100 }))[0]!, /timed out/);
+  } finally {
+    hung.closeAllConnections();
+    await new Promise<void>((resolve) => hung.close(() => resolve()));
+    await ok.close();
+    await bad.close();
+  }
+  assert.ok(outputs.length > 4, "the cases must have produced output to check");
+  assert.doesNotMatch(outputs.join("\n"), new RegExp(HSECRET));
 });

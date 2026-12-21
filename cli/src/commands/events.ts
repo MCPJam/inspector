@@ -345,6 +345,7 @@ export interface EventsConformanceOptions extends EventsTargetOptions {
   triggerArgs?: string;
   triggerUrl?: string;
   triggerBody?: string;
+  triggerHeader?: string[];
   waitMs?: number;
   tlsCert?: string;
   tlsKey?: string;
@@ -396,6 +397,11 @@ function registerConformance(events: Command): void {
           .option(
             "--trigger-body <json>",
             "JSON object sent as the body of each --trigger-url POST, as inline JSON, @file or - for stdin (default: empty body)",
+          )
+          .option(
+            "--trigger-header <header>",
+            'HTTP header for each --trigger-url request, in "Name: value" format. Repeat for several. Values are never printed.',
+            collect,
           )
           .option(
             "--wait-ms <ms>",
