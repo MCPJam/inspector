@@ -1173,6 +1173,18 @@ This environment's server group is gone.
 **Next steps**
 - Attach a different server group, or clear the attachment.
 
+### Server group contains a deleted server
+
+`VALIDATION` / `VALIDATION_ERROR`
+
+Creating an environment or switching an environment to a server group that contains any deleted server (all-deleted or partially deleted) is rejected with an error naming the deleted server(s).
+
+**Likely causes**
+- One or more servers in the selected server group were deleted from the project.
+
+**Next steps**
+- Pick a healthy server or server group in **Suite settings** (groups containing deleted servers are disabled in the server picker), or re-add the server with the same name in the same project to auto-heal the reference. Existing suites that already reference a group with deleted servers remain openable so you can switch groups.
+
 ---
 
 ## Server account errors

@@ -4,11 +4,11 @@ description: "Set what a suite must pass, how many times each case runs, when a 
 icon: "sliders-horizontal"
 ---
 
-Grading lives in **Suite settings** on a suite page, in this order: **Pass criteria**, **Iterations**, evidence requirements, **Quality gate**, then **Evaluators**. Each is a separate setting, so raising the iteration count does not move the bar.
+Grading lives in **Suite settings** on a suite page across two tabs: **Settings** (**Pass criteria**, **Iterations**, evidence requirements, and **Quality gate**) and **Default evaluators** (**Evaluators**). Each is a separate setting, so raising the iteration count does not move the bar.
 
-Edits are drafts until you click **Save settings**; **Discard** drops them. A saved change applies to future runs only.
+Edits are drafts until you click **Save settings**; **Discard** drops them, and switching tabs with unsaved changes prompts you to discard or keep editing and save first. A saved change applies to future runs only.
 
-<Frame caption="Required evaluators decide each iteration; the suite's one pass criterion decides the run.">
+<Frame caption="Must pass evaluators decide each iteration; the suite's one pass criterion decides the run.">
   <img className="block dark:hidden" src="/images/evaluate/verdict-flow-light.svg" alt="Flowchart from a finished iteration to Passed, Failed or Inconclusive through Required evaluators and the pass criterion" width="760" />
   <img className="hidden dark:block" src="/images/evaluate/verdict-flow-dark.svg" alt="Flowchart from a finished iteration to Passed, Failed or Inconclusive through Required evaluators and the pass criterion" width="760" />
 </Frame>
@@ -186,9 +186,9 @@ The **Evaluators** table lists what grades each iteration, grouped by **Stage of
 
 | Row | What it grades | Settings |
 | --- | --- | --- |
-| **Goal completion judge** | Whether the iteration accomplished the case's goal, scored 0 to 1. | On or off, threshold, and role (Required or Advisory). The model is under **Judge model**. |
-| **Groundedness judge** | Whether the final answer is supported by what the tools returned. | None. Always advisory. Runs on demand, not after every iteration. |
-| **Rubric checks** | Each grading criterion, asked on its own as a yes or no question. | On or off. Always advisory. Shown when your deployment grades rubric checks. |
+| **Goal completion judge** | Whether the iteration accomplished the case's goal, scored 0 to 1. | On or off, threshold, and role (**Must pass** or **Report only**; `required` or `advisory` in suite files and the API). The model is under **Judge model**. |
+| **Groundedness judge** | Whether the final answer is supported by what the tools returned. | None. Always **Report only**. Runs on demand, not after every iteration. |
+| **Rubric checks** | Each grading criterion, asked on its own as a yes or no question. | On or off. Always **Report only**. Shown when your deployment grades rubric checks. |
 
 {/* Screenshot: Evaluators table with the User value stage expanded, showing Goal completion judge, Groundedness judge and Rubric checks rows after Edit evaluators */}
 
@@ -199,9 +199,9 @@ The **Evaluators** table lists what grades each iteration, grouped by **Stage of
 | Model | `openai/gpt-5.4-mini` |
 | Threshold | 0.7 (an iteration passes the judge at or above it) |
 | When it runs | Automatically |
-| Role | Advisory: the score is shown and never fails the iteration |
+| Role | **Report only**: the score is shown and never fails the iteration |
 
-Set the role to Required to let the judge fail an iteration; a judge error then counts toward **Any required evaluator errored** and **Maximum evaluator error rate**. Judge scores are not comparable across suites, so choose the threshold per suite. The judge sends the recorded conversation and trace to a model provider; see [What a run can access](/evaluate/what-a-run-can-access).
+Set the role to **Must pass** (`role: required` in suite files and the API) to let the judge fail an iteration; a judge error then counts toward **Any required evaluator errored** and **Maximum evaluator error rate**. Judge scores are not comparable across suites, so choose the threshold per suite. The judge sends the recorded conversation and trace to a model provider; see [What a run can access](/evaluate/what-a-run-can-access).
 
 To turn the judge off, clear the **Goal completion judge** checkbox and save. **Rubric checks** pause while it is off, because they run on the iterations it grades. To skip it for one case, use **Skip the judge for this case** in the case editor.
 

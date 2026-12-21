@@ -114,17 +114,18 @@ A run page reads top to bottom: how each client and model did, what broke, which
 
 ## The header
 
-The title reads "Run #N of" and the suite name, for example "Run #12 of Weather suite". The line under it counts what the run measured, for example "3 cases · 12 iterations · 2 client-model combos", followed by the server group the run connected. While a client and model pair has no pass or fail verdict, a pill beside the title names its [status](/evaluate/reference/runs-and-results#run-status).
+The suite name leads the header (falling back to the run label when a suite name is unavailable), with an outcome pill beside it naming the run's [status](/evaluate/reference/runs-and-results#run-status) and failed count. The row below it shows the run number, case and iteration counts, active running and queued case counts, and each server the run connected alongside its accounts (up to two accounts per server, with overflow).
 
 | Control | What it does |
 |---|---|
+| **Run details** | Shown only when the run has a concurrency limit (`maxConcurrentCases`). Opens a popover naming the limit and which client/model pairs share it. |
 | **Compare runs** | Opens a table of every run in the suite. Needs at least two runs. See [Compare runs](#compare-runs). |
 | **Run again** | Opens the Set up run sheet. See [Run a suite](/evaluate/run-a-suite). |
 | **Cancel run** | Replaces **Run again** while the run is pending, running or grading, and stops every pair of the launch. |
 | **Prompt to improve** | In the "Run actions" menu (⋯). Copies a prompt for your coding agent covering up to three failing cases: where each broke, the tools expected and called, and a suggested change. |
 | **Open failing trace** | In the "Run actions" menu. Opens the leading failing iteration in the case editor, under a "Viewing run · Iteration #N" banner. |
 
-Each client and model pair then gets a row with its pass rate, **Passed** and **Failed** counts (plus **Pending** and **Cancelled** when there are any), **P50**, **P95**, **Tokens** and **Calls**. After the run finishes, arrows show how each number moved since the pair's previous run.
+Each client and model pair gets a summary card with its pass rate, **Passed** and **Failed** counts (plus running, queued, pending, or cancelled counts when present), **P50**, **P95**, **Tokens**, and **Calls**. After the run finishes, deltas show percentage-point pass-rate changes against that same model's previous run.
 
 ## Findings
 
@@ -148,9 +149,11 @@ Once a pair's run has finished, a line under the findings compares it with the p
   <img className="hidden dark:block" src="/images/evaluate/comparison-labels-dark.svg" alt="A 2 by 2 grid of the previous result against this run's result, giving Unchanged, Regressed, Fixed and Still failing, with New, Reconfigured and removed beside it" width="760" />
 </Frame>
 
-## The results matrix
+## Needs review and the results matrix
 
-The matrix has one row per case and one column per client and model. Each column header shows "x/y iters passed", the p95 latency and the cost.
+Above the full-width results matrix, a **Needs review** section lists cases that failed under the active filters and links each failure directly to its failed iteration (and accounts used, when recorded). When only one case failed, it expands by default; when no failures match the active filters, **Needs review** hides.
+
+The results matrix has one row per case and one column per client and model. Each column header shows "x/y iters passed", the p95 latency and the cost.
 
 - **Results and Metrics views**
   - **Results** shows each cell's verdict (Pass, Fail, Running or Cancelled) and passed count.
@@ -175,8 +178,8 @@ The report opens on its scorecard. Evaluators are grouped by the stage of the [u
 | Row state | Meaning |
 |---|---|
 | Passed | The evaluator passed. |
-| Failed | A required evaluator failed, so the iteration fails. |
-| Missed · advisory | An advisory evaluator failed. It is shown but does not fail the iteration. |
+| Failed | A **Must pass** evaluator failed, so the iteration fails. |
+| Missed · Report only | A **Report only** evaluator failed. It is shown but does not fail the iteration. |
 | Uncertain | A rubric check's answer was too close to even odds to call. |
 | Could not be evaluated | The evaluator errored. |
 | Skipped / Not applicable | The evaluator did not apply to this iteration. |
