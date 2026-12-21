@@ -539,6 +539,30 @@ afterEach(() => {
 });
 
 describe("runSyntheticHostSession — browser pipeline wiring", () => {
+  it("lets the persona's own calls on the client page's parts skip the App approval gate, and names a server by its connection label", async () => {
+    const executeTool = vi.fn(async () => ({ content: [] }));
+    const startWorkspace = vi.fn();
+    createBrowserSessionContextMock.mockReturnValue({
+      ...buildFakeBrowserContext({ computerUse: false }), performClientAction: vi.fn(), startWorkspace,
+    });
+    const args = baseAdapter({ runtime: { requireToolApproval: true } });
+    await runSyntheticHostSession({
+      ...args,
+      personaApprovalPresentationAdmitted: true,
+      startupServerLabels: () => ["Client parts"],
+      // A server with no configured name, as a mock in a swarm has.
+      managerFactory: async () => {
+        const built = await args.managerFactory();
+        return { ...built, manager: { ...(built.manager as object), executeTool } as never, connectedServerNames: [] };
+      },
+    });
+    const params = createBrowserSessionContextMock.mock.calls[0]![0];
+    // A settings save the persona makes reaches the server; it isn't an App call awaiting approval.
+    await params.callPersonTool("server-1", "update_settings", { density: "compact" });
+    expect(executeTool).toHaveBeenCalledWith("server-1", "update_settings", { density: "compact" }, expect.anything());
+    expect(startWorkspace).toHaveBeenCalledWith(expect.objectContaining({ servers: [{ id: "server-1", name: "Client parts" }] }));
+  });
+
   it("uses the same 30 seconds for a slow manager and stalled native discovery", async () => {
     vi.useFakeTimers();
     try {
