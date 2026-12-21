@@ -795,9 +795,10 @@ export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
       `  LLM judge: configured but not run locally for ${unrunJudges} case(s) (advisory; not part of the verdict).`
     );
   }
-  if (meta.execution.declaredHosts.length > 0) {
+  const unexecuted = meta.execution.declaredHosts.filter((entry) => !entry.executed);
+  if (unexecuted.length > 0) {
     lines.push(
-      `  Declared hosts not executed: ${meta.execution.declaredHosts.map((entry) => entry.name).join(", ")}`
+      `  Declared hosts not executed: ${unexecuted.map((entry) => entry.name).join(", ")}`
     );
   }
   if (meta.execution.declaredEnvironment) {
@@ -879,8 +880,8 @@ export function renderLocalRunHtmlSection(
     meta.toolPolicy.blocks.length > 0
       ? `<p>Tool policy blocked ${meta.toolPolicy.blocks.length} call(s): ${escapeHtml(blockSummary(meta.toolPolicy.blocks))}</p>`
       : "",
-    meta.execution.declaredHosts.length > 0
-      ? `<p class="note">Declared hosts not executed: ${escapeHtml(meta.execution.declaredHosts.map((entry) => entry.name).join(", "))}</p>`
+    meta.execution.declaredHosts.some((entry) => !entry.executed)
+      ? `<p class="note">Declared hosts not executed: ${escapeHtml(meta.execution.declaredHosts.filter((entry) => !entry.executed).map((entry) => entry.name).join(", "))}</p>`
       : "",
     meta.execution.declaredEnvironment
       ? `<p class="note">Declared environment not resolved: ${escapeHtml(meta.execution.declaredEnvironment.name)}</p>`
