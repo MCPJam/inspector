@@ -564,6 +564,7 @@
 .:collectRejectedToolCalls	app-internal
 .:collectServerSnapshot	app-internal
 .:collectZipArchiveObservations	app-internal
+.:combineTaskSteps	app-internal
 .:commitNewlyLoaded	app-internal
 .:comparableAdvertisedFrontmatter	not-applicable undocumented
 .:compareCoreRevisions	not-applicable undocumented
@@ -1248,6 +1249,7 @@
 .:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
+.:unfinishedTaskChecks	app-internal
 .:unreachableTargetFailure	app-internal
 .:unscoredCheckIds	not-applicable undocumented
 .:unwrapEraNegotiationCause	app-internal
@@ -1639,6 +1641,7 @@ browser:claudeSubmissionProfileSchema	not-applicable JavaScript runtime entry po
 browser:clearTasksPolicy	not-applicable JavaScript runtime entry point
 browser:clientDeclaresSkillsExtension	not-applicable JavaScript runtime entry point
 browser:clientExtensionIds	not-applicable JavaScript runtime entry point
+browser:combineTaskSteps	app-internal
 browser:comparableAdvertisedFrontmatter	not-applicable JavaScript runtime entry point
 browser:compareCoreRevisions	not-applicable JavaScript runtime entry point
 browser:comparePublishingDrafts	app-internal
@@ -1964,6 +1967,7 @@ browser:toTaskLifecycleSnapshot	not-applicable JavaScript runtime entry point
 browser:totalInputTokens	not-applicable JavaScript runtime entry point
 browser:traceContextToMeta	not-applicable JavaScript runtime entry point
 browser:unconfirmedDeclarations	not-applicable JavaScript runtime entry point
+browser:unfinishedTaskChecks	app-internal
 browser:unscoredCheckIds	not-applicable JavaScript runtime entry point
 browser:usdPerTokenToPerMillion	not-applicable JavaScript runtime entry point
 browser:validateAuthorizationResponseIssuer	not-applicable JavaScript runtime entry point
