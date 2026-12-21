@@ -296,6 +296,13 @@ export interface CreateBrowserSessionContextParams {
   enableViewTools?: boolean;
   yieldNativeTurnOnAppMessage?: boolean;
   callWidgetTool?: McpAppBrowserHarnessOptions["callTool"];
+  /**
+   * A call the person makes from the client page's own controls: a quick
+   * action, a settings save or an @-mention search. The person is the one
+   * acting, so nothing asks them to approve their own call, as an App's calls
+   * may need. Absent, these calls take the App's path.
+   */
+  callPersonTool?: (serverId: string, name: string, args: Record<string, unknown>) => Promise<unknown>;
   mcpClientManager: MCPClientManager;
   injectOpenAiCompat?: boolean;
   /** Effective capabilities pinned by the selected client profile. */
@@ -1514,7 +1521,7 @@ export async function createBrowserSessionContext(
       workspaceOptions = options;
       workspaceId ??= randomUUID();
       if (params.clientPage) appParts ??= createRunAppParts({
-        manager: mcpClientManager, host: options.host, catalog: () => appCatalog, call: personCall, signal: options.signal,
+        manager: mcpClientManager, host: options.host, catalog: () => appCatalog, call: params.callPersonTool ?? personCall, signal: options.signal,
         // A quick action whose tool has an App shows it, as opening one does.
         show: (serverId, toolName) => {
           const meta = mcpClientManager.getAllToolsMetadata(serverId)?.[toolName];
