@@ -10,8 +10,10 @@ import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import {
-  assertConformanceTriggerOptions,
-  buildConformanceTrigger,
+  buildConformanceTrigger as bindConformanceTrigger,
+  parseConformanceTrigger,
+  type ConformanceTriggerOptions,
+  type ConformanceTriggerSettings,
 } from "../src/lib/events-conformance-trigger.js";
 import { errorOf, runCli } from "./support/task-cli-harness.js";
 
@@ -56,6 +58,20 @@ function collectors() {
 }
 
 const NO_CONNECTION = { manager: {} as MCPClientManager, serverId: "s" };
+
+/** Parse once, then bind, the way the command does. */
+function buildConformanceTrigger(
+  options: ConformanceTriggerOptions,
+  ctx: ReturnType<typeof collectors>["ctx"],
+  connection: { manager: MCPClientManager; serverId: string },
+  settings?: ConformanceTriggerSettings,
+) {
+  return bindConformanceTrigger(parseConformanceTrigger(options), ctx, connection, settings);
+}
+
+function assertConformanceTriggerOptions(options: ConformanceTriggerOptions): void {
+  parseConformanceTrigger(options);
+}
 
 test("trigger flags: exclusive, body needs url, bad JSON, bad URL", () => {
   assert.throws(

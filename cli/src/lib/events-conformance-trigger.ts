@@ -9,6 +9,10 @@
  *
  * Either way a failed trigger warns and returns; the runner then reports the
  * delivery checks as could-not-run instead of the CLI crashing.
+ *
+ * The flags are parsed once, before connecting ({@link parseConformanceTrigger}),
+ * because `-` (stdin) can be read only once per process. The result is bound to
+ * the connection later ({@link buildConformanceTrigger}).
  */
 
 import type { MCPClientManager } from "@mcpjam/sdk";
@@ -32,13 +36,18 @@ export interface ConformanceTriggerContext {
 
 export type ConformanceTriggerFn = (eventName: string) => Promise<void>;
 
-interface ValidatedTrigger {
-  tool?: { name: string; args: Record<string, unknown> };
-  url?: { url: URL; body?: string };
-}
+/** The trigger flags after validation and JSON parsing. */
+export type ConformanceTriggerPlan =
+  | { kind: "tool"; name: string; args: Record<string, unknown> }
+  | { kind: "url"; url: URL; body?: string };
 
-/** Validate the trigger flags before any connection is made. */
-function validateConformanceTrigger(options: ConformanceTriggerOptions): ValidatedTrigger {
+/**
+ * Validate and parse the trigger flags. Call once, before connecting: bad
+ * flags are usage errors, and stdin / `@file` inputs are read here, not again.
+ */
+export function parseConformanceTrigger(
+  options: ConformanceTriggerOptions,
+): ConformanceTriggerPlan | undefined {
   if (options.triggerTool && options.triggerUrl) {
     throw usageError("--trigger-tool and --trigger-url are mutually exclusive.");
   }
@@ -53,24 +62,29 @@ function validateConformanceTrigger(options: ConformanceTriggerOptions): Validat
     try {
       url = new URL(options.triggerUrl);
     } catch {
-      throw usageError(`--trigger-url is not a valid URL: ${options.triggerUrl}`);
+      // The raw value is not echoed: it may carry credentials or a token.
+      throw usageError("--trigger-url is not a valid URL.");
     }
     // Plain http is allowed: the trigger is often a local dev endpoint.
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       throw usageError(`--trigger-url must be an http or https URL (got ${url.protocol}//).`);
     }
+    if (url.username || url.password) {
+      throw usageError(
+        "--trigger-url must not contain a username or password. Custom auth for the trigger request is not supported.",
+      );
+    }
     const record = parseJsonRecord(options.triggerBody, "--trigger-body");
-    return { url: { url, ...(record ? { body: JSON.stringify(record) } : {}) } };
+    return { kind: "url", url, ...(record ? { body: JSON.stringify(record) } : {}) };
   }
   if (options.triggerTool) {
     return {
-      tool: {
-        name: options.triggerTool,
-        args: parseJsonRecord(options.triggerArgs, "--trigger-args") ?? {},
-      },
+      kind: "tool",
+      name: options.triggerTool,
+      args: parseJsonRecord(options.triggerArgs, "--trigger-args") ?? {},
     };
   }
-  return {};
+  return undefined;
 }
 
 /** The URL for messages: origin and path only, since a query can carry a token. */
@@ -83,18 +97,37 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * Return the runner's `triggerEvent` for the trigger flags, or undefined when
- * neither is set. Throws a usage error on bad flags; call
- * {@link assertConformanceTriggerOptions} first to fail before connecting.
+ * Why a fetch failed, without its message: undici puts the full request URL
+ * (credentials and query included) in the message. The error name and the
+ * `cause.code` (ECONNREFUSED, ENOTFOUND, ...) say what went wrong safely.
  */
+function describeFetchFailure(error: unknown, timeoutMs: number): string {
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return `timed out after ${timeoutMs}ms`;
+  }
+  const name = error instanceof Error ? error.name : "Error";
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code =
+    cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+      ? cause.code
+      : undefined;
+  return code ? `${name} (${code})` : name;
+}
+
+export interface ConformanceTriggerSettings {
+  /** Bound on the trigger POST. Default {@link TRIGGER_URL_TIMEOUT_MS}; tests shorten it. */
+  timeoutMs?: number;
+}
+
+/** Bind a parsed trigger to the connection, as the runner's `triggerEvent`. */
 export function buildConformanceTrigger(
-  options: ConformanceTriggerOptions,
+  plan: ConformanceTriggerPlan | undefined,
   ctx: ConformanceTriggerContext,
   connection: { manager: MCPClientManager; serverId: string },
+  settings: ConformanceTriggerSettings = {},
 ): ConformanceTriggerFn | undefined {
-  const trigger = validateConformanceTrigger(options);
-  if (trigger.tool) {
-    const { name: tool, args } = trigger.tool;
+  if (plan?.kind === "tool") {
+    const { name: tool, args } = plan;
     const { manager, serverId } = connection;
     return async (eventName) => {
       ctx.status(`Triggering ${eventName} with tool ${tool}...`);
@@ -110,37 +143,45 @@ export function buildConformanceTrigger(
       }
     };
   }
-  if (trigger.url) {
-    const { url, body } = trigger.url;
+  if (plan?.kind === "url") {
+    const { url, body } = plan;
     const label = describeUrl(url);
+    const timeoutMs = settings.timeoutMs ?? TRIGGER_URL_TIMEOUT_MS;
     return async (eventName) => {
       ctx.status(`Triggering ${eventName} with POST ${label}...`);
+      let response: Response;
       try {
-        const response = await fetch(url, {
+        response = await fetch(url, {
           method: "POST",
           ...(body !== undefined
             ? { headers: { "content-type": "application/json" }, body }
             : {}),
-          signal: AbortSignal.timeout(TRIGGER_URL_TIMEOUT_MS),
+          // A redirect would turn the POST into a GET without the body (301,
+          // 302, 303) or re-send the body to another URL (307, 308), and either
+          // would look like a successful trigger.
+          redirect: "manual",
+          signal: AbortSignal.timeout(timeoutMs),
         });
-        // Drain without reading into output: bodies can carry secrets.
-        await response.body?.cancel();
-        if (!response.ok) {
-          ctx.warn(`Warning: --trigger-url ${label} returned HTTP ${response.status}.`);
-        }
       } catch (error) {
-        const reason =
-          error instanceof Error && error.name === "TimeoutError"
-            ? `timed out after ${TRIGGER_URL_TIMEOUT_MS}ms`
-            : errorMessage(error);
-        ctx.warn(`Warning: --trigger-url ${label} failed: ${reason}`);
+        ctx.warn(`Warning: --trigger-url ${label} failed: ${describeFetchFailure(error, timeoutMs)}`);
+        return;
+      }
+      if (response.status >= 300 && response.status < 400) {
+        ctx.warn(
+          `Warning: --trigger-url ${label} returned HTTP ${response.status}. The trigger does not follow redirects; pass the final URL.`,
+        );
+      } else if (!response.ok) {
+        ctx.warn(`Warning: --trigger-url ${label} returned HTTP ${response.status}.`);
+      }
+      // Release the connection without reading the body (it can carry
+      // secrets). The outcome is already reported above, so a failed cancel
+      // cannot turn a successful trigger into a failed one.
+      try {
+        await response.body?.cancel();
+      } catch (error) {
+        ctx.status(`Could not release the --trigger-url response: ${describeFetchFailure(error, timeoutMs)}`);
       }
     };
   }
   return undefined;
-}
-
-/** Validate the flags only, so a bad flag is a usage error before any connection. */
-export function assertConformanceTriggerOptions(options: ConformanceTriggerOptions): void {
-  validateConformanceTrigger(options);
 }

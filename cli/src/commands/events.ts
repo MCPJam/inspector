@@ -21,8 +21,8 @@ import {
   runEventsConformanceForCli,
 } from "../lib/events-conformance.js";
 import {
-  assertConformanceTriggerOptions,
   buildConformanceTrigger,
+  parseConformanceTrigger,
 } from "../lib/events-conformance-trigger.js";
 import { conformanceExitCode } from "../lib/conformance-exit-code.js";
 import { captureConformanceRunEvent } from "../lib/telemetry.js";
@@ -391,11 +391,11 @@ function registerConformance(events: Command): void {
           .option("--trigger-args <json>", "Arguments for --trigger-tool, as a JSON object")
           .option(
             "--trigger-url <url>",
-            "POST to this http(s) URL to make the server publish a matching event during the run, for servers with no tool that does it. Can't be combined with --trigger-tool.",
+            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. The POST is sent once for each event type the run tests. Can't be combined with --trigger-tool.",
           )
           .option(
             "--trigger-body <json>",
-            "JSON object sent as the body of the --trigger-url POST (default: empty body)",
+            "JSON object sent as the body of each --trigger-url POST, as inline JSON, @file or - for stdin (default: empty body)",
           )
           .option(
             "--wait-ms <ms>",
@@ -434,7 +434,7 @@ function registerConformance(events: Command): void {
     const eventArguments = parseConformanceEventArguments(options.eventArgs);
     const checkIds = parseConformanceCheckIds(options.checks);
     const receiverPlan = planConformanceReceiver(options);
-    assertConformanceTriggerOptions(options);
+    const triggerPlan = parseConformanceTrigger(options);
     if (receiverPlan?.insecure) {
       ctx.warn(
         insecureModeWarning(
@@ -446,7 +446,7 @@ function registerConformance(events: Command): void {
 
     captureConformanceRunEvent("events", "single");
     const result = await withEventsConnection(options, ctx, (manager, serverId) => {
-      const triggerEvent = buildConformanceTrigger(options, ctx, { manager, serverId });
+      const triggerEvent = buildConformanceTrigger(triggerPlan, ctx, { manager, serverId });
       return runEventsConformanceForCli({
         manager,
         serverId,
