@@ -392,7 +392,7 @@ function registerConformance(events: Command): void {
           .option("--trigger-args <json>", "Arguments for --trigger-tool, as a JSON object")
           .option(
             "--trigger-url <url>",
-            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. The POST is sent once, for the event type the webhook checks use. Can't be combined with --trigger-tool.",
+            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. The POST is sent once, for the event type the webhook checks use. If the event can take more than 5 seconds to arrive, raise --wait-ms. Can't be combined with --trigger-tool.",
           )
           .option(
             "--trigger-body <json>",
