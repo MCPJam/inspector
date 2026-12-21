@@ -702,15 +702,20 @@ function defaultsOf(meta: LocalEvalRunMetadata): "app" | "SDK" {
   return meta.execution.runner === "mcpjam-app" ? "app" : "SDK";
 }
 
+/** The project client a run used, as the summary and the HTML report name it. */
+function describeClient(meta: LocalEvalRunMetadata): string | undefined {
+  const client = meta.execution.host.client;
+  return client
+    ? `client "${client.name}"${client.source === "default" ? " (the project's default)" : ""}`
+    : undefined;
+}
+
 export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   const meta = report.metadata;
   const lines: string[] = [];
-  const client = meta.execution.host.client;
   const host = meta.execution.host.templateId
     ? `emulated host "${meta.execution.host.templateId}"`
-    : client
-      ? `client "${client.name}"${client.source === "default" ? " (the project's default)" : ""}`
-      : `no host template (${defaultsOf(meta)} defaults)`;
+    : (describeClient(meta) ?? `no host template (${defaultsOf(meta)} defaults)`);
   lines.push(
     `Local run — ${VERDICT_WORD[meta.verdict]} (${meta.verdictAuthority}; local execution, ${host})`
   );
@@ -898,7 +903,7 @@ export function renderLocalRunHtmlSection(
     .join("\n  ");
   const host = meta.execution.host.templateId
     ? `emulated host template "${meta.execution.host.templateId}"`
-    : `no host template (${defaultsOf(meta)} defaults)`;
+    : (describeClient(meta) ?? `no host template (${defaultsOf(meta)} defaults)`);
   return `<section class="local-run">
   <h2>Local run</h2>
   <p>Execution: <strong>local</strong>, ${escapeHtml(host)}. Verdict authority: ${escapeHtml(meta.verdictAuthority)} (policy v${meta.verdictPolicyVersion}). SDK ${escapeHtml(meta.execution.sdkVersion)}.</p>
