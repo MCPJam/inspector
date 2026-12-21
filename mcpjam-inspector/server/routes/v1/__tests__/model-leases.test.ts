@@ -324,6 +324,49 @@ describe("v1 model leases", () => {
     });
   });
 
+  it("derives Retry-After from refusal.facts.retryAfterMs and preserves body.retryAfter in seconds", async () => {
+    const refusal = {
+      version: 2,
+      code: "spending_reservation_busy",
+      category: "platform_capacity",
+      title: "Couldn't reach the model right now",
+      summary: "The service is busy.",
+      facts: { retryAfterMs: 500 },
+      recovery: { version: 2, primaryAction: "retry_after_wait", actor: "time" },
+    };
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        backendResponse(503, {
+          ok: false,
+          code: "spending_reservation_busy",
+          error: "Busy right now.",
+          refusal,
+        }),
+      )
+      .mockResolvedValueOnce(
+        backendResponse(429, {
+          ok: false,
+          error: "Daily limit reached.",
+          retryAfter: 1200,
+        }),
+      ) as never;
+
+    const busyRes = await request(
+      makeApp(),
+      "/api/v1/projects/default/model-leases",
+      { model: "anthropic/claude-sonnet-4.5" },
+    );
+    expect(busyRes.headers.get("retry-after")).toBe("1");
+
+    const secondsRes = await request(
+      makeApp(),
+      "/api/v1/projects/default/model-leases",
+      { model: "anthropic/claude-sonnet-4.5" },
+    );
+    expect(secondsRes.headers.get("retry-after")).toBe("1200");
+  });
+
   it("treats a 200 that is not ok as a failure", async () => {
     // Fail closed on a shape we do not recognize: returning `lease: undefined`
     // with a 200 would make the SDK call the proxy with no credential and

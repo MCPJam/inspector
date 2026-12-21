@@ -129,38 +129,42 @@ async function callBroker(
     const code =
       BROKER_STATUS_TO_V1[response.status] ??
       (response.status >= 500 ? "SERVER_UNREACHABLE" : "INTERNAL_ERROR");
-    const message = backendFailureText({
-      source: "model-leases",
-      status: response.status,
-      detail: body.error,
-      fallback: "Could not complete the model lease operation",
-    });
+    const structuredRefusal =
+      body.refusal &&
+      typeof body.refusal === "object" &&
+      !Array.isArray(body.refusal) &&
+      (body.refusal as { version?: unknown }).version === 2
+        ? (body.refusal as { facts?: { retryAfterMs?: unknown } })
+        : undefined;
+    const message =
+      structuredRefusal && typeof body.error === "string" && body.error.trim()
+        ? body.error
+        : backendFailureText({
+            source: "model-leases",
+            status: response.status,
+            detail: body.error,
+            fallback: "Could not complete the model lease operation",
+          });
     const upstreamRetryAfter = response.headers.get("retry-after");
+    const refusalRetryAfterMs = structuredRefusal?.facts?.retryAfterMs;
     const retryAfter = upstreamRetryAfter
       ? { "Retry-After": upstreamRetryAfter }
-      : typeof body.retryAfter === "number" &&
-          Number.isFinite(body.retryAfter) &&
-          body.retryAfter > 0
+      : typeof refusalRetryAfterMs === "number" &&
+          Number.isFinite(refusalRetryAfterMs) &&
+          refusalRetryAfterMs > 0
         ? {
             "Retry-After": String(
-              Math.max(
-                1,
-                Math.ceil(
-                  body.retryAfter >= 1000
-                    ? body.retryAfter / 1000
-                    : body.retryAfter,
-                ),
-              ),
+              Math.max(1, Math.ceil(refusalRetryAfterMs / 1000)),
             ),
           }
-        : undefined;
+        : typeof body.retryAfter === "number" &&
+            Number.isFinite(body.retryAfter) &&
+            body.retryAfter > 0
+          ? { "Retry-After": String(Math.max(0, Math.ceil(body.retryAfter))) }
+          : undefined;
     const details: Record<string, unknown> = {
       ...(typeof body.code === "string" ? { reason: body.code } : {}),
-      ...(body.refusal &&
-      typeof body.refusal === "object" &&
-      !Array.isArray(body.refusal)
-        ? { refusal: body.refusal }
-        : {}),
+      ...(structuredRefusal ? { refusal: structuredRefusal } : {}),
     };
     return v1Error(
       c,
