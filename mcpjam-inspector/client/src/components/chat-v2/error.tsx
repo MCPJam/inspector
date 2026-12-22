@@ -118,6 +118,27 @@ interface ErrorBoxProps {
   ) => void | boolean | Promise<boolean | void>;
 }
 
+/** The recovery sentence, with its link (when it has one) clickable. */
+function RecoveryStep({ recovery }: { recovery: CreditRecovery }) {
+  const sentence = formatCreditRecovery(recovery);
+  const at = recovery.url ? sentence.lastIndexOf(recovery.url) : -1;
+  if (!recovery.url || at < 0) return <>{sentence}</>;
+  return (
+    <>
+      {sentence.slice(0, at)}
+      <a
+        className="underline hover:no-underline"
+        href={recovery.url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {recovery.url}
+      </a>
+      {sentence.slice(at + recovery.url.length)}
+    </>
+  );
+}
+
 const parseErrorDetails = (details: string | undefined) => {
   if (!details) return null;
   try {
@@ -186,12 +207,7 @@ export function ErrorBox({
       });
     } else if (isSpendBudgetReachedCode(refusalCode)) {
       activeLimitRefusal = buildSpendBudgetRefusal({
-        // The refusal's own step carries the link to the budget; the notice's
-        // buttons only reach support or an owner.
-        summary:
-          recovery?.action === "raise_budget"
-            ? formatCreditRecovery(recovery)
-            : message || SPEND_BUDGET_REACHED_MESSAGE,
+        summary: message || SPEND_BUDGET_REACHED_MESSAGE,
         targetUrl: recoveryTargetUrl,
       });
     } else if (refusalCode === "mcpjam_rate_limit") {
@@ -632,12 +648,20 @@ export function ErrorBox({
       topUpEligible: limitViewerContext?.topUpEligible ?? canTopUp,
     };
     return (
-      <LimitNotice
-        surface="inline"
-        refusal={activeLimitRefusal}
-        viewer={resolvedContext}
-        onAction={handleLimitNoticeMove}
-      />
+      <>
+        <LimitNotice
+          surface="inline"
+          refusal={activeLimitRefusal}
+          viewer={resolvedContext}
+          onAction={handleLimitNoticeMove}
+        />
+        {/* The notice's buttons reach support or an owner, not the budget. */}
+        {recovery?.action === "raise_budget" ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            <RecoveryStep recovery={recovery} />
+          </p>
+        ) : null}
+      </>
     );
   }
 
