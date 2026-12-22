@@ -37,6 +37,7 @@ import {
 } from "../protocol";
 import { exportBrowserProfileArchive } from "../profile-archive";
 import { WorkspacePreviewRelay } from "./workspace-preview";
+import { closeVolumeProfile, reclaimVolumeProfile } from "./volume-profile";
 
 function log(message: string): void {
   process.stderr.write(`[mcpjam-browserd] ${message}\n`);
@@ -91,20 +92,28 @@ function displayHeight(config: { deviceScaleFactor: number }): number {
 async function main(): Promise<void> {
   const config = readBrowserdConfig();
   const bundleHash = readBundleHash();
-  // Held until the browser holds its own lock, so no other boot can empty the
-  // profile while this one's browser starts on it.
-  const context = await withProfileClaim(config.userDataDir, async () =>
-    launchBrowserdContext({
-      userDataDir: config.userDataDir,
-      profileImported: await prepareBrowserProfile(config),
-      headless: config.headless,
-      extraArgs: extraArgsFor(config),
-      contextMode: config.contextMode,
-      deviceScaleFactor: config.deviceScaleFactor,
-      ...(config.networkPolicy === "public"
-        ? { egressPolicy: createPublicNetworkPolicy() }
-        : {}),
-    }),
+  // On an exclusive volume keep the claim even after Chromium releases its
+  // lock, so another daemon cannot reopen the profile before the snapshot.
+  const context = await withProfileClaim(
+    config.userDataDir,
+    async () => {
+      if (config.singleWriter) await reclaimVolumeProfile(config.userDataDir);
+      return launchBrowserdContext({
+        ...(config.singleWriter
+          ? { daemonHandlesSignals: true, channel: "chromium" }
+          : {}),
+        userDataDir: config.userDataDir,
+        profileImported: await prepareBrowserProfile(config),
+        headless: config.headless,
+        extraArgs: extraArgsFor(config),
+        contextMode: config.contextMode,
+        deviceScaleFactor: config.deviceScaleFactor,
+        ...(config.networkPolicy === "public"
+          ? { egressPolicy: createPublicNetworkPolicy() }
+          : {}),
+      });
+    },
+    config.singleWriter,
   );
   // One lease, shared by the handler (which blocks commands while a person
   // holds the browser) and the driver (which makes the first observation after
@@ -254,7 +263,22 @@ async function main(): Promise<void> {
   };
 
   const preview = new WorkspacePreviewRelay();
+  let stopping: Promise<void> | undefined;
+  const stopBrowser = () => (stopping ??= stop());
+  async function stop(): Promise<void> {
+    stack.closeStreams();
+    try {
+      await recorder?.finalize({ graceMs: 2_000 });
+      video?.dispose();
+      await preview.close();
+      if (config.singleWriter)
+        await closeVolumeProfile(config.userDataDir, context);
+    } finally {
+      await driver.close();
+    }
+  }
   const stack = buildBrowserdStack(driver, {
+    ...(config.singleWriter ? { stopForSnapshot: stopBrowser } : {}),
     token: config.token,
     preview,
     lease,
@@ -314,21 +338,13 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
-    // Streams first: `server.close()` stops accepting and then waits on open
-    // connections, and a frame stream never ends on its own. Ending them says
-    // `shutting_down` in-band too, so a watcher knows the daemon went away
-    // rather than inferring it from a socket that stopped.
-    stack.closeStreams();
-    // The recording BEFORE the encoder and the server, and awaited: it is the
-    // only thing here whose value is a file on disk, and ffmpeg needs its
-    // SIGINT and a moment to write the last fragment. Bounded (SIGINT, then
-    // SIGKILL at the grace) because this is the exit path — waiting forever
-    // means the process never leaves and the box is never released.
-    await recorder?.finalize({ graceMs: 2_000 }).catch(() => {});
-    video?.dispose();
-    await preview.close();
     stack.server.close();
-    await driver.close().catch(() => {});
+    try {
+      await stopBrowser();
+    } catch {
+      log("could not confirm clean browser shutdown");
+      process.exit(1);
+    }
     log(`shut down on ${signal}`);
     process.exit(0);
   };
