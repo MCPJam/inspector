@@ -430,6 +430,23 @@ describe("resolveLimitPresentation", () => {
     expect(freeOwner.whatHappened).not.toContain("billing period");
     expect(freeOwner.whatHappened).toContain("Free credits reset daily");
     expect(freeOwner.whatHappened).not.toContain("API key");
+
+    const evalMidRunFreeOwner = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        summary:
+          "8 of 12 runs finished and were saved. The other 4 stopped because your organization ran out of MCPJam credits.",
+        facts: { used: 8, cap: 12, unit: "runs" },
+      },
+      {
+        plan: "free",
+        role: "owner",
+        activity: "evaluate",
+      },
+    );
+    expect(evalMidRunFreeOwner.whatHappened).toBe(
+      "8 of 12 runs finished and were saved. The other 4 stopped because your organization ran out of today's free MCPJam credits, which reset daily.",
+    );
   });
 
   it("builds scenario-specific Copy message strings", () => {
