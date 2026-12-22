@@ -325,6 +325,7 @@ describe("rules", () => {
     const sample = [
       'toast.error("Please enter a valid email address");',
       'toast.error("Server URL is required");',
+      'toast.error("Client ID is required for pre-registered clients.");',
       'toast.warning("Name must be at least 3 characters");',
       'toast.error("Invalid URL format");',
       'toast.error("Keep at least one check selected.");',
@@ -335,7 +336,7 @@ describe("rules", () => {
       count(sample, "mcpjam-inspector/client/src/components/Foo.tsx")[
         "client-validation-toast"
       ],
-      5,
+      6,
     );
   });
 

@@ -15,11 +15,24 @@ const ERROR_IDENT = /^(?:err|error|e|ex|exception|cause|reason|failure)$/i;
 
 const VALIDATION_TOAST_PATTERNS = [
   /\b(?:please\s+)?(?:enter|provide|select|choose|pick|fill(?:\s+in|\s+out)?|specify)\s+(?:a|an|at\s+least|your|the)\b/i,
-  /\b(?:name|url|email|key|value|field|title|path|command|model|provider|server|organization|project|description|input|prompt|header|port)\s+(?:is|are)\s+required\b/i,
   /\b(?:must|needs?\s+to)\s+(?:be|have|start|contain|include)\b/i,
   /\binvalid\s+(?:url|email|json|name|input|format|value|port|header|token|key|path|schema)\b/i,
   /\bkeep\s+at\s+least\s+one\b/i,
 ];
+
+const REQUIRED_TOAST_PATTERN = /\b(?:is|are)\s+required\b/i;
+const NON_VALIDATION_REQUIRED_SUBJECT =
+  /\b(?:authorization|authentication|permission|sign[- ]in|log[- ]in|access|billing|subscription|approval|consent|re-?authentication|upgrade)\s+(?:is|are)\s+required\b/i;
+
+function isValidationToastMessage(message) {
+  if (VALIDATION_TOAST_PATTERNS.some((pattern) => pattern.test(message))) {
+    return true;
+  }
+  return (
+    REQUIRED_TOAST_PATTERN.test(message) &&
+    !NON_VALIDATION_REQUIRED_SUBJECT.test(message)
+  );
+}
 
 const HAND_BUILT_ERROR_TAGS = new Set(["div", "section", "aside", "p"]);
 const DESTRUCTIVE_SURFACE_CLASS = /\b(?:bg-destructive\/|bg-red-)/;
@@ -107,7 +120,7 @@ export function countValidationToasts(path, text) {
     if (!isToastErrorCall(ts, node) || node.arguments.length === 0) return;
     const message = staticTextOf(ts, node.arguments[0]);
     if (!message) return;
-    if (VALIDATION_TOAST_PATTERNS.some((pattern) => pattern.test(message))) {
+    if (isValidationToastMessage(message)) {
       count += 1;
     }
   });
