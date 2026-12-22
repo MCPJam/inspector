@@ -66,6 +66,7 @@ export interface WebClientEnvironment {
    */
   openBrowser(args: {
     webAccountId: string;
+    accountEmail?: string;
     sites: readonly string[];
     signal?: AbortSignal;
     waitUntil?: number;
