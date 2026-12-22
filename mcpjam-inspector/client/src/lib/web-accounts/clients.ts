@@ -45,8 +45,7 @@ export function pickableHosts<
     if (
       APP_TEMPLATE_IDS.has(host.hostId) ||
       isAppHarness(host.runtime) ||
-      isAppHarness(host.harness) ||
-      isAppHarness(host.agentLoop)
+      isAppHarness(effectiveHarnessId(host))
     ) {
       return false;
     }
