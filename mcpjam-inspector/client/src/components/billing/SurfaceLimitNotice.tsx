@@ -80,7 +80,7 @@ function SurfaceLimitNoticePlain({
 }
 
 function SurfaceLimitNoticeBillingAware(props: SurfaceLimitNoticeProps) {
-  const { effectivePlan, canManageBilling } = useUpgradeCheckout({
+  const { effectivePlan, canManageBilling, topUpEligible } = useUpgradeCheckout({
     organizationId: props.organizationId ?? null,
     origin: props.activity === "evaluate" ? "evals" : "credits",
     limitKind: "credits",
@@ -101,6 +101,7 @@ function SurfaceLimitNoticeBillingAware(props: SurfaceLimitNoticeProps) {
       viewerOverride={{
         plan: effectivePlan,
         role: canManageBilling ? "owner" : "member",
+        ...(topUpEligible !== undefined ? { topUpEligible } : {}),
         ...props.viewerOverride,
       }}
     />
