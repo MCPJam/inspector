@@ -251,6 +251,146 @@ test("a usage-limit refusal keeps its code and exit, and carries when to retry",
   });
 });
 
+test("billing stops that need action omit the wait hint while real wait cases keep it", () => {
+  for (const [reason, refusalCode, primaryAction, message] of [
+    [
+      "wallet_locked",
+      "WALLET_LOCKED",
+      "contact_support",
+      "This organization's credit wallet is locked. Contact support at support@mcpjam.com.",
+    ],
+    [
+      "auto_topup_declined",
+      "AUTO_TOPUP_DECLINED",
+      "update_card",
+      "Your card was declined, so auto-reload is paused and this organization is out of MCPJam credits. Update your card in billing: https://app.mcpjam.com/organizations/org_1/billing",
+    ],
+    [
+      "spend_budget_reached",
+      "ORGANIZATION_SPEND_BUDGET_REACHED",
+      "contact_support",
+      "This organization has reached its spend limit. Contact support at support@mcpjam.com or view usage: https://app.mcpjam.com/organizations/org_1/billing",
+    ],
+    [
+      "spend_budget_reached",
+      "ORGANIZATION_SPEND_BUDGET_REACHED",
+      "ask_owner",
+      "This organization has reached its spend limit. Ask whoever manages billing for your organization to contact support or review usage: https://app.mcpjam.com/organizations/org_1/billing",
+    ],
+    [
+      "user_rate_limit",
+      "CREDITS_EXHAUSTED",
+      "upgrade_plan",
+      "Out of daily MCPJam credits on Free. Daily credits reset in 9h. Upgrade to Pro: https://app.mcpjam.com/organizations/org_1/plans",
+    ],
+  ] as const) {
+    const error = toCliError(
+      new PlatformApiError(message, "RATE_LIMITED", {
+        status: 429,
+        details: {
+          reason,
+          isRetryable: false,
+          refusal: {
+            version: 2,
+            code: refusalCode,
+            recovery: { version: 2, primaryAction },
+          },
+        },
+      }),
+    );
+    assert.equal(error.code, "RATE_LIMITED");
+    assert.equal(error.exitCode, 1);
+    assert.equal(error.message, message, `${reason}:${primaryAction}`);
+    const details = error.details as Record<string, unknown>;
+    assert.equal(details.reason, reason);
+    const structuredRefusal = details.refusal as Record<string, unknown>;
+    assert.equal(structuredRefusal.version, 2);
+    const normalizedRefusal = details.platformRefusal as Record<string, unknown>;
+    assert.equal(normalizedRefusal.status, 429);
+    assert.equal(normalizedRefusal.code, "RATE_LIMITED");
+  }
+
+  // Main-style chat responses that carry only details.reason (no v2 refusal).
+  for (const [reason, message] of [
+    [
+      "wallet_locked",
+      "This organization's credit wallet is locked. Contact support at support@mcpjam.com.",
+    ],
+    [
+      "auto_topup_declined",
+      "Your card was declined, so auto-reload is paused and this organization is out of MCPJam credits.",
+    ],
+    [
+      "spend_budget_reached",
+      "This organization has reached its spend limit.",
+    ],
+    [
+      "user_rate_limit",
+      "Out of daily MCPJam credits on Free. Daily credits reset in 9h.",
+    ],
+  ] as const) {
+    const error = toCliError(
+      new PlatformApiError(message, "RATE_LIMITED", {
+        status: 429,
+        details: { reason },
+      }),
+    );
+    assert.equal(error.code, "RATE_LIMITED");
+    assert.equal(error.exitCode, 1);
+    assert.equal(error.message, message, `reason-only:${reason}`);
+    const details = error.details as Record<string, unknown>;
+    assert.equal("platformRefusal" in details, false);
+    const normalizedRefusal = details.refusal as Record<string, unknown>;
+    assert.equal(normalizedRefusal.status, 429);
+    assert.equal(normalizedRefusal.code, "RATE_LIMITED");
+  }
+
+  // Explicit non-v2 waits and positive retry delays still keep retry guidance.
+  const waitError = toCliError(
+    new PlatformApiError(
+      "Another request from your organization is using credits right now.",
+      "RATE_LIMITED",
+      {
+        status: 429,
+        retryAfter: 5,
+        details: {
+          reason: "spending_reservation_busy",
+          isRetryable: true,
+          retryAfterMs: 5000,
+        },
+      },
+    ),
+  );
+  assert.match(waitError.message, /Retry after 5s, not sooner\./);
+  assert.equal(
+    (
+      waitError.details as {
+        refusal?: { retryAfterSeconds?: number };
+      }
+    ).refusal?.retryAfterSeconds,
+    5,
+  );
+
+  const delayedReasonError = toCliError(
+    new PlatformApiError("Daily guest limit reached.", "RATE_LIMITED", {
+      status: 429,
+      retryAfter: 60,
+      details: { reason: "user_rate_limit" },
+    }),
+  );
+  assert.match(delayedReasonError.message, /Retry after 60s, not sooner\./);
+
+  const genericWaitError = toCliError(
+    new PlatformApiError("Too many requests.", "RATE_LIMITED", {
+      status: 429,
+    }),
+  );
+  assert.equal(
+    genericWaitError.message,
+    "Too many requests. Wait before retrying; do not retry in a loop.",
+  );
+});
+
 test("v2 structured refusals keep server copy without duplicating links, retry timers, or wait hints", () => {
   const billingError = toCliError(
     new PlatformApiError(
@@ -340,7 +480,6 @@ test("v2 structured refusals keep server copy without duplicating links, retry t
     "Another request from your organization is using credits right now. Retry in 5s.",
   );
 });
-
 test("a failing request's id rides in details, beside the server's own", () => {
   const error = toCliError(
     new PlatformApiError("Something broke.", "INTERNAL_ERROR", {
