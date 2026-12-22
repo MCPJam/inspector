@@ -10,7 +10,6 @@ import {
   type HostConfigInputV2,
   type HostConfigMcpProfileV1,
 } from "@/lib/client-config-v2";
-import { useCatalogFieldHasData } from "./use-catalog-field-has-data";
 
 type Draft = HostConfigInputV2;
 type DraftChange = (updater: (prev: Draft) => Draft) => void;
@@ -107,12 +106,6 @@ export function CapabilitySwitchRow({
   );
 }
 
-/**
- * Whether the model can call tools an MCP App's view offers. A row shows once
- * a client other than MCPJam has been measured for it, or when this client
- * already stores a value: a switch someone set another way (the API, a
- * duplicated client) must stay visible so it can be undone.
- */
 export function AppToolsCard({
   draft,
   savedDraft,
@@ -123,14 +116,9 @@ export function AppToolsCard({
   onDraftChange: DraftChange;
 }) {
   const stored = draft.mcpProfile?.apps?.appTools;
-  const mcpAppsMeasured = useCatalogFieldHasData("appTools.mcpApps");
-  const webmcpMeasured = useCatalogFieldHasData("appTools.webmcp");
   const saved = useSavedProfile(draft, savedDraft)?.apps?.appTools;
   const mcpAppsTrue = saved?.mcpApps === true;
   const webmcpTrue = saved?.webmcp === true;
-  const showMcpApps = mcpAppsMeasured || stored?.mcpApps !== undefined;
-  const showWebmcp = webmcpMeasured || stored?.webmcp !== undefined;
-  if (!showMcpApps && !showWebmcp) return null;
   return (
     <section
       data-testid="app-tools-card"
@@ -142,36 +130,28 @@ export function AppToolsCard({
           When off, the model can't call tools your app offers that way.
         </p>
       </div>
-      {showMcpApps ? (
-        <CapabilitySwitchRow
-          label="App tools (MCP Apps)"
-          stored={stored?.mcpApps}
-          onChange={(on) =>
-            onDraftChange((prev) =>
-              withAppTools(prev, "mcpApps", on, mcpAppsTrue),
-            )
-          }
-        />
-      ) : null}
-      {showWebmcp ? (
-        <CapabilitySwitchRow
-          label="App tools (WebMCP)"
-          stored={stored?.webmcp}
-          onChange={(on) =>
-            onDraftChange((prev) =>
-              withAppTools(prev, "webmcp", on, webmcpTrue),
-            )
-          }
-        />
-      ) : null}
+      <CapabilitySwitchRow
+        label="App tools (MCP Apps)"
+        stored={stored?.mcpApps}
+        onChange={(on) =>
+          onDraftChange((prev) =>
+            withAppTools(prev, "mcpApps", on, mcpAppsTrue),
+          )
+        }
+      />
+      <CapabilitySwitchRow
+        label="App tools (WebMCP)"
+        stored={stored?.webmcp}
+        onChange={(on) =>
+          onDraftChange((prev) =>
+            withAppTools(prev, "webmcp", on, webmcpTrue),
+          )
+        }
+      />
     </section>
   );
 }
 
-/**
- * Whether the model can use a web page's own WebMCP tools. Shows under the
- * same rule as {@link AppToolsCard}'s rows.
- */
 export function WebmcpCard({
   draft,
   savedDraft,
@@ -182,9 +162,7 @@ export function WebmcpCard({
   onDraftChange: DraftChange;
 }) {
   const stored = draft.mcpProfile?.webmcp;
-  const measured = useCatalogFieldHasData("webmcp");
   const measuredTrue = useSavedProfile(draft, savedDraft)?.webmcp === true;
-  if (!measured && stored === undefined) return null;
   return (
     <section
       data-testid="webmcp-card"
