@@ -70,6 +70,7 @@ import {
 
 const STATUS_LABEL: Record<CellStatus, string> = {
   failed: "Failures",
+  stopped: "Stopped",
   passed: "Passed",
   running: "Running",
   queued: "Queued",
