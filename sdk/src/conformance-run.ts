@@ -25,7 +25,7 @@ import {
   runEventsConformance,
   type EventsConformanceConfig,
 } from "./events-conformance/runner.js";
-import { DRAFT_PROFILE_ID } from "./events/profiles.js";
+import { BETA_PROFILE_ID, DRAFT_PROFILE_ID } from "./events/profiles.js";
 import { MCPConformanceTest } from "./mcp-conformance/runner.js";
 import type { MCPConformanceConfig } from "./mcp-conformance/types.js";
 import { OAuthConformanceTest } from "./oauth-conformance/runner.js";
@@ -280,10 +280,22 @@ async function runSuite(
         },
       );
       try {
-        await manager.connectToServer(serverId, server);
+        const serverConfig =
+          config.protocolVersion && "url" in server
+            ? {
+                ...server,
+                supportedProtocolVersions: [config.protocolVersion],
+              }
+            : server;
+        await manager.connectToServer(serverId, serverConfig);
+        const profile =
+          config.events?.profile ??
+          ((await manager.ensureEventsSupport(serverId)).beta
+            ? BETA_PROFILE_ID
+            : DRAFT_PROFILE_ID);
         const result = await runEventsConformance({
           ...config.events,
-          profile: config.events?.profile ?? DRAFT_PROFILE_ID,
+          profile,
           manager,
           serverId,
           __suppressTelemetry: true,
