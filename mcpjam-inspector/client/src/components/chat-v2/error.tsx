@@ -107,7 +107,9 @@ interface ErrorBoxProps {
   onSignInAndSend?: () => void;
   organizationId?: string | null;
   limitViewerContext?: Partial<LimitViewerContext>;
-  onAskOwner?: () => void | boolean | Promise<boolean | void>;
+  onAskOwner?: (
+    refusal?: LimitRefusal | null,
+  ) => void | boolean | Promise<boolean | void>;
 }
 
 const parseErrorDetails = (details: string | undefined) => {
@@ -157,9 +159,50 @@ export function ErrorBox({
 
   const refusalCode = code ?? errorDetailsJson?.code;
   const structuredLimitRefusal = extractLimitRefusal(errorDetailsJson);
+  const parsedRetryAfterMs =
+    typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs)
+      ? retryAfterMs
+      : typeof errorDetailsJson?.retryAfterMs === "number" &&
+          Number.isFinite(errorDetailsJson.retryAfterMs)
+        ? errorDetailsJson.retryAfterMs
+        : undefined;
+  const recoveryTargetUrl =
+    typeof errorDetailsJson?.recovery?.targetUrl === "string"
+      ? errorDetailsJson.recovery.targetUrl
+      : undefined;
+  let activeLimitRefusal: LimitRefusal | null = structuredLimitRefusal;
+  if (!activeLimitRefusal) {
+    if (refusalCode === AUTO_TOPUP_DECLINED_CODE) {
+      activeLimitRefusal = buildAutoTopupDeclinedRefusal({
+        summary: message || AUTO_TOPUP_DECLINED_MESSAGE,
+        targetUrl: recoveryTargetUrl,
+      });
+    } else if (isSpendBudgetReachedCode(refusalCode)) {
+      activeLimitRefusal = buildSpendBudgetRefusal({
+        summary: message || SPEND_BUDGET_REACHED_MESSAGE,
+        targetUrl: recoveryTargetUrl,
+      });
+    } else if (refusalCode === "mcpjam_rate_limit") {
+      activeLimitRefusal = buildPlatformCapacityRefusal({
+        retryAfterMs: parsedRetryAfterMs,
+        summary: message || undefined,
+      });
+    }
+  } else if (
+    parsedRetryAfterMs !== undefined &&
+    activeLimitRefusal.facts?.retryAfterMs === undefined
+  ) {
+    activeLimitRefusal = {
+      ...activeLimitRefusal,
+      facts: {
+        ...activeLimitRefusal.facts,
+        retryAfterMs: parsedRetryAfterMs,
+      },
+    };
+  }
   const handleLimitNoticeMove = useLimitNoticeActionHandler({
     organizationId,
-    refusal: structuredLimitRefusal,
+    refusal: activeLimitRefusal,
     plan: limitViewerContext?.plan,
     onRetry,
     onUseByok: canOpenProvidersTab
@@ -567,50 +610,6 @@ export function ErrorBox({
   // any structured LimitRefusal v2 payload) through LimitNotice so users get
   // role/plan-aware recovery instead of a bare Reset chat dead end.
   const isDeclinedCard = refusalCode === AUTO_TOPUP_DECLINED_CODE;
-  const isPlatformCapacity = refusalCode === "mcpjam_rate_limit";
-  const parsedRetryAfterMs =
-    typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs)
-      ? retryAfterMs
-      : typeof errorDetailsJson?.retryAfterMs === "number" &&
-          Number.isFinite(errorDetailsJson.retryAfterMs)
-        ? errorDetailsJson.retryAfterMs
-        : undefined;
-  const recoveryTargetUrl =
-    typeof errorDetailsJson?.recovery?.targetUrl === "string"
-      ? errorDetailsJson.recovery.targetUrl
-      : undefined;
-
-  let activeLimitRefusal: LimitRefusal | null = structuredLimitRefusal;
-  if (!activeLimitRefusal) {
-    if (isDeclinedCard) {
-      activeLimitRefusal = buildAutoTopupDeclinedRefusal({
-        summary: message || AUTO_TOPUP_DECLINED_MESSAGE,
-        targetUrl: recoveryTargetUrl,
-      });
-    } else if (isSpendBudgetReached) {
-      activeLimitRefusal = buildSpendBudgetRefusal({
-        summary: message || SPEND_BUDGET_REACHED_MESSAGE,
-        targetUrl: recoveryTargetUrl,
-      });
-    } else if (isPlatformCapacity) {
-      activeLimitRefusal = buildPlatformCapacityRefusal({
-        retryAfterMs: parsedRetryAfterMs,
-        summary: message || undefined,
-      });
-    }
-  } else if (
-    parsedRetryAfterMs !== undefined &&
-    activeLimitRefusal.facts?.retryAfterMs === undefined
-  ) {
-    activeLimitRefusal = {
-      ...activeLimitRefusal,
-      facts: {
-        ...activeLimitRefusal.facts,
-        retryAfterMs: parsedRetryAfterMs,
-      },
-    };
-  }
-
   if (activeLimitRefusal) {
     const resolvedContext: LimitViewerContext = {
       ...limitViewerContext,
