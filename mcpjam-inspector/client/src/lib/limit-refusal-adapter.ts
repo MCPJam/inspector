@@ -69,6 +69,23 @@ export function extractLimitRefusal(input: unknown): LimitRefusal | null {
   return null;
 }
 
+export function buildProactiveCreditsRefusal(): LimitRefusal {
+  return {
+    version: 2,
+    code: "INSUFFICIENT_CREDITS",
+    category: "credits",
+    title: "Out of MCPJam credits",
+    summary: "You've used all of your MCPJam credits for this billing period.",
+    facts: { available: 0 },
+    recovery: {
+      version: 2,
+      actor: "owner_or_admin",
+      primaryAction: "upgrade_plan",
+      secondaryAction: "buy_credits",
+    },
+  };
+}
+
 export function buildSpendBudgetRefusal(options?: {
   summary?: string;
   targetUrl?: string;
@@ -491,7 +508,7 @@ export function extractEvaluateMidRunLimitRefusal(
     /spend\s*budget|spend(?:ing)?\s*(?:cap|limit)/i.test(combined)
   ) {
     return buildSpendBudgetRefusal({
-      summary: `${finished} of ${total} iterations finished and were saved. The other ${stopped} stopped because your organization reached its configured spend limit.`,
+      summary: `${finished} of ${total} runs finished and were saved. The other ${stopped} stopped because your organization reached its configured spend limit.`,
     });
   }
   if (
@@ -506,12 +523,16 @@ export function extractEvaluateMidRunLimitRefusal(
     code: "INSUFFICIENT_CREDITS",
     category: "credits",
     title: "Out of MCPJam credits",
-    summary: `${finished} of ${total} iterations finished and were saved. The other ${stopped} stopped because your organization ran out of MCPJam credits.`,
-    facts: {
-      used: finished,
-      cap: total,
-      unit: "iterations",
-    },
+    summary: `${finished} of ${total} runs finished and were saved. The other ${stopped} stopped because your organization ran out of MCPJam credits.`,
+    ...(total - finished === stopped
+      ? {
+          facts: {
+            used: finished,
+            cap: total,
+            unit: "runs",
+          },
+        }
+      : {}),
     recovery: {
       version: 2,
       actor: "owner_or_admin",
