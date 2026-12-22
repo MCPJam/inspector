@@ -34,6 +34,9 @@ vi.mock("convex/react", () => ({
 }));
 
 vi.mock("../PersistConformanceRun", () => ({ PersistConformanceRun: () => null }));
+vi.mock("../PersistEventsConformanceRun", () => ({
+  PersistEventsConformanceRun: () => null,
+}));
 
 const mockRunProtocol = vi.fn();
 const mockRunApps = vi.fn();
