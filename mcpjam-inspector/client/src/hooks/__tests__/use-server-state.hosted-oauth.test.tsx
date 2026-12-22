@@ -392,6 +392,35 @@ describe("useServerState hosted OAuth callback guards", () => {
     },
   );
 
+  it("keeps the base connection intact when adding an account is denied", async () => {
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      initiatingUserId: "user_1",
+      projectId: "ws_1",
+      serverId: "srv_asana",
+      serverName: "asana",
+      serverUrl: "https://mcp.asana.com/sse",
+      accessScope: "project_member",
+      returnPath: "#servers",
+      connectionIntent: { kind: "add" },
+    });
+    localStorage.setItem("mcp-oauth-pending", "asana");
+    window.history.replaceState(
+      {},
+      "",
+      "/oauth/callback?error=access_denied&state=add-flow",
+    );
+    const dispatch = vi.fn();
+    renderHostedServerState(dispatch);
+
+    await waitFor(() => expect(window.location.search).toBe(""));
+    expect(sonnerToast.error).toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+    expect(localStorage.getItem("mcp-oauth-pending")).toBeNull();
+  });
+
   it("keeps the base connection intact when adding an account fails", async () => {
     window.history.replaceState({}, "", "/");
     const { initiateOAuth, clearOAuthData } =

@@ -1119,9 +1119,13 @@ export function useServerState({
   const removedAtOpTokenRef = useRef(new Map<string, number>());
 
   const failPendingOAuthConnection = useCallback(
-    (errorMessage: string, oauthTrace?: OAuthTrace) => {
+    (
+      errorMessage: string,
+      oauthTrace?: OAuthTrace,
+      keepsConnection = false,
+    ) => {
       const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
-      if (pendingServerName) {
+      if (pendingServerName && !keepsConnection) {
         dispatch({
           type: "CONNECT_FAILURE",
           name: pendingServerName,
@@ -4083,7 +4087,12 @@ export function useServerState({
           if (hostedOAuthCallbackContext?.suppressErrorToast !== true) {
             toast.error(`OAuth authorization failed: ${errorMessage}`);
           }
-          const failedServerName = failPendingOAuthConnection(errorMessage);
+          const failedServerName = failPendingOAuthConnection(
+            errorMessage,
+            undefined,
+            // Denying another account says nothing about the one in use.
+            Boolean(hostedOAuthCallbackContext?.connectionIntent),
+          );
           cancelPendingChatScopeStepUpForCallback(
             failedServerName ?? undefined,
             errorMessage,
