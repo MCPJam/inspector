@@ -143,92 +143,62 @@ function formatMidRunCreditsMemberSummary(
 export function buildMemberBaseSummary(
   refusal: LimitRefusal,
   ctx: LimitViewerContext,
-  options: {
-    summaryOverride?: string;
-    byok: boolean;
-    preferSwitchHarness?: boolean;
-  },
+  options: { summaryOverride?: string; byok: boolean; preferSwitchHarness?: boolean },
   primaryMove: ResolvedLimitMove | null,
   secondaryMove: ResolvedLimitMove | null,
 ): { summary: string; leadWithOr: boolean } {
+  const lead = options.byok || Boolean(options.preferSwitchHarness);
   if (options.summaryOverride !== undefined) {
-    return {
-      summary: options.summaryOverride,
-      leadWithOr: options.byok || Boolean(options.preferSwitchHarness),
-    };
+    return { summary: options.summaryOverride, leadWithOr: lead };
   }
   if (refusal.code === "generation_rate_limited" && ctx.plan === "free") {
     return {
-      summary:
-        "You've used today's 50 free test-case generations, and they reset daily. Pro has unlimited generations.",
+      summary: "You've used today's 50 free test-case generations, and they reset daily. Pro has unlimited generations.",
       leadWithOr: false,
     };
   }
   if (refusal.code === "ai_analysis_quota_exceeded" && ctx.plan === "free") {
     return {
-      summary:
-        "AI analysis was skipped because your organization used today's 25 free analyses, which reset daily. Pro has unlimited daily analysis.",
+      summary: "AI analysis was skipped because your organization used today's 25 free analyses, which reset daily. Pro has unlimited daily analysis.",
       leadWithOr: false,
     };
   }
   if (refusal.code === "native_harness_trial_exhausted" && ctx.plan === "free") {
     return {
-      summary:
-        "This organization has used its free native harness runs. You can keep going on the MCPJam harness.",
+      summary: "This organization has used its free native harness runs. You can keep going on the MCPJam harness.",
       leadWithOr: true,
     };
   }
   if (refusal.category === "credits" && refusal.code !== "auto_topup_declined") {
     const midRun = formatMidRunCreditsMemberSummary(refusal, ctx);
-    if (midRun) {
-      return { summary: midRun, leadWithOr: false };
-    }
-    const hasRemainingCredits =
-      typeof refusal.facts?.available === "number" &&
-      refusal.facts.available > 0;
-    if (hasRemainingCredits) {
+    if (midRun) return { summary: midRun, leadWithOr: false };
+    if (typeof refusal.facts?.available === "number" && refusal.facts.available > 0) {
       return {
-        summary: formatCreditsSummary(
-          refusal.summary,
-          ctx,
-          primaryMove,
-          secondaryMove,
-        ),
+        summary: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
         leadWithOr: options.byok,
       };
     }
     if (ctx.plan === "free") {
-      return options.byok
-        ? {
-            summary:
-              "You've used today's free MCPJam credits, and they reset daily. Adding your own API key covers model calls in Playground.",
-            leadWithOr: true,
-          }
-        : {
-            summary:
-              "You've used today's free MCPJam credits, and they reset daily.",
-            leadWithOr: false,
-          };
+      return {
+        summary: options.byok
+          ? "You've used today's free MCPJam credits, and they reset daily. Adding your own API key covers model calls in Playground."
+          : "You've used today's free MCPJam credits, and they reset daily.",
+        leadWithOr: options.byok,
+      };
     }
     if (options.byok) {
       return {
-        summary:
-          "You've used this month's MCPJam credits. Adding your own API key covers model calls in Playground.",
+        summary: "You've used this month's MCPJam credits. Adding your own API key covers model calls in Playground.",
         leadWithOr: true,
       };
     }
     return {
-      summary: formatCreditsSummary(
-        refusal.summary,
-        ctx,
-        primaryMove,
-        secondaryMove,
-      ),
+      summary: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
       leadWithOr: false,
     };
   }
   return {
     summary: refusal.summary.replace(/\bspend\s+cap\b/gi, "spend limit"),
-    leadWithOr: options.byok || Boolean(options.preferSwitchHarness),
+    leadWithOr: lead,
   };
 }
