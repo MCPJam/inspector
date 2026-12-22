@@ -13,6 +13,7 @@ import { RevokeApiKeyDialog } from "./api-keys/RevokeApiKeyDialog";
 import { OrganizationApiKeyPolicyCard } from "../organization/OrganizationApiKeyPolicyCard";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError, isNetworkFetchError } from "@/lib/user-error";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import { useApiKeys } from "@/hooks/useApiKeys";
@@ -232,11 +233,19 @@ export function ApiKeysRoute({
         ) : loadError ? (
           <ErrorCard
             error={
-              organizationId
-                ? "Couldn't load organization keys. Check your connection and try again."
-                : "Couldn't load your API keys. Check your connection and try again."
+              isNetworkFetchError(loadError)
+                ? organizationId
+                  ? "Couldn't load organization keys. Check your connection and try again."
+                  : "Couldn't load your API keys. Check your connection and try again."
+                : formatUserError(
+                    loadError,
+                    organizationId
+                      ? "Couldn't load organization keys. Check your connection and try again."
+                      : "Couldn't load your API keys. Check your connection and try again.",
+                  )
             }
-            onRetry={() => void refresh()}
+            density="card"
+            action={{ label: "Try again", onClick: () => void refresh() }}
           />
         ) : keys.length === 0 ? (
           <div className="flex items-center justify-center px-4 py-8 text-sm text-muted-foreground">

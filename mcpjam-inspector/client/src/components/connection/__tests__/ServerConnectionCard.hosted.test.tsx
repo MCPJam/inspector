@@ -105,9 +105,9 @@ describe("ServerConnectionCard hosted reconnect guard", () => {
     const toggle = screen.getByRole("switch");
     fireEvent.click(toggle);
 
-    expect(toast.error).toHaveBeenCalledWith(
-      errorToastMessage("MCPJam’s hosted web app requires an HTTPS server URL. To connect over HTTP, run npx @mcpjam/inspector@latest on your computer or use the MCPJam desktop app."),
-      { duration: 8000 }
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The hosted web app needs an HTTPS URL.",
     );
     expect(onReconnect).not.toHaveBeenCalled();
   });

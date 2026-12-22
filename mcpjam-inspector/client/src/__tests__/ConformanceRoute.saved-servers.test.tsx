@@ -350,7 +350,7 @@ describe("ConformanceRoute saved project servers", () => {
     const view = render(page(saved));
     fireEvent.click(cards().getByRole("button", { name: "Run alpha" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Edit connection" }),
+      await screen.findByRole("button", { name: "Edit server" }),
     );
     const dialog = screen.getByRole("dialog", { name: "Connection settings" });
     expect(dialog).toHaveTextContent("alpha");

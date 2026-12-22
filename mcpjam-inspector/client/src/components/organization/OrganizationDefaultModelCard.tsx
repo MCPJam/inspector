@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { Button } from "@mcpjam/design-system/button";
+import { sanitizeUserErrorText } from "@/lib/user-error";
 import { Card, CardContent } from "@mcpjam/design-system/card";
 import type { OrgModelProvider } from "@/hooks/use-org-model-config";
 import type { OrgAiModelKind } from "@/hooks/useOrgAiConfig";
@@ -180,6 +181,15 @@ function DefaultModelCardNotices({
   locked: boolean;
   canManage: boolean;
 }) {
+  const sanitizedSaveError = error ? sanitizeUserErrorText(error) : null;
+  const saveDetail =
+    sanitizedSaveError &&
+    !/^(server error|request failed|failed to fetch|networkerror)/i.test(
+      sanitizedSaveError,
+    )
+      ? sanitizedSaveError
+      : null;
+
   return (
     <>
       {error ? (
@@ -187,6 +197,7 @@ function DefaultModelCardNotices({
           <AlertTitle>Couldn&apos;t save the default model.</AlertTitle>
           <AlertDescription className="space-y-2">
             <p>
+              {saveDetail ? `${saveDetail} ` : ""}
               {currentDefaultModel
                 ? `${currentDefaultModel} is still in use. Try again.`
                 : "Try again."}

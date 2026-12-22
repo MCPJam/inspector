@@ -663,7 +663,14 @@ export function ErrorBox({
         `${message} ${errorDetails ?? ""}`,
       ));
 
-  if (isUpstream503 && !isAuthError && !isMCPJamModelLimit) {
+  if (
+    isUpstream503 &&
+    !isAuthError &&
+    !isMCPJamModelLimit &&
+    !canTopUp &&
+    !onTopUp &&
+    !askAdminToTopUp
+  ) {
     return (
       <ErrorCard
         error="This model isn't responding right now. The issue is on the provider's side. You weren't charged for this message. Try again, or switch to another model."

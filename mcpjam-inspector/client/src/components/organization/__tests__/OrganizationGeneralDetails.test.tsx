@@ -50,7 +50,7 @@ describe("Organization General details", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent("Could not save"),
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save"),
     );
     expect(screen.getByLabelText("Organization name")).toHaveValue("New name");
   });

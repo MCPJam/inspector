@@ -202,7 +202,7 @@ export function RouteErrorScreen() {
         <p className="text-sm text-muted-foreground mb-4">
           {moduleLoadFailed
             ? MODULE_LOAD_ERROR_COPY.description
-            : "This one's on us, not your server or setup. Reload to try again."}
+            : "This one's on our end. Reload to try again."}
         </p>
         <div className="flex items-center justify-center gap-2">
           <Button onClick={() => location.reload()} variant="outline">

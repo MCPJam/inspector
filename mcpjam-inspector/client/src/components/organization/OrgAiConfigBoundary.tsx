@@ -52,7 +52,8 @@ export function OrgAiConfigBoundary({
           <div data-testid="org-ai-config-error">
             <ErrorCard
               error="Couldn't load the AI keys setting. Try again."
-              onRetry={reset}
+              density="card"
+              action={{ label: "Try again", onClick: reset }}
             />
           </div>
         )

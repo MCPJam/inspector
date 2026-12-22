@@ -6,6 +6,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, Server } from "lucide-react";
 import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError } from "@/lib/user-error";
 import {
   Select,
   SelectContent,
@@ -119,7 +120,7 @@ export function ConformanceConnectError({
     return (
       <div className="mb-4">
         <ErrorCard
-          error={`Couldn't connect to ${server.name}. The server needs a bearer token. Add an Authorization: Bearer <token> header in the server's settings.`}
+          error={`Couldn't connect to ${server.name}. The server needs a bearer token. Add one in the server's settings.`}
           density="card"
           action={onEdit ? { label: "Add token", onClick: onEdit } : undefined}
         />
@@ -127,7 +128,12 @@ export function ConformanceConnectError({
     );
   }
 
-  const reason = needsSignIn ? "It needs you to sign in again." : rawReason;
+  const reason = needsSignIn
+    ? "It needs you to sign in again."
+    : formatUserError(
+        rawReason,
+        "Check that it is running and that its server settings are right.",
+      );
 
   return (
     <div className="mb-4">
