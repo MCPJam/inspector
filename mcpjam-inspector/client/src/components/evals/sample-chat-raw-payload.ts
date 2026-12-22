@@ -23,5 +23,40 @@ export const SAMPLE_CHAT_RAW_REQUEST_PAYLOAD: ResolvedModelRequestPayload = {
   },
   messages: [
     { role: "user", content: "Use the greet tool to say hello to Ada." },
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "call-greet",
+          toolName: "greet",
+          input: { name: "Ada" },
+        },
+      ],
+    },
+    {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-greet",
+          toolName: "greet",
+          output: {
+            type: "json",
+            value: { greeting: "Hello, Ada! Nice to meet you." },
+          },
+        },
+      ],
+    },
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: "The greet tool returned a hello for Ada. Anything else you’d like to try?",
+        },
+      ],
+    },
+    { role: "user", content: "Summarize what you did in one sentence." },
   ],
 };

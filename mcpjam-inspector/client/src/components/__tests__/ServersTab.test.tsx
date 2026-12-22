@@ -43,8 +43,8 @@ vi.mock("posthog-js", async (importOriginal) => {
     default: { ...actual.default, captureException: posthogCaptureException },
   };
 });
-vi.mock("@/lib/PosthogUtils", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/PosthogUtils")>()),
+vi.mock("@/lib/session-privacy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session-privacy")>()),
   isErrorCaptureSurface: () => true,
   isCredentialBearingPath: () => false,
 }));

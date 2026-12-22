@@ -667,6 +667,26 @@ describe("host targeting dispatches the real harness", () => {
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
   });
 
+  it("returns the hosted model's tool refusal to CLI and API callers", async () => {
+    const message = "This model does not support tool calling. Choose a model that supports tools.";
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async ({ onEngineError }) => {
+      onEngineError({
+        message,
+        code: "capability_missing",
+        httpStatus: 400,
+        infra: { source: "backend_model", code: "capability_missing" },
+      });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+    const response = await turn(firstTurn({ hostId: HOST }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "FEATURE_NOT_SUPPORTED",
+      message,
+      details: { code: "capability_missing" },
+    });
+  });
+
   it("returns a public configuration refusal from harness setup", async () => {
     runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
       onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;
@@ -703,6 +723,49 @@ describe("host targeting dispatches the real harness", () => {
       expect.anything(),
     );
   });
+
+  it.each([502, 504] as const)(
+    "maps %i gateway capacity errors to RATE_LIMITED with Retry-After and LimitRefusal v2",
+    async (httpStatus) => {
+      const refusal = {
+        version: 2,
+        code: "mcpjam_rate_limit",
+        category: "platform_capacity",
+        title: "MCPJam's models are busy",
+        summary:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        facts: { retryAfterMs: 30000 },
+        recovery: {
+          version: 2,
+          primaryAction: "retry_after_wait",
+          actor: "time",
+        },
+      };
+      runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+        onEngineError: (event: Record<string, unknown>) => void;
+      }) => {
+        args.onEngineError({
+          message:
+            "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+          code: "provider_error",
+          httpStatus,
+          isRetryable: true,
+          retryAfterMs: 30000,
+          refusal,
+        });
+        return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+      });
+      const response = await turn(firstTurn({ hostId: HOST }));
+      expect(response.status).toBe(429);
+      expect(response.headers.get("retry-after")).toBe("30");
+      expect(await response.json()).toMatchObject({
+        code: "RATE_LIMITED",
+        message:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        details: { refusal, retryAfterMs: 30000 },
+      });
+    },
+  );
 
   it("runs the harness an explicit hostId names, using the host's own servers", async () => {
     fetchHostRuntimeConfigMock.mockResolvedValue({

@@ -4,7 +4,7 @@
  */
 import { ReviewClient } from "./review-client.js";
 import type {
-  PlatformClimb,
+  PlatformClimbList,
   PlatformClimbChanges,
   PlatformClimbRead,
   PlatformClimbRoundBody,
@@ -21,7 +21,7 @@ const climbs = (projectId: string, tail = "") =>
 export abstract class ClimbClient extends ReviewClient {
   /** Start a climb from a finished eval run, on one of the servers that run used. */
   startClimb(
-    params: { projectId: string; runId: string; serverId: string; targets?: PlatformClimbTargetRequest[] },
+    params: { projectId: string; runId: string; serverId: string; objective?: "pass_rate" | "tokens"; findingId?: string; targets?: PlatformClimbTargetRequest[] },
     options?: Options
   ): Promise<PlatformClimbStarted> {
     const { projectId, ...body } = params;
@@ -40,7 +40,7 @@ export abstract class ClimbClient extends ReviewClient {
     return this.request(
       "GET",
       path,
-      params.mockId ? { query: { mock: params.mockId } } : {},
+      params.mockId ? { query: { mock: params.mockId, launchVersion: "1" } } : {},
       options
     );
   }
@@ -54,7 +54,7 @@ export abstract class ClimbClient extends ReviewClient {
     return this.request("GET", path, { query: { round: params.round } }, options);
   }
 
-  listClimbs(params: { projectId: string }, options?: Options): Promise<{ climbs: PlatformClimb[] }> {
+  listClimbs(params: { projectId: string }, options?: Options): Promise<PlatformClimbList> {
     return this.request("GET", climbs(params.projectId), {}, options);
   }
 

@@ -99,12 +99,16 @@ async function emptyExcept(dir: string, keep: readonly string[]): Promise<void> 
 export async function withProfileClaim<T>(
   userDataDir: string,
   boot: () => Promise<T>,
+  holdUntilExit = false,
 ): Promise<T> {
   const claim = await takeProfileClaim(userDataDir);
   try {
-    return await boot();
-  } finally {
+    const result = await boot();
+    if (!holdUntilExit) claim?.close();
+    return result;
+  } catch (error) {
     claim?.close();
+    throw error;
   }
 }
 

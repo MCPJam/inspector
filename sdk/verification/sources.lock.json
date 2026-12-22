@@ -1,0 +1,130 @@
+{
+  "about": "The upstream spec text the rule inventory and the Lean models are checked against. Each source is a public repository at a fixed commit. Changing a commit is a reviewed change: regenerate the inventory with `node scripts/inventory.mjs --specs <dir> --write` and review the diff. Nothing is re-scored automatically.",
+  "excluded": {
+    "changelog.mdx": "Summarizes changes between revisions; the obligations it mentions are stated on the pages it links to.",
+    "draft and 2024-11-05": "MCPJam grades 2025-03-26 through 2026-07-28 only.",
+    "schema.mdx": "Generated from schema.ts; the inventory reads schema.ts's doc comments instead, so each schema rule has one source line."
+  },
+  "sources": [
+    {
+      "id": "core-2025-03-26",
+      "family": "core",
+      "revision": "2025-03-26",
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "root": "docs/specification/2025-03-26",
+      "site": "https://modelcontextprotocol.io/specification/2025-03-26",
+      "schema": "schema/2025-03-26/schema.ts"
+    },
+    {
+      "id": "core-2025-06-18",
+      "family": "core",
+      "revision": "2025-06-18",
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "root": "docs/specification/2025-06-18",
+      "site": "https://modelcontextprotocol.io/specification/2025-06-18",
+      "schema": "schema/2025-06-18/schema.ts"
+    },
+    {
+      "id": "core-2025-11-25",
+      "family": "core",
+      "revision": "2025-11-25",
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "root": "docs/specification/2025-11-25",
+      "site": "https://modelcontextprotocol.io/specification/2025-11-25",
+      "schema": "schema/2025-11-25/schema.ts"
+    },
+    {
+      "id": "core-2026-07-28",
+      "family": "core",
+      "revision": "2026-07-28",
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "root": "docs/specification/2026-07-28",
+      "site": "https://modelcontextprotocol.io/specification/2026-07-28",
+      "schema": "schema/2026-07-28/schema.ts"
+    },
+    {
+      "id": "tasks-2026-07-28",
+      "family": "tasks",
+      "revision": "2026-07-28",
+      "repo": "modelcontextprotocol/ext-tasks",
+      "commit": "09781e83a0ff0367b7df591ceb21ad9562d0e229",
+      "files": [
+        "specification/2026-07-28/tasks.md"
+      ]
+    },
+    {
+      "id": "apps-2026-01-26",
+      "family": "apps",
+      "revision": "2026-01-26",
+      "repo": "modelcontextprotocol/ext-apps",
+      "commit": "7ddbd2d16feb3ed9150b58e02dbc19bb36f069b0",
+      "files": [
+        "specification/2026-01-26/apps.mdx"
+      ]
+    },
+    {
+      "id": "auth-client-credentials-2026-07-28",
+      "family": "auth",
+      "revision": "2026-07-28",
+      "repo": "modelcontextprotocol/ext-auth",
+      "commit": "7b5b697afaf985f029c25b70147c9689d75e0ab6",
+      "files": [
+        "specification/stable/oauth-client-credentials/2026-07-28/oauth-client-credentials.mdx"
+      ]
+    },
+    {
+      "id": "auth-enterprise-managed-2026-07-28",
+      "family": "auth",
+      "revision": "2026-07-28",
+      "repo": "modelcontextprotocol/ext-auth",
+      "commit": "7b5b697afaf985f029c25b70147c9689d75e0ab6",
+      "files": [
+        "specification/stable/enterprise-managed-authorization/2026-07-28/enterprise-managed-authorization.mdx"
+      ]
+    },
+    {
+      "id": "events-beta",
+      "family": "events",
+      "revision": "beta",
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "files": [
+        "specification/beta/events/events.mdx"
+      ]
+    },
+    {
+      "id": "skills-beta",
+      "family": "skills",
+      "revision": "beta",
+      "repo": "modelcontextprotocol/ext-skills",
+      "commit": "c040fe23ec084fbb540390f994a50c8c75e72f7b",
+      "files": [
+        "specification/beta/skills.mdx"
+      ]
+    },
+    {
+      "id": "server-card-draft",
+      "family": "server-card",
+      "revision": "draft",
+      "repo": "modelcontextprotocol/ext-server-card",
+      "commit": "28db12c9b4a379489d46e49bf1bd4a991f05c9b7",
+      "files": [
+        "docs/discovery.md"
+      ]
+    },
+    {
+      "id": "openai",
+      "family": "openai",
+      "revision": "unversioned",
+      "repo": "openai/mcp-extensions",
+      "commit": "8ffe0f651cf6118f666f6c3e76904b1d98a86ae9",
+      "files": [
+        "docs/spec.md"
+      ]
+    }
+  ]
+}

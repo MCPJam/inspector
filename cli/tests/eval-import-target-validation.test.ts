@@ -294,6 +294,62 @@ describe("eval validate --project checks the targeted servers", () => {
     }
   });
 
+  test("a file server's id is matched by id, never by a server with that name", async () => {
+    for (const [target, pointer] of [
+      [
+        "  servers:\n    - id: srv_retired\n      name: billing\n",
+        "target.servers[0]",
+      ],
+      [
+        SERVERS_BILLING +
+          "  hosts:\n    - name: Claude Desktop\n      servers:\n" +
+          "        - id: srv_retired\n          name: billing\n",
+        "target.hosts[0].servers[0]",
+      ],
+    ] as const) {
+      const fixture = await startFixture({
+        servers: [
+          { id: "srv_billing", name: "billing" },
+          { id: "srv_other", name: "srv_retired" },
+        ],
+      });
+      try {
+        const run = await validate(fixture.baseUrl, promptOnly(target));
+        assert.equal(run.exitCode, 1, run.stderr);
+        const envelope = JSON.parse(run.stdout) as ValidateEnvelope;
+        assert.deepEqual(
+          envelope.projectValidation!.findings.map((found) => [
+            found.code,
+            found.server,
+            found.pointer,
+          ]),
+          [["SERVER_UNRESOLVED", "srv_retired", pointer]]
+        );
+      } finally {
+        await fixture.close();
+      }
+    }
+  });
+
+  test("a blank server name in the file is reported where it was written", async () => {
+    const fixture = await startFixture();
+    try {
+      const run = await validate(
+        fixture.baseUrl,
+        promptOnly('  servers:\n    - name: billing\n    - name: " "\n')
+      );
+      assert.equal(run.exitCode, 1, run.stderr);
+      const envelope = JSON.parse(run.stdout) as ValidateEnvelope;
+      const [found, ...rest] = envelope.projectValidation!.findings;
+      assert.equal(rest.length, 0);
+      assert.equal(found.code, "SERVER_UNRESOLVED");
+      assert.equal(found.pointer, "target.servers[1]");
+      assert.match(String(found.message), /has a blank name/);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("an environment's host-config servers an eval launch skips are not checked", async () => {
     const fixture = await startFixture({
       servers: [
@@ -473,6 +529,26 @@ describe("eval run --file refuses a broken target before it writes", () => {
         await fixture.close();
       }
     });
+  }
+});
+
+test("eval run --file refuses a blank --server before it writes", async () => {
+  const fixture = await startFixture();
+  try {
+    await withSuiteFile(promptOnly(SERVERS_BILLING), async (file) => {
+      const run = await captureProcessOutput(() =>
+        main(
+          runArgv(fixture.baseUrl, file, "--server", "billing", "--server", " "),
+          { telemetry: telemetryDisabled }
+        )
+      );
+      assert.equal(run.result.exitCode, 2, run.stdout);
+      assert.match(run.stdout + run.stderr, /has a blank name/);
+      assert.deepEqual(fixture.fromFileBodies, []);
+      assert.deepEqual(fixture.runBodies, []);
+    });
+  } finally {
+    await fixture.close();
   }
 });
 

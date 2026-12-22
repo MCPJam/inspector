@@ -418,6 +418,7 @@ describe("AppsExtensionTab — mcpAppsOverrides JSON round-trip", () => {
         hostContext: {},
         mcpAppsOverrides: {
           serverResources: false,
+          serverResourcesList: true,
           logging: false,
           downloadFile: false,
           requestTeardown: true,
@@ -428,6 +429,7 @@ describe("AppsExtensionTab — mcpAppsOverrides JSON round-trip", () => {
     );
     expect(next?.mcpProfile?.apps?.mcpAppsOverrides).toEqual({
       serverResources: false,
+      serverResourcesList: true,
       logging: false,
       downloadFile: false,
       requestTeardown: true,

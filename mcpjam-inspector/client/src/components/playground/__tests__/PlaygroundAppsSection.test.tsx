@@ -24,7 +24,10 @@ vi.mock("@/components/host-workspace/thread-app-api", async (original) => ({
   ...(await original<
     typeof import("@/components/host-workspace/thread-app-api")
   >()),
-  createThreadAppApi: (scope: { pluginWorkspace: { workspaceId: string } }) => ({
+  createThreadAppApi: (
+    _requests: unknown,
+    scope: { pluginWorkspace: { workspaceId: string } },
+  ) => ({
     discover: f.discover,
     discoverServer: async (...args: unknown[]) => ({
       entries: await f.discover(...args),

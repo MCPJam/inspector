@@ -39,6 +39,11 @@ import {
   parseCreditRecovery,
   type CreditRecovery,
 } from "@mcpjam/sdk/contract";
+import {
+  describeMcpQueueWait,
+  isMcpQueueWaitExhausted,
+  MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+} from "./mcp-queue-wait.js";
 
 /** Matches the `SwarmAgentError` message envelope the runner throws. */
 const AGENT_ERROR_ENVELOPE =
@@ -140,7 +145,7 @@ export const MCPJAM_LIMIT_PHRASES: readonly RegExp[] = [
  * the sentence; these three do.
  */
 const EXHAUSTION_ONLY_CODES =
-  /\b(?:mcpjam_rate_limit|org_rate_limit|billing_limit_reached)\b/i;
+  /\b(?:org_rate_limit|billing_limit_reached)\b/i;
 
 /**
  * Does this text state an exhaustion once the held-credits sentence is taken
@@ -544,6 +549,16 @@ export function humanizeSwarmAttemptError(
       hasUserFacingMessage: true,
       message:
         "MCPJam could not reserve spending capacity because concurrent requests kept changing it. This is an internal execution failure. Retry this attempt.",
+    };
+  }
+  if (
+    errorCode === MCP_QUEUE_WAIT_EXHAUSTED_CODE ||
+    isMcpQueueWaitExhausted(input)
+  ) {
+    return {
+      code: MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+      hasUserFacingMessage: true,
+      message: describeMcpQueueWait(input).message,
     };
   }
   if (isXaaConnectFailureReason(errorCode)) {

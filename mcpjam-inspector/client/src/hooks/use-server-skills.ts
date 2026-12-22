@@ -16,6 +16,7 @@ export type ProjectServerSkill = {
   serverSlug: string;
   /** `serverSlug/name`, unique within the project. */
   ref: string;
+  skillUri?: string;
   name: string;
   description: string;
   /** The latest capture, which "Latest" resolves to when a run starts. */

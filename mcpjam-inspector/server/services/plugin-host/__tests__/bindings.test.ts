@@ -150,7 +150,7 @@ describe("private server binding identity", () => {
       expect(
         pluginHostBindingDigest({
           ...withProfile({
-            mcpAppsOverrides: { updateModelContext: true, message: false },
+            mcpAppsOverrides: { updateModelContext: true, contextDelivery: false, message: false },
           }),
           requireToolApproval: true,
         }),

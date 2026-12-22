@@ -82,6 +82,8 @@ function describeRecordedReason(
     errorMessage,
     errorCode,
     providerLabelForModelId(modelId),
+    0,
+    "session",
     recovery,
   );
   if (
@@ -173,6 +175,8 @@ export function SwarmSessionAttemptFailure({
           errorMessage,
           errorCode,
           providerLabelForModelId(modelId),
+          undefined,
+          undefined,
           recovery,
         )}
       />

@@ -55,7 +55,7 @@ export function refreshNativeMcpServers(
   );
 }
 
-export function renderCodexNativeMcpServers(input: HarnessMcpJson): string[] {
+export function renderCodexNativeMcpServers(input: HarnessMcpJson, required = false): string[] {
   return Object.entries(codexNativeMcpServers(input)).flatMap(
     ([name, config]) => [
       "",
@@ -63,6 +63,7 @@ export function renderCodexNativeMcpServers(input: HarnessMcpJson): string[] {
       `url = ${JSON.stringify(config.url)}`,
       "enabled = true",
       "startup_timeout_sec = 30",
+      ...(required ? ["required = true"] : []),
       `tool_timeout_sec = ${config.tool_timeout_sec}`,
       'default_tools_approval_mode = "approve"',
       `http_headers = { ${Object.entries(config.http_headers)

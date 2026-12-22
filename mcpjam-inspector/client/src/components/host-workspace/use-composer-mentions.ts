@@ -8,7 +8,7 @@ import { waitForPluginOperation } from "@/shared/plugin-operation";
 import type { ThreadAppScope } from "./thread-app-api";
 import { probePluginMention, searchPluginMentions } from "./mention-search";
 import { withoutSent } from "../chat-v2/composer-sent";
-import { createThreadAppApi } from "./thread-app-api";
+import { createThreadAppApi } from "./inspector-apps";
 import type {
   MentionComposer,
   MentionPlugin,

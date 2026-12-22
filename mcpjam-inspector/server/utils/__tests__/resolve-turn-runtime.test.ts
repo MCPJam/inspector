@@ -40,6 +40,7 @@ import {
   resolveTurnRuntime,
   classifyTurnFailure,
 } from "../resolve-turn-runtime.js";
+import { McpAdmissionError } from "../mcp-backpressure.js";
 import { getEffectiveSkillToolsAndPrompt } from "../computers/effective-skill-tools.js";
 import type { UnifiedTurnResult } from "../turn-execution.js";
 
@@ -386,6 +387,7 @@ describe("resolveTurnRuntime — runtime shape", () => {
         doStream: expect.any(Function),
       }),
       modelId: "llama3",
+      toolNameProvider: "openai",
     });
     // Byte-parity: no provider string is forwarded (spans carried none before).
     expect((rt.runtime as { provider?: string }).provider).toBeUndefined();
@@ -913,6 +915,17 @@ describe("classifyTurnFailure (exported single source of truth)", () => {
     );
     expect(classifyTurnFailure("listen EADDRINUSE 0.0.0.0:429")).toBe("failed");
     expect(classifyTurnFailure("turn took 1.429 seconds")).toBe("failed");
+  });
+
+  it("does NOT read MCPJam's own MCP queue wait as a spend cap", () => {
+    // The SDK flattens the queue's error into its connection error. Built from
+    // the real error so a reworded message cannot bring the bug back.
+    const queueWait = new McpAdmissionError("mcp_admission_wait_exhausted");
+    expect(
+      classifyTurnFailure(
+        `Failed to connect to MCP server "srv_1" using Streamable HTTP, and this server's declared transport rules out the SSE fallback. Streamable HTTP error: Version negotiation probe failed: ${queueWait.message}`,
+      ),
+    ).toBe("failed");
   });
 
   it("does NOT over-match 'capacity'/'recap'/'escape' as rate_limited", () => {

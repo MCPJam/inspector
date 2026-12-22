@@ -31,6 +31,7 @@ beforeEach(() => {
     surface: null,
     period: null,
     shortfall: null,
+    backendCode: null,
     pendingInput: null,
   });
 });
@@ -68,8 +69,8 @@ describe("isMCPJamModelLimitError", () => {
     expect(isMCPJamModelLimitError({ message: JSON.stringify(error) })).toBe(false);
   });
 
-  it("detects the canonical rate-limit code", () => {
-    expect(isMCPJamModelLimitError({ code: "mcpjam_rate_limit" })).toBe(true);
+  it("does not treat mcpjam_rate_limit (platform upstream 429) as credit exhaustion", () => {
+    expect(isMCPJamModelLimitError({ code: "mcpjam_rate_limit" })).toBe(false);
   });
 
   it("detects the signed-in user_rate_limit code", () => {
@@ -142,7 +143,7 @@ describe("isMCPJamModelLimitError", () => {
       isMCPJamModelLimitError({
         message: "Backend stream error: 429",
         details: JSON.stringify({
-          code: "mcpjam_rate_limit",
+          code: "org_rate_limit",
           error: "Daily usage limit reached.",
         }),
       }),
@@ -153,7 +154,7 @@ describe("isMCPJamModelLimitError", () => {
     expect(
       isMCPJamModelLimitError({
         message:
-          'Backend stream error: 429 {"code":"mcpjam_rate_limit","error":"Daily usage limit reached."}',
+          'Backend stream error: 429 {"code":"org_rate_limit","error":"Daily usage limit reached."}',
       }),
     ).toBe(true);
   });
@@ -206,7 +207,7 @@ describe("isMCPJamModelLimitError", () => {
       pendingInput: null,
     });
 
-    expect(notifyMCPJamLimitError({ code: "mcpjam_rate_limit" })).toBe(true);
+    expect(notifyMCPJamLimitError({ code: "user_rate_limit" })).toBe(true);
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(true);
     expect(useMCPJamLimitDialogStore.getState().intent).toBe("guest");
   });
@@ -295,7 +296,7 @@ describe("isMCPJamModelLimitError", () => {
       pendingInput: null,
     });
 
-    expect(notifyMCPJamLimitError({ code: "mcpjam_rate_limit" })).toBe(true);
+    expect(notifyMCPJamLimitError({ code: "user_rate_limit" })).toBe(true);
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
     expect(useMCPJamLimitDialogStore.getState().hasPendingLimit).toBe(true);
 
@@ -334,7 +335,7 @@ describe("isMCPJamModelLimitError", () => {
 
     const response = new Response(
       JSON.stringify({
-        code: "mcpjam_rate_limit",
+        code: "org_rate_limit",
         error: "Daily usage limit reached.",
         organizationId: "org-from-response",
       }),
@@ -348,7 +349,7 @@ describe("isMCPJamModelLimitError", () => {
     expect(useMCPJamLimitDialogStore.getState().organizationId).toBe(
       "org-from-response",
     );
-    await expect(response.text()).resolves.toContain("mcpjam_rate_limit");
+    await expect(response.text()).resolves.toContain("org_rate_limit");
   });
 
   it("leaves a declined card to a caller that shows it, and opens the dialog elsewhere", async () => {
@@ -2250,5 +2251,65 @@ describe("sponsored swarm platform stops never open the customer limit dialog", 
     } finally {
       unsubscribe();
     }
+  });
+});
+
+describe("the refusal that opened the credits dialog", () => {
+  beforeEach(() => {
+    useMCPJamLimitDialogStore.setState({ authStatus: "signedIn" });
+  });
+
+  it("is kept with the dialog, so the dialog can report it", () => {
+    notifyMCPJamLimitError({
+      message:
+        '{"code":"user_rate_limit","error":"Daily credit limit reached.","limitKind":"total"}',
+    });
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: "user_rate_limit",
+    });
+
+    useMCPJamLimitDialogStore.getState().dismiss();
+    expect(useMCPJamLimitDialogStore.getState().backendCode).toBeNull();
+  });
+
+  it("is absent when a button opened the dialog", () => {
+    notifyMCPJamLimitError({ code: "user_rate_limit", userInitiated: true });
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: null,
+    });
+  });
+
+  it("survives the wait for auth", () => {
+    useMCPJamLimitDialogStore.setState({ authStatus: "loading" });
+    notifyMCPJamLimitError({ message: "Daily credit limit reached" });
+    useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: "other",
+    });
+  });
+
+  it("reads recognized backend codes from the swarm runner's terminal suffix", () => {
+    notifyMCPJamLimitError({
+      message: "Daily MCPJam credit limit reached. (user_rate_limit, HTTP 429)",
+      surface: "swarm",
+    });
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: "user_rate_limit",
+    });
+
+    useMCPJamLimitDialogStore.getState().dismiss();
+    useMCPJamLimitDialogStore.setState({ outOfCreditsDismissed: false, notifiedKeys: new Set() });
+    notifyMCPJamLimitError({
+      message: "Daily MCPJam credit limit reached. (unknown_code, HTTP 429)",
+      surface: "swarm",
+    });
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: "other",
+    });
   });
 });

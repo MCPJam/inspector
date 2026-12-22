@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { webcrypto } from "node:crypto";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { taskGroupFailure, type MCPTasksCheckId } from "@mcpjam/sdk/browser";
@@ -161,7 +162,9 @@ function mockPassingSuites() {
 }
 
 describe("ConformanceTab persist", () => {
+  afterEach(() => {vi.unstubAllGlobals();});
   beforeEach(() => {
+    localStorage.clear();
     runtimeConfig.hosted = false;
     getHostedOAuthLoginStatus.mockReset();
     startRun.mockClear();
@@ -234,7 +237,8 @@ describe("ConformanceTab persist", () => {
     expect(screen.queryByRole("button", { name: "Run in CI/CD" })).toBeNull();
   });
 
-  it("cancels a run the page leaves before it finalizes", async () => {
+  it("keeps a run open while an unfinished Tasks request can resume", async () => {
+    vi.stubGlobal("crypto", webcrypto);
     const user = userEvent.setup();
     const { unmount } = render(
       <ConformanceTab
@@ -243,7 +247,24 @@ describe("ConformanceTab persist", () => {
       />,
     );
     await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
-    await waitFor(() => expect(startRun).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(localStorage.setItem).toHaveBeenCalledWith(expect.stringMatching(/^mcpjam:conformance:tasks:/), expect.any(String)));
+    unmount();
+    expect(cancelRun).not.toHaveBeenCalled();
+    expect(finalizeRun).not.toHaveBeenCalled();
+  });
+
+  it("cancels a run the page leaves after Tasks finished but Apps is still running", async () => {
+    mockPassingSuites();
+    mockRunApps.mockImplementation(hang);
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <ConformanceTab
+        server={createHttpServer()}
+        persist={{ projectId: "proj_1", serverId: "srv_1" }}
+      />,
+    );
+    await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+    await waitFor(() => expect(upsertReport).toHaveBeenCalledWith(expect.objectContaining({suiteKind:"tasks",status:"completed"})));
 
     unmount();
 
