@@ -425,7 +425,10 @@ export async function ensureAuthorizedForReconnect(
     }
     // Clearing on behalf of a canceled attempt would clear its replacement.
     if (options?.control?.shouldContinue?.() === false) {
-      return { kind: "error", error: "OAuth authorization was canceled." };
+      return {
+        kind: "error",
+        error: "Sign-in was canceled. Connect again to finish signing in.",
+      };
     }
     if (options?.preserveExistingAuthorization) {
       clearOAuthFlowState(server.name);

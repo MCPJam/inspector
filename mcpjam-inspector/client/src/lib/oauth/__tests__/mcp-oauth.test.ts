@@ -530,7 +530,7 @@ describe("mcp-oauth", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "OAuth authorization was canceled.",
+      error: "Sign-in was canceled. Connect again to finish signing in.",
     });
     expect(redirectSpy).not.toHaveBeenCalled();
   });
@@ -644,7 +644,7 @@ describe("mcp-oauth", () => {
 
     await expect(resultPromise).resolves.toMatchObject({
       success: false,
-      error: "OAuth authorization was canceled.",
+      error: "Sign-in was canceled. Connect again to finish signing in.",
     });
     expect(localStorage.getItem("mcp-hosted-oauth-pending")).toBeNull();
     expect(redirectSpy).not.toHaveBeenCalled();

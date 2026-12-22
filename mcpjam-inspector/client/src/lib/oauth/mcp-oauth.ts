@@ -3101,7 +3101,10 @@ export async function initiateOAuth(
   } catch (error) {
     // The trace shown now belongs to whatever replaced this attempt.
     if (control?.shouldContinue?.() === false) {
-      return { success: false, error: "OAuth authorization was canceled." };
+      return {
+        success: false,
+        error: "Sign-in was canceled. Connect again to finish signing in.",
+      };
     }
     let errorMessage = "Unknown OAuth error";
 

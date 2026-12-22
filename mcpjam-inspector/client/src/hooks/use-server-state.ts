@@ -6768,7 +6768,11 @@ export function useServerState({
               buildStatelessTelemetry("authorized_reconnect"),
             );
             if (isStaleOp(serverName, token)) {
-              return { status: "superseded", error: "Reconnection superseded" };
+              return {
+                status: "superseded",
+                error:
+                  "A newer connection replaced this one. Connect again if the server still needs sign-in.",
+              };
             }
           } else signInError = signedIn;
         }
@@ -6951,7 +6955,11 @@ export function useServerState({
             return runReconnect(serverName, { ...options, signIn });
           const connectionIntent = await options.resolveConnectionIntent();
           if (!signIn.isCurrent())
-            return { status: "superseded", error: "Reconnection superseded" };
+            return {
+              status: "superseded",
+              error:
+                "A newer connection replaced this one. Connect again if the server still needs sign-in.",
+            };
           signIn.update({ keepsConnection: Boolean(connectionIntent) });
           return runReconnect(serverName, {
             ...options,
