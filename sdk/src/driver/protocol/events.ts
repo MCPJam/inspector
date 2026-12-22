@@ -289,6 +289,46 @@ const receiverOptions = z
   .strict()
   .meta({ id: "EventsConformanceReceiverOptions" });
 
+const conformanceTrigger = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("wait") }).strict(),
+    z
+      .object({
+        kind: z.literal("tool"),
+        toolName: z.string(),
+        arguments: record.optional(),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal("url"),
+        url: z.string(),
+        headers: z.record(z.string(), z.string()).optional(),
+        body: record.optional(),
+        timeoutMs: z.number().int().positive().optional(),
+      })
+      .strict(),
+  ])
+  .meta({ id: "EventsConformanceTrigger" });
+
+const conformanceModeTarget = z
+  .object({
+    eventName: z.string(),
+    arguments: record.optional(),
+    trigger: conformanceTrigger.optional(),
+  })
+  .strict()
+  .meta({ id: "EventsConformanceModeTarget" });
+
+const conformanceTargets = z
+  .object({
+    webhook: conformanceModeTarget.optional(),
+    poll: conformanceModeTarget.optional(),
+    push: conformanceModeTarget.optional(),
+  })
+  .strict()
+  .meta({ id: "EventsConformanceTargets" });
+
 const eventsConformanceConfig = z
   .object({
     /** A handle from `MCPClientManager.new`. */
@@ -297,22 +337,24 @@ const eventsConformanceConfig = z
     profile,
     /** A handle from `start_events_conformance_receiver`. */
     receiver: handleRef.optional(),
+    targets: conformanceTargets.optional(),
     eventArguments: z.record(z.string(), record).optional(),
     /** Causes one matching event; called with the event name and arguments. */
     triggerEvent: callbackRef.optional(),
     waitForEventMs: z.number().int().positive().optional(),
     checkIds: z.array(z.enum(EVENTS_CHECK_IDS)).optional(),
     pushHeartbeatWaitMs: z.number().int().positive().optional(),
+    cleanupTimeoutMs: z.number().int().positive().optional(),
   })
   .strict()
   .meta({ id: "EventsConformanceConfig" });
 
-/** Not carried: `__suppressTelemetry` is internal to hosts that count runs themselves. */
+/** Not carried: JS-only runtime hooks and internal telemetry suppression. */
 type _ConformanceKeys = Expect<
   KeysCovered<
     z.infer<typeof eventsConformanceConfig>,
     EventsConformanceConfig,
-    "__suppressTelemetry"
+    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress"
   >
 >;
 
