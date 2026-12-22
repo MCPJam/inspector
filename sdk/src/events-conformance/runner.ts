@@ -334,6 +334,17 @@ export async function runEventsConformance(
           listing.error instanceof Error ? listing.error.message : String(listing.error),
           { startedAt: listStarted }
         );
+        skipAll(
+          [...selected],
+          "events/list failed; dependent checks could not run",
+          "could-not-run"
+        );
+        return finish();
+      }
+
+      if (signal?.aborted) {
+        skipAll([...selected], "run cancelled", "could-not-run");
+        return finish();
       }
 
       if (isChatgptProfileId(profile)) {
@@ -363,22 +374,36 @@ export async function runEventsConformance(
       }
       const explicit = config.targets?.[mode];
       if (explicit) {
-        const descriptor = descriptors.find((d) => d.name === explicit.eventName);
+        const trimmedName = explicit.eventName.trim();
+        const descriptor = trimmedName
+          ? descriptors.find((d) => d.name === trimmedName)
+          : descriptors.find(
+              (d) =>
+                d.delivery.includes(mode) &&
+                requiredMissing(d, explicit.arguments ?? config.eventArguments?.[d.name]).length ===
+                  0
+            ) ?? descriptors.find((d) => d.delivery.includes(mode));
         if (!descriptor) {
-          return {
-            ok: false,
-            reason: "could-not-run",
-            message: `selected event "${explicit.eventName}" is not in the server's catalog`,
-          };
+          return trimmedName
+            ? {
+                ok: false,
+                reason: "could-not-run",
+                message: `selected event "${trimmedName}" is not in the server's catalog`,
+              }
+            : {
+                ok: false,
+                reason: "not-applicable",
+                message: `no event type offers ${mode}`,
+              };
         }
         if (!descriptor.delivery.includes(mode)) {
           return {
             ok: false,
             reason: "not-applicable",
-            message: `event "${explicit.eventName}" does not offer ${mode} delivery`,
+            message: `event "${descriptor.name}" does not offer ${mode} delivery`,
           };
         }
-        const args = explicit.arguments ?? {};
+        const args = explicit.arguments ?? config.eventArguments?.[descriptor.name] ?? {};
         const missing = requiredMissing(descriptor, args);
         if (missing.length > 0) {
           return {
@@ -479,6 +504,11 @@ export async function runEventsConformance(
       }
     }
 
+    if (signal?.aborted) {
+      skipAll([...selected], "run cancelled", "could-not-run");
+      return finish();
+    }
+
     // ---- 4. Shared-trigger delivery phase ------------------------------------
     const { pollNullCursorGraded } = await runDeliveryGroups({
       manager,
@@ -502,6 +532,11 @@ export async function runEventsConformance(
       record,
       skipAll,
     });
+
+    if (signal?.aborted) {
+      skipAll([...selected], "run cancelled", "could-not-run");
+      return finish();
+    }
 
     // ---- 5. Standalone poll null-cursor check --------------------------------
     if (
