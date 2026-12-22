@@ -129,7 +129,7 @@ export const eventsConformanceBodySchema = z.object({
     .record(z.string(), z.record(z.string(), z.unknown()))
     .optional(),
   checkIds: z.array(z.enum(EVENTS_CHECK_IDS)).optional(),
-  waitForEventMs: z.number().int().positive().max(120_000).optional(),
+  waitForEventMs: z.number().int().positive().max(300_000).optional(),
   pushHeartbeatWaitMs: z.number().int().positive().max(120_000).optional(),
   cleanupTimeoutMs: z.number().int().positive().max(30_000).optional(),
   publicOrigin: z.string().url().optional(),
