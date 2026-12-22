@@ -177,35 +177,73 @@ export function buildEvalLaunchRateLimitRefusal(options?: {
   };
 }
 
+export function buildVoiceConcurrencyRefusal(options?: {
+  retryAfterMs?: number;
+}): LimitRefusal {
+  const hasWait =
+    typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
+  return {
+    version: 2,
+    code: "voice_transcription_in_progress",
+    category: "rate_limit",
+    title: hasWait
+      ? `Another voice message is still processing. Try again in ${formatWaitDuration(options.retryAfterMs!)}.`
+      : "Another voice message is still processing. Try again in a moment.",
+    summary: "",
+    ...(hasWait ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
+    recovery: {
+      version: 2,
+      primaryAction: "retry_after_wait",
+      actor: "time",
+    },
+  };
+}
+
+export function buildVoiceRateLimitRefusal(options?: {
+  summary?: string;
+  retryAfterMs?: number;
+}): LimitRefusal {
+  const hasCooldown =
+    typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
+  return {
+    version: 2,
+    code: "voice_rate_limited",
+    category: "rate_limit",
+    title: "Voice input is temporarily rate limited",
+    summary:
+      options?.summary ||
+      (hasCooldown
+        ? `Try again in ${formatWaitDuration(options.retryAfterMs!)}.`
+        : "Try again in a moment."),
+    ...(hasCooldown ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
+    recovery: {
+      version: 2,
+      primaryAction: "retry_after_wait",
+      actor: "time",
+    },
+  };
+}
+
 export function buildVoiceBudgetRefusal(options?: {
   summary?: string;
   retryAfterMs?: number;
 }): LimitRefusal {
-  const isThrottle =
+  const hasWait =
     typeof options?.retryAfterMs === "number" && options.retryAfterMs > 0;
-  if (isThrottle) {
-    return {
-      version: 2,
-      code: "voice_rate_limited",
-      category: "rate_limit",
-      title: `Another voice message is still processing. Try again in ${formatWaitDuration(options.retryAfterMs!)}.`,
-      summary: "",
-      facts: { retryAfterMs: options.retryAfterMs },
-      recovery: {
-        version: 2,
-        primaryAction: "retry_after_wait",
-        actor: "time",
-      },
-    };
-  }
+  const baseSummary =
+    options?.summary?.trim() ||
+    "Voice input uses your organization's MCPJam credits. Type your message instead, or add credits to keep using voice.";
+  const summary =
+    hasWait && !/try again in/i.test(baseSummary)
+      ? `${baseSummary.replace(/[.!?]*$/, "")}. Try again in ${formatWaitDuration(options.retryAfterMs!)}.`
+      : baseSummary;
   return {
     version: 2,
     code: "voice_budget_exhausted",
     category: "credits",
     title: "Out of MCPJam credits",
-    summary:
-      options?.summary ||
-      "Voice input uses your organization's MCPJam credits. Type your message instead, or add credits to keep using voice.",
+    summary,
+    ...(hasWait ? { facts: { retryAfterMs: options.retryAfterMs } } : {}),
     recovery: {
       version: 2,
       primaryAction: "upgrade_plan",
@@ -303,8 +341,8 @@ export function buildAiAnalysisQuotaRefusal(options: {
     summary:
       options.summary ||
       (options.surface === "swarms"
-        ? "Session analysis was skipped because your organization used today's 25 free analyses. Upgrade to Pro for unlimited daily AI analysis, or wait until tomorrow's reset."
-        : "AI analysis was skipped because your organization used today's 25 free analyses. Upgrade to Pro for unlimited daily AI analysis, or wait until tomorrow's reset."),
+        ? "Automatic session analysis was skipped because your organization reached today's automatic analysis limit (12/day on Free, 50/day on Pro), which resets daily. Manual analysis is still available."
+        : "Automatic AI analysis was skipped because your organization reached today's automatic analysis limit (12/day on Free, 50/day on Pro), which resets daily. Manual analysis is still available."),
     recovery: {
       version: 2,
       primaryAction: "upgrade_plan",
