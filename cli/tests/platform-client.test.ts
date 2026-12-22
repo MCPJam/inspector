@@ -251,6 +251,81 @@ test("a usage-limit refusal keeps its code and exit, and carries when to retry",
   });
 });
 
+test("billing stops that need action omit the wait hint while real wait cases keep it", () => {
+  for (const [code, primaryAction, message] of [
+    [
+      "wallet_locked",
+      "contact_support",
+      "This organization's credit wallet is locked. Contact support at support@mcpjam.com.",
+    ],
+    [
+      "auto_topup_declined",
+      "update_payment",
+      "Your card was declined, so auto-reload is paused and this organization is out of MCPJam credits. Update your card in billing: https://app.mcpjam.com/organizations/org_1/billing",
+    ],
+    [
+      "spend_budget_reached",
+      "contact_support",
+      "This organization has reached its spend limit. Contact support at support@mcpjam.com or view usage: https://app.mcpjam.com/organizations/org_1/billing",
+    ],
+    [
+      "user_rate_limit",
+      "upgrade",
+      "Out of daily MCPJam credits on Free. Daily credits reset in 9h. Upgrade to Pro: https://app.mcpjam.com/organizations/org_1/plans",
+    ],
+  ] as const) {
+    const error = toCliError(
+      new PlatformApiError(message, "RATE_LIMITED", {
+        status: 429,
+        details: {
+          code,
+          isRetryable: false,
+          refusal: {
+            version: 2,
+            code,
+            recovery: { version: 2, primaryAction },
+          },
+        },
+      }),
+    );
+    assert.equal(error.code, "RATE_LIMITED");
+    assert.equal(error.exitCode, 1);
+    assert.equal(error.message, message, code);
+  }
+
+  const waitError = toCliError(
+    new PlatformApiError(
+      "Another request from your organization is using credits right now. Retry in 5s.",
+      "RATE_LIMITED",
+      {
+        status: 429,
+        retryAfter: 5,
+        details: {
+          code: "spending_reservation_busy",
+          isRetryable: true,
+          retryAfterMs: 5000,
+          refusal: {
+            version: 2,
+            code: "spending_reservation_busy",
+            recovery: { version: 2, primaryAction: "wait", actor: "time" },
+          },
+        },
+      },
+    ),
+  );
+  assert.match(waitError.message, /Retry after 5s, not sooner\./);
+
+  const genericWaitError = toCliError(
+    new PlatformApiError("Too many requests.", "RATE_LIMITED", {
+      status: 429,
+    }),
+  );
+  assert.equal(
+    genericWaitError.message,
+    "Too many requests. Wait before retrying; do not retry in a loop.",
+  );
+});
+
 test("a failing request's id rides in details, beside the server's own", () => {
   const error = toCliError(
     new PlatformApiError("Something broke.", "INTERNAL_ERROR", {
