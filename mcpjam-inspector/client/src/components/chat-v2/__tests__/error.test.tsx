@@ -607,7 +607,9 @@ describe("ErrorBox spend budget", () => {
         url: budgetUrl,
       }),
     );
-    expect(screen.getByText("Spend budget reached")).toBeInTheDocument();
+    expect(
+      screen.getByText("Organization spend limit reached"),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         /Only an organization owner or admin can raise the spend budget\. Send them this link:/,
@@ -619,10 +621,10 @@ describe("ErrorBox spend budget", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
-  it("keeps the generic budget copy for a refusal without a recovery", () => {
+  it("shows only the refusal's own sentence when it has no recovery", () => {
     renderFormatted(memberRefusal());
     expect(
-      screen.getByText(/can raise it in Organization → Billing/),
+      screen.getByText("This organization's spend budget is reached."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
