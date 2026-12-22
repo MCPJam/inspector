@@ -445,3 +445,74 @@ export function isAiAnalysisLimitCode(errorCode?: string | null): boolean {
   if (!errorCode) return false;
   return AI_ANALYSIS_LIMIT_CODES.has(errorCode.trim().toLowerCase());
 }
+
+export interface EvalIterationLimitSnapshot {
+  status?: string;
+  error?: string;
+  infraError?: {
+    class?: string;
+    code?: string;
+  } | null;
+}
+
+/**
+ * Builds a structured mid-run limit refusal when one or more iterations in an
+ * Evaluate run stopped on an account limit (`infraError.class === "account_limit"`).
+ */
+export function extractEvaluateMidRunLimitRefusal(
+  iterations: readonly EvalIterationLimitSnapshot[],
+): LimitRefusal | null {
+  if (!iterations.length) return null;
+  const limitStopped = iterations.filter(
+    (it) => it.infraError?.class === "account_limit",
+  );
+  if (!limitStopped.length) return null;
+
+  const total = iterations.length;
+  const stopped = limitStopped.length;
+  const finished = iterations.filter(
+    (it) => it.status === "completed" && !it.infraError,
+  ).length;
+
+  const first = limitStopped[0];
+  const code = first.infraError?.code ?? "";
+  const errorText = first.error ?? "";
+  const combined = `${code} ${errorText}`;
+
+  if (
+    code === "ORGANIZATION_SPEND_BUDGET_REACHED" ||
+    /spend\s*budget|spend(?:ing)?\s*(?:cap|limit)/i.test(combined)
+  ) {
+    return buildSpendBudgetRefusal({
+      summary: `${finished} of ${total} iterations finished and were saved. The other ${stopped} stopped because your organization reached its configured spend limit.`,
+    });
+  }
+  if (
+    code === AUTO_TOPUP_DECLINED_CODE ||
+    /auto[- ]?reload|declined/i.test(combined)
+  ) {
+    return buildAutoTopupDeclinedRefusal();
+  }
+  if (code === "native_harness_trial_exhausted") {
+    return buildNativeHarnessTrialRefusal();
+  }
+
+  return {
+    version: 2,
+    code: "INSUFFICIENT_CREDITS",
+    category: "credits",
+    title: "Out of MCPJam credits",
+    summary: `${finished} of ${total} iterations finished and were saved. The other ${stopped} stopped because your organization ran out of MCPJam credits.`,
+    facts: {
+      used: finished,
+      cap: total,
+      unit: "iterations",
+    },
+    recovery: {
+      version: 2,
+      actor: "owner_or_admin",
+      primaryAction: "upgrade_plan",
+      secondaryAction: "buy_credits",
+    },
+  };
+}

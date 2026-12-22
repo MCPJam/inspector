@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SuiteRunReview } from "../suite-run-review";
 import { UnifiedFindingsPanel } from "@/components/shared/actionable-insights/unified-findings-panel";
-import { extractGenerationLimitRefusal } from "@/lib/limit-refusal-adapter";
+import {
+  extractEvaluateMidRunLimitRefusal,
+  extractGenerationLimitRefusal,
+} from "@/lib/limit-refusal-adapter";
 import type { EvalCase, EvalSuite } from "../../evals/types";
 
 const suite: EvalSuite = {
@@ -70,6 +73,26 @@ describe("Evaluate LimitNotice live wiring", () => {
     expect(refusal?.category).toBe("plan_limit");
     expect(refusal?.title).toBe("Daily generation limit reached");
     expect(refusal?.recovery.primaryAction).toBe("upgrade_plan");
+  });
+
+  it("extracts mid-run Evaluate credit and spend-limit refusals with saved counts", () => {
+    const creditStop = extractEvaluateMidRunLimitRefusal([
+      { status: "completed" },
+      { status: "completed" },
+      { status: "failed", infraError: { class: "account_limit", code: "INSUFFICIENT_CREDITS" } },
+      { status: "failed", infraError: { class: "account_limit", code: "INSUFFICIENT_CREDITS" } },
+    ]);
+    expect(creditStop?.category).toBe("credits");
+    expect(creditStop?.facts).toEqual({ used: 2, cap: 4, unit: "iterations" });
+    expect(creditStop?.summary).toContain("2 of 4 iterations finished and were saved");
+
+    const spendStop = extractEvaluateMidRunLimitRefusal([
+      { status: "completed" },
+      { status: "failed", infraError: { class: "account_limit", code: "ORGANIZATION_SPEND_BUDGET_REACHED" } },
+    ]);
+    expect(spendStop?.category).toBe("spend_budget");
+    expect(spendStop?.title).toBe("Organization spend limit reached");
+    expect(spendStop?.summary).not.toContain("spend cap");
   });
 
   it("renders disabled cooldown countdown and disables Start run on 429 launch throttle", async () => {
