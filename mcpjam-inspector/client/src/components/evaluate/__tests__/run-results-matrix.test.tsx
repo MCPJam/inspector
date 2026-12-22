@@ -402,6 +402,7 @@ describe("run results matrix", () => {
       pending: 0,
       cancelled: 0,
       leftRecording: 0,
+      setupFailed: 0,
     });
   });
 
@@ -419,6 +420,7 @@ describe("run results matrix", () => {
       stopped: 0,
       pending: 1,
       cancelled: 1,
+      setupFailed: 0,
       leftRecording: 1,
     });
   });

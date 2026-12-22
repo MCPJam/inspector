@@ -225,6 +225,8 @@ export const TASKS_CHECK_INTRUSIVENESS = {
   "tasks-undeclared-capability-names-requirements": "side-effecting",
   "tasks-partial-update-keeps-unanswered": "side-effecting",
   "tasks-listen-no-progress-or-log": "side-effecting",
+  // Sends tasks/update and tasks/cancel for an id the server never issued.
+  "tasks-undeclared-unknown-task-rejected": "side-effecting",
 } as const satisfies TasksIntrusiveness;
 
 /** Events suite. Every webhook check is side-effecting by type. */

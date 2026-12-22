@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { defaultFilter } from "cmdk";
 import { Check, ChevronRight, TriangleAlert, X } from "lucide-react";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/browser";
-import { track } from "@/lib/analytics";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Popover,
@@ -46,6 +46,7 @@ import {
   applyWorkloadCapabilityLocks,
   catalogFreshnessLabel,
   isOrgKeysDisallowedRow,
+  lacksToolCalling,
   NOT_VERIFIED_TAG,
   ORG_MODEL_PICKER_PLACEHOLDER,
   retiringTag,
@@ -155,10 +156,8 @@ interface ModelSelectorProps {
   requireOrgKeys?: boolean;
   platformPaidFallback?: boolean;
   /**
-   * What this surface runs the model for. Rows whose catalog observed a
-   * capability the workload needs as unsupported are disabled, and ones
-   * observed as unknown are tagged "Not verified" (disabled for eval and
-   * persona runs, warned elsewhere). Omitted, rows render exactly as passed.
+   * All pickers exclude models known to lack tool calling. The workload
+   * decides whether unverified support warrants a warning or a disabled row.
    * See `MODEL_WORKLOAD_POLICIES`.
    */
   workload?: ModelWorkload;
@@ -454,11 +453,11 @@ export function ModelSelector({
   onPromotePickedEntry,
 }: ModelSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const { track } = useClientPageServices().telemetry;
   // The row whose efforts are open to the side. `focus` is set when it was
   // opened by a pick (click or Enter), not by hover, so the keyboard moves in.
   const [effortRow, setEffortRow] = useState<{
     key: string;
-    model: ModelDefinition;
     focus: boolean;
   } | null>(null);
   const effortRowScope = useId();
@@ -579,11 +578,10 @@ export function ModelSelector({
   };
   const handleManageOrgProviders = () => leaveTo(onManageOrgProviders);
 
-  const selectedModelsData = allowEmptySelection
-    ? (selectedModels ?? [])
-    : selectedModels && selectedModels.length > 0
-      ? selectedModels
-      : [currentModel];
+  const selectedModelsData = useMemo(() => {
+    if (allowEmptySelection) return selectedModels ?? [];
+    return selectedModels?.length ? selectedModels : [currentModel];
+  }, [allowEmptySelection, selectedModels, currentModel]);
 
   // Rows are identified by `modelRowKey`, not the raw id: one id can be
   // listed by the hosted catalog and again under an org connection. A saved
@@ -596,12 +594,18 @@ export function ModelSelector({
       ? modelRowKey(currentModel)
       : null);
 
-  // The rows on offer. A saved model the organization's AI key policy no
-  // longer allows is kept by the composition only so the surface never
-  // switches it silently; it shows on the trigger, never in the menu.
+  const selectedKeys = useMemo(
+    () => new Set(selectedModelsData.map((model) => modelRowKey(model))),
+    [selectedModelsData],
+  );
+  // A saved multi-select row must stay removable even if the catalog now
+  // rules it out. Single picks remain on the trigger until replaced.
   const listedModels = useMemo(() => {
     const listed = availableModels.filter(
-      (model) => !isOrgKeysDisallowedRow(model),
+      (model) =>
+        !isOrgKeysDisallowedRow(model) &&
+        (!lacksToolCalling(model) ||
+          (multiModelEnabled && selectedKeys.has(modelRowKey(model)))),
     );
     // Rows the surface already locked keep their reason; this only adds the
     // runtime verdict a surface may have skipped.
@@ -613,7 +617,13 @@ export function ModelSelector({
           harnessScope.purpose,
           { requireOrgKeys },
         );
-  }, [availableModels, harnessScope, requireOrgKeys]);
+  }, [
+    availableModels,
+    harnessScope,
+    requireOrgKeys,
+    multiModelEnabled,
+    selectedKeys,
+  ]);
   // Rows as displayed: the surface's capability needs applied, newest first
   // within each provider (grouping keeps this order).
   const displayModels = useMemo(
@@ -682,15 +692,11 @@ export function ModelSelector({
     return groups;
   }, [groupedModels, hideProvidedModels, sortedProviders]);
 
-  const selectedKeys = useMemo(
-    () => new Set(selectedModelsData.map((model) => modelRowKey(model))),
-    [selectedModelsData],
-  );
   const canUseMultiModel =
     enableMultiModel &&
     !!onSelectedModelsChange &&
     !!onMultiModelEnabledChange &&
-    listedModels.length > 1;
+    (multiModelEnabled || listedModels.length > 1);
   // Single mode shows the model the chat actually runs. The compare line-up
   // can lead with another model (it is kept across a reload while the single
   // chat re-seeds from the client), and labelling the button with it made a
@@ -924,7 +930,9 @@ export function ModelSelector({
   };
 
   const effortsFor = (model: ModelDefinition) =>
-    onModelEffortSelect ? rowEfforts?.(model) : undefined;
+    onModelEffortSelect && !lacksToolCalling(model)
+      ? rowEfforts?.(model)
+      : undefined;
   const effortRowAttr = (rowKey: string) => `${effortRowScope}:${rowKey}`;
   const effortAnchor =
     effortRow && typeof document !== "undefined"
@@ -932,7 +940,10 @@ export function ModelSelector({
           `[data-effort-row="${effortRowAttr(effortRow.key).replace(/["\\]/g, "\\$&")}"]`,
         )
       : null;
-  const openEfforts = effortRow ? effortsFor(effortRow.model) : undefined;
+  const effortModel = effortRow
+    ? displayModels.find((model) => modelRowKey(model) === effortRow.key)
+    : undefined;
+  const openEfforts = effortModel ? effortsFor(effortModel) : undefined;
   const handleEffortSelect = (
     model: ModelDefinition,
     effort: ModelReasoningEffort | undefined,
@@ -987,13 +998,13 @@ export function ModelSelector({
             onModelEffortSelect
               ? () =>
                   setEffortRow(
-                    efforts ? { key: rowKey, model, focus: false } : null,
+                    efforts ? { key: rowKey, focus: false } : null,
                   )
               : undefined
           }
           onSelect={() => {
             if (efforts) {
-              setEffortRow({ key: rowKey, model, focus: true });
+              setEffortRow({ key: rowKey, focus: true });
             } else if (multiModelEnabled) {
               handleMultiModelSelect(model);
             } else {
@@ -1512,7 +1523,7 @@ export function ModelSelector({
               );
             })()}
           </Command>
-          {effortRow && openEfforts && effortAnchor ? (
+          {effortRow && effortModel && openEfforts && effortAnchor ? (
             <Popover
               open
               onOpenChange={(open) => {
@@ -1544,7 +1555,7 @@ export function ModelSelector({
                   }
                 }}
               >
-                <div role="menu" aria-label={`${compactModelLabel(effortRow.model.name)} effort`}>
+                <div role="menu" aria-label={`${compactModelLabel(effortModel.name)} effort`}>
                   {[undefined, ...openEfforts.levels].map((level) => {
                     const taken = openEfforts.isTaken?.(level) ?? false;
                     const checked = multiModelEnabled
@@ -1572,7 +1583,7 @@ export function ModelSelector({
                         disabled={blocked}
                         className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60"
                         onClick={() =>
-                          handleEffortSelect(effortRow.model, level)
+                          handleEffortSelect(effortModel, level)
                         }
                       >
                         <span className="flex-1">

@@ -915,6 +915,16 @@ describe("listEvalSuitesOperation", () => {
 });
 
 describe("listEvalSuiteRunsOperation", () => {
+  it("marks a one-run window as bounded, not complete history", async () => {
+    const { client } = makeClient();
+    const result = await listEvalSuiteRunsOperation.execute(
+      { suite: "smoke", limit: 1 },
+      { client }
+    );
+    expect(result.items).toEqual([RUN]);
+    expect(result.historyCoverage).toBe("bounded");
+  });
+
   it("resolves the suite by name and forwards the limit", async () => {
     const { client, fetchMock } = makeClient();
 
@@ -2560,6 +2570,35 @@ describe("operation catalog consistency", () => {
     end_mock_sign_in: { mock: "m", signIn: "s" },
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
+    get_eval_coverage: { project: "p" },
+    explore_eval_goals: { project: "p", requestId: "r",personaId:"a",input:{manualGoal:"Plan"} },
+    review_eval_goals: { project: "p", requestId: "r" },
+    decide_eval_goal: { project: "p", requestId: "r",suggestionId:"manual",decision:{action:"reject"} },
+    plan_eval_benchmark: { project: "p", suiteId: "s", repetitions: 1 },
+    run_eval_benchmark: {
+      project: "p", suiteId: "s", repetitions: 1, planHash: "a".repeat(64),
+      inputHash: "b".repeat(64), pins: [{ testCaseId: "c" }], requestKey: "key",
+      allowanceId: "a", confirmSpend: true,
+    },
+    pin_eval_benchmark_journey: { project: "p", suiteId: "s", revisionId: "v" },
+    search_review_evidence: { project: "p", suiteId: "s", runId: "r", sessionId: "a" },
+    propose_review_evidence: { project: "p", suiteId: "s", runId: "r", title: "t", sessionIds: ["a"] },
+    get_review_status: { project: "p", suiteId: "s", runId: "r", findingId: "f" },
+    request_benchmark_approval: {
+      project: "p", suiteId: "s", repetitions: 1,
+      planHash: "a".repeat(64), inputHash: "b".repeat(64),
+    },
+    get_benchmark_approval: { project: "p", requestId: "r" },
+    get_approval_status: { project: "p", planHash: "h", allowanceId: "a" },
+    get_experiment_decision: { project: "p", suiteId: "s", climbId: "c", runId: "r" },
+    propose_finding_evaluator: { suiteId: "s", runId: "r", findingId: "f", decidedAt: 1, toolName: "lookup" },
+    start_experiment: { runId: "r", serverId: "s", objective: "tokens" },
+    get_finding_resolution: { suiteId: "s", runId: "r", findingId: "f", decidedAt: 1 },
+    submit_experiment_round: {
+      climbId: "c", requestKey: "key", planHash: "h", kind: "baseline", summary: "s",
+      control: { kind: "preview", serverId: "s", buildId: "a", catalogHash: "a".repeat(64) },
+      candidate: { kind: "preview", serverId: "s", buildId: "b", catalogHash: "b".repeat(64) },
+    },
     get_review_queue: { run: "r" },
     list_session_notes: { session: "s" },
     add_session_note: { session: "s", anchor: { kind: "session" }, body: "b" },
@@ -2582,6 +2621,15 @@ describe("operation catalog consistency", () => {
     list_reports: {},
     continue_report: { report: "r", step: "coverage", action: "cancel" },
     export_report: { report: "r" },
+    list_held_connectors: { project: "p" },
+    settle_held_send: {
+      project: "p",
+      leaseId: "lease",
+      generation: 1,
+      sendKey: "send",
+      state: "sent",
+      reason: "Checked chat",
+    },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -2678,6 +2726,11 @@ describe("operation catalog consistency", () => {
     list_conformance_runs: {},
     get_conformance_report: { run: "r" },
     get_conformance_check: { run: "r", check: "c" },
+    get_eval_persona_accounts: { project: "p", suiteId: "s", environmentId: "e", personaId: "a" },
+    set_eval_persona_account: {
+      project: "p", suiteId: "s", environmentId: "e", personaId: "a",
+      serverId: "server", connectionId: null,
+    },
     list_eval_journeys: { project: "p" },
     get_eval_journey_revision: { project: "p", revisionId: "rev" },
     save_eval_journey: {
@@ -3024,6 +3077,20 @@ describe("operation catalog consistency", () => {
     send_feedback: { kind: "bug", summary: "the run page crashes" },
   };
 
+  it("keeps goal research and decisions out of read-only tools", () => {
+    const operation = (name: string) =>
+      ALL_OPERATIONS.find((op) => op.name === name);
+    expect(operation("explore_eval_goals")).toMatchObject({
+      readOnly: false,
+      risk: "spend",
+    });
+    expect(operation("decide_eval_goal")).toMatchObject({
+      readOnly: false,
+      risk: "none",
+    });
+    expect(operation("review_eval_goals")?.readOnly).toBe(true);
+  });
+
   it("keeps tool-safe names and accepts each operation's minimal input", () => {
     expect(Object.keys(MINIMAL_INPUTS).sort()).toEqual(
       ALL_OPERATIONS.map((operation) => operation.name).sort()
@@ -3118,6 +3185,7 @@ describe("operation catalog consistency", () => {
       "set_directory_submission_evals",
       "import_directory_submission_test_cases",
       // Saving advances the Journey head, and adoption sets the case's pin.
+      "set_eval_persona_account",
       "save_eval_journey",
       "adopt_eval_journey",
       "run_eval_journey",
@@ -3218,6 +3286,7 @@ describe("operation catalog consistency", () => {
       "upload_server_account_tokens",
       "update_server_account",
       "delete_server_account",
+      "settle_held_send",
       // Trace-destination writes. `create` and `update` carry vendor
       // credentials in their INPUT and decide whether customer content leaves
       // the platform (risk: exposure); `resume` is exposure too, because it
@@ -3248,6 +3317,14 @@ describe("operation catalog consistency", () => {
       "add_session_note",
       "update_session_note",
       "remove_session_note",
+      "explore_eval_goals",
+      "decide_eval_goal",
+      "run_eval_benchmark",
+      "pin_eval_benchmark_journey",
+      "request_benchmark_approval",
+      "propose_review_evidence",
+      "start_experiment",
+      "submit_experiment_round",
       "propose_findings",
       "start_climb",
       "submit_climb_round",

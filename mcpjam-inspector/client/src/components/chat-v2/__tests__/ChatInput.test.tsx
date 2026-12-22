@@ -1,11 +1,27 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  render,
+  render as renderBare,
   screen,
   fireEvent,
   createEvent,
   waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+
+const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+
+// The Playground's composer: the Inspector's services and its tools.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: ({ children }) => (
+      <InspectorPageServices>
+        <PlaygroundTools>{children}</PlaygroundTools>
+      </InspectorPageServices>
+    ),
+  });
 import userEvent from "@testing-library/user-event";
 import { ChatInput } from "../chat-input";
 import { useState } from "react";
@@ -309,6 +325,29 @@ describe("ChatInput", () => {
       render(<ChatInput {...defaultProps} />);
 
       expect(screen.getByTestId("system-prompt-selector")).toBeInTheDocument();
+    });
+
+    it("shows no Playground tool without a devtools handle", async () => {
+      renderBare(
+        <ChatInput
+          {...defaultProps}
+          hasMessages
+          tokenUsage={{ inputTokens: 1, outputTokens: 1, totalTokens: 2 }}
+          onAddServer={vi.fn()}
+          showHostStyleSelector
+          hostStyle="claude"
+          onHostStyleChange={vi.fn()}
+        />,
+        { wrapper: InspectorPageServices },
+      );
+
+      expect(screen.queryByTestId("system-prompt-selector")).toBeNull();
+      expect(screen.queryByTestId("context")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Options" }));
+      expect(screen.queryByText("System Prompt & Temperature")).toBeNull();
+      expect(screen.queryByText("Tool Approval")).toBeNull();
+      expect(screen.queryByText("Add server")).toBeNull();
+      expect(screen.queryByText("Client Style")).toBeNull();
     });
 
     it("renders submit button", () => {

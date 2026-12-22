@@ -1,6 +1,7 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { tool } from "ai";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { prepareDirectProvider } from "../../services/chat-turn/direct-provider.js";
 import { z } from "zod";
 import {
   consumeDirectChatTurnHeadless,
@@ -66,11 +67,14 @@ function capturingAnthropic() {
   });
   return {
     bodies,
+    fetch,
     model: createAnthropic({ apiKey: "test-only", fetch })("claude-haiku-4-5"),
   };
 }
 
 describe("direct turn with MCP tool names Anthropic rejects", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
   it("preserves the rejection and sends only diagnostic tags to Sentry", async () => {
     const message = "tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$' (private)";
     const fetch = vi.fn(async () => Response.json(
@@ -99,11 +103,38 @@ describe("direct turn with MCP tool names Anthropic rejects", () => {
   it.each([
     ["anthropic", "claude-haiku-4-5"],
     ["openrouter", "openrouter/anthropic/claude-haiku-4.5"],
+    ["custom", "custom:proxy:opaque"],
   ])("sends safe aliases via %s and runs the server's own tool", async (provider, modelId) => {
-    const { model, bodies } = capturingAnthropic();
+    const { model, bodies, fetch } = capturingAnthropic();
+    vi.stubGlobal("fetch", fetch);
+    const llmModel =
+      provider === "custom"
+        ? (
+            await prepareDirectProvider({
+              input: {
+                customProviders: [
+                  {
+                    name: "proxy",
+                    protocol: "anthropic-compatible",
+                    baseUrl: "https://proxy.example/v1",
+                    modelIds: ["opaque"],
+                    apiKey: "test-only",
+                  },
+                ],
+              },
+              model: {
+                provider,
+                id: modelId,
+                name: "Model",
+                customProviderName: "proxy",
+              },
+              auth: {},
+            })
+          ).model
+        : model;
     const execute = vi.fn(async () => ({ added: true }));
     const handle = runDirectChatTurn({
-      llmModel: model,
+      llmModel,
       modelId,
       provider,
       messageHistory: [{ role: "user", content: "add it" }],

@@ -139,13 +139,20 @@ describe("climb operations", () => {
 
   it("get, list and stop use the climb routes", async () => {
     const read = { climb: CLIMB, baseline: {}, rounds: [] };
+    const previewTargets = [{
+      kind: "preview", serverId: "server", buildId: "build", catalogHash: "a".repeat(64),
+      name: "Search", expiresAt: 2000000000000, allowedTools: ["search"],
+    }];
     const { client, requests } = clientWith({
       [`GET ${BASE}/climbs/climb-1`]: read,
-      [`GET ${BASE}/climbs`]: { climbs: [CLIMB] },
+      [`GET ${BASE}/climbs`]: { climbs: [CLIMB], previewTargets },
       [`POST ${BASE}/climbs/climb-1/stop`]: { stopped: true },
     });
     expect((await run(getClimbOperation, { climb: "climb-1" }, client)).climb).toEqual(CLIMB);
-    expect((await run(listClimbsOperation, {}, client)).climbs).toEqual([CLIMB]);
+    const listed = await run(listClimbsOperation, {}, client);
+    expect(listed.climbs).toEqual([CLIMB]);
+    expect(listed.previewTargets).toEqual(previewTargets);
+    expect(listed.historyCoverage).toBe("bounded");
     expect((await run(stopClimbOperation, { climb: "climb-1" }, client)).stopped).toBe(true);
     expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects"))).toEqual([
       `GET ${BASE}/climbs/climb-1`,
