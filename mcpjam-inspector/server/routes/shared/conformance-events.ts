@@ -22,10 +22,65 @@ import {
 import { logger } from "../../utils/logger.js";
 
 const eventsProfileSchema = z.enum([
+  "beta",
+  "draft",
+  "chatgpt",
   BETA_PROFILE_ID,
   DRAFT_PROFILE_ID,
   CHATGPT_PROFILE_ID,
 ]);
+
+function normalizeEventsProfile(
+  profile?: z.infer<typeof eventsProfileSchema>,
+): EventsProfileId {
+  if (!profile || profile === "draft") return DRAFT_PROFILE_ID;
+  if (profile === "beta") return BETA_PROFILE_ID;
+  if (profile === "chatgpt") return CHATGPT_PROFILE_ID;
+  return profile;
+}
+
+const POLL_MODE_CHECKS = new Set<string>([
+  "events-poll-null-cursor",
+  "events-poll-delivery",
+]);
+const PUSH_MODE_CHECKS = new Set<string>([
+  "events-push-delivery",
+  "events-push-heartbeat",
+]);
+const WEBHOOK_MODE_CHECKS = new Set<string>([
+  "events-subscribe-rejects-http-callback",
+  "events-subscribe-rejects-invalid-secret",
+  "events-subscribe-result-shape",
+  "events-subscribe-idempotent",
+  "events-granted-lifetime",
+  "events-no-expiry-only-when-requested",
+  "events-receiver-consent",
+  "events-consent-failure-blocks-delivery",
+  "events-no-redirect-follow",
+  "events-private-callback-rejected",
+  "events-delivery-signature",
+  "events-webhook-id-equals-event-id",
+  "events-webhook-message-id",
+  "events-subscription-id-header",
+  "events-delivery-content-type",
+  "events-delivery-body-size",
+  "events-unsubscribe-twice",
+]);
+
+function resolveSelectedCheckIds(
+  body: EventsConformanceBody,
+): (typeof EVENTS_CHECK_IDS)[number][] | undefined {
+  if (body.checkIds) return body.checkIds;
+  if (!body.modes) return undefined;
+  const enabled = new Set(body.modes);
+  return EVENTS_CHECK_IDS.filter((id) => {
+    if (id === "events-push-heartbeat") return false;
+    if (POLL_MODE_CHECKS.has(id)) return enabled.has("poll");
+    if (PUSH_MODE_CHECKS.has(id)) return enabled.has("push");
+    if (WEBHOOK_MODE_CHECKS.has(id)) return enabled.has("webhook");
+    return true;
+  });
+}
 
 const triggerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("wait") }).strict(),
@@ -49,7 +104,7 @@ const triggerSchema = z.discriminatedUnion("kind", [
 
 const modeTargetSchema = z
   .object({
-    eventName: z.string().min(1),
+    eventName: z.string(),
     arguments: z.record(z.string(), z.unknown()).optional(),
     trigger: triggerSchema.optional(),
   })
@@ -57,6 +112,7 @@ const modeTargetSchema = z
 
 export const eventsConformanceBodySchema = z.object({
   profile: eventsProfileSchema.optional(),
+  modes: z.array(z.enum(["webhook", "poll", "push"])).optional(),
   targets: z
     .object({
       webhook: modeTargetSchema.optional(),
@@ -73,6 +129,8 @@ export const eventsConformanceBodySchema = z.object({
   pushHeartbeatWaitMs: z.number().int().positive().max(120_000).optional(),
   cleanupTimeoutMs: z.number().int().positive().max(30_000).optional(),
   publicOrigin: z.string().url().optional(),
+  listenHost: z.string().min(1).optional(),
+  listenPort: z.number().int().min(0).max(65535).optional(),
   insecureLocalReceiver: z.boolean().optional(),
 });
 
@@ -83,6 +141,7 @@ export interface ExecuteHostedEventsConformanceArgs {
   body: EventsConformanceBody;
   signal?: AbortSignal;
   triggerFetch: typeof fetch;
+  mcpFetch?: typeof fetch;
 }
 
 export async function executeHostedEventsConformance(
@@ -96,14 +155,19 @@ export async function executeHostedEventsConformance(
     { defaultClientName: "mcpjam-hosted-events-conformance" },
   );
   const serverId = "hosted-events-conformance";
+  const guardedServerConfig: MCPServerConfig =
+    args.mcpFetch && "url" in args.serverConfig && !args.serverConfig.baseFetch
+      ? { ...args.serverConfig, baseFetch: args.mcpFetch }
+      : args.serverConfig;
+  const resolvedCheckIds = resolveSelectedCheckIds(args.body);
 
   try {
-    await manager.connectToServer(serverId, args.serverConfig);
+    await manager.connectToServer(serverId, guardedServerConfig);
     return await runEventsConformance({
       __suppressTelemetry: true,
       manager,
       serverId,
-      profile: (args.body.profile ?? DRAFT_PROFILE_ID) as EventsProfileId,
+      profile: normalizeEventsProfile(args.body.profile),
       ...(receiver ? { receiver } : {}),
       ...(args.body.targets
         ? { targets: args.body.targets as EventsConformanceTargets }
@@ -111,7 +175,7 @@ export async function executeHostedEventsConformance(
       ...(args.body.eventArguments
         ? { eventArguments: args.body.eventArguments }
         : {}),
-      ...(args.body.checkIds ? { checkIds: args.body.checkIds } : {}),
+      ...(resolvedCheckIds ? { checkIds: resolvedCheckIds } : {}),
       ...(args.body.waitForEventMs !== undefined
         ? { waitForEventMs: args.body.waitForEventMs }
         : {}),
@@ -156,18 +220,19 @@ export async function executeLocalEventsConformance(
   try {
     if (args.body.publicOrigin || args.body.insecureLocalReceiver) {
       receiver = await startEventsConformanceReceiver({
-        host: "127.0.0.1",
-        port: 0,
+        host: args.body.listenHost ?? "127.0.0.1",
+        port: args.body.listenPort ?? 0,
         ...(args.body.publicOrigin
           ? { publicOrigin: args.body.publicOrigin }
           : {}),
       });
     }
+    const resolvedCheckIds = resolveSelectedCheckIds(args.body);
     return await runEventsConformance({
       __suppressTelemetry: true,
       manager: args.manager,
       serverId: args.serverId,
-      profile: (args.body.profile ?? DRAFT_PROFILE_ID) as EventsProfileId,
+      profile: normalizeEventsProfile(args.body.profile),
       ...(receiver ? { receiver } : {}),
       ...(args.body.targets
         ? { targets: args.body.targets as EventsConformanceTargets }
@@ -175,7 +240,7 @@ export async function executeLocalEventsConformance(
       ...(args.body.eventArguments
         ? { eventArguments: args.body.eventArguments }
         : {}),
-      ...(args.body.checkIds ? { checkIds: args.body.checkIds } : {}),
+      ...(resolvedCheckIds ? { checkIds: resolvedCheckIds } : {}),
       ...(args.body.waitForEventMs !== undefined
         ? { waitForEventMs: args.body.waitForEventMs }
         : {}),

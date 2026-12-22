@@ -39,13 +39,15 @@ export function createEventsConformanceWebRoute(
       const parsed = parseWithSchema(eventsConformanceBodySchema, body);
       const controller = new AbortController();
       const signal = AbortSignal.any([controller.signal, c.req.raw.signal]);
-      const guardedFetch = createConformanceFetch("Events trigger URL");
+      const guardedTriggerFetch = createConformanceFetch("Events trigger URL");
+      const guardedMcpFetch = createConformanceFetch("Events target server");
       try {
         const result = await executeHostedEventsConformance({
           serverConfig,
           body: parsed,
           signal,
-          triggerFetch: guardedFetch,
+          triggerFetch: guardedTriggerFetch,
+          mcpFetch: guardedMcpFetch,
         });
         return { success: true, result };
       } catch (error) {
