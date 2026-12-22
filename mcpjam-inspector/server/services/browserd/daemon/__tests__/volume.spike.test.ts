@@ -1,6 +1,14 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +29,14 @@ it
     if (!addr || typeof addr === "string") throw new Error("no port");
     const dir = await mkdtemp(join(tmpdir(), "volume-"));
     const token = "synthetic-volume-token";
-    await symlink("previous-host-42", join(dir, "SingletonLock"));
+    await symlink("previous-host-2147483647", join(dir, "SingletonLock"));
+    if (mode === "snapshot") {
+      await mkdir(join(dir, "Default"));
+      await writeFile(
+        join(dir, "Default", "Preferences"),
+        '{"profile":{"exit_type":"Crashed"}}',
+      );
+    }
     const child = spawn(
       process.execPath,
       [join(__dirname, "../../dist/mcpjam-browserd.mjs")],
