@@ -13,6 +13,12 @@ import { toast } from "@/lib/toast";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
 
+type OwnerCreditRequestKind =
+  | "credits"
+  | "upgrade"
+  | "update_card"
+  | "spend_limit";
+
 type OwnerCreditRequestResult = {
   status: "sent" | "already_sent" | "no_recipients";
   recipientCount: number;
@@ -23,26 +29,40 @@ const sendOwnerCreditRequestRef = makeFunctionReference<
   "mutation",
   {
     organizationId: string;
-    requestKind: "credits" | "upgrade";
+    requestKind: OwnerCreditRequestKind;
     creditState?: "low" | "empty";
   },
   OwnerCreditRequestResult
 >("billing:sendOwnerCreditRequest");
 
+export function resolveOwnerLimitRequestKind(
+  refusal?: LimitRefusal | null,
+  plan?: LimitViewerPlan,
+): OwnerCreditRequestKind {
+  if (refusal?.category === "spend_budget") return "spend_limit";
+  if (
+    refusal?.code === "auto_topup_declined" ||
+    refusal?.recovery.primaryAction === "update_card"
+  ) {
+    return "update_card";
+  }
+  if (plan === "free" || refusal?.category === "plan_limit") {
+    return "upgrade";
+  }
+  return "credits";
+}
+
 export function useSendOwnerLimitRequest(options: {
   organizationId?: string | null;
   plan?: LimitViewerPlan;
   refusal?: LimitRefusal | null;
-}): (() => void) | undefined {
+}): (() => Promise<boolean>) | undefined {
   const sendRequest = useMutation(sendOwnerCreditRequestRef);
   const { organizationId, plan, refusal } = options;
-  return useCallback(() => {
-    if (!organizationId) return;
-    const requestKind: "credits" | "upgrade" =
-      plan === "free" || refusal?.category === "plan_limit"
-        ? "upgrade"
-        : "credits";
-    void sendRequest({
+  return useCallback(async () => {
+    if (!organizationId) return false;
+    const requestKind = resolveOwnerLimitRequestKind(refusal, plan);
+    return sendRequest({
       organizationId,
       requestKind,
       creditState: "empty",
@@ -54,16 +74,18 @@ export function useSendOwnerLimitRequest(options: {
               ? `Sent email to ${result.primaryOwnerName}`
               : "Sent email to your organization owner",
           );
-          return;
+          return true;
         }
         if (result.status === "already_sent") {
           toast.info("Already sent a request to your organization owner today");
-          return;
+          return false;
         }
         toast.info("No organization owner email found. Use Copy message instead.");
+        return false;
       },
       () => {
         toast.error("Couldn't send request email. Use Copy message instead.");
+        return false;
       },
     );
   }, [organizationId, plan, refusal, sendRequest]);
@@ -80,7 +102,7 @@ export interface LimitNoticeActionHandlers {
   onUpgrade?: (url?: string) => void;
   onBuyCredits?: (url?: string) => void;
   onOpenBilling?: (url?: string) => void;
-  onAskOwner?: () => void;
+  onAskOwner?: () => void | boolean | Promise<boolean | void>;
 }
 
 function navigateToLimitUrl(url: string): void {
@@ -119,7 +141,7 @@ function buildOwnerRequestClipboardText(
 export function executeLimitMove(
   move: ResolvedLimitMove,
   handlers: LimitNoticeActionHandlers,
-): void {
+): void | boolean | Promise<boolean | void> {
   switch (move.action) {
     case "retry_after_wait":
       handlers.onRetry?.();
@@ -154,8 +176,7 @@ export function executeLimitMove(
     }
     case "ask_owner":
       if (handlers.onAskOwner) {
-        handlers.onAskOwner();
-        return;
+        return handlers.onAskOwner();
       }
       if (
         handlers.refusal &&
@@ -220,7 +241,7 @@ export function executeLimitMove(
 
 export function useLimitNoticeActionHandler(
   handlers: LimitNoticeActionHandlers,
-): (move: ResolvedLimitMove) => void {
+): (move: ResolvedLimitMove) => void | boolean | Promise<boolean | void> {
   const {
     organizationId,
     refusal,
@@ -236,7 +257,7 @@ export function useLimitNoticeActionHandler(
   } = handlers;
 
   return useCallback(
-    (move: ResolvedLimitMove) => {
+    (move: ResolvedLimitMove) =>
       executeLimitMove(move, {
         organizationId,
         refusal,
@@ -249,8 +270,7 @@ export function useLimitNoticeActionHandler(
         onBuyCredits,
         onOpenBilling,
         onAskOwner,
-      });
-    },
+      }),
     [
       organizationId,
       refusal,

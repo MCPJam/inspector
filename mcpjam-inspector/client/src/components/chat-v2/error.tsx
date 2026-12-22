@@ -107,7 +107,7 @@ interface ErrorBoxProps {
   onSignInAndSend?: () => void;
   organizationId?: string | null;
   limitViewerContext?: Partial<LimitViewerContext>;
-  onAskOwner?: () => void;
+  onAskOwner?: () => void | boolean | Promise<boolean | void>;
 }
 
 const parseErrorDetails = (details: string | undefined) => {
