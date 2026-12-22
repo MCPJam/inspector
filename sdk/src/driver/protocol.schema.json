@@ -12139,6 +12139,11 @@
               },
               "trigger": {
                 "$ref": "#/$defs/EventsConformanceTrigger"
+              },
+              "waitForEventMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -12177,6 +12182,11 @@
                       "type": "string"
                     },
                     "additionalProperties": {}
+                  },
+                  "delayMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -12214,6 +12224,11 @@
                   "timeoutMs": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "delayMs": {
+                    "type": "integer",
+                    "minimum": 0,
                     "maximum": 9007199254740991
                   }
                 },
