@@ -33,6 +33,15 @@ function clientDeniedCallIds(messages: readonly ModelMessage[]): Set<string> {
   return ids;
 }
 
+function isTurnTimeout(timeout: unknown): boolean {
+  return (
+    typeof timeout === "object" &&
+    timeout !== null &&
+    "clock" in timeout &&
+    timeout.clock === "turn"
+  );
+}
+
 /** Small evidence for the run summary, without downloading trace blobs. */
 export function buildIterationErrorMetadata(input: {
   messages?: ModelMessage[];
@@ -43,6 +52,7 @@ export function buildIterationErrorMetadata(input: {
   status: string;
   error?: string;
   stepError?: { source?: string; code?: string };
+  timeout?: unknown;
 }): Record<string, unknown> {
   const errors = new Map<string, { reason: string; message: string }>();
   const add = (reason: string, message: string) => {
@@ -146,7 +156,9 @@ export function buildIterationErrorMetadata(input: {
               input.stepError?.code ??
               (input.status === "timed_out"
                 ? "iteration_timeout"
-                : "execution_stopped"),
+                : isTurnTimeout(input.timeout)
+                  ? "turn_timeout"
+                  : "execution_stopped"),
           },
         }
       : {}),

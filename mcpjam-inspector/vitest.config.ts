@@ -72,6 +72,14 @@ export default defineConfig({
           execArgv,
         },
       },
+      {
+        extends: "./test-servers/vitest.config.ts",
+        test: {
+          name: "test-servers",
+          root: "./test-servers",
+          execArgv,
+        },
+      },
     ],
   },
 });

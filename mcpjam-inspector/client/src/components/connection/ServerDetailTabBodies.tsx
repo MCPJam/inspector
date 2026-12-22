@@ -155,7 +155,7 @@ export function ServerConfigSaveButton({ controller }: ControllerProps) {
           form.offersReconnect
             ? () =>
                 void connection.connect({
-                  allowInteractiveOAuthFlow: false,
+                  allowInteractiveOAuthFlow: true,
                 })
             : undefined
         }
@@ -209,13 +209,7 @@ export function ServerSettingsTabBody({ controller }: ControllerProps) {
   );
 }
 
-export function ServerOverviewTabBody({
-  controller,
-  evaluatedCapabilities,
-}: ControllerProps & {
-  /** The server canvas's capability names; the modal leaves this unset. */
-  evaluatedCapabilities?: readonly string[];
-}) {
+export function ServerOverviewTabBody({ controller }: ControllerProps) {
   const { server, connection, projectId, hostedServerId } = controller;
   return !connection.isConnected &&
     !server.lastError &&
@@ -229,7 +223,6 @@ export function ServerOverviewTabBody({
       server={server}
       projectId={projectId}
       hostedServerId={hostedServerId}
-      evaluatedCapabilities={evaluatedCapabilities}
     />
   );
 }

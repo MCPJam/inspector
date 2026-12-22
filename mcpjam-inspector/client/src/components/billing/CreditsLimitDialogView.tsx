@@ -56,6 +56,7 @@ export interface CreditsLimitDialogViewProps {
   /** A recovery's link opened in a new tab, bypassing the two handlers above. */
   onRecoveryLinkOpened?: (action: "buy_credits" | "explore_plans") => void;
   onUseOwnKey: () => void;
+  onRequestUpgrade?: () => void;
   onDismiss: () => void;
   modal?: boolean;
 }
@@ -78,6 +79,7 @@ export function CreditsLimitDialogView({
   onExplorePlans,
   onRecoveryLinkOpened,
   onUseOwnKey,
+  onRequestUpgrade,
   onDismiss,
   modal = true,
 }: CreditsLimitDialogViewProps) {
@@ -124,6 +126,7 @@ export function CreditsLimitDialogView({
               requestAction={isFreePlan ? "upgrade" : "buyCredits"}
               organizationId={organizationId}
               engagementContext={engagementContext}
+              onRequested={onRequestUpgrade}
             />
             {showRequestUpgrade && (
               <Button variant="link" onClick={onUseOwnKey}>

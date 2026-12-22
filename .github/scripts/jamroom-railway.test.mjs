@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { railwayJob } from './jamroom-railway.mjs';
 
@@ -113,6 +115,39 @@ test('clones only the clean template and deploys the verified SHA with a test pr
   assert.equal(mutations[1].input.replace, true);
   assert.deepEqual(mutations[2], { environmentId: 'env-id', serviceId: SERVICE, commitSha: INSPECTOR });
   assert.deepEqual(actions, [['wait', 'deploy-id', SERVICE, 'env-id']]);
+});
+
+test('only opted-in hosted Jamroom builds pass both Evals switches to Vite', async () => {
+  const { deps, mutations } = fixture();
+  const variables = { ...job.variables, MCPJAM_FEATURE_FLAGS: '{"evals-preview":true}' };
+  await railwayJob({ ...job, variables }, deps);
+  const dockerfile = readFileSync(new URL('../../mcpjam-inspector/Dockerfile', import.meta.url), 'utf8');
+  const client = dockerfile.replace(/\\\n/g, ' ').split('\n')
+    .find(line => line.startsWith('RUN ') && line.includes('npm run build:client'));
+  assert.ok(client);
+  const args = new Set([...dockerfile.matchAll(/^ARG (\w+)/gm)].map(match => match[1]));
+  function switches(overrides = {}) {
+    const profile = {
+      ...mutations[1].input.variables,
+      RAILWAY_PROJECT_ID: PROJECT,
+      RAILWAY_ENVIRONMENT_NAME: NAME,
+      ...overrides,
+    };
+    const env = Object.fromEntries(Object.entries(profile).filter(([key]) => args.has(key)));
+    const probe = 'npm() { printf "%s:%s" "$VITE_MCPJAM_PRIVATE_EVAL_AUTHORING" "$VITE_MCPJAM_EVAL_SOURCE_SESSION"; }';
+    return execFileSync('sh', ['-c', probe + '\n' + client.slice(4)], {
+      env: { PATH: process.env.PATH, ...env }, encoding: 'utf8',
+    });
+  }
+  assert.equal(switches(), 'true:true');
+  assert.equal(switches({ RAILWAY_ENVIRONMENT_NAME: 'test', RAILWAY_SERVICE_NAME: NAME }), 'true:true');
+  for (const flags of ['', '{}', '{"evals-preview":false}', '{"evals-preview":"true"}', '{']) {
+    assert.equal(switches({ MCPJAM_FEATURE_FLAGS: flags }), ':');
+  }
+  assert.equal(switches({ VITE_ENVIRONMENT: 'production' }), ':');
+  assert.equal(switches({ VITE_MCPJAM_HOSTED_MODE: 'false' }), ':');
+  assert.equal(switches({ RAILWAY_PROJECT_ID: 'other' }), ':');
+  assert.equal(switches({ RAILWAY_ENVIRONMENT_NAME: 'pr-123' }), ':');
 });
 
 test('refuses a renamed relay or a template with extra services before writing', async () => {

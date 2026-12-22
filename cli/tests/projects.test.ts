@@ -626,6 +626,9 @@ test("projects status renders a human summary", async () => {
  */
 async function startConnectionFixture(options: {
   created: Record<string, unknown>;
+  /** Stamp `expiresAt` this many ms after the create is served, so the time
+   * the test spends starting up cannot eat into the polling window. */
+  expiresInMs?: number;
   statuses?: Array<Record<string, unknown>>;
   /** The account `/me` reports, or `null` to make the lookup fail. The connect
    * command names it beside the handoff link, because a link is bound to the
@@ -687,7 +690,18 @@ async function startConnectionFixture(options: {
         return;
       }
       res.statusCode = 201;
-      res.end(JSON.stringify(options.created));
+      res.end(
+        JSON.stringify(
+          options.expiresInMs === undefined
+            ? options.created
+            : {
+                ...options.created,
+                expiresAt: new Date(
+                  Date.now() + options.expiresInMs,
+                ).toISOString(),
+              },
+        ),
+      );
       return;
     }
     if (
@@ -750,6 +764,8 @@ test("server connect rejects a URL that is not http(s) at the keyboard", async (
             "connect",
             "--url",
             "file:///etc/passwd",
+            "--project",
+            "proj-alpha",
           ),
           "--format",
           "json",
@@ -790,6 +806,8 @@ test("server connect prints the authorization link even with --no-browser", asyn
             "connect",
             "--url",
             "https://example.com/mcp",
+            "--project",
+            "proj-alpha",
           ),
           "--no-browser",
           "--no-wait",
@@ -805,8 +823,19 @@ test("server connect prints the authorization link even with --no-browser", asyn
     assert.match(run.stderr, /connect\/server\/tok/);
     // `--no-wait` hands back a request id, so it must also say how to follow it
     // — and how to stop it, because a request nobody finishes holds a slot.
-    assert.match(run.stderr, /connect-status --request scr_1/);
-    assert.match(run.stderr, /connect-cancel --request scr_1/);
+    // The request lives on the deployment that made it; the key stays unsaid.
+    assert.ok(
+      run.stderr.includes(
+        `connect-status --request scr_1 --api-url '${fixture.baseUrl}'`,
+      ),
+    );
+    assert.ok(
+      run.stderr.includes(
+        `connect-cancel --request scr_1 --api-url '${fixture.baseUrl}'`,
+      ),
+    );
+    assert.match(run.stderr, /Pass the same --api-key/);
+    assert.doesNotMatch(run.stderr, /sk_test/);
     assert.equal(run.result.exitCode, 0);
   } finally {
     await fixture.close();
@@ -832,6 +861,8 @@ test("server connect names the account and deployment the link belongs to", asyn
             "connect",
             "--url",
             "https://example.com/mcp",
+            "--project",
+            "proj-alpha",
           ),
           "--no-browser",
           "--no-wait",
@@ -874,6 +905,8 @@ test("server connect still prints the link when the account lookup fails", async
             "connect",
             "--url",
             "https://example.com/mcp",
+            "--project",
+            "proj-alpha",
           ),
           "--no-browser",
           "--no-wait",
@@ -954,6 +987,8 @@ test("server connect surfaces the ids blocking an ACTIVE_REQUEST_LIMIT", async (
             "connect",
             "--url",
             "https://example.com/mcp",
+            "--project",
+            "proj-alpha",
             "--no-browser",
             "--no-wait",
           ),
@@ -1023,7 +1058,7 @@ test("server connect stops watching once the request settles", async () => {
     },
     statuses: [
       { connectionRequestId: "scr_1", status: "validating" },
-      { connectionRequestId: "scr_1", status: "ready" },
+      { connectionRequestId: "scr_1", status: "ready", server: READY_SERVER },
     ],
   });
   try {
@@ -1036,6 +1071,8 @@ test("server connect stops watching once the request settles", async () => {
             "connect",
             "--url",
             "https://example.com/mcp",
+            "--project",
+            "proj-alpha",
           ),
           "--no-browser",
           "--format",
@@ -1073,6 +1110,8 @@ test("server connect exits non-zero when it gave up rather than finished", async
             "connect",
             "--url",
             "https://example.com/mcp",
+            "--project",
+            "proj-alpha",
           ),
           "--no-browser",
           "--format",
@@ -1086,8 +1125,19 @@ test("server connect exits non-zero when it gave up rather than finished", async
     // watching"; both print a status, so the exit code carries the difference.
     assert.equal(run.result.exitCode, 1);
     assert.match(run.stderr, /Stopped waiting/);
-    assert.match(run.stderr, /connect-status --request scr_1/);
-    assert.match(run.stderr, /connect-cancel --request scr_1/);
+    // The request lives on the deployment that made it; the key stays unsaid.
+    assert.ok(
+      run.stderr.includes(
+        `connect-status --request scr_1 --api-url '${fixture.baseUrl}'`,
+      ),
+    );
+    assert.ok(
+      run.stderr.includes(
+        `connect-cancel --request scr_1 --api-url '${fixture.baseUrl}'`,
+      ),
+    );
+    assert.match(run.stderr, /Pass the same --api-key/);
+    assert.doesNotMatch(run.stderr, /sk_test/);
   } finally {
     process.exitCode = 0;
     await fixture.close();
@@ -1095,6 +1145,12 @@ test("server connect exits non-zero when it gave up rather than finished", async
 });
 
 const HANDOFF_URL = "https://app.mcpjam.test/connect/server/tok";
+const READY_SERVER = {
+  id: "srv-1",
+  name: "S",
+  url: "https://example.com/mcp",
+  enabled: true,
+};
 
 function connectArgv(fixtureUrl: string, ...extra: string[]): string[] {
   return [
@@ -1106,6 +1162,7 @@ function connectArgv(fixtureUrl: string, ...extra: string[]): string[] {
       "https://example.com/mcp",
     ),
     "--no-browser",
+    ...(extra.includes("--project") ? [] : ["--project", "proj-alpha"]),
     ...extra,
     "--format",
     "json",
@@ -1189,9 +1246,10 @@ test("server connect prints the link once, when the request starts waiting on a 
       connectionRequestId: "scr_1",
       status: "discovering",
       handoffUrl: HANDOFF_URL,
-      // Room for exactly two polls: the 2s backoff fits, the 3s one does not.
-      expiresAt: new Date(Date.now() + 3_000).toISOString(),
     },
+    // Room for exactly two polls: the 2s backoff fits with 2.5s to spare for
+    // the first poll and `/me`, and the 3s one after the second poll never does.
+    expiresInMs: 4_500,
     statuses: [
       { connectionRequestId: "scr_1", status: "awaiting_authorization" },
       { connectionRequestId: "scr_1", status: "awaiting_authorization" },
@@ -1218,36 +1276,103 @@ test("server connect prints the link once, when the request starts waiting on a 
   }
 });
 
-test("server connect without a project says the browser picks it and how to skip that", async () => {
+test("server connect without a project lists the projects and creates nothing", async () => {
   const fixture = await startConnectionFixture({
-    created: {
-      connectionRequestId: "scr_1",
-      status: "discovering",
-      handoffUrl: HANDOFF_URL,
-      // Already expired, so the loop stops after its first poll.
-      expiresAt: new Date(Date.now() - 1_000).toISOString(),
-    },
-    statuses: [{ connectionRequestId: "scr_1", status: "awaiting_project" }],
+    created: { connectionRequestId: "scr_1", status: "ready" },
   });
   try {
     const run = await captureProcessOutput(() =>
-      main(connectArgv(fixture.baseUrl), { telemetry: telemetryDisabled }),
+      main(
+        [
+          ...projectsArgv(
+            fixture.baseUrl,
+            "servers",
+            "connect",
+            "--url",
+            "https://example.com/mcp",
+          ),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled },
+      ),
     );
 
-    // No project is sent and the SDK does not fall back to one, so the
-    // audience line must not claim the most recently updated project.
-    assert.doesNotMatch(run.stderr, /automatic \(most recently updated\)/);
-    assert.match(run.stderr, /project: none \(chosen in the browser\)/);
-    assert.match(run.stderr, /Pass --project <id-or-name> to skip that step/);
-    assert.match(run.stderr, /mcpjam cloud projects list/);
-    assert.equal(occurrences(run.stderr, HANDOFF_URL), 1);
-    assert.equal(
-      (fixture.createBodies[0] as { projectId?: string }).projectId,
-      undefined,
+    assert.equal(run.result.exitCode, 2);
+    assert.equal(run.stdout, "");
+    const { error } = parseStderrJson(run.stderr) as {
+      error: {
+        code: string;
+        message: string;
+        details: { projects: Array<{ id: string; name: string }> };
+      };
+    };
+    assert.equal(error.code, "PROJECT_REQUIRED");
+    assert.match(error.message, /--project <id>/);
+    assert.deepEqual(
+      [...error.details.projects].sort((a, b) => a.id.localeCompare(b.id)),
+      PROJECTS.map(({ id, name }) => ({ id, name })).sort((a, b) =>
+        a.id.localeCompare(b.id),
+      ),
     );
+    assert.equal(fixture.createBodies.length, 0);
   } finally {
     process.exitCode = 0;
     await fixture.close();
+  }
+});
+
+test("server connect checks the status when a ready response omits the server", async () => {
+  for (const { statuses, pollRefusal, exitCode, stderr } of [
+    {
+      statuses: [{ connectionRequestId: "scr_1", status: "ready", server: READY_SERVER }],
+      exitCode: 0,
+      stderr: /^(?![\s\S]*could not confirm)/,
+    },
+    {
+      statuses: [
+        {
+          connectionRequestId: "scr_1",
+          status: "ready",
+          server: { ...READY_SERVER, enabled: false },
+        },
+      ],
+      exitCode: 1,
+      stderr: /srv-1 is disabled/,
+    },
+    {
+      statuses: [{ connectionRequestId: "scr_1", status: "ready" }],
+      exitCode: 1,
+      stderr: /could not confirm the saved server is enabled/,
+    },
+    {
+      pollRefusal: {
+        status: 403,
+        body: { code: "FORBIDDEN", message: "not yours" },
+      },
+      exitCode: 1,
+      stderr:
+        /Could not read the saved server: [\s\S]*could not confirm the saved server is enabled/,
+    },
+  ]) {
+    const fixture = await startConnectionFixture({
+      created: { connectionRequestId: "scr_1", status: "ready", serverId: "srv-1" },
+      statuses,
+      pollRefusal,
+    });
+    try {
+      const run = await captureProcessOutput(() =>
+        main(connectArgv(fixture.baseUrl), { telemetry: telemetryDisabled }),
+      );
+
+      assert.equal(run.result.exitCode, exitCode);
+      assert.equal(JSON.parse(run.stdout).status, "ready");
+      assert.match(run.stderr, stderr);
+      assert.equal(fixture.polls, 1);
+    } finally {
+      process.exitCode = 0;
+      await fixture.close();
+    }
   }
 });
 
@@ -1273,7 +1398,7 @@ test("server connect that gives up while discovering still prints the link once"
     assert.equal(occurrences(run.stderr, HANDOFF_URL), 1);
     assert.match(
       run.stderr,
-      /If the server needs sign-in or a project choice, open:/,
+      /If the server needs sign-in, open:/,
     );
     assert.doesNotMatch(run.stderr, /Open this link to finish connecting/);
   } finally {
@@ -1306,14 +1431,25 @@ test("server connect whose first status check fails still prints the request id 
     assert.equal(occurrences(run.stderr, HANDOFF_URL), 1);
     assert.match(
       run.stderr,
-      /If the server needs sign-in or a project choice, open:/,
+      /If the server needs sign-in, open:/,
     );
     assert.match(
       run.stderr,
       /Could not check request scr_1\. Its current state is unknown\./,
     );
-    assert.match(run.stderr, /connect-status --request scr_1/);
-    assert.match(run.stderr, /connect-cancel --request scr_1/);
+    // The request lives on the deployment that made it; the key stays unsaid.
+    assert.ok(
+      run.stderr.includes(
+        `connect-status --request scr_1 --api-url '${fixture.baseUrl}'`,
+      ),
+    );
+    assert.ok(
+      run.stderr.includes(
+        `connect-cancel --request scr_1 --api-url '${fixture.baseUrl}'`,
+      ),
+    );
+    assert.match(run.stderr, /Pass the same --api-key/);
+    assert.doesNotMatch(run.stderr, /sk_test/);
   } finally {
     process.exitCode = 0;
     await fixture.close();
@@ -1429,7 +1565,7 @@ test("server connect --no-wait offers the link without claiming sign-in is neede
     assert.match(run.stderr, /Not waiting on request scr_1/);
     assert.match(
       run.stderr,
-      /If the server needs sign-in or a project choice, open:/,
+      /If the server needs sign-in, open:/,
     );
     assert.equal(occurrences(run.stderr, HANDOFF_URL), 1);
     assert.doesNotMatch(run.stderr, /Open this link to finish connecting/);
@@ -1566,6 +1702,8 @@ test("a failing command does not leave its exit code on the next main()", async 
             "connect",
             "--url",
             "https://example.com/mcp",
+            "--project",
+            "proj-alpha",
           ),
           "--no-browser",
           "--format",
@@ -1607,6 +1745,10 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
     const url = new URL(req.url ?? "/", "http://fixture");
     res.setHeader("content-type", "application/json");
 
+    if (url.pathname === "/api/v1/projects") {
+      res.end(JSON.stringify({ items: PROJECTS }));
+      return;
+    }
     if (url.pathname === "/api/v1/server-connections" && req.method === "POST") {
       res.statusCode = 201;
       res.end(
@@ -1640,6 +1782,8 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
             "connect",
             "--url",
             "https://example.com/mcp",
+            "--project",
+            "proj-alpha",
           ),
           "--no-browser",
           // Well above the time an interrupt should take, so finishing quickly

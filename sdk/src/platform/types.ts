@@ -1176,6 +1176,11 @@ export interface PlatformEvalRunAttribution {
  * the condensed latest-run projection embedded in `PlatformEvalSuite`.
  */
 export interface PlatformEvalRun {
+  journey?: {
+    caseId: string;
+    revisionId: string;
+    goalCompletion: { role: "required" | "advisory"; threshold: number };
+  };
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;
@@ -1823,11 +1828,9 @@ export interface PlatformEvalRunCreated {
    */
   deduped?: boolean;
   /**
-   * Echo of the request's `runGroupId`, when one was sent. A LABEL only — it
-   * groups sibling rows for display and carries no quota or launch semantics.
-   * Grouped-launch behaviour (one concurrency slot for a whole fan-out,
-   * validate-all-then-launch) lives on `createEvalRunGroup`, which mints the
-   * id itself. Absent when the request sent none, and on older deployments.
+   * Echo of the request's `runGroupId`. Absent when the request sent none
+   * and on older deployments. Use `createEvalRunGroup` to validate every
+   * target before launching any runs.
    */
   runGroupId?: string;
   /** Per-case upsert outcomes for inline tests; empty on plain reruns. */
@@ -2916,6 +2919,14 @@ export interface PlatformRunCompare {
   };
   baseRun: PlatformRunCompareSide;
   compareRun: PlatformRunCompareSide;
+  /** Saved environment differences for organizations with the Evals preview enabled. */
+  environmentSummary?: {
+    client: "same" | "changed" | "unknown";
+    model: "same" | "changed" | "unknown";
+    serverVersions: "same" | "changed" | "unknown";
+    skillPins: "same" | "changed" | "unknown";
+    accounts: "redacted" | "unknown";
+  };
   /**
    * Run-summary counters — NOT score-contract data. Named `passSummary` here
    * precisely because the internal field is called `scores` and the collision
@@ -3262,6 +3273,9 @@ export interface PlatformAdhocEnvironmentEnsured {
  * always resolves to the same environment.
  */
 export interface PlatformAdhocEnvironmentBody {
+  /** Check the explicit override against hosted and organization models before Swarm launch. */
+  validateSwarmModel?: boolean;
+  serverSelection?: { mode: "none" };
   hostId: string;
   serverAttachmentId?: string;
   modelId?: string;
@@ -3720,6 +3734,18 @@ export interface PlatformEvalInfraError {
    * through `parseCreditRecovery`; an older deployment omits it.
    */
   recovery?: CreditRecovery;
+}
+
+export interface PlatformEvalIterationOrigin {
+  sourceSessionId: string;
+  goalRunId: string;
+  personaName: string;
+  goal: string;
+}
+
+export interface PlatformEvalIterationOriginResult {
+  /** The verified import origin, when the caller may still read it. */
+  origin: PlatformEvalIterationOrigin | null;
 }
 
 export interface PlatformEvalIteration {

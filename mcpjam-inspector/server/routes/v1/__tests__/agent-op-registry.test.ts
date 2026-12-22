@@ -2305,6 +2305,47 @@ describe("tier derives from operation.risk", () => {
       reason:
         "v1 ships MCP/CLI/UI first; the Slack/Discord bot follows once volume is seen",
     },
+    request_benchmark_approval: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.request_benchmark_approval,
+    },
+    explore_eval_goals: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.explore_eval_goals,
+    },
+    decide_eval_goal: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.decide_eval_goal,
+    },
+    run_eval_benchmark: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.run_eval_benchmark,
+    },
+    pin_eval_benchmark_journey: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.pin_eval_benchmark_journey,
+    },
+    propose_review_evidence: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.propose_review_evidence,
+    },
+    start_experiment: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.start_experiment,
+    },
+    submit_experiment_round: {
+      tier: "excluded",
+      reason: EXCLUDED_FROM_AGENT.submit_experiment_round,
+    },
+    save_eval_journey: {
+      tier: "excluded",
+      reason: "The Evals Preview authoring rollout covers the dedicated API and tools.",
+    },
+    run_eval_journey: { tier: "excluded", reason: "Spend requires explicit Preview review." },
+    adopt_eval_journey: {
+      tier: "excluded",
+      reason: "The Benchmark pin changes through the explicit Preview authoring flow or dedicated tools.",
+    },
   };
 
   const placementOf = (name: string): Placement | "unregistered" => {
@@ -2569,7 +2610,7 @@ const EXPECTED_PROMPT_NOTES = [
   "- `get_swarms_overview` is the right first read for 'how are our swarms doing'. Every rate in it is over GRADED sessions, never attempted ones, and `passRate: null` means nothing has been graded yet — it does not mean everything failed.",
   "- To explain why a run failed, read `get_goal_run_scorecard` first. It is deterministic, free, and usually the whole answer. `failedGradingCount` is grading that BROKE — never add it to `failCount`, or you will report a crashed judge as a product regression.",
   "- Launching a goal fans out real model conversations and spends credits for every one. Calling `launch_goal_run` PROPOSES the launch; a person approves it. Say how many sessions it will produce in the message around the proposal — you can compute it from `get_goal`.",
-  "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
+  "- Every swarm session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same saved targets and state its goals x targets x iterations and session total. A plan with `problems` cannot launch. For compose, ask for saved environment IDs to preview instead. Never quote a saved-target count for a composed launch.",
   "- `request_swarm_run_judge` returns a pending receipt, not grades. Follow progress with `get_swarm_run`, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. It grades only sessions without a verdict: one still queued or running is not graded twice, but one whose grade failed is queued again, and billed again, if asked again.",
   "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
   "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",

@@ -203,6 +203,10 @@ export const ANALYTICS_EVENTS = {
   // paid seat, scheduled plan change, or confirmed cancellation).
   billing_action_succeeded: { source: "client" },
   billing_flow_failed: { source: "client" },
+  // BA-66: one per billing or limit refusal a person sees, then what they did
+  // next. Closed values only (shared/billing-error-event.ts).
+  billing_error_shown: { source: "client" },
+  billing_error_action: { source: "client" },
   credit_topup_checkout_started: { source: "client" },
   credit_topup_checkout_failed: { source: "client" },
   credit_topup_return_cancelled: { source: "client" },
@@ -533,6 +537,14 @@ export const ANALYTICS_EVENTS = {
   plan_limit_history_notice_shown: { source: "client" },
   plan_limit_history_upgrade_clicked: { source: "client" },
   plan_limit_history_expired_link_shown: { source: "client" },
+  // Proactive Sidebar Credits spotlight popover (KES-1554): organization-scoped
+  // via the `plan_limit_` prefix. Tracks impressions, dismissals, CTA clicks,
+  // 1-click owner email sends, and copy-message actions by persona & state.
+  plan_limit_credit_spotlight_shown: { source: "client" },
+  plan_limit_credit_spotlight_dismissed: { source: "client" },
+  plan_limit_credit_spotlight_cta_clicked: { source: "client" },
+  plan_limit_owner_request_sent: { source: "client" },
+  plan_limit_owner_request_copied: { source: "client" },
   // --- Plan confirmation step on the organization plans page ---
   // The modal that stands between an Upgrade/Change plan card and Stripe.
   // `shown` vs `submitted` measures how many confirmations are abandoned, and

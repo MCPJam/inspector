@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HOSTED_MODELS_WITHOUT_TOOLS } from "@/shared/hosted-model-ids.generated";
 import type { ModelDefinition } from "@/shared/types";
 import {
   applyFreeTierLocks,
@@ -10,6 +11,7 @@ import {
   isJudgeEligibleModel,
   JUDGE_INELIGIBLE_REASON,
   judgeModelOptions,
+  lacksToolCalling,
   MODEL_WORKLOAD_POLICIES,
   OUT_OF_CREDITS_MODEL_REASON,
   retiringTag,
@@ -54,6 +56,18 @@ const BYOK: ModelDefinition = {
   provider: "openai",
   hosted: false,
 };
+
+describe("lacksToolCalling", () => {
+  it("uses the hosted snapshot only until the catalog reports support", () => {
+    for (const id of HOSTED_MODELS_WITHOUT_TOOLS) {
+      expect(lacksToolCalling(hosted(id))).toBe(true);
+      expect(lacksToolCalling({ ...TOOLS_OK, id })).toBe(false);
+      expect(lacksToolCalling({ ...TOOLS_UNKNOWN, id })).toBe(false);
+      expect(lacksToolCalling({ ...BYOK, id })).toBe(false);
+    }
+    expect(lacksToolCalling(LEGACY)).toBe(false);
+  });
+});
 
 describe("applyWorkloadCapabilityLocks", () => {
   it("leaves every row untouched when the surface needs no capability", () => {

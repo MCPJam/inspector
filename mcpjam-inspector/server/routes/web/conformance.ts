@@ -1,5 +1,6 @@
+import { conformanceStartLimitMessage } from "../../middleware/conformance-run-rate-limit.js";
 import { mockDialForRequest } from "./mock-dial.js";
-import { conformanceDeadlineFields } from "../shared/conformance-deadline.js";
+import { ConformanceDeadlineError, conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { Hono } from "hono";
 import { withTasksDeadline } from "./tasks-deadline.js";
 import { z } from "zod";
@@ -56,6 +57,8 @@ import { principalKey } from "../../utils/request-principal.js";
 import { toBrowserOAuthResult } from "../../utils/oauth-conformance-browser-result.js";
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { tasksSdkFields } from "../../../shared/conformance-settings.js";
+import { makeFunctionReference } from "convex/server";
+import { createConvexClient } from "../../services/evals/route-helpers.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import {
@@ -218,7 +221,8 @@ async function resolveHostedHttpConfig(
 async function resolveHostedServerConfig(
   c: any,
   bearerToken: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  onAccount?: (id: string | null) => void
 ): Promise<MCPServerConfig> {
   const wsBody = parseWithSchema(projectServerSchema, body);
   const auth = await authorizeServer(
@@ -233,6 +237,7 @@ async function resolveHostedServerConfig(
     }
   );
 
+  onAccount?.(auth.oauthCredentialId ?? null);
   const revealed =
     auth.serverConfig.transportType === "http" && !auth.serverConfig.mock
       ? await savedHeadersForConformance(auth, {
@@ -474,26 +479,7 @@ conformanceWeb.post("/apps", async (c) =>
 
 // ── POST /tasks ─────────────────────────────────────────────────────────
 
-/**
- * Tasks conformance provokes a real task and polls it to a terminal status,
- * all inside this single request — the runner opens its own ephemeral client,
- * so it needs no long-lived connection.
- *
- * Fitting that into the hosted budget takes three bounds, not one. Capping the
- * poll window alone leaves connect, `tools/list` and the provoking
- * `tools/call` free to burn a full `WEB_CALL_TIMEOUT_MS` *each* before polling
- * even starts, so the request could run for minutes:
- *
- * - `HOSTED_TASKS_CALL_TIMEOUT_MS` bounds each individual MCP leg, replacing
- *   the route-wide `WEB_CALL_TIMEOUT_MS` this run's config would otherwise
- *   carry.
- * - `HOSTED_TASKS_POLL_TIMEOUT_MS` bounds the poll window regardless of what
- *   the caller asks for.
- * - `HOSTED_TASKS_DEADLINE_MS` bounds the *whole* run, so however the legs
- *   compose, the route answers with a 504 instead of hanging past the budget.
- *   Cancellation aborts active requests and polling, and the SDK closes its
- *   ephemeral client before the route returns and the next group can start.
- */
+// Older callers without a run deadline still do the whole group in one request.
 const HOSTED_TASKS_POLL_TIMEOUT_MS = 20_000;
 /** Per-MCP-call ceiling inside a hosted tasks run (connect, list, call). */
 const HOSTED_TASKS_CALL_TIMEOUT_MS = 10_000;
@@ -505,31 +491,72 @@ conformanceWeb.post("/tasks", async (c) =>
     const bearerToken = assertBearerToken(c);
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
-    const config = await resolveHostedServerConfig(c, bearerToken, body);
-    const parsed = parseWithSchema(tasksSchema, body);
+    let authorizedConnectionId: string | null = null;
+    const config = await resolveHostedServerConfig(c, bearerToken, body, (id) => {
+      authorizedConnectionId = id;
+    });
+    let budgetStartedAt = requestStartedAt;
+    let continuation = false;
+    let parsed = parseWithSchema(tasksSchema, body);
+    if (parsed.taskClaim) {
+      const client = createConvexClient(await getConvexBearerForRequest(c), c.req.raw.signal);
+      const claim = await client.mutation(makeFunctionReference<"mutation",{
+        projectId:string;serverId:string;runId:string;version:number;authorizedConnectionId:string|null;
+      },{request:string;remaining:number}|null>("conformanceTaskProgress:consume"),{
+        projectId:String(body.projectId),serverId:String(body.serverId),...parsed.taskClaim,authorizedConnectionId,
+      });
+      if (!claim) throw new WebRouteError(409,ErrorCode.VALIDATION_ERROR,"This Tasks step is no longer active.");
+      // Convex already deducted authorization time. Compare both budgets
+      // at the claim, then only charge work done after that point.
+      budgetStartedAt = Date.now();
+      const browserRemaining = parsed.remainingRunTimeoutMs === undefined
+        ? claim.remaining
+        : parsed.remainingRunTimeoutMs - (budgetStartedAt - requestStartedAt);
+      const remaining = Math.min(browserRemaining, claim.remaining);
+      if (remaining <= 0) throw new WebRouteError(504, ErrorCode.TIMEOUT,
+        "The run timed out. Check the task status before running the checks again.");
+      parsed = parseWithSchema(tasksSchema, {
+        ...JSON.parse(claim.request),
+        runTimeoutSeconds: parsed.runTimeoutSeconds,
+        remainingRunTimeoutMs: remaining,
+      });
+      // Only a consumed, account-bound HTTP read can continue a task.
+      // Stdio starts a process and the undeclared creation probe calls a tool.
+      continuation = !!parsed.taskStep?.resume && !("command" in config) &&
+        !!parsed.checkIds && !parsed.checkIds.includes("tasks-undeclared-creation-refused");
+    } else if (parsed.taskStep?.resume) {
+      throw new WebRouteError(400,ErrorCode.VALIDATION_ERROR,"A hosted task continuation requires a claim.");
+    }
 
+    if (!continuation) {
+      const message = conformanceStartLimitMessage(c);
+      if (message) throw new WebRouteError(429, ErrorCode.RATE_LIMITED, message);
+    }
     try {
-      const result = await withTasksDeadline(
-        (signal) =>
-          runTasksConformance({
-            ...config,
-            requestStartedAt,
-            signal: AbortSignal.any([signal, c.req.raw.signal]),
-            runTimeoutSeconds: parsed.runTimeoutSeconds,
-            remainingRunTimeoutMs: parsed.remainingRunTimeoutMs,
-            protocolVersion: parsed.protocolVersion,
-            timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
-            ...tasksSdkFields(parsed),
-            pollTimeoutMs: Math.min(
-              parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS,
-              HOSTED_TASKS_POLL_TIMEOUT_MS,
-            ),
-          }),
-        HOSTED_TASKS_DEADLINE_MS,
-        `Tasks conformance exceeded the hosted request budget (${HOSTED_TASKS_DEADLINE_MS}ms); run it from the local inspector for a longer poll window`,
-      ).then((r) => r.result);
+      const bounded = parsed.runTimeoutSeconds !== undefined || parsed.remainingRunTimeoutMs !== undefined;
+      const run = (signal: AbortSignal) => runTasksConformance({
+        ...config, requestStartedAt: budgetStartedAt, signal,
+        runTimeoutSeconds: parsed.runTimeoutSeconds,
+        remainingRunTimeoutMs: parsed.remainingRunTimeoutMs,
+        protocolVersion: parsed.protocolVersion,
+        timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
+        ...tasksSdkFields(parsed),
+        taskStep: parsed.taskStep,
+        pollTimeoutMs: bounded ? parsed.pollTimeoutMs :
+          Math.min(parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS, HOSTED_TASKS_POLL_TIMEOUT_MS),
+      });
+      // Leave room for cleanup before the proxy closes this request.
+      const requestBudget = bounded ? 90_000 : HOSTED_TASKS_DEADLINE_MS;
+      const {result} = await withTasksDeadline(
+        signal => run(AbortSignal.any([signal, c.req.raw.signal])),
+        Math.max(1, requestBudget - (Date.now() - requestStartedAt)),
+        `Tasks conformance exceeded the hosted request budget (${requestBudget}ms)`,
+      );
       return { success: true, result };
     } catch (error) {
+      if (error instanceof ConformanceDeadlineError)
+        throw new WebRouteError(504, ErrorCode.TIMEOUT,
+          "The run timed out. Check the task status before running the checks again.");
       throw toWebError(error);
     }
   })

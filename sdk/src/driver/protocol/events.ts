@@ -155,12 +155,16 @@ const inboxOptions = z
   .strict()
   .meta({ id: "MemoryInboxOptions" });
 
-/** Not carried: `clock` is a test seam, and `resolveCallbackBase` is undocumented. */
+/**
+ * Not carried: `clock` is a test seam, `resolveCallbackBase` is undocumented,
+ * and `webhookSecret` is a caller-chosen signing secret for the CLI's
+ * `events watch --secret-file`, which must not ride a driver protocol.
+ */
 type _InboxKeys = Expect<
   KeysCovered<
     z.infer<typeof inboxOptions>,
     MemoryInboxOptions,
-    "clock" | "resolveCallbackBase"
+    "clock" | "resolveCallbackBase" | "webhookSecret"
   >
 >;
 

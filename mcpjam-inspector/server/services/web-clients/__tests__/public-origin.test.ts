@@ -2,11 +2,16 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { ensureScopedTunnel } from "../../ensure-server-tunnel";
 import {
   createWebClientsRelay,
   webClientsInstallIdPath,
   WebClientsRelayReplacedError,
 } from "../public-origin";
+
+vi.mock("../../ensure-server-tunnel", () => ({
+  ensureScopedTunnel: vi.fn(async () => "https://slug1.tunnels.mcpjam.com"),
+}));
 
 type OnEnded = (code: number) => void;
 
@@ -191,5 +196,22 @@ describe("web clients relay origin", () => {
         ids[0],
       );
     });
+  });
+
+  it("asks for the relay grant with a Bearer authorization header", async () => {
+    const relay = createWebClientsRelay({
+      env: {},
+      installId: () => "install-test",
+      isConnected: () => true,
+    });
+
+    await relay.ensureOrigin("member-token");
+
+    expect(vi.mocked(ensureScopedTunnel)).toHaveBeenCalledWith(
+      "install-test",
+      "web-clients",
+      "Bearer member-token",
+      expect.objectContaining({ onEnded: expect.any(Function) }),
+    );
   });
 });

@@ -1,13 +1,10 @@
 import { invalidateSwarmSponsorshipAllowance } from "@/lib/swarm-sponsorship-allowance-store";
 import { notifyMCPJamLimitError } from "@/lib/mcpjam-limit";
-import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 /**
  * Running step of the New swarm create flow.
  *
- * One row per launched goal, one column per client. Each cell is the persona
- * avatar plus a status line (`Running: {goal}` / `Run completed: …`). Cell
- * state prefers the live SSE stream so the grid updates before Convex session
- * rows land.
+ * Goals group conversation rails showing client, execution, and goal grade.
+ * Live SSE lets the rails update before Convex session rows land.
  *
  * Click a session chip to watch its live stream in the right pane
  * (`SwarmLiveStreamPane` — same Trace / Chat / Raw surface as Personas).
@@ -20,16 +17,22 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import {
+  buildAutoTopupDeclinedRefusal,
+  buildSpendBudgetRefusal,
+} from "@/lib/limit-refusal-adapter";
+import { Skeleton } from "@mcpjam/design-system/skeleton";
+import {
+  isCanceledSwarmAttempt,
+} from "./swarm-verdict-presentation";
 import { toast } from "@/lib/toast";
-import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import { isCreditExhaustion } from "@/shared/credit-exhaustion";
 import {
   StopSwarmRunButton,
   useStopSwarmRun,
 } from "@/components/swarms/swarm-stop-run";
-import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { SwarmRunningHero } from "@/components/swarms/swarm-running-hero";
-import { JourneyHostLogoMark } from "@/components/swarms/journey-host-logo";
 import {
   resolveSwarmCellOutcome,
   SwarmLiveStreamPane,
@@ -77,10 +80,11 @@ import {
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { cn } from "@/lib/utils";
 import {
-  SwarmPendingLaunchRows,
+  SwarmPendingLaunchRow,
   type SwarmLaunchRow,
 } from "./swarm-launch-progress";
 import { clientDisplayName } from "@/lib/client-display-name";
+import { SwarmConversationRail } from "./swarm-conversation-rail";
 
 export type SwarmLaunchedRun = {
   runId: string;
@@ -91,7 +95,7 @@ export type SwarmLaunchedRun = {
   avatarShape?: number;
   avatarPalette?: number;
   label: string;
-  /** Goal name shown on each cell (`Running: {goal}`). Falls back to `label`. */
+  /** Goal heading. Falls back to `label`. */
   goalLabel?: string;
 };
 
@@ -133,8 +137,8 @@ type RunningSelection = SwarmMatrixSelection & {
 
 type CellView = {
   outcome: SwarmMatrixCellOutcome | "queued";
-  headline: string;
   verdict?: JourneySessionRow["verdict"];
+  errorCode?: string | null;
 };
 
 type SessionSlot = {
@@ -150,7 +154,7 @@ type SessionSlot = {
   view: CellView;
 };
 
-/** Goal text for a cell. `label` is "Persona · Goal" at launch; prefer the
+/** Goal heading. `label` is "Persona · Goal" at launch; prefer the
  * dedicated field when present so a name that itself contains " · " stays intact. */
 export function swarmRunGoalLabel(
   run: Pick<SwarmLaunchedRun, "label" | "goalLabel">,
@@ -170,58 +174,22 @@ export function swarmRunningTitle(args: {
   allTerminal: boolean;
   succeeded: number;
   rateLimited: number;
-  done: number;
-  total: number;
+  total?: number;
   /** This viewer pressed Stop run and the wave has settled. */
   stopped?: boolean;
+  /** Wave stopped mid-run because of an organization account limit. */
+  limitStopped?: boolean;
 }): string {
-  // Progress count while anything ran; succeeded-count when the wave produced
-  // no session — "failed 15 of 15" would count refusals as sessions.
-  const shown =
-    !args.allTerminal || args.succeeded > 0 ? args.done : args.succeeded;
-  const count = args.total > 0 ? ` ${shown} of ${args.total} sessions` : "";
-  if (!args.allTerminal) return `Swarm running${count}`;
-  if (args.stopped) return `Swarm stopped${count}`;
-  if (args.succeeded > 0) return `Swarm finished${count}`;
-  if (args.rateLimited > 0) return `Swarm could not run${count}`;
-  return `Swarm failed${count}`;
-}
-
-export function swarmCellHeadline(args: {
-  outcome: CellView["outcome"];
-  primary: string;
-  goal: string;
-}): string {
-  const goal = args.goal.trim() || "session";
-  if (args.outcome === "queued" || args.outcome === "pending") {
-    return `Pending: ${goal}`;
+  if (args.allTerminal && args.limitStopped) {
+    return typeof args.total === "number" && args.total > 0
+      ? `Swarm stopped after ${args.succeeded} of ${args.total} sessions`
+      : "Swarm stopped";
   }
-  if (args.outcome === "running") {
-    return `Running: ${goal}`;
-  }
-  if (args.outcome === "succeeded") {
-    const checks = args.primary.match(/^(\d+)\/(\d+) pass$/);
-    return checks && Number(checks[1]) > 0 && checks[1] === checks[2]
-      ? "Run completed: All evaluators passed"
-      : `Run completed: ${goal}`;
-  }
-  if (args.outcome === "rate_limited") {
-    return /\d+\/\d+ pass/.test(args.primary)
-      ? "Run completed: Goal completion had mixed results"
-      : "Execution limited";
-  }
-  if (args.outcome === "failed") {
-    return `Broke: ${goal}`;
-  }
-  return goal;
-}
-
-function avatarState(
-  outcome: CellView["outcome"],
-): "idle" | "running" | "error" {
-  if (outcome === "running" || outcome === "queued") return "running";
-  if (outcome === "failed") return "error";
-  return "idle";
+  if (!args.allTerminal) return "Swarm running";
+  if (args.stopped) return "Swarm stopped";
+  if (args.succeeded > 0) return "Swarm finished";
+  if (args.rateLimited > 0) return "Swarm could not run";
+  return "Swarm failed";
 }
 
 function columnsFromRun(
@@ -462,150 +430,25 @@ function executionFingerprint(execution: unknown): string {
   return execution === undefined ? "" : JSON.stringify(execution);
 }
 
-/**
- * Goal result owns the chip fill; the headline describes execution.
- */
-export function sessionChipTone(args: {
-  outcome: CellView["outcome"];
-  verdict?: JourneySessionRow["verdict"];
-}): string {
-  const goal = args.verdict?.verdict;
-  if (goal === "passed") return "border-success/40 bg-success/10";
-  if (goal === "failed") return "border-destructive/40 bg-destructive/10";
-  if (goal === "inconclusive") return "border-warning/40 bg-warning/10";
-  if (
-    args.verdict &&
-    (args.verdict.grading.state === "queued" ||
-      args.verdict.grading.state === "running")
-  ) {
-    return "border-pending/40 bg-pending/10";
-  }
-  switch (args.outcome) {
-    case "running":
-    case "queued":
-      return "border-primary/40 bg-primary/5";
-    case "rate_limited":
-      return "border-warning/40 bg-warning/10";
-    case "failed":
-      return "border-destructive/40 bg-destructive/10";
-    default:
-      return "border-border/50 bg-muted/15";
-  }
-}
-
-export function sessionGoalResultAttr(
-  verdict?: JourneySessionRow["verdict"],
-): string {
-  return verdict?.verdict ?? "unknown";
-}
-
 export function slotView(args: {
   liveStatus?: SwarmCellLiveStatus;
   session: JourneySessionRow | null;
   attempt?: SwarmAttemptOutcome | null;
+  liveErrorCode?: string;
   runStatus: string;
-  goal: string;
 }): CellView {
-  const { liveStatus, session, attempt, runStatus, goal } = args;
+  const { liveStatus, session, attempt, liveErrorCode, runStatus } = args;
   const outcome = resolveSwarmCellOutcome({
     liveStatus,
     session,
     attempt,
     runStatus,
   });
-
-  if (session?.verdict) {
-    const verdict = session.verdict;
-    const execution = {
-      pending: "pending",
-      running: "running",
-      ran: "succeeded",
-      broke: "failed",
-      limited: "rate_limited",
-      withdrawn: "failed",
-    } as const;
-    const mapped = execution[verdict.lifecycle];
-    return {
-      outcome: mapped,
-      headline: swarmCellHeadline({
-        outcome: mapped,
-        primary: mapped,
-        goal,
-      }),
-      verdict,
-    };
-  }
-
-  if (outcome === "running") {
-    return {
-      outcome: "running",
-      headline: swarmCellHeadline({
-        outcome: "running",
-        primary: "running",
-        goal,
-      }),
-    };
-  }
-  if (outcome === "pending" && runStatus === "running") {
-    return {
-      outcome: "queued",
-      headline: swarmCellHeadline({
-        outcome: "queued",
-        primary: "queued",
-        goal,
-      }),
-    };
-  }
-  if (outcome === "pending") {
-    return {
-      outcome: "pending",
-      headline: swarmCellHeadline({
-        outcome: "pending",
-        primary: "…",
-        goal,
-      }),
-    };
-  }
-
-  // Execution refusal remains distinct from a measured goal result.
-  if (outcome === "rate_limited") {
-    return {
-      outcome: "rate_limited",
-      headline: swarmCellHeadline({
-        outcome: "rate_limited",
-        primary: "limited",
-        goal,
-      }),
-    };
-  }
-  if (outcome === "failed" && (session?.messageCount ?? 0) === 0) {
-    return {
-      outcome: "failed",
-      headline: swarmCellHeadline({
-        outcome: "failed",
-        primary: "failed",
-        goal,
-      }),
-    };
-  }
-
-  if (outcome === "failed") {
-    return {
-      outcome: "failed",
-      headline: swarmCellHeadline({
-        outcome: "failed",
-        primary: "failed",
-        goal,
-      }),
-    };
-  }
   return {
-    outcome: "succeeded",
-    headline: swarmCellHeadline({
-      outcome: "succeeded",
-      primary: "done",
-      goal,
-    }),
+    outcome:
+      outcome === "pending" && runStatus === "running" ? "queued" : outcome,
+    verdict: session?.verdict,
+    errorCode: attempt?.errorCode ?? liveErrorCode,
   };
 }
 
@@ -623,7 +466,6 @@ function collectSessionSlots(args: {
   const target = snap.targets.find((entry) => entry.key === columnKey);
   if (!target) return [];
 
-  const goal = swarmRunGoalLabel(run);
   const slots: SessionSlot[] = [];
 
   // Attempts are claimed with the SAME id the client mints below, so the
@@ -686,8 +528,8 @@ function collectSessionSlots(args: {
         liveStatus: live,
         session,
         attempt,
+        liveErrorCode: fromEnvelope?.errorCode,
         runStatus: snap.status,
-        goal,
       }),
     });
   }
@@ -1016,6 +858,13 @@ export function NewSwarmRunningStep({
   const cancellationRequested =
     runs.some((run) => stoppedRunIds.includes(run.runId)) ||
     Object.values(snapshots).some((run) => run?.cancelRequested);
+  const canceledAttempts = Object.values(snapshots).reduce(
+    (count, run) =>
+      count +
+      run.attempts.filter((attempt) => isCanceledSwarmAttempt(attempt.errorCode))
+        .length,
+    0,
+  );
   const uncanceledSnapshots = Object.entries(snapshots).filter(
     ([runId, run]) => !run.cancelRequested && !stoppedRunIds.includes(runId),
   );
@@ -1032,6 +881,7 @@ export function NewSwarmRunningStep({
     ["failed", "partial", "rate_limited", "stale"].includes(run.status),
   );
   const stopRequestedRef = useRef(false);
+  const accountLimitRef = useRef(false);
 
   // Read through a ref so the effect below depends on `allTerminal` alone:
   // re-running it because a callback's identity changed would clear the
@@ -1062,9 +912,13 @@ export function NewSwarmRunningStep({
     if (!completionAnnouncedRef.current) {
       completionAnnouncedRef.current = true;
       callbacksRef.current.onRunsComplete?.();
-      // A stopped wave already said so ("Run stopped"); calling it complete
-      // would contradict the viewer's own action.
-      if (!stopRequestedRef.current && !cancellationRequested)
+      // A stopped wave already said so ("Run stopped" or LimitNotice); calling
+      // it complete would contradict the stopped state.
+      if (
+        !stopRequestedRef.current &&
+        !cancellationRequested &&
+        !accountLimitRef.current
+      )
         toast.success("Swarm complete!");
     }
     const timer = window.setTimeout(() => {
@@ -1119,8 +973,11 @@ export function NewSwarmRunningStep({
           attempt.errorMessage,
           attempt.errorCode,
           providerLabelForModelId(undefined),
+          undefined,
+          "run-banner",
         );
-        const summary = error.oneLine;
+        const summary =
+          info.code === "mcp_queue_wait_exhausted" ? info.message : error.oneLine;
         // Keyed by what the banner prints, so two codes that read the same
         // sentence count as one line.
         const key = JSON.stringify([attempt.status, summary]);
@@ -1227,7 +1084,6 @@ export function NewSwarmRunningStep({
     let count = 0;
     let message: string | null = null;
     let exhausted = 0;
-    let recovery: CreditRecovery | undefined;
     let held = 0;
     for (const [, snap] of uncanceledSnapshots) {
       for (const attempt of snap.attempts) {
@@ -1265,7 +1121,6 @@ export function NewSwarmRunningStep({
           )
         ) {
           exhausted += 1;
-          recovery ??= attempt.recovery ?? info.recovery;
         }
         // The whole-run finalize writes a code and no message; any sibling
         // that stored the backend's sentence says it better.
@@ -1273,10 +1128,11 @@ export function NewSwarmRunningStep({
       }
     }
     return {
-      accountLimit: count === 0 ? null : { count, message, exhausted, recovery },
+      accountLimit: count === 0 ? null : { count, message, exhausted },
       heldCredits: held === 0 ? null : { count: held },
     };
   }, [snapshots, stoppedRunIds]);
+  accountLimitRef.current = accountLimit !== null;
 
   // Sponsored conversations that ended because MCPJam's platform could not pay
   // for them. Kept apart from the account limit above: nothing here is lifted
@@ -1351,13 +1207,26 @@ export function NewSwarmRunningStep({
 
   const launchNoticeVisible = launchNotice !== null && !launchNoticeDismissed;
   const runById = new Map(runs.map((run) => [run.runId, run]));
-  const matrixRows = launchRows.length > 0
-    ? launchRows.map((planned) => ({
-        key: planned.key,
-        run: planned.runId ? runById.get(planned.runId) : undefined,
-        planned,
-      }))
-    : runs.map((run) => ({ key: run.runId, run, planned: undefined }));
+  const plannedRunIds = new Set(launchRows.map((row) => row.runId));
+  const matrixRows = [
+    ...launchRows.map((planned) => ({
+      key: planned.key,
+      run: planned.runId ? runById.get(planned.runId) : undefined,
+      planned,
+    })),
+    ...runs.filter((run) => !plannedRunIds.has(run.runId))
+      .map((run) => ({ key: run.runId, run, planned: undefined })),
+  ];
+  // Each persona owns its own run. Group the displayed goal while keeping
+  // conversation selection and live state tied to the original run.
+  const rowsByGoal = new Map<string, (typeof matrixRows)[number][]>();
+  for (const row of matrixRows) {
+    const goal = row.planned?.goal.trim() || (row.run && swarmRunGoalLabel(row.run));
+    if (!goal) continue;
+    const bucket = rowsByGoal.get(goal);
+    if (bucket) bucket.push(row);
+    else rowsByGoal.set(goal, [row]);
+  }
   const showIntro =
     chrome === "wizard" ||
     launchNoticeVisible ||
@@ -1370,7 +1239,7 @@ export function NewSwarmRunningStep({
 
   return (
     <div
-      className="flex h-full min-h-0 w-full"
+      className="flex h-full min-h-0 w-full flex-col lg:flex-row"
       data-testid="new-swarm-running-step"
     >
       {runs.map((run) => (
@@ -1393,7 +1262,7 @@ export function NewSwarmRunningStep({
       >
         {showIntro ? (
           <div className="flex flex-wrap items-start gap-3">
-            <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
               {chrome === "wizard" ? (
                 <div className="flex items-start gap-2">
                   <h2
@@ -1408,9 +1277,9 @@ export function NewSwarmRunningStep({
                           allTerminal,
                           succeeded,
                           rateLimited,
-                          done,
                           total,
                           stopped: cancellationRequested && !uncanceledIssues,
+                          limitStopped: allTerminal && accountLimit !== null,
                         })}
                   </h2>
                   <div className="flex shrink-0 items-center gap-2">
@@ -1485,9 +1354,16 @@ export function NewSwarmRunningStep({
                   launch the swarm again to include it.
                 </p>
               ) : null}
+              {canceledAttempts > 0 && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {canceledAttempts === 1
+                    ? "1 attempt canceled."
+                    : `${canceledAttempts} attempts canceled.`}
+                </p>
+              )}
               {providerRateLimit ? (
                 <div
-                  className="rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
+                  className="mb-2 rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
                   data-testid="new-swarm-running-rate-limit"
                   role="status"
                 >
@@ -1498,9 +1374,9 @@ export function NewSwarmRunningStep({
                   </p>
                   <p className="mt-0.5">
                     {providerRateLimit.count === 1
-                      ? "1 session stopped."
-                      : `${providerRateLimit.count} sessions stopped.`}{" "}
-                    Retry again later or switch models.
+                      ? "1 attempt stopped."
+                      : `${providerRateLimit.count} attempts stopped.`}{" "}
+                    Retry later or switch models.
                   </p>
                 </div>
               ) : null}
@@ -1566,61 +1442,86 @@ export function NewSwarmRunningStep({
               ) : null}
               {/* Account limits remain visible even when another cause failed. */}
               {accountLimit ? (
-                <div
-                  className="rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
-                  data-testid="new-swarm-running-account-limit"
-                  role="status"
-                >
-                  <p className="font-medium">
-                    {accountLimit.exhausted > 0 && allTerminal
-                      ? `Stopped after ${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions because you do not have enough credits to complete this run. Add credits and run it again.`
-                      : "Sessions stopped at an organization usage limit."}
-                  </p>
-                  <p className="mt-0.5">
-                    {`${uncanceledTotals.succeeded} completed, ${Math.max(
-                      0,
-                      uncanceledTotals.failed +
-                        uncanceledTotals.rateLimited -
-                        accountLimit.count -
-                        (heldCredits?.count ?? 0) -
-                        (providerRateLimit?.count ?? 0),
-                    )} failed, ${
-                      accountLimit.count
-                    } stopped at an organization usage limit${
-                      providerRateLimit
-                        ? `, ${providerRateLimit.count} stopped at a provider limit`
-                        : ""
-                    }${heldCredits ? `, ${heldCredits.count} held` : ""}.`}
-                  </p>
-                  <p className="mt-0.5">
-                    {accountLimit.exhausted > 0
-                      ? `${SWARM_INSUFFICIENT_CREDITS_COPY} Swarm generation requires MCPJam credits even when you use your own API key.`
-                      : (accountLimit.message ??
-                        "Review your organization's usage limits before retrying.")}
-                  </p>
-                  {accountLimit.exhausted > 0 && (
-                    <p className="mt-0.5">
-                      Completed results are saved. Buying credits does not
-                      automatically restart this run.
-                    </p>
-                  )}
-                  {accountLimit.exhausted > 0 && (
-                    <Button
-                      variant="link"
-                      onClick={() =>
-                        notifyMCPJamLimitError({
-                          code: "mcpjam_rate_limit",
-                          organizationId,
-                          surface: "swarm",
-                          recovery: accountLimit.recovery,
-                          userInitiated: true,
-                        })
+                accountLimit.exhausted > 0 ||
+                (accountLimit.message &&
+                  /spend\s*budget|spend(?:ing)?\s*(?:cap|limit)/i.test(
+                    accountLimit.message,
+                  )) ? (
+                  <div
+                    data-testid="new-swarm-running-account-limit"
+                    role="status"
+                  >
+                    <SurfaceLimitNotice
+                      refusal={
+                        accountLimit.exhausted === 0 && accountLimit.message
+                          ? buildSpendBudgetRefusal({
+                              summary: accountLimit.message,
+                            })
+                          : accountLimit.message &&
+                              /auto[- ]?reload|declined/i.test(
+                                accountLimit.message,
+                              )
+                            ? buildAutoTopupDeclinedRefusal()
+                            : {
+                                version: 2,
+                                code: "INSUFFICIENT_CREDITS",
+                                category: "credits",
+                                title: "Out of MCPJam credits",
+                                summary: `${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions finished and were saved. The other ${accountLimit.count} stopped because your organization ran out of MCPJam credits.`,
+                                ...(uncanceledTotals.total -
+                                  uncanceledTotals.succeeded ===
+                                accountLimit.count
+                                  ? {
+                                      facts: {
+                                        used: uncanceledTotals.succeeded,
+                                        cap: uncanceledTotals.total,
+                                        unit: "sessions",
+                                      },
+                                    }
+                                  : {}),
+                                recovery: {
+                                  version: 2,
+                                  actor: "owner_or_admin",
+                                  primaryAction: "upgrade_plan",
+                                  secondaryAction: "buy_credits",
+                                },
+                              }
                       }
-                    >
-                      View credit options
-                    </Button>
-                  )}
-                </div>
+                      activity="swarms"
+                      organizationId={organizationId}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className="rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
+                    data-testid="new-swarm-running-account-limit"
+                    role="status"
+                  >
+                    <p className="font-medium">
+                      Sessions stopped at an organization usage limit.
+                    </p>
+                    <p className="mt-0.5">
+                      {`${uncanceledTotals.succeeded} completed, ${Math.max(
+                        0,
+                        uncanceledTotals.failed +
+                          uncanceledTotals.rateLimited -
+                          accountLimit.count -
+                          (heldCredits?.count ?? 0) -
+                          (providerRateLimit?.count ?? 0),
+                      )} failed, ${
+                        accountLimit.count
+                      } stopped at an organization usage limit${
+                        providerRateLimit
+                          ? `, ${providerRateLimit.count} stopped at a provider limit`
+                          : ""
+                      }${heldCredits ? `, ${heldCredits.count} held` : ""}.`}
+                    </p>
+                    <p className="mt-0.5">
+                      {accountLimit.message ??
+                        "Review your organization's usage limits before retrying."}
+                    </p>
+                  </div>
+                )
               ) : null}
 
               {bannerFailure ? (
@@ -1663,6 +1564,10 @@ export function NewSwarmRunningStep({
               {chrome === "wizard" ? (
                 <>
                   <SwarmRunningHero
+                    stopped={
+                      allTerminal &&
+                      (cancellationRequested || accountLimit !== null)
+                    }
                     className={cn(
                       "pt-3",
                       allTerminal ? "justify-end" : "justify-start",
@@ -1674,24 +1579,51 @@ export function NewSwarmRunningStep({
                         {runs.length} of {launchRows.length} goals started
                       </p>
                     ) : (
-                      <>
-                        <div
-                          className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-                          role="progressbar"
-                          aria-valuenow={Math.round(progress * 100)}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          data-testid="new-swarm-running-progress"
-                        >
-                          <div
-                            className="h-full rounded-full bg-primary transition-[width] duration-500"
-                            style={{ width: `${Math.round(progress * 100)}%` }}
-                          />
-                        </div>
-                        <span className="shrink-0 text-xs text-foreground">
-                          {`${Math.round(progress * 100)}%`}
-                        </span>
-                      </>
+                      (() => {
+                        const stoppedCount = accountLimit?.count ?? 0;
+                        const completedCount =
+                          stoppedCount > 0
+                            ? Math.max(0, done - stoppedCount)
+                            : done;
+                        const barProgress =
+                          stoppedCount > 0 && total > 0
+                            ? Math.min(1, completedCount / total)
+                            : progress;
+                        const barPercent = Math.round(barProgress * 100);
+                        return (
+                          <>
+                            <div
+                              className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+                              role="progressbar"
+                              aria-valuenow={barPercent}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuetext={
+                                stoppedCount > 0 && total > 0
+                                  ? `${completedCount} done, ${stoppedCount} stopped`
+                                  : `${done} of ${total} attempts finished`
+                              }
+                              data-testid="new-swarm-running-progress"
+                            >
+                              <div
+                                className="h-full rounded-full bg-primary transition-[width] duration-500"
+                                style={{ width: `${barPercent}%` }}
+                              />
+                            </div>
+                            <span className="shrink-0 text-xs text-foreground">
+                              {stoppedCount > 0 && total > 0 ? (
+                                `${completedCount} done, ${stoppedCount} stopped`
+                              ) : (
+                                <>
+                                  {total > 0 &&
+                                    `${done} of ${total} attempts finished · `}
+                                  {`${barPercent}%`}
+                                </>
+                              )}
+                            </span>
+                          </>
+                        );
+                      })()
                     )}
                   </div>
                 </>
@@ -1700,7 +1632,7 @@ export function NewSwarmRunningStep({
           </div>
         ) : null}
 
-        {columns.length === 0 ? (
+        {rowsByGoal.size === 0 ? (
           <p className="text-sm text-muted-foreground">
             Waiting for client targets from the launched runs…
           </p>
@@ -1709,165 +1641,81 @@ export function NewSwarmRunningStep({
             className="overflow-x-auto rounded-xl border border-border/50"
             data-testid="new-swarm-running-matrix"
           >
-            <table className="w-full min-w-[28rem] border-collapse text-left">
-              <thead>
-                <tr className="border-b border-border/40">
-                  {columns.map((column) => (
-                    <th
-                      key={column.key}
-                      className="min-w-[7.5rem] px-2 py-2.5 text-center text-xs font-medium text-muted-foreground"
-                    >
-                      <span className="inline-flex items-center justify-center gap-1.5">
-                        <JourneyHostLogoMark
-                          label={
-                            (column.hostId
-                              ? hostById.get(column.hostId)?.name
-                              : undefined) ?? column.label
-                          }
-                        />
-                        <span className="flex min-w-0 flex-col items-start leading-tight">
-                          <span className="truncate">{column.label}</span>
-                          {column.detail ? (
-                            <span
-                              className="truncate text-[11px] font-normal text-muted-foreground/80"
-                              data-testid="new-swarm-running-column-model"
-                            >
-                              {column.detail}
-                            </span>
-                          ) : null}
-                        </span>
+            {Array.from(rowsByGoal, ([goal, rows]) => {
+              const progressRows = rows.flatMap(({ run }) => (
+                run && snapshots[run.runId] ? [snapshots[run.runId]] : []
+              ));
+              const showProgress = progressRows.length === rows.length;
+              const totalAttempts = progressRows.reduce((total, snap) => total + snap.summaryTotal, 0);
+              const finished = progressRows.reduce((total, snap) => total + snap.summaryDone, 0);
+              const canceled = progressRows.reduce((total, snap) => total +
+                snap.attempts.filter((attempt) => isCanceledSwarmAttempt(attempt.errorCode)).length, 0);
+              return (
+                <section
+                  key={goal}
+                  aria-label={goal}
+                  className="border-b last:border-0"
+                  data-testid="new-swarm-running-persona-row"
+                >
+                  <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b bg-muted/35 px-4 py-2.5">
+                    <h3 className="break-words text-sm font-semibold">{goal}</h3>
+                    {showProgress && (
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {canceled === totalAttempts && canceled > 0
+                          ? `${canceled}/${totalAttempts} canceled`
+                          : `${finished - canceled}/${totalAttempts} finished`}
+                        {canceled > 0 && canceled < totalAttempts && ` · ${canceled} canceled`}
                       </span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {matrixRows.map(({ key, run, planned }) => {
-                  if (!run) return planned ? (
-                    <SwarmPendingLaunchRows key={key} rows={[planned]} columns={columns} />
-                  ) : null;
-                  const snap = snapshots[run.runId];
-                  const goal = swarmRunGoalLabel(run);
-
-                  return (
-                    <tr
-                      key={key}
-                      className="border-b border-border/30 last:border-0"
-                      data-testid="new-swarm-running-persona-row"
-                    >
-                      {columns.map((column) => {
-                        const slots = snap
-                          ? collectSessionSlots({
-                              columnKey: column.key,
-                              run,
-                              snap,
-                            })
-                          : [];
-
+                    )}
+                  </header>
+                  <div className="flex flex-wrap gap-2 p-4">
+                    {rows.flatMap(({ key, run, planned }) => {
+                      if (!run) {
+                        return planned ? <SwarmPendingLaunchRow key={key} row={planned} /> : null;
+                      }
+                      if (columns.length === 0) {
                         return (
-                          <td
-                            key={column.key}
-                            className="min-w-[7.5rem] px-2 py-2 align-middle"
-                            data-testid="new-swarm-running-cell"
-                          >
-                            {slots.length === 0 ? (
-                              <div
-                                data-outcome="queued"
-                                aria-label={`Watch ${run.personaName} on ${column.label} session 1`}
-                                className={cn(
-                                  "flex items-center gap-1 rounded-lg border px-2.5 py-2",
-                                  sessionChipTone({ outcome: "queued" }),
-                                )}
-                              >
-                                <PersonaPixelAvatar
-                                  seed={run.personaId}
-                                  shapeIndex={run.avatarShape}
-                                  paletteIndex={run.avatarPalette}
-                                  size="sm"
-                                  state="running"
-                                />
-                                <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
-                                  {swarmCellHeadline({
-                                    outcome: "queued",
-                                    primary: "queued",
-                                    goal,
-                                  })}
-                                </p>
-                              </div>
-                            ) : (
-                              <div className="flex flex-col gap-1">
-                                {slots.map((slot) => {
-                                  const selected =
-                                    selection?.chatSessionId ===
-                                    slot.chatSessionId;
-                                  const goalFailure =
-                                    slot.view.verdict?.verdict === "failed"
-                                      ? "Goal failed"
-                                      : null;
-                                  return (
-                                    <button
-                                      key={slot.chatSessionId}
-                                      type="button"
-                                      data-testid="new-swarm-running-session"
-                                      data-outcome={slot.view.outcome}
-                                      data-goal-result={sessionGoalResultAttr(
-                                        slot.view.verdict,
-                                      )}
-                                      aria-pressed={selected}
-                                      aria-label={`Watch ${
-                                        run.personaName
-                                      } on ${column.label} session ${
-                                        slot.sessionIndex + 1
-                                      }${goalFailure ? `. ${goalFailure}` : ""}`}
-                                      onClick={() =>
-                                        setSelection({
-                                          runId: slot.runId,
-                                          personaId: run.personaId,
-                                          targetKey: slot.targetKey,
-                                          hostId: slot.hostId,
-                                          sessionIndex: slot.sessionIndex,
-                                          chatSessionId: slot.chatSessionId,
-                                        })
-                                      }
-                                      className={cn(
-                                        "flex items-center gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
-                                        "hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                        sessionChipTone({
-                                          outcome: slot.view.outcome,
-                                          verdict: slot.view.verdict,
-                                        }),
-                                        selected &&
-                                          "ring-2 ring-primary ring-offset-1 ring-offset-background",
-                                      )}
-                                    >
-                                      <PersonaPixelAvatar
-                                        seed={slot.personaId}
-                                        shapeIndex={slot.avatarShape}
-                                        paletteIndex={slot.avatarPalette}
-                                        size="sm"
-                                        state={avatarState(slot.view.outcome)}
-                                      />
-                                      <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
-                                        {slot.view.headline}
-                                        {goalFailure && (
-                                          <span className="block font-normal">
-                                            {goalFailure}
-                                          </span>
-                                        )}
-                                      </p>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </td>
+                          <Skeleton key={key} className="h-24 max-w-56 flex-[1_1_11.5rem]" />
                         );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      }
+                      const snap = snapshots[run.runId];
+                      return columns.flatMap((column) => {
+                        const hostLabel = (column.hostId && hostById.get(column.hostId)?.name) || column.label;
+                        if (!snap) {
+                          return (
+                            <SwarmConversationRail
+                              key={`${run.runId}:${column.key}`}
+                              column={column}
+                              hostLabel={hostLabel}
+                              slot={{ ...run, sessionIndex: 0, view: { outcome: "queued" } }}
+                            />
+                          );
+                        }
+                        return collectSessionSlots({ columnKey: column.key, run, snap }).map((slot) => (
+                          <SwarmConversationRail
+                            key={slot.chatSessionId}
+                            slot={slot}
+                            column={column}
+                            hostLabel={hostLabel}
+                            selected={selection?.chatSessionId === slot.chatSessionId}
+                            onSelect={() =>
+                              setSelection({
+                                runId: slot.runId,
+                                personaId: slot.personaId,
+                                targetKey: slot.targetKey,
+                                hostId: slot.hostId,
+                                sessionIndex: slot.sessionIndex,
+                                chatSessionId: slot.chatSessionId,
+                              })
+                            }
+                          />
+                        ));
+                      });
+                    })}
+                  </div>
+                </section>
+              );
+            })}
           </div>
         )}
 
@@ -1878,7 +1726,7 @@ export function NewSwarmRunningStep({
       </div>
 
       <aside
-        className="flex w-[min(32rem,44%)] shrink-0 flex-col border-l border-border/50 bg-muted/10 p-3 sm:p-4"
+        className="flex min-h-0 max-h-[50%] shrink-0 flex-col overflow-y-auto border-t border-border/50 bg-muted/10 p-3 sm:p-4 lg:max-h-none lg:w-[min(32rem,44%)] lg:overflow-hidden lg:border-t-0 lg:border-l"
         data-testid="new-swarm-running-stream"
       >
         <SwarmLiveStreamPane
@@ -1895,9 +1743,11 @@ export function NewSwarmRunningStep({
           // `onLeave`, which threw away the session it was called with and left
           // the viewer on the flat Sessions list hunting for the transcript
           // they had been watching a moment earlier.
-          onOpenCompleted={(session) => {
-            if (!launching) onOpenSession(session.id);
-          }}
+          onOpenCompleted={
+            !launching || chrome === "page"
+              ? (session) => onOpenSession(session.id)
+              : undefined
+          }
           fillHeight
         />
       </aside>
