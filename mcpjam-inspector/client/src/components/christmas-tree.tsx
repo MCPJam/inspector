@@ -18,7 +18,7 @@ export function ChristmasTree({ className }: { className?: string }) {
     <span
       role="img"
       aria-label="Christmas tree"
-      title="Happy holidays from MCPJam!"
+      title="Happy holidays from MCPJam."
       onClick={(e) => {
         e.stopPropagation();
         setShaking(true);
