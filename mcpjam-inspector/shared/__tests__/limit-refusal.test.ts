@@ -456,7 +456,70 @@ describe("resolveLimitPresentation", () => {
     expect(buildLimitCopyMessage(CREDITS_REFUSAL, { plan: "pro" })).toContain(
       "add credits or update our plan",
     );
+    const analysisRefusal: LimitRefusal = {
+      version: 2,
+      code: "ai_analysis_quota_exceeded",
+      category: "plan_limit",
+      title: "Daily AI analysis limit reached",
+      summary:
+        "Automatic AI analysis reached today's limit (12/day on Free, 50/day on Pro); resets daily. Manual analysis is still available.",
+      recovery: {
+        version: 2,
+        primaryAction: "upgrade_plan",
+        secondaryAction: "see_plans",
+        actor: "owner_or_admin",
+      },
+    };
+    expect(buildLimitCopyMessage(analysisRefusal, { plan: "free" })).toContain(
+      "12 automatic AI analyses on the Free plan",
+    );
+    const proAnalysisCopy = buildLimitCopyMessage(analysisRefusal, {
+      plan: "pro",
+    });
+    expect(proAnalysisCopy).not.toMatch(/Free|upgrade/i);
+    expect(proAnalysisCopy).toContain("50 automatic AI analyses");
+    expect(proAnalysisCopy).toContain("Manual analysis is still available");
+
+    for (const plan of ["pro", "team", "enterprise"] as const) {
+      for (const role of ["owner", "member"] as const) {
+        const res = resolveLimitPresentation(analysisRefusal, {
+          plan,
+          role,
+          activity: "evaluate",
+        });
+        expect(res.primaryMove).toBeNull();
+        expect(res.secondaryMove).toBeNull();
+        expect(res.whatHappened).toContain("50/day");
+        expect(res.whatHappened).toContain("resets daily");
+        expect(res.whatHappened).toContain("Manual analysis is still available");
+        expect(res.whatHappened).not.toMatch(/Free|upgrade/i);
+      }
+    }
+
+    const voiceBudgetRefusal: LimitRefusal = {
+      version: 2,
+      code: "voice_budget_exhausted",
+      category: "credits",
+      title: "Out of MCPJam credits",
+      summary: "You've used today's voice budget. Try again in 1h.",
+      facts: { retryAfterMs: 3_600_000 },
+      recovery: {
+        version: 2,
+        primaryAction: "buy_credits",
+        secondaryAction: "upgrade_plan",
+        actor: "owner_or_admin",
+      },
+    };
+    const voiceMember = resolveLimitPresentation(voiceBudgetRefusal, {
+      plan: "free",
+      role: "member",
+      activity: "playground",
+    });
+    expect(voiceMember.whatHappened).toContain("today's voice budget");
+    expect(voiceMember.whatHappened).toContain("Try again in 1h");
+    expect(voiceMember.whatHappened).not.toContain("today's free MCPJam credits");
     expect(
+
       buildLimitCopyMessage({
         ...CREDITS_REFUSAL,
         code: "auto_topup_declined",

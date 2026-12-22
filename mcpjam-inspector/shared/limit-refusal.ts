@@ -614,6 +614,27 @@ export function resolveLimitPresentation(
     };
   }
 
+  // Automatic AI analysis shares the 50/day ceiling across Pro, Team, and
+  // Enterprise, so no paid-plan upgrade or credit purchase raises it.
+  if (
+    refusal.code === "ai_analysis_quota_exceeded" &&
+    ctx.plan !== "free"
+  ) {
+    const label = /session analysis/i.test(refusal.summary)
+      ? "Automatic session analysis"
+      : "Automatic AI analysis";
+    return {
+      tone: "warning",
+      title: refusal.title,
+      whatHappened: `${label} reached today's 50/day limit, which resets daily. Manual analysis is still available.`,
+      primaryMove: null,
+      secondaryMove: null,
+      tertiaryLink: null,
+      retryAfterMs,
+      suppressDialog: false,
+    };
+  }
+
   const hasSwitchHarness = refusal.recovery.secondaryAction === "switch_harness";
 
   if (!manager) {
