@@ -179,6 +179,7 @@ export {
   runEventsConformance,
   startEventsConformanceReceiver,
   previewEventsConformanceActions,
+  resolveAutoEventForMode,
   EVENTS_CHECK_IDS,
   EVENTS_WEBHOOK_CHECK_IDS,
   EVENTS_POLL_CHECK_IDS,

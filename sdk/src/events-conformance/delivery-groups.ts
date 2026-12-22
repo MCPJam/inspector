@@ -40,6 +40,7 @@ export interface DeliveryGroupTarget {
   descriptor: EventDescriptorWire;
   arguments: Record<string, unknown>;
   trigger?: ResolvedConformanceTrigger;
+  waitForEventMs?: number;
 }
 
 export interface RunDeliveryGroupsParams {
@@ -233,12 +234,19 @@ export async function runDeliveryGroups(
     }
 
     if (group.modes.includes("push") && pushTarget) {
+      const groupDelayMs =
+        (group.trigger.kind === "tool" || group.trigger.kind === "url") &&
+        typeof group.trigger.delayMs === "number" &&
+        group.trigger.delayMs > 0
+          ? group.trigger.delayMs
+          : 0;
+      const pushWaitMs = pushTarget.waitForEventMs ?? waitForEventMs;
       pushListener = await preparePushListener({
         manager,
         serverId,
         descriptor: pushTarget.descriptor,
         arguments: pushTarget.arguments,
-        maxLifetimeMs: waitForEventMs + 15_000,
+        maxLifetimeMs: pushWaitMs + groupDelayMs + 15_000,
         signal,
       });
       const streamErr = pushListener.getStreamError();
@@ -314,7 +322,13 @@ export async function runDeliveryGroups(
         continue;
       }
 
-      const deadlineMs = Date.now() + waitForEventMs;
+      const watchStartMs = Date.now();
+      const webhookDeadlineMs =
+        watchStartMs + (mainWebhookState?.target.waitForEventMs ?? waitForEventMs);
+      const pollDeadlineMs =
+        watchStartMs + (pollTarget?.waitForEventMs ?? waitForEventMs);
+      const pushDeadlineMs =
+        watchStartMs + (pushTarget?.waitForEventMs ?? waitForEventMs);
       const triggerDetails: Record<string, unknown> = {
         triggerStatus: entry.status,
         ...(entry.status === "uncertain" ? { triggerUncertain: true } : {}),
@@ -330,7 +344,7 @@ export async function runDeliveryGroups(
             eventName: mainWebhookState.target.descriptor.name,
             baselineObservationCount: webhookBaselineObs,
             baselineRejectionCount: webhookBaselineRej,
-            deadlineMs,
+            deadlineMs: webhookDeadlineMs,
             signal,
           });
           const evidence = gradeWebhookDelivery(
@@ -347,7 +361,7 @@ export async function runDeliveryGroups(
             manager,
             serverId,
             listener: pollListener,
-            deadlineMs,
+            deadlineMs: pollDeadlineMs,
             signal,
           });
           if (watched.status === "delivered" && watched.evidence) {
@@ -395,7 +409,7 @@ export async function runDeliveryGroups(
         })(),
         (async () => {
           if (!readyModes.includes("push") || !pushListener) return;
-          const watched = await pushListener.waitForDelivery(deadlineMs, signal);
+          const watched = await pushListener.waitForDelivery(pushDeadlineMs, signal);
           if (watched.status === "delivered" && watched.evidence) {
             deliveries.push = watched.evidence;
             onProgress?.({
