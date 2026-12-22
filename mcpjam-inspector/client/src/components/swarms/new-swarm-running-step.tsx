@@ -1,6 +1,5 @@
 import { invalidateSwarmSponsorshipAllowance } from "@/lib/swarm-sponsorship-allowance-store";
 import { notifyMCPJamLimitError } from "@/lib/mcpjam-limit";
-import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 /**
  * Running step of the New swarm create flow.
  *
@@ -18,6 +17,11 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import {
+  buildAutoTopupDeclinedRefusal,
+  buildSpendBudgetRefusal,
+} from "@/lib/limit-refusal-adapter";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
   isCanceledSwarmAttempt,
@@ -170,9 +174,17 @@ export function swarmRunningTitle(args: {
   allTerminal: boolean;
   succeeded: number;
   rateLimited: number;
+  total?: number;
   /** This viewer pressed Stop run and the wave has settled. */
   stopped?: boolean;
+  /** Wave stopped mid-run because of an organization account limit. */
+  limitStopped?: boolean;
 }): string {
+  if (args.allTerminal && args.limitStopped) {
+    return typeof args.total === "number" && args.total > 0
+      ? `Swarm stopped after ${args.succeeded} of ${args.total} sessions`
+      : "Swarm stopped";
+  }
   if (!args.allTerminal) return "Swarm running";
   if (args.stopped) return "Swarm stopped";
   if (args.succeeded > 0) return "Swarm finished";
@@ -868,6 +880,7 @@ export function NewSwarmRunningStep({
     ["failed", "partial", "rate_limited", "stale"].includes(run.status),
   );
   const stopRequestedRef = useRef(false);
+  const accountLimitRef = useRef(false);
 
   // Read through a ref so the effect below depends on `allTerminal` alone:
   // re-running it because a callback's identity changed would clear the
@@ -898,9 +911,13 @@ export function NewSwarmRunningStep({
     if (!completionAnnouncedRef.current) {
       completionAnnouncedRef.current = true;
       callbacksRef.current.onRunsComplete?.();
-      // A stopped wave already said so ("Run stopped"); calling it complete
-      // would contradict the viewer's own action.
-      if (!stopRequestedRef.current && !cancellationRequested)
+      // A stopped wave already said so ("Run stopped" or LimitNotice); calling
+      // it complete would contradict the stopped state.
+      if (
+        !stopRequestedRef.current &&
+        !cancellationRequested &&
+        !accountLimitRef.current
+      )
         toast.success("Swarm complete!");
     }
     const timer = window.setTimeout(() => {
@@ -1113,6 +1130,7 @@ export function NewSwarmRunningStep({
       heldCredits: held === 0 ? null : { count: held },
     };
   }, [snapshots, stoppedRunIds]);
+  accountLimitRef.current = accountLimit !== null;
 
   // Sponsored conversations that ended because MCPJam's platform could not pay
   // for them. Kept apart from the account limit above: nothing here is lifted
@@ -1257,7 +1275,9 @@ export function NewSwarmRunningStep({
                           allTerminal,
                           succeeded,
                           rateLimited,
+                          total,
                           stopped: cancellationRequested && !uncanceledIssues,
+                          limitStopped: allTerminal && accountLimit !== null,
                         })}
                   </h2>
                   <div className="flex shrink-0 items-center gap-2">
@@ -1420,60 +1440,86 @@ export function NewSwarmRunningStep({
               ) : null}
               {/* Account limits remain visible even when another cause failed. */}
               {accountLimit ? (
-                <div
-                  className="rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
-                  data-testid="new-swarm-running-account-limit"
-                  role="status"
-                >
-                  <p className="font-medium">
-                    {accountLimit.exhausted > 0 && allTerminal
-                      ? `Stopped after ${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions because you do not have enough credits to complete this run. Add credits and run it again.`
-                      : "Sessions stopped at an organization usage limit."}
-                  </p>
-                  <p className="mt-0.5">
-                    {`${uncanceledTotals.succeeded} completed, ${Math.max(
-                      0,
-                      uncanceledTotals.failed +
-                        uncanceledTotals.rateLimited -
-                        accountLimit.count -
-                        (heldCredits?.count ?? 0) -
-                        (providerRateLimit?.count ?? 0),
-                    )} failed, ${
-                      accountLimit.count
-                    } stopped at an organization usage limit${
-                      providerRateLimit
-                        ? `, ${providerRateLimit.count} stopped at a provider limit`
-                        : ""
-                    }${heldCredits ? `, ${heldCredits.count} held` : ""}.`}
-                  </p>
-                  <p className="mt-0.5">
-                    {accountLimit.exhausted > 0
-                      ? `${SWARM_INSUFFICIENT_CREDITS_COPY} Swarm generation requires MCPJam credits even when you use your own API key.`
-                      : (accountLimit.message ??
-                        "Review your organization's usage limits before retrying.")}
-                  </p>
-                  {accountLimit.exhausted > 0 && (
-                    <p className="mt-0.5">
-                      Completed results are saved. Buying credits does not
-                      automatically restart this run.
-                    </p>
-                  )}
-                  {accountLimit.exhausted > 0 && (
-                    <Button
-                      variant="link"
-                      onClick={() =>
-                        notifyMCPJamLimitError({
-                          code: "mcpjam_rate_limit",
-                          organizationId,
-                          surface: "swarm",
-                          userInitiated: true,
-                        })
+                accountLimit.exhausted > 0 ||
+                (accountLimit.message &&
+                  /spend\s*budget|spend(?:ing)?\s*(?:cap|limit)/i.test(
+                    accountLimit.message,
+                  )) ? (
+                  <div
+                    data-testid="new-swarm-running-account-limit"
+                    role="status"
+                  >
+                    <SurfaceLimitNotice
+                      refusal={
+                        accountLimit.exhausted === 0 && accountLimit.message
+                          ? buildSpendBudgetRefusal({
+                              summary: accountLimit.message,
+                            })
+                          : accountLimit.message &&
+                              /auto[- ]?reload|declined/i.test(
+                                accountLimit.message,
+                              )
+                            ? buildAutoTopupDeclinedRefusal()
+                            : {
+                                version: 2,
+                                code: "INSUFFICIENT_CREDITS",
+                                category: "credits",
+                                title: "Out of MCPJam credits",
+                                summary: `${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions finished and were saved. The other ${accountLimit.count} stopped because your organization ran out of MCPJam credits.`,
+                                ...(uncanceledTotals.total -
+                                  uncanceledTotals.succeeded ===
+                                accountLimit.count
+                                  ? {
+                                      facts: {
+                                        used: uncanceledTotals.succeeded,
+                                        cap: uncanceledTotals.total,
+                                        unit: "sessions",
+                                      },
+                                    }
+                                  : {}),
+                                recovery: {
+                                  version: 2,
+                                  actor: "owner_or_admin",
+                                  primaryAction: "upgrade_plan",
+                                  secondaryAction: "buy_credits",
+                                },
+                              }
                       }
-                    >
-                      View credit options
-                    </Button>
-                  )}
-                </div>
+                      activity="swarms"
+                      organizationId={organizationId}
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className="rounded-md border border-warning bg-warning/20 px-3 py-2 text-sm text-warning-foreground"
+                    data-testid="new-swarm-running-account-limit"
+                    role="status"
+                  >
+                    <p className="font-medium">
+                      Sessions stopped at an organization usage limit.
+                    </p>
+                    <p className="mt-0.5">
+                      {`${uncanceledTotals.succeeded} completed, ${Math.max(
+                        0,
+                        uncanceledTotals.failed +
+                          uncanceledTotals.rateLimited -
+                          accountLimit.count -
+                          (heldCredits?.count ?? 0) -
+                          (providerRateLimit?.count ?? 0),
+                      )} failed, ${
+                        accountLimit.count
+                      } stopped at an organization usage limit${
+                        providerRateLimit
+                          ? `, ${providerRateLimit.count} stopped at a provider limit`
+                          : ""
+                      }${heldCredits ? `, ${heldCredits.count} held` : ""}.`}
+                    </p>
+                    <p className="mt-0.5">
+                      {accountLimit.message ??
+                        "Review your organization's usage limits before retrying."}
+                    </p>
+                  </div>
+                )
               ) : null}
 
               {bannerFailure ? (
@@ -1516,6 +1562,10 @@ export function NewSwarmRunningStep({
               {chrome === "wizard" ? (
                 <>
                   <SwarmRunningHero
+                    stopped={
+                      allTerminal &&
+                      (cancellationRequested || accountLimit !== null)
+                    }
                     className={cn(
                       "pt-3",
                       allTerminal ? "justify-end" : "justify-start",
@@ -1527,26 +1577,51 @@ export function NewSwarmRunningStep({
                         {runs.length} of {launchRows.length} goals started
                       </p>
                     ) : (
-                      <>
-                        <div
-                          className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-                          role="progressbar"
-                          aria-valuenow={Math.round(progress * 100)}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuetext={`${done} of ${total} attempts finished`}
-                          data-testid="new-swarm-running-progress"
-                        >
-                          <div
-                            className="h-full rounded-full bg-primary transition-[width] duration-500"
-                            style={{ width: `${Math.round(progress * 100)}%` }}
-                          />
-                        </div>
-                        <span className="shrink-0 text-xs text-foreground">
-                          {total > 0 && `${done} of ${total} attempts finished · `}
-                          {`${Math.round(progress * 100)}%`}
-                        </span>
-                      </>
+                      (() => {
+                        const stoppedCount = accountLimit?.count ?? 0;
+                        const completedCount =
+                          stoppedCount > 0
+                            ? Math.max(0, done - stoppedCount)
+                            : done;
+                        const barProgress =
+                          stoppedCount > 0 && total > 0
+                            ? Math.min(1, completedCount / total)
+                            : progress;
+                        const barPercent = Math.round(barProgress * 100);
+                        return (
+                          <>
+                            <div
+                              className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+                              role="progressbar"
+                              aria-valuenow={barPercent}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuetext={
+                                stoppedCount > 0 && total > 0
+                                  ? `${completedCount} done, ${stoppedCount} stopped`
+                                  : `${done} of ${total} attempts finished`
+                              }
+                              data-testid="new-swarm-running-progress"
+                            >
+                              <div
+                                className="h-full rounded-full bg-primary transition-[width] duration-500"
+                                style={{ width: `${barPercent}%` }}
+                              />
+                            </div>
+                            <span className="shrink-0 text-xs text-foreground">
+                              {stoppedCount > 0 && total > 0 ? (
+                                `${completedCount} done, ${stoppedCount} stopped`
+                              ) : (
+                                <>
+                                  {total > 0 &&
+                                    `${done} of ${total} attempts finished · `}
+                                  {`${barPercent}%`}
+                                </>
+                              )}
+                            </span>
+                          </>
+                        );
+                      })()
                     )}
                   </div>
                 </>

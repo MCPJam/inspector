@@ -103,6 +103,37 @@ describe("Replay tool calls in Set up run", () => {
     });
   });
 
+  it("keeps mode: frozen when clicking Try again after a 429 throttle on Replay tool calls", async () => {
+    const user = userEvent.setup();
+    const onStart = vi
+      .fn()
+      .mockRejectedValueOnce({
+        code: "mcpjam_rate_limit",
+        status: 429,
+        retryAfterMs: 10,
+        message: "Too many requests. Try again in 10ms.",
+      })
+      .mockResolvedValueOnce(undefined);
+    renderSheet([caseOf("one", recorded)], onStart);
+
+    await user.click(screen.getByRole("button", { name: "Replay tool calls" }));
+    expect(onStart).toHaveBeenNthCalledWith(1, expect.anything(), {
+      iterationOverride: 1,
+      throwOnFailure: true,
+      mode: "frozen",
+    });
+
+    const retryButton = await screen.findByRole("button", {
+      name: /^Try again$/i,
+    });
+    await user.click(retryButton);
+    expect(onStart).toHaveBeenNthCalledWith(2, expect.anything(), {
+      iterationOverride: 1,
+      throwOnFailure: true,
+      mode: "frozen",
+    });
+  });
+
   it("counts every case that needs a model", () => {
     renderSheet([
       caseOf("one", recorded),

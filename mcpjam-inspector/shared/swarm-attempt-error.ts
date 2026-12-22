@@ -140,7 +140,7 @@ export const MCPJAM_LIMIT_PHRASES: readonly RegExp[] = [
  * the sentence; these three do.
  */
 const EXHAUSTION_ONLY_CODES =
-  /\b(?:mcpjam_rate_limit|org_rate_limit|billing_limit_reached)\b/i;
+  /\b(?:org_rate_limit|billing_limit_reached)\b/i;
 
 /**
  * Does this text state an exhaustion once the held-credits sentence is taken
