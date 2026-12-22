@@ -7467,6 +7467,7 @@ export function PlaygroundMain({
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
                               code={errorMessage.code}
+                              recovery={errorMessage.recovery}
                               statusCode={errorMessage.statusCode}
                               isRetryable={errorMessage.isRetryable}
                               isMCPJamPlatformError={
@@ -7543,6 +7544,7 @@ export function PlaygroundMain({
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
                               code={errorMessage.code}
+                              recovery={errorMessage.recovery}
                               statusCode={errorMessage.statusCode}
                               isRetryable={errorMessage.isRetryable}
                               isMCPJamPlatformError={
@@ -7754,6 +7756,7 @@ export function PlaygroundMain({
                       message={errorMessage.message}
                       errorDetails={errorMessage.details}
                       code={errorMessage.code}
+                      recovery={errorMessage.recovery}
                       statusCode={errorMessage.statusCode}
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
@@ -8118,6 +8121,7 @@ export function PlaygroundMain({
                           message={errorMessage.message}
                           errorDetails={errorMessage.details}
                           code={errorMessage.code}
+                          recovery={errorMessage.recovery}
                           statusCode={errorMessage.statusCode}
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
@@ -8583,6 +8587,7 @@ export function PlaygroundMain({
                                   message={errorMessage.message}
                                   errorDetails={errorMessage.details}
                                   code={errorMessage.code}
+                                  recovery={errorMessage.recovery}
                                   statusCode={errorMessage.statusCode}
                                   isRetryable={errorMessage.isRetryable}
                                   isMCPJamPlatformError={

@@ -6,6 +6,7 @@ import {
   reduceEvalStreamEvent,
   type EvalStreamState,
 } from "@/components/evals/eval-stream-reducer";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type { EvalStreamEvent } from "@/shared/eval-stream-events";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import {
@@ -37,6 +38,8 @@ export type SwarmLiveSessionState = {
    * MCPJam's own wait or limit by its code reads it here until the row lands.
    */
   errorCode?: string;
+  /** The credit refusal's structured step, when a terminal event carried one. */
+  recovery?: CreditRecovery;
   /**
    * Run-visible setup notes for this session (today: a built-in tool the
    * resolver deliberately did not advertise). Not errors — the session is
@@ -142,6 +145,9 @@ export function reduceSwarmStreamEvent(
         attemptStatus: status,
         ...(event.errorMessage ? { errorMessage: event.errorMessage } : {}),
         ...(event.errorCode ? { errorCode: event.errorCode } : {}),
+        ...(event.type === "attempt_status" && event.recovery
+          ? { recovery: event.recovery }
+          : {}),
       };
       break;
     }
@@ -281,6 +287,9 @@ export function useJourneyRunStream(
               ...(wave ? { swarmRunGroupId: wave } : {}),
               ...(organization ? { organizationId: organization } : {}),
               message: event.errorMessage,
+              ...(event.type === "attempt_status" && event.recovery
+                ? { recovery: event.recovery }
+                : {}),
               surface: "swarm",
             });
           } else if (event.type === "error") {

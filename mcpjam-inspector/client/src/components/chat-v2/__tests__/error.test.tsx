@@ -572,6 +572,64 @@ describe("ErrorBox declined card", () => {
   });
 });
 
+
+describe("ErrorBox spend budget", () => {
+  const budgetUrl = "https://app.mcpjam.com/organizations/org_paid/budget";
+  const memberRefusal = (recovery?: Record<string, unknown>) =>
+    JSON.stringify({
+      ok: false,
+      code: "spend_budget_reached",
+      limitKind: "total",
+      error: "This organization's spend budget is reached.",
+      refusalReason: "budget_reached",
+      ...(recovery ? { recovery } : {}),
+    });
+  const renderFormatted = (error: string) => {
+    const formatted = formatErrorMessage(error)!;
+    render(
+      <ErrorBox
+        message={formatted.message}
+        errorDetails={formatted.details}
+        code={formatted.code}
+        recovery={formatted.recovery}
+        isRetryable={formatted.isRetryable}
+      />,
+    );
+  };
+
+  it("shows a member the refusal's raise-budget step with its link", () => {
+    renderFormatted(
+      memberRefusal({
+        version: 1,
+        reason: "budget_reached",
+        action: "raise_budget",
+        actor: "owner_or_admin",
+        url: budgetUrl,
+      }),
+    );
+    expect(
+      screen.getByText("Organization spend limit reached"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Only an organization owner or admin can raise the spend budget\. Send them this link:/,
+      ),
+    ).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: budgetUrl });
+    expect(link).toHaveAttribute("href", budgetUrl);
+    // Opening in place would navigate away from the conversation.
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows only the refusal's own sentence when it has no recovery", () => {
+    renderFormatted(memberRefusal());
+    expect(
+      screen.getByText("This organization's spend budget is reached."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+});
+
 describe("ErrorBox billing banner actions", () => {
   const actions = () => billingAction.mock.calls.map(([input]) => input.action);
 
