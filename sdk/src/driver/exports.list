@@ -1182,6 +1182,7 @@
 .:scenarioContentHash	not-applicable undocumented
 .:scorableOAuthIds	not-applicable undocumented
 .:scoreFromAppsResult	app-internal
+.:scoreFromEventsResult	app-internal
 .:scoreFromOAuthResult	app-internal
 .:scoreFromProtocolResult	app-internal
 .:scoreFromTasksResult	app-internal
@@ -1944,6 +1945,7 @@ browser:sanitizeTraceErrorMessage	not-applicable JavaScript runtime entry point
 browser:scanXMcpHeaderDeclarations	not-applicable JavaScript runtime entry point
 browser:scorableOAuthIds	not-applicable JavaScript runtime entry point
 browser:scoreFromAppsResult	not-applicable JavaScript runtime entry point
+browser:scoreFromEventsResult	not-applicable JavaScript runtime entry point
 browser:scoreFromOAuthResult	not-applicable JavaScript runtime entry point
 browser:scoreFromProtocolResult	not-applicable JavaScript runtime entry point
 browser:scoreFromTasksResult	not-applicable JavaScript runtime entry point
