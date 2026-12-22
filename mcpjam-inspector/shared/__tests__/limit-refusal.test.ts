@@ -454,7 +454,12 @@ describe("resolveLimitPresentation", () => {
   });
 
   it("renders exact approved member copy, Team Enterprise sales link, and Enterprise Playground BYOK", () => {
-    const p1FreeMember = resolveLimitPresentation(CREDITS_REFUSAL, {
+    const exhaustedCredits: LimitRefusal = {
+      ...CREDITS_REFUSAL,
+      summary: "You are out of MCPJam credits.",
+      facts: { available: 0 },
+    };
+    const p1FreeMember = resolveLimitPresentation(exhaustedCredits, {
       plan: "free",
       role: "member",
       activity: "playground",
@@ -463,13 +468,23 @@ describe("resolveLimitPresentation", () => {
       "You've used today's free MCPJam credits, and they reset daily. Adding your own API key covers model calls in Playground. Or, requesting an upgrade emails whoever manages billing.",
     );
 
-    const p1PaidMember = resolveLimitPresentation(CREDITS_REFUSAL, {
+    const p1PaidMember = resolveLimitPresentation(exhaustedCredits, {
       plan: "pro",
       role: "member",
       activity: "playground",
     });
     expect(p1PaidMember.whatHappened).toBe(
       "You've used this month's MCPJam credits. Adding your own API key covers model calls in Playground. Or, requesting credits emails whoever manages billing.",
+    );
+
+    const shortfallMember = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "team",
+      role: "member",
+      activity: "playground",
+    });
+    expect(shortfallMember.whatHappened).toContain("40 credits left");
+    expect(shortfallMember.whatHappened).not.toContain(
+      "used this month's MCPJam credits",
     );
 
     const p2PgMember = resolveLimitPresentation(
@@ -488,7 +503,7 @@ describe("resolveLimitPresentation", () => {
       "Your organization's card was declined, so automatic refills are paused. Asking to update the card emails whoever manages billing.",
     );
 
-    const e1aFreeMember = resolveLimitPresentation(CREDITS_REFUSAL, {
+    const e1aFreeMember = resolveLimitPresentation(exhaustedCredits, {
       plan: "free",
       role: "member",
       activity: "evaluate",
