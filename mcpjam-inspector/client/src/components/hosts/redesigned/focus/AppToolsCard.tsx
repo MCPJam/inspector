@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Switch } from "@mcpjam/design-system/switch";
 import {
   Tooltip,
@@ -16,18 +16,11 @@ type Draft = HostConfigInputV2;
 type DraftChange = (updater: (prev: Draft) => Draft) => void;
 type AppToolsKey = "mcpApps" | "webmcp";
 
-/**
- * Remembers that the client recorded a measured `true`. Switching off leaves
- * only `false` in the draft, so the `true` has to come back from here when the
- * switch goes on again. Mount the card keyed by client so it never carries
- * over to another one.
- */
-function useMeasuredTrue(stored: boolean | undefined): boolean {
-  const [measuredTrue, setMeasuredTrue] = useState(stored === true);
-  useEffect(() => {
-    if (stored === true) setMeasuredTrue(true);
-  }, [stored]);
-  return measuredTrue;
+// The saved snapshot survives tab switches. Standalone editors without a
+// snapshot use the draft they mounted with.
+function useSavedProfile(draft: Draft, savedDraft?: Draft) {
+  const [initial] = useState(draft.mcpProfile);
+  return savedDraft ? savedDraft.mcpProfile : initial;
 }
 
 /**
@@ -97,9 +90,9 @@ export function CapabilitySwitchRow({
   return (
     <div className="flex items-center justify-between gap-3 px-3.5 py-2">
       <span className="text-[12px]">{label}</span>
-      {stored === undefined ? (
-        <Tooltip>
-          <TooltipTrigger asChild>{toggle}</TooltipTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>{toggle}</TooltipTrigger>
+        {stored === undefined && (
           <TooltipContent
             variant="muted"
             side="top"
@@ -108,10 +101,8 @@ export function CapabilitySwitchRow({
           >
             Not yet tested on this client. On by default.
           </TooltipContent>
-        </Tooltip>
-      ) : (
-        toggle
-      )}
+        )}
+      </Tooltip>
     </div>
   );
 }
@@ -124,16 +115,19 @@ export function CapabilitySwitchRow({
  */
 export function AppToolsCard({
   draft,
+  savedDraft,
   onDraftChange,
 }: {
   draft: Draft;
+  savedDraft?: Draft;
   onDraftChange: DraftChange;
 }) {
   const stored = draft.mcpProfile?.apps?.appTools;
   const mcpAppsMeasured = useCatalogFieldHasData("appTools.mcpApps");
   const webmcpMeasured = useCatalogFieldHasData("appTools.webmcp");
-  const mcpAppsTrue = useMeasuredTrue(stored?.mcpApps);
-  const webmcpTrue = useMeasuredTrue(stored?.webmcp);
+  const saved = useSavedProfile(draft, savedDraft)?.apps?.appTools;
+  const mcpAppsTrue = saved?.mcpApps === true;
+  const webmcpTrue = saved?.webmcp === true;
   const showMcpApps = mcpAppsMeasured || stored?.mcpApps !== undefined;
   const showWebmcp = webmcpMeasured || stored?.webmcp !== undefined;
   if (!showMcpApps && !showWebmcp) return null;
@@ -180,14 +174,16 @@ export function AppToolsCard({
  */
 export function WebmcpCard({
   draft,
+  savedDraft,
   onDraftChange,
 }: {
   draft: Draft;
+  savedDraft?: Draft;
   onDraftChange: DraftChange;
 }) {
   const stored = draft.mcpProfile?.webmcp;
   const measured = useCatalogFieldHasData("webmcp");
-  const measuredTrue = useMeasuredTrue(stored);
+  const measuredTrue = useSavedProfile(draft, savedDraft)?.webmcp === true;
   if (!measured && stored === undefined) return null;
   return (
     <section

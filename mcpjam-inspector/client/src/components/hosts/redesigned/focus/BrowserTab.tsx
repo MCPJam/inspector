@@ -17,6 +17,7 @@ import { WebmcpCard } from "./AppToolsCard";
 export function BrowserTab({
   projectId,
   hostId,
+  savedDraft,
   draft,
   onDraftChange,
   readOnly = false,
@@ -26,6 +27,7 @@ export function BrowserTab({
   /** The saved client, for a web client's accounts. */
   hostId?: string;
   draft: HostConfigInputV2;
+  savedDraft?: HostConfigInputV2;
   onDraftChange: (
     updater: (prev: HostConfigInputV2) => HostConfigInputV2,
   ) => void;
@@ -109,7 +111,7 @@ export function BrowserTab({
       </FocusBlock>
       <fieldset disabled={readOnly} className="contents">
         <WebmcpCard
-          // Keyed by client: the card remembers a measured `true`.
+          savedDraft={savedDraft}
           key={hostId}
           draft={draft}
           onDraftChange={onDraftChange}

@@ -56,6 +56,7 @@ import { parseModelContextPolicyDoc } from "@/lib/client-config-v2-model-context
 
 interface AppsExtensionTabProps {
   draft: HostConfigInputV2;
+  savedDraft?: HostConfigInputV2;
   onDraftChange: (
     updater: (prev: HostConfigInputV2) => HostConfigInputV2
   ) => void;
@@ -2247,6 +2248,7 @@ function PluginExtensionsCard({
 }
 
 export function AppsExtensionTab({
+  savedDraft,
   draft,
   onDraftChange,
   focusSubKey: _focusSubKey,
@@ -2292,7 +2294,11 @@ export function AppsExtensionTab({
           draft={draft}
           onDraftChange={onDraftChange}
         />
-        <AppToolsCard draft={draft} onDraftChange={onDraftChange} />
+        <AppToolsCard
+          draft={draft}
+          savedDraft={savedDraft}
+          onDraftChange={onDraftChange}
+        />
         <MessageContentCard draft={draft} onDraftChange={onDraftChange} />
         <WidgetToolResultsCard draft={draft} onDraftChange={onDraftChange} />
       </fieldset>

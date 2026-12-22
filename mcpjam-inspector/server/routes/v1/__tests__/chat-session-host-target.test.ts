@@ -2266,6 +2266,20 @@ describe("browser turn integration", () => {
     expect(sessionBrowser.provisionConversationBrowser).not.toHaveBeenCalled();
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
   });
+  it("honors the client WebMCP switch when attaching the browser", async () => {
+    const input = browserFixture();
+    resolveEnvironmentForRuntimeMock.mockResolvedValue(environmentSpec({
+      builtInToolIds: ["browser"],
+      browserToolPolicy: { mode: "allow_all" },
+      modelId: MODEL,
+      mcpProfile: { profileVersion: 1, webmcp: false },
+    }));
+    expect((await turn(input)).status).toBe(200);
+    expect(browserRegistry.resolveHostTools).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ browserWebmcp: false, browserSessionHandle: expect.anything() }),
+    );
+  });
   it("provisions before engine execution and strips screenshots from persistence and response", async () => {
     const input = browserFixture();
     runUnifiedAssistantTurnMock.mockImplementation(async args => {

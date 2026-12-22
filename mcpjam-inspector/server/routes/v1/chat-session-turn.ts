@@ -1,5 +1,6 @@
 import { approvalMessages, durableApprovalProxyError, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
 import { apiTurnFormOptions, readApiTurnInput, registerApiTurnInputs, type ApiInputResume } from "./chat-turn-inputs.js";
+import { webmcpPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
@@ -1523,6 +1524,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         chatSessionId: runtimeChatSessionId,
       });
       const context: BuiltInToolContext = {
+        ...(webmcpPolicyFromMcpProfile(target.host?.runtimeConfig?.mcpProfile)
+          ? {}
+          : { browserWebmcp: false }),
         // The harness box is acquired after the browser attaches, so its apps
         // are resolved when the agent first opens a localhost page.
         ...(engine.kind === "harness"

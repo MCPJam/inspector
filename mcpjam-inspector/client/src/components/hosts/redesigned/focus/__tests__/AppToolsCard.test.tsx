@@ -17,7 +17,8 @@ function renderCards(initial?: Partial<HostConfigInputV2>) {
   const draftRef: { current: HostConfigInputV2 } = {
     current: emptyHostConfigInputV2({ hostStyle: "claude", ...initial }),
   };
-  function Harness() {
+  const savedDraft = draftRef.current;
+  function Harness({ hidden }: { hidden?: boolean }) {
     const [draft, setDraft] = useState(draftRef.current);
     draftRef.current = draft;
     const onDraftChange = (
@@ -28,15 +29,22 @@ function renderCards(initial?: Partial<HostConfigInputV2>) {
         draftRef.current = next;
         return next;
       });
+    if (hidden) return null;
     return (
       <>
-        <AppToolsCard draft={draft} onDraftChange={onDraftChange} />
-        <WebmcpCard draft={draft} onDraftChange={onDraftChange} />
+        <AppToolsCard savedDraft={savedDraft} draft={draft} onDraftChange={onDraftChange} />
+        <WebmcpCard savedDraft={savedDraft} draft={draft} onDraftChange={onDraftChange} />
       </>
     );
   }
-  render(<Harness />);
-  return { draftRef };
+  const { rerender } = render(<Harness />);
+  return {
+    draftRef,
+    switchTabs() {
+      rerender(<Harness hidden />);
+      rerender(<Harness />);
+    },
+  };
 }
 
 beforeEach(() => measured.clear());
@@ -70,6 +78,7 @@ describe("App tools and WebMCP toggles", () => {
     const webmcp = () => screen.getByRole("switch", { name: "WebMCP" });
 
     await user.click(appTools());
+    expect(appTools()).toHaveFocus();
     expect(draftRef.current.mcpProfile?.apps?.appTools).toEqual({
       mcpApps: false,
     });
@@ -113,11 +122,11 @@ describe("App tools and WebMCP toggles", () => {
     expect(draftRef.current.mcpProfile).toBeUndefined();
   });
 
-  it("put a measured true back after off then on", async () => {
+  it("put a measured true back after switching tabs between off and on", async () => {
     measured.add("appTools.mcpApps");
     measured.add("webmcp");
     const user = userEvent.setup();
-    const { draftRef } = renderCards({
+    const { draftRef, switchTabs } = renderCards({
       mcpProfile: {
         profileVersion: 1,
         webmcp: true,
@@ -136,6 +145,7 @@ describe("App tools and WebMCP toggles", () => {
       apps: { appTools: { mcpApps: false } },
     });
 
+    switchTabs();
     await user.click(appTools());
     await user.click(webmcp());
     expect(draftRef.current.mcpProfile).toEqual({
