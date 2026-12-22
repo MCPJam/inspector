@@ -184,6 +184,8 @@ import { checkEvalHarnessStaticAdmission, harnessOfHostConfig } from "../../serv
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
 import { shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
+import { isAppHarness } from "@mcpjam/sdk/host-config/internal";
+import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
 import {
   applyHostConformanceKnobs,
@@ -5262,6 +5264,15 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
       servers.environmentLaunch?.modelId?.trim() || undefined;
     // Judged in the venue this target's own launch will pick, so a harness
     // that runs on this machine isn't refused as if it needed the cloud.
+    const app = [hostConfig.agentLoop, hostConfig.harness].find(isAppHarness);
+    if (app) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `${describeRunGroupTarget(target)}: ${HARNESS_DESCRIPTORS[app].unavailableOn.evals}`,
+        { reason: "HARNESS_UNAVAILABLE", harness: app },
+      );
+    }
     const harness = harnessOfHostConfig(hostConfig);
     if (harness && !localVenues.has(harness)) {
       localVenues.set(harness, shouldUseLocalHarness(harness, convexAuthToken, projectId, { scope: "unattended" }));

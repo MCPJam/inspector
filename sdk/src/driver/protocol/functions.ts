@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { MODEL_REASONING_EFFORTS } from "../../host-config/model-selection.js";
 import type { SupportedReasoningEffortsInput } from "../../host-config/reasoning-effort.js";
-import { HARNESS_IDS } from "../../host-config/types.js";
+import { RUNNABLE_HARNESS_IDS } from "../../host-config/types.js";
 import type { EvalMatchOptions } from "../../matchers.js";
 import type { createCustomProvider } from "../../model-factory.js";
 import { type Expect, type KeysCovered } from "./common.js";
@@ -41,7 +41,7 @@ const supportedEffortsInput = z
     providerKey: z.string(),
     modelId: z.string(),
     catalogEfforts: z.array(z.string()).optional(),
-    harness: z.enum(HARNESS_IDS).optional(),
+    harness: z.enum(RUNNABLE_HARNESS_IDS).optional(),
   })
   .strict()
   .meta({ id: "SupportedReasoningEffortsInput" });
