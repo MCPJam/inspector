@@ -24806,6 +24806,10 @@
             "type": "boolean",
             "description": "Whether the live config attaches a computer."
           },
+          "isDefault": {
+            "type": "boolean",
+            "description": "Whether this is the project's default client: the one an eval run uses when it names no client. At most one client in the list is the default. Absent from a deployment that predates the field."
+          },
           "createdAt": {
             "type": "number",
             "description": "Unix epoch milliseconds."

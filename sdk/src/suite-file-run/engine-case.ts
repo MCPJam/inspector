@@ -51,7 +51,8 @@ import {
 import type { AuthChallengeSignal } from "../mcp-client-manager/auth-challenge.js";
 import { reportedChallenge } from "./auth-challenge-observer.js";
 import { authRequiredIssueMessage, refusalIssues } from "./case-run-base.js";
-import type { PlannedCase, SuiteFilePlan } from "./preflight.js";
+import type { PlannedCase } from "./preflight.js";
+import type { ClientPlan } from "./project-client.js";
 import type {
   SuiteFileAuthRequired,
   SuiteFileCaseRun,
@@ -471,7 +472,7 @@ export async function executeCaseOnEngine(
 /** What `executeCase` hands the app's engine path. */
 export type AppEngineCaseArgs = {
   engine: SuiteFileCaseEngine;
-  plan: SuiteFilePlan;
+  plan: ClientPlan;
   planned: PlannedCase;
   base: ExecuteCaseOnEngineArgs["base"];
   credentials: ResolvedInferenceCredentials;
@@ -498,16 +499,19 @@ export const APP_DEFAULT_CLIENT: Readonly<Record<string, unknown>> = {
 };
 
 /**
- * The client config the engine runs the case under: the emulated template or
- * the app's default client, then the file's own defaults, as a hosted file
- * suite stores them. `--host` never starts the real client, so a template's
- * runtime (`harness`, and the `computer` it runs on) is left out.
+ * The client config the engine runs the case under: the emulated template,
+ * the project's client (the file's, else its default), or the default
+ * client's seed when neither could be read, then the file's own defaults, as
+ * a hosted file suite stores them. `--host` never starts the real client, so
+ * a template's runtime (`harness`, and the `computer` it runs on) is left out.
  */
-export function hostConfigFor(plan: SuiteFilePlan): Record<string, unknown> {
+export function hostConfigFor(plan: ClientPlan): Record<string, unknown> {
   const { systemPrompt, temperature } = plan.settings;
   const client: Record<string, unknown> = plan.host
     ? { ...plan.host.json }
-    : { ...APP_DEFAULT_CLIENT };
+    : plan.client
+      ? { ...plan.client.json }
+      : { ...APP_DEFAULT_CLIENT };
   delete client.harness;
   delete client.computer;
   return {
