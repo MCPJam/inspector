@@ -125,7 +125,7 @@ function formatMidRunCreditsMemberSummary(
     return `${finished} of ${total} ${unit} finished and were saved. The other ${stopped} stopped because your organization ran out of ${reason}`;
   }
   const match = refusal.summary.match(
-    /^(\d+)\s+of\s+(\d+)\s+(sessions|iterations)\s+(?:completed|finished)\s+and\s+(?:were\s+)?saved\.\s*(?:The\s+other\s+)?(\d+)/i,
+    /^(\d+)\s+of\s+(\d+)\s+(sessions|runs|iterations)\s+(?:completed|finished)\s+and\s+(?:were\s+)?saved\.\s*(?:The\s+other\s+)?(\d+)/i,
   );
   if (!match) return null;
   const [, doneStr, totalStr, unit, stoppedStr] = match;
