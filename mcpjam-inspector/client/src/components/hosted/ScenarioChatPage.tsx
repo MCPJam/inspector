@@ -62,6 +62,7 @@ import { gateMcpToolResultImageRenderingByModelVisibility } from "@/lib/client-c
 import { ScenarioHostCapabilitiesOverrideProvider } from "@/contexts/scenario-client-capabilities-override-context";
 import { ActiveMcpProfileProvider } from "@/contexts/active-mcp-profile-context";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { ScenarioSurfaceProvider } from "@/contexts/scenario-surface-context";
 import { WebManagedServersProvider } from "@/contexts/web-managed-servers-context";
 import { ScenarioHostOnboardingOverlays } from "@/components/hosted/ScenarioHostOnboardingOverlays";
@@ -69,6 +70,11 @@ import { ScenarioRecordingDeclinedPanel } from "@/components/hosted/ScenarioReco
 import { ScenarioTaskChecklist } from "@/components/hosted/ScenarioTaskChecklist";
 import { ScenarioUnreachableServersBanner } from "@/components/hosted/ScenarioUnreachableServersBanner";
 import { useScenarioHostIntroGate } from "@/components/hosted/useScenarioHostIntroGate";
+import {
+  ScenarioLegacyHeader,
+  ScenarioPageLayout,
+  useStudyFramePage,
+} from "@/components/hosted/study-frame-page";
 import {
   getScenarioHostLabel,
   getScenarioHostLogo,
@@ -415,6 +421,7 @@ export function ScenarioChatPage({
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
   const taskOwnerId = useTaskOwnerId();
   const themeMode = usePreferencesStore((s) => s.themeMode);
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
 
   // The embedded Preview iframe is same-origin, so it shares the tab's
   // sessionStorage with the outer dashboard. Reading or writing the scenario
@@ -1371,6 +1378,27 @@ export function ScenarioChatPage({
   const isFinishingOAuth =
     pendingOAuthServers.length > 0 &&
     pendingOAuthServers.every(({ state }) => isHostedOAuthBusy(state.status));
+  const studyFrame = useStudyFramePage({
+    session,
+    link: sessionForCurrentLink,
+    landingReady: landingState === "ready",
+    introGate,
+    oauth: {
+      pendingOAuthServers,
+      authorizeServer,
+      isFinishingOAuth,
+      requirements: oauthRequirementByServerId,
+    },
+    servers: sessionServersActive,
+    checkingReachability: isCheckingServerReachability,
+    unreachableServerNames,
+    client: { label: clientLabel, logoSrc: clientLogoSrc, hostStyle },
+    themeMode,
+    shellStyle,
+    tasks: scenarioTasks,
+    onCopyLink: session && shareableToken ? handleCopyLink : undefined,
+    onReturnToStudy: handleReturnToStudy,
+  });
 
   const renderContent = () => {
     if (landingState === "resolvingAuth" || landingState === "bootstrapping") {
@@ -1441,6 +1469,10 @@ export function ScenarioChatPage({
       return null;
     }
 
+    if (studyFrame.step) {
+      return studyFrame.step;
+    }
+
     /**
      * They chose Leave on the recording notice.
      *
@@ -1469,7 +1501,9 @@ export function ScenarioChatPage({
             the study settings, then reload this link.
           </div>
         ) : null}
-        <ScenarioUnreachableServersBanner serverNames={unreachableServerNames} />
+        {studyFrame.frame ? null : (
+          <ScenarioUnreachableServersBanner serverNames={unreachableServerNames} />
+        )}
         <ScenarioPlaygroundChat
           connectedOrConnectingServerConfigs={scenarioServerConfigs}
           selectedServerNames={sessionServersActive.map(
@@ -1573,18 +1607,19 @@ export function ScenarioChatPage({
             <ActiveHostCapsResolverScope
               activeHost={null}
               hostStyle={hostStyle}
+              servers={appServers}
             >
               <ScenarioSurfaceProvider value={true}>
                 {/* Redeemed sessions: servers are Convex-resolved, so MCP
                     Apps widget fetches and bridge resource/prompt calls
                     must take the hosted API branch on every platform. */}
                 <WebManagedServersProvider value={true}>
-                  <div
-                    className="scenario-host-shell flex h-svh min-h-0 flex-col overflow-hidden"
-                    data-host-style={hostStyle}
+                  <ScenarioPageLayout
+                    frame={studyFrame.frame}
+                    hostStyle={hostStyle}
                     style={shellStyle}
                   >
-                    <header className="border-b border-border/50 bg-background/95 backdrop-blur">
+                    <ScenarioLegacyHeader hidden={studyFrame.frame !== null}>
                       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
                         {/* Name the client, not the scenario. A tester arrives
                             here to try something in "Cursor" or "ChatGPT";
@@ -1689,10 +1724,10 @@ export function ScenarioChatPage({
                           ) : null}
                         </div>
                       </div>
-                    </header>
+                    </ScenarioLegacyHeader>
 
                     {renderContent()}
-                  </div>
+                  </ScenarioPageLayout>
                 </WebManagedServersProvider>
               </ScenarioSurfaceProvider>
             </ActiveHostCapsResolverScope>

@@ -124,7 +124,11 @@ export function createWebClientsRelay(
   const ensureTunnel =
     deps.ensureTunnel ??
     ((id, bearer, onEnded) =>
-      ensureScopedTunnel(id, SCOPE, bearer, { onEnded }));
+      // The grant route reads an Authorization header; a bare token there is
+      // taken for a Convex admin key and refused.
+      ensureScopedTunnel(id, SCOPE, bearer && `Bearer ${bearer}`, {
+        onEnded,
+      }));
   const isConnected =
     deps.isConnected ?? ((id) => tunnelManager.isTunnelConnected(id, SCOPE));
   const now = deps.now ?? Date.now;

@@ -1,6 +1,6 @@
 import { planPlatformSuiteGradingUpdate } from "@mcpjam/sdk";
 import type { EvalGradingPolicyEdit } from "@mcpjam/sdk/contract";
-import type { ModelSelection } from "@mcpjam/sdk";
+import { composeField, selectorField } from "../lib/compose.js";
 import { fetchArtifactBytes } from "../lib/download-screenshot.js";
 import {
   existsSync,
@@ -12,6 +12,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Option, type Command } from "commander";
+import { registerEvalJourneyCommands } from "./eval-journeys.js";
 import {
   createEvalCaseOperation,
   createEvalSuiteOperation,
@@ -22,6 +23,7 @@ import {
   getEvalCaseOperation,
   cancelEvalRunOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   getEvalRunOperation,
   getEvalRunStageAnalyticsOperation,
   getEvalRunRouteFactsOperation,
@@ -146,6 +148,11 @@ import {
   type SuiteExportFinding,
 } from "../lib/eval-suite-export.js";
 import {
+  assertRegisterOnlyOptions,
+  executeEvalRegisterFromFile,
+  writeRegisterSuiteSummary,
+} from "../lib/eval-register-file.js";
+import {
   executeEvalRunFromFile,
   looksLikeVersionedSuiteFile,
   MAX_APPROVAL_REASON_LENGTH,
@@ -202,7 +209,11 @@ import {
   decisionSummaryFromIterations,
   readEvalRunDecisionSummary,
 } from "../lib/eval-decision-summary.js";
-import type { EvalRunDecisionSummary } from "@mcpjam/sdk";
+import type {
+  EvalRunDecisionDiagnostic,
+  EvalRunDecisionSummary,
+} from "@mcpjam/sdk";
+import { writeDisclosureNoticeOnce } from "../lib/disclosure-notice.js";
 import {
   comparePolicyFromOptions,
   compareGateInputFrom,
@@ -330,183 +341,12 @@ async function withCatalogHostHint<T>(
   }
 }
 
-/**
- * A variadic selector maps to the SINGULAR op field for one value and the
- * PLURAL for several. The op rejects both together, and the singular field
- * carries the semantics (and description) callers already rely on.
- */
-function selectorField(
-  singular: string,
-  plural: string,
-  values: string[] | undefined
-): Record<string, string | string[]> {
-  if (!values?.length) return {};
-  return values.length === 1
-    ? { [singular]: values[0]! }
-    : { [plural]: values };
-}
-
 /** `--mode`, shared by every command that starts a run. */
 function runModeOption(): Option {
   return new Option(
     "--mode <mode>",
     "live (default) asks the model; frozen replays each prompt's recorded tool calls with no model"
   ).choices(EVAL_RUN_MODES);
-}
-
-/**
- * The `--compose-*` flags as the op's `compose` object, or nothing at all.
- *
- * `--compose-host` is what MAKES it a composed run — the other axes only
- * refine a stack that already has a host — so a `--compose-computer` with no
- * host is a usage error rather than a silently ignored flag. Combining any of
- * them with `--environment`/`--host`/`--all-targets` is rejected by the op,
- * which owns that rule for every surface.
- */
-function composeField(options: {
-  composeClient?: string;
-  composeHost?: string;
-  composeComputer?: string;
-  composeModel?: string | string[];
-  composeModelSelection?: string | string[];
-  composeServer?: string[];
-  composeServerGroup?: string;
-  composeHostServers?: boolean;
-  composeSkill?: string[];
-  composeSecret?: string[];
-  withClientDefault?: boolean;
-  saveTargets?: boolean;
-}): {
-  compose?: {
-    host: string;
-    serverGroup?: string;
-    server?: string;
-    servers?: string[];
-    models?: string[];
-    modelSelections?: ModelSelection[];
-    includeClientDefault?: boolean;
-    saveTargets?: boolean;
-    computer?: string;
-    skills?: { mode: "explicit"; skillIds: string[] };
-    secrets?: { mode: "explicit"; secretIds: string[] };
-  };
-} {
-  // The composed stack runs AS a client; `--compose-host` is the same flag
-  // under its pre-rename name. Both at once is a refusal, like every other
-  // pair here.
-  if (
-    options.composeClient !== undefined &&
-    options.composeHost !== undefined
-  ) {
-    throw usageError(
-      "Use either --compose-client or its deprecated --compose-host alias, not both."
-    );
-  }
-  const composeClient = options.composeClient ?? options.composeHost;
-  // Name the flag the caller actually typed in every refusal below.
-  const clientFlag =
-    options.composeHost !== undefined ? "--compose-host" : "--compose-client";
-  const models = Array.isArray(options.composeModel)
-    ? options.composeModel
-    : options.composeModel
-    ? [options.composeModel]
-    : undefined;
-  const modelSelections = (
-    Array.isArray(options.composeModelSelection)
-      ? options.composeModelSelection
-      : options.composeModelSelection !== undefined
-      ? [options.composeModelSelection]
-      : []
-  ).map(
-    (raw) =>
-      // The server validates the selection; the flag parser only guarantees JSON.
-      parseModelSelectionFlag(raw, "--compose-model-selection") as ModelSelection
-  );
-  const refinements =
-    options.composeComputer !== undefined ||
-    models !== undefined ||
-    modelSelections.length > 0 ||
-    (options.composeServer?.length ?? 0) > 0 ||
-    options.composeServerGroup !== undefined ||
-    options.composeHostServers === true ||
-    (options.composeSkill?.length ?? 0) > 0 ||
-    (options.composeSecret?.length ?? 0) > 0 ||
-    options.withClientDefault === true ||
-    options.saveTargets === true;
-  if (!composeClient) {
-    if (refinements) {
-      throw usageError(
-        "--compose-* flags need --compose-client: the client is what the composed stack runs as, and the others only refine it."
-      );
-    }
-    return {};
-  }
-  // Both fill the same slot: --compose-server RESOLVES to a group. Rejected
-  // here as well as in the op so the CLI names the two flags the user typed.
-  if (
-    options.composeServerGroup !== undefined &&
-    options.composeServer?.length
-  ) {
-    throw usageError(
-      "--compose-server and --compose-server-group both pin the run's servers. Use --compose-server with server names, or --compose-server-group with an existing group ID."
-    );
-  }
-  // `--compose-host-servers` used to run against the client's current server
-  // list. Eval runs take their servers from a server group alone now, so the
-  // flag could only compose an environment with no servers, which the backend
-  // refuses to launch. Refused here with the flags that replace it.
-  if (options.composeHostServers === true) {
-    throw usageError(
-      "--compose-host-servers is no longer supported: an eval run takes its servers from a server group alone, so following the client's list would run with no servers. Use --compose-server <name> or --compose-server-group <id> instead."
-    );
-  }
-  const pinsServers =
-    options.composeServerGroup !== undefined ||
-    (options.composeServer?.length ?? 0) > 0;
-  // The server is what the suite is testing, so a composed run has to name it
-  // as a server group.
-  if (!pinsServers) {
-    throw usageError(
-      `${clientFlag} needs to know which servers to test: add --compose-server <name> (or --compose-server-group <id>).`
-    );
-  }
-  return {
-    compose: {
-      host: composeClient,
-      ...(options.composeServerGroup !== undefined
-        ? { serverGroup: options.composeServerGroup }
-        : {}),
-      ...selectorField("server", "servers", options.composeServer),
-      ...(models !== undefined ? { models } : {}),
-      ...(modelSelections.length > 0 ? { modelSelections } : {}),
-      ...(options.withClientDefault === true
-        ? { includeClientDefault: true }
-        : {}),
-      ...(options.saveTargets === true ? { saveTargets: true } : {}),
-      ...(options.composeComputer !== undefined
-        ? { computer: options.composeComputer }
-        : {}),
-      ...(options.composeSkill?.length
-        ? {
-            skills: {
-              mode: "explicit" as const,
-              skillIds: options.composeSkill,
-            },
-          }
-        : {}),
-      // The credential axis. Absent means the composed cells grant NOTHING —
-      // the environment is the grant boundary, so a run that needs a token
-      // used to have no choice but a named environment.
-      ...(options.composeSecret?.length
-        ? {
-            secrets: {
-              mode: "explicit" as const,
-              secretIds: options.composeSecret,
-            },
-          }
-        : {}),
-    },
-  };
 }
 
 function composeModelTail(modelId: string | undefined): string {
@@ -666,143 +506,39 @@ function writeRunGroupSummary(
  * bug g4a fixed on the backend — reintroducing it here at the presentation
  * layer would be the same bug in a different process.
  */
-function writeRunDisclosure(
-  format: string,
-  disclosure: PlatformEvalRunDisclosure | undefined,
-  stream: NodeJS.WritableStream = process.stdout
-): void {
-  if (format !== "human" || !disclosure) return;
-  const lines: string[] = ["Pre-run disclosure:"];
-  if (disclosure.execution) {
-    const execution = disclosure.execution;
-    const locus =
-      execution.locus.known === true
-        ? execution.locus.hosted
-          ? "MCPJam-hosted"
-          : "your own machine"
-        : "unknown";
-    lines.push(`  Execution: ${execution.engine} · ${locus}`);
-    if (execution.models.length > 0) {
-      for (const model of execution.models) {
-        const destination = model.byok?.baseUrlHost
-          ? model.byok.baseUrlHost
-          : model.rail.managed
-          ? `${model.rail.possibleDestinations.join(" or ")} (currently: ${
-              model.rail.outcomeIfRunNow.destination
-            })`
-          : model.tenantEgress;
-        lines.push(`  Model: ${model.modelId} — ${destination}`);
-      }
-    } else if (execution.modelsUnresolved) {
-      lines.push(
-        `  Models: not derivable — ${execution.modelsUnresolved.reason}`
-      );
-    }
-    if (execution.sandbox.engaged) {
-      lines.push(`  Sandbox: engaged (${execution.sandbox.vendor ?? "?"})`);
-    }
-  } else if (disclosure.executionAbsence) {
-    const { kind, reason } = disclosure.executionAbsence;
-    lines.push(
-      kind === "ingested-run"
-        ? `  Execution: none — this run was ingested, MCPJam did not execute it (${reason})`
-        : `  Execution: not yet resolved — this run WILL execute and WILL call models, they are just not derivable yet (${reason})`
-    );
+/**
+ * Build an app permalink for one iteration diagnostic, or undefined when the
+ * suite/run/iteration context cannot form a valid URL (letting the SDK fall
+ * back to the API-relative `tracePath`).
+ */
+function buildEvalIterationTraceUrl(
+  webOrigin: string,
+  context: { projectId?: string; suiteId?: string },
+  item: EvalRunDecisionDiagnostic
+): string | undefined {
+  const suiteId = context.suiteId?.trim();
+  const runId = item.evidence.runId?.trim();
+  const iterationId =
+    item.evidence.iterationId?.trim() || item.iterationId?.trim();
+  if (!suiteId || !runId || !iterationId || !webOrigin) return undefined;
+  try {
+    return buildAppPermalink(
+      {
+        type: "eval_iteration",
+        id: iterationId,
+        parent: {
+          type: "eval_run",
+          id: runId,
+          parent: { type: "eval_suite", id: suiteId },
+        },
+        ...(context.projectId ? { projectId: context.projectId } : {}),
+      },
+      { appOrigin: webOrigin }
+    ).url;
+  } catch {
+    // A convenience link may never fail a command that already succeeded.
+    return undefined;
   }
-  // `capture` is ALWAYS present, regardless of `execution`/`executionAbsence`
-  // — it is what happens to content once it exists, not a fact about whether
-  // this run executed. This is the human's only pre-launch view (the
-  // standalone disclosure command is deliberately excluded), so a
-  // consequential setting like a non-DLP redaction module or a captureLevel
-  // of "full" must not be silently absent from the printed block.
-  lines.push(
-    `  Capture: ${disclosure.capture.captureLevel} · reporting ${disclosure.capture.reportingMode}`
-  );
-  lines.push(
-    `  Redaction: ${disclosure.capture.redaction.kind}` +
-      (disclosure.capture.redaction.isDlp
-        ? ""
-        : ` — NOT a DLP system (${disclosure.capture.redaction.limitation})`)
-  );
-  // A separate question from at-rest redaction. Older backends omit it, and
-  // then nothing is printed rather than a guess.
-  const providerRetention = disclosure.capture.redaction.providerRetention;
-  if (providerRetention) {
-    // Read off the flags themselves, never inferred from the field existing:
-    // a backend that relaxed either one must not still print "required".
-    const noTraining =
-      providerRetention.openrouter.data_collection === "deny" &&
-      providerRetention.gateway.disallowPromptTraining;
-    const policy = providerRetention.zeroDataRetention
-      ? noTraining
-        ? "zero data retention and no training required"
-        : "zero data retention required, training NOT restricted"
-      : noTraining
-      ? "no training required, zero data retention NOT required"
-      : "zero data retention and training NOT restricted";
-    lines.push(
-      `  Analysis providers: ${policy} on platform-key analysis calls` +
-        (providerRetention.notAppliedTo.length > 0
-          ? ` — NOT applied to: ${providerRetention.notAppliedTo.join("; ")}`
-          : "")
-    );
-  }
-  lines.push(
-    `  Export defaults: ${
-      disclosure.capture.exportDefaults.includeContent
-        ? "includes content"
-        : "excludes content"
-    } (${disclosure.capture.exportDefaults.note})`
-  );
-  const firingAnalysis = disclosure.analysis.filter(
-    (touchpoint) => typeof touchpoint.fires === "string"
-  );
-  if (firingAnalysis.length > 0) {
-    // One line PER touchpoint — different touchpoints can have different
-    // destinations, and pooling them under the first one's would misattribute
-    // where the others' evidence actually goes.
-    for (const touchpoint of firingAnalysis) {
-      // "fires automatically" vs "fires only if asked" are different consent
-      // stories — one sends evidence the moment the run completes, with no
-      // further action from anyone; the other only on request. A surface
-      // whose whole job is telling people what happens before they agree to
-      // it must not flatten that distinction just because both cases "fire".
-      const firesLabel =
-        touchpoint.fires === "auto-on-completion"
-          ? "fires automatically on completion"
-          : "fires only if explicitly requested";
-      lines.push(
-        `  Analysis: ${
-          touchpoint.label
-        } ${firesLabel}, may send evidence to ${touchpoint.destinations.join(
-          ", "
-        )}`
-      );
-    }
-  } else {
-    lines.push(
-      "  Analysis: no analyzer/judge touchpoint can fire for this run"
-    );
-  }
-  lines.push(
-    disclosure.retention.effectiveToday === "kept-indefinitely"
-      ? "  Retention: kept indefinitely"
-      : `  Retention: swept after ${
-          disclosure.retention.policyDays ?? "?"
-        } day(s)`
-  );
-  lines.push(
-    disclosure.region.stated
-      ? `  Region: ${disclosure.region.value}`
-      : "  Region: not stated"
-  );
-  const engaged = disclosure.subprocessors.filter((entry) => entry.engaged);
-  if (engaged.length > 0) {
-    lines.push(
-      `  Subprocessors: ${engaged.map((entry) => entry.vendor).join(", ")}`
-    );
-  }
-  stream.write(`${lines.join("\n")}\n`);
 }
 
 /**
@@ -1709,6 +1445,7 @@ async function runEvalGate(
     iterationError?: string;
     baselineProvenance?: Record<string, unknown>;
   };
+  let webOrigin = "";
   try {
     outcome = await runPlatformCommand(
       platformOptionsOf(command),
@@ -1719,7 +1456,8 @@ async function runEvalGate(
         globalOptions.timeout,
         options.wait ? waitTimeoutMs + gradingExtensionMs : 0
       ),
-      async ({ client, signal }) => {
+      async ({ client, signal, webOrigin: resolvedWebOrigin }) => {
+        webOrigin = resolvedWebOrigin;
         const projects = await client.listProjects({}, { signal });
         const resolution = resolveProject(projects.items, resolved.project);
         if (!resolution.ok) {
@@ -2219,7 +1957,15 @@ async function runEvalGate(
     writeEvalDecisionSummary(
       globalOptions.format,
       decisionSummary,
-      process.stderr
+      process.stderr,
+      {
+        traceUrl: (item) =>
+          buildEvalIterationTraceUrl(
+            webOrigin,
+            { projectId: resolvedProjectId, suiteId: outcome.run?.suiteId },
+            item
+          ),
+      }
     );
   }
   if (exitCode !== 0) {
@@ -2447,12 +2193,16 @@ async function runEvalCompare(
     decisionSummary?: EvalRunDecisionSummary;
   };
 
+  let webOrigin = "";
+  let resolvedProjectId: string | undefined;
+  let compareSuiteId: string | undefined;
   let outcome: CompareOutcome;
   try {
     outcome = await runPlatformCommand(
       platformOptionsOf(command),
       globalOptions.timeout,
-      async ({ client, signal }) => {
+      async ({ client, signal, webOrigin: resolvedWebOrigin }) => {
+        webOrigin = resolvedWebOrigin;
         const projects = await client.listProjects({}, { signal });
         const resolution = resolveProject(projects.items, resolved.project);
         if (!resolution.ok) {
@@ -2461,6 +2211,7 @@ async function runEvalCompare(
           );
         }
         const project = resolution.project;
+        resolvedProjectId = project.id;
 
         const compare = await client.compareEvalRun(
           {
@@ -2548,6 +2299,7 @@ async function runEvalCompare(
             { signal }
           )
           .catch(() => undefined);
+        compareSuiteId = compareRunDetail?.suiteId;
 
         return {
           report: evaluateCompareGates(input, policy),
@@ -2610,12 +2362,14 @@ async function runEvalCompare(
   }
 
   const exitCode = evalGateExitCode(outcome.report);
+  const environmentSummary = outcome.compare?.environmentSummary;
   await writeCompareResult(
     {
       report: outcome.report,
       reporter,
       out: options.out,
       format: globalOptions.format,
+      environmentSummary,
       ...(outcome.decisionSummary
         ? { decisionSummary: outcome.decisionSummary }
         : {}),
@@ -2624,6 +2378,7 @@ async function runEvalCompare(
       ? buildRunCompareReport(outcome.compare, outcome.report, {
           flakyCases: outcome.flakyCases,
           decisionSummary: outcome.decisionSummary,
+          ...(environmentSummary ? { metadata: { environmentSummary } } : {}),
         })
       : undefined
   );
@@ -2636,7 +2391,15 @@ async function runEvalCompare(
     writeEvalDecisionSummary(
       globalOptions.format,
       outcome.decisionSummary,
-      process.stderr
+      process.stderr,
+      {
+        traceUrl: (item) =>
+          buildEvalIterationTraceUrl(
+            webOrigin,
+            { projectId: resolvedProjectId, suiteId: compareSuiteId },
+            item
+          ),
+      }
     );
   }
   if (exitCode !== 0) {
@@ -2866,6 +2629,7 @@ async function writeCompareResult(
     reporter: ReturnType<typeof parseReporterFormat>;
     out?: string;
     format: ReturnType<typeof getGlobalOptions>["format"];
+    environmentSummary?: PlatformRunCompare["environmentSummary"];
     /**
      * The COMPARE side's own decision, for the JSON document.
      *
@@ -2896,6 +2660,9 @@ async function writeCompareResult(
     {
       compare: args.report,
       exitCode: evalGateExitCode(args.report),
+      ...(args.environmentSummary
+        ? { environmentSummary: args.environmentSummary }
+        : {}),
       // JSON ONLY. `writeResult` pretty-prints this same object in human
       // format, so including it there would put the raw wire enums on the
       // terminal immediately above the label-aware block that exists to
@@ -3441,6 +3208,7 @@ export function registerEvalCommands(program: Command): void {
       "after",
       "\nAgents: install the mcpjam-cloud skill for the run, poll, triage and credit rules:\n  npx skills add mcpjam/inspector --skill mcpjam-cloud\n"
     );
+  registerEvalJourneyCommands(evals);
 
   evals
     .command("create")
@@ -3728,6 +3496,10 @@ export function registerEvalCommands(program: Command): void {
       "Project SECRET IDs the composed stack grants to its runs. Without one a composed stack carries no credential — list them with `mcpjam secrets list`."
     )
     .option(
+      "--register-only",
+      "Register or update the suite and its cases from --file without starting a hosted run"
+    )
+    .option(
       "--allow-approximated <case...>",
       "Approve an `approximated` imported case for THIS RUN ONLY (authored case id). Repeatable. --file only, and requires --approval-reason."
     )
@@ -3755,6 +3527,7 @@ export function registerEvalCommands(program: Command): void {
           project?: string;
           suite?: string;
           file?: string;
+          registerOnly?: boolean;
           server?: string[];
           account?: string[];
           environment?: string[];
@@ -3783,6 +3556,33 @@ export function registerEvalCommands(program: Command): void {
         }
         if (!options.file && !options.suite) {
           throw usageError("Provide --suite <id-or-name> or --file <path>.");
+        }
+        if (options.registerOnly) {
+          assertRegisterOnlyOptions(options);
+          const globalOptions = evalGlobalOptions(command);
+          const resolved = resolveCloudProjectArgs(options);
+          const source = readSuiteFileInput(options.file!);
+          const registration = await runPlatformCommand(
+            platformOptionsOf(command),
+            globalOptions.timeout,
+            (context) =>
+              executeEvalRegisterFromFile(
+                { client: context.client, signal: context.signal },
+                {
+                  source,
+                  label: options.file === "-" ? "<stdin>" : options.file!,
+                  filePath: options.file === "-" ? undefined : options.file,
+                  projectSelector: resolved.project ?? options.project,
+                }
+              ),
+            { projectScope: resolved.projectScope }
+          );
+          if (globalOptions.format === "json") {
+            writeResult(registration, globalOptions.format);
+          } else {
+            writeRegisterSuiteSummary(globalOptions.format, registration);
+          }
+          return;
         }
         if (
           options.iterations !== undefined &&
@@ -3825,6 +3625,7 @@ export function registerEvalCommands(program: Command): void {
           options.waitTimeout !== undefined ? 0 : GRADING_WAIT_EXTENSION_MS;
         // Set by the operation's first step, before any use.
         let webOrigin = "";
+        let pendingDisclosureNotice: Promise<boolean> | undefined;
         const resolved = resolveCloudProjectArgs(options);
         // Auth -> 3 is scoped to THIS action, and only under --wait: the shared
         // `runPlatformOperation` preflight (below) stays the chokepoint every
@@ -3868,23 +3669,33 @@ export function registerEvalCommands(program: Command): void {
               // somewhere a human or a log aggregator can see it. `--format
               // json` without a reporter is unaffected — `writeRunDisclosure`
               // already no-ops there regardless of stream.
-              const onDisclosure = (disclosure: PlatformEvalRunDisclosure) => {
-                writeRunDisclosure(
-                  globalOptions.format,
-                  disclosure,
-                  reporter === undefined ? process.stdout : process.stderr
-                );
+              const disclosureStream =
+                reporter !== undefined ? process.stderr : process.stdout;
+              const handleDisclosureFailure = () => {
+                if (globalOptions.format === "human") {
+                  disclosureStream.write(
+                    "Pre-run disclosure unavailable: the disclosure could not be displayed\n"
+                  );
+                }
+                return false;
               };
-              // The failure counterpart: without this, a fetch that failed and a
-              // build with no disclosure feature at all look IDENTICAL to a
-              // human running this command — no output either way. Same
-              // reporter-stream rule as onDisclosure: stderr under a reporter,
-              // stdout otherwise, never gates or delays the launch.
+              const onDisclosure = (disclosure: PlatformEvalRunDisclosure) => {
+                pendingDisclosureNotice = writeDisclosureNoticeOnce(
+                  globalOptions.format,
+                  webOrigin,
+                  disclosure,
+                  undefined,
+                  disclosureStream
+                ).catch(handleDisclosureFailure);
+              };
               const onDisclosureUnavailable = (reason: string) => {
-                if (globalOptions.format !== "human") return;
-                const stream =
-                  reporter === undefined ? process.stdout : process.stderr;
-                stream.write(`Pre-run disclosure unavailable: ${reason}\n`);
+                pendingDisclosureNotice = writeDisclosureNoticeOnce(
+                  globalOptions.format,
+                  webOrigin,
+                  undefined,
+                  reason,
+                  disclosureStream
+                ).catch(handleDisclosureFailure);
               };
               if (options.file) {
                 const source = readSuiteFileInput(options.file);
@@ -4027,15 +3838,20 @@ export function registerEvalCommands(program: Command): void {
             );
           }
           throw error;
+        } finally {
+          if (pendingDisclosureNotice) await pendingDisclosureNotice;
         }
         // EXACTLY ONE JSON document on `--format json`: the receipt already
         // carries every run, so appending human lines to it would make the
         // stream unparseable for the CI callers that read it. The human-mode
-        // block already printed from `onDisclosure`, ahead of the launch
+        // notice already printed from `onDisclosure`, ahead of the launch
         // itself — nothing to print again here.
         if (!options.wait) {
-          writeResult(result, globalOptions.format);
-          writeRunGroupSummary(globalOptions.format, webOrigin, result);
+          if (globalOptions.format === "json") {
+            writeResult(result, globalOptions.format);
+          } else {
+            writeRunGroupSummary(globalOptions.format, webOrigin, result);
+          }
           // A partial or wholly failed fan-out is not a success. Exiting 0 would
           // let a pipeline treat "1 of 3 runs never started" as a clean launch.
           if (result.outcome !== "started") {
@@ -4056,8 +3872,11 @@ export function registerEvalCommands(program: Command): void {
         try {
           preflightCloudCredentials(platformOptionsOf(command));
         } catch (error) {
-          writeResult({ launch: result, runs: [] }, globalOptions.format);
-          writeRunGroupSummary(globalOptions.format, webOrigin, result);
+          if (globalOptions.format === "json") {
+            writeResult({ launch: result, runs: [] }, globalOptions.format);
+          } else {
+            writeRunGroupSummary(globalOptions.format, webOrigin, result);
+          }
           if (error instanceof CliError && error.exitCode === 2) throw error;
           if (error instanceof CliError) {
             throw new CliError(error.code, error.message, 3, error.details);
@@ -4320,38 +4139,49 @@ export function registerEvalCommands(program: Command): void {
         }
         if (reporter && report) {
           writeReporterResult(reporter, report);
-        } else {
+        } else if (globalOptions.format === "json") {
           writeResult(
             {
               launch: result,
               runs: completion.runs,
-              // ONE DOCUMENT, and the decision belongs in it. `--format json` is
-              // the stable contract and the human block below is not, so a
-              // pipeline that reads stdout used to get run ids and a status and
-              // had to make a second call to learn what the run decided.
-              //
-              // JSON ONLY, though: `writeResult` pretty-prints this same object
-              // in human format, so leaving it ungated would print the raw wire
-              // enums directly above the label-aware block written to replace
-              // them. `eval status` strips it for the same reason.
-              ...(globalOptions.format === "json" && completion.decisionSummary
+              ...(completion.decisionSummary
                 ? { decisionSummary: completion.decisionSummary }
                 : {}),
             },
             globalOptions.format
           );
+        } else {
+          // Post-run human output leads with the verdict and run link, then
+          // server accounts. The pre-run data-handling notice (when unseen)
+          // already printed ahead of launch in `onDisclosure`.
+          if (completion.decisionSummary) {
+            writeEvalDecisionSummary(
+              globalOptions.format,
+              completion.decisionSummary,
+              process.stdout,
+              {
+                traceUrl: (item) =>
+                  buildEvalIterationTraceUrl(
+                    webOrigin,
+                    { projectId: result.project.id, suiteId: result.suite.id },
+                    item
+                  ),
+              }
+            );
+          } else {
+            for (const run of completion.runs) {
+              const outcome = run.result ?? run.status;
+              const counts = run.summary
+                ? ` (${run.summary.passed}/${run.summary.total} passed)`
+                : "";
+              process.stdout.write(`Run ${run.id}: ${outcome}${counts}\n`);
+            }
+          }
+          writeRunGroupSummary(globalOptions.format, webOrigin, result);
           writeRunAccounts(
             globalOptions.format,
             completion.runs,
             accountServerNames
-          );
-          writeRunGroupSummary(globalOptions.format, webOrigin, result);
-          // Human only, and after the receipt: the receipt carries the run ids
-          // and must reach stdout first whatever else happens.
-          writeEvalDecisionSummary(
-            globalOptions.format,
-            completion.decisionSummary,
-            process.stdout
           );
         }
 
@@ -4520,7 +4350,15 @@ export function registerEvalCommands(program: Command): void {
           globalOptions.format,
           decisionSummary,
           process.stdout,
-          { stages: options.stages === true }
+          {
+            stages: options.stages === true,
+            traceUrl: (item) =>
+              buildEvalIterationTraceUrl(
+                webOrigin,
+                { projectId: result.project.id, suiteId: result.run.suiteId },
+                item
+              ),
+          }
         );
         writeRunLink(globalOptions.format, webOrigin, {
           projectId: result.project.id,
@@ -5681,6 +5519,26 @@ export function registerEvalCommands(program: Command): void {
         await runEvalPull(options, command);
       }
     );
+
+  addProjectOption(
+    evals
+      .command("origin")
+      .description("Read the original session, persona and goal for a saved eval iteration")
+      .requiredOption("--run <id>", "Eval run ID (from `eval run`)")
+      .requiredOption("--iteration <id>", "Iteration ID (from `eval iterations`)")
+  ).action(
+    async (
+      options: PlatformOptions & { project?: string; run: string; iteration: string },
+      command
+    ) => {
+      const input = getEvalIterationOriginOperation.inputSchema.parse({
+        project: options.project,
+        runId: options.run,
+        iterationId: options.iteration,
+      });
+      await executeOp(getEvalIterationOriginOperation, input, options, command);
+    }
+  );
 
   addProjectOption(
     evals

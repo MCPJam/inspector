@@ -130,7 +130,7 @@ describe("SuitePassOrFailSection", () => {
         advisory.container.querySelector(
           '[data-scorer-id="judge:goalCompletion"]',
         ) as HTMLElement,
-      ).getByText("Advisory"),
+      ).getByText("Report only"),
     ).toBeTruthy();
     advisory.unmount();
 
@@ -147,7 +147,7 @@ describe("SuitePassOrFailSection", () => {
     const judgeRole = group.querySelector('[aria-label="Judge role"]');
     expect(
       within(judgeRole as HTMLElement).getByRole("button", {
-        name: "Required",
+        name: "Must pass",
       }),
     ).toHaveAttribute("aria-pressed", "true");
   });

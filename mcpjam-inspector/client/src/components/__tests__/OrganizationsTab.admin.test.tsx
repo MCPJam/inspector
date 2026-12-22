@@ -675,6 +675,72 @@ describe("OrganizationsTab member management", () => {
     expect(signIn).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the sign-in prompt and captures the billing return path for a Convex-authenticated guest without a WorkOS user", async () => {
+    const { clearAppSignInReturnPath, readAppSignInReturnPath } =
+      await import("@/lib/app-signin-return-path");
+    clearAppSignInReturnPath();
+    window.history.replaceState({}, "", "/organizations/org-1/billing");
+    const signIn = vi.fn();
+
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    mockUseAuth.mockReturnValue({
+      user: null,
+      isLoading: false,
+      signIn,
+    });
+    mockUseOrganizationQueries.mockReturnValue({
+      sortedOrganizations: [],
+      isLoading: false,
+    });
+
+    render(<OrganizationsTab organizationId="org-1" section="billing" />);
+
+    expect(mockUseOrganizationQueries).toHaveBeenCalledWith({
+      isAuthenticated: false,
+    });
+    expect(
+      screen.getByText("Sign in to manage organizations"),
+    ).toBeInTheDocument();
+    expect(mockUseOrganizationBilling).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(readAppSignInReturnPath()).toBe("/organizations/org-1/billing");
+    expect(signIn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({
+          mcpjamPermalinkReturn: expect.any(String),
+        }),
+      }),
+    );
+    clearAppSignInReturnPath();
+  });
+
+  it("waits on WorkOS auth loading before flashing the organization sign-in prompt", () => {
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    mockUseAuth.mockReturnValue({
+      user: null,
+      isLoading: true,
+      signIn: vi.fn(),
+    });
+    mockUseOrganizationQueries.mockReturnValue({
+      sortedOrganizations: [],
+      isLoading: false,
+    });
+
+    render(<OrganizationsTab organizationId="org-1" section="billing" />);
+
+    expect(screen.getByText("Completing sign-in...")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Sign in to manage organizations"),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows pending seat payment only inside the members admin area", async () => {
     const finishSeatPayment = vi
       .fn()

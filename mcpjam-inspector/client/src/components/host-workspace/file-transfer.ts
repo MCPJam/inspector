@@ -1,5 +1,5 @@
 import { ZodError } from "zod";
-import { authFetch } from "@/lib/session-token";
+import type { AuthFetch } from "@/components/client-workspace/client-page-services";
 import { pluginFileWriteParamsSchema } from "@/shared/plugin-file";
 import {
   PluginFileTransferError,
@@ -44,6 +44,7 @@ export async function readTransferredFile(
 }
 
 export async function writeTransferredFile(
+  authFetch: AuthFetch,
   owner: Record<string, unknown>,
   params: unknown,
   signal: AbortSignal,

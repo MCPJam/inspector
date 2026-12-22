@@ -1838,6 +1838,7 @@ function MCPAppsRendererSurfaceAttempt({
   const displayWidgetIdRef = useRef(displayWidgetId);
   const pipWidgetIdRef = useRef(pipWidgetId);
   const ownsPipDisplayModeRef = useRef(ownsPipDisplayMode);
+  const blockModelOnlyCallsRef = useRef(environment.blockModelOnlyCalls);
   const toolsMetadataRef = useRef(toolsMetadata);
   const onModelContextUpdateRef = useRef(onModelContextUpdate);
 
@@ -3385,6 +3386,7 @@ function MCPAppsRendererSurfaceAttempt({
     displayWidgetIdRef.current = displayWidgetId;
     pipWidgetIdRef.current = pipWidgetId;
     ownsPipDisplayModeRef.current = ownsPipDisplayMode;
+    blockModelOnlyCallsRef.current = environment.blockModelOnlyCalls;
     toolsMetadataRef.current = toolsMetadata;
     onModelContextUpdateRef.current = onModelContextUpdate;
     onRequestTeardownRef.current = onRequestTeardown;
@@ -3406,6 +3408,7 @@ function MCPAppsRendererSurfaceAttempt({
     pipWidgetId,
     ownsPipDisplayMode,
     toolsMetadata,
+    environment.blockModelOnlyCalls,
     onModelContextUpdate,
     onRequestTeardown,
     onConfirmDownload,
@@ -3422,6 +3425,7 @@ function MCPAppsRendererSurfaceAttempt({
       registerHostBridgeHandlers(bridge, {
         effectiveHostCapabilities,
         getMatrix: () => mcpAppsCapabilitiesRef.current,
+        getBlockModelOnlyCalls: () => blockModelOnlyCallsRef.current,
         getToolMetadata: (name) => toolsMetadataRef.current?.[name],
         getToolCallId: () => toolCallIdRef.current,
         nextInvocationSequence: () => appToolInvocationSequenceRef.current++,

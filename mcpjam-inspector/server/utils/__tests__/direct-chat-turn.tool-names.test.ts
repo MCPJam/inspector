@@ -1,11 +1,15 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { tool } from "ai";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { prepareDirectProvider } from "../../services/chat-turn/direct-provider.js";
 import { z } from "zod";
 import {
   consumeDirectChatTurnHeadless,
   runDirectChatTurn,
 } from "../direct-chat-turn.js";
+
+import * as Sentry from "@sentry/node";
+vi.mock("@sentry/node", () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
 
 type AnthropicBody = {
   tools?: Array<{ name: string }>;
@@ -63,18 +67,76 @@ function capturingAnthropic() {
   });
   return {
     bodies,
+    fetch,
     model: createAnthropic({ apiKey: "test-only", fetch })("claude-haiku-4-5"),
   };
 }
 
 describe("direct turn with MCP tool names Anthropic rejects", () => {
-  it("sends provider-safe aliases and runs the server's own tool", async () => {
-    const { model, bodies } = capturingAnthropic();
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("preserves the rejection and sends only diagnostic tags to Sentry", async () => {
+    const message = "tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$' (private)";
+    const fetch = vi.fn(async () => Response.json(
+      { type: "error", error: { type: "invalid_request_error", message } },
+      { status: 400 },
+    ));
+    const handle = runDirectChatTurn({
+      llmModel: createAnthropic({ apiKey: "test-only", fetch })("claude-haiku-4-5"),
+      modelId: "claude-haiku-4-5",
+      provider: "custom:private",
+      messageHistory: [{ role: "user", content: "hello" }],
+      systemPrompt: "",
+      tools: { "cart.add": tool({ inputSchema: z.object({}) }) },
+      maxRetries: 0,
+    });
+    await expect(consumeDirectChatTurnHeadless(handle)).rejects.toThrow(/should match pattern/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(Sentry.captureMessage).mock.calls).toEqual([["MCPJam tool name rejected", {
+      level: "error", tags: {
+        surface: "tool_naming", tool_provider: "unknown",
+        tool_harness: "direct", tool_restriction: "characters",
+      },
+    }]]);
+  });
+
+  it.each([
+    ["anthropic", "claude-haiku-4-5"],
+    ["openrouter", "openrouter/anthropic/claude-haiku-4.5"],
+    ["custom", "custom:proxy:opaque"],
+  ])("sends safe aliases via %s and runs the server's own tool", async (provider, modelId) => {
+    const { model, bodies, fetch } = capturingAnthropic();
+    vi.stubGlobal("fetch", fetch);
+    const llmModel =
+      provider === "custom"
+        ? (
+            await prepareDirectProvider({
+              input: {
+                customProviders: [
+                  {
+                    name: "proxy",
+                    protocol: "anthropic-compatible",
+                    baseUrl: "https://proxy.example/v1",
+                    modelIds: ["opaque"],
+                    apiKey: "test-only",
+                  },
+                ],
+              },
+              model: {
+                provider,
+                id: modelId,
+                name: "Model",
+                customProviderName: "proxy",
+              },
+              auth: {},
+            })
+          ).model
+        : model;
     const execute = vi.fn(async () => ({ added: true }));
     const handle = runDirectChatTurn({
-      llmModel: model,
-      modelId: "claude-haiku-4-5",
-      provider: "anthropic",
+      llmModel,
+      modelId,
+      provider,
       messageHistory: [{ role: "user", content: "add it" }],
       systemPrompt: "",
       tools: {
@@ -84,6 +146,16 @@ describe("direct turn with MCP tool names Anthropic rejects", () => {
     });
     const result = await consumeDirectChatTurnHeadless(handle);
 
+    expect(handle.traceContext.recordedSpans.filter((span) => span.toolRenames)).toEqual([
+      expect.objectContaining({
+        category: "llm",
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots", "rule-anthropic"] }],
+      }),
+      expect.objectContaining({
+        category: "llm",
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots", "rule-anthropic"] }],
+      }),
+    ]);
     expect(bodies).toHaveLength(2);
     expect(bodies[0].tools?.map((t) => t.name)).toEqual(["cart_add"]);
     expect(

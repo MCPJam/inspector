@@ -73,9 +73,9 @@ function clientWith(mock: unknown) {
       ],
     },
     [`GET ${BASE}/climbs/climb-1`]: {
-      climb: CLIMB,
+      experimentLaunchVersion: 1, climb: CLIMB,
       baseline: {},
-      rounds: [{ number: 0, kind: "baseline", status: "settled" }],
+      rounds: [{ runId: "base", mockServerId: "mock-1", number: 0, kind: "baseline", status: "settled" }],
       mock,
     },
     [`GET ${BASE}/eval-runs/run-0`]: {
@@ -118,6 +118,7 @@ function clientWith(mock: unknown) {
 }
 
 const input = {
+  requestKey: "round-key",
   climb: "climb-1",
   mock: "Acme Orders mock",
   aim: "pass_rate",
@@ -128,7 +129,7 @@ const signal = new AbortController().signal;
 /** Submit a round whose run starts through `start`, and return the result or the error. */
 async function submit(
   mock: unknown,
-  start: () => Promise<unknown> = async () => ({ runId: "run-7" })
+  start: () => Promise<unknown> = async () => ({ runId: "run-7", roundNumber: 1 })
 ) {
   const { client, requests } = clientWith(mock);
   const execute = vi.fn(start);
@@ -143,7 +144,7 @@ describe("submit_climb_round sign-in pre-checks", () => {
   it("reads the climb with the round's mock", async () => {
     const { outcome, requests } = await submit(mockOf({}));
     expect(outcome).toMatchObject({ round: 1, runId: "run-7" });
-    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1`);
+    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`);
   });
 
   it("refuses a fault before the run starts, ahead of a changed sign-in", async () => {
@@ -179,7 +180,7 @@ describe("submit_climb_round sign-in pre-checks", () => {
     for (const mock of [mockOf(), undefined, null]) {
       const { outcome, execute } = await submit(mock);
       expect(execute).toHaveBeenCalledTimes(1);
-      expect(outcome).toMatchObject({ runId: "run-7" });
+      expect(outcome).toMatchObject({ runId: "run-7", round: 1 });
     }
   });
 });
@@ -281,7 +282,7 @@ describe("get_climb with a mock", () => {
       { climb: "climb-1", mock: "Acme Orders mock" },
       { client, signal } as never
     );
-    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1`);
+    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`);
     expect(read.mock?.signIn?.yours.state).toBe("live");
   });
 });

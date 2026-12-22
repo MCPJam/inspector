@@ -6,6 +6,7 @@ import {
   Trash2,
   Download,
 } from "lucide-react";
+import { JsonPreviewDetails } from "./ui/json-editor/json-fullscreen-button";
 import { LogRow } from "@/components/ui/log-row";
 import { LogToolbar } from "@/components/ui/log-toolbar";
 import { JsonEditor } from "@/components/ui/json-editor";
@@ -947,6 +948,9 @@ export function LoggerView({
           <>
             {filteredItems.map((it) => {
               const isExpanded = expanded.has(it.id);
+              const notice = isExpanded && isTruncatedRpcPayload(it.payload)
+                ? describeTruncatedRpcPayload(it.payload)
+                : undefined;
               const isAppsTraffic = it.source === "mcp-apps";
               const isOAuthTraffic = it.source === "oauth";
               const isHttpExchange = it.source === "http";
@@ -1091,20 +1095,29 @@ export function LoggerView({
                           JSON-RPC envelope is preserved, so the frame's
                           id and method are still worth rendering.
                         */}
-                        {isTruncatedRpcPayload(it.payload) && (
+                        {notice && (
                           <p className="text-muted-foreground px-1 text-xs">
-                            {describeTruncatedRpcPayload(it.payload)}
+                            {notice}
                           </p>
                         )}
-                        <JsonEditor
-                          height="100%"
-                          value={normalizePayload(it.payload) as object}
-                          readOnly
-                          showToolbar={false}
-                          collapsible
-                          defaultExpandDepth={2}
-                          collapseStringsAfterLength={100}
-                        />
+                        <JsonPreviewDetails.Provider
+                          value={{
+                            title: it.source === "mcp-server"
+                              ? `${it.direction === "SEND" ? "Request" : "Response"} · ${it.method}`
+                              : displayMethod,
+                            description: `${getDisplayServerLabel(it)} · ${new Date(it.timestamp).toLocaleTimeString()}`,
+                            notice,
+                          }}
+                        >
+                          <JsonEditor
+                            height="100%"
+                            value={normalizePayload(it.payload)}
+                            viewOnly
+                            collapsible
+                            defaultExpandDepth={2}
+                            collapseStringsAfterLength={100}
+                          />
+                        </JsonPreviewDetails.Provider>
                         {/*
                           The headers this frame rode in, when they can be
                           correlated confidently. Collapsed by default: the

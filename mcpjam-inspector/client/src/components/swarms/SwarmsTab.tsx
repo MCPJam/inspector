@@ -39,11 +39,13 @@ import { useQuery, useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Plus, Sparkles } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import { Sheet, SheetContent, SheetTitle } from "@mcpjam/design-system/sheet";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { toast } from "@/lib/toast";
+import { convexErrMessage } from "@/lib/convex-error";
 import { isNamedEnvironment } from "@/lib/environment-label";
 import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -56,6 +58,7 @@ import { newGoalErrorMessage } from "./new-goal-server-setup";
 import { SwarmPersonaWorkspace, type SwarmPersona as Persona } from "./swarm-persona-workspace";
 import { SwarmPersonaGoals } from "./swarm-persona-goals";
 import { SwarmPersonaConversations } from "./swarm-persona-conversations";
+import { GOAL_MAX_CHARS, textLimitError } from "./swarm-text-limits";
 import {
   launchJourneyRun,
   LaunchJourneyRunError,
@@ -369,7 +372,7 @@ export function SwarmsTab({
         await updatePersona({ personaRefId, ...patch } as any);
       } catch (error) {
         toast.error(
-          error instanceof Error ? error.message : "Failed to update persona",
+          convexErrMessage(error, "Couldn't update this persona. Try again."),
         );
         throw error;
       }
@@ -435,7 +438,7 @@ export function SwarmsTab({
       setSelectedPersonaId(row._id);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to create persona",
+        convexErrMessage(error, "Couldn't create a persona. Try again."),
       );
     } finally {
       setCreatingPersona(false);
@@ -1292,6 +1295,7 @@ function RunSessionsView({
         targets={runSessions.targets}
         sessionsPerTarget={runSessions.sessionsPerTarget}
         sessions={runSessions.sessions}
+        attempts={run.attempts}
         hostSummaries={runSessions.hostSummaries}
         stream={stream}
         runStatus={String(runStatus)}
@@ -1440,6 +1444,7 @@ function NewJourneyForm({
   goalSeed: string;
 }) {
   const [goal, setGoal] = useState(goalSeed);
+  const limitError = textLimitError(goal, GOAL_MAX_CHARS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const goalsLoading = siblingGoals === undefined;
@@ -1475,8 +1480,11 @@ function NewJourneyForm({
             setError(null);
           }}
           rows={2}
+          aria-invalid={limitError !== null}
+          aria-describedby={limitError ? "swarm-journey-goal-error" : undefined}
           className="min-h-[56px] resize-none leading-relaxed"
         />
+        <FieldError id="swarm-journey-goal-error">{limitError}</FieldError>
       </div>
 
       {error ? (
@@ -1500,7 +1508,7 @@ function NewJourneyForm({
         <Button
           type="button"
           size="sm"
-          disabled={!goal.trim() || goalsLoading || saving}
+          disabled={!goal.trim() || limitError !== null || goalsLoading || saving}
           onClick={async () => {
             setSaving(true);
             setError(null);

@@ -3,6 +3,19 @@ import {
   type FeatureAvailability,
 } from "../../platform/features.js";
 
+// Released on other surfaces, but only part of local Evals in preview.
+const PREVIEW_TOOLS = [
+  "list_personas",
+  "get_persona",
+  "create_persona",
+  "update_persona",
+  "list_goals",
+  "get_goal",
+  "create_goal",
+  "update_goal",
+] as const;
+const previewTools: ReadonlySet<string> = new Set(PREVIEW_TOOLS);
+
 /**
  * The tools `mcpjam mcp --evals` serves: every eval tool the hosted MCP server
  * lists, plus the read tools an agent needs to fill one in. Named rather than
@@ -47,6 +60,14 @@ export const EVAL_TOOL_NAMES = [
   "get_eval_gate_waiver",
   "list_eval_run_iterations",
   "get_eval_iteration_trace",
+  "list_eval_journeys",
+  "get_eval_journey_revision",
+  "save_eval_journey",
+  "get_eval_journey_pin",
+  "estimate_eval_journey",
+  "run_eval_journey",
+  "adopt_eval_journey",
+  "get_eval_iteration_origin",
   "get_eval_run_steps",
   "cancel_eval_run",
   "backtest_eval_run",
@@ -73,6 +94,7 @@ export const EVAL_TOOL_NAMES = [
   "list_models",
   "list_clients",
   "list_project_environments",
+  ...PREVIEW_TOOLS,
 ] as const;
 
 export type EvalToolName = (typeof EVAL_TOOL_NAMES)[number];
@@ -82,6 +104,17 @@ export const NOT_EVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   // A directory submission's evals, part of the directory review flow.
   "get_directory_submission_evals",
   "set_directory_submission_evals",
+  // Hosted Preview workflows are not part of local MCP.
+  "get_eval_persona_accounts",
+  "set_eval_persona_account",
+  "get_eval_coverage",
+  "explore_eval_goals",
+  "review_eval_goals",
+  "decide_eval_goal",
+  "plan_eval_benchmark",
+  "run_eval_benchmark",
+  "pin_eval_benchmark_journey",
+  "propose_finding_evaluator",
 ]);
 
 /**
@@ -91,5 +124,12 @@ export const NOT_EVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
 export function localEvalToolNames(
   features: FeatureAvailability = {}
 ): EvalToolName[] {
-  return EVAL_TOOL_NAMES.filter((name) => isOperationAvailable(name, features));
+  const preview =
+    Object.hasOwn(features, "evals-preview") &&
+    features["evals-preview"] === true;
+  return EVAL_TOOL_NAMES.filter(
+    (name) =>
+      (preview || !previewTools.has(name)) &&
+      isOperationAvailable(name, features)
+  );
 }
