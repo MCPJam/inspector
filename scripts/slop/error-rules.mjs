@@ -15,15 +15,14 @@ const ERROR_IDENT = /^(?:err|error|e|ex|exception|cause|reason|failure)$/i;
 
 const VALIDATION_TOAST_PATTERNS = [
   /\b(?:please\s+)?(?:enter|provide|select|choose|pick|fill(?:\s+in|\s+out)?|specify)\s+(?:a|an|at\s+least|your|the)\b/i,
-  /\b(?:is|are)\s+required\b/i,
+  /\b(?:name|url|email|key|value|field|title|path|command|model|provider|server|organization|project|description|input|prompt|header|port)\s+(?:is|are)\s+required\b/i,
   /\b(?:must|needs?\s+to)\s+(?:be|have|start|contain|include)\b/i,
   /\binvalid\s+(?:url|email|json|name|input|format|value|port|header|token|key|path|schema)\b/i,
   /\bkeep\s+at\s+least\s+one\b/i,
 ];
 
 const HAND_BUILT_ERROR_TAGS = new Set(["div", "section", "aside", "p"]);
-const DESTRUCTIVE_SURFACE_CLASS =
-  /\b(?:bg-destructive\/|border-destructive\/|bg-red-|border-red-)/;
+const DESTRUCTIVE_SURFACE_CLASS = /\b(?:bg-destructive\/|bg-red-)/;
 
 function isErrorMessageAccess(ts, node) {
   return (
@@ -119,14 +118,17 @@ function jsxAttrStaticText(ts, attr) {
   if (!attr.initializer) return "";
   if (ts.isStringLiteral(attr.initializer)) return attr.initializer.text;
   if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+    const expr = attr.initializer.expression;
     let text = "";
-    walk(attr.initializer.expression, (child) => {
-      if (ts.isStringLiteral(child) || ts.isNoSubstitutionTemplateLiteral(child)) {
-        text += ` ${child.text}`;
-      } else if (ts.isTemplateExpression(child)) {
-        text += ` ${staticTextOf(ts, child)}`;
+    const collect = (node) => {
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+        text += ` ${node.text}`;
+      } else if (ts.isTemplateExpression(node)) {
+        text += ` ${staticTextOf(ts, node)}`;
       }
-    });
+    };
+    collect(expr);
+    walk(expr, collect);
     return text;
   }
   return "";

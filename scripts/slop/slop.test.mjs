@@ -328,6 +328,7 @@ describe("rules", () => {
       'toast.warning("Name must be at least 3 characters");',
       'toast.error("Invalid URL format");',
       'toast.error("Keep at least one check selected.");',
+      'toast.error("Authorization is required to continue.");',
       'toast.error("Couldn\'t save the changes. Try again.");',
     ].join("\n");
     assert.equal(
@@ -341,8 +342,11 @@ describe("rules", () => {
   it("counts hand-built error boxes outside shared error components", () => {
     const sample = [
       'const a = <div role="alert">Bad</div>;',
+      'const a2 = <div role={"alert"}>Bad braced</div>;',
       'const b = <div className="rounded border border-destructive/40 bg-destructive/10 p-3">Oops</div>;',
+      'const b2 = <div className={"bg-destructive/10 p-3"}>Oops braced</div>;',
       'const c = <p className="bg-red-50 border-red-200">Oops</p>;',
+      'const dangerZone = <div className="rounded border border-destructive/40 p-4">Delete project</div>;',
       'const d = <ErrorCard error={err} />;',
       'const e = <FieldError>Enter a URL.</FieldError>;',
       'const f = <Alert variant="destructive">Notice</Alert>;',
@@ -352,7 +356,7 @@ describe("rules", () => {
       count(sample, "mcpjam-inspector/client/src/components/Foo.tsx")[
         "client-handbuilt-error-box"
       ],
-      3,
+      5,
     );
     assert.equal(
       count(sample, "mcpjam-inspector/client/src/components/ui/error-card.tsx")[
