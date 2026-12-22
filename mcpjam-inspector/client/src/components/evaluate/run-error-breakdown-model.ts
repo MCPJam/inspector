@@ -20,6 +20,7 @@ import { describeOrgKeysRefusal, runRefusal } from "@/lib/org-keys-refusal";
 import { recordedNoPrivateProviderError } from "@/lib/eval-iteration-error";
 import { chainForQuickRunIteration } from "./simple-case/quick-run-chain";
 import { neverStartedReason } from "@/lib/eval-iteration-error";
+import { isAccountLimitStoppedIteration } from "@/lib/limit-refusal-adapter";
 
 /** Recorded error categories. */
 export type RunErrorCause =
@@ -279,6 +280,7 @@ export function buildRunErrorBreakdown(input: {
   for (const iteration of input.iterations) {
     if (
       UNFINISHED_STATUSES.has(iteration.status) ||
+      isAccountLimitStoppedIteration(iteration) ||
       finishedIds.has(iteration._id)
     )
       continue;

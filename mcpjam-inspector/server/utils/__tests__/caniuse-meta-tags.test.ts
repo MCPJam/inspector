@@ -3,6 +3,7 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { describe, expect, it } from "vitest";
 import {
+  CANIUSE_THEME_SCRIPT,
   DEFAULT_DOCUMENT_TITLE_TAG,
   getCaniuseMetaTagsHtml,
   getCaniuseTitleTag,
@@ -35,10 +36,11 @@ describe("caniuse-meta-tags", () => {
     expect(html).toContain('<meta name="twitter:image"');
   });
 
-  it("paints the page dark before the app loads", () => {
+  it("follows the browser unless a theme was saved before first paint", () => {
     const html = getCaniuseMetaTagsHtml();
-    expect(html).toContain('<meta name="color-scheme" content="dark" />');
-    expect(html).toContain("<style>html,body{background:#000}</style>");
+    expect(html).toContain('<meta name="color-scheme" content="light dark" />');
+    expect(html).toContain("background:light-dark(#fff,#000)");
+    expect(CANIUSE_THEME_SCRIPT).toContain('localStorage.getItem("caniuse-theme")');
   });
 
   it("uses an absolute HTTPS URL for the OG/Twitter image", () => {
@@ -67,13 +69,9 @@ describe("caniuse-meta-tags", () => {
 
   it("splices cleanly into a document ending in </head>", () => {
     const document = `<html><head>${DEFAULT_DOCUMENT_TITLE_TAG}</head><body></body></html>`;
-    const withTitle = document.replace(
+    const withMeta = document.replace(
       DEFAULT_DOCUMENT_TITLE_TAG,
-      getCaniuseTitleTag()
-    );
-    const withMeta = withTitle.replace(
-      "</head>",
-      `${getCaniuseMetaTagsHtml()}</head>`
+      getCaniuseTitleTag() + getCaniuseMetaTagsHtml() + CANIUSE_THEME_SCRIPT
     );
 
     expect(withMeta).toContain(getCaniuseTitleTag());

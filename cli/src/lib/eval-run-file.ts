@@ -297,7 +297,7 @@ function refuseEmptyEnabledSet(loaded: {
   }
 }
 
-function refuseUnsupportedHostedSemantics(loaded: {
+export function refuseUnsupportedHostedSemantics(loaded: {
   authored: {
     defaults: {
       toolPolicy?: unknown;
@@ -318,7 +318,7 @@ function refuseUnsupportedHostedSemantics(loaded: {
   }
 }
 
-function refuseRepetitions(loaded: {
+export function refuseRepetitions(loaded: {
   resolved: {
     defaults: { iterations: number };
     cases: ResolvedEvalSuiteFileCase[];
@@ -346,7 +346,7 @@ function refuseRepetitions(loaded: {
   }
 }
 
-function suiteFileLoadError(label: string, loaded: SuiteFileLoadFailure) {
+export function suiteFileLoadError(label: string, loaded: SuiteFileLoadFailure) {
   const summary =
     loaded.findings.length === 1
       ? `${label}: invalid (1 finding)`

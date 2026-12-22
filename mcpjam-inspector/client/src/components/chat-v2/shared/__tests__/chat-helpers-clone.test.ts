@@ -133,7 +133,7 @@ describe("formatErrorMessage", () => {
     );
 
     expect(result).toEqual({
-      code: "mcpjam_rate_limit",
+      code: "user_rate_limit",
       message:
         "Add your own API key in Settings > LLM Providers to keep chatting now, or try again in 1 hour 15 minutes.",
       isRetryable: false,
@@ -151,7 +151,7 @@ describe("formatErrorMessage", () => {
     );
 
     expect(result).toEqual({
-      code: "mcpjam_rate_limit",
+      code: "user_rate_limit",
       message:
         "Add your own API key in Settings > LLM Providers to keep chatting now, or try again tomorrow.",
       isRetryable: false,
@@ -165,7 +165,7 @@ describe("formatErrorMessage", () => {
     );
 
     expect(result).toEqual({
-      code: "mcpjam_rate_limit",
+      code: "user_rate_limit",
       message:
         "Add your own API key in Settings > LLM Providers to keep chatting now, or try again tomorrow.",
       isRetryable: false,

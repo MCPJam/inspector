@@ -159,6 +159,28 @@ export function resolveChatSelection(args: {
   return { ok: true, selection, requestSelection: selection };
 }
 
+function streamModelMatches(selection: ModelSelection, model: RailModel): boolean {
+  // The picker saves custom:<slug>/<name> but streams custom:<slug>:<name>.
+  // Playground omits the generic provider, but still supplies the resolved key.
+  const row =
+    selection.source === "org"
+      ? /^(custom:[^:/]+):(.+)$/.exec(String(model.id))
+      : null;
+  if (!row) return Boolean(routingSelectionForModel(selection, model));
+
+  const [, providerKey, name] = row;
+  if (
+    (model.provider !== undefined && model.provider !== "custom") ||
+    model.orgProvider?.providerKey !== providerKey ||
+    selection.modelId !== `${providerKey}/${name}`
+  ) {
+    return false;
+  }
+  return Boolean(
+    routingSelectionForModel(selection, { ...model, provider: providerKey }),
+  );
+}
+
 /** Authoritative fields shared by every hosted tool-loop request. */
 export function streamSelectionFields(
   raw: unknown,
@@ -171,7 +193,7 @@ export function streamSelectionFields(
   if (
     !selection ||
     selection.source !== (endpointPath === "/stream/org" ? "org" : "hosted") ||
-    !routingSelectionForModel(selection, model)
+    !streamModelMatches(selection, model)
   ) {
     throw new Error("modelSelection does not match the stream model or source");
   }

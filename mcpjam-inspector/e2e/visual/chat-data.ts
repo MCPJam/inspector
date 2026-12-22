@@ -22,7 +22,7 @@ const session = {
     selectedServers: ["Weather"],
   },
 };
-const result = {
+export const weatherResult = {
   content: [{ type: "text", text: "San Francisco: 18°C, sunny" }],
   structuredContent: {
     city: "San Francisco",
@@ -31,7 +31,7 @@ const result = {
   },
 };
 // Synthetic server content rendered through the production MCP Apps sandbox.
-const widgetHtml = `<!doctype html><html><head><meta name="color-scheme" content="light dark"><style>body{margin:0;padding:24px;font:16px system-ui;background:var(--color-background-primary,Canvas);color:var(--color-text-primary,CanvasText)}h2{margin:0 0 12px;font-size:18px}strong{font-size:40px}p{margin:12px 0 0}</style></head><body><h2>San Francisco</h2><strong>18°C</strong><p>Sunny · Light wind</p><p>Updated January 15, 2026 at 12:00 UTC</p><script>addEventListener('message',e=>{if(e.data?.id===1){parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/size-changed',params:{height:220}},'*')}});parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{protocolVersion:'2025-06-18',appInfo:{name:'Weather',version:'1.0.0'},appCapabilities:{}}},'*');</script></body></html>`;
+export const widgetHtml = `<!doctype html><html><head><meta name="color-scheme" content="light dark"><style>body{margin:0;padding:24px;font:16px system-ui;background:var(--color-background-primary,Canvas);color:var(--color-text-primary,CanvasText)}h2{margin:0 0 12px;font-size:18px}strong{font-size:40px}p{margin:12px 0 0}</style></head><body><h2>San Francisco</h2><strong>18°C</strong><p>Sunny · Light wind</p><p>Updated January 15, 2026 at 12:00 UTC</p><script>addEventListener('message',e=>{if(e.data?.id===1){parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/size-changed',params:{height:220}},'*')}});parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{protocolVersion:'2025-06-18',appInfo:{name:'Weather',version:'1.0.0'},appCapabilities:{}}},'*');</script></body></html>`;
 const snapshots = [
   {
     _id: "weather-widget",
@@ -83,7 +83,7 @@ export const chatResponses = {
           toolCallId: "weather-call",
           toolName: "get_weather",
           args: { city: "San Francisco" },
-          result,
+          result: weatherResult,
         },
       ],
     },

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SuiteRunReview, selectReviewTargets } from "../suite-run-review";
+import { supportsLiveSkillCases } from "@/lib/evals/case-run-steps";
 import type { EvalSuite, EvalCase } from "../../evals/types";
 import { toast } from "sonner";
 import { useCaseLaunches } from "../case-workspace/pending-case-launches";
@@ -26,6 +27,26 @@ const environments = [
 const names = new Map([["claude", "Claude"]]);
 
 describe("suite run review", () => {
+  it("does not offer live skills for a mixed suite", () => {
+    expect(supportsLiveSkillCases(cases)).toBe(true);
+    expect(
+      supportsLiveSkillCases([
+        cases[0],
+        {
+          steps: [
+            {
+              kind: "toolCall",
+              id: "step",
+              serverName: "Widget",
+              toolName: "render",
+              arguments: {},
+            },
+          ],
+        },
+      ]),
+    ).toBe(false);
+  });
+
   beforeEach(() => {
     localStorage.clear();
     useCaseLaunches.setState({ launches: [] });
@@ -133,7 +154,8 @@ describe("suite run review", () => {
       preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
         outOfCreditsReason: reason, serverName: (ref) => ref }}
       onStart={onStart} onClose={vi.fn()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    expect(screen.getByText("Out of MCPJam credits")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upgrade to Pro" })).toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Run test case" });
     expect(button).toBeDisabled();
     await userEvent.setup().click(button);

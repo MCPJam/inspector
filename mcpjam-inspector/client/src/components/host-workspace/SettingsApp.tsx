@@ -36,6 +36,7 @@ import {
   withCurrentHostContext,
 } from "./retained-app-host";
 import { createThreadAppHost } from "./thread-app-host";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import type { ThreadAppScope } from "./thread-app-api";
 import type { ServerSettingsApp } from "./server-settings-api";
 import {
@@ -119,6 +120,7 @@ export function SettingsApp({
   const dialog = useSettingsDialogPresentation();
   const saved = useSavedClient();
   const profile = useActiveMcpProfile();
+  const { telemetry } = useClientPageServices();
   // A host that sets `displayBehavior`, even to undefined, decides it.
   const displayBehavior = Object.hasOwn(host.surface, "displayBehavior")
     ? host.surface.displayBehavior
@@ -144,8 +146,9 @@ export function SettingsApp({
       createThreadAppHost(host, handle, serverId, "model", {
         displayBehavior,
         projectId: scope.projectId,
+        telemetry,
       }),
-    [host, handle, serverId, displayBehavior, scope.projectId],
+    [host, handle, serverId, displayBehavior, scope.projectId, telemetry],
   );
   const [opening] = useState(() => {
     const modes = settingsAppModes(host, app, displayBehavior);

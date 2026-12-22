@@ -6,7 +6,7 @@ import { computeIterationResult } from "./pass-criteria";
 
 type ComputedIterationResult = ReturnType<typeof computeIterationResult>;
 import {
-  getIterationResultBadgeClass,
+  iterationResultBadgeClassNames,
   getIterationResultDisplayLabel,
 } from "./iteration-result-presentation";
 import type { EvalCase, EvalIteration } from "./types";
@@ -261,10 +261,7 @@ export function SuiteExecutionsOverview({
                 </div>
                 <div className="flex w-24 shrink-0 justify-end">
                   <span
-                    className={cn(
-                      "inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-                      getIterationResultBadgeClass(iteration),
-                    )}
+                    className={iterationResultBadgeClassNames(iteration)}
                   >
                     {getIterationResultDisplayLabel(iteration)}
                   </span>

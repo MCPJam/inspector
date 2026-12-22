@@ -152,6 +152,8 @@ async function runSteps(steps: unknown[][]): Promise<{
   await handleMCPJamFreeChatModel({
     messages: [{ role: "user", content: "Hi." }] as any,
     modelId: "google/gemini-2.5-flash-lite",
+    // Production passes the resolved provider separately from the model ID.
+    provider: "google",
     systemPrompt: "You are helpful",
     // A turn with no tools at all scrubs every tool part from history; a
     // model that called one was offered at least one.

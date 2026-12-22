@@ -287,7 +287,6 @@
   "testSuites:duplicateTestCase",
   "testSuites:duplicateTestSuite",
   "testSuites:estimateQuickCaseRunCredits",
-  "testSuites:estimateSuiteRunCredits",
   "testSuites:getAllTestCasesAndIterationsBySuite",
   "testSuites:getSuiteCapabilities",
   "testSuites:getSuiteRevision",

@@ -13,6 +13,7 @@
  * has no separate stream: there, the messages tagged with the listen
  * request's id are the stream.
  */
+import { TaskLifecycleEngine } from "../mcp-client-manager/task-lifecycle.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { SUBSCRIPTION_ID_META_KEY } from "../mcp-client-manager/subscription-coordinator.js";
 import type { TasksWire } from "../mcp-client-manager/tasks-dispatch.js";
@@ -195,6 +196,9 @@ export async function listenCarriesNoProgressOrLog(
       // Watch while the task runs: until the server ends the stream, the task
       // ends or parks on input, or the poll budget is spent.
       const deadline = Date.now() + pollTimeoutMs;
+      const scheduler = new TaskLifecycleEngine({ absoluteFloorMs: 1 });
+      const identity = {serverId,taskId:createdTaskId,wire:"extension" as const};
+      scheduler.register(identity);
       let parked = 0;
       while (!closed && Date.now() < deadline) {
         signal?.throwIfAborted();
@@ -210,8 +214,11 @@ export async function listenCarriesNoProgressOrLog(
         parked = status === "input_required" ? parked + 1 : 0;
         if (parked >= PARKED_INPUT_REQUIRED_POLLS) break;
         const suggested = isRecord(task) ? Number(task.pollIntervalMs) : NaN;
-        const waitMs =
-          Number.isFinite(suggested) && suggested > 0 ? suggested : 250;
+        const {nextPollAt} = scheduler.observe(identity,{
+          status:status === "input_required" ? "input_required" : "working",
+          pollIntervalMs:Number.isFinite(suggested) && suggested > 0 ? suggested : scheduler.get(identity)?.pollIntervalMs ?? 250,
+        });
+        const waitMs = Math.max(0,nextPollAt-Date.now());
         await Promise.race([
           whenClosed,
           delay(

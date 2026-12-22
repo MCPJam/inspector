@@ -449,6 +449,10 @@ export function usePlaygroundState(options: UsePlaygroundStateOptions) {
   // Holds the revision the failed request was sent at, `null` when nothing
   // failed.
   const toolsFailedAtRevisionRef = useRef<number | null>(null);
+  // The store write that showed a failed listing's error, so a later listing
+  // that succeeds can take it down without clearing an error from running a
+  // tool, even one with the same text.
+  const toolsListingErrorWriteRef = useRef<number | null>(null);
   const readToolsRetryRevision = () => {
     const failedAt = toolsFailedAtRevisionRef.current;
     const revision = getApiContextRevision();
@@ -503,13 +507,22 @@ export function usePlaygroundState(options: UsePlaygroundStateOptions) {
         setTools(dictionary);
         setToolsMetadata(data.toolsMetadata ?? {});
         toolsSettledKeyRef.current = toolsRequestKey;
+        if (
+          toolsListingErrorWriteRef.current ===
+          useUIPlaygroundStore.getState().executionErrorWrites
+        ) {
+          setExecutionError(null);
+        }
+        toolsListingErrorWriteRef.current = null;
       } catch (err) {
         if (seq !== toolsRequestSeqRef.current) return;
         console.error("Failed to fetch tools:", err);
         toolsFailedAtRevisionRef.current = requestRevision;
-        setExecutionError(
-          err instanceof Error ? err.message : "Failed to fetch tools",
-        );
+        const message =
+          err instanceof Error ? err.message : "Failed to fetch tools";
+        setExecutionError(message);
+        toolsListingErrorWriteRef.current =
+          useUIPlaygroundStore.getState().executionErrorWrites;
       } finally {
         if (seq === toolsRequestSeqRef.current) {
           toolsInFlightKeyRef.current = null;

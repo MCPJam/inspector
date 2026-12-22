@@ -11,6 +11,7 @@ import {
 } from "@/contexts/widget-surface-context";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { useWidgetHost } from "../use-widget-host";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 import { SavedClientProvider } from "@/contexts/saved-client-context";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
@@ -41,7 +42,11 @@ vi.mock("@/lib/apis/mcp-resources-api", () => ({
   readResource: vi.fn(),
   listResources: vi.fn(),
 }));
-vi.mock("@/lib/apis/mcp-prompts-api", () => ({ listPrompts: vi.fn() }));
+vi.mock("@/lib/apis/mcp-prompts-api", () => ({
+  listPrompts: vi.fn(),
+  listPromptsForServers: vi.fn(),
+  getPrompt: vi.fn(),
+}));
 vi.mock("../fetch-widget-content", () => ({ fetchMcpAppsWidgetContent: vi.fn() }));
 
 function makeWrapper(opts: {
@@ -86,7 +91,8 @@ function makeWrapper(opts: {
         {node}
       </PreferencesStoreProvider>
     );
-    return node;
+    // The host's requests are the page's services: here, the Inspector's.
+    return <InspectorPageServices>{node}</InspectorPageServices>;
   };
 }
 

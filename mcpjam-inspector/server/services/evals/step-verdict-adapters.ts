@@ -194,7 +194,10 @@ export function buildStepCheckResults(
   const failedFirst =
     (state.interactionFailures?.length ?? 0) > 0 ||
     state.assertionResults.some(
-      (r) => !r.passed && checkRole(r.predicateResult?.predicate) !== "advisory",
+      (r) =>
+        !r.passed &&
+        r.predicateResult?.status !== "error" &&
+        checkRole(r.predicateResult?.predicate) !== "advisory",
     );
   const skipped = new Set((state.skippedSteps ?? []).map((s) => s.stepId));
   const notRun = steps.flatMap((step, stepIndex): PredicateResult[] =>

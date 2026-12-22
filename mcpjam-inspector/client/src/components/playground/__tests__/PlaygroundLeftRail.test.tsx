@@ -550,6 +550,22 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     expect(useComparePaneStore.getState().selectedPaneId).toBe("b");
   });
 
+  it("shares the selected pane between Tools and Events", async () => {
+    const user = userEvent.setup();
+    playgroundState.accessScope = "own";
+    useComparePaneStore.getState().publishPanes(["a", "b"].map((paneId) => ({
+      paneId, label: "ChatGPT", hostId: "chatgpt", environmentId: null, serverNames: [],
+    })));
+    render(<PlaygroundLeftRail />);
+    await user.click(screen.getByRole("button", {name: "Events"}));
+    const picker = screen.getByRole("combobox", {name: "Pane"});
+    expect(picker).toHaveTextContent("ChatGPT (1)");
+    await user.click(picker);
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(screen.getByRole("button", {name: "Tools"}));
+    expect(screen.getByRole("combobox", {name: "Pane"})).toHaveTextContent("ChatGPT (2)");
+  });
+
   it("adds the reconnected server only to the selected comparison pane", async () => {
     withSavedServer();
     const first = vi.fn();

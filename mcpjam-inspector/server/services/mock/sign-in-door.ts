@@ -57,10 +57,19 @@ export async function admitMockToken(
   mockId: string,
   door: MockTokenDoor,
   resolve: typeof resolveMockToken = resolveMockToken,
+  pinnedVersion?: number,
 ): Promise<AdmittedCaller> {
   if (!HOSTED_MODE) throw new MockRefusal("sign_in_hosted_only");
   const urls = urlsOrRefuse(mockId);
-  const { resolved, signIn } = await resolve({ token: door.resolveCredential, resource: urls.resource });
+  // A refreshed credential still serves this round's version, even if the mock was edited.
+  const { resolved, signIn } = await resolve({
+    token: door.resolveCredential,
+    resource: urls.resource,
+    ...(pinnedVersion !== undefined ? { version: pinnedVersion } : {}),
+  });
+  if (pinnedVersion !== undefined && (resolved.mockId !== mockId || resolved.version !== pinnedVersion)) {
+    throw new MockRefusal("forbidden");
+  }
   const person = { workosUserId: signIn.userId, mcpjamOrganizationId: signIn.orgId };
   return {
     resolved,

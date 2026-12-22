@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { captureSentryMessage } from "../sentry";
 import {
   CspViolationTelemetryLimiter,
   failedToApplyCsp,
@@ -8,7 +7,8 @@ import {
   sanitizeCspPolicy,
 } from "../csp-violation-telemetry";
 
-vi.mock("../sentry", () => ({ captureSentryMessage: vi.fn() }));
+// The page's telemetry sink, which files the reports.
+const captureSentryMessage = vi.fn();
 
 const violation = {
   directive: "frame-src",
@@ -58,6 +58,7 @@ describe("CSP violation telemetry", () => {
 
   it("sends sanitized support details without making them page-worthy", () => {
     reportCspViolationToSentry({
+      reportMessage: captureSentryMessage,
       toolCallId: "tool-1",
       serverId: "server-1",
       violation,
@@ -116,6 +117,7 @@ describe("CSP violation telemetry", () => {
 
   it("emits an error named Failed to apply CSP only for an MCPJam failure", () => {
     reportCspViolationToSentry({
+      reportMessage: captureSentryMessage,
       toolCallId: "tool-1",
       serverId: "server-1",
       violation,
@@ -185,6 +187,7 @@ describe("intentional client CSP limits", () => {
       },
     ]);
     reportCspViolationToSentry({
+      reportMessage: captureSentryMessage,
       ...args,
       toolCallId: "t1",
       serverId: "s1",
@@ -263,6 +266,7 @@ describe("intentional client CSP limits", () => {
         `cspConnectDomains.${subtype}`,
       );
       reportCspViolationToSentry({
+      reportMessage: captureSentryMessage,
         ...args,
         toolCallId: "t1",
         serverId: "s1",
