@@ -1229,7 +1229,7 @@ describe("ChatInput", () => {
             ok: false,
             code: "user_rate_limit",
             error: "You've used today's voice budget.",
-            retryAfter: 3600,
+            retryAfter: 3_600_000,
           }),
           {
             status: 429,
