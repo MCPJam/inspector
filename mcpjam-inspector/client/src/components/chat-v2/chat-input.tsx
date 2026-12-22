@@ -40,8 +40,7 @@ import type {
 import { cn } from "@/lib/chat-utils";
 import { track } from "@/lib/analytics";
 import { Button } from "@mcpjam/design-system/button";
-import { LimitNotice } from "@/components/billing/LimitNotice";
-import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
 import {
   buildVoiceBudgetRefusal,
   buildVoiceConcurrencyRefusal,
@@ -765,13 +764,6 @@ export function ChatInput({
   const [voiceInputError, setVoiceInputError] = useState<string | null>(null);
   const [voiceLimitRefusal, setVoiceLimitRefusal] =
     useState<LimitRefusal | null>(null);
-  const handleVoiceLimitMove = useLimitNoticeActionHandler({
-    refusal: voiceLimitRefusal,
-    onRetry: () => {
-      setVoiceLimitRefusal(null);
-      setVoiceInputError(null);
-    },
-  });
   const { balance: creditBalance } = useCreditBalance({ includeGuests: true });
   const voiceSecondsRemaining = creditBalance
     ? creditBalance.voiceSecondsRemaining
@@ -1187,7 +1179,7 @@ export function ChatInput({
               : typeof result?.retryAfter === "number" &&
                   Number.isFinite(result.retryAfter) &&
                   result.retryAfter > 0
-                ? Math.ceil(result.retryAfter * 1000)
+                ? result.retryAfter
                 : Number.isFinite(headerSeconds) && headerSeconds > 0
                   ? Math.ceil(headerSeconds * 1000)
                   : undefined;
@@ -1950,15 +1942,13 @@ export function ChatInput({
 
           {voiceLimitRefusal ? (
             <div className="px-4 py-1" role="status" aria-live="polite">
-              <LimitNotice
-                surface="inline"
+              <SurfaceLimitNotice
                 refusal={voiceLimitRefusal}
-                viewer={{
-                  plan: "free",
-                  role: "owner",
-                  activity: "playground",
+                activity="playground"
+                onRetry={() => {
+                  setVoiceLimitRefusal(null);
+                  setVoiceInputError(null);
                 }}
-                onAction={handleVoiceLimitMove}
               />
             </div>
           ) : voiceInputError ? (
