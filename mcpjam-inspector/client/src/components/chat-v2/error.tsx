@@ -609,7 +609,6 @@ export function ErrorBox({
   // or MCPJam's shared gateway hit a temporary 429. Route all of them (and
   // any structured LimitRefusal v2 payload) through LimitNotice so users get
   // role/plan-aware recovery instead of a bare Reset chat dead end.
-  const isDeclinedCard = refusalCode === AUTO_TOPUP_DECLINED_CODE;
   if (activeLimitRefusal) {
     const resolvedContext: LimitViewerContext = {
       ...limitViewerContext,
