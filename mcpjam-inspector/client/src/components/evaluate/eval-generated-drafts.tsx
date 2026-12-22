@@ -29,6 +29,7 @@ import { CaseSpine } from "./case-spine/case-spine";
 import { GeneratedDraftSteps } from "./case-steps/draft-case-steps";
 import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-editor-enabled";
 import { caseViewModel } from "./case-workspace/case-view-model";
+import { isDeletedServerError } from "../evals/deleted-server-helpers";
 import {
   useEvalGeneration,
   evalSuiteKey,
@@ -83,7 +84,11 @@ function isModelContractError(message: string): boolean {
         issue && typeof issue === "object" && "code" in issue && "path" in issue,
     );
   } catch {
-    return false;
+    // Backend caps job.error at 2,000 chars, which can truncate a serialized
+    // Zod issue array mid-JSON. Still recognize it so raw Zod text never shows.
+    return (
+      /"code"\s*:\s*"[^"]+"/.test(trimmed) && /"path"\s*:\s*\[/.test(trimmed)
+    );
   }
 }
 
@@ -144,6 +149,7 @@ export function EvalGeneratedDrafts({
   hideChat = false,
   saveVisibleOnly = false,
   defaultOpen = true,
+  onChangeServers,
 }: {
   projectId: string;
   suiteId: string;
@@ -152,6 +158,8 @@ export function EvalGeneratedDrafts({
   hideChat?: boolean;
   saveVisibleOnly?: boolean;
   defaultOpen?: boolean;
+  /** Open suite settings when a saved authoring job failed due to a deleted server. */
+  onChangeServers?: () => void;
 }) {
   const scope: EvalAgentScope = {
     kind: "evals",
@@ -300,19 +308,32 @@ export function EvalGeneratedDrafts({
               {statusLine}
             </p>
           )}
-          {state.authoringJobId && (
-            <Button
-              // Stopping is the way out, not the thing the reader came to do,
-              // so it does not carry an outline against the primary action.
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                void controlAuthoringJob(scope, running ? "cancel" : "retry")
-              }
-            >
-              {running ? `Cancel ${noun}` : `Try the ${noun} again`}
-            </Button>
-          )}
+          {state.authoringJobId &&
+            (running ? (
+              <Button
+                // Stopping is the way out, not the thing the reader came to do,
+                // so it does not carry an outline against the primary action.
+                variant="ghost"
+                size="sm"
+                onClick={() => void controlAuthoringJob(scope, "cancel")}
+              >
+                {`Cancel ${noun}`}
+              </Button>
+            ) : isDeletedServerError(state.error) ? (
+              onChangeServers && (
+                <Button variant="outline" size="sm" onClick={onChangeServers}>
+                  Suite settings
+                </Button>
+              )
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void controlAuthoringJob(scope, "retry")}
+              >
+                {`Try the ${noun} again`}
+              </Button>
+            ))}
           {state.drafts.length > 0 && (
             <Button
               size="sm"

@@ -398,9 +398,11 @@ describe("run results matrix", () => {
     expect(matrix.targets[0].counts).toEqual({
       passed: 0,
       failed: 0,
+      stopped: 0,
       pending: 0,
       cancelled: 0,
       leftRecording: 0,
+      setupFailed: 0,
     });
   });
 
@@ -412,7 +414,15 @@ describe("run results matrix", () => {
         iteration("i3", "one", { result: "timed_out", status: "timed_out" }),
         iteration("i4", "one", { result: "failed", status: "left_recording" }),
       ]),
-    ).toEqual({ passed: 0, failed: 1, pending: 1, cancelled: 1, leftRecording: 1 });
+    ).toEqual({
+      passed: 0,
+      failed: 1,
+      stopped: 0,
+      pending: 1,
+      cancelled: 1,
+      setupFailed: 0,
+      leftRecording: 1,
+    });
   });
 
   it("labels a cell that left the recording apart from a failure", () => {

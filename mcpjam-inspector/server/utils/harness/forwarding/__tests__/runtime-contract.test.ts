@@ -4,7 +4,7 @@ import {
   qualifiedForwardingRuntime,
   type ForwardingRuntimeContract,
 } from "../runtime-contract.js";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { getHarnessAdapter } from "../../registry.js";
 
 describe("forwarding runtime qualification", () => {
@@ -44,7 +44,7 @@ describe("hosted warm agent eligibility", () => {
   });
 
   it("keeps today's registered runtimes: Claude Code, Codex and Copilot CLI warm, the others cold", () => {
-    const warm = HARNESS_IDS.filter((id) => hostedWarmAgentEligible(getHarnessAdapter(id)));
+    const warm = RUNNABLE_HARNESS_IDS.filter((id) => hostedWarmAgentEligible(getHarnessAdapter(id)));
     expect(warm.sort()).toEqual(["claude-code", "codex", "copilot-cli"]);
   });
 });

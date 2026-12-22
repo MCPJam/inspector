@@ -45,6 +45,7 @@ import {
 import { runHistoryFilterClass } from "../evals/run-history-table";
 import {
   buildRunResultsMatrix,
+  passFraction,
   resultCounts,
   type RunResultsMatrixData,
 } from "./run-results-matrix-model";
@@ -68,18 +69,17 @@ import {
   rememberRunView,
 } from "./run-result-pages/run-view-memory";
 
-const STATUS_LABEL: Record<CellStatus, string> = {
+const STATUS_LABEL: Record<(typeof STATUS_ORDER)[number], string> = {
   failed: "Failures",
+  stopped: "Stopped",
   passed: "Passed",
   running: "Running",
   queued: "Queued",
   cancelled: "Cancelled",
-  // Shown on the cell, not offered as a filter: a recording that ended is a
-  // finished result, the way the grid treated it before the cell moved out.
-  left_recording: "Left the recording",
 };
 const STATUS_ORDER = [
   "failed",
+  "stopped",
   "passed",
   "running",
   "queued",
@@ -454,7 +454,7 @@ export function RunResultsMatrix({
                   <RunModelBadge className="mt-1" model={target.model} />
                   <div className="mt-3 flex items-baseline gap-1">
                     <span className="text-lg font-semibold tabular-nums">
-                      {target.counts.passed}/{target.iterations.length}
+                      {passFraction(target.counts, target.iterations.length)}
                     </span>
                     <span className="text-[10px] text-muted-foreground">
                       iters passed

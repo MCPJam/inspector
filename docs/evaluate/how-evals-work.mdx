@@ -202,7 +202,7 @@ For example, 8 cases at 3 iterations per case on 2 client/model pairs is 48 iter
     Assertions check the trace, and judges score it. While finished iterations are being scored, the run shows **Grading**.
   </Step>
   <Step title="The verdict is decided">
-    Each iteration passes or fails on its Required evaluators. The suite's pass criterion turns those results into the run's verdict: passed, failed or inconclusive.
+    Each iteration passes or fails on its **Must pass** evaluators. The suite's pass criterion turns those results into the run's verdict: passed, failed or inconclusive.
   </Step>
 </Steps>
 
@@ -224,14 +224,14 @@ An evaluator grades an iteration. It is either an assertion or a judge.
 |---|---|---|
 | How it grades | A deterministic rule over the trace, such as "this tool was called with these arguments" or "this tool was never called" | A model reads the trace and scores it against the case's expected outcome or the user's request |
 | Replaying the same trace | Always gives the same result | Can give a different score |
-| Role by default | Required | Advisory |
+| Role by default | Must pass | Report only |
 
 The role says what a miss does:
 
-- **Required**: if this evaluator fails, the iteration fails.
-- **Advisory**: shown on the result, never fails the iteration.
+- **Must pass** (`required` in suite files and the API): if this evaluator fails, the iteration fails.
+- **Report only** (`advisory` in suite files and the API): shown on the result, never fails the iteration.
 
-A suite's judges are the **Goal completion judge**, which scores whether the request was satisfied, the **Groundedness judge** and **Rubric checks**. The last two are always advisory. The goal completion judge passes when its score reaches its threshold, 0.7 by default. [Assertions reference](/evaluate/reference/assertions) lists every assertion type.
+A suite's judges are the **Goal completion judge**, which scores whether the request was satisfied, the **Groundedness judge** and **Rubric checks**. The last two are always **Report only**. The goal completion judge passes when its score reaches its threshold, 0.7 by default. [Assertions reference](/evaluate/reference/assertions) lists every assertion type.
 
 ## Comparing against a baseline
 

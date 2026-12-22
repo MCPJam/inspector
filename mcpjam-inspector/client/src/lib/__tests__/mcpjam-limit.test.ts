@@ -69,8 +69,8 @@ describe("isMCPJamModelLimitError", () => {
     expect(isMCPJamModelLimitError({ message: JSON.stringify(error) })).toBe(false);
   });
 
-  it("detects the canonical rate-limit code", () => {
-    expect(isMCPJamModelLimitError({ code: "mcpjam_rate_limit" })).toBe(true);
+  it("does not treat mcpjam_rate_limit (platform upstream 429) as credit exhaustion", () => {
+    expect(isMCPJamModelLimitError({ code: "mcpjam_rate_limit" })).toBe(false);
   });
 
   it("detects the signed-in user_rate_limit code", () => {
@@ -143,7 +143,7 @@ describe("isMCPJamModelLimitError", () => {
       isMCPJamModelLimitError({
         message: "Backend stream error: 429",
         details: JSON.stringify({
-          code: "mcpjam_rate_limit",
+          code: "org_rate_limit",
           error: "Daily usage limit reached.",
         }),
       }),
@@ -154,7 +154,7 @@ describe("isMCPJamModelLimitError", () => {
     expect(
       isMCPJamModelLimitError({
         message:
-          'Backend stream error: 429 {"code":"mcpjam_rate_limit","error":"Daily usage limit reached."}',
+          'Backend stream error: 429 {"code":"org_rate_limit","error":"Daily usage limit reached."}',
       }),
     ).toBe(true);
   });
@@ -207,7 +207,7 @@ describe("isMCPJamModelLimitError", () => {
       pendingInput: null,
     });
 
-    expect(notifyMCPJamLimitError({ code: "mcpjam_rate_limit" })).toBe(true);
+    expect(notifyMCPJamLimitError({ code: "user_rate_limit" })).toBe(true);
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(true);
     expect(useMCPJamLimitDialogStore.getState().intent).toBe("guest");
   });
@@ -296,7 +296,7 @@ describe("isMCPJamModelLimitError", () => {
       pendingInput: null,
     });
 
-    expect(notifyMCPJamLimitError({ code: "mcpjam_rate_limit" })).toBe(true);
+    expect(notifyMCPJamLimitError({ code: "user_rate_limit" })).toBe(true);
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
     expect(useMCPJamLimitDialogStore.getState().hasPendingLimit).toBe(true);
 
@@ -335,7 +335,7 @@ describe("isMCPJamModelLimitError", () => {
 
     const response = new Response(
       JSON.stringify({
-        code: "mcpjam_rate_limit",
+        code: "org_rate_limit",
         error: "Daily usage limit reached.",
         organizationId: "org-from-response",
       }),
@@ -349,7 +349,7 @@ describe("isMCPJamModelLimitError", () => {
     expect(useMCPJamLimitDialogStore.getState().organizationId).toBe(
       "org-from-response",
     );
-    await expect(response.text()).resolves.toContain("mcpjam_rate_limit");
+    await expect(response.text()).resolves.toContain("org_rate_limit");
   });
 
   it("leaves a declined card to a caller that shows it, and opens the dialog elsewhere", async () => {

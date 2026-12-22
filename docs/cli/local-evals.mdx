@@ -4,7 +4,7 @@ description: "Run an MCPJam eval suite file on your machine with mcpjam test wit
 icon: "flask"
 ---
 
-`mcpjam test <file>` runs an MCPJam suite file locally: it connects your MCP servers, drives each case's prompts through a model, grades the transcript with the same assertions a hosted run uses, and decides the run with the same verdict policy. Bring your own provider key and authenticate the run with MCPJam. With MCPJam-hosted inference it uses your existing CLI login and billing.
+`mcpjam test <file>` runs an MCPJam suite file locally on the app's eval engine (`@mcpjam/inspector/eval-engine`): it connects your MCP servers, drives each case's prompts through a model (up to 20 model steps per turn, 10-minute default iteration timeout), grades assertions per step with the same engine a hosted run uses (stopping after a failed gating assertion), and decides the run with the same verdict policy. Bring your own provider key and authenticate the run with MCPJam. With MCPJam-hosted inference it uses your existing CLI login and billing.
 
 Results are **never uploaded**. The command writes results to your terminal and, if you ask, to a report file. It records the run start with MCPJam. Like every command, it sends the CLI's single anonymous [telemetry](/cli/telemetry) event, which `--no-telemetry` or `DO_NOT_TRACK=1` turns off; the run adds no telemetry of its own.
 
@@ -135,7 +135,7 @@ MCPJam-hosted inference uses the Cloud credential precedence (`--api-key` > `MCP
 
 ## Hosts
 
-`--host <template>` emulates one existing host template; its `initialize` identity, advertised capabilities, protocol versions and tool visibility, plus its model settings where the suite does not set them. It never launches the real client, and reports say "emulated". The suite's model, and any authored `systemPrompt` / `temperature`, win over the template's. `target.hosts` in the file is recorded as declared but not executed, and `target.environment` as declared but not resolved.
+`--host <template>` emulates one existing host template; its `initialize` identity, advertised capabilities, protocol versions and tool visibility, plus its model settings where the suite does not set them. When `--host` is omitted, cases run on the app's default client (temperature `0.7` unless the suite file sets one). It never launches the real client, and reports say "emulated". The suite's model, and any authored `systemPrompt` / `temperature`, win over the template's. `target.hosts` in the file is recorded as declared but not executed, and `target.environment` as declared but not resolved.
 
 ## Reasoning effort
 
@@ -172,7 +172,8 @@ mcpjam test .mcpjam/evals/imported.yaml \
 | Capability | Local behavior |
 |---|---|
 | Prompt steps (including several per case) | Run as one conversation per iteration |
-| Deterministic assertions (steps and `assertions`) | Graded with the hosted assertion engine |
+| Deterministic assertions (steps and `assertions`) | Graded per step on the app's eval engine; a failed gating assertion stops remaining steps |
+| Saved replies (`inputAnswers`) | Answers server questions with the case's configured replies |
 | Direct `toolCall` steps | Refused before anything runs: use a prompt, or run hosted |
 | `interact` steps, widget/render and tool-discovery assertions | Refused before anything runs |
 | Gating assertions on tool results or per-call latency (`toolResultContains`, `toolResultMatches`, `toolResultMatchesSchema`, `toolResultSizeUnder`, `toolLatencyUnder`) | Refused before anything runs: a local run does not capture tool results or timings yet. An advisory one is reported as not measured |
@@ -217,4 +218,4 @@ The unit of a verdict is the **case**; iterations are evidence. A JUnit consumer
 
 ## From code
 
-The same engine is `runSuiteFile` in `@mcpjam/sdk`. It takes explicit bindings and credentials (it reads no files, environment or login store) and returns the decision and the report. See [runSuiteFile](/sdk/reference/run-suite-file).
+From code, call `runSuiteFile` in `@mcpjam/sdk`. It takes explicit bindings and credentials (it reads no files, environment or login store) and returns the decision and the report. `runSuiteFile()` runs cases with its own defaults (`iterationTimeoutMs: 120000`, `maxSteps: 10`; distinct from `EvalTest`'s 30-second `timeoutMs`); `mcpjam test` internally runs cases on the app's eval engine (`@mcpjam/inspector/eval-engine`). See [runSuiteFile](/sdk/reference/run-suite-file).

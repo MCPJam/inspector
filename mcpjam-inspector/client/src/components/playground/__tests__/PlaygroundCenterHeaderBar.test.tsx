@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PlaygroundCenterHeaderBar } from "@/components/playground/PlaygroundCenterHeaderBar";
@@ -30,6 +31,27 @@ describe("PlaygroundCenterHeaderBar", () => {
     expect(screen.getByRole("button", { name: "Trace" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Chat" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Raw" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Raw", "See what gets sent to the model."],
+    [
+      "Trace",
+      "See each step of the user → agent → server timeline, including tool calls, latency, and token usage.",
+    ],
+  ])("explains %s without switching views", async (name, hint) => {
+    const user = userEvent.setup();
+    const onModeChange = vi.fn();
+    render(
+      <PlaygroundCenterHeaderBar
+        {...defaultProps}
+        showTraceTabs
+        onModeChange={onModeChange}
+      />,
+    );
+    await user.hover(screen.getByRole("button", { name }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(hint);
+    expect(onModeChange).not.toHaveBeenCalled();
   });
 
   it("shows only host chrome when trace tabs are hidden (e.g. multi-model with messages)", () => {

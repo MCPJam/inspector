@@ -71,6 +71,7 @@
 .:CONFORMANCE_CHECK_METADATA	not-applicable undocumented
 .:CONFORMANCE_CHECK_SOURCES	not-applicable undocumented
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
+.:CONFORMANCE_RULINGS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
 .:CONFORMANCE_SUITE_KINDS	not-applicable undocumented
 .:CONTEXT_LENGTH_EXCEEDED_MESSAGE	app-internal
@@ -387,6 +388,7 @@
 .:SPEC_PINS	not-applicable undocumented
 .:SUBJECT_IDENTIFIER_FORMATS	not-applicable undocumented
 .:SUBSCRIPTION_ID_META_KEY	app-internal
+.:SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION	app-internal
 .:SUITE_FILE_DEFAULT_CAPTURE_LEVEL	not-applicable undocumented
 .:SUITE_FILE_DEFAULT_COVERAGE	not-applicable undocumented
 .:SUITE_FILE_FINDING_CODES	not-applicable undocumented
@@ -426,6 +428,7 @@
 .:UNREACHABLE_TARGET_FAILURE	app-internal
 .:UNVERIFIED_CONFIDENTIAL_CIMD_CLIENT_NAME	app-internal
 .:UnsupportedModelSelectionError	not-applicable undocumented
+.:VERIFIED_CONFORMANCE_CHECKS	not-applicable undocumented
 .:WIDGET_BASE_CSS	app-internal
 .:WireObservationRecorder	not-applicable undocumented
 .:WireSchemaValidator	not-applicable undocumented
@@ -561,6 +564,7 @@
 .:collectRejectedToolCalls	app-internal
 .:collectServerSnapshot	app-internal
 .:collectZipArchiveObservations	app-internal
+.:combineTaskSteps	app-internal
 .:commitNewlyLoaded	app-internal
 .:comparableAdvertisedFrontmatter	not-applicable undocumented
 .:compareCoreRevisions	not-applicable undocumented
@@ -575,6 +579,7 @@
 .:conformanceCheckSourceUrl	not-applicable undocumented
 .:conformanceProfile	not-applicable undocumented
 .:conformanceProfileDigest	not-applicable undocumented
+.:conformanceRuling	not-applicable undocumented
 .:connectDirectoryReviewer	not-applicable undocumented
 .:connectionKey	app-internal
 .:contextLengthCounts	app-internal
@@ -1244,6 +1249,7 @@
 .:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
+.:unfinishedTaskChecks	app-internal
 .:unreachableTargetFailure	app-internal
 .:unscoredCheckIds	not-applicable undocumented
 .:unwrapEraNegotiationCause	app-internal
@@ -1267,6 +1273,7 @@
 .:validateUrl	app-internal
 .:validateXaaTokenExchangeGrant	not-applicable undocumented
 .:validateXaaTokenExchangeSubject	not-applicable undocumented
+.:verifiedConformanceCheck	not-applicable undocumented
 .:verifyCorpusLock	app-internal
 .:verifyDigest	app-internal
 .:verifyMockSamlAssertion	not-applicable undocumented
@@ -1374,6 +1381,7 @@ browser:CONFORMANCE_CHECKER_VERSION	not-applicable JavaScript runtime entry poin
 browser:CONFORMANCE_CHECK_METADATA	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_CHECK_SOURCES	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_PROFILE_IDS	not-applicable JavaScript runtime entry point
+browser:CONFORMANCE_RULINGS	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable JavaScript runtime entry point
 browser:CONFORMANCE_SUITE_KINDS	not-applicable JavaScript runtime entry point
 browser:CORE_REVISIONS	not-applicable JavaScript runtime entry point
@@ -1570,6 +1578,7 @@ browser:TaskLifecycleEngine	not-applicable JavaScript runtime entry point
 browser:UNAUTHENTICATED_PROBE_STEP	not-applicable JavaScript runtime entry point
 browser:UNAUTHORIZED_CHALLENGE_TRIGGERS	not-applicable JavaScript runtime entry point
 browser:UNKNOWN_TASK_ERROR_CODE	not-applicable JavaScript runtime entry point
+browser:VERIFIED_CONFORMANCE_CHECKS	not-applicable JavaScript runtime entry point
 browser:XAA_AS_METADATA_NAMES	not-applicable JavaScript runtime entry point
 browser:XAA_CLIENT_AUTH_METHODS	not-applicable JavaScript runtime entry point
 browser:XAA_DEBUG_CLIENT_ID_METADATA_URL	not-applicable JavaScript runtime entry point
@@ -1632,6 +1641,7 @@ browser:claudeSubmissionProfileSchema	not-applicable JavaScript runtime entry po
 browser:clearTasksPolicy	not-applicable JavaScript runtime entry point
 browser:clientDeclaresSkillsExtension	not-applicable JavaScript runtime entry point
 browser:clientExtensionIds	not-applicable JavaScript runtime entry point
+browser:combineTaskSteps	app-internal
 browser:comparableAdvertisedFrontmatter	not-applicable JavaScript runtime entry point
 browser:compareCoreRevisions	not-applicable JavaScript runtime entry point
 browser:comparePublishingDrafts	app-internal
@@ -1643,6 +1653,7 @@ browser:computeSkillVersionHash	not-applicable JavaScript runtime entry point
 browser:conformanceCheckSourceUrl	not-applicable JavaScript runtime entry point
 browser:conformanceProfile	not-applicable JavaScript runtime entry point
 browser:conformanceProfileDigest	not-applicable JavaScript runtime entry point
+browser:conformanceRuling	not-applicable JavaScript runtime entry point
 browser:contextLengthCounts	not-applicable JavaScript runtime entry point
 browser:coreSpec	not-applicable JavaScript runtime entry point
 browser:createInitialXAAFlowState	not-applicable JavaScript runtime entry point
@@ -1956,6 +1967,7 @@ browser:toTaskLifecycleSnapshot	not-applicable JavaScript runtime entry point
 browser:totalInputTokens	not-applicable JavaScript runtime entry point
 browser:traceContextToMeta	not-applicable JavaScript runtime entry point
 browser:unconfirmedDeclarations	not-applicable JavaScript runtime entry point
+browser:unfinishedTaskChecks	app-internal
 browser:unscoredCheckIds	not-applicable JavaScript runtime entry point
 browser:usdPerTokenToPerMillion	not-applicable JavaScript runtime entry point
 browser:validateAuthorizationResponseIssuer	not-applicable JavaScript runtime entry point
@@ -1966,6 +1978,7 @@ browser:validateDirectoryTestPlan	not-applicable JavaScript runtime entry point
 browser:validateEmbeddedClientRequest	not-applicable JavaScript runtime entry point
 browser:validateModelSelection	not-applicable JavaScript runtime entry point
 browser:validateTaskOverrides	not-applicable JavaScript runtime entry point
+browser:verifiedConformanceCheck	not-applicable JavaScript runtime entry point
 browser:verifyDigest	not-applicable JavaScript runtime entry point
 browser:verifySkillMarkdown	not-applicable JavaScript runtime entry point
 browser:withDirectoryFlowDefaults	not-applicable JavaScript runtime entry point
@@ -2916,6 +2929,7 @@ host-compat:scanWidgetPermissionNames	app-internal
 host-compat:scanWidgetSource	python
 host-compat:scanWidgetUsage	app-internal
 host-config/internal:ANTHROPIC_REASONING_EFFORTS	app-internal
+host-config/internal:APP_HARNESS_IDS	app-internal
 host-config/internal:DEFAULT_TEMPERATURE_V2	app-internal
 host-config/internal:GOOGLE_REASONING_EFFORTS	app-internal
 host-config/internal:HARNESS_IDS	app-internal
@@ -2947,6 +2961,7 @@ host-config/internal:OPENAI_REASONING_EFFORTS	app-internal
 host-config/internal:PLUGIN_EXTENSION_BEHAVIOR_VALUES	app-internal
 host-config/internal:PLUGIN_EXTENSION_CAPABILITY_KEYS	app-internal
 host-config/internal:PLUGIN_EXTENSION_STYLE_DEFAULTS	app-internal
+host-config/internal:RUNNABLE_HARNESS_IDS	app-internal
 host-config/internal:SEP_1865_PERMISSION_FEATURES	app-internal
 host-config/internal:applyHostConnectionProfile	app-internal
 host-config/internal:applyPluginExtensionsToClientCapabilities	app-internal
@@ -2965,6 +2980,7 @@ host-config/internal:extractHostExecutionPolicy	app-internal
 host-config/internal:filterAppOnlyTools	app-internal
 host-config/internal:harnessReasoningEfforts	app-internal
 host-config/internal:hostConnectionProfile	app-internal
+host-config/internal:isAppHarness	app-internal
 host-config/internal:isAppOnlyTool	app-internal
 host-config/internal:isHarness	app-internal
 host-config/internal:isLegacySelection	app-internal
@@ -3184,6 +3200,10 @@ internal/plugin-host:disabledPluginFeatures	app-internal
 internal/plugin-host:pluginContextForTurn	app-internal
 internal/plugin-host:pluginInstanceKey	app-internal
 internal/plugin-host:reducePluginSession	app-internal
+internal/provider-tool-names:createToolNameAliases	app-internal
+internal/provider-tool-names:renameToolNamePart	app-internal
+internal/provider-tool-names:renameToolNamesInMessages	app-internal
+internal/provider-tool-names:withProviderSafeToolNames	app-internal
 internal/report-plugin:REPORT_STATUS	app-internal
 internal/report-plugin:REPORT_WORKSPACE	app-internal
 internal/report-plugin:appOnly	app-internal
@@ -3500,6 +3520,8 @@ platform:createSubmitClimbRoundOperation	app-internal
 platform:createSwarmOperation	app-internal
 platform:createTraceDestinationOperation	app-internal
 platform:createTunnelOperation	app-internal
+platform:decideEvalGoalOperation	app-internal
+platform:decideEvalGoalSchema	app-internal
 platform:deleteClientOperation	app-internal
 platform:deleteDirectorySubmissionOperation	app-internal
 platform:deleteEvalCaseOperation	app-internal
@@ -3534,9 +3556,15 @@ platform:endMockSignInOperation	app-internal
 platform:ensureAdhocEnvironmentOperation	app-internal
 platform:estimateEvalJourneyOperation	app-internal
 platform:estimateEvalJourneySchema	app-internal
+platform:evalCoverageQuerySchema	app-internal
+platform:evalCoverageRowSchema	app-internal
 platform:evalIterationRef	not-applicable undocumented
+platform:evalPersonaAccountChange	app-internal
+platform:evalPersonaAccountsSchema	app-internal
 platform:expandComposeModelChoices	app-internal
 platform:expireMockSignInOperation	app-internal
+platform:exploreEvalGoalsOperation	app-internal
+platform:exploreEvalGoalsSchema	app-internal
 platform:exportDirectorySubmissionOperation	app-internal
 platform:exportDirectorySubmissionTestCasesOperation	app-internal
 platform:exportReportOperation	app-internal
@@ -3548,6 +3576,8 @@ platform:generateGoalsOperation	app-internal
 platform:generateJourneysOperation	not-applicable undocumented
 platform:generatePersonasOperation	app-internal
 platform:generatePublishingPackOperation	app-internal
+platform:getApprovalStatusOperation	app-internal
+platform:getBenchmarkApprovalOperation	app-internal
 platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
@@ -3568,12 +3598,14 @@ platform:getDirectorySubmissionToolTestsOperation	app-internal
 platform:getEnvironmentCapabilitiesOperation	not-applicable undocumented
 platform:getEnvironmentOperation	app-internal
 platform:getEvalCaseOperation	app-internal
+platform:getEvalCoverageOperation	app-internal
 platform:getEvalDescriptionExperimentOperation	app-internal
 platform:getEvalGateWaiverOperation	app-internal
 platform:getEvalIterationOriginOperation	app-internal
 platform:getEvalIterationTraceOperation	app-internal
 platform:getEvalJourneyPinOperation	app-internal
 platform:getEvalJourneyRevisionOperation	app-internal
+platform:getEvalPersonaAccountsOperation	app-internal
 platform:getEvalRunDisclosureOperation	app-internal
 platform:getEvalRunGateOperation	app-internal
 platform:getEvalRunOperation	app-internal
@@ -3582,7 +3614,9 @@ platform:getEvalRunServerFactsOperation	app-internal
 platform:getEvalRunStageAnalyticsOperation	app-internal
 platform:getEvalRunStepsOperation	app-internal
 platform:getEvalSuiteOperation	app-internal
+platform:getExperimentDecisionOperation	app-internal
 platform:getExportDestinationOperation	app-internal
+platform:getFindingResolutionOperation	app-internal
 platform:getGoalOperation	app-internal
 platform:getGoalRunOperation	app-internal
 platform:getGoalRunScorecardOperation	app-internal
@@ -3605,6 +3639,7 @@ platform:getReadinessRunOperation	app-internal
 platform:getRegistryDirectoryServerOperation	app-internal
 platform:getReportOperation	app-internal
 platform:getReviewQueueOperation	app-internal
+platform:getReviewStatusOperation	app-internal
 platform:getReviewerAttemptOperation	app-internal
 platform:getScenarioOperation	not-applicable undocumented
 platform:getSecretOperation	app-internal
@@ -3633,6 +3668,9 @@ platform:getUserTestingSessionOperation	not-applicable undocumented
 platform:getUserTestingSignalsOperation	not-applicable undocumented
 platform:getUserTestingUsageOperation	not-applicable undocumented
 platform:getWaveInsightsOperation	not-applicable undocumented
+platform:goalReviewSchema	app-internal
+platform:heldLeasesSchema	app-internal
+platform:hostedSaveEvalJourneySchema	app-internal
 platform:importDirectoryFindingOperation	app-internal
 platform:importDirectorySubmissionTestCasesOperation	app-internal
 platform:importEvalCasesOperation	app-internal
@@ -3642,6 +3680,7 @@ platform:isFeatureUnavailable	not-applicable undocumented
 platform:isOperationAvailable	not-applicable undocumented
 platform:isPlatformApiError	app-internal
 platform:isPlatformResourceType	not-applicable undocumented
+platform:isScopedPreviewOperation	app-internal
 platform:launchGoalRunOperation	app-internal
 platform:launchJourneyRunOperation	not-applicable undocumented
 platform:launchSwarmRunKeyedInput	app-internal
@@ -3668,6 +3707,7 @@ platform:listExportDestinationsOperation	app-internal
 platform:listGoalRunSessionsOperation	app-internal
 platform:listGoalRunsOperation	app-internal
 platform:listGoalsOperation	app-internal
+platform:listHeldConnectorsOperation	app-internal
 platform:listHostsOperation	not-applicable undocumented
 platform:listImageBuildsOperation	app-internal
 platform:listImagesOperation	app-internal
@@ -3718,6 +3758,10 @@ platform:operationFeature	not-applicable undocumented
 platform:patchMockServerOperation	app-internal
 platform:pauseTraceDestinationOperation	app-internal
 platform:permalinkProjectId	not-applicable undocumented
+platform:pinEvalBenchmarkJourneyOperation	app-internal
+platform:pinEvalBenchmarkJourneySchema	app-internal
+platform:planEvalBenchmarkOperation	app-internal
+platform:planEvalBenchmarkSchema	app-internal
 platform:planSwarmRunOperation	app-internal
 platform:platformBrowserToolPolicySchema	app-internal
 platform:platformRefusalHint	app-internal
@@ -3726,7 +3770,9 @@ platform:promoteImageOperation	app-internal
 platform:proposeEvalCaseOperation	app-internal
 platform:proposeEvalCasesOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
+platform:proposeFindingEvaluatorOperation	app-internal
 platform:proposeFindingsOperation	app-internal
+platform:proposeReviewEvidenceOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
 platform:publishStudyOperation	app-internal
 platform:publishingPackEditsSchema	app-internal
@@ -3745,6 +3791,7 @@ platform:removeUserTestingMemberOperation	not-applicable undocumented
 platform:renderServerWidgetOperation	app-internal
 platform:reportPlanningInputSchema	app-internal
 platform:reportReviewInputSchema	app-internal
+platform:requestBenchmarkApprovalOperation	app-internal
 platform:requestEvalRunInsightsOperation	app-internal
 platform:requestEvalRunJudgeOperation	app-internal
 platform:requestSessionExportOperation	app-internal
@@ -3763,11 +3810,15 @@ platform:resumeReadinessRunOperation	app-internal
 platform:resumeReviewerAttemptOperation	app-internal
 platform:resumeSwarmRunOperation	app-internal
 platform:resumeTraceDestinationOperation	app-internal
+platform:reviewEvalGoalsOperation	app-internal
+platform:reviewEvalGoalsSchema	app-internal
 platform:reviewedJourneyCapabilitySchema	app-internal
 platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented
 platform:rotateStudyLinkOperation	app-internal
 platform:rotateUserTestingLinkOperation	not-applicable undocumented
+platform:runEvalBenchmarkOperation	app-internal
+platform:runEvalBenchmarkSchema	app-internal
 platform:runEvalCaseOperation	app-internal
 platform:runEvalJourneyOperation	app-internal
 platform:runEvalJourneySchema	app-internal
@@ -3778,12 +3829,14 @@ platform:saveEvalJourneyOperation	app-internal
 platform:saveEvalJourneySchema	app-internal
 platform:savePublishingPackRevisionOperation	app-internal
 platform:searchRegistryDirectoryOperation	app-internal
+platform:searchReviewEvidenceOperation	app-internal
 platform:searchSessionsOperation	app-internal
 platform:selectStepScreenshots	not-applicable undocumented
 platform:sendChatMessageOperation	app-internal
 platform:sendFeedbackOperation	app-internal
 platform:setClientServersOperation	app-internal
 platform:setDirectorySubmissionEvalsOperation	app-internal
+platform:setEvalPersonaAccountOperation	app-internal
 platform:setEvalSuiteEnvironmentsOperation	app-internal
 platform:setEvalSuiteScheduleOperation	app-internal
 platform:setHostServersOperation	not-applicable undocumented
@@ -3791,17 +3844,21 @@ platform:setMockForwardingPolicyOperation	app-internal
 platform:setShareModeOperation	app-internal
 platform:setStudyGuestExecutionOperation	app-internal
 platform:setUserTestingGuestExecutionOperation	not-applicable undocumented
+platform:settleHeldSendOperation	app-internal
+platform:settleHeldSendSchema	app-internal
 platform:showServersOperation	app-internal
 platform:startClaudeReadinessRunOperation	app-internal
 platform:startClimbOperation	app-internal
 platform:startConformanceRunOperation	app-internal
 platform:startDirectorySubmissionRunOperation	app-internal
 platform:startEvalDescriptionExperimentOperation	app-internal
+platform:startExperimentOperation	app-internal
 platform:startMuseReadinessRunOperation	app-internal
 platform:startOpenAIReadinessRunOperation	app-internal
 platform:stopClimbOperation	app-internal
 platform:stopSwarmRunOperation	app-internal
 platform:submitClimbRoundOperation	app-internal
+platform:submitExperimentRoundOperation	app-internal
 platform:summarizeRecordedAppActionsOperation	app-internal
 platform:testExportDestinationOperation	app-internal
 platform:testTraceDestinationOperation	app-internal
@@ -3947,6 +4004,7 @@ widget-runtime:inlineThenMoveModes	not-applicable widget runtime
 widget-runtime:inlineThenMoveStart	not-applicable widget runtime
 widget-runtime:isVisibleToAppOnly	not-applicable widget runtime
 widget-runtime:isVisibleToModelOnly	not-applicable widget runtime
+widget-runtime:isWidgetToolBlocked	not-applicable widget runtime
 widget-runtime:listViewWebmcpTools	not-applicable widget runtime
 widget-runtime:mcpAppToolResultSchema	not-applicable widget runtime
 widget-runtime:negotiateResourceDisplayModes	not-applicable widget runtime

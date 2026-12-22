@@ -22,10 +22,6 @@ const {
   localMachineMock,
   explainMock,
 } = vi.hoisted(() => {
-  // The evals route resolves its concurrency limit at import time; pin the
-  // env BEFORE the hoisted imports run so a V1_MAX_CONCURRENT_EVAL_RUNS in
-  // the local/CI environment can't skew the gate tests.
-  process.env.V1_MAX_CONCURRENT_EVAL_RUNS = "2";
   return {
     validateGuestTokenMock: vi.fn(),
     prepareEvalRunMock: vi.fn(),
@@ -109,7 +105,7 @@ import v1Routes from "../index.js";
 import { convexReadFetch } from "../convex-read-errors.js";
 import { createConvexClient } from "../convex-client.js";
 import { createConvexClients } from "../../shared/evals.js";
-import { MAX_RUN_GROUP_TARGETS, parseMaxConcurrentRuns } from "../evals.js";
+import { MAX_RUN_GROUP_TARGETS } from "../evals.js";
 import {
   __resetHostedModelCatalogForTests,
   __setHostedCatalogForTests,
@@ -698,27 +694,9 @@ describe("v1 write routes", () => {
         expect(body.status).toBe("completed");
         expect(body.deduped).toBe(true);
         expect(execute).not.toHaveBeenCalled();
-        // The manager and the concurrency slot are still settled — the
-        // `.finally` that normally does it belongs to an execution that never
-        // happened.
         await vi.waitFor(() =>
           expect(disconnectAllServers).toHaveBeenCalledTimes(1)
         );
-      });
-
-      it("releases the concurrency slot when it skips execution", async () => {
-        // A skipped run that kept its slot would brick the org's quota just as
-        // surely as a leaked one.
-        mockReplay("completed");
-        for (let i = 0; i < 5; i += 1) {
-          const res = await request(
-            makeApp(),
-            "POST",
-            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
-            { suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx", idempotencyKey: `key_${i}` }
-          );
-          expect(res.status).toBe(202);
-        }
       });
 
       it.each(["pending", "running"])("adopts a replay in %s without another executor", async (status) => {
@@ -2100,17 +2078,8 @@ describe("v1 write routes", () => {
     });
   });
 
-  describe("eval-run concurrency gate", () => {
-    it("parses V1_MAX_CONCURRENT_EVAL_RUNS defensively", () => {
-      expect(parseMaxConcurrentRuns(undefined)).toBe(2);
-      expect(parseMaxConcurrentRuns("bad")).toBe(2); // NaN must not disable the gate
-      expect(parseMaxConcurrentRuns("0")).toBe(2);
-      expect(parseMaxConcurrentRuns("-3")).toBe(2);
-      expect(parseMaxConcurrentRuns("2.5")).toBe(2);
-      expect(parseMaxConcurrentRuns("5")).toBe(5);
-    });
-
-    it("gates a caller at the limit, isolates other bearers, and frees slots on completion", async () => {
+  describe("detached eval launches", () => {
+    it("starts five runs for the same caller before any finishes", async () => {
       const app = makeApp();
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -2137,36 +2106,20 @@ describe("v1 write routes", () => {
           token
         );
 
-      // Limit pinned to 2 by the hoisted V1_MAX_CONCURRENT_EVAL_RUNS stub.
-      expect((await post("tok")).status).toBe(202);
-      expect((await post("tok")).status).toBe(202);
-
-      const gated = await post("tok");
-      expect(gated.status).toBe(429);
-      expect(await gated.json()).toMatchObject({
-        code: "RATE_LIMITED",
-        details: { reason: "CONCURRENT_RUN_LIMIT" },
-      });
-
-      // A different JWT bearer is a different caller — it must not share
-      // the saturated bucket (regression: all JWT callers keyed "anonymous").
-      expect((await post("other-tok")).status).toBe(202);
-
-      // Finishing runs releases slots for the gated caller.
-      for (const release of releaseGates.splice(0)) release();
+      try {
+        const responses = await Promise.all(
+          Array.from({ length: 5 }, () => post("tok"))
+        );
+        expect(responses.map((res) => res.status)).toEqual(Array(5).fill(202));
+        await vi.waitFor(() => expect(releaseGates).toHaveLength(5));
+      } finally {
+        for (const release of releaseGates) release();
+      }
       await vi.waitFor(() =>
-        expect(disconnectAllServers).toHaveBeenCalledTimes(3)
-      );
-      expect((await post("tok")).status).toBe(202);
-
-      // Drain so later tests start with empty buckets.
-      for (const release of releaseGates.splice(0)) release();
-      await vi.waitFor(() =>
-        expect(disconnectAllServers).toHaveBeenCalledTimes(4)
+        expect(disconnectAllServers).toHaveBeenCalledTimes(5)
       );
     });
   });
-
 
   describe("POST /eval-run-groups", () => {
     // A suite with two attached hosts — the shape a fan-out is for. The route
@@ -2179,11 +2132,6 @@ describe("v1 write routes", () => {
       ],
     };
 
-    /**
-     * A prepare seam whose `execute` never settles until released, so a test
-     * can observe the group HOLDING its slot. Returns the release handles and
-     * the manager teardown spy.
-     */
     function mockPendingLaunches(perCall?: () => Record<string, unknown>) {
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -2506,68 +2454,7 @@ describe("v1 write routes", () => {
       await drain(releaseGates, disconnectAllServers, 2);
     });
 
-    it("holds ONE slot for the whole group, and releases it only after the LAST sibling", async () => {
-      hostSuiteQueries();
-      const { releaseGates, disconnectAllServers } = mockPendingLaunches();
-      const app = makeApp();
-
-      const group = await request(
-        app,
-        "POST",
-        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
-        {
-          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-          targets: [
-            { namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" },
-            { namedHostId: "hostchatgptxxxxxxxxxxxxxxxxxxxxx" },
-          ],
-        }
-      );
-      expect(group.status).toBe(202);
-
-      // Two targets under ONE slot: with the cap at 2, a single further launch
-      // still fits. Charging per target would have exhausted the cap here,
-      // which is what makes a 3-target fan-out unlaunchable.
-      const single = await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-        suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-        serverIds: ["s1"],
-      });
-      expect(single.status).toBe(202);
-
-      // …and the next one is gated, so the group's slot is genuinely held.
-      const gated = await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-        suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-        serverIds: ["s1"],
-      });
-      expect(gated.status).toBe(429);
-
-      // Release exactly ONE sibling: the group still owns its slot.
-      releaseGates.splice(0, 1)[0]!();
-      await vi.waitFor(() =>
-        expect(disconnectAllServers).toHaveBeenCalledTimes(1)
-      );
-      expect(
-        (
-          await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-            serverIds: ["s1"],
-          })
-        ).status
-      ).toBe(429);
-
-      await drain(releaseGates, disconnectAllServers, 3);
-      expect(
-        (
-          await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-            serverIds: ["s1"],
-          })
-        ).status
-      ).toBe(202);
-      await drain(releaseGates, disconnectAllServers, 4);
-    });
-
-    it("RATE_LIMITs a group when the caller is already at the cap", async () => {
+    it("starts a group while two single runs are active", async () => {
       hostSuiteQueries();
       const { releaseGates, disconnectAllServers } = mockPendingLaunches();
       const app = makeApp();
@@ -2587,15 +2474,11 @@ describe("v1 write routes", () => {
         "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
         { suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx", targets: [{ namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" }] }
       );
-      expect(res.status).toBe(429);
-      expect(await res.json()).toMatchObject({
-        code: "RATE_LIMITED",
-        details: { reason: "CONCURRENT_RUN_LIMIT" },
-      });
-      await drain(releaseGates, disconnectAllServers, 2);
+      expect(res.status).toBe(202);
+      await drain(releaseGates, disconnectAllServers, 3);
     });
 
-    it("a PARTIAL group releases the slot fully — the failed target never reaches a .finally", async () => {
+    it("keeps a started sibling running when another launch fails", async () => {
       hostSuiteQueries();
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -2644,21 +2527,10 @@ describe("v1 write routes", () => {
       // A runtime per-target failure does NOT abort its siblings.
       expect(body.runId).toBe("run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx");
 
-      // The failed target decremented in the launch loop, so releasing the one
-      // started sibling releases the whole group's slot.
       await drain(releaseGates, disconnectAllServers, 1);
-      expect(
-        (
-          await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-            suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-            serverIds: ["s1"],
-          })
-        ).status
-      ).toBe(202);
-      await drain(releaseGates, disconnectAllServers, 2);
     });
 
-    it("an ALL-FAILED group releases its slot — a leak here bricks the org's quota", async () => {
+    it("omits the run ID when every group target fails", async () => {
       hostSuiteQueries();
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -2689,20 +2561,6 @@ describe("v1 write routes", () => {
       // No first started run to mirror — the deprecated fields stay ABSENT
       // rather than inventing one.
       expect(body.runId).toBeUndefined();
-
-      // The slot must be back. Two fresh single launches both fit.
-      const { releaseGates, disconnectAllServers: d2 } = mockPendingLaunches();
-      for (let i = 0; i < 2; i += 1) {
-        expect(
-          (
-            await request(app, "POST", "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs", {
-              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
-              serverIds: ["s1"],
-            })
-          ).status
-        ).toBe(202);
-      }
-      await drain(releaseGates, d2, 2);
     });
 
     it("rejects an unattached target with ZERO runs started", async () => {
@@ -2767,6 +2625,27 @@ describe("v1 write routes", () => {
         }
       );
       expect(res.status).toBe(400);
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    });
+
+    it.each(["agentLoop", "harness"])("refuses a saved app %s before launching a group", async (field) => {
+      hostSuiteQueries({
+        "hosts:getHost": () => ({ config: { [field]: "claude-ios-app" } }),
+      });
+      mockPendingLaunches();
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          targets: [{ namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" }],
+        }
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        details: { reason: "HARNESS_UNAVAILABLE", harness: "claude-ios-app" },
+      });
       expect(prepareEvalRunMock).not.toHaveBeenCalled();
     });
 
@@ -3103,7 +2982,7 @@ describe("v1 write routes", () => {
       await drain(gates2, d2, 2);
     });
 
-    it("does not treat a client-supplied runGroupId on the single-run route as a group", async () => {
+    it("echoes a client-supplied runGroupId on the single-run route", async () => {
       mockConvexQueries({
         "testSuites:getSuiteRunServerSelection": () => ({
           serverIds: ["s_alpha"],
@@ -3120,14 +2999,10 @@ describe("v1 write routes", () => {
 
       const first = await post();
       expect(first.status).toBe(202);
-      // Echoed as a label…
-      expect((await first.json()) as any).toMatchObject({
+      expect(await first.json()).toMatchObject({
         runGroupId: "client-minted",
       });
-      expect((await post()).status).toBe(202);
-      // …and metered as N independent launches, not one group.
-      expect((await post()).status).toBe(429);
-      await drain(releaseGates, disconnectAllServers, 2);
+      await drain(releaseGates, disconnectAllServers, 1);
     });
   });
 

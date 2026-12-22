@@ -5,6 +5,15 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { LimitNotice } from "@/components/billing/LimitNotice";
+import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
+import {
+  buildAutoTopupDeclinedRefusal,
+  buildPlatformCapacityRefusal,
+  buildSpendBudgetRefusal,
+  extractLimitRefusal,
+} from "@/lib/limit-refusal-adapter";
+import type { LimitRefusal, LimitViewerContext } from "@/shared/limit-refusal";
 import { ErrorDetailsPanel } from "./error-details-panel";
 import {
   describeContextLengthExceeded,
@@ -18,7 +27,6 @@ import {
 import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
-  AUTO_TOPUP_DECLINED_TITLE,
   isMCPJamModelLimitError,
   isSpendBudgetReachedCode,
   SPEND_BUDGET_REACHED_MESSAGE,
@@ -97,6 +105,11 @@ interface ErrorBoxProps {
    * opens the sign-in window and sends the last message again.
    */
   onSignInAndSend?: () => void;
+  organizationId?: string | null;
+  limitViewerContext?: Partial<LimitViewerContext>;
+  onAskOwner?: (
+    refusal?: LimitRefusal | null,
+  ) => void | boolean | Promise<boolean | void>;
 }
 
 const parseErrorDetails = (details: string | undefined) => {
@@ -132,6 +145,9 @@ export function ErrorBox({
   onManageOrgProviders,
   isScenarioSession,
   onSignInAndSend,
+  organizationId,
+  limitViewerContext,
+  onAskOwner,
 }: ErrorBoxProps) {
   // Only a mounted `ModelSelector` acts on the providers-tab nonce. Hosted
   // study chats run in minimal mode without one, so there the button would
@@ -142,6 +158,60 @@ export function ErrorBox({
   const errorDetailsJson = parseErrorDetails(errorDetails);
 
   const refusalCode = code ?? errorDetailsJson?.code;
+  const structuredLimitRefusal = extractLimitRefusal(errorDetailsJson);
+  const parsedRetryAfterMs =
+    typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs)
+      ? retryAfterMs
+      : typeof errorDetailsJson?.retryAfterMs === "number" &&
+          Number.isFinite(errorDetailsJson.retryAfterMs)
+        ? errorDetailsJson.retryAfterMs
+        : undefined;
+  const recoveryTargetUrl =
+    typeof errorDetailsJson?.recovery?.targetUrl === "string"
+      ? errorDetailsJson.recovery.targetUrl
+      : undefined;
+  let activeLimitRefusal: LimitRefusal | null = structuredLimitRefusal;
+  if (!activeLimitRefusal) {
+    if (refusalCode === AUTO_TOPUP_DECLINED_CODE) {
+      activeLimitRefusal = buildAutoTopupDeclinedRefusal({
+        summary: message || AUTO_TOPUP_DECLINED_MESSAGE,
+        targetUrl: recoveryTargetUrl,
+      });
+    } else if (isSpendBudgetReachedCode(refusalCode)) {
+      activeLimitRefusal = buildSpendBudgetRefusal({
+        summary: message || SPEND_BUDGET_REACHED_MESSAGE,
+        targetUrl: recoveryTargetUrl,
+      });
+    } else if (refusalCode === "mcpjam_rate_limit") {
+      activeLimitRefusal = buildPlatformCapacityRefusal({
+        retryAfterMs: parsedRetryAfterMs,
+        summary: message || undefined,
+      });
+    }
+  } else if (
+    parsedRetryAfterMs !== undefined &&
+    activeLimitRefusal.facts?.retryAfterMs === undefined
+  ) {
+    activeLimitRefusal = {
+      ...activeLimitRefusal,
+      facts: {
+        ...activeLimitRefusal.facts,
+        retryAfterMs: parsedRetryAfterMs,
+      },
+    };
+  }
+  const handleLimitNoticeMove = useLimitNoticeActionHandler({
+    organizationId,
+    refusal: activeLimitRefusal,
+    plan: limitViewerContext?.plan,
+    onRetry,
+    onUseByok: canOpenProvidersTab
+      ? () => useModelPickerIntentStore.getState().requestOpenProvidersTab()
+      : onManageOrgProviders,
+    onSignIn: onSignInAndSend,
+    onBuyCredits: onTopUp,
+    onAskOwner,
+  });
   // The billing banners' buttons report the person's next step, then act.
   const reported =
     (errorCode: BillingErrorCode, action: BillingErrorAction, run?: () => void) =>
@@ -477,7 +547,7 @@ export function ErrorBox({
   // daily-limit errors; the inline banner stays out of their way. The
   // concurrency carve-out is already handled above via its dedicated
   // transient banner.
-  if (isMCPJamModelLimit) {
+  if (isMCPJamModelLimit && !structuredLimitRefusal) {
     return null;
   }
 
@@ -535,40 +605,27 @@ export function ErrorBox({
     );
   }
 
-  // A declined card stopped auto-reload. Retrying meets the same refusal, so
-  // like a budget the banner names the fix (the card, or adding credits)
-  // rather than offering a retry.
-  const isDeclinedCard = code === AUTO_TOPUP_DECLINED_CODE;
-  if (isSpendBudgetReached || isDeclinedCard) {
-    // An owner or admin capped what this organization may spend per billing
-    // window, and the window is spent. Buying credits does not clear it and
-    // retrying sends the same request into the same cap, so this banner
-    // offers neither — it names the one thing that does work.
+  // A declined card stopped auto-reload, a spend cap paused org spending,
+  // or MCPJam's shared gateway hit a temporary 429. Route all of them (and
+  // any structured LimitRefusal v2 payload) through LimitNotice so users get
+  // role/plan-aware recovery instead of a bare Reset chat dead end.
+  if (activeLimitRefusal) {
+    const resolvedContext: LimitViewerContext = {
+      ...limitViewerContext,
+      plan: limitViewerContext?.plan ?? "free",
+      role: limitViewerContext?.role ?? (askAdminToTopUp ? "member" : "owner"),
+      activity: limitViewerContext?.activity ?? "playground",
+      organizationId:
+        limitViewerContext?.organizationId ?? organizationId ?? undefined,
+      topUpEligible: limitViewerContext?.topUpEligible ?? canTopUp,
+    };
     return (
-      <div className="flex flex-col gap-3 border rounded p-4 border-warning bg-warning/20 text-warning-foreground">
-        <div className="flex items-start gap-3">
-          <ShieldAlert className="h-6 w-6 flex-shrink-0 text-warning" />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium leading-6">
-              {isDeclinedCard
-                ? AUTO_TOPUP_DECLINED_TITLE
-                : "Spend budget reached"}
-            </p>
-            <p className="text-sm leading-6 opacity-90">
-              {isDeclinedCard
-                ? AUTO_TOPUP_DECLINED_MESSAGE
-                : SPEND_BUDGET_REACHED_MESSAGE}
-            </p>
-          </div>
-          {onResetChat ? (
-            <div className="ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" onClick={onResetChat}>
-                Reset chat
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      </div>
+      <LimitNotice
+        surface="inline"
+        refusal={activeLimitRefusal}
+        viewer={resolvedContext}
+        onAction={handleLimitNoticeMove}
+      />
     );
   }
 

@@ -411,19 +411,34 @@ const formatMCPJamModelLimit = (
     limitKind?: "total" | "concurrency";
     retryAfterMs?: number;
   },
-): FormattedError => ({
-  code: extras?.code ?? MCPJAM_RATE_LIMIT_CODE,
-  message: retryPhrase
-    ? `Add your own API key in Settings > LLM Providers to keep chatting now, or ${retryPhrase}.`
-    : "Add your own API key in Settings > LLM Providers to keep chatting now, or add credits from Billing.",
-  isRetryable: false,
-  isMCPJamPlatformError: true,
-  ...(extras?.canTopUp !== undefined ? { canTopUp: extras.canTopUp } : {}),
-  ...(extras?.limitKind !== undefined ? { limitKind: extras.limitKind } : {}),
-  ...(extras?.retryAfterMs !== undefined
-    ? { retryAfterMs: extras.retryAfterMs }
-    : {}),
-});
+): FormattedError => {
+  if (extras?.code === MCPJAM_RATE_LIMIT_CODE) {
+    return {
+      code: MCPJAM_RATE_LIMIT_CODE,
+      message: retryPhrase
+        ? `Couldn't reach the model right now. Too many requests. ${retryPhrase}.`
+        : "Couldn't reach the model right now. Too many requests. Try again in a moment.",
+      isRetryable: true,
+      isMCPJamPlatformError: true,
+      ...(extras.retryAfterMs !== undefined
+        ? { retryAfterMs: extras.retryAfterMs }
+        : {}),
+    };
+  }
+  return {
+    code: extras?.code ?? USER_RATE_LIMIT_CODE,
+    message: retryPhrase
+      ? `Add your own API key in Settings > LLM Providers to keep chatting now, or ${retryPhrase}.`
+      : "Add your own API key in Settings > LLM Providers to keep chatting now, or add credits from Billing.",
+    isRetryable: false,
+    isMCPJamPlatformError: true,
+    ...(extras?.canTopUp !== undefined ? { canTopUp: extras.canTopUp } : {}),
+    ...(extras?.limitKind !== undefined ? { limitKind: extras.limitKind } : {}),
+    ...(extras?.retryAfterMs !== undefined
+      ? { retryAfterMs: extras.retryAfterMs }
+      : {}),
+  };
+};
 
 function summarizeEmptyModelResponse(message: unknown): FormattedError | null {
   const sentinel =
