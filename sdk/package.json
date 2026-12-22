@@ -240,7 +240,7 @@
     "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/sdk": "^1.31.0",
-    "@modelcontextprotocol/server-everything": "^2026.8.31",
+    "@modelcontextprotocol/server-everything": "^2.4.1",
     "@sentry/cli": "^3.8.0",
     "@sentry/node": "10.75.0",
     "@types/jest": "^30.0.0",
