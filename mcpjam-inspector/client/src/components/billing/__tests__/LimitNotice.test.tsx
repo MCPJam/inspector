@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LimitRefusal } from "@/shared/limit-refusal";
 import { CooldownRetryButton } from "../CooldownRetryButton";
-import { showLimitToast } from "../LimitNotice";
+import { LimitNotice, showLimitToast } from "../LimitNotice";
+import { resolveOwnerLimitRequestKind } from "../use-limit-notice-actions";
 import { toast } from "@/lib/toast";
 
 vi.mock("@/lib/toast", () => ({
@@ -71,5 +72,85 @@ describe("showLimitToast", () => {
     fireEvent.click(btn);
     expect(onAction).not.toHaveBeenCalled();
     expect(toast.dismiss).not.toHaveBeenCalled();
+  });
+});
+
+describe("LimitNotice ask_owner confirmation", () => {
+  const declinedCardRefusal: LimitRefusal = {
+    version: 2,
+    code: "auto_topup_declined",
+    category: "credits",
+    title: "Auto-reload is paused",
+    summary: "Your organization's card was declined.",
+    recovery: {
+      version: 2,
+      primaryAction: "update_card",
+      actor: "owner_or_admin",
+    },
+  };
+
+  it("only shows Request sent when onAction resolves to true", async () => {
+    const onAction = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(
+      <LimitNotice
+        refusal={declinedCardRefusal}
+        viewer={{ plan: "pro", role: "member", activity: "evaluate" }}
+        surface="banner"
+        onAction={onAction}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask to update card" }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("button", { name: "Request sent" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask to update card" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask to update card" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Request sent" })).toBeInTheDocument(),
+    );
+  });
+
+  it("maps declined card, spend limit, free/plan limit, and paid credits to distinct request kinds", () => {
+    expect(resolveOwnerLimitRequestKind(declinedCardRefusal, "pro")).toBe("update_card");
+    expect(
+      resolveOwnerLimitRequestKind(
+        {
+          version: 2,
+          code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+          category: "spend_budget",
+          title: "Spend limit reached",
+          summary: "Organization hit spend limit.",
+          recovery: { version: 2, primaryAction: "contact_support", actor: "owner_or_admin" },
+        },
+        "pro",
+      ),
+    ).toBe("spend_limit");
+    expect(
+      resolveOwnerLimitRequestKind(
+        {
+          version: 2,
+          code: "INSUFFICIENT_CREDITS",
+          category: "credits",
+          title: "Out of MCPJam credits",
+          summary: "Out of credits.",
+          recovery: { version: 2, primaryAction: "upgrade_plan", actor: "owner_or_admin" },
+        },
+        "free",
+      ),
+    ).toBe("upgrade");
+    expect(
+      resolveOwnerLimitRequestKind(
+        {
+          version: 2,
+          code: "INSUFFICIENT_CREDITS",
+          category: "credits",
+          title: "Out of MCPJam credits",
+          summary: "Out of credits.",
+          recovery: { version: 2, primaryAction: "buy_credits", actor: "owner_or_admin" },
+        },
+        "pro",
+      ),
+    ).toBe("credits");
   });
 });

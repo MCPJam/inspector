@@ -2,6 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SuiteRunReview } from "../suite-run-review";
 import { UnifiedFindingsPanel } from "@/components/shared/actionable-insights/unified-findings-panel";
+import { buildRunErrorBreakdown } from "../run-error-breakdown-model";
+import { pairingPassRate } from "../run-verdict-hero-deltas";
+import { RunReviewQueue } from "../run-review-queue";
+import type { EvalIteration } from "../../evals/types";
 import {
   extractEvaluateMidRunLimitRefusal,
   extractGenerationLimitRefusal,
@@ -193,5 +197,41 @@ describe("Evaluate LimitNotice live wiring", () => {
     expect(
       screen.getByRole("button", { name: "See plans" }),
     ).toBeInTheDocument();
+  });
+
+  it("suppresses error breakdown toast, failed iterations review queue, and 100% score for credit-stopped runs", () => {
+    const passed = Array.from({ length: 8 }, (_, i) => ({
+      _id: `pass-${i}`,
+      status: "completed",
+      result: "passed",
+    })) as unknown as EvalIteration[];
+    const stopped = Array.from({ length: 4 }, (_, i) => ({
+      _id: `stop-${i}`,
+      status: "failed",
+      result: "failed",
+      error: "Out of MCPJam credits",
+      infraError: { class: "account_limit", code: "INSUFFICIENT_CREDITS" },
+    })) as unknown as EvalIteration[];
+
+    expect(buildRunErrorBreakdown({ iterations: [...passed, ...stopped] })).toBeNull();
+    expect(Math.round(pairingPassRate({ passed: 8, failed: 0, stopped: 4 }) ?? 0)).toBe(67);
+
+    const { container } = render(
+      <RunReviewQueue
+        rows={[{ key: "case-1", title: "Case 1", accounts: [] } as never]}
+        targets={[
+          {
+            key: "t1",
+            client: "Claude",
+            model: "claude-sonnet-4",
+            cells: new Map([["case-1", stopped]]),
+          } as never,
+        ]}
+        matchesCellStatus={() => true}
+        onInspectCase={vi.fn()}
+        theme="light"
+      />,
+    );
+    expect(container.firstChild).toBeNull();
   });
 });

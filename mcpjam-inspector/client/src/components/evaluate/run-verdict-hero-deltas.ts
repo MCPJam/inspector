@@ -12,6 +12,7 @@ import {
   runClientIdentity,
 } from "../evals/helpers";
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
+import { isAccountLimitStoppedIteration } from "@/lib/limit-refusal-adapter";
 import type { EvalIteration, EvalSuiteRunListItem } from "../evals/types";
 import {
   iterationTargetKey,
@@ -75,6 +76,8 @@ export type HeroPairingPass = {
   pending: number;
   activity: string | null;
   cancelled: number;
+  /** Stopped mid-run by an organization account limit (credits / spend limit). */
+  stopped?: number;
   /** Ended as "Left the recording": reported apart, outside the pass rate. */
   leftRecording: number;
   total: number;
@@ -278,8 +281,9 @@ export function pairingStatsOf(
 export function pairingPassRate(counts: {
   passed: number;
   failed: number;
+  stopped?: number;
 }): number | null {
-  const decided = counts.passed + counts.failed;
+  const decided = counts.passed + counts.failed + (counts.stopped ?? 0);
   if (decided === 0) return null;
   return (counts.passed / decided) * 100;
 }
@@ -299,8 +303,13 @@ export function buildHeroPairings({
   previousIterations: readonly EvalIteration[] | null;
 }): HeroPairingPass[] {
   return targets.map((target) => {
-    // Measured counts: an infra row is in neither the pass rate nor its delta.
+    // Measured counts: an infra row is in neither the pass rate nor its delta,
+    // except account-limit stops which stay in the denominator so partial runs
+    // don't read as 100%.
     const counts = measuredResultCounts(target.iterations);
+    const stopped = target.iterations.filter(
+      isAccountLimitStoppedIteration,
+    ).length;
     const previousRows = previousRowsFor(
       target,
       previousLaunch,
@@ -310,9 +319,12 @@ export function buildHeroPairings({
     const previousCounts = previousRows
       ? measuredResultCounts(previousRows)
       : null;
+    const previousStopped = previousRows
+      ? previousRows.filter(isAccountLimitStoppedIteration).length
+      : 0;
     const stats = pairingStatsOf(target.iterations);
     const previousStats = previousRows ? pairingStatsOf(previousRows) : null;
-    const passRate = pairingPassRate(counts);
+    const passRate = pairingPassRate({ ...counts, stopped });
     return {
       key: target.key,
       client: target.client,
@@ -326,12 +338,15 @@ export function buildHeroPairings({
         ? queueCountsLabel(runQueueCounts(target.run, target.iterations))
         : null,
       cancelled: counts.cancelled,
+      ...(stopped > 0 ? { stopped } : {}),
       leftRecording: counts.leftRecording,
       total: target.iterations.length,
       passRate,
       passRateDelta: deltaOf(
         passRate,
-        previousCounts ? pairingPassRate(previousCounts) : null,
+        previousCounts
+          ? pairingPassRate({ ...previousCounts, stopped: previousStopped })
+          : null,
         (points) => `${Math.round(points)} pp`,
         false,
       ),

@@ -19,6 +19,15 @@ let presetsState:
 let presetsLoadingState: boolean;
 let presetQueryShouldThrow = false;
 
+vi.mock("convex/react", () => ({
+  useMutation: () =>
+    vi.fn().mockResolvedValue({
+      status: "sent",
+      recipientCount: 1,
+      primaryOwnerName: null,
+    }),
+}));
+
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
     isLoading: false,
