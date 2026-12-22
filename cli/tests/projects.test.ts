@@ -1733,7 +1733,7 @@ test("a failing command does not leave its exit code on the next main()", async 
   }
 });
 
-test("Ctrl-C during an in-flight poll returns without waiting out the request", async () => {
+for (const status of ["awaiting_authorization", "discovering"]) test(`Ctrl-C during an in-flight poll returns without waiting out a request (${status})`, async () => {
   // Waking the backoff sleep is only half of it. When the interrupt lands while
   // a status request is in flight, nothing re-reads the flag until that request
   // resolves — so the CLI printed "Stopped watching" and then sat there for up
@@ -1754,7 +1754,10 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
       res.end(
         JSON.stringify({
           connectionRequestId: "scr_1",
-          status: "awaiting_authorization",
+          status,
+          ...(status === "discovering"
+            ? { handoffUrl: "https://app.mcpjam.com/connect/scr_1" }
+            : {}),
         }),
       );
       return;
@@ -1765,6 +1768,8 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
       process.nextTick(() => process.emit("SIGINT"));
       return;
     }
+    // Never answers either: the link's account lookup must not hold up Ctrl-C.
+    if (url.pathname === "/api/v1/me") return;
     res.statusCode = 404;
     res.end(JSON.stringify({ code: "NOT_FOUND", message: "no route" }));
   });
@@ -1799,6 +1804,10 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
 
     assert.match(run.stderr, /Stopped watching/);
     assert.equal(run.result.exitCode, 1);
+    assert.match(run.stderr, /connect-status --request scr_1/);
+    if (status === "discovering") {
+      assert.match(run.stderr, /https:\/\/app\.mcpjam\.com\/connect\/scr_1/);
+    }
     assert.ok(
       Date.now() - startedAt < 10_000,
       `interrupt took ${Date.now() - startedAt}ms; the request was not aborted`,
