@@ -14,6 +14,11 @@ import {
   type SuiteFileRunnerRuntime,
 } from "@mcpjam/sdk";
 import { platformExecutionBudgetCeilings } from "@mcpjam/sdk/contract";
+import {
+  isUnactionableAiSdkWarning,
+  routeAiSdkWarnings,
+} from "@mcpjam/sdk/internal/ai-sdk-warnings";
+export { isUnactionableAiSdkWarning };
 import { Command } from "commander";
 import { resolveHostFromOptions } from "../lib/host-resolve.js";
 import {
@@ -192,86 +197,6 @@ function progressWriter(
       default:
         return;
     }
-  };
-}
-
-type AiSdkWarningLog = {
-  warnings: Array<{
-    type?: string;
-    feature?: string;
-    message?: string;
-    details?: string;
-  }>;
-  provider?: string;
-  model?: string;
-};
-
-/**
- * An AI SDK warning about the SDK's own internals rather than the user's
- * suite or credentials, so printing it only adds noise:
- *
- * - the provider-adapter `specificationVersion` compatibility notice;
- * - "The model "…" is unknown. The max output tokens have been limited to …".
- *   The AI SDK's built-in model table does not know gateway-style ids such as
- *   `anthropic/claude-haiku-4.5` (the MCPJam rail's), so it fires on every
- *   hosted-inference run, and no flag or file setting in `mcpjam test` can
- *   change it.
- * - A model ignoring the temperature of the app's default client, which the
- *   file never set (`fileSetsTemperature: false`), as it does in the app.
- */
-export function isUnactionableAiSdkWarning(
-  warning: AiSdkWarningLog["warnings"][number],
-  { fileSetsTemperature = true }: { fileSetsTemperature?: boolean } = {}
-): boolean {
-  if (
-    warning.type === "compatibility" &&
-    warning.feature === "specificationVersion"
-  ) {
-    return true;
-  }
-  if (!fileSetsTemperature && warning.feature === "temperature") return true;
-  const text = warning.message ?? warning.details;
-  return (
-    typeof text === "string" &&
-    /is unknown\. The max output tokens have been limited to/.test(
-      text
-    )
-  );
-}
-
-/**
- * Route the AI SDK's warning log to stderr for the duration of a run.
- *
- * Left alone it prints with `console.info`/`console.warn`, and the first
- * banner lands on STDOUT — corrupting the one report document a pipeline
- * reads there. Each distinct warning is printed once; the ones nobody can act
- * on are dropped (see {@link isUnactionableAiSdkWarning}).
- */
-function routeAiSdkWarnings(quiet: boolean, settings: { fileSetsTemperature: boolean }): () => void {
-  const holder = globalThis as { AI_SDK_LOG_WARNINGS?: unknown };
-  const previous = holder.AI_SDK_LOG_WARNINGS;
-  const seen = new Set<string>();
-  holder.AI_SDK_LOG_WARNINGS = (log: AiSdkWarningLog) => {
-    if (quiet) return;
-    for (const warning of log.warnings ?? []) {
-      if (isUnactionableAiSdkWarning(warning, settings)) continue;
-      const text =
-        warning.message ??
-        (warning.feature
-          ? `"${warning.feature}" is not supported${
-              warning.details ? `: ${warning.details}` : ""
-            }`
-          : JSON.stringify(warning));
-      const line = `Model warning (${log.provider ?? "provider"} / ${
-        log.model ?? "model"
-      }): ${text}`;
-      if (seen.has(line)) continue;
-      seen.add(line);
-      process.stderr.write(`${line}\n`);
-    }
-  };
-  return () => {
-    holder.AI_SDK_LOG_WARNINGS = previous;
   };
 }
 
@@ -466,7 +391,10 @@ export function registerTestCommand(
       process.on("SIGINT", onSignal);
       process.on("SIGTERM", onSignal);
       const fileSetsTemperature = loaded.ok && loaded.resolved.defaults.temperature !== undefined;
-      const restoreWarnings = routeAiSdkWarnings(globalOptions.quiet, { fileSetsTemperature });
+      const restoreWarnings = routeAiSdkWarnings({
+        quiet: globalOptions.quiet,
+        fileSetsTemperature,
+      });
 
       let result: SuiteFileRunResult;
       let servers: RunSuiteFileOptions["servers"] = {};

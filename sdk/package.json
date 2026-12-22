@@ -12,6 +12,11 @@
       "import": "./dist/platform-auth.js",
       "default": "./dist/platform-auth.js"
     },
+    "./internal/ai-sdk-warnings": {
+      "types": "./dist/internal/ai-sdk-warnings.d.ts",
+      "import": "./dist/internal/ai-sdk-warnings.js",
+      "default": "./dist/internal/ai-sdk-warnings.js"
+    },
     "./internal/telemetry": {
       "types": "./dist/internal/telemetry.d.ts",
       "import": "./dist/internal/telemetry.js",
