@@ -12,7 +12,7 @@ export function LiveTraceRawEmptyState({ testId }: { testId: string }) {
       data-testid={testId}
     >
       <p className="shrink-0 px-1 text-center text-xs text-muted-foreground">
-        Sample JSON payload sent to the model, including the system prompt,
+        Sample JSON request sent to the model, including the system prompt,
         tool definitions, chat messages, model replies, and tool results. Your
         live request appears after you send a message.
       </p>
