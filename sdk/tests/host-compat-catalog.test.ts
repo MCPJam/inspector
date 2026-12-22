@@ -1,3 +1,4 @@
+import { APP_HARNESS_IDS } from "../src/host-config/internal.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildHostProfilesFromCatalog,
@@ -483,11 +484,14 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
     }
   });
 
-  it("skips only hosts requiring an unknown harness", () => {
+  it("skips hosts requiring unknown or unavailable runtimes", () => {
     const hosts = bundled().hostsById;
     const future = { ...minimalHost("future"), harness: "future-runtime" };
+    const apps = Object.fromEntries(
+      APP_HARNESS_IDS.map((harness) => [harness, { ...minimalHost(harness), harness }])
+    );
     const parsed = hostCompatCatalogSchema.parse({
-      hostsById: { ...hosts, future },
+      hostsById: { ...hosts, ...apps, future },
     });
     expect(parsed).toEqual(hostCompatCatalogSchema.parse({ hostsById: hosts }));
     expect(Object.keys(parsed.hostsById)).toEqual(Object.keys(hosts));
