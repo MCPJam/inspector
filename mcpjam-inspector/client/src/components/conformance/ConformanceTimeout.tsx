@@ -12,6 +12,7 @@ import {
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
+import { toast } from "@/lib/toast";
 
 const INVALID = `Enter a whole number from 1 to ${MAX_CONFORMANCE_RUN_TIMEOUT_SECONDS} seconds.`;
 
@@ -55,6 +56,7 @@ export function ConformanceTimeoutSetting({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const editing = useRef(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   // A number field reports text it cannot parse (e.g. "3e" or "-") as "",
   // the same as a cleared field; only its validity tells them apart.
   const badInput = useRef(false);
@@ -96,7 +98,11 @@ export function ConformanceTimeoutSetting({
       await onSave(value);
       setSaved(value ?? undefined);
     } catch {
-      setSaveError("Couldn't save the run timeout. Try again.");
+      if (inputRef.current?.isConnected) {
+        setSaveError("Couldn't save the run timeout. Try again.");
+      } else {
+        toast.error("Couldn't save the run timeout. Try again.");
+      }
     } finally {
       setSaving(false);
     }
@@ -113,6 +119,7 @@ export function ConformanceTimeoutSetting({
     >
       <Label htmlFor={id}>Total run timeout (seconds)</Label>
       <Input
+        ref={inputRef}
         id={id}
         type="number"
         inputMode="numeric"
