@@ -24,6 +24,7 @@ export interface ComparePaneChip {
  */
 export function useCompareEnvironmentHandoff({
   panes,
+  onKeepHost,
   restorePanes,
   setSelectedHostIds,
   pageEnvironmentId,
@@ -32,6 +33,7 @@ export function useCompareEnvironmentHandoff({
   environmentTargets,
 }: {
   panes: readonly RecoveryPane[];
+  onKeepHost?: (paneId: string, hostId: string) => void;
   restorePanes: (panes: readonly RecoveryPane[]) => void;
   setSelectedHostIds: (hostIds: string[]) => void;
   /** The environment the page selected, even while Compare rests it. */
@@ -52,10 +54,12 @@ export function useCompareEnvironmentHandoff({
         restorePanes([]);
         return;
       }
+      if (comparing && next.length === 1 && only.target.kind === "host")
+        onKeepHost?.(only.paneId, only.target.hostId);
       if (next.length < 2 && pageEnvironmentId) clearEnvironment();
       restorePanes(next);
     },
-    [clearEnvironment, pageEnvironmentId, restorePanes, selectEnvironment],
+    [clearEnvironment, comparing, onKeepHost, pageEnvironmentId, restorePanes, selectEnvironment],
   );
 
   const onSelectedHostIdsChange = useCallback(

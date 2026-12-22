@@ -31,7 +31,7 @@ export const getApprovalStatusOperation: PlatformOperation<
   name: "get_approval_status",
   title: "Check spending approval",
   description:
-    "Read the signed-in member's allowance for this exact plan in USD micros. Stop if inactive. An active allowance still requires a plan and cost check before launch. This does not approve or spend.",
+    "Read the signed-in member's allowance in USD micros. Use the original approval’s planHash and allowanceId even after verification re-review, not the changed run planHash. Stop if inactive. An active allowance still requires a plan and cost check before launch. This does not approve or spend.",
   readOnly: true,
   inputSchema: approval,
   permalink: noPermalink(
@@ -190,7 +190,7 @@ export const searchReviewEvidenceOperation: PlatformOperation<
     "Compare recorded calls and cases for a session from get_review_queue, including passes without generated findings. Previous runs are context only. A partial search cannot establish absence.",
   readOnly: true,
   inputSchema: search,
-  permalink: derivePermalinks((result) => [reviewRef(result)]),
+  permalink: derivePermalinks((result) => [{ ...reviewRef(result), review: {} }]),
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
     const { suiteId, runId, sessionId } = input;

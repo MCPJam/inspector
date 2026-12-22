@@ -276,6 +276,8 @@ export interface DriveHostedEvalTurnParams {
    * is identical and must not be re-derived here.
    */
   harnessMcpProxy?: RunAssistantTurnOptions["harnessMcpProxy"];
+  harnessServerNames?: RunAssistantTurnOptions["harnessServerNames"];
+  harnessDeadlineAt?: number;
   /**
    * D4b: resolved `toolPolicy` decisions per selected server, sealed into the
    * harness's proxy token so its out-of-process `tools/call`s are enforced at
@@ -1004,6 +1006,8 @@ export async function driveHostedEvalTurn(
       ...(params.harness
         ? {
             agentLoop: params.agentLoop,
+            harnessServerNames: params.harnessServerNames,
+            harnessDeadlineAt: params.harnessDeadlineAt,
               harnessTurnContext: EVAL_WIDGET_MODEL_CONTEXT
                 ? buildEvalWidgetContextSystemPrompt(
                     browser.browserInteractionSteps,

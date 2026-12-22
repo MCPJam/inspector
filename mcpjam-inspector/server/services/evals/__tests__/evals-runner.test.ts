@@ -554,6 +554,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         { evaluation: { passed: true } },
         { evaluation: { passed: false }, timedOut: true },
         { evaluation: { passed: false }, skipped: true },
+        { evaluation: { passed: false }, incompleteToolListing: true },
       ]),
     ).toEqual({ total: 2, passed: 1, failed: 1 });
   });
@@ -1254,6 +1255,37 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     ).rejects.toThrow(
       'Could not start eval because "Asana" failed to list tools',
     );
+  });
+
+  it("withholds the verdict when native suite discovery stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      mcpClientManager.getToolsForAiSdk.mockReturnValueOnce(new Promise(() => {}));
+      convexClient.query.mockResolvedValueOnce({
+        iterations: [{ _id: "row", testCaseId: "case-1", status: "pending" }],
+      });
+      const recorder = {
+        runId: "run-1", suiteId: "suite-1", startIteration: vi.fn(),
+        finishIteration: vi.fn(), finalize: vi.fn(),
+      };
+      const stopped = expect(runEvalSuiteWithAiSdk({
+        ...buildQuickRunConfig(),
+        runId: "run-1",
+        harnessRuntimeVenue: "hosted",
+        suiteHostConfig: { harness: "claude-code" },
+        recorder,
+      })).rejects.toMatchObject({ code: "server_not_connected" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await stopped;
+      expect(recorder.finishIteration).toHaveBeenCalledWith(expect.objectContaining({
+        status: "setup_failed",
+        incompleteToolListing: true,
+        error: expect.stringContaining("Asana"),
+        errorDetails: JSON.stringify({ code: "server_not_connected" }),
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("marks suite runs failed when tool loading fails", async () => {

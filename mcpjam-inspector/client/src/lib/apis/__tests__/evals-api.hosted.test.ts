@@ -293,7 +293,7 @@ describe("evals-api hosted mode", () => {
     authFetchMock.mockResolvedValueOnce(
       createFetchResponse(
         {
-          code: "mcpjam_rate_limit",
+          code: "org_rate_limit",
           error: "Daily usage limit reached.",
         },
         429
@@ -684,7 +684,7 @@ describe("evals-api hosted mode", () => {
     authFetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          code: "mcpjam_rate_limit",
+          code: "org_rate_limit",
           error: "Daily usage limit reached.",
         }),
         {
@@ -772,7 +772,7 @@ describe("evals-api hosted mode", () => {
             controller.enqueue(
               encoder.encode(
                 [
-                  'data: {"type":"error","message":"Backend stream error: 429","details":"{\\"code\\":\\"mcpjam_rate_limit\\",\\"error\\":\\"Daily usage limit reached.\\"}"}',
+                  'data: {"type":"error","message":"Backend stream error: 429","details":"{\\"code\\":\\"org_rate_limit\\",\\"error\\":\\"Daily usage limit reached.\\"}"}',
                   "",
                 ].join("\n")
               )

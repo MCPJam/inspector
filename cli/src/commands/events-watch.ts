@@ -36,6 +36,7 @@ import {
 import { startEventsReceiver, type EventsReceiverHandle } from "../lib/events-receiver.js";
 import { EventsWatchSession, type EventsWatchResult } from "../lib/events-watch.js";
 import { cliError, usageError } from "../lib/output.js";
+import { resolveSecretFile } from "../lib/events-secret.js";
 import { recordCommandOutcome } from "../lib/command-outcome.js";
 import { exitInterrupted } from "../lib/telemetry.js";
 import { parseNonNegativeInteger } from "../lib/server-config.js";
@@ -57,6 +58,7 @@ export interface EventsWatchOptions extends EventsCommandOptions {
   listen?: string;
   publicUrl?: string;
   insecureLocalReceiver?: boolean;
+  secretFile?: string;
 }
 
 const WATCH_MODES = ["poll", "push", "webhook"] as const;
@@ -92,6 +94,9 @@ function planWatchReceiver(options: EventsWatchOptions): {
   if (!wantsWebhook) {
     if (options.ttl !== undefined || options.expiry === false) {
       throw usageError("--ttl and --no-expiry apply only to --mode webhook.");
+    }
+    if (options.secretFile !== undefined) {
+      throw usageError("--secret-file applies only to --mode webhook.");
     }
     return mode ? { forcedMode: mode as DeliveryMode } : {};
   }
@@ -187,6 +192,12 @@ export function registerWatch(events: Command): void {
           "Webhook mode: the https origin that forwards to the local receiver (e.g. a tunnel). Callback URLs are <url>/i/<inbox>/s/<slot>.",
         )
         .option(
+          "--secret-file <path>",
+          "Webhook mode: read the webhook secret from this file (one line: whsec_ + base64 of 24–64 bytes), or write a newly generated one to it (mode 0600); never printed. " +
+            "Use it when a gateway that verifies deliveries with its own secret sits in front of the receiver: " +
+            "put that secret in the file, and pass the gateway's source URL as --public-url (the gateway must accept the /i/<inbox>/s/<slot> sub-path).",
+        )
+        .option(
           "--insecure-local-receiver",
           "Webhook mode: allow a plain-http callback URL (defaults to the receiver's own address). NON-CONFORMANT development mode; never a conformance pass.",
         ),
@@ -195,6 +206,9 @@ export function registerWatch(events: Command): void {
     const ctx = buildContext(options, command);
     const eventArguments = parseEventArguments(options.eventArgs);
     const plan = planWatchReceiver(options);
+    // Resolved before connecting, so a bad file fails without a server round trip.
+    const fixedSecret =
+      options.secretFile === undefined ? undefined : resolveSecretFile(options.secretFile, ctx.warn);
 
     const result = await withEventsConnection(options, ctx, async (manager, serverId) => {
       assertEventsDeclaredOrForced(manager, serverId, {
@@ -258,7 +272,16 @@ export function registerWatch(events: Command): void {
           }
         }
 
-        const inbox = new MemoryEventInbox({ publicOrigin, independentWebhookIds: ctx.profile.id === BETA_PROFILE_ID });
+        const inbox = new MemoryEventInbox({
+          publicOrigin,
+          independentWebhookIds: ctx.profile.id === BETA_PROFILE_ID,
+          ...(fixedSecret ? { webhookSecret: fixedSecret.secret } : {}),
+        });
+        if (fixedSecret?.path) {
+          ctx.status(
+            `Webhook secret ${fixedSecret.source === "file" ? "read from" : "written to"} ${fixedSecret.path}.`,
+          );
+        }
         receiver?.attach(inbox);
         const record: SubscriptionRecord = {
           id: `esub_cli_${randomBytes(8).toString("hex")}`,

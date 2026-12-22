@@ -176,6 +176,16 @@ import {
   expireMockSignInOperation,
   listMockSignInsOperation,
 } from "./mock-sign-in-operations.js";
+import { exploreEvalGoalsOperation, reviewEvalGoalsOperation, decideEvalGoalOperation } from "./goal-discovery.js";
+import { getEvalCoverageOperation } from "./eval-coverage.js";
+import { planEvalBenchmarkOperation, runEvalBenchmarkOperation, pinEvalBenchmarkJourneyOperation } from "./eval-benchmark-operations.js";
+import {
+  requestBenchmarkApprovalOperation,
+  getBenchmarkApprovalOperation,
+} from "./benchmark-approval-operations.js";
+import { searchReviewEvidenceOperation, proposeReviewEvidenceOperation, getReviewStatusOperation, getApprovalStatusOperation, getExperimentDecisionOperation } from "./review-resume-operations.js";
+import { proposeFindingEvaluatorOperation, getFindingResolutionOperation } from "./finding-evaluator-operations.js";
+import { startExperimentOperation, submitExperimentRoundOperation } from "./experiment-round-operation.js";
 import {
   addSessionNoteOperation,
   getReviewQueueOperation,
@@ -185,6 +195,10 @@ import {
   removeSessionNoteOperation,
   updateSessionNoteOperation,
 } from "./review-operations.js";
+import {
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
+} from "./eval-persona-accounts.js";
 import {
   listEvalJourneysOperation,
   getEvalJourneyRevisionOperation,
@@ -209,6 +223,10 @@ import {
   getReportOperation,
   listReportsOperation,
 } from "./report-operations.js";
+import {
+  listHeldConnectorsOperation,
+  settleHeldSendOperation,
+} from "./held-connectors.js";
 import {
   deleteServerAccountOperation,
   getServerAccountOperation,
@@ -432,6 +450,8 @@ import type {
 } from "./types.js";
 
 export interface PlatformOperationContext {
+  /** Selected by hosted discovery, never by tool arguments. */
+  previewOrganizationId?: string;
   client: PlatformApiClient;
   signal?: AbortSignal;
   /**
@@ -19826,6 +19846,24 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getEvalCoverageOperation,
+  exploreEvalGoalsOperation,
+  reviewEvalGoalsOperation,
+  decideEvalGoalOperation,
+  planEvalBenchmarkOperation,
+  runEvalBenchmarkOperation,
+  pinEvalBenchmarkJourneyOperation,
+  searchReviewEvidenceOperation,
+  proposeReviewEvidenceOperation,
+  getReviewStatusOperation,
+  getApprovalStatusOperation,
+  requestBenchmarkApprovalOperation,
+  getBenchmarkApprovalOperation,
+  getExperimentDecisionOperation,
+  proposeFindingEvaluatorOperation,
+  getFindingResolutionOperation,
+  startExperimentOperation,
+  submitExperimentRoundOperation,
   // Session review: read what an eval run did, write notes and findings.
   getReviewQueueOperation,
   listSessionNotesOperation,
@@ -19853,6 +19891,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   // saved account choice sign in as.
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
+  settleHeldSendOperation,
   uploadServerAccountTokensOperation,
   updateServerAccountOperation,
   deleteServerAccountOperation,
@@ -19956,6 +19996,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   compareEvalRunOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
   listEvalJourneysOperation,
   getEvalJourneyRevisionOperation,
   saveEvalJourneyOperation,

@@ -79,8 +79,14 @@ export const SKILLS_LIST_CACHE_SCOPE = "private";
 export function skillsForCaller(features: FeatureAvailability) {
   return SKILLS_BUNDLE_ENTRIES.filter(({ frontmatter }) => {
     switch (frontmatter.name) {
+      case "run-a-benchmark":
+        return isOperationAvailable("plan_eval_benchmark", features);
+      case "resume-benchmark-review":
+        return isOperationAvailable("get_review_status", features);
       case "review-an-mcp-run":
         return isOperationAvailable("get_review_queue", features);
+      case "run-a-versioned-experiment":
+        return isOperationAvailable("start_experiment", features);
       case "climb-an-mcp-server":
         return isOperationAvailable("get_climb", features);
       default:

@@ -106,6 +106,7 @@ export type RunConformanceConfig = {
    */
   signal?: AbortSignal;
   engineVersion?: string;
+  onTaskProgress?: (report: ConformanceReport) => void;
   onProgress?: (event: ConformanceRunProgress) => void | Promise<void>;
   /**
    * @internal set by a host that counts the run itself (the CLI, the
@@ -220,7 +221,9 @@ async function runSuite(
             }
           : {}),
         __suppressTelemetry: true,
-      } as MCPTasksConformanceConfig).run();
+      } as MCPTasksConformanceConfig).run(config.onTaskProgress
+        ? partial => config.onTaskProgress?.({...toConformanceReport(partial), score: scoreFromTasksResult(partial)})
+        : undefined);
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromTasksResult(result) };
     }

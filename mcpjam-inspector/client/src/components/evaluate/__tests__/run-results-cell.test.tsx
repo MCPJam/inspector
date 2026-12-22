@@ -28,6 +28,17 @@ function iteration(
 }
 
 describe("CellResults", () => {
+  it("treats a saved setup failure as terminal without a verdict", () => {
+    const setup = iteration("setup", { status: "setup_failed", result: "pending" });
+    const { rerender } = render(<CellResults items={[setup]} />);
+    expect(screen.getByText("Setup failed")).toBeVisible();
+    expect(screen.queryByText("Running")).toBeNull();
+    expect(screen.getByLabelText("No verdict")).toBeVisible();
+    rerender(<CellResults items={[setup, iteration("ok", { status: "completed", result: "passed" })]} />);
+    expect(screen.getByText("1 of 1 passed")).toBeVisible();
+    expect(screen.queryByText("Running")).toBeNull();
+  });
+
   it("shows a case that has not started as Queued with an empty bar", () => {
     render(<CellResults items={[iteration("a"), iteration("b")]} />);
     expect(screen.getByText("Queued")).toBeVisible();

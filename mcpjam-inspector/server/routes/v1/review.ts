@@ -5,7 +5,11 @@
  * an agent writes here is marked with the channel it came through.
  */
 import { Hono, type Context } from "hono";
+import { planEvalBenchmarkSchema } from "@mcpjam/sdk/platform";
+import { benchmarkAccess, planBenchmark } from "./benchmark-plan.js";
 import { z } from "zod";
+import { NEW_EXPERIMENT_REQUIRED } from "@/shared/benchmark-approval";
+import { convexErrorData } from "./convex-errors.js";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { resolveAgentSurface } from "../../utils/agent-attribution.js";
 import { readJsonObjectBody } from "./adapter.js";
@@ -20,12 +24,16 @@ import {
   deleteNote,
   editNote,
   readAcceptedFindings,
+  requestBenchmarkApproval,
+  reviewBenchmarkApproval,
   readApprovalStatus,
   readNotes,
   readQueue,
   readReviewEvidence,
   readReviewStatus,
   readRunFindings,
+  readEvaluatorDraft,
+  readFindingResolution,
   writeFindings,
   writeNote,
 } from "./review-io.js";
@@ -105,6 +113,95 @@ review.get("/projects/:projectId/eval-runs/:runId/review-queue", async (c) => {
     );
   } catch (error) {
     throw gatedReadError(error, "Eval run", "v1.review");
+  }
+});
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalMockPin = z.strictObject({
+  kind: z.literal("mock"),
+  serverId: text,
+  mockVersion: z.number().int().positive(),
+});
+const approvalPin = z.strictObject({
+  kind: z.literal("preview"),
+  serverId: text,
+  buildId: text,
+  catalogHash: digest,
+});
+const approvalFields = z.strictObject({
+  skillScope: planEvalBenchmarkSchema.shape.skillScope,
+  limitMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  verificationOf: text.optional(),
+  approvedMock: z.strictObject({
+    climbId: text,
+    control: approvalMockPin,
+    candidate: approvalMockPin,
+  }).optional(),
+  approvedPreview: z.strictObject({
+    climbId: text,
+    control: approvalPin,
+    candidate: approvalPin,
+    readOnly: z.literal(true),
+  }).optional(),
+  suiteId: text,
+  caseIds: z.array(text).min(1).max(64).optional(),
+  environmentIds: z.array(text).min(1).max(64).optional(),
+  repetitions: z.number().int().min(1).max(64),
+  planHash: digest,
+  inputHash: digest,
+});
+const resumeFields = z.strictObject({
+  selection: approvalFields.pick({ suiteId: true, approvedPreview: true, skillScope: true, caseIds: true, environmentIds: true, repetitions: true })
+    .required({ caseIds: true, environmentIds: true }),
+  pins: z.array(z.strictObject({ testCaseId: text, evalScenarioRevisionId: text.optional() })).min(1).max(64),
+  approvedMock: approvalFields.shape.approvedMock,
+  verificationOf: approvalFields.shape.verificationOf,
+});
+const approvalRequest = approvalFields.refine(
+  (plan) => plan.limitMicros === undefined ||
+    !(plan.approvedMock || plan.approvedPreview || plan.verificationOf),
+  { message: "Set the spending limit only on the original Benchmark request.", path: ["limitMicros"] },
+);
+
+review.post("/projects/:projectId/benchmark-approvals", async (c) => {
+  const projectId = projectIdOf(c);
+  const { planHash, inputHash, verificationOf, limitMicros, ...selection } = parseWithSchema(approvalRequest, await readJsonObjectBody(c));
+  try {
+    if (selection.skillScope) {
+      if (selection.approvedMock || selection.approvedPreview || verificationOf)
+        throw new WebRouteError(409, ErrorCode.CONFLICT, "Review skills on the original Journey.");
+      const current = await planBenchmark(c, await benchmarkAccess(c), selection);
+      if (current.inputHash !== inputHash || current.planHash !== planHash)
+        throw new WebRouteError(409, ErrorCode.CONFLICT, "Request a new Benchmark plan before approval.");
+      selection.skillScope = current.skillScope;
+    }
+    return v1Resource(c, await requestBenchmarkApproval(c, {
+      request: { ...selection, projectId }, planHash, inputHash, ...(verificationOf && { verificationOf }),
+      ...(limitMicros !== undefined && { limitMicros }),
+    }));
+  } catch (error) {
+    if (error instanceof WebRouteError) throw error;
+    const code = convexErrorData(error)?.code;
+    if (code === "EVAL_PAIR_NEW_EXPERIMENT") {
+      throw new WebRouteError(409, ErrorCode.CONFLICT, NEW_EXPERIMENT_REQUIRED, { code });
+    }
+    throw gatedWriteError(error, "Benchmark approval");
+  }
+});
+
+review.get("/projects/:projectId/benchmark-approvals/:requestId", async (c) => {
+  const projectId = projectIdOf(c);
+  try {
+    const { requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
+      coveredCosts, allowedVariants, requiresNarrowing, status, allowanceId, selection, pins, approvedMock, verificationOf } =
+      await reviewBenchmarkApproval(c, { projectId, requestId: c.req.param("requestId") });
+    const resume = (status === "pending" || status === "active") && selection
+      ? resumeFields.parse({ selection, pins, approvedMock, verificationOf })
+      : {};
+    return v1Resource(c, { ...resume, projectId, requestId, suiteId, planHash, inputHash, expiresAt, limitMicros, remainingMicros, requiredMicros,
+      coveredCosts, allowedVariants, requiresNarrowing, status, ...(status === "active" && { allowanceId }) });
+  } catch (error) {
+    throw gatedReadError(error, "Benchmark approval", "v1.review");
   }
 });
 
@@ -270,6 +367,56 @@ review.get("/projects/:projectId/review-findings", async (c) => {
     }
     const findings = await readAcceptedFindings(c, projectId);
     return v1Resource(c, { findings: findings.map(publicDoc) });
+  } catch (error) {
+    throw gatedReadError(error, "Review finding", "v1.review");
+  }
+});
+
+const evaluatorDraft = z.strictObject({
+  runId: text,
+  suiteId: text,
+  findingId: text,
+  decidedAt: z.number().int().positive(),
+  toolName: text,
+});
+
+review.post("/projects/:projectId/review-findings/evaluator-draft", async (c) => {
+  const projectId = projectIdOf(c);
+  const { runId, decidedAt, ...scope } = parseWithSchema(
+    evaluatorDraft,
+    await readJsonObjectBody(c),
+  );
+  try {
+    c.header("Cache-Control", "no-store");
+    const draft = await readEvaluatorDraft(c, {
+      projectId,
+      ...scope,
+      sourceRunId: runId,
+      acceptedAt: decidedAt,
+    });
+    return v1Resource(c, draft);
+  } catch (error) {
+    throw gatedReadError(error, "Review finding", "v1.review");
+  }
+});
+
+const acceptanceQuery = evaluatorDraft.omit({ toolName: true }).extend({
+  decidedAt: z.coerce.number().int().positive(),
+  outcomeRunId: text.optional(),
+});
+
+review.get("/projects/:projectId/review-findings/resolution", async (c) => {
+  const projectId = projectIdOf(c);
+  const { runId, decidedAt, ...scope } = parseWithSchema(acceptanceQuery, c.req.query());
+  try {
+    c.header("Cache-Control", "no-store");
+    const summary = await readFindingResolution(c, {
+      projectId,
+      ...scope,
+      sourceRunId: runId,
+      acceptedAt: decidedAt,
+    });
+    return v1Resource(c, summary);
   } catch (error) {
     throw gatedReadError(error, "Review finding", "v1.review");
   }

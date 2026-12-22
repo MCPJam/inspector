@@ -3,6 +3,8 @@
  * like the mock server methods: the client extends this class and implements
  * `request`.
  */
+import type { EvalBacktestDraft } from "../contract/eval-backtest.js";
+import type { PlatformBenchmarkPlan } from "./eval-benchmarks.js";
 import { MockServerClient } from "./mock-client.js";
 import type {
   PlatformReviewAnchor,
@@ -12,6 +14,24 @@ import type {
   PlatformReviewSuggestion,
   PlatformSessionNote,
 } from "./review-types.js";
+
+export type FindingResolution = {
+  evaluator: { id: string; version: number } | null;
+  state: "open" | "verified" | "reopened";
+  supportingRunId: string | null;
+  advisory?: {
+    runId: string;
+    iterations: { iterationId: string; passed: boolean }[];
+  };
+};
+
+type Acceptance = {
+  projectId: string;
+  suiteId: string;
+  runId: string;
+  findingId: string;
+  decidedAt: number;
+};
 
 type Options = { signal?: AbortSignal };
 
@@ -52,7 +72,40 @@ export type ReviewDecision =
 
 const project = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
 
+type ApprovalMockPin = { kind: "mock"; serverId: string; mockVersion: number };
+type PreviewPin = { kind: "preview"; serverId: string; buildId: string; catalogHash: string };
+export type BenchmarkApprovalRef = { projectId:string;requestId:string };
+export type BenchmarkApproval = BenchmarkApprovalRef & {
+  selection?: {
+    skillScope?: PlatformBenchmarkPlan["skillScope"];
+    suiteId: string;
+    caseIds: string[];
+    environmentIds: string[];
+    repetitions: number;
+    approvedPreview?: { climbId: string; control: PreviewPin; candidate: PreviewPin; readOnly: true };
+  };
+  pins?: { testCaseId: string; evalScenarioRevisionId?: string }[];
+  approvedMock?: { climbId: string; control: ApprovalMockPin; candidate: ApprovalMockPin };
+  verificationOf?: string;
+  suiteId:string;planHash:string;inputHash:string;expiresAt:number;limitMicros:number;
+  remainingMicros?: number;
+  requiredMicros?: number;
+  coveredCosts:string[];allowedVariants:string[];requiresNarrowing:boolean;
+  status:ApprovalStatus["status"] | "running" | "pending" | "declined" | "stale"; allowanceId?:string;
+};
+
 export abstract class ReviewClient extends MockServerClient {
+  requestBenchmarkApproval(
+    { projectId,...body }: { projectId:string;suiteId:string;caseIds?:string[];environmentIds?:string[];skillScope?:PlatformBenchmarkPlan["skillScope"];verificationOf?:string;limitMicros?:number;approvedMock?: {climbId:string;control:ApprovalMockPin;candidate:ApprovalMockPin};approvedPreview?: {climbId:string; control:PreviewPin;candidate:PreviewPin;readOnly:true};repetitions:number;planHash:string;inputHash:string },
+    options?:Options
+  ):Promise<BenchmarkApprovalRef>{
+    return this.request("POST", `${project(projectId)}/benchmark-approvals`, { body }, options);
+  }
+
+  getBenchmarkApproval({ projectId,requestId }:BenchmarkApprovalRef,options?:Options):Promise<BenchmarkApproval>{
+    return this.request("GET", `${project(projectId)}/benchmark-approvals/${encodeURIComponent(requestId)}`, {}, options);
+  }
+
   getApprovalStatus(
     { projectId, planHash, allowanceId }: ApprovalRef,
     options?: Options
@@ -128,6 +181,24 @@ export abstract class ReviewClient extends MockServerClient {
   removeSessionNote(params: { projectId: string; noteId: string }, options?: Options): Promise<{ id: string; removed: true }> {
     const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
     return this.request("DELETE", path, {}, options);
+  }
+
+  getFindingResolution(params: Acceptance & { outcomeRunId?: string }, options?: Options): Promise<FindingResolution> {
+    const { projectId, decidedAt, ...scope } = params;
+    return this.request(
+      "GET",
+      `${project(projectId)}/review-findings/resolution`,
+      { query: { ...scope, decidedAt: String(decidedAt) } },
+      options
+    );
+  }
+
+  proposeFindingEvaluator(
+    params: Acceptance & { toolName: string },
+    options?: Options
+  ): Promise<EvalBacktestDraft> {
+    const { projectId, ...body } = params;
+    return this.request("POST", `${project(projectId)}/review-findings/evaluator-draft`, { body }, options);
   }
 
   proposeReviewFindings(

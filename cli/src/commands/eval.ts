@@ -147,6 +147,11 @@ import {
   type SuiteExportFinding,
 } from "../lib/eval-suite-export.js";
 import {
+  assertRegisterOnlyOptions,
+  executeEvalRegisterFromFile,
+  writeRegisterSuiteSummary,
+} from "../lib/eval-register-file.js";
+import {
   executeEvalRunFromFile,
   looksLikeVersionedSuiteFile,
   MAX_APPROVAL_REASON_LENGTH,
@@ -3486,6 +3491,10 @@ export function registerEvalCommands(program: Command): void {
       "Project SECRET IDs the composed stack grants to its runs. Without one a composed stack carries no credential — list them with `mcpjam secrets list`."
     )
     .option(
+      "--register-only",
+      "Register or update the suite and its cases from --file without starting a hosted run"
+    )
+    .option(
       "--allow-approximated <case...>",
       "Approve an `approximated` imported case for THIS RUN ONLY (authored case id). Repeatable. --file only, and requires --approval-reason."
     )
@@ -3513,6 +3522,7 @@ export function registerEvalCommands(program: Command): void {
           project?: string;
           suite?: string;
           file?: string;
+          registerOnly?: boolean;
           server?: string[];
           account?: string[];
           environment?: string[];
@@ -3541,6 +3551,33 @@ export function registerEvalCommands(program: Command): void {
         }
         if (!options.file && !options.suite) {
           throw usageError("Provide --suite <id-or-name> or --file <path>.");
+        }
+        if (options.registerOnly) {
+          assertRegisterOnlyOptions(options);
+          const globalOptions = evalGlobalOptions(command);
+          const resolved = resolveCloudProjectArgs(options);
+          const source = readSuiteFileInput(options.file!);
+          const registration = await runPlatformCommand(
+            platformOptionsOf(command),
+            globalOptions.timeout,
+            (context) =>
+              executeEvalRegisterFromFile(
+                { client: context.client, signal: context.signal },
+                {
+                  source,
+                  label: options.file === "-" ? "<stdin>" : options.file!,
+                  filePath: options.file === "-" ? undefined : options.file,
+                  projectSelector: resolved.project ?? options.project,
+                }
+              ),
+            { projectScope: resolved.projectScope }
+          );
+          if (globalOptions.format === "json") {
+            writeResult(registration, globalOptions.format);
+          } else {
+            writeRegisterSuiteSummary(globalOptions.format, registration);
+          }
+          return;
         }
         if (
           options.iterations !== undefined &&

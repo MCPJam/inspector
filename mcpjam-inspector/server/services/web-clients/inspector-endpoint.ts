@@ -17,6 +17,7 @@ import {
   createWebConnectorEndpoint,
   mountWebConnectorEndpoint,
 } from "./forwarding-endpoint.js";
+import { serviceGate } from "./hold-service.js";
 import { localWebConnectors } from "./local-connectors.js";
 
 export { createLocalConnectorRoutes } from "./local-connectors.js";
@@ -44,6 +45,10 @@ export function mountInspectorWebConnectors(app: Hono): void {
     app,
     createWebConnectorEndpoint({
       resolver,
+      gateFor: (connector) =>
+        HOSTED_MODE && service && durable && connector.hold !== undefined
+          ? serviceGate(service, durable, connector.hold ?? undefined)
+          : undefined,
       // The local registry's connectors are not the backend's to keep.
       ...(durable
         ? {

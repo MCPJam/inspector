@@ -1257,6 +1257,9 @@ export interface MCPJamHandlerOptions
    *  global env. Absent ⇒ harness runs without proxied MCP. See
    *  `harness-proxy-strategy.ts`. */
   harnessMcpProxy?: HarnessMcpProxyStrategy;
+  firstPersonaMessage?: () => Promise<string>;
+  harnessServerNames?: Record<string, string>;
+  harnessDeadlineAt?: number;
   /**
    * Resolved `toolPolicy` decisions per selected server id, computed at launch
    * from the annotation cache. Present ⇒ each policied server's `.mcp.json`
@@ -5630,13 +5633,18 @@ export async function runChatEngineLoop(
     currentTurnHasUncertainToolResult ||= event.isError && !event.notDispatched;
     return forwardedOnToolResult?.(event);
   };
+  const providerKey = callerExtraBodyFields?.providerKey;
+  const orgProvider =
+    endpointPath === "/stream/org" && typeof providerKey === "string"
+      ? { providerKey }
+      : undefined;
   // Typed settings and origin are authoritative on every step.
   const extraBodyFields = {
     ...callerExtraBodyFields,
     ...(options.reasoningEffort !== undefined ? { reasoningEffort: options.reasoningEffort } : {}),
     ...streamSelectionFields(
       options.modelSelection ?? callerExtraBodyFields?.modelSelection,
-      { id: modelId, provider },
+      { id: modelId, provider, orgProvider },
       endpointPath ?? "/stream",
       options.modelSelectionOrigin,
     ),

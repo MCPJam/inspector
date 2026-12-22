@@ -9,9 +9,7 @@
  *
  * The line is in-process. That holds while one process runs a whole launch:
  * always for the local Inspector and the grouped v1 launch, and for hosted
- * Evaluate while hosted Inspector runs one instance (the same assumption the
- * v1 per-org run gate makes). Per-run platform gates (sandbox slots, render
- * checks, browser clients) stay inside the runner, under this line.
+ * Evaluate while hosted Inspector runs one instance.
  */
 import { logger } from "../../utils/logger.js";
 import {
