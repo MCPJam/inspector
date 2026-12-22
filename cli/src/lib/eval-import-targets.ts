@@ -83,6 +83,9 @@ export type ImportValidationKnobs = {
   case?: string[];
 };
 
+/** A server as written: by `id` when the file declares one, else by `name`. */
+type ServerRef = { id?: string; name: string };
+
 /** Every server a target names that the project lacks or has disabled. */
 export function findTargetProblems(
   target: ImportValidationTarget
@@ -102,7 +105,9 @@ export function findTargetProblems(
       ...(path ? { path, pointer: suiteFilePointer(path) } : {}),
       server: selector,
       targetLabel: target.label,
-      message: `Server "${selector}" in ${target.label} is not a server in this project.`,
+      message: selector.trim()
+        ? `Server "${selector}" in ${target.label} is not a server in this project.`
+        : `A server in ${target.label} has a blank name. Name a server in this project, or remove the entry.`,
     })
   );
   // A file can name one server twice, by name and by id. That is one finding,
@@ -213,7 +218,7 @@ export async function resolveValidationTargets(
     // which requires a unique name. See `resolveServersByName`.
     const { servers, unresolved } = await resolveServersByName(
       inventory,
-      selectors,
+      selectors.map((name) => ({ name })),
       "explicit"
     );
     return [
@@ -336,9 +341,7 @@ export async function resolveValidationTargets(
             params.signal
           );
         }
-        const selectors = host.servers.map(
-          (server) => server.id ?? server.name
-        );
+        const declared = host.servers;
         const pathFor = (index: number) => [
           "target",
           "hosts",
@@ -348,7 +351,7 @@ export async function resolveValidationTargets(
         ];
         const { servers, unresolved } = await resolveServersByName(
           inventory,
-          selectors,
+          declared,
           "binding",
           pathFor
         );
@@ -356,7 +359,7 @@ export async function resolveValidationTargets(
           label: `host ${host.name}`,
           servers,
           unresolved: unresolved.map((index) => ({
-            selector: selectors[index],
+            selector: writtenSelector(declared[index]),
             path: pathFor(index),
           })),
         };
@@ -372,11 +375,10 @@ async function fileServersTarget(
   inventory: ServerInventory,
   fileServers: NonNullable<ResolvedEvalSuiteFile["target"]["servers"]>
 ): Promise<ImportValidationTarget> {
-  const selectors = fileServers.map((server) => server.id ?? server.name);
   const pathFor = (index: number) => ["target", "servers", index];
   const { servers, unresolved } = await resolveServersByName(
     inventory,
-    selectors,
+    fileServers,
     "binding",
     pathFor
   );
@@ -384,7 +386,7 @@ async function fileServersTarget(
     label: "the file's target.servers",
     servers,
     unresolved: unresolved.map((index) => ({
-      selector: selectors[index],
+      selector: writtenSelector(fileServers[index]),
       path: pathFor(index),
     })),
   };
@@ -654,10 +656,15 @@ async function fileOwnedSuite(
  * deterministic call on that server with "not part of the target" instead of
  * naming the missing server. A failure to READ the project's servers is not a
  * finding: it throws, because the check is unavailable.
+ *
+ * A blank selector is unresolved too: skipping it validated a target with
+ * fewer servers than the file or command asked for. An `id` the file declares
+ * matches by id only. Falling back to a name would accept a deleted server's
+ * id whenever another server happened to be named that.
  */
 async function resolveServersByName(
   inventory: ServerInventory,
-  selectors: string[],
+  refs: readonly ServerRef[],
   /**
    * Which of the launch's TWO server-resolution rules this call gates.
    *
@@ -681,7 +688,7 @@ async function resolveServersByName(
   /** Where each selector sits in the authored file, when it came from one. */
   pathFor?: (index: number) => Array<string | number>
 ): Promise<{ servers: TargetServer[]; unresolved: number[] }> {
-  if (selectors.length === 0) return { servers: [], unresolved: [] };
+  if (refs.length === 0) return { servers: [], unresolved: [] };
   const items = await inventory();
   const byId = new Map(items.map((server) => [server.id, server]));
   const byName = new Map(items.map((server) => [server.name, server]));
@@ -699,14 +706,21 @@ async function resolveServersByName(
     ...toTargetServer(server),
     ...(pathFor ? { path: pathFor(index) } : {}),
   });
-  for (const [index, rawSelector] of selectors.entries()) {
-    const selector = rawSelector.trim();
-    if (!selector) continue;
+  for (const [index, ref] of refs.entries()) {
+    const selector = writtenSelector(ref).trim();
+    if (!selector) {
+      unresolved.push(index);
+      continue;
+    }
     // An exact ID short-circuits under BOTH rules — every runtime resolver
     // checks ids first, and an id is unique by construction.
     const byIdHit = byId.get(selector);
     if (byIdHit) {
       resolvedServers.push(located(byIdHit, index));
+      continue;
+    }
+    if (ref.id !== undefined) {
+      unresolved.push(index);
       continue;
     }
     // An exact DISPLAY NAME short-circuits only under the binding rule.
@@ -736,6 +750,10 @@ async function resolveServersByName(
     else unresolved.push(index);
   }
   return { servers: resolvedServers, unresolved };
+}
+
+function writtenSelector(ref: ServerRef): string {
+  return ref.id ?? ref.name;
 }
 
 function toTargetServer(server: ProjectServer): TargetServer {
