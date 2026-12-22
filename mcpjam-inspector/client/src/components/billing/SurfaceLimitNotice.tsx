@@ -23,7 +23,7 @@ export interface SurfaceLimitNoticeProps {
   onRetry?: () => void;
   onSwitchHarness?: () => void;
   onSignIn?: () => void;
-  onAskOwner?: () => void;
+  onAskOwner?: () => void | boolean | Promise<boolean | void>;
   className?: string;
 }
 

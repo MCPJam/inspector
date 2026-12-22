@@ -473,6 +473,15 @@ export interface EvalIterationLimitSnapshot {
   } | null;
 }
 
+export function isAccountLimitStoppedIteration(
+  it: EvalIterationLimitSnapshot,
+): boolean {
+  return (
+    it.infraError?.class === "account_limit" &&
+    it.infraError?.layer !== "model"
+  );
+}
+
 /**
  * Builds a structured mid-run limit refusal when one or more iterations in an
  * Evaluate run stopped on an MCPJam platform account limit
@@ -482,11 +491,7 @@ export function extractEvaluateMidRunLimitRefusal(
   iterations: readonly EvalIterationLimitSnapshot[],
 ): LimitRefusal | null {
   if (!iterations.length) return null;
-  const limitStopped = iterations.filter(
-    (it) =>
-      it.infraError?.class === "account_limit" &&
-      it.infraError?.layer !== "model",
-  );
+  const limitStopped = iterations.filter(isAccountLimitStoppedIteration);
   if (!limitStopped.length) return null;
 
   const total = iterations.length;
