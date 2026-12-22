@@ -77,7 +77,7 @@ describe("ErrorBox daily-limit handling", () => {
   const guestLimitProps = {
     message:
       "Add your own API key in Settings > LLM Providers to keep chatting now, or try again tomorrow.",
-    code: "mcpjam_rate_limit",
+    code: "user_rate_limit",
     onResetChat: vi.fn(),
   };
 

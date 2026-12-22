@@ -174,16 +174,32 @@ export interface PlatformRefusal {
   retryable?: boolean;
   /** Seconds until retrying can succeed, from `Retry-After` or the envelope. */
   retryAfterSeconds?: number;
+  /** Structured v2 recovery action from `details.refusal.recovery`, when present. */
+  primaryAction?: string;
+  /** Direct resolution URL from `details.refusal.recovery.targetUrl`, when present. */
+  targetUrl?: string;
+  /** Who can lift the limit (`caller | owner_or_admin | time | support`). */
+  actor?: string;
 }
 
-const REFUSAL_REASON_PATTERN = /^[a-z0-9_]{1,64}$/;
+const REFUSAL_REASON_PATTERN = /^[a-z0-9_]{1,64}$/i;
 
 export function describePlatformRefusal(
   error: unknown
 ): PlatformRefusal | undefined {
   if (!isPlatformApiError(error)) return undefined;
-  if (error.status !== 429 && error.code !== "RATE_LIMITED") return undefined;
   const details = error.details ?? {};
+  const structured =
+    details.refusal &&
+    typeof details.refusal === "object" &&
+    !Array.isArray(details.refusal)
+      ? (details.refusal as Record<string, unknown>)
+      : undefined;
+  const isRefusalStatus =
+    error.status === 429 ||
+    error.code === "RATE_LIMITED" ||
+    ((error.status === 402 || error.status === 403) && structured !== undefined);
+  if (!isRefusalStatus) return undefined;
   const text = (key: string): string | undefined => {
     const value = details[key];
     return typeof value === "string" && REFUSAL_REASON_PATTERN.test(value)
@@ -192,7 +208,13 @@ export function describePlatformRefusal(
   };
   const flag = (key: string): boolean | undefined =>
     typeof details[key] === "boolean" ? (details[key] as boolean) : undefined;
-  const retryAfterMs = details.retryAfterMs;
+  const structuredFacts =
+    structured?.facts &&
+    typeof structured.facts === "object" &&
+    !Array.isArray(structured.facts)
+      ? (structured.facts as Record<string, unknown>)
+      : undefined;
+  const retryAfterMs = details.retryAfterMs ?? structuredFacts?.retryAfterMs;
   const retryAfterSeconds =
     error.retryAfter !== undefined
       ? error.retryAfter
@@ -202,7 +224,13 @@ export function describePlatformRefusal(
         ? Math.ceil(retryAfterMs / 1000)
         : undefined;
   const refusal: PlatformRefusal = { status: error.status, code: error.code };
-  const reason = text("code");
+  const reason =
+    text("code") ??
+    text("reason") ??
+    (typeof structured?.code === "string" &&
+    REFUSAL_REASON_PATTERN.test(structured.code)
+      ? structured.code
+      : undefined);
   if (reason) refusal.reason = reason;
   const gatedBy = text("gatedBy");
   if (gatedBy) refusal.gatedBy = gatedBy;
@@ -212,15 +240,35 @@ export function describePlatformRefusal(
   if (retryable !== undefined) refusal.retryable = retryable;
   if (retryAfterSeconds !== undefined)
     refusal.retryAfterSeconds = retryAfterSeconds;
+  const recovery =
+    structured?.recovery &&
+    typeof structured.recovery === "object" &&
+    !Array.isArray(structured.recovery)
+      ? (structured.recovery as Record<string, unknown>)
+      : undefined;
+  if (typeof recovery?.primaryAction === "string") {
+    refusal.primaryAction = recovery.primaryAction;
+  }
+  if (typeof recovery?.targetUrl === "string") {
+    refusal.targetUrl = recovery.targetUrl;
+  }
+  if (typeof recovery?.actor === "string") {
+    refusal.actor = recovery.actor;
+  }
   return refusal;
 }
 
 /**
  * One sentence telling a reader what to do about a refusal: when to come
- * back, and — when the server said so — that credits will not help. Never
- * suggests a top-up, another identity, or a retry loop.
+ * back, or the direct resolution URL when the server emitted structured
+ * recovery. Never suggests a top-up, another identity, or a retry loop.
  */
 export function platformRefusalHint(refusal: PlatformRefusal): string {
+  if (refusal.targetUrl) {
+    return refusal.actor === "owner_or_admin"
+      ? `An organization owner or admin can resolve this at ${refusal.targetUrl}.`
+      : `Resolve this at ${refusal.targetUrl}.`;
+  }
   const when =
     refusal.retryAfterSeconds !== undefined
       ? `Retry after ${refusal.retryAfterSeconds}s, not sooner.`
