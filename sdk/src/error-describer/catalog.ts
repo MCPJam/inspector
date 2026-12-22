@@ -79,9 +79,9 @@ export const PLAN_CREDIT_GUIDANCE =
   "On Free, upgrade for a larger monthly allowance and access to top-ups. On eligible paid plans, buy shared credits to continue testing.";
 
 const SPEND_BUDGET_REFUSAL_COPY = {
-  title: "Spend budget reached",
-  oneLine: "An owner or admin can raise the spend budget.",
-  likelyCauses: ["This billing period's spend budget is used up."],
+  title: "Spend limit reached",
+  oneLine: "An owner or admin can raise the spend limit.",
+  likelyCauses: ["This billing period's spend limit is used up."],
 };
 
 /**
