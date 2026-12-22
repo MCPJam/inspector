@@ -294,6 +294,26 @@ describe("eval rerun routes", () => {
       expect(malformed).not.toHaveProperty("resumeSelection");
     });
 
+    it("says a finished run too large to list its cases cannot be resumed", async () => {
+      for (const [run, refused] of [
+        [{ status: "failed" }, true],
+        [{ status: "running" }, false],
+        [{ status: "failed", manualSkills: true }, false],
+      ] as const) {
+        mockConvex({
+          "testSuites:getTestSuiteRun": () => ({ ...SOURCE_RUN, ...run }),
+          "testSuites:getTestSuiteRunResumeSelection": () => null,
+        });
+        const body = (await (
+          await request("GET", `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`)
+        ).json()) as Record<string, unknown>;
+        expect(body).not.toHaveProperty("resumeSelection");
+        expect(body.resumeRefusal).toEqual(
+          refused ? { reason: "RESUME_SOURCE_TOO_LARGE" } : undefined,
+        );
+      }
+    });
+
     it("still returns the run when its resume selection cannot be read", async () => {
       mockConvex({
         "testSuites:getTestSuiteRunResumeSelection": () => {
@@ -308,6 +328,7 @@ describe("eval rerun routes", () => {
       const body = (await res.json()) as Record<string, unknown>;
       expect(body).toMatchObject({ id: RUN_ID });
       expect(body).not.toHaveProperty("resumeSelection");
+      expect(body).not.toHaveProperty("resumeRefusal");
     });
 
     it("exposes the recovery a credit stop recorded, and drops an off-origin one", async () => {

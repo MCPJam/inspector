@@ -20287,6 +20287,14 @@
               "totalCaseCount": { "type": "integer" }
             }
           },
+          "resumeRefusal": {
+            "type": "object",
+            "description": "On a finished run that cannot be resumed, why. `RESUME_SOURCE_TOO_LARGE` means it has too many trials or unfinished cases; start a run with `caseIds` instead. Absent on deployments that do not serve it.",
+            "required": ["reason"],
+            "properties": {
+              "reason": { "type": "string" }
+            }
+          },
           "client": {
             "type": "object",
             "description": "Durable execution client, omitted on older runs without a descriptor. Separate from launcher identity.",
