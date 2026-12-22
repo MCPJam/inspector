@@ -193,6 +193,13 @@ describe("Evaluate LimitNotice live wiring", () => {
       screen.getByText("Daily AI analysis limit reached"),
     ).toBeInTheDocument();
     expect(
+      screen.getByText(/12\/day on Free, 50\/day on Pro/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Manual analysis is still available/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/25 free|unlimited/i)).not.toBeInTheDocument();
+    expect(
       screen.getByRole("button", { name: "Upgrade to Pro" }),
     ).toBeInTheDocument();
     expect(

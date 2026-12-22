@@ -284,6 +284,7 @@ export function SuiteRunReviewContent({
     setCloudOnly(false);
   }, [iterations, selected, runAccounts, matrix?.signature]);
   const lock = useRef(false);
+  const lastActionRef = useRef<"run" | "replay">("run");
   const count = Number(iterations);
   const validCount = Number.isInteger(count) && count >= 1 && count <= 10;
   const activeTargets = targets.filter((target) =>
@@ -357,6 +358,7 @@ export function SuiteRunReviewContent({
     )
       return;
     lock.current = true;
+    lastActionRef.current = action;
     const modeOption: Pick<CaseRunLaunchOptions, "mode"> =
       action === "replay" ? { mode: "frozen" } : {};
     setError(null);
@@ -718,7 +720,7 @@ export function SuiteRunReviewContent({
             <SurfaceLimitNotice
               refusal={activeLimitRefusal}
               activity="evaluate"
-              onRetry={() => { setLimitRefusal(null); void start("run"); }}
+              onRetry={() => { setLimitRefusal(null); void start(lastActionRef.current); }}
             />
           ) : footerError ? (
             <PreflightNotice tone="error">
