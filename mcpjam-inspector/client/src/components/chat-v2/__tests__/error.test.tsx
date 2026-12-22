@@ -701,7 +701,7 @@ describe("ErrorBox LimitNotice live wiring", () => {
       screen.getByRole("button", { name: "Ask to update" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Ask to update emails whoever manages billing for your organization/i),
+      screen.getByText(/asking to update emails whoever manages billing/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Use own API key" }),
