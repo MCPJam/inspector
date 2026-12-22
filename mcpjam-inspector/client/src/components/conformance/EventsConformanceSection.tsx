@@ -479,8 +479,8 @@ export function EventsConformanceSection({
             </div>
             {compatibleModes.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                No compatible delivery modes in common between this profile and
-                server.
+                This profile and the server share no delivery modes. Switch
+                profiles or enable a mode the server supports.
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-2">
