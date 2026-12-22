@@ -1527,7 +1527,15 @@ agent.post("/projects/:projectId/agent", async (c) => {
     }
 
     let lastEngineError:
-      { message: string; code?: string; httpStatus?: number } | undefined;
+      | {
+          message: string;
+          code?: string;
+          httpStatus?: number;
+          isRetryable?: boolean;
+          retryAfterMs?: number;
+          refusal?: Record<string, unknown>;
+        }
+      | undefined;
 
     let turnMessages = durable?.messages ?? body.messages;
     if (durable) {
@@ -1669,6 +1677,9 @@ agent.post("/projects/:projectId/agent", async (c) => {
         message: string;
         code?: string;
         httpStatus?: number;
+        isRetryable?: boolean;
+        retryAfterMs?: number;
+        refusal?: Record<string, unknown>;
       }) => {
         lastEngineError = event;
       },
@@ -1743,13 +1754,32 @@ agent.post("/projects/:projectId/agent", async (c) => {
     // so the engine's error path fires onEngineError but runSucceeded still
     // flips to true (the per-step error exits the loop, the safety epilogue
     // second check the agent route would return a silent empty-reply 200.
-    const rateLimitCodes = new Set(["user_rate_limit", "org_rate_limit"]);
+    const rateLimitCodes = new Set([
+      "user_rate_limit",
+      "org_rate_limit",
+      "mcpjam_rate_limit",
+      "spending_reservation_busy",
+      "spend_budget_reached",
+      "wallet_locked",
+      "auto_topup_declined",
+      "platform_free_budget_exhausted",
+    ]);
     if (!result.turnTrace || lastEngineError) {
       const message =
         lastEngineError?.message ??
         "Agent turn failed: the engine returned no turn trace.";
+      const isGatewayCapacity =
+        (lastEngineError?.httpStatus === 502 ||
+          lastEngineError?.httpStatus === 504) &&
+        (lastEngineError?.refusal?.category === "platform_capacity" ||
+          (lastEngineError?.code === "provider_error" &&
+            (lastEngineError?.isRetryable === true ||
+              (typeof lastEngineError?.retryAfterMs === "number" &&
+                lastEngineError.retryAfterMs > 0))));
       const rateLimited =
         lastEngineError?.httpStatus === 429 ||
+        lastEngineError?.httpStatus === 503 ||
+        isGatewayCapacity ||
         (lastEngineError?.code !== undefined &&
           rateLimitCodes.has(lastEngineError.code)) ||
         rt.classifyFailure(message) === "rate_limited";
@@ -1758,11 +1788,32 @@ agent.post("/projects/:projectId/agent", async (c) => {
         outcome: rateLimited ? "rate_limited" : "failed",
         toolCallCount: result.toolCalls.length,
       });
+      const baseDetails = errorDetails();
+      const details: Record<string, unknown> = {
+        ...(baseDetails ?? {}),
+        ...(lastEngineError?.refusal
+          ? { refusal: lastEngineError.refusal }
+          : {}),
+        ...(typeof lastEngineError?.retryAfterMs === "number" &&
+        lastEngineError.retryAfterMs > 0
+          ? { retryAfterMs: lastEngineError.retryAfterMs }
+          : {}),
+      };
+      const retryAfterHeaders =
+        typeof lastEngineError?.retryAfterMs === "number" &&
+        lastEngineError.retryAfterMs > 0
+          ? {
+              "Retry-After": String(
+                Math.max(1, Math.ceil(lastEngineError.retryAfterMs / 1000)),
+              ),
+            }
+          : undefined;
       return v1Error(
         c,
         rateLimited ? "RATE_LIMITED" : "INTERNAL_ERROR",
         message,
-        errorDetails(),
+        Object.keys(details).length > 0 ? details : undefined,
+        retryAfterHeaders,
       );
     }
 

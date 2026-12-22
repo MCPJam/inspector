@@ -180,6 +180,8 @@ export interface PlatformRefusal {
   targetUrl?: string;
   /** Who can lift the limit (`caller | owner_or_admin | time | support`). */
   actor?: string;
+  /** Support email from `details.refusal.recovery.supportEmail`, when present. */
+  supportEmail?: string;
 }
 
 const REFUSAL_REASON_PATTERN = /^[a-z0-9_]{1,64}$/i;
@@ -220,7 +222,7 @@ export function describePlatformRefusal(
       ? error.retryAfter
       : typeof retryAfterMs === "number" &&
           Number.isFinite(retryAfterMs) &&
-          retryAfterMs >= 0
+          retryAfterMs > 0
         ? Math.ceil(retryAfterMs / 1000)
         : undefined;
   const refusal: PlatformRefusal = { status: error.status, code: error.code };
@@ -255,6 +257,9 @@ export function describePlatformRefusal(
   if (typeof recovery?.actor === "string") {
     refusal.actor = recovery.actor;
   }
+  if (typeof recovery?.supportEmail === "string") {
+    refusal.supportEmail = recovery.supportEmail;
+  }
   return refusal;
 }
 
@@ -266,8 +271,21 @@ export function describePlatformRefusal(
 export function platformRefusalHint(refusal: PlatformRefusal): string {
   if (refusal.targetUrl) {
     return refusal.actor === "owner_or_admin"
-      ? `An organization owner or admin can resolve this at ${refusal.targetUrl}.`
+      ? `Whoever manages billing for your organization can resolve this at ${refusal.targetUrl}.`
       : `Resolve this at ${refusal.targetUrl}.`;
+  }
+  if (
+    refusal.primaryAction === "contact_support" ||
+    refusal.actor === "support"
+  ) {
+    if (refusal.actor === "owner_or_admin") {
+      return refusal.supportEmail
+        ? `Ask whoever manages billing for your organization to contact support at ${refusal.supportEmail}.`
+        : "Ask whoever manages billing for your organization to contact support.";
+    }
+    return refusal.supportEmail
+      ? `Contact support at ${refusal.supportEmail}.`
+      : "Contact support.";
   }
   const when =
     refusal.retryAfterSeconds !== undefined
