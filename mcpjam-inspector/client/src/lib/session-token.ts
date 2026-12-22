@@ -399,6 +399,8 @@ const HOSTED_AUTH_PATH_PREFIXES = [
   // server and writes the new capture and probe results with the caller's
   // bearer, so without this entry it answers 401.
   "/api/mcp/servers/canvas/refresh",
+  // Local Events conformance checks `conformance-events-enabled` via bearer.
+  "/api/mcp/conformance/events",
   // Local chat re-calls Convex for host/scenario runtime config and
   // persistence, so resolve its bearer at request time as well.
   "/api/mcp/chat-v2",
