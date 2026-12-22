@@ -4,6 +4,17 @@ import { decideTurnRail } from "../../utils/selection-rail.js";
 import { getCanonicalModelId } from "../../../shared/types.js";
 
 describe("inline eval billing", () => {
+  it("keeps an admitted Codex case on its harness with an OpenAI key", () => {
+    const definition = buildModelDefinition(
+      { title: "Codex", model: "gpt-5", provider: "openai" },
+      {
+        suiteHostConfig: { harness: "codex" },
+        modelApiKeys: { openai: "test-key" },
+      },
+    );
+    expect(decideTurnRail({ model: definition })).toBe("hosted");
+  });
+
   it.each([
     ["gpt-6.3-astra", "openai", "own-key"],
     ["gemini-helium", "google", "own-key"],

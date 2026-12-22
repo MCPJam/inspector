@@ -2629,7 +2629,7 @@ export const buildModelDefinition = (
   >,
   context?: Pick<
     RunEvalSuiteOptions,
-    "projectEnvironmentId" | "orgModelConfig" | "modelApiKeys"
+    "projectEnvironmentId" | "orgModelConfig" | "modelApiKeys" | "suiteHostConfig"
   >,
 ): ModelDefinition => {
   // Environment projection can only guess a bare id's provider. Use chat's
@@ -2653,12 +2653,14 @@ export const buildModelDefinition = (
   }
   const supportedModel = getModelById(test.model);
   if (supportedModel?.provider.toLowerCase() === test.provider.toLowerCase()) {
-    // A native ID with its provider key stays on that key even when the
-    // canonical ID later joins the hosted catalog.
+    // A direct eval keeps its explicit key when the model joins the catalog.
+    // Harness admission decides the route without request keys. Switching
+    // to a direct provider call here would bypass the admitted runtime.
     if (
       !test.selection &&
       !test.model.includes("/") &&
-      lookupProviderApiKey(context?.modelApiKeys, test.provider)
+      lookupProviderApiKey(context?.modelApiKeys, test.provider) &&
+      !harnessOfHostConfig(context?.suiteHostConfig)
     ) {
       return { ...supportedModel, hosted: false };
     }
@@ -3809,6 +3811,7 @@ const executeTestCase = async (params: {
     projectEnvironmentId,
     orgModelConfig,
     modelApiKeys,
+    suiteHostConfig,
   });
   // Only an external-account host (Cursor) promotes its model, and its runtime
   // runs the case on the customer's own vendor account: neither MCPJam's spend
@@ -4848,7 +4851,12 @@ export const runEvalSuiteWithAiSdk = async ({
                 }),
             )
             .map((test) => {
-              const caseModel = buildModelDefinition(test, { projectEnvironmentId, orgModelConfig, modelApiKeys });
+              const caseModel = buildModelDefinition(test, {
+                projectEnvironmentId,
+                orgModelConfig,
+                modelApiKeys,
+                suiteHostConfig,
+              });
               // A caller-built model runs as built, so the attempt names it.
               const { modelDefinition } = createModel
                 ? { modelDefinition: caseModel }
