@@ -2653,6 +2653,15 @@ export const buildModelDefinition = (
   }
   const supportedModel = getModelById(test.model);
   if (supportedModel?.provider.toLowerCase() === test.provider.toLowerCase()) {
+    // A native ID with its provider key stays on that key even when the
+    // canonical ID later joins the hosted catalog.
+    if (
+      !test.selection &&
+      !test.model.includes("/") &&
+      lookupProviderApiKey(context?.modelApiKeys, test.provider)
+    ) {
+      return { ...supportedModel, hosted: false };
+    }
     return supportedModel;
   }
 

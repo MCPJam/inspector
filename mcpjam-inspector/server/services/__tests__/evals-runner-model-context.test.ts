@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { buildModelDefinition } from "../evals-runner.js";
+import { decideTurnRail } from "../../utils/selection-rail.js";
+import { getCanonicalModelId } from "../../../shared/types.js";
+
+describe("inline eval billing", () => {
+  it.each([
+    ["gpt-6.3-astra", "openai", "own-key"],
+    ["gemini-helium", "google", "own-key"],
+    ["openai/gpt-6.3-astra", "openai", "hosted"],
+    ["gpt-6.3-astra", "google", "hosted"],
+  ])("routes %s with a %s key to %s", (model, keyProvider, expected) => {
+    const provider = model === "gemini-helium" ? "google" : "openai";
+    const definition = buildModelDefinition(
+      { title: model, model, provider },
+      { modelApiKeys: { [keyProvider]: "test-key" } },
+    );
+    const id = getCanonicalModelId(String(definition.id), provider);
+    expect(decideTurnRail({ model: { ...definition, id } })).toBe(expected);
+  });
+});
 
 describe("eval model context windows", () => {
   it("uses catalog windows only for a provider-qualified matching model", () => {
