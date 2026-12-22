@@ -18,90 +18,154 @@ import type {
   EventsConformanceTargets,
   EventsConformanceTrigger,
 } from "@mcpjam/sdk";
+import type { ServerWithName } from "@/hooks/use-app-state";
 import { isHostedMode } from "@/lib/apis/mode-client";
+import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
 import { runEventsConformanceApi } from "@/lib/apis/mcp-conformance-api";
+import type { EventsConformanceInput } from "@/shared/conformance-events-input";
+import type { ConformancePersistConfig } from "./PersistConformanceRun";
+import {
+  PersistEventsConformanceRun,
+  type EventsRunPersister,
+} from "./PersistEventsConformanceRun";
+import {
+  buildSavedEventsInput,
+  extractServerDeliveryModes,
+  formatOptionalJson,
+  initialModesFromInput,
+  MODE_LABELS,
+  parseJsonObject,
+  resolveCompatibleDeliveryModes,
+  type DeliveryModeKey,
+  type HeaderDraft,
+  type ModeDraft,
+  type TriggerKind,
+} from "./events-conformance-draft";
 import { VerdictBadge } from "./conformance-ui";
 
-type DeliveryModeKey = "webhook" | "poll" | "push";
-type TriggerKind = "wait" | "tool" | "url";
-
-interface ModeDraft {
-  enabled: boolean;
-  eventName: string;
-  argumentsJson: string;
-}
-
-interface HeaderDraft {
-  id: string;
-  key: string;
-  value: string;
-}
-
-const MODE_LABELS: Record<DeliveryModeKey, string> = {
-  webhook: "Webhook",
-  poll: "Polling",
-  push: "Push",
-};
-
-function parseJsonObject(
-  raw: string,
-  fieldLabel: string,
-): { ok: true; value: Record<string, unknown> | undefined } | { ok: false; error: string } {
-  const trimmed = raw.trim();
-  if (!trimmed) return { ok: true, value: undefined };
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {
-        ok: false,
-        error: `${fieldLabel} must be a JSON object wrapped in { }. Fix the value before starting.`,
-      };
-    }
-    return { ok: true, value: parsed as Record<string, unknown> };
-  } catch {
-    return {
-      ok: false,
-      error: `${fieldLabel} could not be read as JSON. Check quotes and braces before starting.`,
-    };
-  }
-}
-
 export function EventsConformanceSection({
-  serverName,
+  server,
+  persist,
+  savedInput,
+  onSaveInput,
 }: {
-  serverName: string;
+  server: ServerWithName;
+  persist?: ConformancePersistConfig;
+  savedInput?: EventsConformanceInput;
+  onSaveInput?: (input: EventsConformanceInput) => void;
 }) {
+  const serverName = server.name;
   const hosted = isHostedMode();
-  const supportedModes = useMemo<DeliveryModeKey[]>(
-    () => (hosted ? ["webhook", "poll"] : ["webhook", "poll", "push"]),
-    [hosted],
-  );
 
   const [expanded, setExpanded] = useState(false);
-  const [profile, setProfile] = useState<"draft" | "beta" | "chatgpt">("draft");
-  const [modes, setModes] = useState<Record<DeliveryModeKey, ModeDraft>>({
-    webhook: { enabled: true, eventName: "", argumentsJson: "" },
-    poll: { enabled: true, eventName: "", argumentsJson: "" },
-    push: { enabled: !hosted, eventName: "", argumentsJson: "" },
-  });
-  const [triggerKind, setTriggerKind] = useState<TriggerKind>("wait");
-  const [triggerToolName, setTriggerToolName] = useState("");
-  const [triggerToolArgsJson, setTriggerToolArgsJson] = useState("");
-  const [triggerUrl, setTriggerUrl] = useState("");
-  const [triggerUrlBodyJson, setTriggerUrlBodyJson] = useState("");
+  const [serverModes, setServerModes] = useState<DeliveryModeKey[] | null>(
+    null,
+  );
+  const [profile, setProfile] = useState<"draft" | "beta" | "chatgpt">(
+    savedInput?.profile ?? "draft",
+  );
+  const [modes, setModes] = useState<Record<DeliveryModeKey, ModeDraft>>(() =>
+    initialModesFromInput(hosted, savedInput),
+  );
+  const [triggerKind, setTriggerKind] = useState<TriggerKind>(
+    savedInput?.trigger?.kind ?? "wait",
+  );
+  const [triggerToolName, setTriggerToolName] = useState(
+    savedInput?.trigger?.toolName ?? "",
+  );
+  const [triggerToolArgsJson, setTriggerToolArgsJson] = useState(
+    formatOptionalJson(savedInput?.trigger?.toolArguments),
+  );
+  const [triggerUrl, setTriggerUrl] = useState(savedInput?.trigger?.url ?? "");
+  const [triggerUrlBodyJson, setTriggerUrlBodyJson] = useState(
+    formatOptionalJson(savedInput?.trigger?.urlBody),
+  );
   const [triggerHeaders, setTriggerHeaders] = useState<HeaderDraft[]>([]);
-  const [publicOrigin, setPublicOrigin] = useState("");
-  const [listenPort, setListenPort] = useState("");
-  const [waitForEventMs, setWaitForEventMs] = useState("10000");
+  const [publicOrigin, setPublicOrigin] = useState(
+    savedInput?.publicOrigin ?? "",
+  );
+  const [listenPort, setListenPort] = useState(
+    savedInput?.listenPort !== undefined ? String(savedInput.listenPort) : "",
+  );
+  const [waitForEventMs, setWaitForEventMs] = useState(
+    savedInput?.waitForEventMs !== undefined
+      ? String(savedInput.waitForEventMs)
+      : "10000",
+  );
 
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<EventsConformanceResult | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const persisterRef = useRef<EventsRunPersister | null>(null);
+  const catalogLoadedForRef = useRef<string | null>(null);
+  const hydratedFromRef = useRef<EventsConformanceInput | undefined>(savedInput);
+  const dirtyRef = useRef(false);
+
+  // If saved defaults arrive asynchronously before the user edits, hydrate once.
+  if (!dirtyRef.current && savedInput && hydratedFromRef.current !== savedInput) {
+    hydratedFromRef.current = savedInput;
+    setProfile(savedInput.profile ?? "draft");
+    setModes(initialModesFromInput(hosted, savedInput));
+    setTriggerKind(savedInput.trigger?.kind ?? "wait");
+    setTriggerToolName(savedInput.trigger?.toolName ?? "");
+    setTriggerToolArgsJson(formatOptionalJson(savedInput.trigger?.toolArguments));
+    setTriggerUrl(savedInput.trigger?.url ?? "");
+    setTriggerUrlBodyJson(formatOptionalJson(savedInput.trigger?.urlBody));
+    setPublicOrigin(savedInput.publicOrigin ?? "");
+    setListenPort(
+      savedInput.listenPort !== undefined ? String(savedInput.listenPort) : "",
+    );
+    setWaitForEventMs(
+      savedInput.waitForEventMs !== undefined
+        ? String(savedInput.waitForEventMs)
+        : "10000",
+    );
+  }
+
+  const markDirty = () => {
+    dirtyRef.current = true;
+  };
+
+  const handleToggleExpanded = () => {
+    const next = !expanded;
+    setExpanded(next);
+    if (next && catalogLoadedForRef.current !== serverName) {
+      catalogLoadedForRef.current = serverName;
+      void loadEventsCatalog(serverName)
+        .then((catalog) => {
+          if (catalogLoadedForRef.current !== serverName) return;
+          const advertised = extractServerDeliveryModes(catalog);
+          setServerModes(advertised.length > 0 ? advertised : null);
+        })
+        .catch((err: unknown) => {
+          // Fall back to runtime/profile modes if catalog discovery fails.
+          void err;
+          if (catalogLoadedForRef.current === serverName) {
+            setServerModes(null);
+          }
+        });
+    }
+  };
+
+  const compatibleModes = useMemo(
+    () =>
+      resolveCompatibleDeliveryModes({
+        hosted,
+        profile,
+        serverModes,
+      }),
+    [hosted, profile, serverModes],
+  );
+
+  const showModePicker = compatibleModes.length > 1;
 
   const selectedModes = useMemo(
-    () => supportedModes.filter((mode) => modes[mode].enabled),
-    [modes, supportedModes],
+    () =>
+      compatibleModes.length === 1
+        ? compatibleModes
+        : compatibleModes.filter((mode) => modes[mode].enabled),
+    [compatibleModes, modes],
   );
 
   const triggerGroupCount = useMemo(() => {
@@ -119,6 +183,7 @@ export function EventsConformanceSection({
   }, [modes, selectedModes, triggerKind]);
 
   const updateMode = (mode: DeliveryModeKey, patch: Partial<ModeDraft>) => {
+    markDirty();
     setModes((prev) => ({ ...prev, [mode]: { ...prev[mode], ...patch } }));
   };
 
@@ -198,7 +263,23 @@ export function EventsConformanceSection({
     }
     const controller = new AbortController();
     abortRef.current = controller;
+    onSaveInput?.(
+      buildSavedEventsInput({
+        profile,
+        modes,
+        triggerKind,
+        triggerToolName,
+        triggerToolArgsJson,
+        triggerUrl,
+        triggerUrlBodyJson,
+        publicOrigin,
+        parsedPort,
+        waitMs,
+      }),
+    );
     setRunning(true);
+    setResult(null);
+    const persistedRunId = await (persisterRef.current?.start() ?? Promise.resolve(null));
     try {
       const response = await runEventsConformanceApi(serverName, {
         profile,
@@ -216,8 +297,29 @@ export function EventsConformanceSection({
         signal: controller.signal,
       });
       setResult(response.result);
+      if (persistedRunId) {
+        await persisterRef.current?.finish(
+          persistedRunId,
+          "completed",
+          response.result,
+          null,
+        );
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message);
+      if (persistedRunId) {
+        if (controller.signal.aborted) {
+          await persisterRef.current?.cancel(persistedRunId);
+        } else {
+          await persisterRef.current?.finish(
+            persistedRunId,
+            "failed",
+            null,
+            message,
+          );
+        }
+      }
     } finally {
       setRunning(false);
       abortRef.current = null;
@@ -226,6 +328,7 @@ export function EventsConformanceSection({
     hosted,
     listenPort,
     modes,
+    onSaveInput,
     profile,
     publicOrigin,
     selectedModes,
@@ -261,9 +364,16 @@ export function EventsConformanceSection({
       className="border-t border-border/60 py-3"
       data-testid="conformance-events-section"
     >
+      {persist ? (
+        <PersistEventsConformanceRun
+          persist={persist}
+          server={server}
+          persisterRef={persisterRef}
+        />
+      ) : null}
       <button
         type="button"
-        onClick={() => setExpanded((prev) => !prev)}
+        onClick={handleToggleExpanded}
         className="flex w-full items-center justify-between gap-3 text-left"
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -289,9 +399,10 @@ export function EventsConformanceSection({
               <span className="font-medium text-foreground">Profile</span>
               <select
                 value={profile}
-                onChange={(e) =>
-                  setProfile(e.target.value as "draft" | "beta" | "chatgpt")
-                }
+                onChange={(e) => {
+                  markDirty();
+                  setProfile(e.target.value as "draft" | "beta" | "chatgpt");
+                }}
                 className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
               >
                 <option value="draft">Draft (2026-07-28)</option>
@@ -304,7 +415,10 @@ export function EventsConformanceSection({
               <span className="font-medium text-foreground">Delivery timeout (ms)</span>
               <Input
                 value={waitForEventMs}
-                onChange={(e) => setWaitForEventMs(e.target.value)}
+                onChange={(e) => {
+                  markDirty();
+                  setWaitForEventMs(e.target.value);
+                }}
                 className="h-8 text-xs"
               />
             </label>
@@ -320,13 +434,19 @@ export function EventsConformanceSection({
                   <Input
                     placeholder="https://your-tunnel.example"
                     value={publicOrigin}
-                    onChange={(e) => setPublicOrigin(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setPublicOrigin(e.target.value);
+                    }}
                     className="h-8 flex-1 text-xs"
                   />
                   <Input
                     placeholder="Port"
                     value={listenPort}
-                    onChange={(e) => setListenPort(e.target.value)}
+                    onChange={(e) => {
+                      markDirty();
+                      setListenPort(e.target.value);
+                    }}
                     className="h-8 w-20 text-xs"
                   />
                 </div>
@@ -336,52 +456,73 @@ export function EventsConformanceSection({
 
           <div className="space-y-2">
             <div className="text-xs font-medium text-foreground">
-              Delivery modes and event targets
+              {showModePicker
+                ? "Delivery modes and event targets"
+                : "Event target"}
             </div>
-            <div className="grid grid-cols-1 gap-2">
-              {supportedModes.map((mode) => {
-                const draft = modes[mode];
-                return (
-                  <div
-                    key={mode}
-                    className="rounded-md border border-border bg-card p-2.5 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="flex items-center gap-1.5 font-medium text-card-foreground">
-                        <input
-                          type="checkbox"
-                          checked={draft.enabled}
-                          onChange={(e) =>
-                            updateMode(mode, { enabled: e.target.checked })
-                          }
-                        />
-                        {MODE_LABELS[mode]}
-                      </label>
-                      {draft.enabled && (
-                        <>
-                          <Input
-                            placeholder="Event name (optional; auto-selects from catalog)"
-                            value={draft.eventName}
-                            onChange={(e) =>
-                              updateMode(mode, { eventName: e.target.value })
-                            }
-                            className="h-7 flex-1 min-w-[180px] text-xs"
-                          />
-                          <Input
-                            placeholder='Args JSON e.g. {"document_id":"doc-1"}'
-                            value={draft.argumentsJson}
-                            onChange={(e) =>
-                              updateMode(mode, { argumentsJson: e.target.value })
-                            }
-                            className="h-7 flex-1 min-w-[180px] font-mono text-xs"
-                          />
-                        </>
-                      )}
+            {compatibleModes.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No compatible delivery modes in common between this profile and
+                server.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2">
+                {compatibleModes.map((mode) => {
+                  const draft = modes[mode];
+                  const active = !showModePicker || draft.enabled;
+                  return (
+                    <div
+                      key={mode}
+                      className="rounded-md border border-border bg-card p-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        {showModePicker ? (
+                          <label className="flex items-center gap-1.5 font-medium text-card-foreground">
+                            <input
+                              type="checkbox"
+                              checked={draft.enabled}
+                              onChange={(e) =>
+                                updateMode(mode, { enabled: e.target.checked })
+                              }
+                            />
+                            {MODE_LABELS[mode]}
+                          </label>
+                        ) : (
+                          <span
+                            className="font-medium text-card-foreground"
+                            data-testid="conformance-events-auto-mode"
+                          >
+                            {MODE_LABELS[mode]}
+                          </span>
+                        )}
+                        {active && (
+                          <>
+                            <Input
+                              placeholder="Event name (optional; auto-selects from catalog)"
+                              value={draft.eventName}
+                              onChange={(e) =>
+                                updateMode(mode, { eventName: e.target.value })
+                              }
+                              className="h-7 flex-1 min-w-[180px] text-xs"
+                            />
+                            <Input
+                              placeholder='Args JSON e.g. {"document_id":"doc-1"}'
+                              value={draft.argumentsJson}
+                              onChange={(e) =>
+                                updateMode(mode, {
+                                  argumentsJson: e.target.value,
+                                })
+                              }
+                              className="h-7 flex-1 min-w-[180px] font-mono text-xs"
+                            />
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2 rounded-md border border-border bg-card p-3 text-xs">
@@ -395,7 +536,10 @@ export function EventsConformanceSection({
                     size="sm"
                     variant={triggerKind === kind ? "default" : "outline"}
                     className="h-7 px-2 text-xs"
-                    onClick={() => setTriggerKind(kind)}
+                    onClick={() => {
+                      markDirty();
+                      setTriggerKind(kind);
+                    }}
                   >
                     {kind === "wait"
                       ? "Wait for external event"
@@ -418,13 +562,19 @@ export function EventsConformanceSection({
                 <Input
                   placeholder="MCP tool name"
                   value={triggerToolName}
-                  onChange={(e) => setTriggerToolName(e.target.value)}
+                  onChange={(e) => {
+                    markDirty();
+                    setTriggerToolName(e.target.value);
+                  }}
                   className="h-8 text-xs"
                 />
                 <Input
                   placeholder='Tool arguments JSON e.g. {"name":"comment.created"}'
                   value={triggerToolArgsJson}
-                  onChange={(e) => setTriggerToolArgsJson(e.target.value)}
+                  onChange={(e) => {
+                    markDirty();
+                    setTriggerToolArgsJson(e.target.value);
+                  }}
                   className="h-8 font-mono text-xs"
                 />
               </div>
@@ -435,13 +585,19 @@ export function EventsConformanceSection({
                 <Input
                   placeholder="https://example.com/trigger"
                   value={triggerUrl}
-                  onChange={(e) => setTriggerUrl(e.target.value)}
+                  onChange={(e) => {
+                    markDirty();
+                    setTriggerUrl(e.target.value);
+                  }}
                   className="h-8 text-xs"
                 />
                 <Input
                   placeholder='Optional JSON body e.g. {"event":"comment.created"}'
                   value={triggerUrlBodyJson}
-                  onChange={(e) => setTriggerUrlBodyJson(e.target.value)}
+                  onChange={(e) => {
+                    markDirty();
+                    setTriggerUrlBodyJson(e.target.value);
+                  }}
                   className="h-8 font-mono text-xs"
                 />
                 <div className="space-y-1.5">

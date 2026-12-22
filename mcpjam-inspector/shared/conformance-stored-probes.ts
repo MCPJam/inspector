@@ -1,4 +1,9 @@
 import {
+  decodeStoredEventsInput,
+  encodeStoredEventsInput,
+  type StoredEventsConformanceInput,
+} from "./conformance-events-input";
+import {
   decodeStoredPromptOverrides,
   encodeStoredPromptOverrides,
   type StoredPromptOverrides,
@@ -41,12 +46,16 @@ export type StoredTasksOverrides = Record<
 /** A check's own tool may be `null`: "Not set", with no fallback. */
 export type StoredConformanceProbes = Partial<
   Record<
-    Exclude<keyof ConformanceProbes, "promptOverrides" | "tasksOverrides">,
+    Exclude<
+      keyof ConformanceProbes,
+      "promptOverrides" | "tasksOverrides" | "eventsInput"
+    >,
     StoredConformanceProbe | null
   >
 > & {
   promptOverrides?: StoredPromptOverrides;
   tasksOverrides?: StoredTasksOverrides;
+  eventsInput?: StoredEventsConformanceInput;
 };
 
 /**
@@ -81,6 +90,9 @@ export function encodeStoredProbes(
   }
   // Always sent, so a save with no picks clears the stored ones.
   stored.promptOverrides = encodeStoredPromptOverrides(inputs.promptOverrides);
+  if (inputs.eventsInput !== undefined) {
+    stored.eventsInput = encodeStoredEventsInput(inputs.eventsInput);
+  }
   // No picks field: none were loaded or changed, so the backend keeps its map.
   if (inputs.tasksOverrides === undefined) return stored;
   stored.tasksOverrides = {};
@@ -161,6 +173,12 @@ export function decodeStoredProbes(
     if (stored.tasksOverrides !== undefined)
       inputs.tasksOverrides =
         tasksOverrides as ConformanceProbes["tasksOverrides"];
+    if (stored.eventsInput !== undefined) {
+      inputs.eventsInput = decodeStoredEventsInput(
+        stored.eventsInput,
+        parseObject,
+      );
+    }
     return inputs;
   } catch {
     // Report a failed read without exposing input contents or using partial inputs.
