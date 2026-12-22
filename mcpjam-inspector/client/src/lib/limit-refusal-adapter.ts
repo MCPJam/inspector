@@ -473,12 +473,23 @@ export interface EvalIterationLimitSnapshot {
   } | null;
 }
 
+const SKIPPED_ACCOUNT_LIMIT_RE =
+  /insufficient_credits|out of .*credits|credits exhausted|credit balance|spend\s*(?:budget|cap|limit)|auto[- ]?reload.*declined|organization usage limit/i;
+
 export function isAccountLimitStoppedIteration(
   it: EvalIterationLimitSnapshot,
 ): boolean {
-  return (
+  if (
     it.infraError?.class === "account_limit" &&
     it.infraError?.layer !== "model"
+  ) {
+    return true;
+  }
+  return (
+    it.status === "skipped" &&
+    !it.infraError &&
+    typeof it.error === "string" &&
+    SKIPPED_ACCOUNT_LIMIT_RE.test(it.error)
   );
 }
 
