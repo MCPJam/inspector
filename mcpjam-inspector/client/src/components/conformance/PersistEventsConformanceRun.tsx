@@ -169,10 +169,10 @@ export function PersistEventsConformanceRun({
         return startedRunId;
       } catch (err: unknown) {
         toast.error(
-          `This Events run won't be saved to History: ${getBillingErrorMessage(
+          `This Events run won't be saved to History. ${getBillingErrorMessage(
             err,
             "conformance",
-          )}`,
+          )} Run it again once that is resolved.`,
         );
         return null;
       }
@@ -190,10 +190,10 @@ export function PersistEventsConformanceRun({
         onSavedRun?.(runId);
       } catch (err: unknown) {
         toast.error(
-          `Could not save this Events run to History: ${getBillingErrorMessage(
+          `Couldn't save this Events run to History. ${getBillingErrorMessage(
             err,
             "conformance",
-          )}`,
+          )} Run it again to retry.`,
         );
       }
     },
