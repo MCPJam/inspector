@@ -16,10 +16,8 @@ import {
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
-import {
-  EventsModeTriggerFields,
-  SchemaOrJsonArgsField,
-} from "./EventsModeTriggerFields";
+import { EventsModeTriggerFields } from "./EventsModeTriggerFields";
+import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
 const AUTO_EVENT_VALUE = "__auto__";
 

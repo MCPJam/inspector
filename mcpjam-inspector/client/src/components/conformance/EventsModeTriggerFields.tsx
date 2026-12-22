@@ -9,119 +9,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
-import { Code2, Plus, Trash2 } from "lucide-react";
-import { EventJsonEditor } from "@/components/events/SubscribeForm";
-import { ParametersForm } from "@/components/ui-playground/ParametersForm";
-import {
-  buildParametersFromFields,
-  generateFormFieldsFromSchema,
-  type FormField,
-} from "@/lib/tool-form";
+import { Plus, Trash2 } from "lucide-react";
 import {
   MODE_LABELS,
-  parseJsonObject,
   type DeliveryModeKey,
   type ModeDraft,
   type TriggerKind,
 } from "./events-conformance-draft";
+import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
 const CUSTOM_TOOL_VALUE = "__custom_tool__";
-
-function fieldsFromSchemaAndJson(
-  schema: Record<string, unknown> | undefined,
-  jsonText: string,
-): FormField[] {
-  const base = generateFormFieldsFromSchema(schema);
-  if (base.length === 0) return [];
-  const parsed = parseJsonObject(jsonText, "arguments");
-  if (!parsed.ok || !parsed.value) return base;
-  return base.map((field) => {
-    if (!(field.name in parsed.value!)) return field;
-    const raw = parsed.value![field.name];
-    return {
-      ...field,
-      value:
-        field.type === "array" || field.type === "object"
-          ? JSON.stringify(raw, null, 2)
-          : raw,
-      isSet: true,
-    };
-  });
-}
-
-export function SchemaOrJsonArgsField({
-  label,
-  schema,
-  valueJson,
-  onChangeJson,
-}: {
-  label: string;
-  schema?: Record<string, unknown>;
-  valueJson: string;
-  onChangeJson: (nextJson: string) => void;
-}) {
-  const fields = useMemo(
-    () => fieldsFromSchemaAndJson(schema, valueJson),
-    [schema, valueJson],
-  );
-  const hasSchemaForm = fields.length > 0;
-  const [rawMode, setRawMode] = useState(false);
-  const showRaw = !hasSchemaForm || rawMode;
-
-  const updateFields = (nextFields: FormField[]) => {
-    const built = buildParametersFromFields(nextFields);
-    onChangeJson(
-      Object.keys(built).length > 0 ? JSON.stringify(built, null, 2) : "",
-    );
-  };
-
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {label}
-        </span>
-        {hasSchemaForm && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground"
-            onClick={() => setRawMode((prev) => !prev)}
-          >
-            <Code2 className="size-3" />
-            {showRaw ? "Form" : "Raw JSON"}
-          </Button>
-        )}
-      </div>
-      {showRaw ? (
-        <EventJsonEditor
-          label={label}
-          value={valueJson}
-          onChange={onChangeJson}
-        />
-      ) : (
-        <div className="rounded-md border border-border bg-background/60">
-          <ParametersForm
-            fields={fields}
-            onFieldChange={(name, value) =>
-              updateFields(
-                fields.map((f) =>
-                  f.name === name ? { ...f, value, isSet: true } : f,
-                ),
-              )
-            }
-            onToggleField={(name, isSet) =>
-              updateFields(
-                fields.map((f) => (f.name === name ? { ...f, isSet } : f)),
-              )
-            }
-          />
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function EventsModeTriggerFields({
   mode,
@@ -138,11 +35,20 @@ export function EventsModeTriggerFields({
     () => serverTools.find((tool) => tool.name === draft.triggerToolName.trim()),
     [serverTools, draft.triggerToolName],
   );
-  const toolSelectValue = selectedTool
-    ? selectedTool.name
-    : draft.triggerToolName.trim()
-      ? CUSTOM_TOOL_VALUE
-      : "";
+  const [customToolMode, setCustomToolMode] = useState(
+    () =>
+      Boolean(
+        draft.triggerToolName.trim() &&
+          !serverTools.some((t) => t.name === draft.triggerToolName.trim()),
+      ),
+  );
+  const toolSelectValue = customToolMode
+    ? CUSTOM_TOOL_VALUE
+    : selectedTool
+      ? selectedTool.name
+      : draft.triggerToolName.trim()
+        ? CUSTOM_TOOL_VALUE
+        : "";
 
   const handleTriggerKindChange = (kind: TriggerKind) => {
     const nextWait =
@@ -223,12 +129,15 @@ export function EventsModeTriggerFields({
               <div className="space-y-1.5">
                 <Select
                   value={toolSelectValue}
-                  onValueChange={(value) =>
-                    onChange({
-                      triggerToolName:
-                        value === CUSTOM_TOOL_VALUE ? "" : value,
-                    })
-                  }
+                  onValueChange={(value) => {
+                    if (value === CUSTOM_TOOL_VALUE) {
+                      setCustomToolMode(true);
+                      onChange({ triggerToolName: "" });
+                    } else {
+                      setCustomToolMode(false);
+                      onChange({ triggerToolName: value });
+                    }
+                  }}
                 >
                   <SelectTrigger className="h-7 text-xs">
                     <SelectValue placeholder="Choose a tool" />
