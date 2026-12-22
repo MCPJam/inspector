@@ -94,6 +94,7 @@ export function ClimbPage({
   // drop the link once the person has read it.
   const signedInFromLink = Boolean(linkMockId) && roundsCanRun;
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
   const openDetails = ready ? () => setDetailsOpen(true) : undefined;
 
   if (preview && result !== undefined && !detail) {
@@ -127,8 +128,6 @@ export function ClimbPage({
   const server = servers?.find((s) => s._id === climb.serverId)?.name;
   const baselinePath = runPath(climb, climb.baselineRunId, preview);
   const best = bestSoFar(climb, rounds);
-
-  const [stopError, setStopError] = useState<string | null>(null);
 
   const onStop = async () => {
     setStopError(null);
