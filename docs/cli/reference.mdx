@@ -2720,16 +2720,18 @@ Omit `--session` to start a conversation; pass the `sessionId` the command retur
 
 ### `cloud sessions show`
 
-Print a session's metadata and a window of its raw messages. Message `index` values are **absolute transcript positions**: the same indices `cloud sessions trace` spans reference, so the two outputs join on that number.
+Print a session's metadata and all of its raw messages. By default the CLI reads every page of the transcript, through the final reply. Message `index` values are **absolute transcript positions**: the same indices `cloud sessions trace` spans reference, so the two outputs join on that number.
 
 A transcript that could not be read reports `transcriptUnavailable: true` and a `null` `messageCount`; never `0`, which would claim the conversation is empty.
 
 | Flag | Description |
 |------|-------------|
 | `--session <sessionId>` | The session to read (required) |
-| `--after-message <index>` | Start the window at this absolute transcript index |
-| `--limit <n>` | Messages to return (1–200) |
+| `--after-message <index>` | Return one window starting at this absolute transcript index |
+| `--limit <n>` | Return one window of this many messages (1–200) |
 | `--project <id-or-name>` | Optional project scope; a session in another project answers not-found |
+
+With `--after-message` or `--limit`, the CLI returns a single window. When more messages remain, it writes `More messages available. Continue with --after-message <n>.` to stderr.
 
 ### `cloud sessions trace`
 
