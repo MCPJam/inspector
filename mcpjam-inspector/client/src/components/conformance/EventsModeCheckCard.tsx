@@ -99,11 +99,15 @@ export function EventsModeCheckCard({
             {modeEvents.length > 0 ? (
               <Select
                 value={draft.eventName.trim() || AUTO_EVENT_VALUE}
-                onValueChange={(value) =>
-                  onChange({
-                    eventName: value === AUTO_EVENT_VALUE ? "" : value,
-                  })
-                }
+                onValueChange={(value) => {
+                  const nextEventName =
+                    value === AUTO_EVENT_VALUE ? "" : value;
+                  onChange(
+                    nextEventName !== draft.eventName
+                      ? { eventName: nextEventName, argumentsJson: "" }
+                      : { eventName: nextEventName },
+                  );
+                }}
               >
                 <SelectTrigger className="h-8 text-xs">
                   <SelectValue />
