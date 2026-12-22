@@ -203,7 +203,7 @@ export function executeLimitMove(
         );
         if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
           void navigator.clipboard.writeText(text).then(
-            () => toast.success("Copied request for your org owner"),
+            () => toast.success("Copied request for your organization owner."),
             () => toast.info(text),
           );
         } else {

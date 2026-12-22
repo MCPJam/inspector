@@ -324,8 +324,8 @@ export function buildAiAnalysisQuotaRefusal(options: {
     summary:
       options.summary ||
       (options.surface === "swarms"
-        ? "Automatic session analysis was skipped because your organization reached today's automatic analysis limit (12/day on Free, 50/day on Pro), which resets daily. Manual analysis is still available."
-        : "Automatic AI analysis was skipped because your organization reached today's automatic analysis limit (12/day on Free, 50/day on Pro), which resets daily. Manual analysis is still available."),
+        ? "Automatic session analysis reached today's limit (12/day on Free, 50/day on Pro); resets daily. Manual analysis is still available."
+        : "Automatic AI analysis reached today's limit (12/day on Free, 50/day on Pro); resets daily. Manual analysis is still available."),
     recovery: {
       version: 2,
       primaryAction: "upgrade_plan",
