@@ -5902,6 +5902,7 @@ export function useServerState({
       cleanupServerLocalArtifacts,
       dispatch,
       removeServerFromStateAndCloud,
+      signInServer,
     ],
   );
   handleRemoveServerRef.current = handleRemoveServer;
