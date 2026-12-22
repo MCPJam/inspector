@@ -1754,6 +1754,7 @@ interface LiveTraceTurnContext {
 interface StreamResult {
   contentParts: PersistedAssistantPart[];
   hasToolCalls: boolean;
+  suppressedToolCalls: boolean;
   finishChunk: UIMessageChunk | null;
   /**
    * `errorText` of every `tool-input-error` chunk this step produced.
@@ -2027,16 +2028,19 @@ function writeStepLimitNote(
   writer: { write: (chunk: UIMessageChunk) => void },
   messageHistory: ModelMessage[],
   traceTurn: LiveTraceTurnContext,
+  onLiveTextDelta?: (delta: string) => void,
+  contentParts?: AssistantModelMessage["content"],
 ): void {
   const id = `step-limit-${traceTurn.turnId}`;
   writer.write({ type: "start-step" });
   writer.write({ type: "text-start", id });
   writer.write({ type: "text-delta", id, delta: STEP_LIMIT_NOTE });
+  safelyEmitLiveTextDelta(onLiveTextDelta, STEP_LIMIT_NOTE);
   writer.write({ type: "text-end", id });
   writer.write({ type: "finish-step" });
   messageHistory.push({
     role: "assistant",
-    content: [{ type: "text", text: STEP_LIMIT_NOTE }],
+    content: contentParts ?? [{ type: "text", text: STEP_LIMIT_NOTE }],
   });
 }
 
@@ -2721,6 +2725,7 @@ async function processStream(
   loadRequired?: readonly string[],
   onUserVisibleOutput?: () => void,
   toolProvider?: string,
+  suppressToolCalls?: boolean,
 ): Promise<StreamResult> {
   const streamWriter = writer;
   writer = new Proxy(streamWriter, {
@@ -2742,6 +2747,7 @@ async function processStream(
   let pendingReasoningId: string | null = null;
   let pendingReasoningMetadata: TextPart["providerOptions"] | undefined;
   let hasToolCalls = false;
+  let suppressedToolCalls = false;
   let finishChunk: UIMessageChunk | null = null;
   let firstChunkAt: number | undefined;
   const rejectedChunkTypes = new Set<string>();
@@ -2938,6 +2944,10 @@ async function processStream(
         case "tool-input-error": {
           flushText();
           flushReasoning();
+          if (suppressToolCalls) {
+            suppressedToolCalls = true;
+            break;
+          }
           // A tool call the model DID emit, rejected before it could run —
           // `NoSuchToolError` / `InvalidToolInputError` on the backend's
           // `streamText`. It is recorded as a `tool-call` part and listed in
@@ -3004,6 +3014,10 @@ async function processStream(
         case "tool-input-available": {
           flushText();
           flushReasoning();
+          if (suppressToolCalls) {
+            suppressedToolCalls = true;
+            break;
+          }
           unfinishedTools.delete(String(chunk.toolCallId));
           const toolCallId = normalizeToolCallId(chunk.toolCallId);
           const serverIdForToolCall = readToolServerId(tools, chunk.toolName);
@@ -3218,6 +3232,7 @@ async function processStream(
   return {
     contentParts,
     hasToolCalls,
+    suppressedToolCalls,
     finishChunk,
     firstChunkAt,
     toolInputErrors,
@@ -4192,6 +4207,15 @@ async function processOneStep(ctx: StepContext): Promise<{
   // holds tool calls. A caller's own `toolChoice` in `extraBodyFields` (hosted
   // evals) still wins.
   const toolChoice = isFinalStep ? ("none" as const) : undefined;
+  const callerToolChoice = ctx.extraBodyFields?.toolChoice;
+  const isCallerToolChoiceNone =
+    callerToolChoice === "none" ||
+    (typeof callerToolChoice === "object" &&
+      callerToolChoice !== null &&
+      (callerToolChoice as { type?: unknown }).type === "none");
+  const isAutomaticFinalStep =
+    Boolean(isFinalStep) && callerToolChoice === undefined;
+  const enforceNoToolExecution = isAutomaticFinalStep || isCallerToolChoiceNone;
 
   const { abortSignal } = ctx;
   if (abortSignal?.aborted) {
@@ -4385,6 +4409,7 @@ async function processOneStep(ctx: StepContext): Promise<{
                 ),
               }
             : {}),
+          ...(isAutomaticFinalStep ? { isFinalStep: true } : {}),
           ...(extraBodyFields ?? {}),
           ...journeyStepFields(extraBodyFields, stepIndex),
           // A hosted eval's own `toolChoice` rides in `extraBodyFields`.
@@ -4707,6 +4732,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           emittedBrowserOutput = true;
         },
         toolProvider,
+        enforceNoToolExecution,
       ),
     canRetry: () => !emittedBrowserOutput,
     retry: (error) =>
@@ -4720,6 +4746,7 @@ async function processOneStep(ctx: StepContext): Promise<{
   if (streamResult.kind === "retry") return streamResult.value;
   const {
     contentParts,
+    suppressedToolCalls,
     finishChunk,
     firstChunkAt,
     toolInputErrors,
@@ -4727,14 +4754,20 @@ async function processOneStep(ctx: StepContext): Promise<{
     unfinishedToolNames,
   } = streamResult.value;
   const llmEndAbs = Date.now();
-  const assistantParts =
-    hostedContextCompaction.completeHostedContextCompactionStep({
-      context: ctx,
-      parts: contentParts,
-      result: preparedCompaction,
-      finishChunk,
-      readUsage: readUsageFromFinishChunk,
-    });
+  const needsDeferredStepLimitNoteCompaction =
+    Boolean(isFinalStep) &&
+    enforceNoToolExecution &&
+    suppressedToolCalls &&
+    contentParts.length === 0;
+  const assistantParts = needsDeferredStepLimitNoteCompaction
+    ? []
+    : hostedContextCompaction.completeHostedContextCompactionStep({
+        context: ctx,
+        parts: contentParts,
+        result: preparedCompaction,
+        finishChunk,
+        readUsage: readUsageFromFinishChunk,
+      });
 
   // Update message history with assistant response
   if (assistantParts.length > 0) {
@@ -4806,8 +4839,16 @@ async function processOneStep(ctx: StepContext): Promise<{
     return gateToolsToAdvertisedSubset(tracedTools, () => callable);
   };
 
+  // On any step with no-tool enforcement (automatic final step or explicit
+  // caller `toolChoice: "none"`), never execute tools even if the model still
+  // emitted one (for example, when /stream omits toolChoice "none" for Claude
+  // to preserve thinking-block tool signatures).
+  const suppressedToolsForNoToolStep =
+    enforceNoToolExecution &&
+    (suppressedToolCalls || hasUnresolvedToolCalls(messageHistory));
+
   // Check for unresolved tool calls and execute them
-  if (hasUnresolvedToolCalls(messageHistory)) {
+  if (!suppressedToolsForNoToolStep && hasUnresolvedToolCalls(messageHistory)) {
     // We only pause when at least one unresolved tool call actually needs
     // approval this turn (`toolCallNeedsApproval`): a tool whose declaration
     // says so. Meta-tools declare `never` — gating progressive discovery
@@ -5432,7 +5473,11 @@ async function processOneStep(ctx: StepContext): Promise<{
   // trace error event, and one error chunk on the wire. Deliberately no finish
   // chunk: `didEmitFinish: false` with `shouldContinue: false` is the pair the
   // agentic loop reads as `settledWithError`.
-  if (contentParts.length === 0 && !quietFinishAfterToolCall) {
+  if (
+    contentParts.length === 0 &&
+    !quietFinishAfterToolCall &&
+    !suppressedToolsForNoToolStep
+  ) {
     const emptyStepFacts: EmptyStepFacts = {
       finishReason: harnessSpanMeta.finishReason,
       toolInputErrors,
@@ -5546,6 +5591,36 @@ async function processOneStep(ctx: StepContext): Promise<{
     return { shouldContinue: false, didEmitFinish: false, failed: true };
   }
 
+  const hasStepText = assistantParts.some(
+    (part) => part.type === "text" && part.text.trim().length > 0,
+  );
+  if (Boolean(isFinalStep) && suppressedToolsForNoToolStep && !hasStepText) {
+    const noteParts = needsDeferredStepLimitNoteCompaction
+      ? hostedContextCompaction.completeHostedContextCompactionStep({
+          context: ctx,
+          parts: [{ type: "text" as const, text: STEP_LIMIT_NOTE }],
+          result: preparedCompaction,
+          finishChunk,
+          readUsage: readUsageFromFinishChunk,
+        })
+      : undefined;
+    writeStepLimitNote(
+      writer,
+      messageHistory,
+      traceTurn,
+      onLiveTextDelta,
+      noteParts,
+    );
+  }
+  const finalStepMessageEndIndex =
+    messageHistory.length > traceTurn.promptMessageStartIndex
+      ? messageHistory.length - 1
+      : undefined;
+  const finalStepMessageStartIndex =
+    finalStepMessageEndIndex != null
+      ? traceTurn.promptMessageStartIndex
+      : undefined;
+
   pushBackendStepSuccessSpans(
     traceTurn.turnSpans,
     traceTurn.turnStartedAt,
@@ -5559,8 +5634,8 @@ async function processOneStep(ctx: StepContext): Promise<{
       inputTokens: stepUsage?.inputTokens,
       outputTokens: stepUsage?.outputTokens,
       totalTokens: stepUsage?.totalTokens,
-      messageStartIndex: stepMessageStartIndex,
-      messageEndIndex: stepMessageEndIndex,
+      messageStartIndex: finalStepMessageStartIndex,
+      messageEndIndex: finalStepMessageEndIndex,
       status: "ok",
       ...harnessSpanMeta,
     },
@@ -5569,10 +5644,31 @@ async function processOneStep(ctx: StepContext): Promise<{
     traceTurn.turnSpans,
     traceTurn.promptIndex,
     stepIndex,
-    stepMessageStartIndex,
-    stepMessageEndIndex,
+    finalStepMessageStartIndex,
+    finalStepMessageEndIndex,
   );
   emitTraceSnapshot(writer, messageHistory, tools, traceTurn);
+
+  if (suppressedToolsForNoToolStep) {
+    const suppressedFinishReason = isFinalStep ? "length" : "stop";
+    writer.write(
+      createClientFinishChunk(
+        finishChunk
+          ? ({
+              ...finishChunk,
+              finishReason: suppressedFinishReason,
+            } as UIMessageChunk)
+          : null,
+        traceTurn,
+        suppressedFinishReason,
+      ),
+    );
+    return {
+      shouldContinue: false,
+      didEmitFinish: true,
+      modelFinishReason: suppressedFinishReason,
+    };
+  }
 
   // No more tool calls - emit finish and stop
   const didEmitFinish = !!finishChunk;
@@ -6394,7 +6490,12 @@ export async function runChatEngineLoop(
       // no tool calls is one it does not resume. No model call: the backend
       // refuses a step past the budget (`step_out_of_range`).
       if (!mrtrPaused && steps === 0 && hitStepCap()) {
-        writeStepLimitNote(safeWriter, messageHistory, traceTurn);
+        writeStepLimitNote(
+          safeWriter,
+          messageHistory,
+          traceTurn,
+          onLiveTextDelta,
+        );
       }
 
       const turnEndedByLength =
