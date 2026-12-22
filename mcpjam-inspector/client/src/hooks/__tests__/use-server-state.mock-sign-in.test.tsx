@@ -232,6 +232,25 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
     });
   });
 
+  it("stops the mock's sign-in canceled while OAuth is still preparing", async () => {
+    let continuedAfterCancel: boolean | undefined;
+    const { result } = renderWithMockRow();
+    mockEnsureAuthorizedForReconnect.mockReset();
+    mockEnsureAuthorizedForReconnect
+      .mockResolvedValueOnce({ kind: "ready", serverConfig: mockRow.config })
+      .mockImplementationOnce(async (_server, options) => {
+        result.current.handleRuntimeDisconnect(mockRow.name);
+        continuedAfterCancel = options.shouldContinue();
+        return { kind: "error", error: "OAuth authorization was canceled." };
+      });
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.reconnectServerWithResult(mockRow.name);
+    });
+    expect(continuedAfterCancel).toBe(false);
+    expect(outcome).toMatchObject({ status: "superseded" });
+  });
+
   /** The hosted sign-in answers `signedIn` instead of redirecting. */
   const signInAnswers = (signedIn: object) => {
     mockEnsureAuthorizedForReconnect.mockReset();
@@ -351,6 +370,7 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
           serverName: mockRow.name,
           serverUrl: HOSTED,
         }),
+        { shouldContinue: expect.any(Function) },
       );
       expect(outcome).toEqual({
         status: "reauth",

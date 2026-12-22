@@ -540,8 +540,6 @@ export function useAppState({
   }, [oauthCallbackLocation, pendingDashboardOAuth]);
 
   useEffect(() => {
-    if (!HOSTED_MODE) return;
-
     const handlePageShow = (event: PageTransitionEvent) => {
       if (!isHistoryRestore(event) || hasHostedOAuthCallbackParams()) {
         return;
