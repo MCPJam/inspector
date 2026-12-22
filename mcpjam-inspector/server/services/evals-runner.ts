@@ -3035,15 +3035,15 @@ const runHostedIteration = async (
     (t) =>
       isPinnedTurn(t) && typeof t.pinnedToolCall?.renderTimeoutMs === "number",
   )?.pinnedToolCall?.renderTimeoutMs;
+  const { browserWebmcp, ...widgetSettings } = resolveBrowserWidgetSettings(
+    params.suiteHostConfig,
+    params.test.hostConfigOverride,
+  );
   const browser = await createBrowserSessionContext({
-    enableViewTools: true,
     model: params.test.model,
     mcpClientManager: params.mcpClientManager,
     injectOpenAiCompat: params.injectOpenAiCompat,
-    ...resolveBrowserWidgetSettings(
-      params.suiteHostConfig,
-      params.test.hostConfigOverride,
-    ),
+    ...widgetSettings,
     contextDelivery: shouldDeliverModelContext(
       params.test.hostConfigOverride?.mcpProfile ?? params.suiteHostConfig?.mcpProfile,
     ),
@@ -3063,10 +3063,10 @@ const runHostedIteration = async (
         projectId: project.projectId,
         harnessId: localHarnessIdOf(harnessOfHostConfig(params.suiteHostConfig)) ?? "claude-code",
       });
-      try { return await runHostedIterationWithBrowser({ ...params, harnessExecutionTarget: resources.target }, browser); }
+      try { return await runHostedIterationWithBrowser({ ...params, harnessExecutionTarget: resources.target }, browser, browserWebmcp); }
       finally { await resources.cleanup(); }
     }
-    return await runHostedIterationWithBrowser(params, browser);
+    return await runHostedIterationWithBrowser(params, browser, browserWebmcp);
   } finally {
     await browser.dispose();
   }
@@ -5780,7 +5780,6 @@ const runLocalIteration = async ({
   // Use. Declared BEFORE the
   // try so the finally can dispose even on a mid-stream abort.
   const browser = await createBrowserSessionContext({
-    enableViewTools: true,
     callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer),
     getWorkspacePresentation: () => projectWorkspaceTranscript(acc.conversationMessages, test.hostConfigOverride?.hostContext ?? suiteHostConfig?.hostContext, workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
     // Model-free (pinned-only) iterations pass no model: no Computer Use, but
@@ -7176,6 +7175,7 @@ const runHostedIterationWithBrowser = async (
     emit?: StreamEmit;
   },
   browser: BrowserSessionContext,
+  browserWebmcp: boolean,
 ): Promise<EvalIterationOutcome> => {
   const toolCallTimeoutForServer = evalToolCallTimeoutForServer(
     budgets,
@@ -7469,7 +7469,7 @@ const runHostedIterationWithBrowser = async (
     // unless the run declared a browser policy — an eval with no browser must
     // not pay a daemon round trip to discover it has no browser.
     const pageToolsSnapshot = pageToolsSnapshotFrom(
-      browserBox?.runtimeKind === "desktop-browser" && browserApprovalDelivery
+      browserWebmcp && browserBox?.runtimeKind === "desktop-browser" && browserApprovalDelivery
         ? await peekPageToolsForChatTurn({
             builtInToolIds: resolvedExecution.builtInToolIds,
             browserToolId: BROWSER_BUILT_IN_TOOL_ID,
@@ -7553,6 +7553,7 @@ const runHostedIterationWithBrowser = async (
             // member-readable snapshot can forge one.
             ...(sandboxBinding ? { sandboxBinding } : {}),
             ...(browserSandboxBinding ? { browserSandboxBinding } : {}),
+            browserWebmcp,
             ...(pageToolsSnapshot
               ? { browserPageTools: pageToolsSnapshot }
               : {}),

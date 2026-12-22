@@ -1,4 +1,5 @@
 import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
 import { useMrtrElicitationStore } from "@/stores/mrtr-elicitation-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -8358,6 +8359,62 @@ describe("PlaygroundMain tester rules", () => {
       mockUseChatSession.messages = originalMessages;
     }
   });
+
+  it.each([
+    { visitor: false, studyPolicy: undefined, enabled: true },
+    { visitor: false, studyPolicy: true, enabled: true },
+    { visitor: true, studyPolicy: false, enabled: false },
+  ])(
+    "uses the study WebMCP policy $studyPolicy with visitor setting $visitor",
+    ({ visitor, studyPolicy, enabled }) => {
+      const { pageToolsLive } = useWebmcpInspectorStore.getState();
+      const hostId = "hlk3m9x2q7v5b8n1t4r6s0dc";
+      mockConvexAuthState.isAuthenticated = true;
+      localStorage.setItem(
+        "mcp-previewed-host-id",
+        JSON.stringify({ "project-1": hostId }),
+      );
+      mockHostQueryState.result = {
+        hostId,
+        name: "Saved host",
+        config: {
+          id: "cfg_saved",
+          mcpProfile: { profileVersion: 1, webmcp: visitor },
+        },
+      };
+      useWebmcpInspectorStore.setState({ pageToolsLive: () => true });
+      try {
+        const view = render(
+          <PlaygroundMain
+            {...study}
+            activeProjectId="project-1"
+            tester={{
+              ...study.tester,
+              executionConfig: {
+                ...study.tester.executionConfig,
+                webmcp: studyPolicy,
+              },
+            }}
+          />,
+        );
+        expect(capturedChatSessionOptions.usePageTools).toBe(enabled);
+        view.rerender(
+          <PlaygroundMain
+            {...study}
+            tester={undefined}
+            activeProjectId="project-1"
+          />,
+        );
+        expect(capturedChatSessionOptions.usePageTools).toBe(visitor);
+        view.unmount();
+      } finally {
+        useWebmcpInspectorStore.setState({ pageToolsLive });
+        mockConvexAuthState.isAuthenticated = false;
+        mockHostQueryState.result = null;
+        localStorage.removeItem("mcp-previewed-host-id");
+      }
+    },
+  );
 
   it("keeps the study's prompt and image policy off the visitor's saved host", () => {
     const hostId = "hlk3m9x2q7v5b8n1t4r6s0dc";

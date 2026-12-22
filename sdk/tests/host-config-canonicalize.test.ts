@@ -1275,6 +1275,44 @@ describe("canonicalizeHostConfigV2 — toolListChanged / toolResult probe fields
       /sandbox\.sameOriginAppIframe must be a boolean/
     );
   });
+
+  it("keeps mcpProfile.webmcp, true and false alike", () => {
+    const withValue = (value: unknown) =>
+      canonicalizeHostConfigV2(
+        base({
+          mcpProfile: { profileVersion: 1, webmcp: value as never },
+        })
+      );
+    expect(withValue(false).mcpProfile).toEqual({
+      profileVersion: 1,
+      webmcp: false,
+    });
+    expect(withValue(true).mcpProfile?.webmcp).toBe(true);
+    expect(() => withValue("no")).toThrow(/mcpProfile\.webmcp must be a boolean/);
+  });
+
+  it("keeps apps.appTools leaves and drops an empty record", () => {
+    const withValue = (value: unknown) =>
+      canonicalizeHostConfigV2(
+        base({
+          mcpProfile: {
+            profileVersion: 1,
+            apps: { appTools: value as never },
+          },
+        })
+      );
+    expect(withValue({ webmcp: false, mcpApps: true }).mcpProfile?.apps).toEqual({
+      appTools: { mcpApps: true, webmcp: false },
+    });
+    // Absent stays absent: `{}` carries nothing, so the hash is unchanged.
+    expect(withValue({}).mcpProfile?.apps).toBeUndefined();
+    expect(() => withValue({ mcpApps: "no" })).toThrow(
+      /apps\.appTools\.mcpApps must be a boolean/
+    );
+    expect(() => withValue({ other: false })).toThrow(
+      /apps\.appTools has unknown key "other"/
+    );
+  });
 });
 
 describe("canonicalizeHostConfigV2 — tightening (Stage B)", () => {
