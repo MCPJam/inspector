@@ -96,7 +96,9 @@ export function buildLimitCopyMessage(
     return "Our organization used its free native harness runs in MCPJam. Could you upgrade our plan to Pro so we can keep using native harnesses?";
   }
   if (refusal.code === "ai_analysis_quota_exceeded") {
-    return "Our organization reached today's 12 automatic AI analyses on the Free plan in MCPJam. Could you upgrade our plan to Pro for up to 50 automatic analyses per day?";
+    return !ctx?.plan || ctx.plan === "free"
+      ? "Our organization reached today's 12 automatic AI analyses on the Free plan in MCPJam. Could you upgrade our plan to Pro for up to 50 automatic analyses per day?"
+      : "Our organization reached today's 50 automatic AI analyses limit in MCPJam, which resets daily. Manual analysis is still available.";
   }
   if (refusal.code === "generation_rate_limited") {
     return "Our organization used today's 50 free test-case generations in MCPJam. Could you upgrade our plan to Pro for unlimited daily generations?";
@@ -167,6 +169,12 @@ export function buildMemberBaseSummary(
     return {
       summary: "This organization has used its free native harness runs. You can keep going on the MCPJam harness.",
       leadWithOr: true,
+    };
+  }
+  if (refusal.code === "voice_budget_exhausted") {
+    return {
+      summary: refusal.summary.trim(),
+      leadWithOr: options.byok,
     };
   }
   if (refusal.category === "credits" && refusal.code !== "auto_topup_declined") {
