@@ -543,6 +543,30 @@ describe("ServerConnectionCard", () => {
       expect(onReconnect).not.toHaveBeenCalled();
     });
 
+    it("returns focus to the sign-in status when the dialog is dismissed", async () => {
+      await openSignIn("test-server");
+      render(
+        <ServerConnectionCard
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          {...defaultProps}
+        />,
+      );
+      render(<PendingSignInDialog />);
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      const show = screen.getByRole("button", {
+        name: "Show sign-in for test-server",
+      });
+      show.focus();
+      fireEvent.click(show);
+      expect(screen.getByRole("alertdialog")).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      await waitFor(() => expect(show).toHaveFocus());
+    });
+
     it("closes the dialog when the browser answers", async () => {
       await openSignIn("test-server");
       render(<PendingSignInDialog />);

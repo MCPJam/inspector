@@ -18,6 +18,7 @@ export function PendingSignInDialog() {
   const authorizing = useAutoOAuthAuthorizationStore(
     (state) => state.queue.length > 0,
   );
+  const returnFocus = useRef<HTMLElement | null>(null);
   if (!signIn || authorizing) return null;
 
   return (
@@ -27,7 +28,18 @@ export function PendingSignInDialog() {
         if (!open) signIn.dismiss();
       }}
     >
-      <AlertDialogContent className="sm:max-w-md">
+      <AlertDialogContent
+        className="sm:max-w-md"
+        onOpenAutoFocus={() => {
+          const activeElement = document.activeElement;
+          returnFocus.current =
+            activeElement instanceof HTMLElement ? activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (returnFocus.current?.isConnected) returnFocus.current.focus();
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>Waiting for sign-in…</AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">
