@@ -304,11 +304,11 @@ test("billing stops that need action omit the wait hint while real wait cases ke
     // Patch release keeps 7.5.0's normalized details.refusal JSON shape.
     const details = error.details as Record<string, unknown>;
     assert.equal("platformRefusal" in details, false);
+    assert.equal(details.reason, reason);
     const normalizedRefusal = details.refusal as Record<string, unknown>;
     assert.equal("version" in normalizedRefusal, false);
     assert.equal(normalizedRefusal.status, 429);
     assert.equal(normalizedRefusal.code, "RATE_LIMITED");
-    assert.equal(normalizedRefusal.reason, reason);
   }
 
   // Main-style chat responses that carry only details.reason (no v2 refusal).
