@@ -66,6 +66,54 @@ describe("connect outcome telemetry", () => {
     });
   });
 
+  it("gives a failure that reached the client as text a slug and origin", () => {
+    const { dispatch } = setup();
+    dispatch({ type: "CONNECT_REQUEST", name: "srv", config });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "Upstream said no in an unfamiliar way",
+    });
+    expect(lastProps()).toMatchObject({
+      outcome: "failure",
+      error_slug: "connect/unclassified",
+      error_origin: "ambiguous",
+    });
+  });
+
+  it("refiles the catch-all and keeps a classified slug's origin", () => {
+    const { dispatch } = setup();
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "x",
+      normalized: { slug: "internal/unknown", rawMessage: "x" } as never,
+    });
+    expect(lastProps()).toMatchObject({ error_slug: "connect/unclassified" });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "x",
+      normalized: { slug: "auth/http_401", origin: "user_config" } as never,
+    });
+    expect(lastProps()).toMatchObject({
+      error_slug: "auth/http_401",
+      error_origin: "user_config",
+    });
+  });
+
+  it("refiles a server block that has no slug", () => {
+    const { dispatch } = setup();
+    dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "x",
+      normalized: { rawMessage: "x" } as never,
+    });
+    expect(lastProps()).toMatchObject({ error_slug: "connect/unclassified" });
+  });
+
   it.each([
     [
       "the client deadline",
@@ -129,7 +177,7 @@ describe("connect outcome telemetry", () => {
     expect(serialized).not.toContain("boom");
     expect(lastProps()).toMatchObject({
       outcome: "failure",
-      error_slug: "internal/unknown",
+      error_slug: "connect/unclassified",
     });
   });
 
@@ -180,7 +228,7 @@ describe("connect outcome telemetry", () => {
     });
   });
 
-  it("falls back to internal/unknown when both normalized and error message are empty", () => {
+  it("falls back to connect/unclassified when both normalized and error message are empty", () => {
     const { dispatch } = setup();
     dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
     dispatch({
@@ -191,7 +239,7 @@ describe("connect outcome telemetry", () => {
     expect(lastProps()).toMatchObject({
       outcome: "failure",
       flow: "reconnect",
-      error_slug: "internal/unknown",
+      error_slug: "connect/unclassified",
     });
   });
 
