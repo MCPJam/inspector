@@ -1995,6 +1995,8 @@ contract:CLIENT_ACTION_FIELD_NAME_CHARS	app-internal
 contract:CLIENT_ACTION_REPLY_CHARS	app-internal
 contract:CODE_EVALUATOR_FILE_NAME_PATTERN	not-applicable undocumented
 contract:CODE_EVALUATOR_ID_PATTERN	not-applicable undocumented
+contract:CREDIT_RECOVERY_ACTIONS	not-applicable undocumented
+contract:CREDIT_RECOVERY_ACTORS	not-applicable undocumented
 contract:CanonicalJsonError	not-applicable undocumented
 contract:DECISION_LABEL_VOCABULARIES	app-internal
 contract:DECISION_SUMMARY_FALLBACK_NEXT_ACTION	app-internal
@@ -2371,6 +2373,9 @@ contract:compileSessionCase	app-internal
 contract:composeSuiteGateWithBaseReport	app-internal
 contract:countableOf	not-applicable undocumented
 contract:createToolApprovalLedger	app-internal
+contract:creditRecoveryOfIterations	app-internal
+contract:creditRecoveryOfRefusal	app-internal
+contract:creditRecoverySchema	not-applicable undocumented
 contract:decideToolPolicy	app-internal
 contract:decideToolPolicyFromSnapshot	app-internal
 contract:decisionDiagnosticFailureCategory	app-internal
@@ -2517,6 +2522,7 @@ contract:filterSuppressedSuiteAssertions	app-internal
 contract:finalizeEvaluatorResult	not-applicable undocumented
 contract:finalizeScoreResult	app-internal
 contract:foldSwarmRunVerdicts	not-applicable undocumented
+contract:formatCreditRecovery	app-internal
 contract:frictionIdentifierSignalsSchema	not-applicable undocumented
 contract:frictionNotMeasuredReasonSchema	not-applicable undocumented
 contract:frictionResultIsError	not-applicable undocumented
@@ -2613,6 +2619,7 @@ contract:notApplicableEvaluatorResult	not-applicable undocumented
 contract:notApplicableScoreResult	app-internal
 contract:omitUnsupportedJudgeArtifacts	not-applicable undocumented
 contract:opaqueIdSchema	app-internal
+contract:parseCreditRecovery	app-internal
 contract:parseEvalRunServerFacts	not-applicable undocumented
 contract:parseSuiteGatePolicyForAuthoring	app-internal
 contract:parseSuiteGatePolicyForRead	not-applicable undocumented
