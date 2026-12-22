@@ -865,7 +865,7 @@ describe("MCPJamLimitDialog", () => {
     });
     render(<MCPJamLimitDialog />);
 
-    const link = screen.getByRole("link", { name: "Raise spend budget" });
+    const link = screen.getByRole("link", { name: "Raise spend limit" });
     expect(link).toHaveAttribute("href", url);
     expect(link).toHaveAttribute("target", "_blank");
     expect(
