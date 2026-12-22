@@ -4893,7 +4893,7 @@ export function TestTemplateEditor({
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {readOnly
                       ? "Managed in code. Update this test in your repository."
-                      : "Synced from code. Edit the test in your repository to keep changes."}
+                      : "Synced from code. Edit the case in your repository to keep changes."}
                   </p>
                 ) : null}
                 {/*
