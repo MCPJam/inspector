@@ -230,11 +230,7 @@ export function ConformanceSetup({
       holdConnectToast(name, progress);
       return;
     }
-    progress.failed(
-      outcome === "reauth"
-        ? `${name} needs you to sign in again. Sign in below to continue.`
-        : `Couldn't connect to ${name}. Retry below, or edit its connection.`,
-    );
+    progress.dismiss();
     setConnectFailures((prev) => ({
       ...prev,
       [name]: { needsSignIn: outcome === "reauth" },

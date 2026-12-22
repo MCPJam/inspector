@@ -233,9 +233,10 @@ function SuiteSection({
           Running {catalog.length} checks...
         </div>
       ) : state.status === "error" ? (
-        <div className="py-2 pl-7 text-sm text-muted-foreground">
-          Not scored. {catalog.length} checks couldn&apos;t run.
-        </div>
+        <CatalogList
+          catalog={catalog}
+          heading={`Not scored. ${catalog.length} checks couldn't run.`}
+        />
       ) : (
         <CatalogList
           catalog={catalog}
