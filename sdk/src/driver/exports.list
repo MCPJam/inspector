@@ -3666,6 +3666,7 @@ platform:getUserTestingSignalsOperation	not-applicable undocumented
 platform:getUserTestingUsageOperation	not-applicable undocumented
 platform:getWaveInsightsOperation	not-applicable undocumented
 platform:goalReviewSchema	app-internal
+platform:heldLeasesSchema	app-internal
 platform:hostedSaveEvalJourneySchema	app-internal
 platform:importDirectoryFindingOperation	app-internal
 platform:importDirectorySubmissionTestCasesOperation	app-internal
@@ -3703,6 +3704,7 @@ platform:listExportDestinationsOperation	app-internal
 platform:listGoalRunSessionsOperation	app-internal
 platform:listGoalRunsOperation	app-internal
 platform:listGoalsOperation	app-internal
+platform:listHeldConnectorsOperation	app-internal
 platform:listHostsOperation	not-applicable undocumented
 platform:listImageBuildsOperation	app-internal
 platform:listImagesOperation	app-internal
@@ -3839,6 +3841,8 @@ platform:setMockForwardingPolicyOperation	app-internal
 platform:setShareModeOperation	app-internal
 platform:setStudyGuestExecutionOperation	app-internal
 platform:setUserTestingGuestExecutionOperation	not-applicable undocumented
+platform:settleHeldSendOperation	app-internal
+platform:settleHeldSendSchema	app-internal
 platform:showServersOperation	app-internal
 platform:startClaudeReadinessRunOperation	app-internal
 platform:startClimbOperation	app-internal

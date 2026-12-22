@@ -218,6 +218,7 @@ const PLAIN_TOOLS = [
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
+  "list_held_connectors",
   "delete_server_account",
   "call_server_tool",
   // The render verdict is structured evidence (tree, console errors, blocked
@@ -500,6 +501,7 @@ describe("platform tool registration", () => {
       PLATFORM_CATALOG_OPERATIONS.map((operation) => operation.name),
     );
     const excluded = new Set(Object.keys(EXCLUDED_FROM_CATALOG));
+    expect(EXCLUDED_FROM_CATALOG.settle_held_send).toMatch(/check the chat/i);
     const all = new Set(ALL_OPERATIONS.map((operation) => operation.name));
     expect(exposed.size + excluded.size).toBe(all.size);
     expect([...exposed].filter((name) => excluded.has(name))).toEqual([]);
@@ -741,6 +743,7 @@ describe("platform tool registration", () => {
       "export_report",
       "list_server_accounts",
       "get_server_account",
+      "list_held_connectors",
       "delete_server_account",
       "call_server_tool",
       "render_server_widget",
