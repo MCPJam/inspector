@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ErrorBox } from "../error";
+import { FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import { formatErrorMessage } from "../shared/chat-helpers";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import {
@@ -26,6 +27,17 @@ beforeEach(() => {
     organizationId: null,
     pendingInput: null,
   });
+});
+
+it("shows a non-retryable error in ErrorBox after a tool fails without an answer", () => {
+  const formatted = formatErrorMessage(new Error(FAILED_TOOL_EMPTY_STEP));
+  if (!formatted) throw new Error("Expected a formatted chat error");
+  expect(formatted.code).toBe("tool_failed_no_answer");
+  const onRetry = vi.fn();
+  render(<ErrorBox {...formatted} onRetry={onRetry} />);
+  expect(screen.getByText(/The tool call failed and the model returned no answer/)).toBeInTheDocument();
+  expect(screen.queryByText(/Backend step returned/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 describe("ErrorBox hosted ChatGPT refusal", () => {
