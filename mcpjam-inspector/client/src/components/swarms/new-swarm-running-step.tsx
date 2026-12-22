@@ -1411,7 +1411,9 @@ export function NewSwarmRunningStep({
                           rateLimited,
                           done,
                           total,
-                          stopped: cancellationRequested && !uncanceledIssues,
+                          stopped:
+                            (cancellationRequested && !uncanceledIssues) ||
+                            (allTerminal && accountLimit !== null),
                         })}
                   </h2>
                   <div className="flex shrink-0 items-center gap-2">
@@ -1601,7 +1603,7 @@ export function NewSwarmRunningStep({
                   </p>
                   {accountLimit.exhausted === 0 &&
                     accountLimit.message &&
-                    /spend\s*budget|spending\s*cap/i.test(accountLimit.message) && (
+                    /spend\s*budget|spend(?:ing)?\s*(?:cap|limit)/i.test(accountLimit.message) && (
                       <div className="mt-2">
                         <SurfaceLimitNotice
                           refusal={buildSpendBudgetRefusal({
@@ -1624,7 +1626,12 @@ export function NewSwarmRunningStep({
                                 code: "INSUFFICIENT_CREDITS",
                                 category: "credits",
                                 title: "Out of MCPJam credits",
-                                summary: `${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions completed and saved. ${accountLimit.count} ${accountLimit.count === 1 ? "session" : "sessions"} stopped because your organization ran out of MCPJam credits.`,
+                                summary: `${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions finished and were saved. The other ${accountLimit.count} stopped because your organization ran out of MCPJam credits.`,
+                                facts: {
+                                  used: uncanceledTotals.succeeded,
+                                  cap: uncanceledTotals.total,
+                                  unit: "sessions",
+                                },
                                 recovery: {
                                   version: 2,
                                   actor: "owner_or_admin",
@@ -1702,6 +1709,10 @@ export function NewSwarmRunningStep({
               {chrome === "wizard" ? (
                 <>
                   <SwarmRunningHero
+                    stopped={
+                      allTerminal &&
+                      (cancellationRequested || accountLimit !== null)
+                    }
                     className={cn(
                       "pt-3",
                       allTerminal ? "justify-end" : "justify-start",
