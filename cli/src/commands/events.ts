@@ -1,8 +1,6 @@
-import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import {
   generateWebhookSecret,
-  isValidWebhookSecret,
   type EventsProfile,
 } from "@mcpjam/sdk/events";
 import {
@@ -20,6 +18,10 @@ import {
   renderEventsConformanceTable,
   runEventsConformanceForCli,
 } from "../lib/events-conformance.js";
+import {
+  buildConformanceTrigger,
+  parseConformanceTrigger,
+} from "../lib/events-conformance-trigger.js";
 import { conformanceExitCode } from "../lib/conformance-exit-code.js";
 import { captureConformanceRunEvent } from "../lib/telemetry.js";
 import { setProcessExitCode, usageError } from "../lib/output.js";
@@ -27,7 +29,6 @@ import {
   addHostOption,
   addRetryOptions,
   addSharedServerOptions,
-  parseJsonRecord,
   parseNonNegativeInteger,
 } from "../lib/server-config.js";
 import {
@@ -41,6 +42,7 @@ import {
   type EventsContext,
   type EventsTargetOptions,
 } from "./events-context.js";
+import { resolveSecretFile, type ResolvedSecret } from "../lib/events-secret.js";
 import { registerWatch } from "./events-watch.js";
 
 export type { EventsCommandOptions, EventsTargetOptions } from "./events-context.js";
@@ -154,16 +156,9 @@ function registerPoll(events: Command): void {
 // subscribe / unsubscribe
 // ---------------------------------------------------------------------------
 
-interface ResolvedSecret {
-  secret: string;
-  source: "file" | "generated";
-  path?: string;
-}
-
 /**
- * The only place a secret is written is `--secret-file`, created 0600. An
- * existing non-empty file is READ instead, so re-running `subscribe` with the
- * same file refreshes the same subscription with the same secret.
+ * Without `--secret-file` the generated secret is not saved anywhere, so say
+ * so; with one, `resolveSecretFile` reads or writes it (shared with watch).
  */
 function resolveSecret(secretFile: string | undefined, ctx: EventsContext): ResolvedSecret {
   if (secretFile === undefined) {
@@ -172,45 +167,7 @@ function resolveSecret(secretFile: string | undefined, ctx: EventsContext): Reso
     );
     return { secret: generateWebhookSecret(), source: "generated" };
   }
-  let existing: string | undefined;
-  try {
-    const stats = statSync(secretFile);
-    if (stats.isDirectory()) throw usageError(`--secret-file is a directory: ${secretFile}`);
-    existing = readFileSync(secretFile, "utf8").trim();
-    // Windows reports 0o666 for every writable file and ignores chmod, so the
-    // bits say nothing about who can read it and the advice cannot be followed.
-    if (existing && process.platform !== "win32" && (stats.mode & 0o077) !== 0) {
-      ctx.warn(
-        `Warning: ${secretFile} is readable by other users (mode ${(stats.mode & 0o777).toString(8)}); chmod 600 it.`,
-      );
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      if (error instanceof Error && error.name === "CliError") throw error;
-      throw usageError(`Cannot read --secret-file ${secretFile}.`, {
-        source: (error as NodeJS.ErrnoException).code ?? String(error),
-      });
-    }
-  }
-  if (existing) {
-    if (!isValidWebhookSecret(existing)) {
-      throw usageError(
-        `--secret-file ${secretFile} does not hold a valid webhook secret (whsec_ + base64 of 24–64 bytes).`,
-      );
-    }
-    return { secret: existing, source: "file", path: secretFile };
-  }
-  const secret = generateWebhookSecret();
-  try {
-    writeFileSync(secretFile, `${secret}\n`, { mode: 0o600 });
-    // `mode` applies only on creation; an existing empty file keeps its own.
-    chmodSync(secretFile, 0o600);
-  } catch (error) {
-    throw usageError(`Cannot write --secret-file ${secretFile}.`, {
-      source: (error as NodeJS.ErrnoException).code ?? String(error),
-    });
-  }
-  return { secret, source: "generated", path: secretFile };
+  return resolveSecretFile(secretFile, ctx.warn);
 }
 
 function defaultTtlMs(profile: EventsProfile): number | null | undefined {
@@ -232,7 +189,7 @@ function registerSubscribe(events: Command): void {
         .option("--no-expiry", "Request no expiry (ttlMs: null)")
         .option(
           "--secret-file <path>",
-          "Read the webhook secret from this file, or write a newly generated one to it (mode 0600)",
+          "Read the webhook secret from this file (one line: whsec_ + base64 of 24–64 bytes), or write a newly generated one to it (mode 0600)",
         )
         .option("--cursor <cursor>", "Replay from this cursor (default: null, start from now)")
         .option("--max-age-ms <ms>", "maxAgeMs for the request", (value: string) =>
@@ -340,6 +297,9 @@ export interface EventsConformanceOptions extends EventsTargetOptions {
   eventArgs?: string[];
   triggerTool?: string;
   triggerArgs?: string;
+  triggerUrl?: string;
+  triggerBody?: string;
+  triggerHeader?: string[];
   waitMs?: number;
   tlsCert?: string;
   tlsKey?: string;
@@ -362,6 +322,7 @@ function registerConformance(events: Command): void {
           .command("conformance")
           .description(
             "Run the profile-aware MCP Events conformance checks (MUST fails, SHOULD warns). " +
+              "The delivery checks need an event published during the run: pass --trigger-tool or --trigger-url. " +
               "Result JSON on stdout, a table on stderr. Exit 0 passed, 1 failed, 3 incomplete.",
           )
           .option(
@@ -380,9 +341,22 @@ function registerConformance(events: Command): void {
           )
           .option(
             "--trigger-tool <name>",
-            "A tool whose call makes the server emit a matching event (needed for the delivery checks)",
+            "Call this tool to make the server publish a matching event during the run, so the delivery checks can run. Can't be combined with --trigger-url.",
           )
           .option("--trigger-args <json>", "Arguments for --trigger-tool, as a JSON object")
+          .option(
+            "--trigger-url <url>",
+            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. The POST is sent once, for the event type the webhook checks use. If the event can take more than 5 seconds to arrive, raise --wait-ms. Can't be combined with --trigger-tool.",
+          )
+          .option(
+            "--trigger-body <json>",
+            "JSON object sent as the body of each --trigger-url POST, as inline JSON, @file or - for stdin (default: empty body)",
+          )
+          .option(
+            "--trigger-header <header>",
+            'HTTP header for each --trigger-url request, in "Name: value" format. Repeat for several. Values are never printed.',
+            collect,
+          )
           .option(
             "--wait-ms <ms>",
             "How long to wait for a delivery after triggering (default 5000)",
@@ -420,10 +394,7 @@ function registerConformance(events: Command): void {
     const eventArguments = parseConformanceEventArguments(options.eventArgs);
     const checkIds = parseConformanceCheckIds(options.checks);
     const receiverPlan = planConformanceReceiver(options);
-    if (options.triggerArgs !== undefined && !options.triggerTool) {
-      throw usageError("--trigger-args requires --trigger-tool.");
-    }
-    const triggerArgs = parseJsonRecord(options.triggerArgs, "--trigger-args") ?? {};
+    const triggerPlan = parseConformanceTrigger(options);
     if (receiverPlan?.insecure) {
       ctx.warn(
         insecureModeWarning(
@@ -434,47 +405,23 @@ function registerConformance(events: Command): void {
     }
 
     captureConformanceRunEvent("events", "single");
-    const result = await withEventsConnection(options, ctx, (manager, serverId) =>
-      runEventsConformanceForCli({
+    const result = await withEventsConnection(options, ctx, (manager, serverId) => {
+      const triggerEvent = buildConformanceTrigger(triggerPlan, ctx, { manager, serverId });
+      return runEventsConformanceForCli({
         manager,
         serverId,
         profile: ctx.profile.id,
         ...(receiverPlan ? { receiverPlan } : {}),
         eventArguments,
-        ...(options.triggerTool
-          ? {
-              triggerEvent: async (eventName: string) => {
-                const tool = options.triggerTool!;
-                ctx.status(`Triggering ${eventName} with tool ${tool}...`);
-                try {
-                  const outcome = (await manager.executeTool(
-                    serverId,
-                    tool,
-                    triggerArgs as never,
-                  )) as { isError?: unknown };
-                  if (outcome?.isError === true) {
-                    ctx.warn(`Warning: --trigger-tool ${tool} returned isError: true.`);
-                  }
-                } catch (error) {
-                  // A failed trigger means no delivery: the runner reports the
-                  // delivery checks as could-not-run rather than crashing.
-                  ctx.warn(
-                    `Warning: --trigger-tool ${tool} failed: ${
-                      error instanceof Error ? error.message : String(error)
-                    }`,
-                  );
-                }
-              },
-            }
-          : {}),
+        ...(triggerEvent ? { triggerEvent } : {}),
         ...(options.waitMs !== undefined ? { waitForEventMs: options.waitMs } : {}),
         ...(checkIds ? { checkIds } : {}),
         ...(options.heartbeatWaitMs !== undefined
           ? { pushHeartbeatWaitMs: options.heartbeatWaitMs }
           : {}),
         status: ctx.status,
-      }),
-    );
+      });
+    });
 
     writeEventsResult(result, ctx);
     ctx.status(renderEventsConformanceTable(result));

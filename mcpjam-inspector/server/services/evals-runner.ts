@@ -227,6 +227,7 @@ import {
   type ResolvedOrgModelConfig,
 } from "../utils/org-model-config";
 import { providerForModelId } from "@/shared/model-provider";
+import { customModelWithProtocol } from "../utils/custom-model-tools.js";
 import { admitEachLocalOrgAttempt } from "../utils/local-org-attempt-admission.js";
 import {
   getCanonicalModelId,
@@ -5943,10 +5944,14 @@ const runLocalIteration = async ({
 
       llmModel = createModel
         ? createModel(modelDefinition, { iterationNumber: runIndex + 1 })
-        : createLlmModel(
+        : customModelWithProtocol(
+            createLlmModel(
+              modelDefinition,
+              modelRuntime!.apiKey,
+              modelRuntime!.baseUrls,
+              modelRuntime!.customProviders,
+            ),
             modelDefinition,
-            modelRuntime!.apiKey,
-            modelRuntime!.baseUrls,
             modelRuntime!.customProviders,
           );
 

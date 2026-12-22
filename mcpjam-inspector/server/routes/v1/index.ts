@@ -72,6 +72,7 @@ import conformanceIngest from "./conformance-ingest.js";
 import agent from "./agent.js";
 import proposedActionsRoutes from "./proposed-actions.js";
 import oauth from "./oauth.js";
+import heldConnectors from "./held-connectors.js";
 import serverAccounts from "./server-accounts.js";
 import catalog from "./catalog.js";
 import chatSessions from "./chat-sessions.js";
@@ -365,6 +366,7 @@ v1.route("/", agent);
 // GUEST_ALLOWED_V1_RULES entry) — every approved action spends.
 v1.route("/", proposedActionsRoutes);
 v1.route("/", oauth);
+v1.route("/", heldConnectors);
 // SERVER ACCOUNTS — the accounts a saved server signs in with. Tokens are
 // WRITE-ONLY: nothing here returns one. Guest-DENIED: `guest-allowed-paths.ts`
 // is default-deny and there is deliberately NO entry for `/accounts`.

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   findHarnessToolNameCollisions,
   HarnessToolNameCollisionError,
+  gatewayToolNameTarget,
   identifyHarnessTool,
   registerHostToolNames,
 } from "../harness-tool-names";
@@ -44,6 +45,31 @@ describe("user tool names", () => {
     expect(names.wireName("shop", toolName)).toBe(baseName);
     expect(names.renames).toEqual([]);
   });
+
+  it.each([
+    ["claude-code", "anthropic"],
+    ["codex", "openai"],
+  ] as const)(
+    "uses the API the %s harness speaks to a gateway",
+    (harness, provider) => {
+      const entries = [
+        {
+          serverId: "shop",
+          toolName: "item.search",
+          baseName: "mcp__shop__item.search",
+        },
+      ];
+      const names = registerHostToolNames(
+        entries,
+        gatewayToolNameTarget(harness),
+      );
+      expect(names.renames[0].reasons).toContain("rule-" + provider);
+      expect(names.registry.get("mcp__shop__item_search")).toEqual({
+        serverId: "shop",
+        toolName: "item.search",
+      });
+    },
+  );
 
   it("applies the harness character rule separately from the model limit", () => {
     const entries = [{ serverId: "shop", toolName: "a.b", baseName: "mcp__shop__a.b" }];
