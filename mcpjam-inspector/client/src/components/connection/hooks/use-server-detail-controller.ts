@@ -11,6 +11,7 @@ import { toast } from "@/lib/toast";
 import { reportCaught } from "@/lib/error-reporting";
 import { toastServerConnectionFailure } from "@/lib/server-error-toast";
 import { track } from "@/lib/analytics";
+import { usePendingSignIns } from "@/lib/oauth/sign-in-claims";
 import type { ServerWithName, ServerUpdateResult } from "@/hooks/use-app-state";
 import type { Project } from "@/state/app-types";
 import type { ServerFormData } from "@/shared/types.js";
@@ -189,6 +190,7 @@ export interface ServerDetailController {
     isOpenAIAppAndMCPApp: boolean;
   };
   auth: {
+    signInPending: boolean;
     summary: ServerAuth;
     reveal: ServerAuthReveal;
     /** Runs an interactive OAuth flow for a connection account. */
@@ -372,6 +374,7 @@ export function useServerDetailController({
   const focusSaveOnConfig = useRef(false);
   const [saveHint, setSaveHint] = useState<string | null>(null);
   const isConnected = server.connectionStatus === "connected";
+  const pendingSignIn = usePendingSignIns()(server.name);
   const focusSaveAction = useCallback(() => {
     const button = saveButtonRef.current;
     const target = button?.disabled ? saveHintRef.current : button;
@@ -560,6 +563,8 @@ export function useServerDetailController({
    */
   const saveBlocked =
     isDuplicateServerName ||
+    // A save may still take over a connect that has not reached its sign-in.
+    (pendingSignIn !== undefined && pendingSignIn.phase !== "connecting") ||
     isSaving ||
     isReconnecting ||
     (!formState.hasChanges && !isConnected) ||
@@ -610,6 +615,7 @@ export function useServerDetailController({
       toggleDisabled:
         isSaving ||
         isReconnecting ||
+        (pendingSignIn !== undefined && !isConnected) ||
         server.connectionStatus === "connecting" ||
         server.connectionStatus === "oauth-flow",
       connect: handleConnect,
@@ -636,6 +642,7 @@ export function useServerDetailController({
       isOpenAIAppAndMCPApp: isOpenAIAppAndMCPApp(tools.data),
     },
     auth: {
+      signInPending: pendingSignIn !== undefined,
       summary: serverAuth,
       reveal: serverAuthReveal,
       authenticate: (connectionIntent) =>

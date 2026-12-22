@@ -1,5 +1,13 @@
 import { serverCheckQueue } from "@/lib/server-check-queue";
-import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
+import {
+  afterEach,
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  type Mock,
+} from "vitest";
 import {
   render,
   screen,
@@ -9,6 +17,10 @@ import {
 } from "@testing-library/react";
 import { toast } from "sonner";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import {
+  resetSignInsForTests,
+  withSignIn,
+} from "@/lib/oauth/sign-in-claims";
 
 // Mock the agent brief generator to avoid @mcpjam/sdk dependency
 vi.mock("@/lib/generate-agent-brief", () => ({
@@ -97,7 +109,26 @@ const mockClipboard = {
 };
 Object.assign(navigator, { clipboard: mockClipboard });
 
+/** Leaves `serverName` waiting for approval in the browser. */
+async function openSignIn(serverName: string, restart = vi.fn()) {
+  await act(() =>
+    withSignIn(
+      { serverName, restart },
+      () => undefined,
+      async ({ control }) => {
+        control.onStart?.(vi.fn());
+        control.onAuthorizationState?.(`state-${serverName}`);
+        control.onBrowserOpened?.();
+        return undefined;
+      },
+    ),
+  );
+  return restart;
+}
+
 describe("ServerConnectionCard", () => {
+  afterEach(resetSignInsForTests);
+
   const createServer = (
     overrides: Partial<ServerWithName> = {}
   ): ServerWithName => ({
@@ -468,6 +499,39 @@ describe("ServerConnectionCard", () => {
       fireEvent.click(toggle);
 
       expect(onDisconnect).toHaveBeenCalledWith("test-server");
+    });
+
+    it("blocks a server that is signing in and retries it once", async () => {
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      const restart = await openSignIn("test-server");
+      const other = createServer({
+        name: "other-server",
+        connectionStatus: "disconnected",
+      });
+      render(
+        <>
+          <ServerConnectionCard
+            server={createServer({ connectionStatus: "oauth-flow" })}
+            {...defaultProps}
+            onReconnect={onReconnect}
+          />
+          <ServerConnectionCard
+            server={other}
+            {...defaultProps}
+            onReconnect={onReconnect}
+          />
+        </>,
+      );
+
+      const [toggle, otherToggle] = screen.getAllByRole("switch");
+      expect(toggle).toBeDisabled();
+      expect(otherToggle).toBeEnabled();
+
+      const retry = screen.getByRole("button", { name: /Cancel and retry/ });
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(restart).toHaveBeenCalledTimes(1);
+      expect(onReconnect).not.toHaveBeenCalled();
     });
 
     it("calls onReconnect when toggling on", () => {

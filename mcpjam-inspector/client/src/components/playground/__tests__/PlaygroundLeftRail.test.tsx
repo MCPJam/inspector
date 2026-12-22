@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import {
   act,
   fireEvent,
@@ -18,6 +18,10 @@ import { useComparePaneStore } from "@/stores/compare-pane-store";
 import { createServer } from "@/test/factories";
 import type { ServerWithName } from "@/state/app-types";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+import {
+  resetSignInsForTests,
+  withSignIn,
+} from "@/lib/oauth/sign-in-claims";
 import { getFunctionName, type FunctionReference } from "convex/server";
 
 /**
@@ -223,6 +227,7 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     useComparePaneStore.setState({ panes: [], selectedPaneId: null });
     vi.mocked(track).mockClear();
   });
+  afterEach(resetSignInsForTests);
 
   it("keeps the Events pane open when a member's triggers read fails", () => {
     playgroundState.eventsUnavailable = true;
@@ -409,6 +414,81 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
       finish?.(ready("stateless-mcp"));
     });
     expect(screen.getByTestId("multi-server-pane")).toBeInTheDocument();
+  });
+
+  it("holds a server that is signing in, and only that one, until Cancel and retry", async () => {
+    playgroundState.onConnect = vi.fn();
+    const openBrowser = vi.fn();
+    const signIn = (serverName: string) =>
+      withSignIn(
+        { serverName, restart: () => void signIn(serverName) },
+        () => ready(serverName),
+        ({ control }) => {
+          control.onStart?.(vi.fn());
+          control.onAuthorizationState?.(`state-${openBrowser.mock.calls.length}`);
+          openBrowser(serverName);
+          control.onBrowserOpened?.();
+          playgroundState.servers = {
+            ...playgroundState.servers,
+            [serverName]: createServer({
+              name: serverName,
+              connectionStatus: "oauth-flow",
+            }),
+          };
+          // The connection stays unanswered until the browser is approved.
+          return new Promise<EnsureServersReadyResult>(() => {});
+        },
+      );
+    playgroundState.servers = {
+      "stateless-mcp": createServer({ name: "stateless-mcp" }),
+      "other-mcp": createServer({ name: "other-mcp" }),
+    };
+    playgroundState.ensureServersReady.mockImplementation(
+      ([name]: string[]) => signIn(name),
+    );
+    render(<PlaygroundLeftRail />);
+    const trigger = () => screen.getByRole("button", { name: "Connect a server" });
+    fireEvent.click(trigger());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+
+    const tryAgain = () => {
+      const connect = screen.getByRole("button", {
+        name: "Connect stateless-mcp",
+      });
+      const row = within(connect.parentElement!).getByText(
+        "stateless-mcp",
+      ).closest("button")!;
+      expect(connect).toBeDisabled();
+      expect(row).toBeDisabled();
+      fireEvent.click(connect);
+      fireEvent.click(row);
+      expect(screen.queryByText(/click connect/i)).not.toBeInTheDocument();
+      expect(playgroundState.ensureServersReady).toHaveBeenCalledTimes(1);
+      expect(openBrowser).toHaveBeenCalledTimes(1);
+    };
+    await waitFor(() => expect(openBrowser).toHaveBeenCalled());
+    tryAgain();
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Connect stateless-mcp" }),
+      ).not.toBeInTheDocument(),
+    );
+    fireEvent.click(trigger());
+    tryAgain();
+    expect(
+      screen.getByRole("button", { name: "Connect other-mcp" }),
+    ).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+    await waitFor(() => expect(openBrowser).toHaveBeenCalledTimes(2));
+    expect(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    ).toBeDisabled();
   });
 
   it.each([

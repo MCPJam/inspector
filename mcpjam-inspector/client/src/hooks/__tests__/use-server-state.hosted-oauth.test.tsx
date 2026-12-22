@@ -1,6 +1,7 @@
 import { toast as sonnerToast } from "sonner";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetSignInsForTests } from "@/lib/oauth/sign-in-claims";
 import { useServerState } from "../use-server-state";
 import {
   readHostedOAuthPendingMarker,
@@ -273,6 +274,8 @@ function renderHostedServerState(
     }), { initialProps: "ws_1" },
   );
 }
+
+afterEach(resetSignInsForTests);
 
 describe("useServerState hosted OAuth callback guards", () => {
   beforeEach(() => {
