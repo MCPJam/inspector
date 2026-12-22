@@ -337,19 +337,23 @@ export async function startEventsFixture(
             required: ["comment_id", "text"],
           },
         },
-        {
-          name: "publish_event",
-          description: "Publish an event into the fixture.",
-          inputSchema: {
-            type: "object" as const,
-            properties: {
-              name: { type: "string" },
-              data: { type: "object" },
-              eventId: { type: "string" },
-            } as Record<string, { type: string }>,
-            required: ["name", "data"],
-          },
-        },
+        ...(options.exposePublishEventTool
+          ? [
+              {
+                name: "publish_event",
+                description: "Publish an event into the fixture.",
+                inputSchema: {
+                  type: "object" as const,
+                  properties: {
+                    name: { type: "string" },
+                    data: { type: "object" },
+                    eventId: { type: "string" },
+                  } as Record<string, { type: string }>,
+                  required: ["name", "data"],
+                },
+              },
+            ]
+          : []),
       ],
     }));
     server.setRequestHandler("tools/call", async (request: any) => {

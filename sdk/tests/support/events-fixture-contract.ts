@@ -106,6 +106,8 @@ export interface EventsFixtureOptions {
   extraEventTypes?: readonly FixtureEventType[];
   /** Per-mode delivery delay or omission for conformance tests. */
   deliveryBehavior?: EventsFixtureDeliveryBehavior;
+  /** List the `publish_event` tool in `tools/list` (default false so existing tool-catalog assertions stay unchanged). */
+  exposePublishEventTool?: boolean;
   /**
    * `false` leaves the Events declaration out of the server's capabilities
    * (the `events/*` handlers stay registered), so a test can prove the client
