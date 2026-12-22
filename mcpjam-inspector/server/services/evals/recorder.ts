@@ -24,7 +24,12 @@ import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import { inputAnswersSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import {
+  inputAnswersSchema,
+  type CreditRecovery,
+  type EvalRunMode,
+  type ResolvedExecutionBudgets,
+} from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
@@ -48,6 +53,8 @@ import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
 import { retrySuiteStartOnConflict } from "./suite-start-retry.js";
 import { retryIterationWrite } from "./retry-iteration-write.js";
 import { rerunRefusalError } from "./rerun-refusal.js";
+import { resumeRefusalError } from "./resume-refusal.js";
+import { launchServersChangedError } from "./launch-servers-changed.js";
 import { mockSignInRefusalError } from "./mock-sign-in-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
@@ -274,6 +281,13 @@ export type SuiteRunRecorder = {
     };
     notes?: string;
     stopReason?: RunStopReason;
+    /**
+     * The credit refusal's recovery when a credit stop finalized this run, so
+     * the backend records it on the run (`updateTestSuiteRun.creditRecovery`)
+     * and every reader gets the step without walking iterations. Forwarded
+     * as-is; the backend rebuilds the link server-side.
+     */
+    creditRecovery?: CreditRecovery;
   }): Promise<void>;
 };
 
@@ -609,7 +623,7 @@ export const createSuiteRunRecorder = ({
         },
       });
     },
-    async finalize({ status, summary, notes, stopReason }) {
+    async finalize({ status, summary, notes, stopReason, creditRecovery }) {
       // Drop this run's shadow-mismatch bookkeeping FIRST, and unconditionally.
       //
       // `shadow-mismatch.ts` keeps a per-run dedupe set so one comparison is
@@ -657,13 +671,26 @@ export const createSuiteRunRecorder = ({
           }
         }
 
+        const finalizeArgs = { runId, status, summary, notes, stopReason };
+        const update = (args: Record<string, unknown>) =>
+          convexClient.mutation("testSuites:updateTestSuiteRun" as any, args);
         try {
-          await convexClient.mutation("testSuites:updateTestSuiteRun" as any, {
-            runId,
-            status,
-            summary,
-            notes,
-            stopReason,
+          // Only present on a credit stop. A backend that predates the field,
+          // or that rejects a key inside it, refuses the whole update, so the
+          // run is finalized again without it and keeps its terminal status
+          // and the note instead of staying `running`.
+          await update(
+            creditRecovery ? { ...finalizeArgs, creditRecovery } : finalizeArgs,
+          ).catch((error: unknown) => {
+            const message = String(error);
+            if (
+              !creditRecovery ||
+              !/\bArgumentValidationError\b/.test(message) ||
+              !message.includes("creditRecovery")
+            ) {
+              throw error;
+            }
+            return update(finalizeArgs);
           });
         } catch (error) {
           const errorMessage =
@@ -735,6 +762,7 @@ export const startSuiteRunWithRecorder = async ({
   useCurrentSuiteConfig,
   rerunOfRunId,
   rerunScope,
+  resumeFromRunId,
   mode,
   environmentOverride,
   githubCheckServerOverride,
@@ -792,6 +820,12 @@ export const startSuiteRunWithRecorder = async ({
    */
   rerunOfRunId?: string;
   rerunScope?: "failed_cases";
+  /**
+   * Resume a credit-stopped run: the backend narrows the new run to the source
+   * run's unfinished cases, or refuses with a `RESUME_*` code. Forwarded only
+   * when set, so ordinary launches send exactly the args they always sent.
+   */
+  resumeFromRunId?: string;
   /** Stored on the run; absent is live. Sent only when set, like `rerunScope`. */
   mode?: EvalRunMode;
   environmentOverride?: {
@@ -988,6 +1022,7 @@ export const startSuiteRunWithRecorder = async ({
       useCurrentSuiteConfig,
       ...(rerunOfRunId ? { rerunOfRunId } : {}),
       ...(rerunScope ? { rerunScope } : {}),
+      ...(resumeFromRunId ? { resumeFromRunId } : {}),
       ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
@@ -1154,8 +1189,17 @@ export const startSuiteRunWithRecorder = async ({
     if (rerunRefusal) {
       throw rerunRefusal;
     }
+    // A resume refused before anything was created: nothing unfinished to
+    // resume, a source that is missing, still running, or a scope that cannot
+    // be combined with resuming. Gated on `resumeFromRunId` so only a resume
+    // launch reclassifies these codes.
+    const resumeRefusal = resumeFromRunId ? resumeRefusalError(error) : null;
+    if (resumeRefusal) {
+      throw resumeRefusal;
+    }
     // A mock whose sign-in the person must fix: which one, and what to fix.
     throw (
+      launchServersChangedError(error) ??
       mockSignInRefusalError(error) ??
       codeEvaluatorRunRefusalError(error) ??
       error
