@@ -2026,11 +2026,13 @@ function writeStepLimitNote(
   writer: { write: (chunk: UIMessageChunk) => void },
   messageHistory: ModelMessage[],
   traceTurn: LiveTraceTurnContext,
+  onLiveTextDelta?: (delta: string) => void,
 ): void {
   const id = `step-limit-${traceTurn.turnId}`;
   writer.write({ type: "start-step" });
   writer.write({ type: "text-start", id });
   writer.write({ type: "text-delta", id, delta: STEP_LIMIT_NOTE });
+  safelyEmitLiveTextDelta(onLiveTextDelta, STEP_LIMIT_NOTE);
   writer.write({ type: "text-end", id });
   writer.write({ type: "finish-step" });
   messageHistory.push({
@@ -5517,7 +5519,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     (part) => part.type === "text" && part.text.trim().length > 0,
   );
   if (finalStepSuppressedTools && !hasStepText) {
-    writeStepLimitNote(writer, messageHistory, traceTurn);
+    writeStepLimitNote(writer, messageHistory, traceTurn, onLiveTextDelta);
   }
   const finalStepMessageEndIndex =
     messageHistory.length > traceTurn.promptMessageStartIndex
@@ -6393,7 +6395,12 @@ export async function runChatEngineLoop(
       // no tool calls is one it does not resume. No model call: the backend
       // refuses a step past the budget (`step_out_of_range`).
       if (!mrtrPaused && steps === 0 && hitStepCap()) {
-        writeStepLimitNote(safeWriter, messageHistory, traceTurn);
+        writeStepLimitNote(
+          safeWriter,
+          messageHistory,
+          traceTurn,
+          onLiveTextDelta,
+        );
       }
 
       const turnEndedByLength =

@@ -4389,8 +4389,10 @@ describe("mcpjam-stream-handler", () => {
           ]),
         );
 
+        const liveTextDeltas: string[] = [];
         await runAtStep(5, {
           maxSteps: 6,
+          onLiveTextDelta: (delta) => liveTextDeltas.push(delta),
           tools: {
             list_products: {
               description: "List catalog products",
@@ -4401,6 +4403,7 @@ describe("mcpjam-stream-handler", () => {
 
         expect(sentBodies()).toHaveLength(1);
         expect(executeToolCallsFromMessages).not.toHaveBeenCalled();
+        expect(liveTextDeltas).toEqual([STEP_LIMIT_NOTE]);
         const uiChunks = writtenChunks.filter(
           (chunk) => chunk?.type !== "data-trace-event",
         );
