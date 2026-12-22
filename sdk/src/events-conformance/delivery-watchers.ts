@@ -7,6 +7,7 @@
  * within a bounded cleanup window even after cancellation or timeout.
  */
 
+import { assertEventOccurrence } from "../mcp-client-manager/events-ext-guards.js";
 import {
   EVENTS_SUBSCRIPTION_ID_META_KEY,
   type EventDescriptorWire,
@@ -216,6 +217,18 @@ export async function preparePushListener(args: {
   });
   let resolveDelivery: (() => void) | undefined;
 
+  let activeReceived = false;
+  const activeHandler = (notification: { params?: Record<string, unknown> }) => {
+    const meta = notification.params?._meta as Record<string, unknown> | undefined;
+    if (
+      requestId !== undefined &&
+      meta?.[EVENTS_SUBSCRIPTION_ID_META_KEY] === requestId
+    ) {
+      activeReceived = true;
+      resolveReady();
+    }
+  };
+
   const eventHandler = (notification: { params?: Record<string, unknown> }) => {
     const params = notification.params;
     const meta = params?._meta as Record<string, unknown> | undefined;
@@ -225,21 +238,29 @@ export async function preparePushListener(args: {
     ) {
       return;
     }
-    const name = typeof params?.name === "string" ? params.name : undefined;
-    if (name !== descriptor.name) return;
+    if (!activeReceived) {
+      activeReceived = true;
+      resolveReady();
+    }
+    let occurrence: EventOccurrenceWire;
+    try {
+      const { _meta: _ignored, ...rest } = params ?? {};
+      occurrence = assertEventOccurrence(rest);
+    } catch {
+      return;
+    }
+    if (occurrence.name !== descriptor.name) return;
     if (!delivery) {
       delivery = {
         mode: "push",
-        eventName: name,
-        ...(typeof params?.eventId === "string" ? { eventId: params.eventId } : {}),
-        ...(typeof params?.timestamp === "string"
-          ? { timestamp: params.timestamp }
-          : {}),
+        eventName: occurrence.name,
+        eventId: occurrence.eventId,
+        timestamp: occurrence.timestamp,
         receivedAt: Date.now(),
-        ...(params?.data &&
-        typeof params.data === "object" &&
-        !Array.isArray(params.data)
-          ? { data: params.data as Record<string, unknown> }
+        ...(occurrence.data &&
+        typeof occurrence.data === "object" &&
+        !Array.isArray(occurrence.data)
+          ? { data: occurrence.data as Record<string, unknown> }
           : {}),
       };
       resolveDelivery?.();
@@ -252,10 +273,19 @@ export async function preparePushListener(args: {
       requestId !== undefined &&
       meta?.[EVENTS_SUBSCRIPTION_ID_META_KEY] === requestId
     ) {
+      if (!activeReceived) {
+        activeReceived = true;
+        resolveReady();
+      }
       heartbeats += 1;
     }
   };
 
+  manager.addNotificationHandler(
+    serverId,
+    "notifications/events/active",
+    activeHandler as never
+  );
   manager.addNotificationHandler(
     serverId,
     "notifications/events/event",
@@ -277,7 +307,6 @@ export async function preparePushListener(args: {
           timeout: maxLifetimeMs + 30_000,
           onRequestId: (id) => {
             requestId = id;
-            resolveReady();
           },
           onRequestStreamEnd: () => {},
         }
@@ -291,15 +320,12 @@ export async function preparePushListener(args: {
     }
   })();
 
-  // Wait until the stream request has been dispatched and has its requestId,
-  // plus a short tick so the server's stream handler registers before triggering.
+  // Wait until the server confirms stream activation (`notifications/events/active`,
+  // or first frame) before allowing a one-shot trigger to fire.
   await Promise.race([
     ready,
     sleepWithSignal(2_000, signal),
   ]);
-  if (!signal?.aborted && streamError === undefined) {
-    await sleepWithSignal(30, signal);
-  }
 
   let closed = false;
   const close = async () => {
@@ -308,6 +334,11 @@ export async function preparePushListener(args: {
     signal?.removeEventListener("abort", onParentAbort);
     controller.abort();
     await streamPromise;
+    manager.removeNotificationHandler(
+      serverId,
+      "notifications/events/active",
+      activeHandler as never
+    );
     manager.removeNotificationHandler(
       serverId,
       "notifications/events/event",
