@@ -96,7 +96,7 @@ export function buildLimitCopyMessage(
     return "Our organization used its free native harness runs in MCPJam. Could you upgrade our plan to Pro so we can keep using native harnesses?";
   }
   if (refusal.code === "ai_analysis_quota_exceeded") {
-    return "Our organization used today's 25 free AI analyses in MCPJam. Could you upgrade our plan to Pro for unlimited daily AI analysis?";
+    return "Our organization reached today's 12 automatic AI analyses on the Free plan in MCPJam. Could you upgrade our plan to Pro for up to 50 automatic analyses per day?";
   }
   if (refusal.code === "generation_rate_limited") {
     return "Our organization used today's 50 free test-case generations in MCPJam. Could you upgrade our plan to Pro for unlimited daily generations?";
@@ -159,7 +159,7 @@ export function buildMemberBaseSummary(
   }
   if (refusal.code === "ai_analysis_quota_exceeded" && ctx.plan === "free") {
     return {
-      summary: "AI analysis was skipped because your organization used today's 25 free analyses, which reset daily. Pro has unlimited daily analysis.",
+      summary: "Automatic AI analysis was skipped because your organization reached today's 12 free automatic analyses, which reset daily. Manual analysis is still available, and Pro raises the automatic limit to 50 per day.",
       leadWithOr: false,
     };
   }
