@@ -23,20 +23,39 @@ const RUNNER_COUNT = 3;
  */
 const JUMP_PERIOD_S = 1.1;
 
-export function SwarmRunningHero({ className }: { className?: string }) {
+export function SwarmRunningHero({
+  className,
+  stopped = false,
+}: {
+  className?: string;
+  /** Render the runners still and muted once a run stops (manual cancel or limit). */
+  stopped?: boolean;
+}) {
   return (
     <div
-      className={cn("flex items-end", className)}
+      className={cn(
+        "flex items-end",
+        stopped && "opacity-60 grayscale-[35%]",
+        className,
+      )}
       data-testid="swarm-running-hero"
+      data-state={stopped ? "stopped" : "running"}
       aria-hidden
     >
       {Array.from({ length: RUNNER_COUNT }, (_, index) => (
         <span
           key={index}
-          className="animate-swarm-hero-jump inline-flex"
-          style={{
-            animationDelay: `-${((index * JUMP_PERIOD_S) / RUNNER_COUNT).toFixed(3)}s`,
-          }}
+          className={cn(
+            "inline-flex",
+            !stopped && "animate-swarm-hero-jump",
+          )}
+          style={
+            stopped
+              ? undefined
+              : {
+                  animationDelay: `-${((index * JUMP_PERIOD_S) / RUNNER_COUNT).toFixed(3)}s`,
+                }
+          }
         >
           <img
             src={runningSwarmSrc}
