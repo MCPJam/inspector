@@ -75,6 +75,7 @@ import {
   DECISION_SUMMARY_FALLBACK_NEXT_ACTION,
   DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION,
   DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION,
+  DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION,
   DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION,
   DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
@@ -633,7 +634,7 @@ export type EvalRunDecisionIterationInput = {
   stageAnalyzerVersion?: unknown;
   stageResultsUnverified?: unknown;
   /** Present when MCPJam's own infrastructure failed the trial. */
-  infraError?: { class?: unknown; layer?: unknown } | null;
+  infraError?: { class?: unknown; layer?: unknown; code?: unknown } | null;
 };
 
 export type EvalRunDecisionAssemblyInput = {
@@ -852,6 +853,9 @@ function infraNextAction(
     chain.firstFailedStage !== undefined
   ) {
     return undefined;
+  }
+  if (infraError?.code === "send_ambiguous") {
+    return DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION;
   }
   const infraClass = infraError?.class;
   if (infraClass === "auth" && infraError?.layer === "platform") {

@@ -37,6 +37,7 @@ import {
   NEXT_ACTION_BY_FAILURE_CATEGORY,
   NEXT_ACTION_BY_INFRA_CLASS,
   DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION,
+  DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION,
   deriveStageResults,
   STAGE_ANALYZER_VERSION,
   STAGE_REASON_LABELS,
@@ -1149,7 +1150,11 @@ describe("a trial MCPJam's own infrastructure failed", () => {
     iteration: { status: "failed" },
   });
 
-  const summarize = (infraError?: { class: string; layer?: string }) =>
+  const summarize = (infraError?: {
+    class: string;
+    layer?: string;
+    code?: string;
+  }) =>
     assembleEvalRunDecisionSummary({
       projectId: "project-1",
       run: { id: "run-1", status: "completed", result: "failed" },
@@ -1231,6 +1236,17 @@ describe("a trial MCPJam's own infrastructure failed", () => {
     );
     expect(summarize({ class: "auth", layer: "model" })).toBe(
       NEXT_ACTION_BY_INFRA_CLASS.auth
+    );
+  });
+
+  it("says to check the original chat when the prompt may have been sent", () => {
+    const failure = { class: "provider_unavailable", layer: "platform" };
+    expect(summarize({ ...failure, code: "send_ambiguous" })).toBe(
+      DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION
+    );
+    // `page_changed` shares the class and layer, and nothing was sent twice.
+    expect(summarize({ ...failure, code: "page_changed" })).toBe(
+      NEXT_ACTION_BY_INFRA_CLASS.provider_unavailable
     );
   });
 
