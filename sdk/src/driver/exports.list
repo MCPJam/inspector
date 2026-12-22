@@ -150,8 +150,11 @@
 .:EVENTS_CHECK_INTRUSIVENESS	not-applicable undocumented
 .:EVENTS_ERROR_CODES	not-applicable undocumented
 .:EVENTS_LIST_MAX_PAGES	not-applicable undocumented
+.:EVENTS_POLL_CHECK_IDS	app-internal
 .:EVENTS_PROBE_CHECKS	not-applicable undocumented
+.:EVENTS_PUSH_CHECK_IDS	app-internal
 .:EVENTS_WEBHOOK_CHECK_IDS	not-applicable undocumented
+.:EVENTS_WEBHOOK_DELIVERY_CHECK_IDS	app-internal
 .:EVENT_DELIVERY_MODES	not-applicable undocumented
 .:EVIDENCE_REUSE_REFUSALS	not-applicable undocumented
 .:EXECUTION_BUDGET_CEILINGS	not-applicable undocumented
@@ -1018,6 +1021,7 @@
 .:platformExecutionBudgetDefaults	app-internal
 .:pooledConformanceScore	not-applicable undocumented
 .:predicateScorer	not-applicable undocumented
+.:previewEventsConformanceActions	app-internal
 .:priceModelCall	app-internal
 .:probeDirectoryClientSignatures	app-internal
 .:probeDynamicRegistration	not-applicable undocumented
