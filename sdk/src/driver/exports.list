@@ -564,6 +564,7 @@
 .:collectRejectedToolCalls	app-internal
 .:collectServerSnapshot	app-internal
 .:collectZipArchiveObservations	app-internal
+.:combineTaskSteps	app-internal
 .:commitNewlyLoaded	app-internal
 .:comparableAdvertisedFrontmatter	not-applicable undocumented
 .:compareCoreRevisions	not-applicable undocumented
@@ -1248,6 +1249,7 @@
 .:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
+.:unfinishedTaskChecks	app-internal
 .:unreachableTargetFailure	app-internal
 .:unscoredCheckIds	not-applicable undocumented
 .:unwrapEraNegotiationCause	app-internal
@@ -1639,6 +1641,7 @@ browser:claudeSubmissionProfileSchema	not-applicable JavaScript runtime entry po
 browser:clearTasksPolicy	not-applicable JavaScript runtime entry point
 browser:clientDeclaresSkillsExtension	not-applicable JavaScript runtime entry point
 browser:clientExtensionIds	not-applicable JavaScript runtime entry point
+browser:combineTaskSteps	app-internal
 browser:comparableAdvertisedFrontmatter	not-applicable JavaScript runtime entry point
 browser:compareCoreRevisions	not-applicable JavaScript runtime entry point
 browser:comparePublishingDrafts	app-internal
@@ -1964,6 +1967,7 @@ browser:toTaskLifecycleSnapshot	not-applicable JavaScript runtime entry point
 browser:totalInputTokens	not-applicable JavaScript runtime entry point
 browser:traceContextToMeta	not-applicable JavaScript runtime entry point
 browser:unconfirmedDeclarations	not-applicable JavaScript runtime entry point
+browser:unfinishedTaskChecks	app-internal
 browser:unscoredCheckIds	not-applicable JavaScript runtime entry point
 browser:usdPerTokenToPerMillion	not-applicable JavaScript runtime entry point
 browser:validateAuthorizationResponseIssuer	not-applicable JavaScript runtime entry point
@@ -3193,6 +3197,10 @@ internal/plugin-host:disabledPluginFeatures	app-internal
 internal/plugin-host:pluginContextForTurn	app-internal
 internal/plugin-host:pluginInstanceKey	app-internal
 internal/plugin-host:reducePluginSession	app-internal
+internal/provider-tool-names:createToolNameAliases	app-internal
+internal/provider-tool-names:renameToolNamePart	app-internal
+internal/provider-tool-names:renameToolNamesInMessages	app-internal
+internal/provider-tool-names:withProviderSafeToolNames	app-internal
 internal/report-plugin:REPORT_STATUS	app-internal
 internal/report-plugin:REPORT_WORKSPACE	app-internal
 internal/report-plugin:appOnly	app-internal
@@ -3658,6 +3666,7 @@ platform:getUserTestingSignalsOperation	not-applicable undocumented
 platform:getUserTestingUsageOperation	not-applicable undocumented
 platform:getWaveInsightsOperation	not-applicable undocumented
 platform:goalReviewSchema	app-internal
+platform:heldLeasesSchema	app-internal
 platform:hostedSaveEvalJourneySchema	app-internal
 platform:importDirectoryFindingOperation	app-internal
 platform:importDirectorySubmissionTestCasesOperation	app-internal
@@ -3695,6 +3704,7 @@ platform:listExportDestinationsOperation	app-internal
 platform:listGoalRunSessionsOperation	app-internal
 platform:listGoalRunsOperation	app-internal
 platform:listGoalsOperation	app-internal
+platform:listHeldConnectorsOperation	app-internal
 platform:listHostsOperation	not-applicable undocumented
 platform:listImageBuildsOperation	app-internal
 platform:listImagesOperation	app-internal
@@ -3831,6 +3841,8 @@ platform:setMockForwardingPolicyOperation	app-internal
 platform:setShareModeOperation	app-internal
 platform:setStudyGuestExecutionOperation	app-internal
 platform:setUserTestingGuestExecutionOperation	not-applicable undocumented
+platform:settleHeldSendOperation	app-internal
+platform:settleHeldSendSchema	app-internal
 platform:showServersOperation	app-internal
 platform:startClaudeReadinessRunOperation	app-internal
 platform:startClimbOperation	app-internal

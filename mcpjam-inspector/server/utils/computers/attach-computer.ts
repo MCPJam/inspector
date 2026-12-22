@@ -20,6 +20,7 @@ export async function attachComputerSandbox(
       "sandbox_attach_failed",
       "This computer is unavailable.",
     );
+  const pool = expected.pool ?? expected.provider;
   const timeout = AbortSignal.timeout(60_000);
   const signal = callerSignal
     ? AbortSignal.any([callerSignal, timeout])
@@ -42,6 +43,8 @@ export async function attachComputerSandbox(
     });
     if (
       !info.ok ||
+      (info.value.pool ?? info.value.provider) !== pool ||
+      info.value.provider !== expected.provider ||
       info.value.providerComputerId !== expected.providerComputerId ||
       info.value.ownerUserId !== expected.ownerUserId ||
       info.value.projectId !== expected.projectId
@@ -51,9 +54,11 @@ export async function attachComputerSandbox(
         "This computer is no longer available.",
       );
     if (info.value.status === "ready") {
-      const sandbox = await attachRunningSandbox(expected.providerComputerId, {
-        signal,
-      });
+      const sandbox = await attachRunningSandbox(
+        expected.providerComputerId,
+        { signal },
+        pool,
+      );
       // Preparation may wait for a policy write; verify ownership again before use.
       const current = await getComputerSandboxInfo({
         computerId: expected.computerId,
@@ -61,6 +66,8 @@ export async function attachComputerSandbox(
       });
       if (
         !current.ok ||
+        (current.value.pool ?? current.value.provider) !== pool ||
+        current.value.provider !== expected.provider ||
         current.value.providerComputerId !== expected.providerComputerId ||
         current.value.ownerUserId !== expected.ownerUserId ||
         current.value.projectId !== expected.projectId

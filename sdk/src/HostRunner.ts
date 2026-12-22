@@ -932,6 +932,7 @@ export class HostRunner implements HostExecutor {
     let spanProvider: string | undefined;
     let toolNameProvider: string | undefined;
     let toolNameModelId: string | undefined;
+    let protocol: CustomProvider["protocol"] | undefined;
     try {
       const parsed = parseLLMString(
         this.model,
@@ -939,7 +940,13 @@ export class HostRunner implements HostExecutor {
       );
       spanProvider =
         parsed.type === "custom" ? parsed.providerName : parsed.provider;
-      if (parsed.type === "builtin") {
+      if (parsed.type === "custom") {
+        toolNameProvider = "custom";
+        const registry = this.customProviders;
+        protocol = (registry instanceof Map
+          ? registry.get(parsed.providerName)
+          : registry?.[parsed.providerName])?.protocol;
+      } else {
         toolNameModelId = parsed.model;
         toolNameProvider = parsed.provider === "mcpjam"
           ? parsed.model.split("/")[0]
@@ -1034,7 +1041,7 @@ export class HostRunner implements HostExecutor {
             model,
             () => discovery?.currentStep()?.shown,
             spanIntegration.recordToolRenames,
-            { provider: toolNameProvider, modelId: toolNameModelId }
+            { provider: toolNameProvider, modelId: toolNameModelId, protocol }
           ),
           contextMessages,
         ),

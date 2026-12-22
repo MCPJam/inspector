@@ -104,6 +104,40 @@ describe("createToolNameAliases", () => {
     expect(aliases.renameFor("cart.add")).toBeUndefined();
   });
 
+  it.each(["openai", "anthropic"])(
+    "uses %s rules only for a matching custom API",
+    (provider) => {
+      const names = ["item.search", "item_search", "a:b", "x".repeat(129)];
+      const builtin = createToolNameAliases(names, { provider });
+      const custom = createToolNameAliases(names, {
+        provider: "custom:proxy",
+        protocol: provider + "-compatible",
+        modelId: "unknown",
+      });
+      for (const name of names) {
+        expect(custom.renameFor(name)).toEqual(builtin.renameFor(name));
+        expect(custom.fromWire(custom.toWire(name))).toBe(name);
+      }
+      expect(custom.toWire("item.search")).toBe("item_search_2");
+    }
+  );
+
+  it("keeps unknown protocols and built-in rules independent", () => {
+    const names = ["item.search"];
+    for (const target of [
+      {
+        provider: "custom:proxy",
+        protocol: "other",
+        modelId: "anthropic/claude",
+      },
+      { provider: "google", protocol: "anthropic-compatible" },
+    ]) {
+      expect(createToolNameAliases(names, target).toWire(names[0])).toBe(
+        names[0]
+      );
+    }
+  });
+
   it("preserves valid Gemini names and resolves collisions after repair", () => {
     const aliases = createToolNameAliases(
       ["1cart", "_cart", "a:b:c", "a_b_c", "a:b"],
@@ -259,44 +293,105 @@ describe("withProviderSafeToolNames", () => {
     ]);
   });
 
-  it("restores names in streamed tool parts", async () => {
-    const inner = new MockLanguageModelV4({
-      doStream: async () => ({
-        stream: convertArrayToReadableStream([
-          { type: "tool-input-start", id: "c2", toolName: "cart_add" },
-          { type: "tool-input-end", id: "c2" },
+  it("restores a hidden custom tool when every visible name is safe", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [
           {
             type: "tool-call",
             toolCallId: "c2",
-            toolName: "cart_add",
+            toolName: "cart_add_2",
             input: "{}",
           },
-          {
-            type: "finish",
-            finishReason: { unified: "tool-calls", raw: undefined },
-            usage,
-          },
-        ]),
+        ],
+        finishReason: { unified: "tool-calls", raw: undefined },
+        usage,
+        warnings: [],
       }),
     });
-
-    const { stream } = await withProviderSafeToolNames(
-      inner,
+    const result = await withProviderSafeToolNames(
+      model,
       undefined,
       undefined,
-      { provider: "openai" }
-    ).doStream({
-      prompt,
-      tools: [fn("cart.add")],
-    });
-    const names: string[] = [];
-    const reader = stream.getReader();
-    for (let r = await reader.read(); !r.done; r = await reader.read()) {
-      if ("toolName" in r.value) names.push(r.value.toolName);
-    }
-
-    expect(names).toEqual(["cart.add", "cart.add"]);
+      {
+        provider: "custom",
+        protocol: "openai-compatible",
+        reservedToolNames: ["cart.add"],
+      }
+    ).doGenerate({ prompt: [], tools: [fn("cart_add")] });
+    expect(result.content).toMatchObject([{ toolName: "cart.add" }]);
   });
+
+  it("keeps a past custom tool distinct from a live tool with the same sanitized name", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: async ({ prompt: history }) => {
+        expect(history.slice(1).map(({ content }) => content)).toEqual([
+          [expect.objectContaining({ toolName: "cart_add_2" })],
+          [expect.objectContaining({ toolName: "cart_add_2" })],
+        ]);
+        return {
+          content: [],
+          finishReason: { unified: "stop", raw: undefined },
+          usage,
+          warnings: [],
+        };
+      },
+    });
+    await withProviderSafeToolNames(model, undefined, undefined, {
+      provider: "custom",
+      protocol: "anthropic-compatible",
+    }).doGenerate({ prompt, tools: [fn("cart_add")] });
+  });
+
+  it.each([
+    { provider: "openai" },
+    { provider: "custom", protocol: "openai-compatible" },
+    { provider: "custom", protocol: "anthropic-compatible" },
+  ])(
+    "restores names in streamed tool parts for $provider $protocol",
+    async (target) => {
+      const inner = new MockLanguageModelV4({
+        doStream: async ({ tools, prompt: history }) => {
+          expect(tools?.map((t) => t.name)).toEqual(["cart_add"]);
+          expect(JSON.stringify(history)).not.toContain("cart.add");
+          return {
+            stream: convertArrayToReadableStream([
+              { type: "tool-input-start", id: "c2", toolName: "cart_add" },
+              { type: "tool-input-end", id: "c2" },
+              {
+                type: "tool-call",
+                toolCallId: "c2",
+                toolName: "cart_add",
+                input: "{}",
+              },
+              {
+                type: "finish",
+                finishReason: { unified: "tool-calls", raw: undefined },
+                usage,
+              },
+            ]),
+          };
+        },
+      });
+
+      const { stream } = await withProviderSafeToolNames(
+        inner,
+        undefined,
+        undefined,
+        target
+      ).doStream({
+        prompt,
+        tools: [fn("cart.add")],
+      });
+      const names: string[] = [];
+      const reader = stream.getReader();
+      for (let r = await reader.read(); !r.done; r = await reader.read()) {
+        if ("toolName" in r.value) names.push(r.value.toolName);
+      }
+
+      expect(names).toEqual(["cart.add", "cart.add"]);
+    }
+  );
 
   it("records only advertised aliases even when the model calls nothing", async () => {
     const onRenames = vi.fn();
