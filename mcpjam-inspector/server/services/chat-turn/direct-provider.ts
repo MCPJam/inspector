@@ -7,6 +7,7 @@ import {
   type BaseUrls,
   type CustomProviderConfig,
 } from "../../utils/chat-helpers.js";
+import { customModelWithProtocol } from "../../utils/custom-model-tools.js";
 import { directChatEffort } from "../../utils/chat-reasoning-effort.js";
 import {
   ownKeyTurnCheck,
@@ -69,17 +70,13 @@ export async function prepareDirectProvider(args: {
   });
   if (!effort.ok)
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, effort.reason);
+  const allowed = withOwnKeyTurnPolicy(
+    createLlmModel(model, input.apiKey ?? "", input.baseUrls, input.customProviders),
+    turn,
+    { allowedAt: policy.readAt },
+  );
   return {
-    model: withOwnKeyTurnPolicy(
-      createLlmModel(
-        model,
-        input.apiKey ?? "",
-        input.baseUrls,
-        input.customProviders,
-      ),
-      turn,
-      { allowedAt: policy.readAt },
-    ),
+    model: customModelWithProtocol(allowed, model, input.customProviders),
     providerOptions: effort.providerOptions,
   };
 }

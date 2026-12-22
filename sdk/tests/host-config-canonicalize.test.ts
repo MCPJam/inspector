@@ -1,8 +1,10 @@
 import {
+  APP_HARNESS_IDS,
   canonicalizeHostConfigV2,
   computeHostConfigHashV2,
 } from "../src/host-config/internal";
 import type { HostConfigInputV2 } from "../src/host-config/internal";
+import { canonicalToPublic, isHostJson } from "../src/host-config/host";
 import {
   AUTH_CHALLENGE_ACTIONS,
   AUTH_CHALLENGE_POLICY_DEFAULTS,
@@ -610,6 +612,14 @@ describe("canonicalizeHostConfigV2 — validation", () => {
     expect(() => canonicalizeHostConfigV2(base({ temperature: NaN }))).toThrow(
       /temperature must be finite/
     );
+  });
+
+  it.each([true, false])("round-trips widget listing %s independently of reads", (serverResourcesList) => {
+    const mcpAppsOverrides = { serverResources: !serverResourcesList, serverResourcesList };
+    const saved = canonicalizeHostConfigV2(base({
+      mcpProfile: { profileVersion: 1, apps: { mcpAppsOverrides } },
+    }));
+    expect(saved.mcpProfile?.apps?.mcpAppsOverrides).toEqual(mcpAppsOverrides);
   });
 
   it("rejects an unknown mcpAppsOverrides key (typo defense)", () => {
@@ -1419,12 +1429,32 @@ describe("canonicalizeHostConfigV2 — tightening (Stage B)", () => {
 });
 
 describe("canonicalizeHostConfigV2 — harness field", () => {
+  it("pins distinct desktop and phone apps without reusing template IDs", async () => {
+    const ids = ["claude", "chatgpt"].flatMap((vendor) =>
+      ["macos", "windows", "android", "ios"].map((os) => `${vendor}-${os}-app`)
+    );
+    expect([...APP_HARNESS_IDS].sort()).toEqual(ids.sort());
+    const hashes = new Set([await hash(base({}))]);
+    const snapshot = canonicalToPublic(canonicalizeHostConfigV2(base()));
+    expect(isHostJson(snapshot)).toBe(true);
+    for (const harness of APP_HARNESS_IDS) {
+      expect(isHostJson({ ...snapshot, harness })).toBe(false);
+      expect(isHostJson({ ...snapshot, agentLoop: harness })).toBe(false);
+      const config = base({ harness });
+      const saved = canonicalizeHostConfigV2(config);
+      expect(saved.harness).toBe(harness);
+      expect(() => canonicalToPublic(saved)).toThrow("Choose another client");
+      hashes.add(await hash(config));
+    }
+    expect(hashes.size).toBe(ids.length + 1);
+  });
+
   it("rejects an unknown harness id (closed-enum guard)", () => {
     // Untyped (JS) callers must not persist a value the runtime can't honor.
     // `pi` is a plausible-but-unregistered runtime — not in HARNESS_IDS.
     expect(() =>
       canonicalizeHostConfigV2(base({ harness: "pi" as never }))
-    ).toThrow(/harness must be/);
+    ).toThrow(/^hostConfigV2: harness must be one of (?!.*-app).*"codex"/);
   });
 
   it.each(["claude-code", "codex"] as const)(
@@ -1605,4 +1635,36 @@ describe("canonicalizeHostConfigV2 — skillSelection", () => {
       )
     ).toThrow(/skillSelection\.skillIds entries must be non-empty strings/);
   });
+});
+
+it("preserves delivery independently of acceptance and leaves legacy profiles sparse", async () => {
+  const profile = (delivery?: boolean) =>
+    base({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: {
+          mcpAppsOverrides: {
+            updateModelContext: true,
+            ...(delivery !== undefined ? { contextDelivery: delivery } : {}),
+          },
+        },
+      },
+    });
+  const overrides = (delivery?: boolean) =>
+    canonicalizeHostConfigV2(profile(delivery)).mcpProfile?.apps?.mcpAppsOverrides;
+  expect(overrides()).toEqual({ updateModelContext: true });
+  expect(overrides(false)).toEqual({ updateModelContext: true, contextDelivery: false });
+  expect(await hash(profile(false))).not.toBe(await hash(profile(true)));
+});
+
+it("preserves explicit message declarations and leaves unknown types unset", () => {
+  const messageContent = { text: true, audio: false };
+  const config = canonicalizeHostConfigV2({
+    ...base(),
+    mcpProfile: {
+      profileVersion: 1,
+      apps: { mcpAppsOverrides: { messageContent } },
+    },
+  });
+  expect(config.mcpProfile?.apps?.mcpAppsOverrides?.messageContent).toEqual(messageContent);
 });

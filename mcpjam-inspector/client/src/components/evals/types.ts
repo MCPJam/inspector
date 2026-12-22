@@ -4,6 +4,7 @@ import type {
   RequestedModelSelection,
 } from "@mcpjam/sdk/browser";
 import type { CaseSource } from "@mcpjam/sdk/contract";
+import type { PlatformJudgeResults } from "@mcpjam/sdk/platform";
 import type {
   EvalSuiteFileCaseImport,
   SuiteGatePolicyV1,
@@ -15,7 +16,10 @@ import type {
   EvalTraceBlobV1,
   EvalTraceBrowserInteractionStepView,
 } from "@/shared/eval-trace";
-import type { EvalStreamToolCall } from "@/shared/eval-stream-events";
+import type {
+  EvalStreamToolCall,
+  QuickRunExecutionSummary,
+} from "@/shared/eval-stream-events";
 import type {
   EvalMatchOptions,
   Predicate,
@@ -207,6 +211,7 @@ export type RunClientDescriptor = {
 };
 
 export type EvalSuiteConfigTest = {
+  evalScenarioRevisionId?: string;
   title: string;
   query: string;
   /** Persisted cases use models; singular fields support older snapshots. */
@@ -258,6 +263,8 @@ export type EvalSuiteEnvironmentTarget = {
   serverAttachmentId?: string;
   /** The server group's live server names. */
   serverNames: string[];
+  /** Stored names of deleted servers in this environment's group, if any. */
+  deletedServerNames?: string[];
   /** Pinned plugin versions, which contribute more servers at launch. */
   pluginVersionCount: number;
   /** The sandbox image the environment pins, if any. */
@@ -267,6 +274,7 @@ export type EvalSuiteEnvironmentTarget = {
 };
 
 export type EvalSuite = {
+  defaultAcceptancePolicy?: "expectedOutcome";
   _id: string;
   accounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   createdBy: string;
@@ -479,6 +487,8 @@ export type EvalServerAttachment = {
   name: string;
   serverIds: string[];
   resolvedServerNames: string[];
+  /** Stored names of deleted servers in this group, if any. */
+  deletedServerNames?: string[];
   /** A live suite, journey, or environment still uses it; delete would fail. */
   inUse?: boolean;
 };
@@ -600,10 +610,18 @@ export type EvalIterationUsage = {
 };
 export type EvalIteration = {
   _id: string;
+  /**
+   * Where this iteration stands with each judge, as the platform decides it.
+   * Absent from a platform that predates it, and from reads that don't carry it.
+   */
+  judges?: PlatformJudgeResults;
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
+    evalScenarioRevisionId?: string;
+    acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
     caseKey?: string;
+    judgeConfigOverride?: EvalJudgeConfigOverride;
     title: string;
     query: string;
     provider: string;
@@ -648,6 +666,9 @@ export type EvalIteration = {
     probeConfig?: import("@/shared/probe-config").ProbeConfig;
   };
   suiteRunId?: string;
+  environmentRef?: { environmentId: string; revision: number };
+  quickRunEnvironment?: { hostId: string; effectiveModelId: string };
+  executionVenue?: "hosted" | "local";
   /**
    * `comparisonKey` of the selection this iteration ran with: the bare model
    * id for a default selection. Absent on older backends — read it through
@@ -663,6 +684,8 @@ export type EvalIteration = {
   startedAt?: number;
   iterationNumber: number;
   updatedAt: number;
+  /** When execution ended; read it through `iterationFinishedAt`. */
+  finishedAt?: number;
   blob?: string;
   /**
    * PR-4 R6: present on iterations whose transcript was written via the
@@ -714,6 +737,8 @@ export type EvalIteration = {
    * an em dash rather than a currency amount.
    */
   usage?: EvalIterationUsage;
+  /** The questions, approvals and clicks the iteration took (KES-1125). */
+  effort?: import("@mcpjam/sdk/contract").IterationEffort;
   /**
    * What this iteration actually ran on (backend `lib/executionRecord.ts`):
    * resolved model, rail and connection, harness runtime, effective settings,
@@ -774,13 +799,17 @@ export type CompareRunRecord = {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "unavailable";
   /**
    * When `status === "running"` and there is no iteration yet, true if this run
    * replaces a prior completed/failed attempt (user hit Retry or re-ran compare).
    */
   isRetrying?: boolean;
   iteration: EvalIteration | null;
+  quickRunExecutionSummary?: QuickRunExecutionSummary;
+  quickRunCompareRunId?: string;
+  quickRunCompareAnchorIterationId?: string | null;
   error?: string | null;
   startedAt: number | null;
   completedAt: number | null;
@@ -988,6 +1017,8 @@ export type EvalRunAccountIdentity = {
 };
 
 export type EvalSuiteRun = {
+  manualSkills?: { serverId: string; excludedUris: string[] };
+  experimentOrigin?: unknown;
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;
@@ -1009,6 +1040,7 @@ export type EvalSuiteRun = {
   configRevision: string;
   configSnapshot: {
     tests: EvalSuiteConfigTest[];
+    journeyReference?: { serverId: string; version: string };
     environment: {
       servers: string[];
       serverBindings?: Array<{
@@ -1096,6 +1128,12 @@ export type EvalSuiteRun = {
     scripts?: import("./code-grading/code-grading-values").SuiteScripts;
     grading?: import("./code-grading/code-grading-values").SuiteGrading;
     codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
+    /**
+     * The budgets this run froze at launch. Carried by the selected run's
+     * full snapshot (`getTestSuiteRun`), not by list rows; absent on runs
+     * launched before budgets were frozen.
+     */
+    executionBudgets?: import("@mcpjam/sdk/contract").ResolvedExecutionBudgets;
     /**
      * This run is the REWRITE arm of a description experiment. The catalog
      * snapshot stays the original; this marker is the only record of the
@@ -1375,6 +1413,9 @@ export type EvalSuiteRun = {
     skipped: number;
   };
   goalCompletionStatus?: "pending" | "completed" | "failed";
+  goalCompletionErrorCode?: string;
+  goalCompletionStageFanout?: "pending" | "completed" | "failed";
+  metadataAttributionStageFanout?: "pending" | "completed" | "failed";
   goalCompletion?: {
     summary: string;
     generatedAt: number;
@@ -1406,6 +1447,7 @@ export type EvalSuiteRun = {
        * non-answer rather than a low grade.
        */
       status?: "scored" | "error" | "skipped";
+      errorCode?: string;
       /** The rubric this verdict was graded against. */
       rubricHash?: string;
       rubricSource?: "expected_output" | "assertions" | "suite_criteria";
@@ -1668,6 +1710,7 @@ export type CommitGroup = {
 /** A history row is deliberately not a full run: snapshots are fetched on selection. */
 export type EvalSuiteRunListItem = Pick<
   EvalSuiteRun,
+  | "experimentOrigin"
   | "_id"
   | "_creationTime"
   | "suiteId"
@@ -1711,6 +1754,8 @@ export type EvalSuiteRunListItem = Pick<
   | "runInsightsStatus"
   | "serverQualityStatus"
   | "goalCompletionStatus"
+  | "goalCompletionStageFanout"
+  | "metadataAttributionStageFanout"
 > & {
   configSnapshot: Pick<
     EvalSuiteRun["configSnapshot"],
@@ -1726,6 +1771,8 @@ export type EvalSuiteRunListItem = Pick<
 
 /** One-case suite launch, with the same transient setup as the suite sheet. */
 export type CaseRunLaunchOptions = {
+  manualSkills?: { serverId: string; excludedUris: string[] };
+  idempotencyKey?: string;
   caseLaunchId?: string;
   runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   iterationOverride?: number;
@@ -1733,4 +1780,6 @@ export type CaseRunLaunchOptions = {
   ephemeralEnvironment?: boolean;
   throwOnFailure?: boolean;
   suiteOverride?: EvalSuite;
+  /** Only `frozen` is ever sent; a live run leaves it out. */
+  mode?: "frozen";
 };

@@ -30,7 +30,7 @@ import { GATEWAY_API_LABELS } from "./gateway-connection";
  * admission gates, and the client pickers, so a picker never offers what the
  * server would refuse.
  */
-import type { Harness } from "@mcpjam/sdk/host-config/internal";
+import type { RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 import evidenceTable from "./harness-model-support-evidence.json" with { type: "json" };
 
 export type HarnessModelSupportStatus = "supported" | "unsupported" | "unknown";
@@ -137,7 +137,7 @@ export const HARNESS_PINNED_VERSIONS = {
   "opencode": HARNESS_DESCRIPTORS["opencode"].runtimeVersion,
   "claude-web": HARNESS_DESCRIPTORS["claude-web"].runtimeVersion,
   "chatgpt-web": HARNESS_DESCRIPTORS["chatgpt-web"].runtimeVersion,
-} as const satisfies Record<Harness, string | null>;
+} as const satisfies Record<RunnableHarness, string | null>;
 
 /** The pinned runtime version for a harness id, or undefined when the harness
  *  is unknown or its version is not pinned. */
@@ -146,7 +146,7 @@ export function harnessPinnedVersion(harnessId: string): string | undefined {
     HARNESS_PINNED_VERSIONS,
     harnessId,
   )
-    ? (HARNESS_PINNED_VERSIONS[harnessId as Harness] ?? undefined)
+    ? (HARNESS_PINNED_VERSIONS[harnessId as RunnableHarness] ?? undefined)
     : undefined;
 }
 

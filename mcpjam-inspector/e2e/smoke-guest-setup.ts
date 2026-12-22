@@ -2,6 +2,7 @@ import { request, type FullConfig } from "@playwright/test";
 import { chmod, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sanitizeGuestSessionFailureDetails } from "../shared/guest-session-failure";
 
 /** Inherited by workers when they reload the config in their own process. */
 export function smokeGuestStorageFile(pid = process.pid) {
@@ -12,42 +13,70 @@ export function smokeGuestStorageFile(pid = process.pid) {
   ));
 }
 
+export function usesSmokeGuest(target = process.env.PLAYWRIGHT_BASE_URL) {
+  return !target || new URL(target).origin === "https://staging.mcpjam.com";
+}
+
 /** Fresh browser contexts reuse one guest cookie instead of minting per test. */
 export default async function smokeGuestSetup(config: FullConfig) {
-  if (process.env.PLAYWRIGHT_BASE_URL) return;
-  const { baseURL, storageState } = config.projects[0].use;
+  if (!usesSmokeGuest()) return;
+  const { baseURL, storageState, extraHTTPHeaders } = config.projects[0].use;
   if (!baseURL || typeof storageState !== "string")
-    throw new Error(
-      "Smoke tests require a local base URL and storage-state file.",
-    );
+    throw new Error("Smoke tests require a base URL and storage-state file.");
   const origin = new URL(baseURL).origin;
+  const deployed = !!process.env.PLAYWRIGHT_BASE_URL;
+  if (deployed && !usesSmokeGuest(origin))
+    throw new Error("Unexpected deployed smoke target.");
   const client = await request.newContext({
     baseURL,
-    extraHTTPHeaders: { Origin: origin },
-    storageState: {
-      cookies: [],
-      origins: [
-        {
-          origin,
-          localStorage: [
+    extraHTTPHeaders: { ...(deployed ? extraHTTPHeaders : {}), Origin: origin },
+    storageState: deployed
+      ? undefined
+      : {
+          cookies: [],
+          origins: [
             {
-              name: "mcpjam.local-access",
-              value:
-                process.env.MCPJAM_SESSION_TOKEN ??
-                "playwright-local-access-credential",
+              origin,
+              localStorage: [
+                {
+                  name: "mcpjam.local-access",
+                  value:
+                    process.env.MCPJAM_SESSION_TOKEN ??
+                    "playwright-local-access-credential",
+                },
+              ],
             },
           ],
         },
-      ],
-    },
   });
   let saved = false;
   try {
-    const response = await client.post("/api/web/guest-session", { data: {} });
-    if (!response.ok())
+    const proof = deployed && process.env.STAGING_GUEST_PROOF;
+    const response = await client.post("/api/web/guest-session", {
+      ...(proof ? { headers: { "x-mcpjam-staging-proof": proof } } : {}),
+      data: {},
+      maxRedirects: 0,
+    });
+    if (!response.ok()) {
+      let cause = "";
+      if (proof && response.status() === 503) {
+        const body = await response.json().catch(() => null);
+        const details = sanitizeGuestSessionFailureDetails(body?.details);
+        if (details) {
+          cause = `; ${details.reason}`;
+          if (details.upstreamStatus) cause += ` ${details.upstreamStatus}`;
+        }
+      }
       throw new Error(
-        `Smoke guest setup was refused (HTTP ${response.status()}).`,
+        `Smoke guest setup was refused (HTTP ${response.status()}${cause}).`,
       );
+    }
+    if (
+      proof &&
+      response.headers()["x-mcpjam-staging-attempt"] !==
+        `${process.env.GITHUB_RUN_ID}:${process.env.GITHUB_RUN_ATTEMPT}`
+    )
+      throw new Error("Staging did not confirm isolated guest capacity.");
     await client.storageState({ path: storageState });
     await chmod(storageState, 0o600);
     saved = true;

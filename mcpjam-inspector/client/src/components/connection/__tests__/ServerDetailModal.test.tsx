@@ -327,12 +327,13 @@ describe("ServerDetailModal", () => {
     expect(footer.style.visibility).toBe("hidden");
   });
 
-  it("uses overflow-y-auto for non-configuration tabs", async () => {
-    const toolsData = {
+  it("bounds the Tools layout while keeping other overlay tabs scrollable", async () => {
+    const toolsData: ListToolsResultWithMetadata = {
       tools: [
         {
           name: "search",
           description: "Searches documents",
+          inputSchema: { type: "object" },
           _meta: { write: false, "ui.resourceUri": "ui://widget/search" },
         },
       ],
@@ -341,23 +342,22 @@ describe("ServerDetailModal", () => {
           "ui.resourceUri": "ui://widget/search",
         },
       },
-    } as unknown as ListToolsResultWithMetadata;
+    };
     mockListTools.mockResolvedValue(toolsData);
 
-    // Overview tab uses overflow-y-auto for scrolling
+    // Authorization keeps the shared overlay scrolling behavior.
     const { unmount } = render(
       <ServerDetailModal {...defaultProps} defaultTab="authorization" />
     );
 
-    const overviewPanel = document.querySelector(
+    const authorizationPanel = document.querySelector(
       '[role="tabpanel"][data-state="active"]'
     );
-    expect(overviewPanel).toBeInTheDocument();
-    expect(overviewPanel?.className).toContain("overflow-y-auto");
+    expect(authorizationPanel).toBeInTheDocument();
+    expect(authorizationPanel?.className).toContain("overflow-y-auto");
     unmount();
 
-    // Tools Metadata tab also uses overflow-y-auto
-    // In real usage the modal remounts via key prop, so we render fresh
+    // Tools owns its scroll containers so the catalog stays in view.
     render(<ServerDetailModal {...defaultProps} defaultTab="tools-metadata" />);
 
     await waitFor(() => {
@@ -365,12 +365,16 @@ describe("ServerDetailModal", () => {
         '[role="tabpanel"][data-state="active"]'
       );
       expect(toolsPanel).toBeInTheDocument();
-      expect(toolsPanel?.className).toContain("overflow-y-auto");
+      expect(toolsPanel?.className).toContain("overflow-hidden");
+      expect(toolsPanel?.className).not.toContain("overflow-y-auto");
     });
-    expect(await screen.findByText("search")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("searchbox", { name: "Search tools" })
+    ).toBeInTheDocument();
   });
 
   it("shows tool metadata for connected non-app servers", async () => {
+    const user = userEvent.setup();
     mockListTools.mockResolvedValue({
       tools: [
         {
@@ -389,13 +393,17 @@ describe("ServerDetailModal", () => {
 
     render(<ServerDetailModal {...defaultProps} defaultTab="tools-metadata" />);
 
-    await waitFor(() => {
-      expect(screen.getByText("search")).toBeInTheDocument();
-    });
+    expect(
+      await screen.findByRole("heading", { name: "search" })
+    ).toBeInTheDocument();
     expect(
       screen.queryByText("Connect to view tools metadata")
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Search tool")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Metadata" }));
+    expect(screen.getByTestId("metadata-value-title")).toHaveTextContent(
+      '"Search tool"',
+    );
+    expect(screen.getByTestId("metadata-value-write")).toHaveTextContent("false");
   });
 
   it("shows a connect prompt in overview when the server is disconnected", () => {
@@ -412,7 +420,7 @@ describe("ServerDetailModal", () => {
     ).toBeInTheDocument();
   });
 
-  it("uses the non-interactive reconnect path when toggling on from the detail modal", () => {
+  it("allows interactive OAuth fallback when toggling on from the detail modal", () => {
     const onReconnect = vi.fn().mockResolvedValue(undefined);
     render(
       <ServerDetailModal
@@ -425,7 +433,56 @@ describe("ServerDetailModal", () => {
     fireEvent.click(screen.getByRole("switch"));
 
     expect(onReconnect).toHaveBeenCalledWith("test-server", {
-      allowInteractiveOAuthFlow: false,
+      allowInteractiveOAuthFlow: true,
+    });
+  });
+
+  it("allows interactive OAuth fallback when toggling on an OAuth server with existing tokens", () => {
+    const onReconnect = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ServerDetailModal
+        {...defaultProps}
+        server={createServer({
+          connectionStatus: "failed",
+          useOAuth: true,
+          oauthTokens: {
+            access_token: "stale-token",
+            token_type: "Bearer",
+          },
+        })}
+        onReconnect={onReconnect}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("switch"));
+
+    expect(onReconnect).toHaveBeenCalledWith("test-server", {
+      allowInteractiveOAuthFlow: true,
+    });
+  });
+
+  it("allows interactive OAuth fallback when clicking Reconnect in the configuration footer", () => {
+    const onReconnect = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ServerDetailModal
+        {...defaultProps}
+        defaultTab="configuration"
+        server={createServer({
+          connectionStatus: "connected",
+          useOAuth: true,
+          oauthTokens: {
+            access_token: "stale-token",
+            token_type: "Bearer",
+          },
+        })}
+        onReconnect={onReconnect}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+
+    expect(onReconnect).toHaveBeenCalledWith("test-server", {
+      allowInteractiveOAuthFlow: true,
     });
   });
 
@@ -1201,9 +1258,9 @@ describe("ServerDetailModal", () => {
       />
     );
 
-    await waitFor(() => {
-      expect(screen.getByText("search")).toBeInTheDocument();
-    });
+    expect(
+      await screen.findByRole("heading", { name: "search" })
+    ).toBeInTheDocument();
 
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter" });
 

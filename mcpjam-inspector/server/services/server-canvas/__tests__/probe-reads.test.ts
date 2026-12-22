@@ -170,12 +170,25 @@ describe("read failures", () => {
     const { summaries } = run({
       read: async (uri) => {
         if (uri.startsWith("skill://")) return skillFile(uri);
-        throw new ProtocolError(-32603, "boom");
+        throw new ProtocolError(-32002, "Resource not found");
       },
     });
     const apps = byId(await summaries)["apps-ui-resources"];
     expect(apps?.values).toMatchObject({ readCount: 0, readFailures: 2 });
     expect(apps?.checks).toMatchObject({ "apps:ui-resources-readable": "failed" });
+  });
+
+  it("does not grade a UI read the server failed with an internal error", async () => {
+    // -32603 says nothing about the resource, so readability was not observed.
+    const { summaries } = run({
+      read: async (uri) => {
+        if (uri.startsWith("skill://")) return skillFile(uri);
+        throw new ProtocolError(-32603, "boom");
+      },
+    });
+    const apps = byId(await summaries)["apps-ui-resources"];
+    expect(apps?.values).toMatchObject({ readCount: 0, readFailures: 2 });
+    expect(Object.keys(apps?.checks ?? {})).not.toContain("apps:ui-resources-readable");
   });
 
   it("abandons events/list on a closed connection and fails it on an error answer", async () => {

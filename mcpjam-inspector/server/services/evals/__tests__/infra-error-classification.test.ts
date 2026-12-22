@@ -425,6 +425,16 @@ describe("classifyEvalInfraError — harness producers", () => {
     ).toMatchObject({ class: "sandbox", layer: "sandbox", retryable: false });
   });
 
+  it("excludes a sleeping sandbox even when setup returns 409", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "sandbox_setup",
+        code: "sandbox_asleep",
+        httpStatus: 409,
+      }),
+    ).toMatchObject({ class: "sandbox", layer: "sandbox", retryable: false });
+  });
+
   it("a setup refusal of THIS request (400/403/404/409/422) is never infra", () => {
     for (const httpStatus of [400, 403, 404, 409, 422]) {
       expect(
@@ -792,11 +802,79 @@ describe("resolveIterationInfraError", () => {
   });
 });
 
+describe("classifyEvalInfraError — a provider that will not take payment (402)", () => {
+  // OpenRouter answers 402 when the account paying for the call is short,
+  // including "This request would exceed your available credits given your
+  // current in-flight requests". The server under test never sees the call.
+  it("is our provider account on our platform endpoint: provider_unavailable, retried", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "backend_model",
+        endpoint: "platform",
+        code: "provider_error",
+        httpStatus: 402,
+      }),
+    ).toEqual({
+      class: "provider_unavailable",
+      layer: "model",
+      retryable: true,
+      code: "provider_error",
+      httpStatus: 402,
+    });
+  });
+
+  it("is the customer's own provider account on their key: account_limit, not retried", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "backend_model",
+        endpoint: "byok_hosted",
+        code: "provider_error",
+        httpStatus: 402,
+      }),
+    ).toMatchObject({ class: "account_limit", layer: "model", retryable: false });
+    expect(
+      classifyEvalInfraError({
+        source: "provider_call",
+        endpoint: "byok_hosted",
+        httpStatus: 402,
+      }),
+    ).toMatchObject({ class: "account_limit", layer: "model", retryable: false });
+  });
+
+  it("reaches the run as the hosted turn records it, with the endpoint the runner stamps", () => {
+    // What the stream handler attached on Jamroom: no endpoint of its own.
+    expect(
+      resolveIterationInfraError(
+        {
+          iterationError: "This request would exceed your available credits",
+          errorInfra: {
+            source: "backend_model",
+            code: "provider_error",
+            httpStatus: 402,
+          },
+        },
+        "platform",
+      ),
+    ).toMatchObject({ class: "provider_unavailable", httpStatus: 402 });
+  });
+
+  it("stays unclassified on a customer-controlled endpoint", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "provider_call",
+        endpoint: "customer_hosted",
+        httpStatus: 402,
+      }),
+    ).toBeUndefined();
+  });
+});
+
 describe("classifyEvalInfraError — a web client turn that stopped on the vendor's page", () => {
   it.each([
     ["needs_sign_in", "auth", "platform", false],
     ["plan_limit", "account_limit", "platform", false],
     ["turn_running", "capacity", "platform", true],
+    ["grant_refused", "capacity", "platform", true],
     ["page_changed", "provider_unavailable", "platform", false],
     ["send_ambiguous", "provider_unavailable", "platform", false],
     ["driver", "sandbox", "sandbox", true],

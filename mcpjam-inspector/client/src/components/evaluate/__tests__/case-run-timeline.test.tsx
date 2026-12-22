@@ -31,6 +31,35 @@ const chooseFilter = async (filter: "Client" | "Model", option: string) => {
   await user.click(screen.getByRole("option", { name: option, exact: true }));
 };
 describe("CaseRunTimeline", () => {
+  it("excludes saved setup failures without hiding active iterations", async () => {
+    const stalled: EvalIteration = {
+      ...iteration("stalled", "codex", "pending", 30000),
+      status: "setup_failed",
+      resultSource: "reported",
+    };
+    const timeline = (...rows: EvalIteration[]) => (
+      <CaseRunTimeline
+        caseTitle="Case"
+        selectedIterationId={stalled._id}
+        onSelect={vi.fn()}
+        iterations={[stalled, ...rows]}
+      >
+        Evidence
+      </CaseRunTimeline>
+    );
+    const { rerender } = render(timeline(iteration("pass", "model", "passed", 100)));
+    expect(screen.getByText("1/1")).toBeVisible();
+    expect(screen.getByText("Setup failed")).toBeVisible();
+    expect(screen.queryByText("Running")).toBeNull();
+    rerender(timeline(iteration("active", "model", "pending", 0)));
+    expect(screen.getByText("Running")).toBeVisible();
+    expect(screen.getByText("0/1")).toBeVisible();
+    rerender(timeline());
+    expect(screen.getByText("Passed").parentElement).toHaveTextContent("—");
+    await userEvent.click(screen.getByTestId("case-run-row"));
+    expect(screen.getByTestId("case-run-status")).toHaveTextContent("Setup failed");
+  });
+
   it("sorts newest first independently of status, with stable time ties", () => {
     const trials = [
       { ...iteration("old", "model", "pending", 0), createdAt: 1, iterationNumber: 1 },

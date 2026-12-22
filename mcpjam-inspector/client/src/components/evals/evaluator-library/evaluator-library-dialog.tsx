@@ -17,11 +17,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@mcpjam/design-system/dialog";
-import { ArrowLeft, Library } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatCriterion } from "@/shared/predicate-kinds";
+import { ROLE_LEGEND } from "../suite-scorer-table-model";
 import { CUSTOM_JUDGE_COST_COPY } from "./custom-judges-model";
 import {
   EvaluatorLibraryBrowse,
@@ -53,7 +54,15 @@ type MethodEditorActions = {
   onDirtyChange: (dirty: boolean) => void;
 };
 
-type LibraryProps = {
+export type LibraryAuthoring = {
+  methods: MethodAvailability;
+  render: (
+    method: EvaluatorMethod,
+    actions: MethodEditorActions,
+  ) => ReactNode;
+};
+
+type SuiteLibraryProps = {
   suite: LibrarySuiteParts;
   support: LibrarySupport;
   /** Saves the addition, or says why it could not. */
@@ -62,12 +71,14 @@ type LibraryProps = {
   judgeLimit: number;
   /** Why the suite will not run the questions or judges a preset adds. */
   pause: { questions?: string; judges?: string };
-  authoring: {
-    methods: MethodAvailability;
-    render: (
-      method: EvaluatorMethod,
-      actions: MethodEditorActions,
-    ) => ReactNode;
+  authoring: LibraryAuthoring;
+};
+
+type CaseLibraryProps = {
+  authoring: LibraryAuthoring;
+  placement: {
+    description: string;
+    scopedTrigger?: { ariaLabel: string; className: string };
   };
 };
 
@@ -77,30 +88,41 @@ type LibraryView =
 const DEFAULT_FILTERS: LibraryFilters = { category: "all", search: "" };
 
 const SAVED_STATUS = "Added to your unsaved changes. Save settings to keep it.";
+const EMPTY_SUITE: LibrarySuiteParts = { predicates: [], questions: [], judges: [] };
 
 /**
  * Opens the evaluator library from suite settings. Adding an evaluator hands
- * what the suite does not have yet to `onAdd`, which saves it like "Add
- * assertion" does. Renders nothing unless the evaluator-library flag is on
- * and this deployment can add a preset or author an evaluator.
+ * what the suite does not have yet to `onAdd`. Keep assertion authoring
+ * available while the library is disabled or unavailable.
  */
-export function EvaluatorLibraryButton(props: LibraryProps) {
+export function EvaluatorLibraryButton({
+  fallback = null,
+  singleDraft,
+  ...props
+}: SuiteLibraryProps & {
+  fallback?: ReactNode;
+  singleDraft?: (authoring: LibraryAuthoring) => ReactNode;
+}) {
   const enabled = useEvaluatorLibraryEnabled();
   const anyAuthorable =
     LIBRARY_EVALUATORS.some((e) => isAuthorable(e, props.support)) ||
     Object.values(props.authoring.methods).some((reason) => reason === null);
-  if (!enabled || !anyAuthorable) return null;
+  if (!enabled) return fallback;
+  if (singleDraft) return singleDraft(props.authoring);
+  if (!anyAuthorable) return fallback;
   return <EvaluatorLibraryDialog {...props} />;
 }
 
-function EvaluatorLibraryDialog({
-  suite,
-  support,
-  onAdd,
-  judgeLimit,
-  pause,
-  authoring,
-}: LibraryProps) {
+export function CaseEvaluatorLibraryButton(props: CaseLibraryProps) {
+  return <EvaluatorLibraryDialog {...props} />;
+}
+
+function EvaluatorLibraryDialog(props: SuiteLibraryProps | CaseLibraryProps) {
+  const placement = "placement" in props ? props.placement : null;
+  const suiteOptions = "suite" in props ? props : null;
+  const { authoring } = props;
+  const suite = suiteOptions?.suite ?? EMPTY_SUITE;
+  const scoped = placement?.scopedTrigger;
   const [open, setOpen] = useState(false);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [view, setView] = useState<LibraryView | null>(null);
@@ -112,7 +134,9 @@ function EvaluatorLibraryDialog({
   );
   const headingRef = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const available = LIBRARY_EVALUATORS.filter((e) => isAuthorable(e, support));
+  const available = suiteOptions
+    ? LIBRARY_EVALUATORS.filter((e) => isAuthorable(e, suiteOptions.support))
+    : LIBRARY_EVALUATORS;
   const selected =
     view?.type === "preset"
       ? available.find((e) => e.id === view.id)
@@ -168,14 +192,17 @@ function EvaluatorLibraryDialog({
   // The same checks the suite edit makes, so Add is never offered for an
   // edit that would be refused.
   const getAddDisabledReason = (evaluator: LibraryEvaluator) => {
+    if (!suiteOptions) return "Add presets from Suite settings.";
     const { questions, judges } = missingParts(evaluator, suite);
     return (
       questionsWithAdded(suite.questions ?? [], questions).refused ??
-      judgesWithAdded(suite.judges ?? [], judges, judgeLimit).refused
+      judgesWithAdded(suite.judges ?? [], judges, suiteOptions.judgeLimit).refused
     );
   };
   const add = (evaluator: LibraryEvaluator) => {
-    if (!getAddDisabledReason(evaluator)) onAdd(missingParts(evaluator, suite));
+    if (suiteOptions && !getAddDisabledReason(evaluator)) {
+      suiteOptions.onAdd(missingParts(evaluator, suite));
+    }
   };
   return (
     <Dialog
@@ -186,7 +213,7 @@ function EvaluatorLibraryDialog({
           return;
         }
         setOpen(true);
-        setView(null);
+        setView(scoped ? { type: "method", method: "assertions" } : null);
         setDirty(false);
         setStatus(null);
         setFilters(DEFAULT_FILTERS);
@@ -194,19 +221,22 @@ function EvaluatorLibraryDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="outline">
-          <Library aria-hidden />
-          From library
+        <Button
+          type="button"
+          size="sm"
+          variant={scoped ? "outline" : "default"}
+          aria-label={scoped?.ariaLabel}
+          className={scoped?.className}
+        >
+          <Plus className="size-3.5" aria-hidden />
+          Add evaluator
         </Button>
       </DialogTrigger>
       <DialogContent
-        className={cn(
-          "max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0",
-          method ? "sm:max-w-2xl" : "h-[48rem] sm:max-w-[58rem]",
-        )}
+        className="h-[48rem] max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-[58rem]"
         onEscapeKeyDown={(event) => {
           // Escape steps back to the library before it closes the dialog.
-          if (browsing) return;
+          if (browsing || scoped) return;
           event.preventDefault();
           requestLeave("back");
         }}
@@ -218,7 +248,7 @@ function EvaluatorLibraryDialog({
               "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3",
           )}
         >
-          {method ? backButton : null}
+          {method && !scoped ? backButton : null}
           {method ? (
             <span
               className={cn(
@@ -234,6 +264,7 @@ function EvaluatorLibraryDialog({
           </DialogTitle>
           <DialogDescription>
             {selected?.question ??
+              (scoped || browsing ? placement?.description : undefined) ??
               method?.description ??
               "Choose what to check on each iteration."}
           </DialogDescription>
@@ -246,19 +277,21 @@ function EvaluatorLibraryDialog({
             {status}
           </p>
         </DialogHeader>
-        <div className={browsing ? "grid min-h-0" : "hidden"}>
-          <EvaluatorLibraryBrowse
-            evaluators={available}
-            suite={suite}
-            filters={filters}
-            onFiltersChange={setFilters}
-            methods={authoring.methods}
-            onMethod={(method) => show({ type: "method", method })}
-            onOpen={(id) => show({ type: "preset", id })}
-            onAdd={add}
-            getAddDisabledReason={getAddDisabledReason}
-          />
-        </div>
+        {!scoped ? (
+          <div className={browsing ? "grid min-h-0" : "hidden"}>
+            <EvaluatorLibraryBrowse
+              evaluators={available}
+              suite={suite}
+              filters={filters}
+              onFiltersChange={setFilters}
+              methods={authoring.methods}
+              onMethod={(method) => show({ type: "method", method })}
+              onOpen={(id) => show({ type: "preset", id })}
+              onAdd={add}
+              getAddDisabledReason={getAddDisabledReason}
+            />
+          </div>
+        ) : null}
         {selected ? (
           <div
             key={selected.id}
@@ -268,7 +301,7 @@ function EvaluatorLibraryDialog({
             <EvaluatorDetail
               evaluator={selected}
               inSuite={isInSuite(selected, suite)}
-              pause={pause}
+              pause={suiteOptions?.pause}
               onAdd={() => add(selected)}
               addDisabledReason={getAddDisabledReason(selected)}
             />
@@ -284,6 +317,10 @@ function EvaluatorLibraryDialog({
           ) : (
             authoring.render(method.value, {
               close: (saved) => {
+                if (placement && saved) {
+                  leave("close");
+                  return;
+                }
                 goBack();
                 if (saved) setStatus(SAVED_STATUS);
               },
@@ -302,7 +339,9 @@ function EvaluatorLibraryDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>Discard this draft?</AlertDialogTitle>
             <AlertDialogDescription>
-              It has not been added to the suite yet.
+              {placement
+                ? "It has not been added to the case yet."
+                : "It has not been added to the suite yet."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -331,15 +370,15 @@ function EvaluatorDetail({
 }: {
   evaluator: LibraryEvaluator;
   inSuite: boolean;
-  pause: LibraryProps["pause"];
+  pause?: SuiteLibraryProps["pause"];
   onAdd: () => void;
   addDisabledReason?: string;
 }) {
   const reasonId = useId();
   const showReason = addDisabledReason && !inSuite;
   const notes = [
-    evaluator.questions?.length ? pause.questions : undefined,
-    evaluator.judges?.length ? pause.judges : undefined,
+    evaluator.questions?.length ? pause?.questions : undefined,
+    evaluator.judges?.length ? pause?.judges : undefined,
   ].filter((note): note is string => Boolean(note));
   return (
     <div className="flex flex-col gap-4">
@@ -360,7 +399,9 @@ function EvaluatorDetail({
                 goal-completion judge.
               </span>
             </span>
-            <span className="text-xs text-muted-foreground">Advisory</span>
+            <span className="text-xs text-muted-foreground">
+              {ROLE_LEGEND.advisory.label}
+            </span>
           </li>
         ))}
         {taggedJudges(evaluator).map((j) => (
@@ -377,7 +418,9 @@ function EvaluatorDetail({
                 {CUSTOM_JUDGE_COST_COPY}
               </span>
             </span>
-            <span className="text-xs text-muted-foreground">Advisory</span>
+            <span className="text-xs text-muted-foreground">
+              {ROLE_LEGEND.advisory.label}
+            </span>
           </li>
         ))}
         {evaluator.checks.map((check) => (
@@ -387,7 +430,8 @@ function EvaluatorDetail({
           >
             {formatCriterion({ predicate: check })}
             <span className="text-xs text-muted-foreground">
-              {check.role === "advisory" ? "Advisory" : "Required"}
+              {ROLE_LEGEND[check.role === "advisory" ? "advisory" : "required"]
+                .label}
             </span>
           </li>
         ))}

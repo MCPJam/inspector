@@ -125,3 +125,20 @@ describe("run mode", () => {
     expect("mode" in runner).toBe(false);
   });
 });
+
+describe("launch case limit key", () => {
+  it("keys a launch by its resolved project, whether or not the request named it", async () => {
+    // One Run all must share one admission line even if only some of its
+    // requests carry the project.
+    const { runner: named } = await launch(undefined, {
+      projectId: "project-1",
+      runGroupId: "group-1",
+    });
+    vi.clearAllMocks();
+    const { runner: omitted } = await launch(undefined, {
+      runGroupId: "group-1",
+    });
+    expect(named.caseJobKey).toBe("project-1:suite-1:group-1");
+    expect(omitted.caseJobKey).toBe(named.caseJobKey);
+  });
+});

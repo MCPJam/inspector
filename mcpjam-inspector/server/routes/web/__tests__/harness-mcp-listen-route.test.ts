@@ -75,7 +75,7 @@ const postAs = (proxyToken: string, body: unknown) =>
   });
 const post = (body: unknown) => postAs(token(), body);
 
-/** An upstream of its own: one listen handle, closed when the relay ends it. */
+/** A dedicated upstream with one listen handle and no wire-ID callback. */
 function ownUpstream() {
   let settle: (cause: "local" | "graceful" | "remote") => void = () => {};
   const handle = {
@@ -100,7 +100,8 @@ function ownUpstream() {
 
 describe("subscriptions/listen", () => {
   it("streams the upstream acknowledgment, and the harness's cancel closes the upstream listen", async () => {
-    const res = await post({
+    const runToken = token();
+    const res = await postAs(runToken, {
       jsonrpc: "2.0",
       id: 41,
       method: "subscriptions/listen",
@@ -119,7 +120,7 @@ describe("subscriptions/listen", () => {
       },
     });
 
-    const cancel = await post({
+    const cancel = await postAs(runToken, {
       jsonrpc: "2.0",
       method: "notifications/cancelled",
       params: { requestId: 41 },

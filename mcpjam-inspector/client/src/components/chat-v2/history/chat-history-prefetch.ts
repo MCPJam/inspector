@@ -18,6 +18,7 @@ import {
   type ChatHistoryDetailResponse,
 } from "@/lib/apis/web/chat-history-api";
 import { fetchArtifact } from "@/lib/artifact-urls";
+import { WebApiError } from "@/lib/apis/web/base";
 
 const TTL_MS = 30_000;
 
@@ -60,6 +61,22 @@ export function getCachedChatHistoryDetail(params: {
   detailCache.set(key, { promise, expiresAt: Date.now() + TTL_MS });
   promise.catch(() => detailCache.delete(key));
   return promise;
+}
+
+export async function getLinkedChatHistoryDetail(
+  params: { chatSessionId: string; projectId?: string },
+  recoverStoppedChat: (chatSessionId: string) => Promise<boolean>,
+): Promise<ChatHistoryDetailResponse> {
+  const recovery = recoverStoppedChat(params.chatSessionId);
+  try {
+    return await getCachedChatHistoryDetail(params);
+  } catch (error) {
+    // A first stopped turn can still be saving when the URL is restored.
+    if (error instanceof WebApiError && error.status === 404 && await recovery) {
+      return getCachedChatHistoryDetail(params);
+    }
+    throw error;
+  }
 }
 
 export function getCachedBlobJson(url: string): Promise<unknown> {

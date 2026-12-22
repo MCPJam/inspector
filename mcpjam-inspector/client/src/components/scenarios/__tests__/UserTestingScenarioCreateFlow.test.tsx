@@ -62,6 +62,7 @@ const {
 // The harness × model picker locks read each host's config; these tests mock
 // convex/react without that query, so the reads answer "not known yet".
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));
@@ -713,6 +714,15 @@ describe("UserTestingScenarioCreateFlow — a setup with no servers", () => {
     expect(
       screen.queryByTestId("user-testing-create-servers-required"),
     ).not.toBeInTheDocument();
+  });
+
+  it("never defaults to a newer app client without a driver", () => {
+    hostListState.hosts = [
+      { hostId: "app", name: "Native", runtime: "claude-ios-app", serverCount: 2, updatedAt: 99 },
+      { hostId: "host-2", name: "Loaded", serverCount: 2, updatedAt: 1 },
+    ];
+    renderFlow();
+    expect(screen.getByTestId("user-testing-create-clients-picker")).toHaveTextContent("Loaded");
   });
 
   it("never lands the default on the broken client when a runnable one exists", () => {

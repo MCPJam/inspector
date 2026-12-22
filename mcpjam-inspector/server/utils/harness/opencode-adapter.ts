@@ -10,9 +10,11 @@
  * gateway's own name as is). Title and compaction agents use that same model
  * so the broker never needs to admit a second model.
  */
+import { OPENCODE_EVAL_BRIDGE, REQUIRED_OPENCODE_SESSION, withOpenCodeResumeGuard } from "./opencode-resume.js";
 import type { HarnessV1 } from "@ai-sdk/harness";
 import { createOpenCode } from "@ai-sdk/harness-opencode";
 import type { HarnessCreateArgs } from "./registry.js";
+import { withOpenCodePluginConfig } from "./opencode-bootstrap/plugin-config.js";
 import { toOpenCodeNativeModel } from "./runtime-model-ids.js";
 
 // Host-tool MCP requests stay open across a human approval. The runtime's
@@ -31,7 +33,7 @@ const OWN_SKILLS_ONLY = { OPENCODE_DISABLE_EXTERNAL_SKILLS: "1" };
 export function createOpenCodeHarness(
   args: Pick<
     HarnessCreateArgs,
-    "modelId" | "auth" | "upstream" | "startupTimeoutMs"
+    "modelId" | "auth" | "upstream" | "startupTimeoutMs" | "openCodeEval"
   >,
 ) {
   const nativeModel = toOpenCodeNativeModel(args.modelId, args.upstream);
@@ -53,18 +55,29 @@ export function createOpenCodeHarness(
         : {}),
     },
   });
-  return withOwnSkillsOnly(harness);
+  const getBootstrap = harness.getBootstrap?.bind(harness);
+  if (!getBootstrap) throw new Error("The pinned OpenCode runtime has no bootstrap recipe.");
+  const pluginConfiguredHarness = {
+    ...harness,
+    async getBootstrap(...bootstrapArgs: Parameters<typeof getBootstrap>) {
+      return withOpenCodePluginConfig(await getBootstrap(...bootstrapArgs));
+    },
+  };
+  return withOwnSkillsOnly(
+    withOpenCodeResumeGuard(pluginConfiguredHarness),
+    args.openCodeEval,
+  );
 }
 
 /** Every process the adapter spawns starts with {@link OWN_SKILLS_ONLY}: the
  *  bridge, which passes its environment on to the OpenCode server it starts. */
-function withOwnSkillsOnly<T extends HarnessV1>(harness: T): T {
+function withOwnSkillsOnly<T extends HarnessV1>(harness: T, evalSession?: HarnessCreateArgs["openCodeEval"]): T {
   return {
     ...harness,
     doStart(options) {
       return harness.doStart({
         ...options,
-        sandboxSession: withSpawnEnv(options.sandboxSession),
+        sandboxSession: withSpawnEnv(options.sandboxSession, evalSession),
       });
     },
   };
@@ -82,17 +95,22 @@ function withOwnSkillsOnly<T extends HarnessV1>(harness: T): T {
  * its keys or checks its prototype, and the proxy would answer each of those
  * as an empty object. Re-check this when the adapter version changes.
  */
-function withSpawnEnv<S extends object>(session: S): S {
+function withSpawnEnv<S extends object>(session: S, evalSession?: HarnessCreateArgs["openCodeEval"]): S {
   return new Proxy(Object.create(null) as S, {
     get(_, key) {
       const value = Reflect.get(session, key);
       if (key === "restricted" && typeof value === "function")
-        return () => withSpawnEnv(value.call(session));
+        return () => withSpawnEnv(value.call(session), evalSession);
       if (key === "spawn" && typeof value === "function")
         return (request: { env?: Record<string, string> }) =>
           value.call(session, {
             ...request,
-            env: { ...request.env, ...OWN_SKILLS_ONLY },
+            env: {
+              ...request.env,
+              ...OWN_SKILLS_ONLY,
+              [OPENCODE_EVAL_BRIDGE]: evalSession ? "1" : "0",
+              [REQUIRED_OPENCODE_SESSION]: evalSession?.resumeSessionId ?? "",
+            },
           });
       return typeof value === "function" ? value.bind(session) : value;
     },

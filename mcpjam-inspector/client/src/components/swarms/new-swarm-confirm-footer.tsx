@@ -1,23 +1,18 @@
 /**
- * The bottom of the Confirm step: the conversation total, the sponsored split,
- * the last launch error and the Back / Continue row. The step decides every
- * number and passes `launchDisabled`. A launch-blocked reason is also
- * Continue's tooltip, so it disables Continue here too.
+ * The conversation total and sponsorship estimate, launch feedback and actions.
  */
 import { Loader2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { DisabledReasonTooltip } from "@mcpjam/design-system/tooltip";
-import { SwarmFundingSummary } from "@/components/swarms/swarm-funding-summary";
-import type { SwarmFundingPreviewState } from "@/hooks/use-swarm-funding-preview";
+import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
 
 export function NewSwarmConfirmFooter({
   personaTotal,
-  environmentCount,
-  reusedCount,
   conversationCount,
-  fundingState,
-  requestedRuns,
-  pendingGoals,
+  judge,
+  sponsoredConversations,
+  requestLimits,
   fundingNotice,
   errorMessage,
   launching,
@@ -27,69 +22,74 @@ export function NewSwarmConfirmFooter({
   onContinue,
 }: {
   personaTotal: number;
-  /** At least 1; the equation names environments only when there are several. */
-  environmentCount: number;
-  reusedCount: number;
   conversationCount: number;
-  fundingState: SwarmFundingPreviewState;
-  requestedRuns: number;
-  pendingGoals: number;
+  judge: ReactNode;
+  sponsoredConversations: number;
+  requestLimits?: ReactNode;
   fundingNotice: string | null;
   errorMessage: string | null;
   launching: boolean;
-  /** Shown as Continue's tooltip; any reason also disables it. */
+  /** Shown as Start swarm's tooltip; any reason also disables it. */
   launchBlockedReason: string | null;
   launchDisabled: boolean;
   onBack: () => void;
   onContinue: () => void;
 }) {
+  const unlimitedCredits = useUnlimitedCredits();
   return (
     <>
       <div
-        className="flex items-baseline justify-between gap-4 rounded-xl border border-border bg-muted/20 px-4 py-3"
+        className="grid rounded-lg border border-border bg-card sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
         data-testid="new-swarm-conversation-total"
       >
-        <div>
-          <p
-            className="text-sm text-muted-foreground"
-            data-testid="new-swarm-conversation-equation"
-          >
-            Across{" "}
-            <strong className="font-semibold tabular-nums text-foreground">
-              {personaTotal}
-            </strong>{" "}
-            {personaTotal === 1 ? "persona" : "personas"}
-            {environmentCount > 1 ? (
-              <>
-                {" "}
-                and{" "}
-                <strong className="font-semibold tabular-nums text-foreground">
-                  {environmentCount}
-                </strong>{" "}
-                environments
-              </>
-            ) : null}
-          </p>
-          {reusedCount > 0 ? (
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              Reused goals are counted at the iterations already saved on them.
+        <div className="flex items-stretch gap-3 px-4 py-3 sm:gap-4">
+          <div className="min-w-0">
+            <p>
+              <span className="block text-2xl font-medium leading-none tabular-nums">
+                {conversationCount.toLocaleString()}
+              </span>{" "}
+              <span className="mt-1 block text-xs text-foreground">
+                {conversationCount === 1 ? "Conversation" : "Conversations"}
+              </span>
+            </p>
+            <p
+              className="mt-1 text-xs text-foreground"
+              data-testid="new-swarm-conversation-personas"
+            >
+              Across {personaTotal.toLocaleString()}{" "}
+              {personaTotal === 1 ? "persona" : "personas"}
+            </p>
+          </div>
+          {!unlimitedCredits && sponsoredConversations > 0 ? (
+            <p
+              className="min-w-0 border-s border-border ps-3 sm:ps-4"
+              data-testid="new-swarm-sponsored-coverage"
+            >
+              <span className="block text-2xl font-medium leading-none tabular-nums text-[color:color-mix(in_oklch,var(--success)_51%,var(--card-foreground))] dark:text-[color:color-mix(in_oklch,var(--success)_71%,var(--card-foreground))]">
+                {sponsoredConversations.toLocaleString()}
+              </span>{" "}
+              <span className="mt-1 block text-xs text-foreground">
+                Covered by MCPJam
+              </span>
             </p>
           ) : null}
         </div>
-        <p className="shrink-0 font-mono text-xl font-semibold tabular-nums">
-          {conversationCount.toLocaleString()}
-          <span className="ml-1 font-sans text-xs font-normal text-muted-foreground">
-            conversations
-          </span>
-        </p>
+        <div className="relative flex min-w-0 items-center before:pointer-events-none before:absolute before:inset-x-4 before:top-0 before:border-t before:border-border sm:before:inset-y-3 sm:before:start-0 sm:before:end-auto sm:before:border-s sm:before:border-t-0">
+          {judge}
+        </div>
       </div>
 
-      <SwarmFundingSummary
-        state={fundingState}
-        requestedRuns={requestedRuns}
-        pendingGoals={pendingGoals}
-        notice={fundingNotice}
-      />
+      {requestLimits}
+
+      {!unlimitedCredits && fundingNotice ? (
+        <p
+          role="alert"
+          className="text-sm leading-relaxed text-foreground"
+          data-testid="new-swarm-funding-notice"
+        >
+          {fundingNotice}
+        </p>
+      ) : null}
 
       {errorMessage ? (
         <p role="alert" className="text-sm leading-relaxed text-destructive">

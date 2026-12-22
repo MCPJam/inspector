@@ -1,4 +1,8 @@
 import { driveClientControl, type ScriptedClientAction } from "./browser-harness/drive-client-control";
+import { ModelInputGate, OUTSIDE_APP } from "./browser-harness/model-input-gate";
+import { appDocument, scriptedTarget } from "./browser-harness/app-frames";
+import { listWorkspaceEntries, openWorkspaceEntry, workspaceEntryFor, type WorkspaceEntry } from "./browser-harness/host-controls";
+import { DEFAULT_BROWSER_HOST_CAPABILITIES } from "./browser-host-capabilities.js";
 import { MAX_RECORDED_APP_BROWSER_STEPS } from "@mcpjam/sdk/contract";
 import { HarnessViewDocument } from "./browser-harness/view-document.js";
 import { VIEW_ACTION_TIMEOUT_MS } from "./webmcp-view/action-queue.js";
@@ -9,7 +13,8 @@ import { McpAppViewTools, type ViewToolCallRecord } from "./mcp-app-view-tools.j
 import { WEBMCP_RELAY_SOURCE } from "./webmcp-view/webmcp-relay-source.js";
 import { WEBMCP_VIEW_POLYFILL_JS } from "./webmcp-view/webmcp-view-polyfill.js";
 import { randomUUID } from "node:crypto";
-import type { MCPClientManager, MCPReadResourceResult } from "@mcpjam/sdk";
+import { WidgetNetworkObservation, rehearseVisibleResult } from "./browser-harness/reviewer-rehearsal.js";
+import type { EmulatorWidgetReceipt, MCPClientManager, MCPReadResourceResult } from "@mcpjam/sdk";
 import { isCallToolResultError } from "@mcpjam/sdk";
 import { MODEL_CONTEXT_POLICY_DEFAULTS } from "@mcpjam/sdk/host-config/internal";
 import {
@@ -60,11 +65,9 @@ import type {
   BrowserContext,
   Frame,
   FrameLocator,
-  Locator,
   Page,
 } from "playwright";
 import type {
-  ElementLocator,
   ScriptedStep,
   StepAssertion,
 } from "@/shared/scripted-steps";
@@ -87,7 +90,7 @@ import { HOSTED_MODE } from "../config";
 import { isBlockedEgressHost } from "./hosted-egress-guard";
 import { logger } from "./logger";
 import {
-  isVisibleToModelOnly,
+  isWidgetToolBlocked,
   RESOURCE_READS_DISABLED_MESSAGE,
 } from "@mcpjam/sdk/widget-runtime";
 
@@ -137,6 +140,7 @@ export interface WidgetRenderObservation {
   screenshotBase64?: string;
   consoleErrors?: string[];
   blockedRequests?: string[];
+  networkObservation?: EmulatorWidgetReceipt["network"];
   /** `ui/message` follow-ups a widget emitted DURING render (auto-send-on-
    *  render). The runner drains these as model-continuation turns. Distinct
    *  from render-time tool calls, which are not action results and are dropped. */
@@ -195,22 +199,22 @@ export interface BrowserActionResult {
   screenshotBase64?: string;
   widgetToolCalls: WidgetToolCall[];
   elapsedMs: number;
+  appFollowUpQueued?: true;
   /**
    * Set when a budget/limit forced a no-op. One of `"no_rendered_widget"`,
    * `"step_budget_exceeded"` (per-widget step cap hit — widget force-dismissed),
-   * or `"screenshot_budget_exceeded"` (per-iteration screenshot cap hit — widget
-   * left mounted).
+   * `"screenshot_budget_exceeded"` (per-iteration screenshot cap hit — widget
+   * left mounted), or `"outside_app"` (the input would land outside the App).
    */
   note?: string;
 }
 
-/** Playwright frame selector for the single mounted widget iframe (host-page.ts
- *  mounts it under `#mcpjam-widget-root`). */
-const WIDGET_IFRAME_SELECTOR = "#mcpjam-widget-root iframe:not([hidden])";
 const MAX_RETAINED_WIDGETS = 12;
 /** Per-step Playwright action/assertion timeout. Bounds a failing locator so a
  *  bad selector fails the step instead of hanging the whole run. */
 const SCRIPTED_STEP_TIMEOUT_MS = 4_000;
+/** Why a widget check's host click on a sidebar or side panel entry fails. */
+export const WIDGET_CHECK_OPENS_NO_APP = "A widget check can't open an App from the sidebar. Open it from a script or persona step.";
 
 /** Result of one scripted interaction step (PR: Widget interaction checks). */
 export interface ScriptedStepResult {
@@ -326,7 +330,10 @@ type ResourceReadParams = Parameters<MCPClientManager["readResource"]>[1];
 
 export interface McpAppBrowserHarnessOptions {
   enableViewTools?: boolean;
+  observeWidgetNetwork?: boolean;
   onViewToolCall?: (call: ViewToolCallRecord) => void;
+  /** Admit a host-accepted `ui/message` to the owning session queue. */
+  onFollowUp?: (text: string, signal?: AbortSignal) => Promise<void> | void;
   /** Current host transcript/appearance. Pure data; never an execution callback. */
   getWorkspacePresentation?: () => HarnessPresentation;
   onWorkspaceIntent?: (intent: RunWorkspaceIntent) => Promise<void>;
@@ -336,6 +343,8 @@ export interface McpAppBrowserHarnessOptions {
     serverId: string,
     name: string,
     args: Record<string, unknown>,
+    isCurrentView?: () => boolean,
+    widgetId?: string,
   ) => Promise<unknown>;
   /** Read through the authenticated connection that produced the widget. */
   readResource: (
@@ -356,6 +365,7 @@ export interface McpAppBrowserHarnessOptions {
     Promise<Array<"model" | "app"> | undefined>;
   /** Host capabilities advertised in ui/initialize. Sensible default below. */
   hostCapabilities?: Record<string, unknown>;
+  blockModelOnlyCalls?: boolean;
   hostInfo?: { name: string; version: string };
   viewport?: { width: number; height: number };
   budgets?: Partial<HarnessBudgets>;
@@ -386,20 +396,6 @@ function framesEqual(a: Buffer | null, b: Buffer | null): boolean {
   return !!a && !!b && a.length === b.length && a.equals(b);
 }
 
-// SEP-1865 host capabilities are declared as OBJECTS (an empty `{}` means
-// "supported"), not booleans — the guest's ui/initialize schema rejects
-// booleans. Empty objects are still truthy, so the capability gating in
-// `registerHostBridgeHandlers` (which checks `caps.message` etc.) is unaffected.
-const DEFAULT_HOST_CAPABILITIES = {
-  message: {},
-  openLinks: {},
-  serverTools: {},
-  serverResources: {},
-  logging: {},
-  updateModelContext: {},
-  downloadFile: {},
-} as const;
-
 interface MountedWidget {
   resourceUri?: string;
   serverId: string;
@@ -413,6 +409,7 @@ export class McpAppBrowserHarness {
       this.viewDocument.ownsHostUrl(source.frame.url());
   }
   private readonly viewDocument = new HarnessViewDocument();
+  private readonly modelInput = new ModelInputGate();
   private readonly workspaceRecorder = new PluginWorkspaceRecorder();
   private readonly opts: McpAppBrowserHarnessOptions;
   private readonly budgets: HarnessBudgets;
@@ -466,6 +463,7 @@ export class McpAppBrowserHarness {
   }
   private consoleErrors: string[] = [];
   private blockedRequests: string[] = [];
+  private widgetNetwork?: WidgetNetworkObservation;
   private readonly appCalls = new AppCallCollector<WidgetToolCall>();
   /** In-flight app->host RPC count, so an action waits for slow tool calls. */
   private pendingRpcCount = 0;
@@ -498,6 +496,8 @@ export class McpAppBrowserHarness {
   private videoBytes: Buffer | null = null;
   /** SSRF guard's private-network tier (see {@link isBlockedEgressHost}). */
   private readonly blockPrivateNetworks: boolean;
+  private readonly pendingFollowUpReceipts = new Map<Promise<void>, AbortController>();
+  private followUpAdmissionsAborted = false;
 
   readonly viewTools: McpAppViewTools;
   constructor(opts: McpAppBrowserHarnessOptions) {
@@ -512,12 +512,74 @@ export class McpAppBrowserHarness {
       mount: () => { const viewId = this.getMountedWidgetId(); const mount = viewId ? this.mounted.get(viewId) : null; return viewId && mount ? { viewId, serverId: mount.serverId, resourceUri: mount.resourceUri } : null; },
       dismiss: id => this.unmount(id),
       beginAction: (viewId) => { this.appCalls.begin(viewId); this.followUpBuffer = []; },
-      drain: async () => ({ widgetToolCalls: (await this.drainAfterAction()).records, followUps: this.followUpBuffer.splice(0) }),
+      drain: async (followUpSignal) => {
+        const { records: widgetToolCalls } = await this.drainAfterAction();
+        if (followUpSignal) await this.waitForFollowUpReceipts(followUpSignal, false);
+        return { widgetToolCalls, followUps: this.followUpBuffer.splice(0) };
+      },
     });
   }
 
   hasRenderedWidget(): boolean {
     return this.mounted.size > 0;
+  }
+
+  async waitForFollowUpReceipts(signal?: AbortSignal, cancelOnAbort = true): Promise<boolean> {
+    while (true) {
+      if (signal?.aborted) {
+        if (cancelOnAbort) this.cancelPendingFollowUpReceipts(signal);
+        return false;
+      }
+      const pagePending = this.page?.evaluate(() =>
+        (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
+          .__mcpjamHarness.waitForPendingFollowUps(),
+      ) ?? Promise.resolve();
+      const pending = Promise.all([
+        pagePending,
+        ...this.pendingFollowUpReceipts.keys(),
+      ]);
+      if (!signal) {
+        await pending;
+      } else {
+        const completed = await new Promise<boolean>((resolve, reject) => {
+          const onAbort = () => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(false);
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          if (signal.aborted) {
+            onAbort();
+            return;
+          }
+          void pending.then(
+            () => {
+              signal.removeEventListener("abort", onAbort);
+              resolve(true);
+            },
+            (error: unknown) => {
+              signal.removeEventListener("abort", onAbort);
+              reject(error);
+            },
+          );
+        });
+        if (!completed) {
+          if (cancelOnAbort) this.cancelPendingFollowUpReceipts(signal);
+          return false;
+        }
+      }
+      if (signal?.aborted) {
+        if (cancelOnAbort) this.cancelPendingFollowUpReceipts(signal);
+        return false;
+      }
+      if (this.pendingFollowUpReceipts.size === 0) return true;
+    }
+  }
+
+  private cancelPendingFollowUpReceipts(signal: AbortSignal): void {
+    this.followUpAdmissionsAborted = true;
+    for (const controller of this.pendingFollowUpReceipts.values()) {
+      controller.abort(signal.reason);
+    }
   }
 
   /** Wall-clock the replay recording started, or `null` before launch. The
@@ -604,6 +666,14 @@ export class McpAppBrowserHarness {
     while (this.clientDecisionPending) await this.clientDecisionPending;
   }
 
+  async rehearseReadOnlyCase(tool: string, expected: string | undefined, invoke: () => Promise<{ text: string; successful: boolean }>, signal: AbortSignal) {
+    await this.ensureLaunched(signal);
+    signal.throwIfAborted();
+    if (!this.page || this.mounted.size || !this.viewDocument.ownsHostUrl(this.page.url())) throw new Error("Reviewer rehearsals require an isolated emulator page.");
+    const state = await rehearseVisibleResult(this.page, tool, expected, invoke);
+    return { state, screenshot: await this.captureScreenshot() };
+  }
+
   async showWorkspace(controlsOnly = false): Promise<void> {
     await this.ensureLaunched();
     const presentation = this.opts.getWorkspacePresentation?.() ?? {};
@@ -611,6 +681,19 @@ export class McpAppBrowserHarness {
       (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
         .__mcpjamHarness.updatePresentation(value, controls);
     }, { value: presentation, controls: controlsOnly });
+  }
+
+  /** The sidebar's and side panel's App entries, for the persona, a script or an agent step to open. */
+  workspaceEntries(): WorkspaceEntry[] {
+    const presentation = this.opts.getWorkspacePresentation?.();
+    return this.opts.canOpenWorkspaceApps && this.opts.onWorkspaceIntent && presentation?.sharedWorkspace && !this.closing
+      ? listWorkspaceEntries(presentation) : [];
+  }
+
+  /** The intent path a click on a sidebar or side panel entry takes, shared with host steps. */
+  private async openWorkspaceIntent(intent: RunWorkspaceIntent): Promise<void> {
+    await this.opts.onWorkspaceIntent?.(intent);
+    await this.showWorkspace(!this.retainsWidgets && this.clientControlReady);
   }
 
   async performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void> {
@@ -621,8 +704,9 @@ export class McpAppBrowserHarness {
     });
     try {
       await this.ensureLaunched(signal);
-      const sharedWorkspace = this.retainsWidgets;
-      if (!this.page || (!sharedWorkspace && this.mounted.size > 0)) {
+      // Never the model's page: a decision drawn beside its App is one its
+      // own clicks could make. Decisions go to a separate decision page.
+      if (!this.page || this.retainsWidgets || this.mounted.size > 0) {
         throw new Error("Client decisions require an isolated page.");
       }
       if (!this.clientControlReady) {
@@ -631,7 +715,7 @@ export class McpAppBrowserHarness {
         this.clientControlReady = true;
       }
       signal?.throwIfAborted();
-      await this.showWorkspace(!sharedWorkspace);
+      await this.showWorkspace(true);
       await driveClientControl(this.page, action, signal);
     } finally {
       this.clientDecisionPending = undefined;
@@ -757,6 +841,10 @@ export class McpAppBrowserHarness {
     });
 
     this.page = await this.context.newPage();
+    if (this.opts.observeWidgetNetwork) {
+      this.widgetNetwork = new WidgetNetworkObservation();
+      await this.widgetNetwork.listen(this.page);
+    }
     this.page.on("console", (msg) => {
       if (msg.type() === "error")
         pushBoundedDiagnostic(this.consoleErrors, msg.text());
@@ -776,7 +864,8 @@ export class McpAppBrowserHarness {
     if (this.retainsWidgets) await this.page.exposeBinding(
       "__mcpjamAppTab",
       async (source, payload: { workspaceId?: unknown; action?: unknown; id?: unknown }) => {
-        if (!this.isHostBindingSource(source) || this.closing || this.clientDecisionPending) return;
+        // Host chrome acts as the user, so it refuses while a model action runs.
+        if (!this.isHostBindingSource(source) || this.closing || this.clientDecisionPending || this.modelInput.acting) return;
         const workspace = this.opts.getWorkspacePresentation?.().sharedWorkspace;
         const { action, id } = payload ?? {};
         if (!workspace || payload.workspaceId !== workspace.id || typeof id !== "string" ||
@@ -797,7 +886,7 @@ export class McpAppBrowserHarness {
       await this.page.exposeBinding(
         "__mcpjamSessionIntent",
         async (source, payload: { workspaceId?: unknown; intent?: RunWorkspaceIntent }) => {
-          if (!this.isHostBindingSource(source) || this.closing || this.clientDecisionPending) return;
+          if (!this.isHostBindingSource(source) || this.closing || this.clientDecisionPending || this.modelInput.acting) return;
           const presentation = this.opts.getWorkspacePresentation?.();
           if (!presentation?.sharedWorkspace || payload?.workspaceId !== presentation.sharedWorkspace.id) return;
           const intent = payload.intent;
@@ -811,8 +900,7 @@ export class McpAppBrowserHarness {
           } else {
             return;
           }
-          await this.opts.onWorkspaceIntent?.(intent);
-          await this.showWorkspace(!this.retainsWidgets && this.clientControlReady);
+          await this.openWorkspaceIntent(intent);
         },
       );
     }
@@ -837,7 +925,7 @@ export class McpAppBrowserHarness {
           return { error: "widget not mounted" };
         }
         const capabilities =
-          this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
+          this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES;
         if (!capabilities.serverTools) {
           return { error: "Tool calls are disabled for this host" };
         }
@@ -847,6 +935,10 @@ export class McpAppBrowserHarness {
         let record: WidgetToolCall | undefined;
         try {
           const serverId = widget.serverId;
+          const isCurrentView = () =>
+            !this.closing &&
+            payload.widgetId === this.activeWidgetId &&
+            this.mounted.get(payload.widgetId) === widget;
           let visibility: Array<"model" | "app"> | undefined;
           try {
             visibility = await this.opts.resolveToolVisibility?.(serverId, payload.name);
@@ -860,10 +952,10 @@ export class McpAppBrowserHarness {
           if (this.closing || payload.widgetId !== this.activeWidgetId || this.mounted.get(payload.widgetId) !== widget) {
             return { error: "widget not mounted" };
           }
-          if (!(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).serverTools) {
+          if (!(this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES).serverTools) {
             return { error: "Tool calls are disabled for this host" };
           }
-          if (isVisibleToModelOnly({ ui: { visibility } })) {
+          if (isWidgetToolBlocked({ ui: { visibility } }, this.opts.blockModelOnlyCalls)) {
             return { error: `Tool "${payload.name}" is not callable by apps (visibility: model-only)` };
           }
           const startedAt = Date.now();
@@ -875,6 +967,8 @@ export class McpAppBrowserHarness {
               serverId,
               payload.name,
               payload.args,
+              isCurrentView,
+              payload.widgetId,
             );
             completeRecording(true);
             record = {
@@ -923,7 +1017,7 @@ export class McpAppBrowserHarness {
         if (!widget || this.closing)
           return { error: "Resource read owner is closed" };
         const capabilities =
-          this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
+          this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES;
         if (!capabilities.serverResources)
           return { error: RESOURCE_READS_DISABLED_MESSAGE };
         this.pendingRpcCount += 1;
@@ -957,7 +1051,7 @@ export class McpAppBrowserHarness {
         if (!this.mounted.has(payload.widgetId) || this.closing)
           throw new Error("App context owner is closed");
         const capabilities =
-          this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
+          this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES;
         if (!capabilities.updateModelContext)
           throw new Error("App context is unavailable");
         // Eval turns keep MCPJam's default budgets.
@@ -997,10 +1091,26 @@ export class McpAppBrowserHarness {
         if (!this.isHostBindingSource(source)) return;
         // Fail closed: ignore messages from a widget that isn't mounted.
         if (payload.widgetId !== this.activeWidgetId || !this.mounted.has(payload.widgetId) || this.closing || this.clientDecisionPending ||
-            !(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).message) return;
+            this.followUpAdmissionsAborted ||
+            !(this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES).message) return;
         const text =
           typeof payload.text === "string" ? payload.text.trim() : "";
-        if (text) this.followUpBuffer.push(text);
+        if (text) {
+          this.pendingRpcCount += 1;
+          const controller = new AbortController();
+          const receipt = Promise.resolve().then(async () => {
+            if (controller.signal.aborted) return;
+            await this.opts.onFollowUp?.(text, controller.signal);
+            if (!controller.signal.aborted) this.followUpBuffer.push(text);
+          });
+          this.pendingFollowUpReceipts.set(receipt, controller);
+          try {
+            await receipt;
+          } finally {
+            this.pendingFollowUpReceipts.delete(receipt);
+            this.pendingRpcCount -= 1;
+          }
+        }
       },
     );
 
@@ -1023,7 +1133,7 @@ export class McpAppBrowserHarness {
   /* ---- render ---- */
 
   renderWidget(input: RenderWidgetInput): Promise<WidgetRenderObservation> {
-    if (this.opts.enableViewTools && !this.renderReceipts.has(input.toolCallId)) this.viewTools.invalidate();
+    if (this.opts.enableViewTools && !this.renderReceipts.has(input.toolCallId)) this.viewTools.invalidate("replaced");
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(input))
       .digest("hex");
@@ -1138,6 +1248,7 @@ export class McpAppBrowserHarness {
     // the same iteration).
     this.consoleErrors = [];
     this.blockedRequests = [];
+    this.widgetNetwork?.begin();
     // Single widget per page: the in-page renderWidget disposes any prior
     // widget, so drop stale Node mount entries too. Otherwise after two
     // keepMounted renders, executeAction(oldToolCallId) would pass the mount
@@ -1207,7 +1318,7 @@ export class McpAppBrowserHarness {
           viewUrl,
           presentation: this.opts.getWorkspacePresentation?.(),
           hostCapabilities:
-            this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES,
+            this.opts.hostCapabilities ?? DEFAULT_BROWSER_HOST_CAPABILITIES,
           hostInfo: this.opts.hostInfo ?? {
             name: this.opts.getWorkspacePresentation?.()?.hostStyle === "chatgpt"
               ? "ChatGPT" : "mcpjam-eval-harness",
@@ -1265,10 +1376,10 @@ export class McpAppBrowserHarness {
       ({ blank, frame: paintedFrame } = await this.waitForWidgetPaint());
     }
     if (retain && pageResult.bridgeInitialized) {
-      blank = await this.widgetFrame().locator("body").evaluate<boolean, undefined>(
+      blank = await appDocument(page, input.toolCallId).then((app) => app.locator("body").evaluate<boolean, undefined>(
         "body => !body.innerText.trim() && ![...body.querySelectorAll('*:not(script):not(style)')].some(el => { const box = el.getBoundingClientRect(); return box.width > 1 && box.height > 1; })",
         undefined, { timeout: this.budgets.renderTimeoutMs },
-      ).catch(() => true);
+      )).catch(() => true);
     }
 
     let screenshotBase64: string | undefined;
@@ -1318,6 +1429,7 @@ export class McpAppBrowserHarness {
     return {
       ...base,
       status,
+      networkObservation: this.widgetNetwork?.finish(input.cspMeta, status === "rendered"),
       bridgeInitialized: pageResult.bridgeInitialized,
       screenshotBase64,
       consoleErrors: consoleErrors.length ? consoleErrors : undefined,
@@ -1406,13 +1518,13 @@ export class McpAppBrowserHarness {
   executeAction(input: {
     toolCallId: string;
     action: BrowserActionSpec;
-  }): Promise<BrowserActionResult> {
-    return this.viewTools.runAction(input.toolCallId, () => this.executeActionSerial(input), undefined,
+  }, followUpSignal?: AbortSignal): Promise<BrowserActionResult> {
+    return this.viewTools.runAction(input.toolCallId, () => this.modelInput.during(() => this.executeActionSerial(input, followUpSignal)), followUpSignal,
       this.retainsWidgets && this.mounted.has(input.toolCallId) ? () => this.selectMountedWidget(input.toolCallId) : undefined)
       .then((result) => this.withWorkspaceRecording(result));
   }
 
-  private async executeActionSerial(input: Parameters<McpAppBrowserHarness["executeAction"]>[0]): Promise<BrowserActionResult> {
+  private async executeActionSerial(input: Parameters<McpAppBrowserHarness["executeAction"]>[0], followUpSignal?: AbortSignal): Promise<BrowserActionResult> {
     const started = Date.now();
     const widget = this.mounted.get(input.toolCallId);
     if (!widget || !this.page) {
@@ -1445,29 +1557,35 @@ export class McpAppBrowserHarness {
           : "screenshot_budget_exceeded",
       };
     }
+    // The model acts in the App it sees, even one the persona hid.
+    await this.selectMountedWidget(input.toolCallId, true);
+    const action = await this.modelInput.admit(this.page, input.toolCallId, input.action);
+    // Refused input never reaches the page and costs the App no step.
+    if (!action) {
+      return { action: input.action, widgetToolCalls: [], screenshotBase64: await this.actionScreenshot(), elapsedMs: Date.now() - started, note: OUTSIDE_APP };
+    }
     widget.actionCount += 1;
     this.appCalls.begin(input.toolCallId);
     this.followUpBuffer = [];
 
-    await this.applyAction(input.action);
+    await this.applyAction(action);
     await this.settle();
 
     // The app->host round-trip (postMessage -> host bridge -> exposeBinding ->
     // Node -> back) is async across the CDP boundary, so a fixed settle tail is
     // racy. Debounce-collect until the tool-call buffer is stable (bounded).
     const { records: widgetToolCalls } = await this.drainAfterAction();
-    let screenshotBase64: string | undefined;
-    try {
-      screenshotBase64 = await this.captureScreenshot();
-    } catch {
-      /* leave undefined */
-    }
+    const screenshotBase64 = await this.actionScreenshot();
 
+    const followUpQueued = followUpSignal &&
+      await this.waitForFollowUpReceipts(followUpSignal, false) &&
+      this.followUpBuffer.length > 0;
     return {
       action: input.action,
       screenshotBase64,
       widgetToolCalls,
       elapsedMs: Date.now() - started,
+      ...(followUpQueued ? { appFollowUpQueued: true } : {}),
     };
   }
 
@@ -1481,48 +1599,6 @@ export class McpAppBrowserHarness {
       const control = workspace.getByRole("button", { name, exact: true });
       if ((await control.count()) === 1 && (await control.isVisible())) return name;
     }
-  }
-
-  /**
-   * The mounted widget's iframe content as a Playwright FrameLocator. Scripted
-   * selectors resolve INSIDE this frame, not the host page. The widget is the
-   * single iframe under `#mcpjam-widget-root` (host-page.ts) and carries
-   * `allow-same-origin`, so its same-origin srcdoc content is reachable.
-   */
-  private widgetFrame(): FrameLocator {
-    return this.page!.frameLocator(WIDGET_IFRAME_SELECTOR);
-  }
-
-  /** Build a Locator from a semantic locator bundle. Reference points are tried
-   *  in priority order testId → role → text → css; `nth` disambiguates matches. */
-  private resolveScriptedLocator(target: ElementLocator): Locator {
-    const frame = target.scope === "host"
-      ? this.page!.locator("#mcpjam-widget-root [data-app-host-chrome]")
-      : this.widgetFrame();
-    let loc: Locator;
-    if (target.testId) {
-      loc = frame.getByTestId(target.testId);
-    } else if (target.role) {
-      loc = frame.getByRole(
-        target.role.role as Parameters<FrameLocator["getByRole"]>[0],
-        {
-          ...(target.role.name !== undefined ? { name: target.role.name } : {}),
-          ...(target.role.exact !== undefined
-            ? { exact: target.role.exact }
-            : {}),
-        },
-      );
-    } else if (target.text) {
-      loc = frame.getByText(target.text);
-    } else if (target.css) {
-      loc = frame.locator(target.css);
-    } else {
-      // Schema/validators reject empty locators; defensive guard.
-      throw new Error(
-        "locator must specify at least one of role/text/css/testId",
-      );
-    }
-    return target.nth !== undefined ? loc.nth(target.nth) : loc;
   }
 
   /**
@@ -1540,7 +1616,23 @@ export class McpAppBrowserHarness {
     timeoutMs?: number;
     /** Ends the wait for the app's tool calls early, as an agent step's deadline does; calls still running are reported. */
     signal?: AbortSignal;
+    /** A widget check's step, which runs while its App's render, and maybe its launch, is still open. */
+    widgetCheck?: boolean;
   }): Promise<ScriptedStepResult> {
+    // A host step on a sidebar or side panel entry needs no mounted App, and
+    // stays out of the view queue, which the App it opens replaces.
+    const entry = workspaceEntryFor(this.workspaceEntries(), input.step);
+    if (entry && input.widgetCheck) {
+      // Opening it would queue behind the launch that is running this check.
+      return Promise.resolve({ step: input.step, ok: false, reason: WIDGET_CHECK_OPENS_NO_APP, widgetToolCalls: [], followUps: [], elapsedMs: 0 });
+    }
+    if (entry) {
+      return openWorkspaceEntry(input.step, entry, {
+        screenshotsLeft: () => this.screenshotCount < this.budgets.totalScreenshotsPerIteration,
+        open: (intent) => this.openWorkspaceIntent(intent),
+        screenshot: () => this.actionScreenshot(),
+      }).then((result) => this.withWorkspaceRecording(result));
+    }
     return this.viewTools.runAction(input.toolCallId, () => this.runScriptedStepSerial(input), undefined,
       this.retainsWidgets && this.mounted.has(input.toolCallId) ? () => this.selectMountedWidget(input.toolCallId) : undefined)
       .then((result) => this.withWorkspaceRecording(result));
@@ -1614,7 +1706,7 @@ export class McpAppBrowserHarness {
               step.target.nth !== undefined || step.clickType && step.clickType !== "left"
             ) throw new Error("The selected host control is unavailable.");
           }
-          const loc = this.resolveScriptedLocator(step.target);
+          const loc = await scriptedTarget(this.page, input.toolCallId, step.target);
           if (step.clickType === "double") await loc.dblclick({ timeout });
           else if (step.clickType === "right")
             await loc.click({ button: "right", timeout });
@@ -1623,7 +1715,7 @@ export class McpAppBrowserHarness {
         }
         case "type": {
           if (step.target.scope === "host") throw new Error("Host controls do not accept text input.");
-          const loc = this.resolveScriptedLocator(step.target);
+          const loc = await scriptedTarget(this.page, input.toolCallId, step.target);
           await loc.fill(step.text, { timeout });
           break;
         }
@@ -1643,6 +1735,7 @@ export class McpAppBrowserHarness {
           break;
         case "assert": {
           const verdict = await this.evaluateAssertion(
+            input.toolCallId,
             step.assertion,
             input.priorWidgetToolCalls ?? [],
             timeout,
@@ -1661,15 +1754,10 @@ export class McpAppBrowserHarness {
     await this.settle();
     const { records: stepCalls, earlier, running } = await this.drainAfterAction(input.signal);
     const appCallWaitMs = Date.now() - actedAt;
-    // `ui/message` follow-ups land via a fire-and-forget binding; settle() +
-    // drainAfterAction give them time to arrive, then we splice this step's.
+    // The session drain waits for the in-page forwarding promise before it
+    // consumes this step's admitted follow-ups.
     const followUps = this.followUpBuffer.splice(0);
-    let screenshotBase64: string | undefined;
-    try {
-      screenshotBase64 = await this.captureScreenshot();
-    } catch {
-      /* leave undefined */
-    }
+    const screenshotBase64 = await this.actionScreenshot();
 
     return {
       step,
@@ -1686,13 +1774,14 @@ export class McpAppBrowserHarness {
   }
 
   private async evaluateAssertion(
+    toolCallId: string,
     assertion: StepAssertion,
     priorWidgetToolCalls: WidgetToolCall[],
     timeout: number,
   ): Promise<{ ok: boolean; reason?: string }> {
     switch (assertion.type) {
       case "textVisible": {
-        const loc = this.widgetFrame().getByText(assertion.text).first();
+        const loc = (await appDocument(this.page!, toolCallId)).getByText(assertion.text).first();
         const ok = await loc
           .waitFor({ state: "visible", timeout })
           .then(() => true)
@@ -1702,7 +1791,7 @@ export class McpAppBrowserHarness {
           : { ok: false, reason: `text not visible: "${assertion.text}"` };
       }
       case "elementVisible": {
-        const loc = this.resolveScriptedLocator(assertion.target).first();
+        const loc = (await scriptedTarget(this.page!, toolCallId, assertion.target)).first();
         const ok = await loc
           .waitFor({ state: "visible", timeout })
           .then(() => true)
@@ -1710,7 +1799,7 @@ export class McpAppBrowserHarness {
         return ok ? { ok: true } : { ok: false, reason: "element not visible" };
       }
       case "elementHidden": {
-        const loc = this.resolveScriptedLocator(assertion.target).first();
+        const loc = (await scriptedTarget(this.page!, toolCallId, assertion.target)).first();
         const ok = await loc
           .waitFor({ state: "hidden", timeout })
           .then(() => true)
@@ -1720,7 +1809,7 @@ export class McpAppBrowserHarness {
           : { ok: false, reason: "element is visible (expected hidden)" };
       }
       case "inputValue": {
-        const loc = this.resolveScriptedLocator(assertion.target).first();
+        const loc = (await scriptedTarget(this.page!, toolCallId, assertion.target)).first();
         try {
           const actual = await loc.inputValue({ timeout });
           return actual === assertion.equals
@@ -1830,6 +1919,16 @@ export class McpAppBrowserHarness {
     return this.encodeScreenshot(png);
   }
 
+  /** The frame after an action or step; one that can't be captured leaves the result without it. */
+  private async actionScreenshot(): Promise<string | undefined> {
+    try {
+      return await this.captureScreenshot();
+    } catch (error) {
+      logger.debug("Action screenshot unavailable", { errorName: error instanceof Error ? error.name : typeof error });
+      return undefined;
+    }
+  }
+
   /**
    * Encode an already-captured PNG frame to a base64 image within the byte
    * budget, re-shooting as progressively lower-quality JPEG only if the PNG is
@@ -1877,11 +1976,8 @@ export class McpAppBrowserHarness {
    */
   async captureSnapshot(toolCallId?: string): Promise<WidgetSnapshot> {
     const capturedAt = Date.now();
-    const mounted =
-      toolCallId !== undefined
-        ? this.mounted.get(toolCallId)
-        : this.mounted.size > 0;
-    if (!mounted || !this.page) {
+    const appId = toolCallId ?? this.activeWidgetId;
+    if (appId === null || !this.mounted.has(appId) || !this.page) {
       return {
         mode: "a11y",
         tree: "",
@@ -1891,10 +1987,11 @@ export class McpAppBrowserHarness {
       };
     }
     if (toolCallId) await this.selectMountedWidget(toolCallId);
-    const frame = this.widgetFrame();
+    let frame: FrameLocator;
     let tree = "";
     let truncated = false;
     try {
+      frame = await appDocument(this.page, appId);
       tree = await frame
         .locator("body")
         .ariaSnapshot({ timeout: SCRIPTED_STEP_TIMEOUT_MS });
@@ -2144,6 +2241,6 @@ interface HarnessPageApi {
   renderWidget: (opts: unknown) => Promise<HarnessPageRenderResult>;
   dismissWidget: (widgetId: string) => boolean;
   selectWidget: (widgetId: string) => boolean;
-  isBlank: (widgetId: string) => boolean;
+  waitForPendingFollowUps: () => Promise<void>;
   updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
 }

@@ -768,12 +768,11 @@ export async function runInputRequiredOperation<TResult = unknown>(
   });
 
   while (leg.status === "input_required") {
+    options.signal?.throwIfAborted();
     state = leg.state;
-    // A state-only round (no embedded requests) is an immediate retry — there
-    // is nothing to collect, so the collector is not invoked.
+    // A state-only round retries immediately. A collector abort propagates as
+    // an error without submitting a decline.
     const hasPending = Object.keys(state.pendingInputRequests).length > 0;
-    // Local-pending window: an abort here rejects `collectInput`; the resulting
-    // AbortError propagates (never converted to a decline).
     const responses = hasPending
       ? await options.collectInput({
           state,
@@ -781,6 +780,7 @@ export async function runInputRequiredOperation<TResult = unknown>(
           signal: options.signal,
         })
       : {};
+    options.signal?.throwIfAborted();
     leg = await executeInputRequiredLeg<TResult>({
       sender,
       state,

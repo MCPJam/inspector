@@ -10,6 +10,7 @@ export {
   allPredicatesPassed,
   evaluateTurnChecks,
   finalMessageEndsWithQuestion,
+  sanitizePredicate,
   type TurnChecksInput,
 } from "./evaluate.js";
 export { argMatch } from "./argMatcher.js";

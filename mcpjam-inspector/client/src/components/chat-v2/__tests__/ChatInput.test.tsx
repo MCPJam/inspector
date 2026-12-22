@@ -1,11 +1,27 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  render,
+  render as renderBare,
   screen,
   fireEvent,
   createEvent,
   waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+
+const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+
+// The Playground's composer: the Inspector's services and its tools.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: ({ children }) => (
+      <InspectorPageServices>
+        <PlaygroundTools>{children}</PlaygroundTools>
+      </InspectorPageServices>
+    ),
+  });
 import userEvent from "@testing-library/user-event";
 import { ChatInput } from "../chat-input";
 import { useState } from "react";
@@ -118,8 +134,14 @@ vi.mock("../chat-input/prompts/mcp-prompt-result-card", () => ({
   ),
 }));
 
+const skillCards = vi.hoisted(() => ({
+  props: {} as Record<string, Record<string, any>>,
+}));
 vi.mock("../chat-input/skills/skill-result-card", () => ({
-  SkillResultCard: () => <div data-testid="skill-result-card">Skill Card</div>,
+  SkillResultCard: (props: Record<string, any>) => {
+    skillCards.props[props.skillResult.name] = props;
+    return <div data-testid="skill-result-card">Skill Card</div>;
+  },
 }));
 
 vi.mock("../chat-input/attachments/file-attachment-card", () => ({
@@ -303,6 +325,29 @@ describe("ChatInput", () => {
       render(<ChatInput {...defaultProps} />);
 
       expect(screen.getByTestId("system-prompt-selector")).toBeInTheDocument();
+    });
+
+    it("shows no Playground tool without a devtools handle", async () => {
+      renderBare(
+        <ChatInput
+          {...defaultProps}
+          hasMessages
+          tokenUsage={{ inputTokens: 1, outputTokens: 1, totalTokens: 2 }}
+          onAddServer={vi.fn()}
+          showHostStyleSelector
+          hostStyle="claude"
+          onHostStyleChange={vi.fn()}
+        />,
+        { wrapper: InspectorPageServices },
+      );
+
+      expect(screen.queryByTestId("system-prompt-selector")).toBeNull();
+      expect(screen.queryByTestId("context")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Options" }));
+      expect(screen.queryByText("System Prompt & Temperature")).toBeNull();
+      expect(screen.queryByText("Tool Approval")).toBeNull();
+      expect(screen.queryByText("Add server")).toBeNull();
+      expect(screen.queryByText("Client Style")).toBeNull();
     });
 
     it("renders submit button", () => {
@@ -703,7 +748,7 @@ describe("ChatInput", () => {
     it("shows a disabled spinner in place of Send while the message is being prepared", () => {
       render(<ChatInput {...defaultProps} value="Draft" isSubmitting />);
 
-      const sending = screen.getByRole("button", { name: "Sending message" });
+      const sending = screen.getByRole("button", { name: "Cancel sending" });
       expect(sending).toBeDisabled();
       expect(sending.querySelector("svg.animate-spin")).not.toBeNull();
       expect(
@@ -713,6 +758,26 @@ describe("ChatInput", () => {
       expect(
         screen.getByPlaceholderText("Type your message..."),
       ).not.toBeDisabled();
+    });
+
+    it("cancels the send and focuses the text box when the spinner is clicked", () => {
+      const onCancelSubmit = vi.fn();
+      render(
+        <ChatInput
+          {...defaultProps}
+          value="Draft"
+          isSubmitting
+          onCancelSubmit={onCancelSubmit}
+        />,
+      );
+
+      // A click focuses the button it lands on.
+      const cancel = screen.getByRole("button", { name: "Cancel sending" });
+      cancel.focus();
+      fireEvent.click(cancel);
+
+      expect(onCancelSubmit).toHaveBeenCalledTimes(1);
+      expect(screen.getByPlaceholderText("Type your message...")).toHaveFocus();
     });
 
     it("does not request form submit on Enter while the message is being prepared", () => {
@@ -1192,6 +1257,98 @@ describe("ChatInput", () => {
           "Another voice message is still processing. Try again in a moment."
         )
       ).toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("retries the recorded audio when Try again is clicked after a concurrency 429", async () => {
+      installAudioRecordingMocks();
+      vi.mocked(authFetch)
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ code: "voice_transcription_in_progress" }),
+            {
+              status: 429,
+              headers: { "Content-Type": "application/json" },
+            }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ text: "Retried audio transcript" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        );
+      const onChange = vi.fn();
+
+      render(<ChatInput {...defaultProps} value="" onChange={onChange} />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start voice input" })
+      );
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Stop recording voice input" })
+        ).toBeInTheDocument();
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Stop recording voice input" })
+      );
+
+      const retryButton = await screen.findByRole("button", {
+        name: "Try again",
+      });
+      fireEvent.click(retryButton);
+
+      await waitFor(() => {
+        expect(onChange).toHaveBeenCalledWith("Retried audio transcript");
+      });
+      expect(vi.mocked(authFetch)).toHaveBeenCalledTimes(2);
+    });
+
+    it("handles daily voice budget exhaustion (user_rate_limit with retryAfter) separately from concurrency errors", async () => {
+      installAudioRecordingMocks();
+      vi.mocked(authFetch).mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: false,
+            code: "user_rate_limit",
+            error: "You've used today's voice budget.",
+            retryAfter: 3_600_000,
+          }),
+          {
+            status: 429,
+            headers: { "Content-Type": "application/json" },
+          }
+        )
+      );
+      const onChange = vi.fn();
+
+      render(<ChatInput {...defaultProps} value="" onChange={onChange} />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start voice input" })
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Stop recording voice input" })
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Stop recording voice input" })
+      );
+
+      expect(
+        await screen.findByText("Out of MCPJam credits")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/You've used today's voice budget\..*Try again in 1h/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Another voice message is still processing/i)
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/Try again in 30s/i)).not.toBeInTheDocument();
       expect(onChange).not.toHaveBeenCalled();
     });
   });
@@ -2170,6 +2327,181 @@ describe("ChatInput", () => {
         screen.getByRole("button", { name: "Remove all Parts context" })
       );
       expect(removeAll).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe("a pick that resolves after a send", () => {
+    // The popover and the skill card call back after their fetch, with the
+    // callback from the render where it started. A send can clear the
+    // composer in between.
+    const item = (name: string) => ({ name });
+    const renderLate = (overrides: Record<string, unknown>, caret?: number) => {
+      const onChange = vi.fn();
+      const props = { ...defaultProps, onChange, ...overrides };
+      const view = render(<ChatInput {...props} />);
+      // The picker opened at the "/" the user just typed.
+      const field = screen.getByPlaceholderText(
+        "Type your message...",
+      ) as HTMLTextAreaElement;
+      const at = caret ?? props.value.length;
+      field.setSelectionRange(at, at);
+      fireEvent.keyUp(field);
+      return {
+        onChange,
+        rerender: (next: Record<string, unknown>) =>
+          view.rerender(<ChatInput {...props} {...next} />),
+      };
+    };
+
+    it.each([
+      [
+        "prompt",
+        "onPromptSelected",
+        "mcpPromptResults",
+        "onChangeMcpPromptResults",
+      ],
+      ["skill", "onSkillSelected", "skillResults", "onChangeSkillResults"],
+    ])(
+      "adds a %s to what the composer holds when its fetch finishes",
+      (_kind, pick, list, onList) => {
+        const setList = vi.fn();
+        const { onChange, rerender } = renderLate({
+          value: "first /",
+          [list]: [item("sent")],
+          [onList]: setList,
+        });
+        const pickLater = promptsPopover.props![pick];
+
+        rerender({ value: "/", [list]: [item("added")] });
+        act(() => pickLater(item("picked")));
+
+        const update = setList.mock.calls.at(-1)![0];
+        expect(update([item("added")])).toEqual([
+          item("added"),
+          item("picked"),
+        ]);
+        expect(onChange).toHaveBeenLastCalledWith("");
+      },
+    );
+
+    it("removes the slash from the middle of a draft a send shortened", () => {
+      const { onChange, rerender } = renderLate({ value: "first / tail" }, 8);
+      const pickLater = promptsPopover.props!.onSkillSelected;
+
+      rerender({ value: "/ tail" });
+      act(() => pickLater(item("picked")));
+
+      expect(onChange).toHaveBeenLastCalledWith("tail");
+    });
+
+    it("leaves a slash the user typed after clearing the draft", () => {
+      const { onChange, rerender } = renderLate({ value: "first /" });
+      const pickLater = promptsPopover.props!.onSkillSelected;
+      const field = screen.getByPlaceholderText("Type your message...");
+
+      fireEvent.change(field, { target: { value: "/" } });
+      rerender({ value: "/" });
+      onChange.mockClear();
+      act(() => pickLater(item("picked")));
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("leaves a slash recalled from history alone when the pick lands", () => {
+      const { onChange, rerender } = renderLate({
+        value: "first /",
+        inputHistory: ["/"],
+      });
+      const pickLater = promptsPopover.props!.onSkillSelected;
+      const field = screen.getByPlaceholderText(
+        "Type your message...",
+      ) as HTMLTextAreaElement;
+
+      field.setSelectionRange(0, 0);
+      fireEvent.keyDown(field, { key: "ArrowUp" });
+      expect(onChange).toHaveBeenLastCalledWith("/");
+      rerender({ value: "/" });
+      onChange.mockClear();
+      act(() => pickLater(item("picked")));
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("removes the slash of a pick that starts after a send shortened the typed draft", () => {
+      const { onChange, rerender } = renderLate({ value: "first" });
+      const field = screen.getByPlaceholderText(
+        "Type your message...",
+      ) as HTMLTextAreaElement;
+
+      // Typed while the send of "first" prepares; the send then trims it.
+      fireEvent.change(field, { target: { value: "first /" } });
+      rerender({ value: "first /" });
+      rerender({ value: "/" });
+      field.setSelectionRange(1, 1);
+      fireEvent.keyUp(field);
+      const pickLater = promptsPopover.props!.onSkillSelected;
+      onChange.mockClear();
+      act(() => pickLater(item("picked")));
+
+      expect(onChange).toHaveBeenLastCalledWith("");
+    });
+
+    it("leaves the box alone when the user wrote during the pick and a send trimmed it back", () => {
+      const { onChange, rerender } = renderLate({ value: "first /" });
+      const pickLater = promptsPopover.props!.onSkillSelected;
+      const field = screen.getByPlaceholderText("Type your message...");
+
+      fireEvent.change(field, { target: { value: "first first /" } });
+      rerender({ value: "first first /" });
+      rerender({ value: "first /" });
+      onChange.mockClear();
+      act(() => pickLater(item("picked")));
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("leaves a slash the user deleted and typed again", () => {
+      const { onChange, rerender } = renderLate({ value: "first /" });
+      const pickLater = promptsPopover.props!.onSkillSelected;
+      const field = screen.getByPlaceholderText("Type your message...");
+
+      fireEvent.change(field, { target: { value: "" } });
+      rerender({ value: "" });
+      fireEvent.change(field, { target: { value: "first /" } });
+      rerender({ value: "first /" });
+      onChange.mockClear();
+      act(() => pickLater(item("picked")));
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a different draft", "https://example.com/path/"],
+      ["a box the send emptied with its slash", ""],
+    ])("leaves %s alone when the pick lands", (_case, draft) => {
+      const { onChange, rerender } = renderLate({ value: "first /" });
+      const pickLater = promptsPopover.props!.onSkillSelected;
+
+      rerender({ value: draft });
+      act(() => pickLater(item("picked")));
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("updates a skill whose files load after other skills were added", () => {
+      const setList = vi.fn();
+      const sent = item("sent");
+      const { rerender } = renderLate({
+        skillResults: [sent],
+        onChangeSkillResults: setList,
+      });
+      const updateLater = skillCards.props.sent!.onUpdate;
+      const added = item("added");
+
+      rerender({ skillResults: [sent, added] });
+      act(() => updateLater(item("sent with files")));
+
+      const update = setList.mock.calls.at(-1)![0];
+      expect(update([sent, added])).toEqual([item("sent with files"), added]);
     });
   });
 });

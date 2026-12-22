@@ -1,3 +1,5 @@
+import { TaskLifecycleEngine } from "../mcp-client-manager/task-lifecycle.js";
+import type { TaskPollCursor } from "./types.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { TaskRequestHeaders } from "./request-headers.js";
 import { TaskResponseStatuses } from "./response-statuses.js";
@@ -33,9 +35,12 @@ import {
   RawRequest,
   RAW_PROBE_RESULT_SCHEMA,
   runUndeclaredProbe,
+  unknownTaskId,
   InputRequiredLeg,
 } from "./evidence.js";
 export class TaskOperations {
+  step?: { resume?: TaskPollCursor; next?: TaskPollCursor };
+  firstObservation?: Record<string,unknown>;
   readonly requestHeaders = new TaskRequestHeaders();
   readonly responseStatuses = new TaskResponseStatuses();
   constructor(readonly config: NormalizedMCPTasksConformanceConfig) {}
@@ -46,6 +51,70 @@ export class TaskOperations {
     }
     const task = isRecord(result.task) ? result.task : undefined;
     return typeof task?.taskId === "string" ? task.taskId : undefined;
+  }
+
+  /**
+   * Whether the probe tool makes a task when the tasks extension IS declared.
+   * `knownTask` is set when the run's own declared creation call already got
+   * one; otherwise one declared call is sent and its answer is read on the
+   * wire, so a task the client cannot decode (a bad status or TTL) still
+   * counts as a task.
+   */
+  async toolMakesTaskWhenDeclared(
+    manager: MCPClientManager,
+    serverId: string,
+    toolName: string,
+    knownTask: boolean,
+    sent: unknown[],
+    received: unknown[]
+  ): Promise<
+    | { outcome: "task" }
+    | { outcome: "no-task" }
+    | { outcome: "errored"; message: string }
+  > {
+    if (knownTask) return { outcome: "task" };
+    this.config.signal?.throwIfAborted();
+    const sentBefore = sent.length;
+    const receivedBefore = received.length;
+    let decoded: unknown;
+    let failure: unknown;
+    try {
+      decoded = await manager.executeTool(
+        serverId,
+        toolName,
+        this.config.toolArguments ?? {},
+        { allowTaskResult: true }
+      );
+    } catch (error) {
+      // Decoding may refuse a malformed task; the wire below still shows it.
+      this.config.signal?.throwIfAborted();
+      failure = error;
+    }
+    const raw = findToolCallResult(
+      sent.slice(sentBefore),
+      received.slice(receivedBefore)
+    );
+    // A standard result ("complete") is not a task, whatever members it
+    // carries, the same rule the creation path applies.
+    const taskId =
+      raw && isDeclaredNonTaskResult(raw)
+        ? undefined
+        : (this.extractTaskId("extension", decoded) ??
+          readRawTaskResponse(raw)?.taskId ??
+          (raw?.resultType === "task" ? "" : undefined));
+    if (taskId !== undefined) {
+      // The probe made a real task only to learn the tool makes one; cancel
+      // it so the run leaves nothing working on the server. Best effort.
+      if (taskId) {
+        await manager.cancelTaskExt(serverId, taskId).catch(() => {
+          this.config.signal?.throwIfAborted();
+        });
+      }
+      return { outcome: "task" };
+    }
+    return failure !== undefined && raw === undefined
+      ? { outcome: "errored", message: errorMessage(failure) }
+      : { outcome: "no-task" };
   }
 
   /**
@@ -167,12 +236,16 @@ export class TaskOperations {
    * idempotent and a no-op for a client the factory never registered.
    * Belt and braces: if the gate ever did fire, it throws an `SdkError` with a
    * STRING code, so the probe reports `probe-failed` (an offender), never a pass.
+   *
+   * `listen: false` leaves out the `subscriptions/listen` probe, for a caller
+   * asking about the three task methods alone.
    */
   async probeUndeclaredTaskMethods(
     manager: MCPClientManager,
     serverId: string,
     taskId: string,
-    sent: unknown[]
+    sent: unknown[],
+    options?: { listen?: boolean }
   ): Promise<UndeclaredProbe[] | undefined> {
     // `getManagedClient()`, not `getClient()`: the raw upstream `Client`'s
     // `request()` has no explicit-schema form on this SDK's surface, and its
@@ -219,13 +292,15 @@ export class TaskOperations {
     // An EMPTY `inputResponses` map submits nothing, so even a server that
     // wrongly accepts this update cannot advance the task with it.
     probes.push(await probe("tasks/update", { taskId, inputResponses: {} }));
-    probes.push(
-      await probe(
-        "subscriptions/listen",
-        { notifications: { taskIds: [taskId] } },
-        { timeout: LISTEN_PROBE_TIMEOUT_MS, listenProbe: true }
-      )
-    );
+    if (options?.listen !== false) {
+      probes.push(
+        await probe(
+          "subscriptions/listen",
+          { notifications: { taskIds: [taskId] } },
+          { timeout: LISTEN_PROBE_TIMEOUT_MS, listenProbe: true }
+        )
+      );
+    }
     probes.push(await probe("tasks/cancel", { taskId }));
     return probes;
   }
@@ -287,8 +362,15 @@ export class TaskOperations {
       // ZodError for a frame that is not a valid JSON-RPC message, and the
       // extension guard throws for a result that is not an object.
       if (!isMalformedResponseError(error)) {
+        // Keys answered earlier are not this update's to answer.
         const answersProblem = describeAnswersGap(
-          task.inputRequests,
+          isRecord(task.inputRequests)
+            ? Object.fromEntries(
+                Object.entries(task.inputRequests).filter(
+                  ([key]) => !alreadyAnswered.has(key)
+                )
+              )
+            : task.inputRequests,
           responses
         );
         return {
@@ -344,7 +426,7 @@ export class TaskOperations {
     }>;
     detail: Record<string, unknown>;
   }> {
-    const taskId = `mcpjam-conformance-unknown-task-${Date.now()}`;
+    const taskId = unknownTaskId();
 
     /**
      * `answered` and `local-failure` are NOT the same nothing. A numeric code is
@@ -421,7 +503,7 @@ export class TaskOperations {
     }>;
     detail: Record<string, unknown>;
   }> {
-    const taskId = `mcpjam-conformance-unknown-task-${Date.now()}`;
+    const taskId = unknownTaskId();
     const observe = async (call: () => Promise<unknown>) => {
       this.config.signal?.throwIfAborted();
       const start = sent.length;
@@ -581,17 +663,22 @@ export class TaskOperations {
   }> {
     const deadline = Date.now() + this.config.pollTimeoutMs;
     let last: Record<string, unknown> | undefined;
-    let consecutiveInputRequired = 0;
+    const previous = this.step?.resume;
+    const scheduler = new TaskLifecycleEngine({ absoluteFloorMs: 1 });
+    const identity = { serverId, taskId, wire: wire === "extension" ? "extension" as const : "legacy" as const };
+    scheduler.register(identity, { pollIntervalMs: previous?.intervalMs });
+    let consecutiveInputRequired = previous?.parked ?? 0;
     let rereadNow = false;
 
     while (rereadNow || Date.now() < deadline) {
       rereadNow = false;
       this.config.signal?.throwIfAborted();
       try {
-        const task =
+        const task = this.firstObservation ?? (
           wire === "extension"
             ? ((await manager.getTaskExt(serverId, taskId)) as unknown)
-            : ((await manager.getTask(serverId, taskId)) as unknown);
+            : ((await manager.getTask(serverId, taskId)) as unknown));
+        this.firstObservation = undefined;
         last = isRecord(task) ? task : undefined;
       } catch (error) {
         return { task: last, error };
@@ -648,8 +735,20 @@ export class TaskOperations {
       const suggested = last
         ? Number(last.pollIntervalMs ?? last.pollInterval)
         : NaN;
-      const waitMs =
-        Number.isFinite(suggested) && suggested > 0 ? suggested : 250;
+      const record = scheduler.observe(identity, {
+        status: last?.status === "input_required" ? "input_required" : "working",
+        pollIntervalMs: Number.isFinite(suggested) && suggested > 0
+          ? suggested : scheduler.get(identity)?.pollIntervalMs ?? 250,
+      });
+      if (this.step && last && wire !== "none") {
+        this.step.next = {
+          wire, taskId, nextPollAt: record.nextPollAt,
+          intervalMs: record.pollIntervalMs, parked: consecutiveInputRequired,
+          answered: previous?.answered ?? [], timeline: previous?.timeline ?? [],
+        };
+        return { task: last };
+      }
+      const waitMs = Math.max(0, record.nextPollAt - Date.now());
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) break;
       await delay(Math.min(waitMs, remainingMs), undefined, {

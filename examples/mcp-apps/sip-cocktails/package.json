@@ -28,7 +28,7 @@
     "@modelcontextprotocol/ext-apps": "^2.0.3",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@workos-inc/node": "^11.0.0",
-    "convex": "^1.31.4",
+    "convex": "^1.48.0",
     "jose": "^6.1.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -46,10 +46,13 @@
     "cross-env": "^10.1.0",
     "express": "^5.1.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4",
+    "vite": "^8.3.8",
     "vite-plugin-singlefile": "^2.3.0"
   },
   "overrides": {
+    "convex": {
+      "ws": "^8.23.0"
+    },
     "shell-quote": "^1.11.0",
     "source-map-js": "^1.2.2"
   }

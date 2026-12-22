@@ -103,9 +103,11 @@ export type CodexAppServerSettings = {
   /** HOME observed by the current successful warm sandbox probe. */
   sandboxHomeDir?: string;
   warmAgent?: boolean;
+  waitForTools?: boolean;
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
   /** The servers are forwarded: stamp the forwarder's correlation id. */
   correlateNativeMcp?: boolean;
+  caseApprovalTools?: Record<string, readonly string[]>;
   /** Native model id. Omitted ⇒ Codex's own default. */
   model?: string;
   /** Placeholder credential env (`CODEX_API_KEY`, `OPENAI_BASE_URL`). The real
@@ -290,6 +292,7 @@ export function createCodexAppServer(
 ): HarnessV1<typeof CODEX_APPSERVER_BUILTIN_TOOLS> {
   return createRetainedBridgeHarness(settings, {
     id: CODEX_APPSERVER_HARNESS_ID,
+    requiresNativeThreadIdForResume: true,
     builtinTools: CODEX_APPSERVER_BUILTIN_TOOLS,
     bootstrapDir: CODEX_APPSERVER_BOOTSTRAP_DIR,
     getBootstrap: async () => getCodexAppServerBootstrap(),
@@ -301,6 +304,7 @@ export function createRetainedBridgeHarness<T extends NonNullable<HarnessV1["bui
   settings: CodexAppServerSettings,
   runtime: {
     id: string;
+    requiresNativeThreadIdForResume?: boolean;
     builtinTools: T;
     requiresLiveContinuation?: boolean;
     bootstrapDir: string;
@@ -455,6 +459,17 @@ export function createRetainedBridgeHarness<T extends NonNullable<HarnessV1["bui
         } catch {
           // Unreachable bridge — respawn below.
         }
+      }
+
+      if (
+        runtime.requiresNativeThreadIdForResume &&
+        !isContinue &&
+        startOpts.resumeFrom != null &&
+        !parsed.threadId
+      ) {
+        throw new Error(
+          "Couldn't resume this Codex conversation because its saved history is incomplete. Review the saved results before starting a new chat or Eval run.",
+        );
       }
 
       /*
@@ -896,6 +911,7 @@ function createRetainedBridgeSession(input: {
     const message = {
       type: "start" as const,
       prompt: extractHarnessPromptContent({ prompt: turnInput.prompt }),
+      ...(input.settings.waitForTools ? { waitForTools: true } : {}),
       ...(input.settings.warmAgent ? { warmWorkDir: input.workDir, nativeMcpServers: input.settings.nativeMcpServers ?? {} } : {}),
       tools: turnInput.tools.map((tool) => ({
         name: tool.name,
@@ -916,6 +932,7 @@ function createRetainedBridgeSession(input: {
       ...(input.settings.webSearch ? { webSearch: true } : {}),
       ...(input.settings.nativeMcpServers ? { nativeMcpServers: input.settings.nativeMcpServers } : {}),
       ...(input.settings.correlateNativeMcp ? { correlateNativeMcp: true } : {}),
+      ...(input.settings.caseApprovalTools ? { caseApprovalTools: input.settings.caseApprovalTools } : {}),
       ...(input.settings.codexConfig
         ? { codexConfig: input.settings.codexConfig }
         : {}),

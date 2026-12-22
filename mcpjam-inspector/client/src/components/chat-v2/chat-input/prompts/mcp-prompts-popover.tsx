@@ -17,7 +17,14 @@ import {
 import { cn } from "@/lib/chat-utils";
 import { MessageSquareCode, ListChecks, Loader2 } from "lucide-react";
 
-import { useEffect, useMemo, useState, FormEvent, useCallback } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  FormEvent,
+  useCallback,
+} from "react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Dialog,
@@ -27,11 +34,8 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { Input } from "@mcpjam/design-system/input";
 import type { MCPPrompt, MCPPromptArgument } from "@/shared/types";
-import {
-  listPromptsForServers,
-  getPrompt,
-  PromptContentResponse,
-} from "@/lib/apis/mcp-prompts-api";
+import type { PromptContentResponse } from "@/lib/apis/mcp-prompts-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { SkillsPopoverSection } from "../skills/skills-popover-section";
 import { SkillUploadDialog } from "../skills/skill-upload-dialog";
 import type { SkillResult } from "../skills/skill-types";
@@ -121,6 +125,7 @@ export function PromptsPopover({
   const [skillsCount, setSkillsCount] = useState(0);
   const [isSkillUploadDialogOpen, setIsSkillUploadDialogOpen] = useState(false);
   const skillsEnabled = Boolean(onSkillSelected);
+  const { listPromptsForServers, getPrompt } = useClientPageServices().servers;
 
   // Depend on a stable signature so reference-only changes from the parent
   // don't refire this fetch (each fetch spins up a per-request MCPClientManager
@@ -161,7 +166,7 @@ export function PromptsPopover({
     return () => {
       active = false;
     };
-  }, [selectedServersSignature, minimalMode]);
+  }, [selectedServersSignature, minimalMode, listPromptsForServers]);
 
   // Skill count for navigation. REPORTED BY THE CHILD rather than fetched here,
   // because the child lists two sources — project skills and SEP-2640
@@ -192,12 +197,17 @@ export function PromptsPopover({
         setSelectedPrompt(null);
       }
     },
-    [onPromptSelected],
+    [onPromptSelected, getPrompt],
   );
 
+  // One request per pick, answered with the callback from the render where it
+  // started: a parent re-render while it loads must not request it again.
+  const requestedPrompt = useRef<PromptListItem | null>(null);
   useEffect(() => {
     // Handle prompt click
     (async () => {
+      if (selectedPrompt === requestedPrompt.current) return;
+      requestedPrompt.current = selectedPrompt;
       if (!selectedPrompt) {
         return;
       }

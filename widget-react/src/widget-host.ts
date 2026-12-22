@@ -150,6 +150,7 @@ export type ResolvedMcpAppsCapabilities = {
   openLinks: boolean;
   serverTools: boolean;
   serverResources: boolean;
+  serverResourcesList?: boolean;
   logging: boolean;
   updateModelContext: boolean;
   message: boolean;
@@ -166,6 +167,8 @@ export type ResolvedMcpAppsCapabilities = {
   resourcePrefersBorder: boolean;
   downloadFile: boolean;
   requestTeardown: boolean;
+  /** `false` when the host omits `hostContext.safeAreaInsets` entirely. */
+  safeAreaInsets?: boolean;
   widgetDisplayModeRequests: "accept" | "user-initiated-only" | "decline";
 };
 
@@ -422,7 +425,7 @@ export interface WidgetGlobals {
     insets: { top: number; bottom: number; left: number; right: number };
   };
   timeZone?: string;
-  deviceCapabilities?: { hover: boolean; touch: boolean };
+  deviceCapabilities?: { hover?: boolean; touch?: boolean };
   safeAreaInsets?: { top: number; bottom: number; left: number; right: number };
   userAgent?: {
     device: { type: string };
@@ -640,6 +643,8 @@ export interface WidgetHostEnvironmentInputs {
   profileKey: string;
   /** `mcpProfile.apps.sandbox` projection (host-policy sandbox overrides). */
   profileSandbox: WidgetHostProfileSandbox | undefined;
+  /** Local policy for widget calls to model-only tools. */
+  blockModelOnlyCalls?: boolean;
   /** `mcpProfile.apps.uiInitialize.hostInfo` projection (AppBridge identity override). */
   profileHostInfo: { name?: unknown; version?: unknown } | undefined;
   draftHostContext: ProjectHostContextDraft;
@@ -649,6 +654,12 @@ export interface WidgetHostEnvironmentInputs {
   playgroundDisplayMode: DisplayMode;
   playgroundCapabilities: DeviceCapabilities;
   playgroundSafeAreaInsets: SafeAreaInsets;
+  /**
+   * The user picked a device preset or typed custom insets in the playground.
+   * That simulates a phone, so the insets reach the widget even on a host
+   * that never sends `safeAreaInsets`.
+   */
+  playgroundSafeAreaOverride: boolean;
   playgroundDeviceType: DeviceType;
 }
 
@@ -767,6 +778,8 @@ export type ListResourcesResult = {
  * HOSTED_MODE / web-managed guard before calling the raw api.
  */
 export interface WidgetHostServices {
+  showRecoveryToast?: (message: string, retry: () => void) => () => void;
+  reportRecovery?: (outcome: "attempt" | "approved" | "denied" | "timeout" | "retry" | "unavailable") => void;
   prepareSandboxView?: (request: PrepareSandboxViewRequest, signal?: AbortSignal) => Promise<PreparedSandboxView>;
   releaseSandboxView?: (request: ReleaseSandboxViewRequest) => Promise<void>;
   /** Host-admitted plugin navigation, never arbitrary external navigation. */

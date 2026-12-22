@@ -36,7 +36,7 @@ import {
   type UploadedAccountRecovery,
   withUploadedAccountRecovery,
 } from "./uploaded-account-recovery.js";
-import { bearerNow, type RunBearer } from "./run-bearer.js";
+import { bearerAt, type BearerSource } from "./run-bearer.js";
 
 /**
  * The backend cannot refresh this credential — its authorization server is on
@@ -683,7 +683,7 @@ export async function refreshHostedOAuthAccessTokenWithLocalFallback(
 export type HostedOAuthUnauthorizedHandlerArgs = {
   connectionId?: string;
   /** Read when a 401 arrives, which can be long after the handler is built. */
-  bearerToken: RunBearer;
+  bearerToken: BearerSource;
   projectId: string;
   serverId: string;
   serverName: string;
@@ -738,7 +738,7 @@ export function buildHostedOAuthUnauthorizedHandler(
     };
     try {
       const accessToken = await refresh(
-        bearerNow(args.bearerToken),
+        await bearerAt(args.bearerToken),
         args.projectId,
         args.serverId,
         {

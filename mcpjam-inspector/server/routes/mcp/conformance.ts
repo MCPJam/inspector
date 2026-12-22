@@ -1,13 +1,11 @@
 import { conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { Hono } from "hono";
+import { taskStepSchema } from "../shared/conformance-task-step.js";
 import { z } from "zod";
 import {
-  MCP_APPS_CHECK_IDS,
-  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
   MCP_OAUTH_READINESS_IDS,
-  MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
   canRunConformance,
   oauthConformanceProfileSchema,
@@ -30,15 +28,20 @@ import {
   startOAuthConformance,
   submitOAuthConformanceCode,
 } from "../shared/conformance";
+import { conformanceCheckFields } from "../shared/conformance-check-fields";
+import {
+  appsRunFields,
+  appsRunSelection,
+} from "../shared/conformance-apps-tool-call";
 import {
   conformanceInputResponsesSchema,
-  conformanceTaskOverridesSchema,
   conformanceProbeFields,
+  oauthInsufficientScopeProbeSchema,
 } from "../shared/conformance-probes";
 import { reportRouteFailure, readRequestJson } from "../../utils/route-error-report.js";
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { deliveredCredentialBinding } from "../../utils/delivered-oauth-credential.js";
-import { mockTransportOf } from "../../utils/mock-servers.js";
+import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.js";
 
 const conformance = new Hono();
 
@@ -144,7 +147,7 @@ const protocolSchema = z.object({
   /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: z.array(z.enum(MCP_CHECK_IDS)).min(1).optional(),
+  checkIds: conformanceCheckFields.protocolCheckIds,
   /** Run only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
   /** Tools named as safe for the checks that must call one. */
@@ -181,10 +184,25 @@ conformance.post("/protocol", async (c) => {
       protocolVersion: parsed.data.protocolVersion,
       checkIds: parsed.data.checkIds,
       readinessIds: parsed.data.readinessIds,
+      promptOverrides: parsed.data.promptOverrides,
       logProbe: parsed.data.logProbe,
+      loggingCapabilityProbe: parsed.data.loggingCapabilityProbe,
+      streamNotificationsProbe: parsed.data.streamNotificationsProbe,
+      missingNameHeaderErrorCodeProbe:
+        parsed.data.missingNameHeaderErrorCodeProbe,
+      missingNameHeaderStatusProbe: parsed.data.missingNameHeaderStatusProbe,
+      paramHeaderMismatchRejectedProbe:
+        parsed.data.paramHeaderMismatchRejectedProbe,
       logLevelFilteringProbe: parsed.data.logLevelFilteringProbe,
       inputRequiredProbe: parsed.data.inputRequiredProbe,
+      serverRequestsProbe: parsed.data.serverRequestsProbe,
+      inputRequestKeysProbe: parsed.data.inputRequestKeysProbe,
+      inputRequestKindsProbe: parsed.data.inputRequestKindsProbe,
+      progressTokenFromActiveRequestProbe: parsed.data.progressTokenFromActiveRequestProbe,
+      progressOnlyWhileInProgressProbe: parsed.data.progressOnlyWhileInProgressProbe,
       toolCallProbe: parsed.data.toolCallProbe,
+      absentParamHeaderProbe: parsed.data.absentParamHeaderProbe,
+      progressProbe: parsed.data.progressProbe,
     });
     return c.json({ success: true, result });
   } catch (error) {
@@ -209,11 +227,10 @@ conformance.post("/protocol", async (c) => {
 // ── POST /apps ──────────────────────────────────────────────────────────
 
 const appsSchema = z.object({
-    ...conformanceDeadlineFields,
+  ...conformanceDeadlineFields,
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   serverId: z.string().min(1),
-  /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: z.array(z.enum(MCP_APPS_CHECK_IDS)).min(1).optional(),
+  ...appsRunFields,
 });
 
 conformance.post("/apps", async (c) => {
@@ -249,7 +266,7 @@ conformance.post("/apps", async (c) => {
       remainingRunTimeoutMs: parsed.data.remainingRunTimeoutMs,
       ...serverConfig,
       protocolVersion: parsed.data.protocolVersion,
-      ...(parsed.data.checkIds ? { checkIds: parsed.data.checkIds } : {}),
+      ...appsRunSelection(parsed.data),
     });
     return c.json({ success: true, result });
   } catch (error) {
@@ -272,7 +289,7 @@ conformance.post("/apps", async (c) => {
 // ── POST /tasks ─────────────────────────────────────────────────────────
 
 const tasksSchema = z.object({
-    ...conformanceDeadlineFields,
+  ...conformanceDeadlineFields,
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   serverId: z.string().min(1),
   /** Tool used to provoke a task; required on the extension wire, where tools
@@ -280,10 +297,11 @@ const tasksSchema = z.object({
   toolName: z.string().min(1).optional(),
   toolArguments: z.record(z.string(), z.unknown()).optional(),
   inputResponses: conformanceInputResponsesSchema,
-  checkOverrides: conformanceTaskOverridesSchema,
+  checkOverrides: conformanceCheckFields.tasksCheckOverrides,
+  taskStep: taskStepSchema,
   pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
   /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-  checkIds: z.array(z.enum(MCP_TASKS_CHECK_IDS)).min(1).optional(),
+  checkIds: conformanceCheckFields.tasksCheckIds,
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds: z.array(z.enum(MCP_TASKS_READINESS_IDS)).optional(),
 });
@@ -348,6 +366,7 @@ const oauthStartSchema = z.object({
   callbackOrigin: z.string().optional(),
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds: z.array(z.enum(MCP_OAUTH_READINESS_IDS)).optional(),
+  insufficientScopeProbe: oauthInsufficientScopeProbeSchema.optional(),
 });
 
 conformance.post("/oauth/start", async (c) => {
@@ -373,7 +392,11 @@ conformance.post("/oauth/start", async (c) => {
     }
 
     assertHttpSupported("oauth", resolved.config);
-    const http = toHttpResolved(resolved.config as HttpServerConfig);
+    // A mock with sign-in is graded at its hosted address with no credential.
+    const signInAddress = mockSignInAddressOf(resolved.config);
+    const http = signInAddress
+      ? { serverUrl: signInAddress, customHeaders: undefined, credentialBinding: undefined }
+      : toHttpResolved(resolved.config as HttpServerConfig);
 
     if (!callbackOrigin) {
       return c.json(
@@ -397,6 +420,7 @@ conformance.post("/oauth/start", async (c) => {
       redirectUrl: `${callbackOrigin.replace(/\/$/, "")}/oauth/callback/debug`,
       oauthProfile,
       readinessIds,
+      insufficientScopeProbe: parsed.data.insufficientScopeProbe,
     });
     return c.json(result);
   } catch (error) {
@@ -423,6 +447,8 @@ conformance.post("/oauth/start", async (c) => {
 const oauthAuthorizeSchema = z.object({
   sessionId: z.string().min(1),
   code: z.string().min(1),
+  codeParameterCount: z.number().int().nonnegative().optional(),
+  stateParameterCount: z.number().int().nonnegative().optional(),
   state: z.string().optional(),
   iss: z.string().optional(),
 });

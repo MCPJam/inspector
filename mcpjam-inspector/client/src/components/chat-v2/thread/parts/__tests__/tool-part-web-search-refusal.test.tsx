@@ -14,6 +14,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 vi.mock("lucide-react", () => {
   const s = (props: any) => <div {...props} />;
   return {
+    BookOpen: s,
+    CircleAlert: s,
+    FileText: s,
+    List: s,
+    Search: s,
+    Wrench: s,
     Box: s,
     Check: s,
     ChevronDown: s,
@@ -45,7 +51,7 @@ const toolNameState = vi.hoisted(() => ({ name: "web_search" }));
 // Dark-launch flag: the pill is part of the local-engine rollout. ON by
 // default so the pill rows test the pill; the flag-off row flips it.
 const flagState = vi.hoisted(() => ({ localComputerEnabled: true }));
-vi.mock("@/hooks/useComputersEnabled", () => ({
+vi.mock("@/hooks/use-local-computer-enabled", () => ({
   useLocalComputerEnabled: () => flagState.localComputerEnabled,
 }));
 // `importOriginal` rather than a bare factory: this module re-exports the

@@ -54,20 +54,18 @@ env:
   # flaky) Electron binary download during npm ci.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-# Pull request and Release jobs run on Blacksmith. GitHub's hosted runners
-# are one pool of 60 concurrent jobs shared by every MCPJam repo, and at busy
-# times these jobs waited 30-80 minutes for a slot; Blacksmith has no
-# concurrency cap. 4 vCPU / 16 GB matches GitHub's public-repo runner, which
-# the 6 GB test heap needs. Main Tests' run after merge sets `inputs.runner`
-# and uses GitHub's free runners instead.
+# Pull request and Release jobs run on the runner named by the TEST_RUNNER
+# repository variable, `ubuntu-latest`: free for a public repo, 4 vCPU / 16 GB,
+# from a pool of 500 concurrent jobs shared by every MCPJam repo. Main Tests'
+# run after merge sets `inputs.runner` to the same.
 #
 # Pull requests skip the browser and packaging jobs, which are most of the
 # cost and none of the required checks; Main Tests and Release run them.
 #
-# TEST_RUNNER is the way back without a PR: if Blacksmith is down, no PR can
-# pass these required checks, a revert included. Set the repository variable to
-# `ubuntu-latest` and every job here, in lint.yml and in warm-node-modules.yml
-# moves together (their caches live with the runner that saved them).
+# Without TEST_RUNNER the jobs run on Blacksmith, which is paid. Deleting the
+# variable is the way out without a PR when GitHub's runners are short: every
+# job here, in lint.yml and in warm-node-modules.yml moves together (their
+# caches live with the runner that saved them).
 
 jobs:
   # Which tests this run needs (.github/scripts/ci-scope.mjs). A pull request
@@ -81,7 +79,10 @@ jobs:
     outputs:
       inspector: ${{ steps.scope.outputs.inspector }}
       inspector_shards: ${{ steps.scope.outputs.inspector_shards }}
+      inspector_tests: ${{ steps.scope.outputs.inspector_tests }}
       rest: ${{ steps.scope.outputs.rest }}
+      rest_tests: ${{ steps.scope.outputs.rest_tests }}
+      rest_lanes: ${{ steps.scope.outputs.rest_lanes }}
       python: ${{ steps.scope.outputs.python }}
       code: ${{ steps.scope.outputs.code }}
     steps:
@@ -137,6 +138,15 @@ jobs:
           path: .ai-refusal-backend
           persist-credentials: false
           sparse-checkout: convex/lib
+      - name: Checkout pinned backend public form contract
+        uses: actions/checkout@v7
+        with:
+          repository: MCPJam/mcpjam-backend
+          ref: ea762fe3c4841d2f57df5f044faec640abccbb90
+          token: ${{ secrets.BACKEND_PREVIEW_DISPATCH_TOKEN }}
+          path: .public-form-backend
+          persist-credentials: false
+          sparse-checkout: convex/lib
       - name: Install contract checker dependencies
         run: npm ci --ignore-scripts --legacy-peer-deps
       - name: Compare authoring implementation and step fixtures
@@ -145,14 +155,29 @@ jobs:
           node scripts/check-authoring-mirror.mjs --backend .authoring-backend
       - name: Compare AI refusal vocabulary with backend
         run: node scripts/check-ai-refusal-parity.mjs --backend .ai-refusal-backend
+      - name: Compare native form checkpoints with backend
+        env:
+          MCPJAM_FORM_CONTRACT_BACKEND: ${{ github.workspace }}/.public-form-backend
+        run: |
+          npm run build -w @mcpjam/evaluators
+          npm run telemetry:catalogs -w @mcpjam/inspector
+          npm run bundle:codex-appserver-bridge -w @mcpjam/inspector
+          npm exec -w @mcpjam/inspector -- vitest run --project server utils/harness/codex-appserver/__tests__/host-tool-result-continuation.test.ts
 
-  test:
+  # Every suite but the Inspector's, reported through `Run Tests` below. The SDK
+  # and CLI suites are the two long ones and starve each other on one machine's
+  # four cores, so each has its own lanes; `rest` runs the repo guards and every
+  # other workspace. The scope's `rest_lanes` says which lanes a change needs.
+  packages:
     needs: scope
-    # A required check, so it always runs; the scope only narrows what it runs.
     if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(needs.scope.result == 'success' && needs.scope.outputs.rest_lanes || '["rest","cli","sdk-1","sdk-2","sdk-3"]') }}
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
-    name: Run Tests
+    name: Package tests (${{ matrix.lane }})
     # Pinned to the same Playwright version as the `@playwright/test` dependency.
     # The image ships Chromium + every system library preinstalled, so we skip
     # the `playwright install --with-deps` step entirely — that apt-driven step
@@ -185,8 +210,7 @@ jobs:
       # First use of actions/cache in this repo, so the reasoning lives here and
       # the other jobs point back at it.
       #
-      # `npm ci` ran ten times per PR — nine jobs in this workflow (test,
-      # packaging, six inspector shards, e2e), one in lint.yml — at 49-306 s
+      # `npm ci` ran in every job of this workflow and lint.yml at 49-306 s
       # each against a 1316-package tree. Only esbuild
       # has a postinstall, so that is raw extract-and-link I/O, 25-57 % of every
       # job. setup-node's `cache: npm` is already on everywhere and does not
@@ -232,17 +256,35 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Install ripgrep (repo-guard checks in `npm test`)
-        # GitHub-hosted runners ship ripgrep, but the Playwright image does not.
-        # `npm test` opens with check:mcp-v1-runtime-imports / check:platform-
-        # runtime-safety, which are `! rg -n '...'`. With rg missing the shell
-        # returns 127 and `! 127` evaluates to 0 — the guards would vacuously
-        # pass instead of running. Installing one package is fast (~seconds),
-        # unlike the `--with-deps` browser libs we dropped.
-        run: apt-get update && apt-get install -y ripgrep
+        # The guards use negated rg commands, so a missing executable could
+        # make them pass without scanning. Verify the binary before the guards run.
+        run: |
+          set -eu
+          case "$(uname -m)" in
+            x86_64)
+              target=x86_64-unknown-linux-musl
+              digest=1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599 ;;
+            aarch64)
+              target=aarch64-unknown-linux-gnu
+              digest=2b661c6ef508e902f388e9098d9c4c5aca72c87b55922d94abdba830b4dc885e ;;
+            *)
+              apt-get -o Acquire::Retries=3 update
+              apt-get -o Acquire::Retries=3 install -y ripgrep
+              rg --version
+              exit 0 ;;
+          esac
+          release="ripgrep-15.1.0-$target"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+            "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/$release.tar.gz" -o "$release.tar.gz"
+          echo "$digest  $release.tar.gz" | sha256sum --check
+          tar -xzf "$release.tar.gz" "$release/rg"
+          "$RUNNER_TEMP/$release/rg" --version
+          echo "$RUNNER_TEMP/$release" >> "$GITHUB_PATH"
 
       - name: Run SDK → CLI verification
         # Everything except the inspector suite, which the sharded `inspector`
-        # job below owns. Running all ten suites in one job meant the inspector
+        # jobs below own. Running all ten suites in one job meant the inspector
         # (1745 files / ~14k tests) contended with the other nine for the same
         # four cores and pinned the job at ~18 min.
         #
@@ -253,53 +295,103 @@ jobs:
         # When only Inspector files changed, the other workspaces cannot be
         # affected, so only the repo guards run (they scan Inspector code).
         #
-        # When only docs changed, only the test files that mention docs/ run
-        # (the match the Inspector shard's `docs` scope uses), each with its
+        # When a file outside the workspaces changed (docs, agent skills, another
+        # workflow), the test files that name it run too, each with its
         # workspace's runner. A workspace with no runner here sends the job to
-        # every suite, so a new docs-reading test is never skipped.
+        # every suite, so a new test that reads such a file is never skipped.
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
           REST: ${{ needs.scope.result == 'success' && needs.scope.outputs.rest || 'full' }}
+          NAMED: ${{ needs.scope.outputs.rest_tests }}
+          LANE: ${{ matrix.lane }}
         shell: bash
         run: |
-          case "$REST" in
-            checks)
-              echo "Only Inspector files changed: running the repo guards, not the other workspaces' suites."
-              npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk
+          # JavaScript only: the SDK and CLI suites load the SDK's built code,
+          # never its declaration files, which are most of the build.
+          case "$LANE" in
+            cli)
+              npm run build:js -w @mcpjam/sdk && npm run test:fast -w @mcpjam/cli
+              exit
               ;;
-            docs)
-              git config --global --add safe.directory "$GITHUB_WORKSPACE"
-              mapfile -t files < <(git grep -l -F 'docs/' -- '*.test.*' ':!mcpjam-inspector/' ':!.github/' ':!scripts/')
-              if [ "${#files[@]}" -eq 0 ]; then
-                echo "No test outside the Inspector mentions docs/."
-                exit 0
-              fi
-              workspaces=$(printf '%s\n' "${files[@]%%/*}" | sort -u)
-              for ws in $workspaces; do
-                case "$ws" in
-                  sdk|cli|mcp) ;;
-                  *)
-                    echo "$ws has a test that mentions docs/ and no docs-only runner: running every suite."
-                    npm run test:ci:rest
-                    exit
-                    ;;
-                esac
-              done
-              for ws in $workspaces; do
-                mapfile -t ws_files < <(printf '%s\n' "${files[@]}" | sed -n "s#^$ws/##p")
-                echo "Only docs changed: running the $ws tests that mention docs/: ${ws_files[*]}"
-                if [ "$ws" = cli ]; then
-                  # The CLI's runner always runs every file; these read docs/ only.
-                  (cd cli && npx tsx --test "${ws_files[@]}")
-                else
-                  npm run test -w "$ws" -- "${ws_files[@]}"
-                fi
-              done
-              ;;
-            *)
-              npm run test:ci:rest
+            sdk-*)
+              npm run build:js -w @mcpjam/sdk && npm run test -w @mcpjam/sdk -- --shard="${LANE#sdk-}/3"
+              exit
               ;;
           esac
+          run_named() {
+            local files ws_files workspaces ws
+            read -ra files <<< "$NAMED"
+            if [ "${#files[@]}" -eq 0 ]; then
+              echo "No test outside the Inspector names a changed file."
+              return
+            fi
+            workspaces=$(printf '%s\n' "${files[@]%%/*}" | sort -u)
+            for ws in $workspaces; do
+              case "$ws" in
+                sdk|cli|mcp) ;;
+                *)
+                  echo "$ws has a test that names a changed file and no runner here: running every suite."
+                  npm run test:ci:rest
+                  return
+                  ;;
+              esac
+            done
+            for ws in $workspaces; do
+              mapfile -t ws_files < <(printf '%s\n' "${files[@]}" | sed -n "s#^$ws/##p")
+              echo "Running the $ws tests that name a changed file: ${ws_files[*]}"
+              if [ "$ws" = cli ]; then
+                # The CLI's own runner always runs every file. Its tests load
+                # the SDK's build and start the CLI's.
+                npm run build:js -w @mcpjam/sdk
+                npm run build -w @mcpjam/cli
+                (cd cli && npx tsx --test "${ws_files[@]}")
+              else
+                npm run test -w "$ws" -- "${ws_files[@]}"
+              fi
+            done
+          }
+          case "$REST" in
+            checks)
+              echo "No package outside the Inspector changed: running the repo guards, not the other workspaces' suites."
+              npm run test:checks
+              npm run test:packaging:assert -w @mcpjam/sdk
+              npm run exports:check -w @mcpjam/sdk
+              run_named
+              ;;
+            named)
+              run_named
+              ;;
+            *)
+              npm run test:ci:small
+              ;;
+          esac
+
+  # The required check for every test that has no required check of its own:
+  # the package lanes above and Inspector shards 7 to 18 below. The ruleset and
+  # Dependabot auto-merge read this one name, so lanes can be added freely.
+  test:
+    needs: [packages, inspector-more]
+    if: ${{ !cancelled() }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    timeout-minutes: 5
+    name: Run Tests
+    steps:
+      - name: Check every job passed
+        env:
+          PACKAGES: ${{ needs.packages.result }}
+          INSPECTOR: ${{ needs.inspector-more.result }}
+        shell: bash
+        run: |
+          failed=0
+          check() {
+            if [ "$2" != success ] && [ "$2" != skipped ]; then
+              echo "::error::$1 finished as '$2'."
+              failed=1
+            fi
+          }
+          check "Package tests" "$PACKAGES"
+          check "Inspector shards 7 to 18" "$INSPECTOR"
+          exit "$failed"
 
   # Node 26 bundles undici 8, whose fetch negotiates HTTP/2, and the CLI's
   # `engines` admits Node 26. Every other job here runs Node 24, so this is the
@@ -358,7 +450,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      # Same node_modules cache as the `test` job — see the rationale there.
+      # Same node_modules cache as the `packages` job — see the rationale there.
       - name: Cache workspace node_modules
         id: node-modules
         uses: actions/cache@v6
@@ -435,6 +527,11 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci --legacy-peer-deps
 
+      # The driver imports the SDK's source, which reads @mcpjam/evaluators
+      # from its built dist/, as the SDK's own pretest builds it.
+      - name: Build @mcpjam/evaluators
+        run: npm run build -w @mcpjam/evaluators
+
       - name: Check the generated protocol and Python code are current
         run: |
           npm run driver:protocol:check -w @mcpjam/sdk
@@ -454,8 +551,8 @@ jobs:
         run: |
           python -m uv sync --frozen --python ${{ matrix.python }}
           python -m uv run --frozen python scripts/generate_sync.py --check
-          python -m uv run --frozen ruff check src tests scripts
-          python -m uv run --frozen ruff format --check src tests scripts
+          python -m uv run --frozen ruff check src tests scripts examples
+          python -m uv run --frozen ruff format --check src tests scripts examples
           python -m uv run --frozen pyright
           python -m uv run --frozen pytest
 
@@ -494,34 +591,37 @@ jobs:
             exit 1
           fi
 
-  # Inspector Tests 1/6 to 6/6: six jobs, not a matrix, because their names
-  # are required checks. A job skipped by its own `if` reports success under
-  # its name, so a shard the change does not need costs no runner; a skipped
-  # matrix reports one check under the unexpanded name and the required ones
-  # wait forever. The scope's `inspector_shards` says how many shards run (a
-  # failed scope runs all six) and the shards split the tests between them:
-  # six for any code change, since the slowest shard is what a PR waits for,
-  # and one when only docs changed.
-  # dependabot-auto-merge.yml names these jobs too ("Inspector Tests N/6"); it
-  # fails safe (holds) if they drift, but update it with them.
+  # The Inspector suite runs on 18 shards. Shards 1 to 6 are six jobs, not a
+  # matrix, because their names are required checks: `Inspector Tests N/6` runs
+  # shard N of 18. A job skipped by its own `if` reports success under its name,
+  # so a shard the change does not need costs no runner; a skipped matrix
+  # reports one check under the unexpanded name and the required ones wait
+  # forever. Shards 7 to 18 are the `inspector-more` matrix, and the required
+  # `Run Tests` check fails when one of them does.
   #
-  # 8 vCPU / 32 GB, not 4 / 16. Vitest's import phase dominates a shard and
-  # spreads across workers, and mcpjam-inspector/vitest.config.ts sizes the
-  # pool by memory as well as cores: on 16 GB only two 3 GB workers fit next
-  # to the 6 GB main process, on 32 GB six or seven do. Same pinned Playwright
-  # image as the other jobs (see the note above). Jobs never cancel each
-  # other, so every shard's result is reported.
+  # The scope's `inspector_shards` says how many shards run (a failed scope runs
+  # all 18) and the shards split the tests between them: 18 for any code
+  # change, since the slowest shard is what a PR waits for, and one when no
+  # package changed. dependabot-auto-merge.yml names these jobs too; it fails safe
+  # (holds) if they drift, but update it with them.
+  #
+  # Many small machines, not a few big ones: GitHub's free runner has 4 vCPU and
+  # 16 GB, and mcpjam-inspector/vitest.config.ts sizes the pool by memory as
+  # well as cores, so only two 3 GB workers fit next to the 6 GB main process.
+  # On six shards that took 12 minutes at the median and 23 at p90. Same pinned
+  # Playwright image as the other jobs (see the note above). Jobs never cancel
+  # each other, so every shard's result is reported.
   inspector-1:
     name: Inspector Tests 1/6
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 1) }}
-    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     container: mcr.microsoft.com/playwright:v1.63.0-noble
     env:
       SHARD: 1
       SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
-      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 18 }}
     steps: &inspector-steps
       # Git in the Playwright container can fail to discover its CA bundle.
       # Rebuild the system trust store before checkout and select it explicitly.
@@ -546,9 +646,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      # Same node_modules cache as the `test` job — see the rationale there.
+      # Same node_modules cache as the `packages` job — see the rationale there.
       # Restore only: after a lockfile change the save took 60-90 s at the end
-      # of every shard, and the `test` job saves the same entry.
+      # of every shard, and the `packages` job saves the same entry.
       - name: Cache workspace node_modules
         id: node-modules
         uses: actions/cache/restore@v6
@@ -578,31 +678,35 @@ jobs:
         # vitest. Shards split by test file, so no shard depends on another.
         #
         # SCOPE (see the `scope` job): `changed` runs the test files that
-        # import a file this PR changed; `docs` runs the test files that
-        # mention `docs/`, since some read docs files at runtime.
+        # import a file this PR changed; `named` runs the test files in NAMED,
+        # which read a changed file outside the workspaces from disk. No
+        # import leads to those, so `changed` runs them too, on shard 1.
         #
         # retry-worker-crash.mjs reruns the shard ONCE when a Vitest worker
         # exited unexpectedly and nothing else went wrong: every file and test
         # passed and the crash is the only unhandled error. A failed test, a
         # file that failed to load or any other error is never retried. It
         # also prints the container's oom_kill count and peak memory.
+        env:
+          NAMED: ${{ needs.scope.outputs.inspector_tests }}
         shell: bash
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           run_shard() {
             node .github/scripts/retry-worker-crash.mjs npm run test -w @mcpjam/inspector -- --shard="$SHARD/$SHARDS" "$@"
           }
+          read -ra files <<< "$NAMED"
           case "$SCOPE" in
             changed)
               run_shard --changed HEAD^1 --passWithNoTests
-              ;;
-            docs)
-              mapfile -t files < <(git grep -l -F 'docs/' -- 'mcpjam-inspector/**/*.test.*' | sed 's#^mcpjam-inspector/##')
-              if [ "${#files[@]}" -eq 0 ]; then
-                echo "No Inspector test mentions docs/."
-                exit 0
+              if [ "$SHARD" = 1 ] && [ "${#files[@]}" -gt 0 ]; then
+                # Not `npm run test`, which would repeat the bundling above.
+                NODE_OPTIONS=--max-old-space-size=6144 node .github/scripts/retry-worker-crash.mjs \
+                  npm exec -w @mcpjam/inspector -- vitest run --passWithNoTests "${files[@]#mcpjam-inspector/}"
               fi
-              run_shard --passWithNoTests "${files[@]}"
+              ;;
+            named)
+              run_shard --passWithNoTests "${files[@]#mcpjam-inspector/}"
               ;;
             *)
               run_shard
@@ -613,65 +717,82 @@ jobs:
     name: Inspector Tests 2/6
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 2) }}
-    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     container: mcr.microsoft.com/playwright:v1.63.0-noble
     env:
       SHARD: 2
       SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
-      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 18 }}
     steps: *inspector-steps
 
   inspector-3:
     name: Inspector Tests 3/6
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 3) }}
-    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     container: mcr.microsoft.com/playwright:v1.63.0-noble
     env:
       SHARD: 3
       SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
-      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 18 }}
     steps: *inspector-steps
 
   inspector-4:
     name: Inspector Tests 4/6
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 4) }}
-    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     container: mcr.microsoft.com/playwright:v1.63.0-noble
     env:
       SHARD: 4
       SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
-      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 18 }}
     steps: *inspector-steps
 
   inspector-5:
     name: Inspector Tests 5/6
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 5) }}
-    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     container: mcr.microsoft.com/playwright:v1.63.0-noble
     env:
       SHARD: 5
       SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
-      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 18 }}
     steps: *inspector-steps
 
   inspector-6:
     name: Inspector Tests 6/6
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 6) }}
-    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     container: mcr.microsoft.com/playwright:v1.63.0-noble
     env:
       SHARD: 6
       SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
-      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 18 }}
+    steps: *inspector-steps
+
+  inspector-more:
+    name: Inspector Tests (shard ${{ matrix.shard }}/18)
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards > 6) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: ${{ matrix.shard }}
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 18 }}
     steps: *inspector-steps
 
   e2e:
@@ -712,7 +833,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      # Same node_modules cache as the `test` job — see the rationale there.
+      # Same node_modules cache as the `packages` job — see the rationale there.
       - name: Cache workspace node_modules
         id: node-modules
         uses: actions/cache@v6
@@ -961,7 +1082,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      # Same node_modules cache as the `test` job — see the rationale there.
+      # Same node_modules cache as the `packages` job — see the rationale there.
       - name: Cache workspace node_modules
         id: node-modules
         uses: actions/cache@v6

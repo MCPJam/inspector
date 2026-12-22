@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { StickToBottom } from "use-stick-to-bottom";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
 import type { UIMessage } from "ai";
 import type { HostedOAuthRequiredDetails } from "@/lib/hosted-oauth-required";
+import { ToolRenameNotice } from "@/components/chat-v2/tool-rename-notice";
 import { Thread } from "@/components/chat-v2/thread";
 import type { ProjectThreadOwnerAvatar } from "@/components/chat-v2/history/project-thread-owner-avatar";
 import type { ReasoningDisplayMode } from "@/components/chat-v2/thread/parts/reasoning-part";
@@ -400,12 +402,13 @@ export function MultiModelChatCard({
   useCompareStopRequest(stopRequestId, stop);
 
   const handleSendFollowUp = useCallback(
-    (text: string) => {
+    (text: string, app?: AppMessageAtTurn) => {
       setBroadcastId(undefined);
       setAwaitingBroadcastStream(false);
       sendMessage({
         text,
         metadata: outgoingSenderMetadata,
+        ...(app ? { appMessageAtTurn: app } : {}),
         widgetModelContext: modelContextQueue,
       });
       setModelContextQueue([]);
@@ -460,6 +463,7 @@ export function MultiModelChatCard({
     >
       <ModelCompareCardHeader
         model={model}
+        metricsAreLatestTurn
         compareLabel={compareLabel}
         summary={summary}
         allSummaries={comparisonSummaries}
@@ -473,6 +477,7 @@ export function MultiModelChatCard({
           ) : null
         }
       />
+      {showTraceTabs && <ToolRenameNotice spans={liveTraceEnvelope?.spans} />}
       {effort && showEffort && !showComparisonChrome ? (
         <div className="flex shrink-0 items-center justify-end border-b border-border/60 px-3 py-1">
           <CompareCardEffort model={model} {...effort} />
@@ -489,6 +494,7 @@ export function MultiModelChatCard({
               statusCode={errorMessage.statusCode}
               isRetryable={errorMessage.isRetryable}
               isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
+              isScenarioSession={Boolean(hostedContext?.scenarioId)}
               onChangeProtocolVersion={changeProtocolVersionHandler}
             />
           </div>

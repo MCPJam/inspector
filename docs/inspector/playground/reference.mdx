@@ -39,6 +39,10 @@ Each pane has three views of its conversation:
 - **Trace**: a timeline of each step (your message, model turns, tool calls) with its latency. **Prompt 1** summarizes total time and input and output tokens.
 - **Raw**: the JSON sent to the model: `system`, `tools` with their input schemas, and `messages`.
 
+### Tool rename notices
+
+MCPJam keeps valid MCP tool names unchanged and renames a tool only when the model provider or harness rejects it (for example, due to length limits, disallowed characters, or name collisions). When any tool was renamed for a pane, a warning banner appears above the pane listing each original name, the model-facing name, and the rule that triggered the rename.
+
 ## Tools rail
 
 Select a tool to see its **Description**, **Input Schema**, **Annotations**, and **Metadata**. If the tool takes input, fill in **Parameters**: one field per input, with required fields marked **required**. Optional fields start with **skip** selected; clear **skip** to include one. Enter objects and arrays as JSON. Then select **Run** to call the tool without a model. The result appears in the chat as **Invoked** followed by the tool name.
@@ -76,7 +80,7 @@ Use the search box to find text in any entry. The source filter shows **All**, o
 
 ## Model picker
 
-Pick a model in **Pane settings** → **Model**. Models are split into **Free models** (shown as **MCPJam models** on some plans), provided by MCPJam, and **Your providers**. **Your providers** lists models from AI providers your organization added, so it needs a signed-in organization with at least one provider.
+Pick a model in **Pane settings** → **Model**. Models are split into **Free models** (shown as **MCPJam models** on some plans), provided by MCPJam, and **Your providers**, which lists AI providers your organization added (requiring a signed-in organization with at least one provider). Personal keys added under **Settings → LLM Providers** also appear here and let you run Playground chat on your own provider key even on a Free or guest session.
 
 Guests see higher-priced models greyed out with **Sign in to use this model**; they can't be selected. If a pane's current model is locked, the chat box shows a notice. With several panes it names the pane, in the form *‹Client› can't run ‹Model›. Sign in to use this model, or choose another model in Connect → Client.*
 

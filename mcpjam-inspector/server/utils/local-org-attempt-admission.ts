@@ -16,6 +16,8 @@
  * or off: nothing short of asking tells this process the policy just changed.
  */
 import { RetryError, wrapLanguageModel, type LanguageModel } from "ai";
+import { withProviderSafeToolNames } from "@mcpjam/sdk";
+import { registerCustomModel, type PrepareCustomTools } from "./custom-model-tools.js";
 import { assertOrgModelAllowed } from "@mcpjam/sdk/model-factory";
 import { buildGuardedOrgModel } from "./guarded-org-model.js";
 import { recognizedAiRefusalCode } from "../../shared/ai-execution-refusal.js";
@@ -50,7 +52,10 @@ export function admitEachLocalOrgAttempt(
   modelId: string,
   attempts?: LocalExecutionAttempt[],
 ): AttemptModel {
-  const admittedModel = async (abortSignal: AbortSignal | undefined) => {
+  const admittedModel = async (
+    abortSignal: AbortSignal | undefined,
+    [shown, renames]: Parameters<PrepareCustomTools>,
+  ) => {
     if (!admission) {
       throw new Error(
         "This organization connection cannot be checked before the call, so nothing was sent to the provider.",
@@ -59,19 +64,30 @@ export function admitEachLocalOrgAttempt(
     const provider = await admitLocalOrgAttempt(admission, { abortSignal });
     assertOrgModelAllowed(provider, modelId);
     const prepared = buildGuardedOrgModel(provider, modelId);
-    return attempts
+    const observed = attempts
       ? observeLocalProviderAttempts(prepared, modelId, attempts)
       : asAttemptModel(prepared);
+    return provider.providerKey.startsWith("custom:")
+      ? withProviderSafeToolNames(observed, shown, renames, {
+          provider: provider.providerKey,
+          protocol: provider.protocol,
+        })
+      : observed;
   };
-  return wrapLanguageModel({
-    model: asAttemptModel(model),
-    middleware: {
-      wrapGenerate: async ({ params }) =>
-        (await admittedModel(params.abortSignal)).doGenerate(params),
-      wrapStream: async ({ params }) =>
-        (await admittedModel(params.abortSignal)).doStream(params),
-    },
-  });
+  const build = (...naming: Parameters<PrepareCustomTools>) =>
+    wrapLanguageModel({
+      model: asAttemptModel(model),
+      middleware: {
+        wrapGenerate: async ({ params }) =>
+          (await admittedModel(params.abortSignal, naming)).doGenerate(params),
+        wrapStream: async ({ params }) =>
+          (await admittedModel(params.abortSignal, naming)).doStream(params),
+      },
+    });
+  const wrapped = build(undefined, undefined);
+  return admission?.providerKey.startsWith("custom:")
+    ? registerCustomModel(wrapped, build)
+    : wrapped;
 }
 
 /**

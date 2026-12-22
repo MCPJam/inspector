@@ -92,10 +92,11 @@ export function getSubsectionsForGroup(
       return subs;
     }
     case "limits": {
-      // One rail entry per clock, in the same nesting order the rows render:
+      // One rail entry per row, in the same nesting order the rows render:
       // turn inside tool call inside iteration inside run, then the retry
-      // count. Unconditional — every suite has budgets, because a suite that
-      // authors none still runs under the platform defaults.
+      // count and the case limit. Unconditional — every suite has budgets,
+      // because a suite that authors none still runs under the platform
+      // defaults.
       return [
         {
           id: "turnTimeoutMs",
@@ -121,6 +122,11 @@ export function getSubsectionsForGroup(
           id: "turnRetries",
           label: manifestLabel("turnRetries"),
           target: { type: "row", key: "turnRetries" },
+        },
+        {
+          id: "maxConcurrentCases",
+          label: manifestLabel("maxConcurrentCases"),
+          target: { type: "row", key: "maxConcurrentCases" },
         },
       ];
     }

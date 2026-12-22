@@ -216,9 +216,26 @@ describe("ModelSelector", () => {
   beforeEach(() => {
     useModelPickerIntentStore.setState({
       openProvidersTabNonce: 0,
+      openModelPickerNonce: 0,
       providersTabResponderCount: 0,
     });
     localStorage.clear();
+  });
+
+  it("opens in place on the choose-another-model intent and keeps the model", async () => {
+    // "Choose another model" on a chat too long for its model: the user picks
+    // the replacement, so the picker opens without switching anything.
+    render(<ProviderIntentControlledModelSelector />);
+    const before = screen.getByTestId("current-model-id").textContent ?? "";
+
+    act(() => {
+      useModelPickerIntentStore.getState().requestOpenModelPicker();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("Search models")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("current-model-id")).toHaveTextContent(before);
   });
 
   it("registers as a providers-tab responder only while opted in", () => {
@@ -904,6 +921,53 @@ describe("catalog observations", () => {
 
   const option = (name: RegExp) => screen.getByRole("option", { name });
 
+  it("can turn off comparison when filtering leaves one model", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={verified}
+        availableModels={[verified, toolLess]}
+        onModelChange={vi.fn()}
+        enableMultiModel
+        multiModelEnabled
+        selectedModels={[verified]}
+        onSelectedModelsChange={vi.fn()}
+        onMultiModelEnabledChange={onToggle}
+      />
+    );
+    await user.click(screen.getByTestId("model-selector-trigger"));
+    await user.click(screen.getByRole("switch", { name: "Use multiple models" }));
+    expect(onToggle).toHaveBeenCalledWith(false);
+  });
+
+  it("closes the effort menu when a selected model loses tool support", async () => {
+    const user = userEvent.setup();
+    const picker = (model: ModelDefinition) => (
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={verified}
+        availableModels={[model, legacy]}
+        onModelChange={vi.fn()}
+        enableMultiModel
+        multiModelEnabled
+        selectedModels={[verified, legacy]}
+        onSelectedModelsChange={vi.fn()}
+        onMultiModelEnabledChange={vi.fn()}
+        rowEfforts={() => ({ levels: ["low", "high"] })}
+        onModelEffortSelect={vi.fn()}
+      />
+    );
+    const { rerender } = render(picker(verified));
+    await user.click(screen.getByTestId("model-selector-trigger"));
+    await user.click(option(/gpt-4o/i));
+    expect(await screen.findByTestId("model-effort-menu")).toBeInTheDocument();
+    rerender(picker({ ...verified, observations: toolLess.observations }));
+    expect(screen.queryByTestId("model-effort-menu")).toBeNull();
+    expect(option(/gpt-4o/i)).not.toHaveAttribute("aria-haspopup");
+  });
+
   it("lists a provider's models newest first, undated last, and tags retiring ones", async () => {
     const user = userEvent.setup();
     render(
@@ -920,20 +984,35 @@ describe("catalog observations", () => {
       .getAllByRole("option")
       .map((row) => row.textContent ?? "");
     expect(names.map((text) => text.replace(/^openai/, ""))).toEqual([
-      "GPT-5.6 Luna",
       "GPT New",
       "GPT-4oRetiring Mar 3, 2027",
       "GPT Legacy",
     ]);
-    // No workload: nothing is locked or tagged as unverified.
     expect(screen.queryByText("Not verified")).not.toBeInTheDocument();
-    expect(option(/gpt-5\.6 luna/i)).not.toHaveAttribute(
-      "aria-disabled",
-      "true"
-    );
   });
 
-  it("disables tool-less and unverified models for eval targets", async () => {
+  it("hides unsupported models in plain chat, including search, without changing a saved pick", async () => {
+    const user = userEvent.setup();
+    const onModelChange = vi.fn();
+    render(
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={toolLess}
+        availableModels={catalog}
+        onModelChange={onModelChange}
+        workload="chat"
+      />
+    );
+    const trigger = screen.getByTestId("model-selector-trigger");
+    expect(trigger).toHaveTextContent(toolLess.name);
+    await user.click(trigger);
+    expect(screen.queryByRole("option", { name: /luna/i })).toBeNull();
+    await user.type(screen.getByPlaceholderText("Search models"), "luna");
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(onModelChange).not.toHaveBeenCalled();
+  });
+
+  it("hides unsupported models and disables unverified models for eval targets", async () => {
     const user = userEvent.setup();
     const onModelChange = vi.fn();
     render(
@@ -947,7 +1026,7 @@ describe("catalog observations", () => {
     );
     await user.click(screen.getByTestId("model-selector-trigger"));
 
-    expect(option(/gpt-5\.6 luna/i)).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("option", { name: /luna/i })).toBeNull();
     expect(option(/gpt new/i)).toHaveAttribute("aria-disabled", "true");
     expect(option(/gpt new/i)).toHaveTextContent("Not verified");
     // A row from a catalog without observations stays selectable.
@@ -973,7 +1052,7 @@ describe("catalog observations", () => {
     );
     await user.click(screen.getByTestId("model-selector-trigger"));
 
-    expect(option(/gpt-5\.6 luna/i)).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("option", { name: /luna/i })).toBeNull();
     expect(option(/gpt new/i)).not.toHaveAttribute("aria-disabled", "true");
     expect(option(/gpt new/i)).toHaveTextContent("Not verified");
 
@@ -1321,8 +1400,9 @@ describe("ModelSelector — organization requires its own keys", () => {
 
     const trigger = screen.getByTestId("model-selector-trigger");
     expect(trigger).toHaveAccessibleName(
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
+      "Choose an organization model",
     );
+    expect(trigger).not.toHaveTextContent("Claude Haiku 4.5");
     expect(
       screen.getByTestId("model-selector-trigger-org-keys-warning"),
     ).toBeInTheDocument();
@@ -1364,6 +1444,39 @@ describe("ModelSelector — organization requires its own keys", () => {
     expect(
       screen.queryByTestId("model-selector-org-keys-empty"),
     ).not.toBeInTheDocument();
+  });
+
+  it("hides the saved hosted model name in both compare picker states", async () => {
+    const user = userEvent.setup();
+    const otherOrgModel = {
+      ...orgModel,
+      id: "claude-opus-4-5",
+      name: "Claude Opus 4.5",
+    };
+    render(
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={savedHosted}
+        availableModels={[savedHosted, orgModel, otherOrgModel]}
+        onModelChange={vi.fn()}
+        requireOrgKeys
+        enableMultiModel
+        multiModelEnabled
+        selectedModels={[savedHosted, orgModel]}
+        onSelectedModelsChange={vi.fn()}
+        onMultiModelEnabledChange={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByTestId("model-selector-trigger");
+    expect(trigger).toHaveTextContent("Choose an organization model");
+    expect(trigger).not.toHaveTextContent(savedHosted.name);
+
+    await user.click(trigger);
+    expect(
+      screen.getByRole("button", { name: "Choose an organization model" }),
+    ).toBeVisible();
+    expect(screen.queryByText(savedHosted.name)).not.toBeInTheDocument();
   });
 
   it("shows an allowed organization model on the trigger as usual", () => {

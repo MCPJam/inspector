@@ -75,9 +75,10 @@ export interface LegacyTasksFixtureOptions {
    * reaches the legacy wire WITHOUT a given operation — a server that declares
    * only `cancel` still resolves to `wire: "legacy"`, which is exactly the case
    * where a client must not assume `tasks/list` or task-augmented `tools/call`
-   * are available.
+   * are available. `null` leaves `capabilities.tasks` out entirely: the case
+   * where the spec says a peer SHOULD NOT attempt to create tasks at all.
    */
-  tasksCapability?: Record<string, unknown>;
+  tasksCapability?: Record<string, unknown> | null;
   /**
    * Answer a task-augmented `tools/call` with a `CreateTaskResult` that carries
    * `taskId` but no `status`.
@@ -123,6 +124,15 @@ export interface LegacyTasksFixtureOptions {
    * object where the tool's result belongs.
    */
   tasksResultAnswer?: Record<string, unknown>;
+  /**
+   * Fields laid over the `Task` the server sends: on the `CreateTaskResult`
+   * of `tools/call`, and on every `tasks/get` answer. A fractional `ttl`, a
+   * `ttl` sent as a string, a `null` `pollInterval`.
+   */
+  taskFields?: {
+    creation?: Record<string, unknown>;
+    get?: Record<string, unknown>;
+  };
 }
 
 export interface ReceivedRequest {
@@ -162,13 +172,13 @@ const DEFAULT_TASKS_CAPABILITY: Record<string, unknown> = {
 };
 
 function initialize(
-  tasksCapability: Record<string, unknown> = DEFAULT_TASKS_CAPABILITY
+  tasksCapability: Record<string, unknown> | null = DEFAULT_TASKS_CAPABILITY
 ): Record<string, unknown> {
   return {
     protocolVersion: "2025-11-25",
     capabilities: {
       tools: { listChanged: false },
-      tasks: tasksCapability,
+      ...(tasksCapability === null ? {} : { tasks: tasksCapability }),
     },
     serverInfo: { name: "legacy-tasks-fixture", version: "1.0.0" },
   };
@@ -269,6 +279,7 @@ export async function serveLegacyTasksFixture(
           const task: Record<string, unknown> = {
             ...taskFields(phases ? currentPhase().status : "working"),
             ttl: (params.task as { ttl?: number }).ttl ?? 60_000,
+            ...options.taskFields?.creation,
           };
           if (options.createTaskWithoutStatus) delete task.status;
           else if (options.createTaskStatus !== undefined) {
@@ -281,7 +292,10 @@ export async function serveLegacyTasksFixture(
         if (state.cancelled) return taskFields("cancelled");
         advanceIfDue();
         state.pollsOnPhase += 1;
-        return taskFields(currentPhase().status);
+        return {
+          ...taskFields(currentPhase().status),
+          ...options.taskFields?.get,
+        };
       }
       case "tasks/result": {
         if (options.tasksResultAnswer) return options.tasksResultAnswer;

@@ -21,6 +21,7 @@ export const options: Options = {
     "src/mocks/definition.ts",
     "src/skill-reference.ts",
     "src/model-factory.ts",
+    "src/provider-tool-names.ts",
     "src/model-native-ids.ts",
     "src/matchers.ts",
     "src/assertions/index.ts",
@@ -52,11 +53,13 @@ export const options: Options = {
     // and instance session reducer. Published as `./internal/plugin-host`.
     "src/internal/plugin-host.ts",
     "src/internal/telemetry.ts",
+    "src/context-compaction/index.ts",
     "src/internal/deployment.ts",
     "src/internal/network-proxy.ts",
     // How platform operations appear as MCP tools, shared by the hosted MCP
     // server and `mcpjam mcp`.
     "src/internal/mcp-surface.ts",
+    "src/internal/report-plugin.ts",
     // Node-only start-or-attach engine for a local Inspector (CLI + launcher).
     "src/internal/inspector.ts",
     // Node-only SSRF-hardened OAuth networking (classifier + DNS-pinned

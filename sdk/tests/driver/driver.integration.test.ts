@@ -284,7 +284,7 @@ describe("driver over the MRTR fixture", () => {
     const suite = (await h.call("EvalSuite.new", {
       config: { name: "tracer" },
     })) as HandleResult;
-    await h.call("EvalSuite.add", {
+    await h.call("EvalSuite._add", {
       self: { $handle: suite.handle },
       test: { $handle: test.handle },
     });

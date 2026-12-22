@@ -4,12 +4,17 @@ import { cn } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/clipboard";
 import { tokenizeJson } from "./json-syntax-highlighter";
 import { TruncatableString } from "./truncatable-string";
+import type { JsonSearchMatch } from "./types";
 
 interface JsonHighlighterProps {
+  interactive?: boolean;
   content: string;
   onCopy?: (value: string) => void;
   collapseStringsAfterLength?: number;
+  searchMatches?: ReadonlyArray<JsonSearchMatch>;
 }
+
+const EMPTY_SEARCH_MATCHES: ReadonlyArray<JsonSearchMatch> = [];
 
 interface CopyableValueProps {
   children: React.ReactNode;
@@ -17,12 +22,46 @@ interface CopyableValueProps {
   onCopy?: (value: string) => void;
 }
 
-function renderUntokenizedSegment(key: string, segment: string) {
+function renderSearchMatches(segment: string, offset: number, matches: ReadonlyArray<JsonSearchMatch> = EMPTY_SEARCH_MATCHES) {
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  let low = 0;
+  let high = matches.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (matches[middle]!.end <= offset) low = middle + 1;
+    else high = middle;
+  }
+  for (let index = low; index < matches.length; index++) {
+    const match = matches[index]!;
+    const start = Math.max(match.start, offset);
+    const end = Math.min(match.end, offset + segment.length);
+    if (match.start >= offset + segment.length) break;
+    if (start >= end) continue;
+    if (start > offset + cursor) parts.push(segment.slice(cursor, start - offset));
+    parts.push(
+      <mark
+        key={`${match.index}-${start}`}
+        data-search-match
+        data-match-index={start === match.start ? match.index : undefined}
+        data-active={String(match.active)}
+        className={match.active ? "rounded bg-primary/35 text-inherit ring-2 ring-primary" : "rounded bg-primary/15 text-inherit"}
+      >
+        {segment.slice(start - offset, end - offset)}
+      </mark>,
+    );
+    cursor = end - offset;
+  }
+  if (cursor < segment.length) parts.push(segment.slice(cursor));
+  return parts;
+}
+
+function renderUntokenizedSegment(key: string, segment: string, offset: number, matches: ReadonlyArray<JsonSearchMatch> = []) {
   if (!segment) return null;
 
   return (
     <span key={key} className="json-punctuation">
-      {segment}
+      {renderSearchMatches(segment, offset, matches)}
     </span>
   );
 }
@@ -104,13 +143,27 @@ function extractObjectOrArray(content: string, startPos: number): string {
   return content.slice(startPos, i);
 }
 
+export const JSON_PREVIEW_HIGHLIGHT_LIMIT = 100_000;
+
+// Inline previews are often inside a button. Keep the original text and
+// spacing without adding copy buttons or extra keyboard stops.
+export function JsonText({ text }: { text: string | undefined }) {
+  // Like Chat UI's JsonView, avoid creating a span per token for large logs.
+  if (!text || text.length > JSON_PREVIEW_HIGHLIGHT_LIMIT) return text;
+  const first = text.trimStart()[0];
+  if (first !== "{" && first !== "[") return text;
+  return <JsonHighlighter content={text} interactive={false} />;
+}
+
 export function JsonHighlighter({
   content,
+  interactive = true,
   onCopy,
   collapseStringsAfterLength,
+  searchMatches = EMPTY_SEARCH_MATCHES,
 }: JsonHighlighterProps) {
+  const tokens = useMemo(() => tokenizeJson(content), [content]);
   const elements = useMemo(() => {
-    const tokens = tokenizeJson(content);
     const result: React.ReactNode[] = [];
     let lastIndex = 0;
     // Track when a key's value is an object/array
@@ -137,11 +190,23 @@ export function JsonHighlighter({
           renderUntokenizedSegment(
             `ws-${lastIndex}`,
             content.slice(lastIndex, token.start),
+            lastIndex,
+            searchMatches,
           ),
         );
       }
 
       const className = `json-${token.type}`;
+
+      if (!interactive) {
+        result.push(
+          <span key={token.start} className={className}>
+            {content.slice(token.start, token.end)}
+          </span>,
+        );
+        lastIndex = token.end;
+        continue;
+      }
 
       // Check if this key's value is an object or array
       if (token.type === "key") {
@@ -157,7 +222,7 @@ export function JsonHighlighter({
         // Render key without copy button
         result.push(
           <span key={`token-${i}`} className={className}>
-            {token.value}
+            {renderSearchMatches(token.value, token.start, searchMatches)}
           </span>,
         );
         lastIndex = token.end;
@@ -178,7 +243,7 @@ export function JsonHighlighter({
             value={objectContent}
             onCopy={onCopy}
           >
-            <span className={className}>{token.value}</span>
+            <span className={className}>{renderSearchMatches(token.value, token.start, searchMatches)}</span>
           </CopyableValue>,
         );
         lastIndex = token.end;
@@ -200,7 +265,7 @@ export function JsonHighlighter({
             value={objectContent}
             onCopy={onCopy}
           >
-            <span className={className}>{token.value}</span>
+            <span className={className}>{renderSearchMatches(token.value, token.start, searchMatches)}</span>
           </CopyableValue>,
         );
         lastIndex = token.end;
@@ -250,13 +315,13 @@ export function JsonHighlighter({
             value={getCopyValue()}
             onCopy={onCopy}
           >
-            <span className={className}>{token.value}</span>
+            <span className={className}>{renderSearchMatches(token.value, token.start, searchMatches)}</span>
           </CopyableValue>,
         );
       } else {
         result.push(
           <span key={`token-${i}`} className={className}>
-            {token.value}
+            {renderSearchMatches(token.value, token.start, searchMatches)}
           </span>,
         );
       }
@@ -266,11 +331,11 @@ export function JsonHighlighter({
 
     // Add any remaining content
     if (lastIndex < content.length) {
-      result.push(renderUntokenizedSegment(`ws-end`, content.slice(lastIndex)));
+      result.push(renderUntokenizedSegment(`ws-end`, content.slice(lastIndex), lastIndex, searchMatches));
     }
 
     return result;
-  }, [content, onCopy, collapseStringsAfterLength]);
+  }, [content, onCopy, collapseStringsAfterLength, searchMatches, tokens, interactive]);
 
   return <>{elements}</>;
 }

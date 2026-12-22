@@ -37,6 +37,7 @@ import {
   type OAuthConformanceConfig,
   type MCPOAuthReadinessId,
   type OAuthConformanceProfile,
+  type OAuthInsufficientScopeProbe,
   type OpenAISubmissionMode,
 } from "@mcpjam/sdk";
 import type { ConformanceProbes } from "./conformance-probes.js";
@@ -52,10 +53,11 @@ import {
   type OAuthConformanceSession,
 } from "../../services/conformance-oauth-sessions.js";
 import { createStreamingPinnedFetch } from "../../utils/pinned-fetch.js";
-import { mockTransportOf } from "../../utils/mock-servers.js";
+import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.js";
 import { http1Fetch } from "@mcpjam/sdk/internal/network-proxy";
 import {
   bindCredentialHeaders,
+  bindHeadersToDestinations,
   type CredentialHeaderBinding,
 } from "../../utils/credential-header-binding.js";
 import { withHostedMcpAnswerBodies } from "../../utils/hosted-mcp-base-fetch.js";
@@ -182,9 +184,9 @@ export interface ResolvedHttpConfig extends ConformanceDeadlineInput {
   checkTimeout?: number;
 }
 
-/** Why the sign-in checks refuse a mock: it has no sign-in of its own to grade. */
+/** Why the sign-in checks refuse a mock that asks for no sign-in: there is nothing of its own to grade. */
 export const MOCK_HAS_NO_OAUTH =
-  "OAuth checks grade a real server's sign-in, and a mock server has none. Run them on the server the mock is based on.";
+  "OAuth checks grade a server's sign-in, and this mock server has none. Add sign-in to the mock, or run them on the server the mock is based on.";
 
 export class UnsupportedTransportError extends Error {
   readonly code = "unsupportedTransport" as const;
@@ -196,7 +198,8 @@ export function assertHttpSupported(
   config: MCPServerConfig,
 ): void {
   const support = canRunConformance(suite, config);
-  if (suite === "oauth" && mockTransportOf(config)) {
+  // A mock with sign-in is graded at its hosted address, over the network.
+  if (suite === "oauth" && mockTransportOf(config) && !mockSignInAddressOf(config)) {
     throw new UnsupportedTransportError(MOCK_HAS_NO_OAUTH);
   }
   if (!support.supported) {
@@ -260,9 +263,10 @@ function pinSuiteVersion<T extends MCPServerConfig>(
 export async function runAppsConformance({
   protocolVersion,
   ...serverConfig
-}: MCPAppsConformanceConfig & ConformanceDeadlineInput & {
-  protocolVersion?: McpProtocolVersion;
-}): Promise<{ result: MCPAppsConformanceResult }> {
+}: MCPAppsConformanceConfig &
+  ConformanceDeadlineInput & {
+    protocolVersion?: McpProtocolVersion;
+  }): Promise<{ result: MCPAppsConformanceResult }> {
   return runWithinConformanceDeadline(serverConfig, async (signal) => {
     const test = new MCPAppsConformanceTest({
       ...pinSuiteVersion(serverConfig, protocolVersion),
@@ -315,14 +319,18 @@ export async function runLocalDirectoryReadiness(input: {
 // ── Tasks ───────────────────────────────────────────────────────────────
 
 export async function runTasksConformance({
+  taskStep,
   protocolVersion,
   ...serverConfig
 }: MCPTasksConformanceConfig &
   ConformanceDeadlineInput & {
+    taskStep?: { resume?: import("@mcpjam/sdk").TaskPollCursor };
     protocolVersion?: McpProtocolVersion;
   }): Promise<{ result: MCPTasksConformanceResult }> {
   const deadline = createConformanceDeadline(serverConfig);
   try {
+    deadline.signal.throwIfAborted();
+    const budget = serverConfig.remainingRunTimeoutMs ?? (serverConfig.runTimeoutSeconds && serverConfig.runTimeoutSeconds * 1000);
     const test = new MCPTasksConformanceTest({
       ...pinSuiteVersion(serverConfig, protocolVersion),
       signal: deadline.signal,
@@ -330,10 +338,15 @@ export async function runTasksConformance({
         serverConfig.baseFetch ?? createConformanceFetch("MCP server"),
         deadline.signal,
       ),
+      ...(budget ? {
+        pollTimeoutMs: Math.min(serverConfig.pollTimeoutMs ?? budget, budget),
+        timeout: Math.min(serverConfig.timeout ?? 10_000, 10_000, budget),
+      } : {}),
       // The browser counts the whole run once; a Tasks group request must not.
       __suppressTelemetry: true,
     });
-    const result = await test.run();
+    // A stdio task lives in the child process. Keep that connection alive for the group.
+    const result = taskStep && !("command" in serverConfig) ? await test.runStep(taskStep.resume) : await test.run();
     deadline.signal.throwIfAborted();
     return { result };
   } finally {
@@ -346,7 +359,7 @@ export async function runTasksConformance({
 export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   /** Fallback server URL when `oauthProfile.serverUrl` is not set. */
   defaultServerUrl: string;
-  /** Fallback headers when `oauthProfile.customHeaders` is not set. */
+  /** Fallback headers scoped to the origin of `defaultServerUrl`. */
   defaultCustomHeaders?: Record<string, string>;
   /**
    * The connection's delivered credentials among those headers, held to the
@@ -358,6 +371,8 @@ export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   oauthProfile?: OAuthConformanceProfile;
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds?: MCPOAuthReadinessId[];
+  /** The tool and scope for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /**
    * Hosted only: the caller starting the run (`principalKey`). Only that
    * caller can then deliver its code or read its result. Local runs omit it.
@@ -371,13 +386,33 @@ export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   onAuthorizationNeeded?: (session: OAuthConformanceSession) => Promise<void>;
 }
 
+function httpOrigin(value: string): string | undefined {
+  const url = URL.parse(value);
+  return url?.protocol === "https:" || url?.protocol === "http:"
+    ? url.origin
+    : undefined;
+}
+
 export async function startOAuthConformance(
   input: StartOAuthConformanceInput,
 ): Promise<StartOAuthConformanceResult> {
   const serverUrl = input.oauthProfile?.serverUrl || input.defaultServerUrl;
-  const customHeaders =
-    normalizeCustomHeaders(input.oauthProfile?.customHeaders) ??
-    input.defaultCustomHeaders;
+  const defaultOrigin = httpOrigin(input.defaultServerUrl);
+  const explicit = normalizeCustomHeaders(input.oauthProfile?.customHeaders);
+  const inherited =
+    !explicit && defaultOrigin && httpOrigin(serverUrl) === defaultOrigin
+      ? input.defaultCustomHeaders
+      : undefined;
+  const transport = createConformanceFetch("OAuth endpoint", input.credentialBinding);
+  // The runner drops saved Authorization and generates its own OAuth credentials.
+  // Discovery can change origins even when the starting URL matches.
+  const fetchFn = inherited
+    ? bindHeadersToDestinations(
+        transport,
+        Object.keys(inherited).filter((name) => name.toLowerCase() !== "authorization"),
+        (url) => httpOrigin(url) === defaultOrigin,
+      )
+    : transport;
 
   const deadline = createConformanceDeadline(input);
   const session = createSession({
@@ -411,7 +446,7 @@ export async function startOAuthConformance(
         }
       : undefined,
     scopes: input.oauthProfile?.scopes,
-    customHeaders,
+    customHeaders: explicit ?? inherited,
     redirectUrl: input.redirectUrl,
     // The negative checks (invalid client, mismatched redirect, invalid token,
     // http:// DCR redirect) are part of the OAuth suite, not an opt-in extra:
@@ -419,16 +454,16 @@ export async function startOAuthConformance(
     // The runner only reaches them once the happy path passes end to end.
     oauthConformanceChecks: true,
     ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+    ...(input.insufficientScopeProbe
+      ? { insufficientScopeProbe: input.insufficientScopeProbe }
+      : {}),
     // The OAuth suite dials URLs it DISCOVERS — authorization, token,
     // registration and metadata endpoints all come out of the target's own
     // documents — so the profile URL it was handed is the one address here that
     // was ever checkable up front. Every request goes through the hop-checking
     // fetch instead. Requests that ask for `redirect: "manual"` keep their 3xx:
     // this suite grades redirects, and following one would erase the evidence.
-    fetchFn: deadlineFetch(
-      createConformanceFetch("OAuth endpoint", input.credentialBinding),
-      deadline.signal,
-    ),
+    fetchFn: deadlineFetch(fetchFn, deadline.signal),
     // The browser counts the whole run once; a suite request must not.
     __suppressTelemetry: true,
   };
@@ -496,6 +531,8 @@ export function cancelOAuthConformance(input: { sessionId: string; owner?: strin
 export interface SubmitOAuthConformanceCodeInput {
   sessionId: string;
   code: string;
+  codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
   /** RFC 9207 `iss` from the callback, for the runner's issuer check. */
   iss?: string;
@@ -513,6 +550,8 @@ export function submitOAuthConformanceCode(
     input.state,
     input.owner,
     input.iss,
+    input.codeParameterCount,
+    input.stateParameterCount,
   );
 }
 

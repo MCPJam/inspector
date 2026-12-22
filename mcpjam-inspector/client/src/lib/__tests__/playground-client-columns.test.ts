@@ -1,6 +1,6 @@
 import { cursorModelRows } from "../cursor-models";
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import type { HostDetail } from "@/hooks/useClients";
 import type { ModelDefinition } from "@/shared/types";
 import { resolvePlaygroundClientColumn } from "../playground-client-columns";
@@ -218,7 +218,7 @@ describe("each column reads the catalog through its own harness", () => {
     config: { ...config, modelId, ...harness } as HostDetail["config"],
   });
 
-  for (const harnessId of HARNESS_IDS) {
+  for (const harnessId of RUNNABLE_HARNESS_IDS) {
     it(`${harnessId}: resolves its saved model on its own list, not the lead's`, () => {
       if (
         HARNESS_DESCRIPTORS[harnessId].modelAccess === "external-account" &&
@@ -369,5 +369,27 @@ describe("each column reads the catalog through its own harness", () => {
         column: { model: { id: row.id } },
       });
     }
+  });
+});
+
+describe("a Claude web pane", () => {
+  const claudeWeb: HostDetail = {
+    hostId: "claude-web",
+    name: "Claude web",
+    config: { ...config, hostStyle: "web-claude", harness: "claude-web", modelId: "claude-web/default" } as HostDetail["config"],
+  };
+
+  it("resolves its saved claude.ai model when the catalog has none, as behind another lead", () => {
+    const result = resolve(claudeWeb, [hosted]);
+    expect(result.status).toBe("ready");
+    if (result.status !== "ready") throw new Error("Expected a ready client");
+    expect(result.column.model.id).toBe("claude-web/default");
+    expect(result.column.modelRows.map((row) => row.id)).toEqual([
+      "claude-web/fable-5.2",
+      "claude-web/opus-5.5",
+      "claude-web/sonnet-5.5",
+      "claude-web/haiku-5.5",
+      "claude-web/default",
+    ]);
   });
 });

@@ -39,21 +39,34 @@ export type PlatformSwarmJourneyFindingsJob = SwarmJourneyFindingsJob;
 export type { SwarmJourneyFindingsJob };
 
 import type {
+  GoalJudgeResult,
   SwarmSessionVerdict,
   JourneyRunVerdictSummary,
   SwarmReport,
 } from "../contract/index.js";
 import type { CaseJudgeSettings } from "../contract/judge-settings.js";
+import type { CreditRecovery } from "../contract/credit-recovery.js";
 import type {
   CodeEvaluatorInput,
   SuiteGradingInput,
   SuiteScriptsInput,
 } from "../contract/code-evaluators.js";
 import type { PlatformGoalJudge } from "./goal-judge.js";
+import type {
+  PlatformFrozenGoal,
+  PlatformGoalLineage,
+} from "./goal-lineage.js";
 export type {
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
 } from "./goal-judge.js";
+export type {
+  PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+  PlatformGoalSource,
+} from "./goal-lineage.js";
 import type {
   JudgeRubric,
   JudgeEvidenceManifest,
@@ -64,6 +77,7 @@ import type {
 } from "./browser-agent-contract.js";
 import type { PlatformBrowserToolPolicy } from "./browser-policy.js";
 import type { PlatformSwarmOverviewSwarmRun } from "./swarm-run-read-types.js";
+import type { PlatformSessionGoalScore } from "./swarm-run-judge-types.js";
 import type { ExecutionRecord } from "../host-config/execution-record.js";
 import type {
   ModelReasoningEffort,
@@ -795,6 +809,14 @@ export interface PlatformChatSessionDetail {
   sessionId: string;
   projectId: string | null;
   origin: string | null;
+  /**
+   * The goal run, and its goal, that produced a goal-run session, in a swarm
+   * run or not; null for any other session. `goalId` is also null when the run
+   * can't be read, so check `goalRunId` to tell the kind of session. Absent on
+   * servers that predate the fields.
+   */
+  goalRunId?: string | null;
+  goalId?: string | null;
   modelId: string | null;
   version: number | null;
   startedAt: number | null;
@@ -1154,6 +1176,11 @@ export interface PlatformEvalRunAttribution {
  * the condensed latest-run projection embedded in `PlatformEvalSuite`.
  */
 export interface PlatformEvalRun {
+  journey?: {
+    caseId: string;
+    revisionId: string;
+    goalCompletion: { role: "required" | "advisory"; threshold: number };
+  };
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;
@@ -1801,11 +1828,9 @@ export interface PlatformEvalRunCreated {
    */
   deduped?: boolean;
   /**
-   * Echo of the request's `runGroupId`, when one was sent. A LABEL only — it
-   * groups sibling rows for display and carries no quota or launch semantics.
-   * Grouped-launch behaviour (one concurrency slot for a whole fan-out,
-   * validate-all-then-launch) lives on `createEvalRunGroup`, which mints the
-   * id itself. Absent when the request sent none, and on older deployments.
+   * Echo of the request's `runGroupId`. Absent when the request sent none
+   * and on older deployments. Use `createEvalRunGroup` to validate every
+   * target before launching any runs.
    */
   runGroupId?: string;
   /** Per-case upsert outcomes for inline tests; empty on plain reruns. */
@@ -2504,6 +2529,11 @@ export interface PlatformEvalCaseBase {
   inputAnswers?: InputAnswer[];
   /** What the run decides when the model calls a tool that needs approval. */
   toolApprovals?: ToolApproval[];
+  /**
+   * Whether a tool call that returns an error fails the case. False only
+   * when the case turned it off.
+   */
+  failOnToolError?: boolean;
   createdAt: number | null;
   updatedAt: number | null;
 }
@@ -2889,6 +2919,14 @@ export interface PlatformRunCompare {
   };
   baseRun: PlatformRunCompareSide;
   compareRun: PlatformRunCompareSide;
+  /** Saved environment differences for organizations with the Evals preview enabled. */
+  environmentSummary?: {
+    client: "same" | "changed" | "unknown";
+    model: "same" | "changed" | "unknown";
+    serverVersions: "same" | "changed" | "unknown";
+    skillPins: "same" | "changed" | "unknown";
+    accounts: "redacted" | "unknown";
+  };
   /**
    * Run-summary counters — NOT score-contract data. Named `passSummary` here
    * precisely because the internal field is called `scores` and the collision
@@ -3235,6 +3273,9 @@ export interface PlatformAdhocEnvironmentEnsured {
  * always resolves to the same environment.
  */
 export interface PlatformAdhocEnvironmentBody {
+  /** Check the explicit override against hosted and organization models before Swarm launch. */
+  validateSwarmModel?: boolean;
+  serverSelection?: { mode: "none" };
   hostId: string;
   serverAttachmentId?: string;
   modelId?: string;
@@ -3688,6 +3729,23 @@ export interface PlatformEvalInfraError {
   code?: string;
   /** The upstream HTTP status, when there was one. */
   httpStatus?: number;
+  /**
+   * The next step a credit refusal named (`account_limit` only). Read it
+   * through `parseCreditRecovery`; an older deployment omits it.
+   */
+  recovery?: CreditRecovery;
+}
+
+export interface PlatformEvalIterationOrigin {
+  sourceSessionId: string;
+  goalRunId: string;
+  personaName: string;
+  goal: string;
+}
+
+export interface PlatformEvalIterationOriginResult {
+  /** The verified import origin, when the caller may still read it. */
+  origin: PlatformEvalIterationOrigin | null;
 }
 
 export interface PlatformEvalIteration {
@@ -3834,6 +3892,20 @@ export interface PlatformEvalIteration {
    * `readExecutionRecord` and print it with `formatExecutionProvenanceLine`.
    */
   execution?: ExecutionRecord;
+  /**
+   * Where this iteration stands with each judge, as the platform decides it.
+   * ABSENT on servers that predate the field.
+   */
+  judges?: PlatformJudgeResults;
+}
+
+/**
+ * One eval iteration's or goal run session's standing with each judge. The
+ * run-level `PlatformEvalRunJudges` is the grading job's, not an iteration's.
+ */
+export interface PlatformJudgeResults {
+  /** The goal judge's result: read `status` first; it says which fields exist. */
+  goalCompletion: GoalJudgeResult;
 }
 
 /**
@@ -4254,7 +4326,8 @@ export interface PlatformTunnelClosed {
 // execution count is `iterations` — what the UI's Iterations stepper has
 // always written.
 
-export interface PlatformGoal {
+/** Lineage fields (`judgeNote`, `sources`, `possibleGap`) appear when set. */
+export interface PlatformGoal extends PlatformGoalLineage {
   id: string;
   projectId: string;
   name: string;
@@ -4344,6 +4417,8 @@ export interface PlatformGoalRun {
   }>;
   createdAt: number;
   lastHeartbeatAt?: number;
+  /** The goal as this run launched it. Detail read only. */
+  frozenGoal?: PlatformFrozenGoal;
   /** Common insights envelope (detail response only; lists stay compact).
    * Absent on servers deployed before the envelope existed. */
   insights?: PlatformInsightsEnvelope;
@@ -4396,8 +4471,16 @@ export interface PlatformGoalRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
+  /** The session's grade from each judge. Absent on servers that predate it. */
+  judges?: PlatformJudgeResults;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;
@@ -4604,8 +4687,16 @@ export interface PlatformJourneyRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
+  /** The session's grade from each judge. Absent on servers that predate it. */
+  judges?: PlatformJudgeResults;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;

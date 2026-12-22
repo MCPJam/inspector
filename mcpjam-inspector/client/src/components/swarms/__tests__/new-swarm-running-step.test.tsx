@@ -9,9 +9,10 @@
  * wave runs, and a finished wave announces itself and walks through it.
  */
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JourneyRun } from "@/lib/swarm-api";
+import { swarmLaunchRows } from "../swarm-launch-progress";
 
 const streamState = {
   sessions: {} as Record<string, unknown>,
@@ -179,7 +180,6 @@ import { toast } from "@/lib/toast";
 import { SwarmLiveStreamPane } from "../journey-run-results";
 import {
   NewSwarmRunningStep,
-  swarmCellHeadline,
   swarmRunGoalLabel,
   swarmRunningTitle,
 } from "../new-swarm-running-step";
@@ -214,7 +214,11 @@ describe("NewSwarmRunningStep — session stream pane", () => {
   });
 
   /** Render the wizard and open the pane on the first session chip. */
-  const renderPaneAndSelectSession = async () => {
+  const renderPaneAndSelectSession = async (
+    options: Partial<Pick<React.ComponentProps<typeof NewSwarmRunningStep>,
+      "chrome" | "launching" | "onOpenSession"
+    >> = {},
+  ) => {
     render(
       <div className="h-[40rem]">
         <NewSwarmRunningStep
@@ -242,6 +246,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
           ]}
           onLeave={vi.fn()}
           onOpenSession={vi.fn()}
+          {...options}
         />
       </div>,
     );
@@ -249,6 +254,29 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     fireEvent.click(chips[0]!);
     return chips;
   };
+
+  it.each(["page", "wizard"] as const)(
+    "offers working session navigation during startup on the %s surface",
+    async (chrome) => {
+      runFixture.status = "completed";
+      streamState.cellStatus["environment:env-1:0"] = "succeeded";
+      sessionsFixture = [{
+        ...failedSessionFixture,
+        chatSessionId: "synth_run-1_env_env-1_0",
+        status: "completed",
+      }];
+      const onOpenSession = vi.fn();
+      await renderPaneAndSelectSession({ chrome, launching: true, onOpenSession });
+      const open = screen.queryByRole("button", { name: "Open full session detail" });
+      if (chrome === "page") {
+        expect(open).toBeInTheDocument();
+        fireEvent.click(open!);
+        expect(onOpenSession).toHaveBeenCalledWith("thread-fail");
+      } else {
+        expect(open).not.toBeInTheDocument();
+      }
+    },
+  );
 
   it("keeps session report copy off the chip and the live pane", async () => {
     sessionsFixture = [
@@ -272,6 +300,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     ];
     await renderPaneAndSelectSession();
     expect(screen.queryByText(/Goal result/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Goal failed")).not.toBeInTheDocument();
     expect(screen.queryByText(/User value chain/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Not established/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Execution:/)).not.toBeInTheDocument();
@@ -280,6 +309,85 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(
       screen.getAllByTestId("new-swarm-running-session")[0],
     ).toHaveAttribute("data-goal-result", "passed");
+  });
+
+  it("shows the goal grade on a finished conversation rail", async () => {
+    sessionsFixture = [
+      {
+        ...failedSessionFixture,
+        chatSessionId: "synth_run-1_env_env-1_0",
+        verdict: {
+          lifecycle: "ran",
+          verdict: "failed",
+          grading: { state: "settled" },
+        },
+      },
+    ];
+    const [chip, ungradedChip] = await renderPaneAndSelectSession();
+    expect(chip).toHaveTextContent("Attempt 1");
+    expect(chip).not.toHaveTextContent("Finished");
+    expect(chip).toHaveTextContent("Goal not met");
+    expect(chip).not.toHaveClass("border-destructive/30");
+    expect(screen.getAllByText("Refund a charge")).toHaveLength(1);
+    expect(chip).toHaveAccessibleName(/Watch .* session 1\. Finished · Goal not met/);
+    expect(ungradedChip).not.toHaveTextContent("Goal not met");
+  });
+
+  it("shows a shared goal once and opens each persona's own run", async () => {
+    runQueryState.byRunId = {
+      "run-1": runFixture,
+      "run-2": { ...runFixture, _id: "run-2" },
+    };
+    render(
+      <NewSwarmRunningStep
+        projectId="proj-1"
+        runs={["Maya", "Jordan"].map((personaName, index) => ({
+          runId: `run-${index + 1}`,
+          journeyId: `journey-${index + 1}`,
+          personaId: `persona-${index + 1}`,
+          personaName,
+          personaRole: "Shopper",
+          label: `${personaName} · Refund a charge`,
+          goalLabel: "Refund a charge",
+        }))}
+        fallbackColumns={[{ key: "environment:env-1", label: "Prod-like" }]}
+        onLeave={vi.fn()}
+        onOpenSession={vi.fn()}
+      />,
+    );
+
+    const goal = screen.getByRole("region", { name: "Refund a charge" });
+    expect(within(goal).getAllByRole("button", { name: /Watch (Maya|Jordan)/ })).toHaveLength(4);
+    fireEvent.click(within(goal).getByRole("button", { name: /Watch Jordan.*session 2/ }));
+    await waitFor(() => expect(streamSubscriptions.get("run-2")).toBe(true));
+    expect(streamSubscriptions.get("run-1")).toBe(false);
+  });
+
+  it("keeps unnamed goals with a common opening separate while launching", () => {
+    const opening = "Verify that the support tool can look up ";
+    const goals = [`${opening}open tickets`, `${opening}resolved tickets`];
+    const launchRows = swarmLaunchRows([{
+      key: "persona-1",
+      name: "Maya",
+      role: "Support",
+      avatarShape: 0,
+      avatarPalette: 0,
+      journeys: goals.map((goal) => ({ key: goal, goal })),
+    }], [], null);
+    render(
+      <NewSwarmRunningStep
+        projectId="proj-1"
+        runs={[]}
+        launchRows={launchRows}
+        fallbackColumns={[{ key: "environment:env-1", label: "Prod-like" }]}
+        onLeave={vi.fn()}
+        onOpenSession={vi.fn()}
+      />,
+    );
+
+    for (const goal of goals) {
+      expect(screen.getByRole("region", { name: goal, exact: true })).toBeVisible();
+    }
   });
 
   it("subscribes only to the selected run in a ten-run wave", async () => {
@@ -356,7 +464,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
 
     await screen.findByTestId("new-swarm-running-step");
     expect(screen.getByTestId("new-swarm-running-title")).toHaveTextContent(
-      "Swarm running 0 of 2 sessions",
+      "Swarm running",
     );
     expect(
       screen.getByTestId("new-swarm-running-open-findings"),
@@ -371,21 +479,22 @@ describe("NewSwarmRunningStep — session stream pane", () => {
       "aria-valuenow",
       "0",
     );
-    expect(screen.getByText("0%")).toBeInTheDocument();
+    expect(screen.getByText("0 of 2 attempts finished · 0%")).toBeInTheDocument();
     expect(
       screen.queryByText(/select multiple environments/i),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-running-stream")).toBeInTheDocument();
     expect(screen.getByTestId("swarm-live-pane-empty")).toBeInTheDocument();
     expect(screen.getByTestId("swarm-running-hero")).toBeInTheDocument();
-    const derivedLabel = await screen.findByText("MCPJam #2");
-    expect(derivedLabel.closest("th")?.querySelector("img")).not.toBeNull();
+    const derivedLabels = await screen.findAllByText("MCPJam #2");
+    expect(derivedLabels).toHaveLength(2);
+    expect(derivedLabels[0].closest("button")?.querySelector("img")).not.toBeNull();
     expect(
       screen.getByTestId("swarm-running-hero").querySelectorAll("img"),
     ).toHaveLength(3);
     const chips = await screen.findAllByTestId("new-swarm-running-session");
     expect(chips).toHaveLength(2);
-    expect(chips[0]).toHaveTextContent("Running: Refund a charge");
+    expect(chips[0]).toHaveTextContent("Running");
   });
 
   it("drops wizard chrome on the run-detail page", async () => {
@@ -447,7 +556,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     await screen.findAllByTestId("new-swarm-running-session");
     const matrix = screen.getByTestId("new-swarm-running-matrix");
     expect(matrix.parentElement?.firstElementChild).toBe(matrix);
-    expect(screen.getByRole("columnheader")).toHaveTextContent("MCPJam");
+    expect(within(matrix).getAllByText("MCPJam")).not.toHaveLength(0);
   });
 
   it("opens the live stream pane when a session chip is clicked", async () => {
@@ -556,6 +665,80 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent("May not have run.");
   });
 
+  it("describes a recorded unavailable app view without inferring a reload", () => {
+    render(
+      <SwarmLiveStreamPane
+        selection={{
+          targetKey: "environment:env-1",
+          hostId: "host-1",
+          sessionIndex: 0,
+          chatSessionId: "unavailable-view",
+        }}
+        stream={streamState as never}
+        convexSession={null}
+        attempt={{ status: "failed", errorMessage: "Error: View is unavailable" }}
+        fallbackTrace={null}
+        runStatus="failed"
+        onOpenCompleted={vi.fn()}
+      />,
+    );
+    const error = screen.getByTestId("swarm-live-pane-failure");
+    expect(error).toHaveTextContent("App view unavailable");
+    expect(error).toHaveTextContent(
+      "The session lost access to the MCP App view. Copy the error details for support.",
+    );
+    expect(error).not.toHaveTextContent("Open Replay");
+    expect(screen.getByTestId("error-card-copy")).toBeInTheDocument();
+    expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent(
+      "Execution failed · Not graded",
+    );
+  });
+
+  it("labels a canceled attempt before a session verdict exists", () => {
+    render(
+      <SwarmLiveStreamPane
+        selection={{
+          targetKey: "environment:env-1",
+          hostId: "host-1",
+          sessionIndex: 0,
+          chatSessionId: "canceled-session",
+        }}
+        stream={streamState as never}
+        convexSession={null}
+        attempt={{ status: "failed", errorCode: "canceled" }}
+        fallbackTrace={null}
+        runStatus="failed"
+        onOpenCompleted={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent(
+      "Canceled · Not graded",
+    );
+    expect(screen.queryByTestId("swarm-live-pane-failure")).toBeNull();
+  });
+
+  it("shows a retry reason for a sandbox capacity failure without a transcript", () => {
+    render(
+      <SwarmLiveStreamPane
+        selection={{
+          targetKey: "environment:env-1",
+          hostId: "host-1",
+          sessionIndex: 3,
+          chatSessionId: "missing-session",
+        }}
+        stream={{ ...streamState, sessions: {}, cellStatus: {}, connected: false }}
+        convexSession={null}
+        attempt={{ status: "failed", errorCode: "sandbox_at_capacity" }}
+        fallbackTrace={null}
+        runStatus="partial"
+        onOpenCompleted={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("swarm-live-pane-failure")).toHaveTextContent(
+      /at capacity.*try the run again/i,
+    );
+  });
+
   it("does not reassure with Done when a completed attempt saved an empty transcript", () => {
     persistedState.trace = { traceVersion: 1, messages: [] };
     render(
@@ -585,7 +768,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
       screen.getByTestId("swarm-live-pane")
     ).toHaveTextContent("No transcript recorded");
     expect(screen.getByTestId("swarm-live-pane")).toHaveTextContent(
-      "No conversation"
+      "Finished · Not graded"
     );
     expect(screen.getByTestId("swarm-live-pane")).not.toHaveTextContent("Done");
   });
@@ -820,7 +1003,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
           chatSessionId: null,
           status: "failed" as const,
           errorCode: "host_worker_failed",
-          errorMessage: "Backend dependency unavailable",
+          errorMessage: "Error: View is unavailable",
         },
       ],
     };
@@ -847,7 +1030,9 @@ describe("NewSwarmRunningStep — session stream pane", () => {
         "Swarm failed",
       ),
     );
-    expect(screen.getByTestId("new-swarm-running-failure")).toBeInTheDocument();
+    expect(screen.getByTestId("new-swarm-running-failure")).toHaveTextContent(
+      "Select a failed session to see its error details.",
+    );
   });
 
   it.each(["provider", "account"] as const)(
@@ -896,6 +1081,26 @@ describe("NewSwarmRunningStep — session stream pane", () => {
       );
     },
   );
+
+  it("counts a fully canceled goal as canceled", async () => {
+    runQueryState.run = {
+      ...runFixture,
+      status: "failed",
+      cancelRequested: true,
+      summary: { total: 3, succeeded: 0, failed: 3, rateLimited: 0 },
+      attempts: [0, 1, 2].map((sessionIdx) => ({
+        hostId: "host-1",
+        targetId: "environment:env-1",
+        sessionIdx,
+        chatSessionId: null,
+        status: "failed" as const,
+        errorCode: "canceled",
+        errorMessage: null,
+      })),
+    };
+    render(<NewSwarmRunningStep {...cancellationProps} />);
+    expect(await screen.findByText("3/3 canceled")).toBeVisible();
+  });
 
   it("excludes canceled failures from the account-limit breakdown", async () => {
     const failed = {
@@ -1171,7 +1376,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
 
     await screen.findByTestId("new-swarm-running-step");
     expect(screen.getByTestId("new-swarm-running-title")).toHaveTextContent(
-      "Swarm finished 2 of 2 sessions",
+      "Swarm finished",
     );
     // One primary, and no second button that looks equal to it.
     expect(
@@ -1363,99 +1568,22 @@ describe("NewSwarmRunningStep — session stream pane", () => {
 });
 
 describe("NewSwarmRunningStep — frame copy", () => {
-  it("does not claim evaluators passed when only execution completed", () => {
-    expect(
-      swarmCellHeadline({
-        outcome: "succeeded",
-        primary: "done",
-        goal: "Export board",
-      }),
-    ).toBe("Run completed: Export board");
-    expect(
-      swarmCellHeadline({
-        outcome: "succeeded",
-        primary: "0/0 pass",
-        goal: "Export board",
-      }),
-    ).toBe("Run completed: Export board");
-  });
-  it("titles the wave the way the running and finished frames do", () => {
-    expect(
-      swarmRunningTitle({
-        allTerminal: false,
-        succeeded: 0,
-        rateLimited: 0,
-        done: 0,
-        total: 30,
-      }),
-    ).toBe("Swarm running 0 of 30 sessions");
-    expect(
-      swarmRunningTitle({
-        allTerminal: true,
-        succeeded: 30,
-        rateLimited: 0,
-        done: 30,
-        total: 30,
-      }),
-    ).toBe("Swarm finished 30 of 30 sessions");
-    expect(
-      swarmRunningTitle({
-        allTerminal: true,
-        succeeded: 0,
-        rateLimited: 0,
-        done: 15,
-        total: 15,
-      }),
-    ).toBe("Swarm failed 0 of 15 sessions");
-    // A wave this viewer stopped is not a failure.
-    expect(
-      swarmRunningTitle({
-        allTerminal: true,
-        succeeded: 0,
-        rateLimited: 0,
-        done: 15,
-        total: 15,
-        stopped: true,
-      }),
-    ).toBe("Swarm stopped 0 of 15 sessions");
-    // Still running means still running, whatever was clicked.
-    expect(
-      swarmRunningTitle({
-        allTerminal: false,
-        succeeded: 0,
-        rateLimited: 0,
-        done: 3,
-        total: 15,
-        stopped: true,
-      }),
-    ).toBe("Swarm running 3 of 15 sessions");
+  it("shows the wave state independently of the attempt count", () => {
+    expect(swarmRunningTitle({ allTerminal: false, succeeded: 0, rateLimited: 0 }))
+      .toBe("Swarm running");
+    expect(swarmRunningTitle({ allTerminal: true, succeeded: 30, rateLimited: 0 }))
+      .toBe("Swarm finished");
+    expect(swarmRunningTitle({ allTerminal: true, succeeded: 0, rateLimited: 15 }))
+      .toBe("Swarm could not run");
+    expect(swarmRunningTitle({ allTerminal: true, succeeded: 0, rateLimited: 0 }))
+      .toBe("Swarm failed");
+    expect(swarmRunningTitle({ allTerminal: true, succeeded: 0, rateLimited: 0, stopped: true }))
+      .toBe("Swarm stopped");
   });
 
-  it("leads each cell with the goal, not a score chip", () => {
-    expect(swarmRunGoalLabel({ label: "Ada · Refund a charge" })).toBe(
-      "Refund a charge",
-    );
-    expect(
-      swarmCellHeadline({
-        outcome: "running",
-        primary: "running",
-        goal: "Refund a charge",
-      }),
-    ).toBe("Running: Refund a charge");
-    expect(
-      swarmCellHeadline({
-        outcome: "succeeded",
-        primary: "3/3 pass",
-        goal: "Refund a charge",
-      }),
-    ).toBe("Run completed: All evaluators passed");
-    expect(
-      swarmCellHeadline({
-        outcome: "rate_limited",
-        primary: "2/3 pass",
-        goal: "Refund a charge",
-      }),
-    ).toBe("Run completed: Goal completion had mixed results");
+  it("keeps the goal name in the cell", () => {
+    expect(swarmRunGoalLabel({ label: "Ada · Refund a charge" }))
+      .toBe("Refund a charge");
   });
 });
 

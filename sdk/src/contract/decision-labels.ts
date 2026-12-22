@@ -195,6 +195,7 @@ export const STAGE_REASON_LABELS = Object.freeze({
   missingToolCall: "an expected tool call was never made",
   unexpectedToolCall: "a tool call was made that the case did not expect",
   argumentMismatch: "the call arguments did not match what the case expects",
+  invalidArguments: "the call arguments broke the tool's input schema",
   toolError: "the server reported a tool error",
   protocolError: "the call never produced a result",
   renderFailed: "the widget did not render",
@@ -253,6 +254,8 @@ export const STAGE_REASON_REMEDIES = Object.freeze({
     "decide which side is right: if the extra call is correct behaviour, widen this case's expected tool calls or its match options in MCPJam; if it is not, review the names and descriptions that made the extra tool look applicable",
   argumentMismatch:
     "compare the recorded call against the tool's input schema: if this pull request changed the schema, update the case's expected arguments in MCPJam; otherwise review the parameter descriptions that led the model to fill them this way",
+  invalidArguments:
+    "read the recorded argument paths against the tool's input schema: if the schema is right, make the parameter descriptions state the limit or type it enforces; if the handler can take the value, relax the schema",
   toolError:
     "read the error the server returned on the tool result: fix the handler if the arguments were valid, or tighten the input schema so the model cannot send what the handler rejects",
   protocolError:
@@ -357,6 +360,51 @@ export const NEXT_ACTION_BY_FAILURE_CATEGORY = Object.freeze({
   userValue: "review whether the response answered the user's goal",
   evaluator: "check the evaluator configuration; the case was not graded",
 } satisfies Record<FailureCategory, string>);
+
+/**
+ * The operator action when MCPJam's own infrastructure failed a trial, keyed
+ * on the iteration's `infraError.class`.
+ *
+ * A model-call failure is filed under the `setup` category so the chain never
+ * blames the server under test, but `setup`'s action points at the server
+ * connection — which, on these trials, worked. The class says what actually
+ * broke, so it chooses the action instead. Keyed by string because the class
+ * list is owned by the platform: a class this build does not know falls back
+ * to the category's action.
+ */
+export const NEXT_ACTION_BY_INFRA_CLASS: Readonly<Record<string, string>> =
+  Object.freeze({
+    provider_unavailable:
+      "the model provider was unavailable for this run; re-run the case",
+    rate_limited:
+      "the model provider rate-limited this run; wait a few minutes, then re-run",
+    capacity: "MCPJam was at capacity when this ran; re-run in a few minutes",
+    auth: "the model provider rejected the API key for this run; replace the key if it is your organization's, otherwise contact MCPJam support",
+    configuration:
+      "the model or provider settings for this run were refused; check the model id and the organization's model settings",
+    sandbox:
+      "MCPJam's eval sandbox failed before the server was measured; re-run the case",
+    // Only for a refusal without a `recovery`: one that carries it gets the
+    // step it names (`formatCreditRecovery`) instead.
+    account_limit:
+      "the MCPJam usage limit stopped this run; see the run notes for how to continue",
+  });
+
+/**
+ * The action for an `auth` infra error on the `platform` layer: a hosted web
+ * client's browser session was signed out. The `auth` class's own action names
+ * a provider API key, which this failure never involved.
+ */
+export const DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION =
+  "the hosted client account was signed out for this run; sign that account in again, then re-run";
+
+/**
+ * The action for a hosted web client turn that stopped as `send_ambiguous`: the
+ * prompt may have been sent, so a plain re-run could send it twice. It shares
+ * the `provider_unavailable` class, whose own action is to re-run.
+ */
+export const DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION =
+  "the prompt may already have been sent; check the original chat in the hosted client before re-running, because a re-run could send it again";
 
 /**
  * The action when no failure category was established.
@@ -615,6 +663,7 @@ export const SWARM_FINDING_BASIS_LABELS = Object.freeze({
 } satisfies Record<SwarmFindingBasis, string>);
 /** What was recorded, in the words a reader of the wave would use. */
 export const SWARM_FINDING_SIGNAL_LABELS = Object.freeze({
+  approvalUnanswered: "No one could approve a tool call",
   outputTruncated: "Reply cut off",
   hallucinatedTool: "Called a tool that does not exist",
   toolErrored: "A tool errored",

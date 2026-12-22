@@ -15,7 +15,7 @@ import { requireVerifiedAuth } from "../../middleware/require-verified-auth.js";
 import { denyGuests } from "../../middleware/deny-guests.js";
 import { guestRateLimitMiddleware } from "../../middleware/guest-rate-limit.js";
 import { audioDailyLimitMiddleware } from "../../middleware/audio-daily-limit.js";
-import { conformanceRunRateLimitMiddleware } from "../../middleware/conformance-run-rate-limit.js";
+import { conformanceRunRateLimitMiddleware, taskRequestRateLimitMiddleware } from "../../middleware/conformance-run-rate-limit.js";
 import {
   mcpEgressRateLimitMiddleware,
   promoteServerCheck,
@@ -91,7 +91,7 @@ web.use("/tools/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/resources/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/tasks/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // MCP Events (hosted): discovery/poll dial the caller's server; viewer-token,
-// simulate and slot-state re-check project membership with the caller's
+// simulate and slot-state re-check project Events access with the caller's
 // bearer before touching the inbox with the admin token.
 web.use("/events/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 web.use("/prompts/*", bearerAuthMiddleware, guestRateLimitMiddleware);
@@ -144,11 +144,12 @@ web.use("/shared/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 for (const startsWork of [
   "/conformance/protocol",
   "/conformance/apps",
-  "/conformance/tasks",
   "/conformance/oauth/start",
 ]) {
   web.use(startsWork, conformanceRunRateLimitMiddleware);
 }
+// The Tasks handler charges starts after resolving the stored claim.
+web.use("/conformance/tasks", taskRequestRateLimitMiddleware);
 web.post("/servers/checks/promote", promoteServerCheck);
 // All hosted checks share ten active slots per verified user across replicas.
 // A canvas refresh connects, captures and probes, so it takes a slot too.
@@ -461,7 +462,7 @@ web.onError((error, c) => {
   const routeError = mapWebBoundaryError(
     error,
     isAgentRequestPath(c.req.path)
-      ? { capture: agentRouteCapture("web.onError") }
+      ? { capture: agentRouteCapture("web.onError", c.req.raw) }
       : undefined,
   );
   return webErrorFromRoute(c, routeError);

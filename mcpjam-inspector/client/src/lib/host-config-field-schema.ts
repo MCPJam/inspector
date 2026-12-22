@@ -10,7 +10,12 @@
  * the description strings, then the paths.
  */
 
+import { isRecord } from "@/lib/host-capabilities";
 import type { McpUiStyleVariableKey } from "@modelcontextprotocol/ext-apps/app-bridge";
+import type {
+  ExtensionKey,
+  ExtensionProbeResult,
+} from "@mcpjam/sdk/host-compat";
 import {
   getMcpToolResultImageRenderPlacement,
   isMcpDirectContentImageVisible,
@@ -20,6 +25,7 @@ import {
   isMcpLinkedResourceBlobImageVisible,
   isMcpLinkedResourceBlobImageRendered,
   resolveEffectiveCompatRuntime,
+  resolveEffectiveHostCapabilities,
   resolveEffectiveMcpAppsCapabilities,
 } from "@/lib/client-config-v2";
 import type {
@@ -29,12 +35,15 @@ import type {
 } from "@/lib/client-config-v2";
 import type { ResolvedMcpAppsCapabilities } from "@/lib/client-styles";
 import {
+  isCatalogRow,
   untestedCatalogAppValue,
   untestedCatalogImagePolicy,
 } from "@/lib/catalog-row-values";
 import {
   ALL_DISPLAY_MODES,
+  MESSAGE_CONTENT_TYPES,
   MCP_APPS_DIMENSIONS,
+  mcpAppsDimensionEnabled,
   OPENAI_APPS_METHOD_LABELS,
 } from "@/lib/apps-capability-dimensions";
 import {
@@ -85,7 +94,15 @@ export const HOST_CONFIG_SECTIONS: ReadonlyArray<HostConfigSection> = [
  * than in the comparison component) so the field schema can declare enum→level
  * maps; `support-level.ts` re-exports this type for its consumers.
  */
-export type SupportLevel = "supported" | "partial" | "neutral" | "unsupported";
+export type SupportLevel =
+  | "supported"
+  | "partial"
+  | "neutral"
+  | "unsupported"
+  /** Works only with a vendor flag or preview turned on (extension probes). */
+  | "beta"
+  /** No reading yet. Never "Not supported": nobody has measured it. */
+  | "untested";
 
 /**
  * Discriminated render hint. The matrix translates this into a pill
@@ -134,6 +151,11 @@ export type HostConfigFieldKind =
    * Matrix renders a caniuse-style support chip; non-empty values still expand.
    */
   | { kind: "capability" }
+  /**
+   * One MCP extension probe result (`ExtensionProbeResult`, Kestral KES-1314)
+   * from the catalog. Absent reads as untested, never as unsupported.
+   */
+  | { kind: "extension-probe"; extension: ExtensionKey }
   /** Object/Record. Matrix shows `N keys ›` summary; click to expand. */
   | { kind: "object"; itemNoun?: string };
 
@@ -508,6 +530,26 @@ function rendersNoMcpApps(cfg: HostConfigDtoV2): boolean {
   return (cfg as HostConfigDtoWithCatalogFacts).rendersMcpApps === false;
 }
 
+const MESSAGE_FIELDS = MESSAGE_CONTENT_TYPES.map(
+  ([key, label]): HostConfigFieldDef => ({
+    id: `appsCap.messageContent.${key}`,
+    section: "apps",
+    subsection: "MCP Apps capabilities",
+    label: `ui/message (${label})`,
+    path: `mcpProfile.apps.mcpAppsOverrides.messageContent.${key}`,
+    description: `Whether the host declares ${label.toLowerCase()} blocks in ui/message during ui/initialize.`,
+    kind: { kind: "boolean" },
+    read: (cfg) =>
+      isCatalogRow(cfg)
+        ? cfg.mcpProfile?.apps?.mcpAppsOverrides?.messageContent?.[key]
+        : !!resolveEffectiveHostCapabilities({
+            hostStyle: cfg.hostStyle,
+            profile: cfg.mcpProfile,
+            hostCapabilitiesOverride: cfg.hostCapabilitiesOverride,
+          }).message?.[key],
+  })
+);
+
 const APPS_MCP_CAP_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
   {
     // The MCP Apps (UI) extension, declared in `initialize`. It leads the MCP
@@ -562,19 +604,25 @@ const APPS_MCP_CAP_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
           ? undefined
           : effMcpApps(cfg).widgetDisplayModeRequests,
   },
-  ...MCP_APPS_DIMENSIONS.map(
-    ({ key, description }): HostConfigFieldDef => ({
+  ...MCP_APPS_DIMENSIONS.flatMap((dimension) => {
+    const { key, label, description, comparisonDescription } = dimension;
+    const field: HostConfigFieldDef = {
       id: `appsCap.${key}`,
       section: "apps",
       subsection: "MCP Apps capabilities",
-      label: key,
+      label: label ?? key,
       path: `mcpProfile.apps.mcpAppsOverrides.${key} (effective)`,
-      description,
+      description: comparisonDescription ?? description,
       kind: { kind: "boolean" },
       read: (cfg) =>
-        untestedCatalogAppValue(cfg, [key]) ? undefined : effMcpApps(cfg)[key],
-    })
-  ),
+        key === "contextDelivery" && isCatalogRow(cfg)
+          ? cfg.mcpProfile?.apps?.mcpAppsOverrides?.contextDelivery
+          : untestedCatalogAppValue(cfg, [key])
+          ? undefined
+          : mcpAppsDimensionEnabled(effMcpApps(cfg), key),
+    };
+    return key === "message" ? [field, ...MESSAGE_FIELDS] : [field];
+  }),
   // Read the RESOLVED matrix, not the raw override, exactly like every
   // sibling `appsCap` row above. A preset carries these subtypes (ChatGPT
   // blocks fetch/xhr, Goose blocks all three) and the sandbox proxy enforces
@@ -673,8 +721,20 @@ const SANDBOX_PERMISSION_FIELDS: ReadonlyArray<HostConfigFieldDef> =
       path: `mcpProfile.apps.sandbox.permissions.allow.${key}`,
       description: `Grant the app iframe ${key} access.`,
       kind: { kind: "boolean" },
-      read: (cfg) =>
-        Boolean(mcpProfile(cfg)?.apps?.sandbox?.permissions?.allow?.[key]),
+      read: (cfg) => {
+        const permissions = mcpProfile(cfg)?.apps?.sandbox?.permissions;
+        // `resource-declared`, which `resolveSandboxPermissions` also applies
+        // to a block with no `mode`, grants every permission the widget
+        // declares, so there is no allow list to read. With no block at all
+        // the row stays false: a catalog host without one was never probed.
+        if (
+          permissions &&
+          (permissions.mode ?? "resource-declared") === "resource-declared"
+        ) {
+          return true;
+        }
+        return Boolean(permissions?.allow?.[key]);
+      },
     })
   );
 
@@ -961,14 +1021,26 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     id: "respectToolVisibility",
     section: "agent",
     subsection: "Agent tooling",
-    label: "Respect tool visibility",
+    label: "Hide app-only tools from the model",
     path: "respectToolVisibility",
-    description: "SEP-1865 `_meta.ui.visibility` filter.",
+    description: "Hide tools marked for apps only from the model’s tool list.",
     kind: { kind: "boolean" },
     // Pre-feature rows omit the field; `hostConfigDtoToInput` coerces it
     // to `true`, but the raw DTO can still carry `undefined`. Coerce here
     // so the matrix shows the resolved value, not "—".
     read: (cfg) => cfg.respectToolVisibility ?? true,
+  },
+  {
+    id: "blockModelOnlyCalls",
+    section: "agent",
+    subsection: "Agent tooling",
+    label: "Block widgets from calling model-only tools",
+    path: "mcpProfile.apps.blockModelOnlyCalls",
+    description: "When off, widgets can run model-only tools.",
+    kind: { kind: "boolean" },
+    read: (cfg) =>
+      cfg.mcpProfile?.apps?.blockModelOnlyCalls ??
+      (isCatalogRow(cfg) ? undefined : true),
   },
   // The image rows below read `undefined` for a catalog row that stores no
   // image policy: its probe did not measure it, and the helpers' defaults
@@ -1206,6 +1278,24 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     read: (cfg) => cfg.clientCapabilities?.elicitation,
   },
   {
+    id: "capabilities.userVerification",
+    section: "protocol",
+    subsection: "Client capabilities supported",
+    label: "User verification",
+    path: "clientCapabilities.extensions.openai/elicitation.userVerification",
+    description:
+      "OpenAI extension that lets a server ask the device to verify the user's identity.",
+    kind: { kind: "capability" },
+    read: (cfg) => {
+      const extensions = cfg.clientCapabilities?.extensions;
+      if (!isRecord(extensions)) return undefined;
+      const elicitation = extensions["openai/elicitation"];
+      return isRecord(elicitation) && isRecord(elicitation.userVerification)
+        ? elicitation.userVerification
+        : undefined;
+    },
+  },
+  {
     id: "capabilities.experimental",
     section: "protocol",
     subsection: "Client capabilities supported",
@@ -1224,7 +1314,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     id: "capabilities.skillsExtension",
     section: "protocol",
     subsection: "Client capabilities supported",
-    label: "Skills over MCP",
+    label: "Skills over MCP (advertised)",
     path: `clientCapabilities.extensions.${MCP_SKILLS_EXTENSION_ID}`,
     description:
       "Server-served Agent Skills (skills/list, skills/get) with mandatory digest verification.",
@@ -1367,6 +1457,17 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
   ...SANDBOX_PERMISSION_FIELDS,
   ...BROWSER_STORAGE_FIELDS,
   SAME_ORIGIN_APP_IFRAME_FIELD,
+  {
+    id: "sandbox.doubleIframed",
+    section: "apps",
+    subsection: "Sandbox",
+    label: "Double iframed",
+    path: "doubleIframed",
+    description:
+      "Does the widget have an intermediate frame between it and the top window? Frame nesting alone does not tell you how the client isolates the widget.",
+    kind: { kind: "boolean" },
+    read: (cfg) => (cfg as HostConfigDtoWithCatalogFacts).doubleIframed,
+  },
 
   // ============================================================
   // Apps · Widget tool results
@@ -1544,6 +1645,8 @@ export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
    * non-optional shape, so the rows would otherwise print the preset filler.
    */
   rendersMcpApps?: boolean;
+  /** Observed frame nesting, independent of the emulated sandbox settings. */
+  doubleIframed?: boolean;
   /**
    * Style variables per theme, for hosts that resolve their tokens instead of
    * emitting `light-dark(…)`. `hostContext.styles` can only carry the one
@@ -1553,6 +1656,8 @@ export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
     light?: Record<string, string>;
     dark?: Record<string, string>;
   };
+  /** MCP extension probe results, at most one per extension. */
+  extensionProbeResults?: ExtensionProbeResult[];
 };
 
 export interface HostComparisonSubject {

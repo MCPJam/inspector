@@ -4,12 +4,7 @@ description: "Validate MCP Tasks wire behavior, legacy and SEP-2663 extension, f
 icon: "list-checks"
 ---
 
-The `tasks conformance` command validates the MCP Tasks wire your server exposes: which wire the connection resolves to, whether declaration hygiene holds for that wire, and whether the server honours the observable parts of the contract (result-type discipline, `-32021` on undeclared requests, TTL shapes, inline results, and `Mcp-Name` routing for HTTP transports).
-
-<Note>
-  Tasks conformance provokes and then polls a real task, so it requires a
-  persistent connection. It is not available in hosted mode.
-</Note>
+The `tasks conformance` command validates the MCP Tasks wire your server exposes and whether the server honours the observable parts of the contract (result-type discipline, `-32021` on undeclared requests, TTL and status payload shapes, inline results, input-request handling, and `Mcp-Name` routing for HTTP transports).
 
 ## Quick start
 
@@ -23,7 +18,7 @@ For a local stdio server:
 mcpjam tasks conformance --command node --args server.js --cwd /path/to/project
 ```
 
-On the extension wire you must name the probe tool. Auto-selection reads `execution.taskSupport`, which the 2026-07-28 `ToolSchema` strips, so a tasks-extension server cannot advertise which tool creates a task. Without `--tool-name` the six task-dependent checks cannot run and the command reports `"outcome": "incomplete"` (exit code `3`) rather than a green run:
+On the extension wire you must name the probe tool. Auto-selection reads `execution.taskSupport`, which the 2026-07-28 `ToolSchema` strips, so a tasks-extension server cannot advertise which tool creates a task. Without `--tool-name` the task-dependent checks cannot run and the command reports `"outcome": "incomplete"` (exit code `3`) rather than a green run:
 
 ```bash
 mcpjam tasks conformance \
@@ -43,14 +38,30 @@ mcpjam tasks conformance \
 
 ## What it checks
 
-| Check id | Category | What it asserts |
-|---|---|---|
-| `tasks-result-type-discipline` | `creation` | A task-eligible `tools/call` returns either a normal tool result or a flat `CreateTaskResult` with `resultType: "task"` and a non-empty `taskId`. The discriminator is required whether absent or wrong: it is the only signal that separates a task from a standard result. |
-| `tasks-undeclared-creation-refused` | `creation` | On the extension wire, a `tools/call` that did not carry the extension declaration must not come back as a `CreateTaskResult`; the server must answer normally or reject with `-32021`. |
-| `tasks-ttl-shape` | `lifecycle` | TTL and poll interval use the era-native shapes: `ttlMs`/`pollIntervalMs` on the extension, `ttl`/`pollInterval` on the legacy wire. |
-| `tasks-inline-result` | `lifecycle` | A completed extension task carries its result inline on `tasks/get`; a legacy task exposes it via `tasks/result`. |
-| `tasks-mcp-name-routing` | `lifecycle` | Over HTTP, `tasks/get` is sent with `Mcp-Name` set to the task id. |
-| `tasks-undeclared-capability-rejected` | `lifecycle` | `tasks/get`, `tasks/update`, `tasks/cancel` and a task-filtered `subscriptions/listen` sent WITHOUT the extension declaration must each be rejected with `-32021` (Missing Required Client Capability). |
+All 20 checks below are scored. Only checks with **Calls a tool: Yes** (19 of 20) accept a `--check-overrides` entry; passing an override for `tasks-invalid-task-id-rejected` is rejected.
+
+| Check id | Category | Calls a tool | What it asserts |
+|---|---|---|---|
+| `tasks-result-type-discipline` | `creation` | Yes | A task-eligible `tools/call` returns either a normal tool result or a flat `CreateTaskResult` with `resultType: "task"` and a non-empty `taskId`. The discriminator is required whether absent or wrong: it is the only signal that separates a task from a standard result. |
+| `tasks-undeclared-creation-refused` | `creation` | Yes | On the extension wire, a `tools/call` that did not carry the extension declaration must not come back as a `CreateTaskResult`; the server must answer normally or reject with `-32021`. |
+| `tasks-created-task-readable` | `creation` | Yes | On the extension wire, a `tasks/get` sent right after a task is created must get the task. A `-32602` answer fails: the server returned the task before `tasks/get` could read it. |
+| `tasks-ttl-shape` | `lifecycle` | Yes | TTL and poll interval use the era-native shapes: `ttlMs`/`pollIntervalMs` on the extension, `ttl`/`pollInterval` on the legacy wire. |
+| `tasks-ttl-integer-shape` | `lifecycle` | Yes | The task's TTL and poll interval are integer milliseconds, matching each wire's schema (`ttl`/`pollInterval` on `2025-11-25`, `ttlMs`/`pollIntervalMs` on the extension). |
+| `tasks-inline-result` | `lifecycle` | Yes | A completed extension task carries its result inline on `tasks/get`; a legacy task exposes it via `tasks/result`. |
+| `tasks-mcp-name-routing` | `lifecycle` | Yes | Over HTTP, `tasks/get` is sent with `Mcp-Name` set to the task id. |
+| `tasks-invalid-task-id-rejected` | `lifecycle` | No | A task id the server never issued is rejected with `-32602` (Invalid params). Required on `tasks/get`, `tasks/result`, and `tasks/cancel` on `2025-11-25`, and on `tasks/get` on the extension (on `tasks/update` and `tasks/cancel` on the extension it is a SHOULD, reported as advice). |
+| `tasks-status-payload-shape` | `lifecycle` | Yes | Each observed task status carries the payload its status requires: `result` on `completed`, `error` on `failed`, `inputRequests` on `input_required`. |
+| `tasks-get-status-valid` | `lifecycle` | Yes | On the extension wire, every `tasks/get` answer must carry the task's status, one of `working`, `input_required`, `completed`, `failed` or `cancelled`. |
+| `tasks-cancel-ack-shape` | `lifecycle` | Yes | `tasks/cancel` is acknowledged with an empty result rather than a task state, and the task's observable status is allowed to remain non-terminal afterwards. |
+| `tasks-update-ack-shape` | `lifecycle` | Yes | `tasks/update` answering a task's `input_required` is acknowledged with an empty result carrying `resultType: "complete"`; the task is not required to reach a terminal status afterwards. |
+| `tasks-undeclared-capability-rejected` | `lifecycle` | Yes | `tasks/get`, `tasks/update`, `tasks/cancel` and a task-filtered `subscriptions/listen` sent WITHOUT the extension declaration must each be rejected with `-32021` (Missing Required Client Capability). |
+| `tasks-undeclared-capability-names-requirements` | `lifecycle` | Yes | A `-32021` rejection carries `error.data.requiredCapabilities` naming the capability the client failed to declare. |
+| `tasks-input-requests-complete` | `lifecycle` | Yes | On the extension wire, a task in `input_required` must list the requests it is waiting on. A missing or empty `inputRequests` fails. |
+| `tasks-input-request-key-not-reused` | `lifecycle` | Yes | On the extension wire, after the answer to an input request is delivered, the server must not ask a new question under the same key. |
+| `tasks-input-request-key-one-request` | `lifecycle` | Yes | On the extension wire, while a task waits for input, each key in `inputRequests` must hold the same request on every `tasks/get`. |
+| `tasks-input-request-keys-unique` | `lifecycle` | Yes | On the extension wire, each key in a task's `inputRequests` is used for one request over the task's lifetime: it must never hold a different request, or come back after its answer is delivered. |
+| `tasks-partial-update-keeps-unanswered` | `lifecycle` | Yes | On the extension wire, after a `tasks/update` that answers only some of a task's input requests, a task that still waits for input must keep listing its still-outstanding requests. A superseded request need not stay listed: if an unanswered key is gone and a new key is listed, the check reports not applicable. |
+| `tasks-listen-no-progress-or-log` | `lifecycle` | Yes | On the extension wire, a `subscriptions/listen` stream opened for a task must carry no `notifications/progress` or `notifications/message`. |
 
 <Note>
   `tasks-wire-resolvable` and `tasks-declaration-hygiene` were removed. Both graded MCPJam's own client, not the server: the first passed whenever a protocol version was negotiated, and the second read only the requests MCPJam sent. Their rules now run as client tests in MCPJam's CI. A `--check-id` or `checkIds` list that still names them runs its other checks; a list that names only them is refused with the reason.
@@ -94,7 +105,8 @@ mcpjam tasks conformance \
 | `--advice-id <id>` | Specific advice id to run. Repeat for multiple. Default: all. An unknown id is an error that lists the valid ones. |
 | `--tool-name <tool>` | Tool used to provoke a task. Required for servers whose tools carry no task metadata (the extension wire). |
 | `--tool-args <json>` | Tool arguments as a JSON object. |
-| `--check-overrides <json>` | A different tool for some checks, keyed by check id: `{"tasks-cancel-ack-shape":{"toolName":"slow_job","toolArguments":{"seconds":5}}}`. Checks left out use `--tool-name` and `--tool-args`. Only checks that call a tool accept one. |
+| `--check-overrides <json>` | A different tool setup for some checks, keyed by check id: `{"tasks-cancel-ack-shape":{"toolName":"slow_job","toolArguments":{"seconds":5}}}` (`toolName` is required in every override entry; `toolArguments` and `inputResponses` are optional). Checks left out use `--tool-name`, `--tool-args`, and `--input-responses`. Only checks that call a tool (19 of 20) accept an override; overriding `tasks-invalid-task-id-rejected` is rejected (exit `2`). Nested `inputResponses` is accepted only by the 8 input-delivering checks (`tasks-ttl-shape`, `tasks-inline-result`, `tasks-status-payload-shape`, `tasks-ttl-integer-shape`, `tasks-update-ack-shape`, `tasks-input-request-key-not-reused`, `tasks-input-request-keys-unique`, `tasks-partial-update-keeps-unanswered`); passing `inputResponses` on any other check is rejected (exit `2`). |
+| `--input-responses <json>` | Answers to the task's input requests on the 2026-07-28 extension wire, keyed by input key with `{ action: "accept" \| "decline" \| "cancel", content?: object }` entries: `{"name":{"action":"accept","content":{"name":"Ada"}}}`. Only the keys the task asks for are sent. Any of the 8 input-delivering checks above can also take answers from `inputResponses` in its own `--check-overrides` entry. Without answers for a check, it stops when the task waits for input. |
 | `--poll-timeout <ms>` | How long to poll a created task for a terminal status. Default: `30000`. |
 | `--protocol-version <version>` | Pin the MCP protocol version for the conformance connection (e.g. `2026-07-28`). HTTP targets only. Without it, the version is negotiated. |
 | `--reporter <reporter>` | Structured reporter output: `json-summary` or `junit-xml`. |
@@ -114,7 +126,7 @@ Typical success summary:
 {
   "passed": true,
   "outcome": "passed",
-  "summary": "8/8 checks passed, 0 failed, 0 could not run, 0 not applicable",
+  "summary": "20/20 checks passed, 0 failed, 0 could not run, 0 not applicable",
   "discovery": {
     "protocolVersion": "2026-07-28",
     "wire": "extension",
@@ -169,8 +181,7 @@ An incomplete run carries a root `incompleteReason` naming the checks that did n
 ## Notes
 
 - Exit codes are CI-friendly: `0` when all selected checks pass, `1` when any check fails, `2` for invalid command usage, and `3` when the run is incomplete because a selected check could not be run.
-- Declaration hygiene is asserted against captured outbound JSON-RPC bytes, not re-derived from intent.
-- The undeclared-request checks (`tasks-undeclared-creation-refused`, `tasks-undeclared-capability-rejected`) apply to the extension wire only and are skipped on the legacy wire.
+- The undeclared-request checks (`tasks-undeclared-creation-refused`, `tasks-undeclared-capability-rejected`, `tasks-undeclared-capability-names-requirements`) apply to the extension wire only and are skipped on the legacy wire.
 - `tasks-undeclared-capability-rejected` needs a live task to probe with, so it is reported as `could-not-run` (and the run as incomplete) when no task could be provoked. Its probes run last, after every check that reads the task, because a server that wrongly accepts an undeclared `tasks/update` or `tasks/cancel` would otherwise mutate the very task the other checks inspect. If the server does not implement `subscriptions/listen` at all (`-32601`), that sub-probe is reported as a warning instead of a failure.
 - The `tasks-mcp-name-routing` check applies to HTTP transports only and is skipped for stdio servers.
 - Checks that require a created task cannot run when no probe tool resolves. That is a `could-not-run` skip, so the command exits `3` instead of reporting a pass; pass `--tool-name` to fix it.

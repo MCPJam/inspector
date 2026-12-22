@@ -48,6 +48,9 @@ import { z } from "zod";
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 
+/** Highest authorable `maxConcurrentCases`; above it a write is refused. */
+export const MAX_CONCURRENT_CASES_CEILING = 100;
+
 /**
  * The fields both surfaces share, with the bounds any authored value must
  * satisfy before it is even considered against a ceiling.
@@ -95,6 +98,17 @@ export const evalExecutionBudgetsSchema = z
       .min(30_000)
       .max(2 * HOUR_MS)
       .optional(),
+    /**
+     * Most cases running at once across one launch (every client and model
+     * of one Run all). Absent means no limit. Not a clock: it has no default
+     * and no org ceiling, and only an author can set it.
+     */
+    maxConcurrentCases: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_CONCURRENT_CASES_CEILING)
+      .optional(),
   })
   .strict();
 
@@ -120,7 +134,7 @@ export type AuthoredExecutionBudgets =
 /** Which surface a defaults/ceilings column belongs to. */
 export type ExecutionBudgetSurface = "evals" | "swarms";
 
-/** Policy fields; toolCallTimeoutMs is reserved until runtime integration. */
+/** Names shared by the policy tables and resolved run budgets. */
 export type ResolvedExecutionBudgetField =
   | "turnTimeoutMs"
   | "toolCallTimeoutMs"
@@ -160,10 +174,17 @@ export type ResolvedExecutionBudgets = Omit<
   ResolvedValues,
   "toolCallTimeoutMs"
 > & {
+  /** Older run snapshots may omit this budget and its source. */
+  toolCallTimeoutMs?: number;
+  /** Present only when authored; absent means no limit on concurrent cases. */
+  maxConcurrentCases?: number;
   sources: Record<
     Exclude<ResolvedExecutionBudgetField, "toolCallTimeoutMs">,
     ExecutionBudgetSource
-  >;
+  > & {
+    toolCallTimeoutMs?: ExecutionBudgetSource;
+    maxConcurrentCases?: "authored";
+  };
 };
 
 /**
@@ -175,11 +196,12 @@ export type ResolvedExecutionBudgets = Omit<
 export const resolvedExecutionBudgetsSchema = z
   .object({
     turnTimeoutMs: z.number().int().positive(),
-    // Accepted from old snapshots, but not emitted until the runtime consumes it.
+    // Older run snapshots may omit the per-tool-call budget.
     toolCallTimeoutMs: z.number().int().positive().optional(),
     unitTimeoutMs: z.number().int().positive(),
     runTimeoutMs: z.number().int().positive(),
     turnRetries: z.number().int().min(0),
+    maxConcurrentCases: z.number().int().positive().optional(),
     sources: z
       .object({
         turnTimeoutMs: z.enum(["authored", "default"]),
@@ -187,6 +209,7 @@ export const resolvedExecutionBudgetsSchema = z
         unitTimeoutMs: z.enum(["authored", "default"]),
         runTimeoutMs: z.enum(["authored", "default"]),
         turnRetries: z.enum(["authored", "default"]),
+        maxConcurrentCases: z.literal("authored").optional(),
       })
       .strict(),
   })
@@ -364,12 +387,35 @@ export function resolveExecutionBudgets(args: {
     sources[field] = "authored";
   }
 
+  // Not a clock, so not in the table: no default, no org ceiling. Copied
+  // when authored, refused (never clamped) above its fixed ceiling.
+  const maxConcurrentCases = (authored as EvalExecutionBudgets | undefined)
+    ?.maxConcurrentCases;
+  if (
+    typeof maxConcurrentCases === "number" &&
+    maxConcurrentCases > MAX_CONCURRENT_CASES_CEILING
+  ) {
+    violations.push({
+      field: "maxConcurrentCases",
+      value: maxConcurrentCases,
+      ceiling: MAX_CONCURRENT_CASES_CEILING,
+    });
+  }
+
   if (violations.length > 0) {
     return { ok: false, violations };
   }
-  const { toolCallTimeoutMs: _unusedToolBudget, ...runtimeValues } = values;
-  const { toolCallTimeoutMs: _unusedToolSource, ...runtimeSources } = sources;
-  return { ok: true, resolved: { ...runtimeValues, sources: runtimeSources } };
+  if (typeof maxConcurrentCases === "number") {
+    return {
+      ok: true,
+      resolved: {
+        ...values,
+        maxConcurrentCases,
+        sources: { ...sources, maxConcurrentCases: "authored" },
+      },
+    };
+  }
+  return { ok: true, resolved: { ...values, sources } };
 }
 
 /**

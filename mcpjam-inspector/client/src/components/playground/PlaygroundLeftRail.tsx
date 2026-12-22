@@ -20,7 +20,6 @@ import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEna
 import { EnvironmentToolsPane } from "./panes/EnvironmentToolsPane";
 import { MultiServerToolsPaneInner } from "./panes/MultiServerToolsPane";
 import { usePlaygroundChatHistoryBridge } from "./playground-chat-history-bridge";
-import { useLocalHarnessRunsHere } from "@/hooks/useLocalHarnessTarget";
 import { PlaygroundAppsSection } from "./PlaygroundAppsSection";
 import { IncludedPluginToolsSection } from "./IncludedPluginToolsSection";
 import { ComparePaneSelect } from "./ComparePaneSelect";
@@ -79,7 +78,7 @@ export function PlaygroundLeftRail({
         <TabButton
           icon={Hammer}
           label="Tools"
-          isActive={activeTab === "tools"}
+          isActive={activeTab === "tools" || (activeTab === "events" && !events)}
           onClick={() => handleTabClick("tools")}
         />
         {events ? <TabButton icon={Radio} label="Events" isActive={activeTab === "events"} onClick={() => handleTabClick("events")} /> : null}
@@ -104,7 +103,12 @@ export function PlaygroundLeftRail({
       </div>
       <div className="flex-1 min-h-0">
         {activeTab === "events" && events ? (
-          <PlaygroundEventsPane />
+          <div className="flex h-full min-h-0 flex-col">
+            {comparePane ? <ComparePaneSelect selected={comparePane} /> : null}
+            <div className="min-h-0 flex-1">
+              <PlaygroundEventsPane key={events.draftKey} />
+            </div>
+          </div>
         ) : activeTab === "sessions" ? (
           <SessionsBody />
         ) : (
@@ -234,18 +238,8 @@ function ToolsBody({
     projectId,
     hostId: previewedHostId,
   });
-  // When the previewed host runs a harness (e.g. Claude Code), surface its
-  // native built-in tools so the panel isn't empty/tool-less. Resolved once
-  // here and fed into BOTH the multi-server pane and the zero-server fallback.
   const { tools: harnessBuiltinTools, harnessId: previewedHarnessId } =
     useHarnessBuiltinTools(previewedHostId);
-  // Whether those built-ins execute on the USER'S machine rather than in a
-  // cloud sandbox — the label the panel puts on them, and the one claim about
-  // containment the product must never get wrong.
-  const builtinToolsRunLocally = useLocalHarnessRunsHere({
-    projectId,
-    harnessId: previewedHarnessId,
-  });
   // ENVIRONMENT MODE: the panes below read the browser's own connections,
   // which environment turns never create (the backend connects per message) —
   // so they'd report "No tools found" while tools execute fine in chat. Read
@@ -282,7 +276,6 @@ function ToolsBody({
         previewedHarnessId={previewedHarnessId}
         activeServerNames={activeServerNames}
         builtinTools={harnessBuiltinTools}
-        builtinToolsRunLocally={builtinToolsRunLocally}
         browserTools={browserTools}
         serverConnectionControl={
           offlinePaneServerNames.length > 0 ? (
@@ -319,7 +312,6 @@ function ToolsBody({
       key={scope}
       previewedHarnessId={previewedHarnessId}
       builtinTools={harnessBuiltinTools}
-      builtinToolsRunLocally={builtinToolsRunLocally}
       browserTools={browserTools}
       onChooseServer={comparePane?.onServerChosen}
       onPendingChange={handlePendingChange}
@@ -333,14 +325,12 @@ function ToolsBody({
 function ZeroServerToolsBody({
   previewedHarnessId,
   builtinTools,
-  builtinToolsRunLocally,
   browserTools,
   onChooseServer,
   onPendingChange,
 }: {
   previewedHarnessId?: string | null;
   builtinTools: HarnessBuiltinToolInfo[];
-  builtinToolsRunLocally: boolean;
   browserTools: BrowserToolsState;
   onChooseServer?: (name: string) => (() => void) | undefined;
   onPendingChange: (pending: boolean) => void;
@@ -371,7 +361,6 @@ function ZeroServerToolsBody({
         onDeleteRequest={state.savedRequestsHook.handleDeleteRequest}
         showLogger={false}
         builtinTools={builtinTools}
-        builtinToolsRunLocally={builtinToolsRunLocally}
         browserTools={browserTools}
         hasConnectedServer={false}
         connectServerControl={

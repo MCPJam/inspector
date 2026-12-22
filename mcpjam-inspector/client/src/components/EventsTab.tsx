@@ -6,7 +6,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { getFunctionName } from "convex/server";
 import { toast } from "sonner";
 import {
   describeNoSubscribableMode,
@@ -19,7 +20,7 @@ import { AlertCircle, BellPlus, Loader2, Radio, RefreshCw } from "lucide-react";
 import { ThreePanelLayout } from "./ui/three-panel-layout";
 import { EmptyState } from "./ui/empty-state";
 import { track } from "@/lib/analytics";
-import { buildHostsPath, useAppNavigate } from "@/lib/app-navigation";
+import { buildHostsPath, routePaths, useAppNavigate } from "@/lib/app-navigation";
 import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
 import {
   getApiContextRevision,
@@ -35,7 +36,12 @@ import {
   resolveHostedEventsServerId,
   rotateLocalEventSubscriptionSecret,
   setLocalEventSubscriptionState,
+  type HostedEventSubscriptionRow,
 } from "@/lib/apis/mcp-events-api";
+import { useActorKey } from "@/hooks/use-actor-key";
+import { occurrenceKey, useEventsSelection } from "./events/use-events-selection";
+import { useSoftQuery } from "@/hooks/use-soft-query";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { logEventsFeedEntries } from "@/lib/events-traffic";
 import type {
   EventDescriptorView,
@@ -44,10 +50,10 @@ import type {
   EventsSlotStateResponse,
   EventsSubscriptionView,
 } from "@/shared/events-api";
-import { CapabilityPanel } from "./events/CapabilityPanel";
+import { EventsEmptyHero } from "./events/EventsEmptyHero";
 import type { SubscriptionAction } from "./events/SubscriptionsPanel";
 import { EventsHeader } from "./events/EventsTabSections";
-import { EventsSidebar, type EventsBrowseTab } from "./events/EventsSidebar";
+import { EventsSidebar } from "./events/EventsSidebar";
 import { EventsActivity } from "./events/EventsActivity";
 import { EventSubscribePanel } from "./events/EventSubscribePanel";
 import { useEventsHost } from "./events/use-events-host";
@@ -82,7 +88,32 @@ interface EventsTabProps {
   serverSignedIn?: boolean;
 }
 
-export function EventsTab({
+const SUBSCRIPTION_LOAD_ERROR =
+  "Couldn't load event subscriptions. Reload the page to try again.";
+
+export function EventsTab(props: EventsTabProps) {
+  const hosted = isHostedMode();
+  const actor = useActorKey();
+  const { data: access, error } = useEventsAccess(hosted ? props.projectId : null);
+  if (hosted && error) {
+    return (
+      <div className="p-6 text-sm text-muted-foreground" role="status">
+        {SUBSCRIPTION_LOAD_ERROR}
+      </div>
+    );
+  }
+  if (hosted && !access) return null;
+  return (
+    <EventsTabContent
+      key={JSON.stringify([actor, props.projectId ?? props.localProjectId, access?.scope])}
+      actor={actor}
+      {...props}
+    />
+  );
+}
+
+function EventsTabContent({
+  actor,
   serverConfig,
   serverName,
   isActive = true,
@@ -92,10 +123,8 @@ export function EventsTab({
   activeHostId = null,
   activeHost = null,
   serverSignedIn = false,
-}: EventsTabProps) {
+}: EventsTabProps & { actor: string | null }) {
   const hosted = isHostedMode();
-  // The local runtime scopes subscriptions and the feed by project, keyed
-  // like the Playground's: the Convex project, else the local one.
   const localScope = projectId ?? localProjectId;
   const hasServer = Boolean(serverConfig && serverName);
   const connected =
@@ -105,9 +134,6 @@ export function EventsTab({
     track("events_tab_viewed", { location: "events_tab" });
   }, []);
 
-  // The client subscriptions are made as: built-in when hosted, the active
-  // client when local. It decides the delivery modes on offer; the catalog
-  // stays visible whatever it accepts.
   const eventsHost = useEventsHost({
     hosted,
     projectId,
@@ -117,7 +143,6 @@ export function EventsTab({
   const hostChoice = eventsHost.choice;
   const hostName = hostChoice?.name ?? "This client";
   const [isSidebarVisible, setIsSidebarVisible] = useState(true);
-  const [workspaceSelected, setWorkspaceSelected] = useState(false);
   const [subscribing, setSubscribing] = useState(false);
   const [busySubscriptionId, setBusySubscriptionId] = useState<string | null>(
     null,
@@ -129,13 +154,6 @@ export function EventsTab({
     Map<string, EventsSubscriptionView>
   >(() => new Map());
   const [registryError, setRegistryError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<EventsBrowseTab>("events");
-  const [selectedSubscriptionId, setSelectedSubscriptionId] = useState<
-    string | null
-  >(null);
-  const [selectedOccurrenceSeq, setSelectedOccurrenceSeq] = useState<
-    number | null
-  >(null);
   const navigate = useAppNavigate();
 
   // ── catalog ─────────────────────────────────────────────────────────────
@@ -146,8 +164,6 @@ export function EventsTab({
     retry: retryCatalog,
     loadingMore,
     loadMoreEvents,
-    selectedEventName,
-    setSelectedEventName,
   } = useEventsCatalog({ hasServer, serverName, connected });
   const declared =
     catalogState === "ready" && catalog?.support.declared === true;
@@ -160,14 +176,6 @@ export function EventsTab({
     support?.beta,
   );
 
-  // A different server starts from its own lists.
-  useEffect(() => {
-    setActiveTab("events");
-    setSelectedSubscriptionId(null);
-    setSelectedOccurrenceSeq(null);
-    setWorkspaceSelected(false);
-  }, [serverName]);
-
   // ── registry ────────────────────────────────────────────────────────────
   // The hosted server id comes from the API context, which fills in after
   // bootstrap; subscribing re-renders on every change, and the id is read
@@ -179,8 +187,10 @@ export function EventsTab({
   );
   const hostedServerId =
     hosted && serverName ? resolveHostedEventsServerId(serverName) : null;
-  const hostedRows = useQuery(
-    EVENT_SUBSCRIPTIONS_API.list,
+  const { data: hostedRows, error: hostedRowsError } = useSoftQuery<
+    HostedEventSubscriptionRow[]
+  >(
+    getFunctionName(EVENT_SUBSCRIPTIONS_API.list),
     hosted && projectId && declared ? { projectId } : "skip",
   );
   const createHostedSubscription = useMutation(EVENT_SUBSCRIPTIONS_API.create);
@@ -273,6 +283,9 @@ export function EventsTab({
       ),
     [allSubscriptions, serverKey],
   );
+  const selection = useEventsSelection(actor, localScope, serverKey, hosted, serverName);
+  const selectedEventName = selection.items.events ?? null;
+  const selectedSubscriptionId = selection.items.subscriptions ?? null;
   const subscriptionsByLogicalId = useMemo(
     () =>
       new Map(
@@ -431,7 +444,8 @@ export function EventsTab({
               : {}),
             ...(value.ttlMs !== undefined ? { ttlMs: value.ttlMs } : {}),
           });
-          setSelectedSubscriptionId(String(subscription._id));
+          feed.refreshToken();
+          selection.select("subscriptions", String(subscription._id));
         },
         local: async () => {
           const subscription = await createLocalEventSubscription({
@@ -458,12 +472,9 @@ export function EventsTab({
               : {}),
           });
           upsertFromResponse(subscription);
-          setSelectedSubscriptionId(subscription.id);
+          selection.select("subscriptions", subscription.id);
         },
       });
-      setActiveTab("subscriptions");
-      setWorkspaceSelected(true);
-      if (hosted || value.mode !== "webhook") toast.success(`Subscribed to ${event.name}`);
     } catch (error) {
       toast.error(errorMessage(error, "Could not subscribe. Try again."));
     } finally {
@@ -564,18 +575,33 @@ export function EventsTab({
   const selectedSubscription = serverSubscriptions.find(
     (subscription) => subscription.id === selectedSubscriptionId,
   );
-  const selectedOccurrence = visibleEntries.find(
-    (entry) => entry.seq === selectedOccurrenceSeq,
-  );
+  const selectedOccurrence = selection.items.occurrences
+    ? visibleEntries.find((entry) => occurrenceKey(entry) === selection.items.occurrences)
+    : undefined;
+  const activeTab =
+    selection.tab === "subscriptions" && selectedSubscriptionId && !selectedSubscription
+      ? "events"
+      : selection.tab;
 
   // ── render ──────────────────────────────────────────────────────────────
-  if (!hasServer) {
+  const unsupportedCatalog =
+    hasServer &&
+    connected &&
+    catalogState === "ready" &&
+    catalog &&
+    !catalog.support.declared
+      ? catalog
+      : undefined;
+  if (!hasServer || unsupportedCatalog) {
     return (
-      <EmptyState
-        icon={Radio}
-        title="No Server Selected"
-        description="Connect to an MCP server to inspect the events it declares."
-      />
+      <div className="flex h-full min-h-0 flex-col">
+        <EventsHeader />
+        <EventsEmptyHero
+          serverName={serverName}
+          catalog={unsupportedCatalog}
+          onOpenServers={() => navigate(routePaths.servers)}
+        />
+      </div>
     );
   }
 
@@ -615,29 +641,13 @@ export function EventsTab({
     );
   }
 
-  if (!catalog.support.declared) {
-    return (
-      <div className="flex h-full flex-col overflow-auto">
-        <EventsHeader />
-        <EmptyState
-          icon={Radio}
-          className="py-12"
-          title="This server does not declare events"
-          description="Ask the server's maintainer to turn events on."
-        />
-        <div className="mx-auto w-full max-w-2xl px-5 pb-8">
-          <CapabilityPanel catalog={catalog} />
-        </div>
-      </div>
-    );
-  }
-
   const hostedRegistryNotice =
     hosted && !projectId
       ? "Open a project to manage its subscriptions."
       : hosted && !hostedServerId
         ? "Add this server to the project to subscribe to its events."
         : null;
+  const subscriptionLoadError = hostedRowsError ? SUBSCRIPTION_LOAD_ERROR : null;
 
   const sidebarContent = (
     <EventsSidebar
@@ -648,31 +658,30 @@ export function EventsTab({
       onHide={() => setIsSidebarVisible(false)}
       activeTab={activeTab}
       onTabChange={(tab) => {
-        setActiveTab(tab);
-        setWorkspaceSelected(false);
+        if (tab === "subscriptions" && !selectedSubscription) {
+          selection.select(tab, null);
+        } else {
+          selection.select(tab);
+        }
       }}
-      selectedEventName={selectedEventName}
-      onSelectEvent={(name) => {
-        setSelectedEventName(name);
-        setWorkspaceSelected(true);
-      }}
+      selectedEventName={selectedEvent?.name ?? null}
+      onSelectEvent={(name) => selection.select("events", name)}
       subscriptions={serverSubscriptions}
+      subscriptionLoadError={subscriptionLoadError}
       selectedSubscriptionId={selectedSubscriptionId}
-      onSelectSubscription={(id) => {
-        setSelectedSubscriptionId(id);
-        setWorkspaceSelected(true);
-      }}
+      onSelectSubscription={(id) => selection.select("subscriptions", id)}
       entries={visibleEntries}
-      selectedOccurrenceSeq={selectedOccurrenceSeq}
+      selectedOccurrenceSeq={selectedOccurrence?.seq ?? null}
       onSelectOccurrence={(seq) => {
-        setSelectedOccurrenceSeq(seq);
-        setWorkspaceSelected(true);
+        const entry = visibleEntries.find((item) => item.seq === seq);
+        if (entry) selection.select("occurrences", occurrenceKey(entry));
       }}
     />
   );
 
   const centerContent = (
     <EventsActivity
+      serverName={serverName}
       activeTab={activeTab}
       subscription={selectedSubscription}
       occurrence={selectedOccurrence}
@@ -680,7 +689,12 @@ export function EventsTab({
       subscribeAction={
         <Button
           size="sm"
-          disabled={!workspaceEvent || subscribing || !form.canSubmit}
+          disabled={
+            !!hostedRowsError ||
+            !workspaceEvent ||
+            subscribing ||
+            !form.canSubmit
+          }
           onClick={() => void form.submit()}
         >
           {subscribing ? (
@@ -688,11 +702,11 @@ export function EventsTab({
           ) : (
             <BellPlus className="size-4" />
           )}
-          {subscribing ? "Subscribing…" : "Subscribe"}
+          {subscribing ? "Connecting…" : "Subscribe"}
         </Button>
       }
       subscribeContent={
-        workspaceEvent ? (
+        workspaceEvent && !hostedRowsError ? (
           <EventSubscribePanel
             event={workspaceEvent}
             form={form}
@@ -712,9 +726,10 @@ export function EventsTab({
       }
       hosted={hosted}
       notice={hostedRegistryNotice}
-      registryError={registryError}
+      registryError={subscriptionLoadError ?? registryError}
+      subscriptionsUnavailable={Boolean(hostedRowsError)}
       subscriptionsLoading={Boolean(
-        hosted && projectId && hostedRows === undefined,
+        hosted && projectId && hostedRows === undefined && !hostedRowsError,
       )}
       busySubscriptionId={busySubscriptionId}
       slotStates={slotStates}
@@ -731,9 +746,9 @@ export function EventsTab({
   );
 
   const mobileNavigation = {
-    selectionKey: workspaceSelected
+    selectionKey: selection.showDetails
       ? activeTab === "events"
-        ? (selectedEventName ?? "")
+        ? (selectedEvent?.name ?? "")
         : activeTab === "subscriptions"
           ? (selectedSubscription?.id ?? "")
           : selectedOccurrence
@@ -743,8 +758,7 @@ export function EventsTab({
     selectionPanel: "content" as const,
     contentLabel: "Workspace",
     onBack: () => {
-      setWorkspaceSelected(false);
-      setSelectedEventName(null);
+      selection.select(activeTab, null);
     },
   };
 

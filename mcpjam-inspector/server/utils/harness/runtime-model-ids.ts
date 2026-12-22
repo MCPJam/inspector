@@ -102,7 +102,7 @@ export function toClaudeCodeNativeModel(
 export function toCodexModel(modelId: string): string | undefined {
   if (!modelId.toLowerCase().startsWith("openai/")) return undefined;
   const slug = modelId.slice("openai/".length);
-  if (!/^(?:gpt-5|gpt-6-luna(?:$|-)|gpt-6\.1-sol(?:$|-))/i.test(slug)) return undefined;
+  if (!/^(?:gpt-5|gpt-(?:6-luna|6-astra|6\.1-sol)(?:$|-))/i.test(slug)) return undefined;
   return slug;
 }
 

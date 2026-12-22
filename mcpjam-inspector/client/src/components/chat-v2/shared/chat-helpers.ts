@@ -2,6 +2,12 @@ import { messagePartPlainText } from "@/shared/plugin-message";
 import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 import { PROVIDER_NOT_ALLOWLISTED_CODE } from "@/lib/provider-not-allowlisted";
 import {
+  describeRequestBodyTooLarge,
+  isRequestBodyTooLargeError,
+  REQUEST_BODY_TOO_LARGE_CODE,
+} from "@/lib/chat-request-too-large";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
+import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
 } from "@/lib/mcpjam-limit";
@@ -405,19 +411,34 @@ const formatMCPJamModelLimit = (
     limitKind?: "total" | "concurrency";
     retryAfterMs?: number;
   },
-): FormattedError => ({
-  code: extras?.code ?? MCPJAM_RATE_LIMIT_CODE,
-  message: retryPhrase
-    ? `Add your own API key in Settings > LLM Providers to keep chatting now, or ${retryPhrase}.`
-    : "Add your own API key in Settings > LLM Providers to keep chatting now, or add credits from Billing.",
-  isRetryable: false,
-  isMCPJamPlatformError: true,
-  ...(extras?.canTopUp !== undefined ? { canTopUp: extras.canTopUp } : {}),
-  ...(extras?.limitKind !== undefined ? { limitKind: extras.limitKind } : {}),
-  ...(extras?.retryAfterMs !== undefined
-    ? { retryAfterMs: extras.retryAfterMs }
-    : {}),
-});
+): FormattedError => {
+  if (extras?.code === MCPJAM_RATE_LIMIT_CODE) {
+    return {
+      code: MCPJAM_RATE_LIMIT_CODE,
+      message: retryPhrase
+        ? `Couldn't reach the model right now. Too many requests. ${retryPhrase}.`
+        : "Couldn't reach the model right now. Too many requests. Try again in a moment.",
+      isRetryable: true,
+      isMCPJamPlatformError: true,
+      ...(extras.retryAfterMs !== undefined
+        ? { retryAfterMs: extras.retryAfterMs }
+        : {}),
+    };
+  }
+  return {
+    code: extras?.code ?? USER_RATE_LIMIT_CODE,
+    message: retryPhrase
+      ? `Add your own API key in Settings > LLM Providers to keep chatting now, or ${retryPhrase}.`
+      : "Add your own API key in Settings > LLM Providers to keep chatting now, or add credits from Billing.",
+    isRetryable: false,
+    isMCPJamPlatformError: true,
+    ...(extras?.canTopUp !== undefined ? { canTopUp: extras.canTopUp } : {}),
+    ...(extras?.limitKind !== undefined ? { limitKind: extras.limitKind } : {}),
+    ...(extras?.retryAfterMs !== undefined
+      ? { retryAfterMs: extras.retryAfterMs }
+      : {}),
+  };
+};
 
 function summarizeEmptyModelResponse(message: unknown): FormattedError | null {
   const sentinel =
@@ -451,6 +472,9 @@ const DECLINED_CARD_ERROR: FormattedError = {
 
 export function formatErrorMessage(error: unknown): FormattedError | null {
   if (!error) return null;
+  if (error instanceof ContinuationChangedError) {
+    return { message: error.message, code: error.code, isRetryable: true };
+  }
 
   let errorString: string;
   if (typeof error === "string") {
@@ -523,6 +547,22 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
             retryAfterMs,
           },
         );
+      }
+
+      if (
+        isRequestBodyTooLargeError({
+          code,
+          message,
+          statusCode: parsed.statusCode,
+        })
+      ) {
+        return {
+          message: describeRequestBodyTooLarge().oneLine,
+          details: details ?? errorString,
+          code: REQUEST_BODY_TOO_LARGE_CODE,
+          statusCode: parsed.statusCode ?? 413,
+          isRetryable: false,
+        };
       }
 
       const emptyResponse = summarizeEmptyModelResponse(message);
@@ -610,6 +650,15 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
 
   const protocolPin = summarizeProtocolVersionPin(errorString);
   if (protocolPin) return protocolPin;
+
+  if (isRequestBodyTooLargeError({ message: errorString })) {
+    return {
+      message: describeRequestBodyTooLarge().oneLine,
+      details: errorString,
+      code: REQUEST_BODY_TOO_LARGE_CODE,
+      isRetryable: false,
+    };
+  }
 
   const emptyResponse = summarizeEmptyModelResponse(errorString);
   if (emptyResponse) return emptyResponse;

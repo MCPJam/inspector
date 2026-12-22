@@ -15,6 +15,12 @@ import { render, screen } from "@testing-library/react";
 vi.mock("lucide-react", () => {
   const s = (props: any) => <div {...props} />;
   return {
+    BookOpen: s,
+    CircleAlert: s,
+    FileText: s,
+    List: s,
+    Search: s,
+    Wrench: s,
     Box: s,
     Check: s,
     ChevronDown: s,
@@ -46,9 +52,11 @@ const toolNameState = vi.hoisted(() => ({ name: "bash" }));
 // Dark-launch flag: the pill is part of the local-engine rollout. ON by
 // default so the pill rows test the pill; the flag-off row flips it.
 const flagState = vi.hoisted(() => ({ localComputerEnabled: true }));
-vi.mock("@/hooks/useComputersEnabled", () => ({
-  useLocalComputerEnabled: () => flagState.localComputerEnabled,
-}));
+// The page reads the flag through its surface's services.
+const withFlag = withPageServices({
+  useFeatureFlag: (flag) =>
+    flag === "local-computer-enabled" && flagState.localComputerEnabled,
+});
 // `importOriginal` rather than a bare factory: this module re-exports the
 // package's graph-free `@mcpjam/chat-ui/thread-helpers` subpath, and the parts
 // this file does not care about (notably `readTraceDisplayText`, which decides
@@ -96,6 +104,7 @@ vi.mock("../text-part", () => ({
 }));
 
 import { ToolPart, readToolRunLocation } from "../tool-part";
+import { withPageServices } from "@/test/page-services";
 
 const basePart = {
   type: "tool-invocation" as const,
@@ -113,6 +122,7 @@ function renderBash(output: unknown, extra: Record<string, unknown> = {}) {
       uiType="mcp-apps"
       {...(extra as any)}
     />,
+    { wrapper: withFlag },
   );
 }
 
@@ -197,6 +207,7 @@ describe("ToolPart run-location pill", () => {
         rawOutput={{ engine: "local" }}
         outputValue={{ engine: "cloud" }}
       />,
+      { wrapper: withFlag },
     );
     expect(screen.getByTestId("tool-run-location")).toHaveTextContent(
       "this machine",

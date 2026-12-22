@@ -11,11 +11,69 @@ const ORGANIZATION_GROUP_ONLY_EVENT_PREFIXES = [
   "pricing_",
 ] as const;
 
+// By name, so the older `upgrade_button_clicked` keeps `organization_id`.
+const ORGANIZATION_GROUP_ONLY_EVENTS: ReadonlySet<ClientAnalyticsEventName> =
+  new Set<ClientAnalyticsEventName>([
+    "upgrade_page_viewed",
+    "upgrade_interval_changed",
+    "upgrade_payment_submitted",
+    "upgrade_payment_failed",
+    "upgrade_completed",
+    "upgrade_page_left",
+  ]);
+
 function usesOrganizationGroupOnly(event: ClientAnalyticsEventName): boolean {
-  return ORGANIZATION_GROUP_ONLY_EVENT_PREFIXES.some((prefix) =>
-    event.startsWith(prefix),
+  return (
+    ORGANIZATION_GROUP_ONLY_EVENTS.has(event) ||
+    ORGANIZATION_GROUP_ONLY_EVENT_PREFIXES.some((prefix) =>
+      event.startsWith(prefix),
+    )
   );
 }
+
+const APPROVED_BILLING_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  billing_cancellation_already_scheduled:
+    "Subscription cancellation is already scheduled. Refresh the page to see the latest status.",
+  billing_popup_blocked:
+    "Couldn't open the billing portal because the browser blocked the pop-up. Allow pop-ups for this site, then try again.",
+  billing_unavailable: "Couldn't reach billing. Try again in a few minutes.",
+  billing_checkout_unavailable:
+    "Couldn't open checkout. Try again in a few minutes.",
+  billing_checkout_already_completed:
+    "This checkout is already complete. Check your current plan in billing settings.",
+  billing_checkout_rate_limited:
+    "Too many checkout attempts. Wait a few minutes, then try again.",
+  billing_catalog_plan_not_for_sale:
+    "This plan isn't available for purchase. Choose another plan.",
+  billing_upgrade_not_permitted:
+    "Your organization role can't upgrade the plan. Ask an organization owner to upgrade.",
+  billing_admin_upgrade_refused:
+    "Only an organization owner can change billing. Ask an owner to make this change.",
+  billing_plan_change_requires_subscription:
+    "Changing plans requires an active subscription. Start a subscription first.",
+  billing_plan_change_requires_support:
+    "Moving between billing models requires support. Contact support to switch plans.",
+  billing_plan_change_use_scheduled:
+    "This plan change can only take effect at the end of the billing period. Schedule it for then.",
+  billing_plan_change_scheduled:
+    "A plan change is already scheduled. Review or cancel it in billing settings.",
+  billing_plan_change_cancel_scheduled:
+    "This subscription is scheduled to cancel. Refresh the page or manage billing to update it.",
+  billing_plan_change_stale_plan:
+    "Plan details are out of date. Refresh the page and try again.",
+  billing_plan_change_pending:
+    "Another plan change is in progress. Wait for it to finish, then try again.",
+  billing_plan_change_payment_checking:
+    "Your previous payment is still being verified. Check back soon to change your plan.",
+  billing_plan_change_noop:
+    "Your organization is already on this plan. Choose a different plan to make a change.",
+  billing_limit_reached:
+    "Your organization reached its billing limit. Contact support to raise it.",
+  billing_feature_not_included:
+    "Your current plan doesn't include this feature. Upgrade your plan to use it.",
+  billing_topup_cap_reached:
+    "You reached the credit top-up limit. Try again after the limit resets or contact support.",
+};
 
 function isForbiddenBillingProperty(name: string): boolean {
   const normalized = name.toLowerCase();
@@ -91,8 +149,16 @@ export function track(
           ),
         )
       : rest;
+    const approvedBillingErrorMessage =
+      organizationGroupOnlyEvent &&
+      typeof eventProperties.error_code === "string"
+        ? APPROVED_BILLING_ERROR_MESSAGES[eventProperties.error_code]
+        : undefined;
     posthog.capture(event, {
       ...eventProperties,
+      ...(approvedBillingErrorMessage
+        ? { error_message: approvedBillingErrorMessage }
+        : {}),
       ...standardEventProps(location),
       // Keep the raw id in PostHog's native organization group only. An
       // explicit null prevents the registered super-property from duplicating

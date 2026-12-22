@@ -1,3 +1,5 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import {
@@ -7,6 +9,7 @@ import {
 } from "@mcpjam/design-system/collapsible";
 import { cn } from "@/lib/utils";
 import type { RefusedToolCall } from "@/shared/eval-tool-call-projection";
+import { ClientRefusalLabel } from "@/components/shared/client-refusal-label";
 
 /**
  * Calls MCPJam refused before they reached the server, listed beside the
@@ -64,9 +67,7 @@ function RefusedToolCallRow({ call }: { call: RefusedToolCall }) {
         <span className="min-w-0 flex-1 truncate font-mono text-xs">
           {call.toolName}
         </span>
-        <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-warning">
-          Refused by client
-        </span>
+        <ClientRefusalLabel />
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-2 border-t border-border/40 px-2.5 py-2">
         <Detail
@@ -75,6 +76,7 @@ function RefusedToolCallRow({ call }: { call: RefusedToolCall }) {
               ? "Arguments sent"
               : "Arguments sent as raw text"
           }
+          jsonValue={call.arguments}
           text={rawText ?? JSON.stringify(call.arguments ?? {}, null, 2)}
         />
         <Detail
@@ -86,15 +88,25 @@ function RefusedToolCallRow({ call }: { call: RefusedToolCall }) {
   );
 }
 
-function Detail({ label, text }: { label: string; text: string }) {
+function Detail({
+  label,
+  text,
+  jsonValue,
+}: {
+  label: string;
+  text: string;
+  jsonValue?: unknown;
+}) {
   return (
     <div>
       <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
         {label}
       </div>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-foreground/90">
-        {text}
-      </pre>
+      <ExpandableJsonBlock value={jsonValue}>
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-foreground/90">
+          <JsonText text={text} />
+        </pre>
+      </ExpandableJsonBlock>
     </div>
   );
 }

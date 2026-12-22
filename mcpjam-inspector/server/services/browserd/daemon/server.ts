@@ -127,6 +127,15 @@ export function createDaemonServer(
       return;
     }
 
+    const request = {
+      method: req.method ?? "GET",
+      path,
+      origin: headerValue(req.headers.origin),
+      authorization: headerValue(req.headers.authorization),
+      browserdToken: headerValue(req.headers["x-mcpjam-browserd-token"]),
+      query,
+    };
+
     // BEFORE the async block below, and deliberately so: that block's catch
     // ends the response, which for a stream that is already flowing would cut
     // it off mid-record for a reason that has nothing to do with it.
@@ -137,14 +146,7 @@ export function createDaemonServer(
       frames.handle({
         req,
         res,
-        daemonRequest: {
-          method: req.method ?? "GET",
-          path,
-          origin: headerValue(req.headers.origin),
-          authorization: headerValue(req.headers.authorization),
-          body: "",
-          query,
-        },
+        daemonRequest: { ...request, body: "" },
       });
       return;
     }
@@ -161,14 +163,7 @@ export function createDaemonServer(
           return;
         }
       }
-      const response = await handler.handle({
-        method: req.method ?? "GET",
-        path,
-        origin: headerValue(req.headers.origin),
-        authorization: headerValue(req.headers.authorization),
-        body,
-        query,
-      });
+      const response = await handler.handle({ ...request, body });
       writeResponse(res, response);
     })().catch(() => {
       if (!res.headersSent) writeResponse(res, { status: 500 });
@@ -249,6 +244,7 @@ export function buildBrowserdStack(
     captureTypedText?: boolean;
     /** Export the persistent profile while the command queue is drained. */
     profileExport?: BrowserdHandlerDeps["profileExport"];
+    stopForSnapshot?: BrowserdHandlerDeps["stopForSnapshot"];
     /** Serves workspace ports on this box's loopback (hosted desktop only). */
     preview?: BrowserdHandlerDeps["preview"];
   } & DaemonServerOptions,
@@ -312,6 +308,7 @@ export function buildBrowserdStack(
       : {}),
     ...(config.recorder ? { recorder: config.recorder } : {}),
     ...(config.profileExport ? { profileExport: config.profileExport } : {}),
+    stopForSnapshot: config.stopForSnapshot,
     ...(config.preview ? { preview: config.preview } : {}),
   });
   const { server, frames } = createDaemonServer(handler, {

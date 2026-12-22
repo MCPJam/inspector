@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { webcrypto } from "node:crypto";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { taskGroupFailure, type MCPTasksCheckId } from "@mcpjam/sdk/browser";
@@ -8,6 +9,22 @@ const mockRunProtocol = vi.fn();
 const mockRunApps = vi.fn();
 const mockRunTasks = vi.fn();
 const mockStartOAuth = vi.fn();
+const { runtimeConfig, getHostedOAuthLoginStatus } = vi.hoisted(() => ({
+  runtimeConfig: { hosted: false },
+  getHostedOAuthLoginStatus: vi.fn(),
+}));
+
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  get HOSTED_MODE() {
+    return runtimeConfig.hosted;
+  },
+}));
+
+vi.mock("@/lib/apis/web/oauth-connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/web/oauth-connections")>()),
+  getHostedOAuthLoginStatus,
+}));
 
 const { startRun, finalizeRun, cancelRun, upsertReport } = vi.hoisted(() => ({
   upsertReport: vi.fn().mockResolvedValue(undefined),
@@ -145,7 +162,11 @@ function mockPassingSuites() {
 }
 
 describe("ConformanceTab persist", () => {
+  afterEach(() => {vi.unstubAllGlobals();});
   beforeEach(() => {
+    localStorage.clear();
+    runtimeConfig.hosted = false;
+    getHostedOAuthLoginStatus.mockReset();
     startRun.mockClear();
     upsertReport.mockClear();
     finalizeRun.mockClear();
@@ -194,7 +215,30 @@ describe("ConformanceTab persist", () => {
     await waitFor(() => expect(startRun).toHaveBeenCalledTimes(1));
   });
 
-  it("cancels a run the page leaves before it finalizes", async () => {
+  it("does not reuse a hosted Auto server status from before the run", async () => {
+    runtimeConfig.hosted = true;
+    getHostedOAuthLoginStatus.mockResolvedValue(false);
+    mockPassingSuites();
+    const user = userEvent.setup();
+    render(
+      <ConformanceTab
+        server={{ ...createHttpServer(), authMethod: "auto", useOAuth: true }}
+        persist={{ projectId: "proj_1", serverId: "srv_1" }}
+      />,
+    );
+
+    expect(getHostedOAuthLoginStatus).not.toHaveBeenCalled();
+    getHostedOAuthLoginStatus.mockResolvedValue(true);
+    await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+
+    await waitFor(() =>
+      expect(getHostedOAuthLoginStatus).toHaveBeenCalledWith("proj_1", "srv_1"),
+    );
+    expect(screen.queryByRole("button", { name: "Run in CI/CD" })).toBeNull();
+  });
+
+  it("keeps a run open while an unfinished Tasks request can resume", async () => {
+    vi.stubGlobal("crypto", webcrypto);
     const user = userEvent.setup();
     const { unmount } = render(
       <ConformanceTab
@@ -203,7 +247,24 @@ describe("ConformanceTab persist", () => {
       />,
     );
     await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
-    await waitFor(() => expect(startRun).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(localStorage.setItem).toHaveBeenCalledWith(expect.stringMatching(/^mcpjam:conformance:tasks:/), expect.any(String)));
+    unmount();
+    expect(cancelRun).not.toHaveBeenCalled();
+    expect(finalizeRun).not.toHaveBeenCalled();
+  });
+
+  it("cancels a run the page leaves after Tasks finished but Apps is still running", async () => {
+    mockPassingSuites();
+    mockRunApps.mockImplementation(hang);
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <ConformanceTab
+        server={createHttpServer()}
+        persist={{ projectId: "proj_1", serverId: "srv_1" }}
+      />,
+    );
+    await user.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+    await waitFor(() => expect(upsertReport).toHaveBeenCalledWith(expect.objectContaining({suiteKind:"tasks",status:"completed"})));
 
     unmount();
 

@@ -8,8 +8,9 @@
 
 /* Public caniuse.dev surfaces and their portaled dialogs. */
 .dark.caniuse-site,
+.dark.caniuse-artwork,
 .dark.caniuse-dialog,
-.caniuse-intro {
+.dark.caniuse-intro {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.96 0.01 86);
   --card: oklch(0.175 0 0);
@@ -28,6 +29,50 @@
   --secondary: var(--muted);
   --secondary-foreground: var(--foreground);
   --caniuse-compare-background: oklch(0 0 0);
+  --caniuse-status-fill-tint: 25%;
+  --caniuse-status-border-tint: 55%;
+  --caniuse-status-text-tint: 35%;
+}
+
+/* Portaled hints don't inherit the site's color roles. */
+.light.caniuse-site,
+.light.caniuse-artwork,
+.light.caniuse-dialog,
+.light.caniuse-intro,
+body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
+  color-scheme: light;
+  --background: #fff;
+  --foreground: #30271f;
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --muted: #f1ede6;
+  --muted-foreground: #51565a;
+  --border: #d9d1c6;
+  --input: var(--border);
+  --primary: #e07856;
+  --primary-foreground: #181818;
+  --ring: var(--primary);
+  --accent: #ffe9de;
+  --accent-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --success: #126249;
+  --warning: #955c00;
+  --destructive: #9c3748;
+  --caniuse-compare-background: var(--background);
+  --caniuse-status-fill-tint: 10%;
+  --caniuse-status-border-tint: 45%;
+  --caniuse-status-text-tint: 95%;
+}
+
+.light .caniuse-hero input::placeholder {
+  color: var(--primary);
+}
+
+.light .caniuse-hero .border-b {
+  border-bottom-color: color-mix(in srgb, var(--primary) 75%, transparent);
 }
 
 .caniuse-site,
@@ -123,7 +168,7 @@
   border-bottom-color: var(--primary);
 }
 
-.caniuse-glow {
+.dark.caniuse-site .caniuse-glow {
   background-image: radial-gradient(
     ellipse at 16% 110%,
     color-mix(in oklab, var(--primary) 18%, transparent),
@@ -133,6 +178,45 @@
 
 .caniuse-map-group {
   background-image: linear-gradient(110deg, transparent, var(--card) 58%);
+}
+
+.light.caniuse-site .caniuse-glow,
+.light.caniuse-site .caniuse-summary-divider {
+  border-color: var(--border);
+}
+
+.light.caniuse-site .caniuse-map-group {
+  --status-color: var(--muted-foreground);
+  --fade-direction: 180deg;
+  --fade-end: 4rem;
+  background: linear-gradient(
+    var(--fade-direction),
+    color-mix(in srgb, var(--status-color) 12%, var(--card)),
+    var(--card) var(--fade-end)
+  );
+}
+
+@media (min-width: 40rem) {
+  .light.caniuse-site .caniuse-map-group {
+    --fade-direction: 90deg;
+    --fade-end: 9.6875rem;
+  }
+}
+
+.light.caniuse-site .caniuse-map-group[data-status="supported"] {
+  --status-color: var(--success);
+}
+
+.light.caniuse-site .caniuse-map-group[data-status="partial"] {
+  --status-color: var(--warning);
+}
+
+.light.caniuse-site .caniuse-map-group[data-status="unsupported"] {
+  --status-color: var(--destructive);
+}
+
+.light.caniuse-site .caniuse-map-group h3 {
+  color: var(--status-color);
 }
 
 .caniuse-dialog {
@@ -146,16 +230,21 @@
   box-shadow: 0 0 50px color-mix(in oklab, var(--primary) 19%, transparent);
 }
 
+.light.caniuse-dialog,
+.light.caniuse-client-tooltip {
+  box-shadow: 0 10px 36px color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+
 .caniuse-dialog [data-slot="dialog-close"] {
   background-color: transparent;
 }
 
 [data-caniuse-matrix] [data-support-level] {
   --badge-color: var(--muted-foreground);
-  border: 1px solid color-mix(in oklab, var(--badge-color) 55%, var(--card));
+  border: 1px solid color-mix(in oklab, var(--badge-color) var(--caniuse-status-border-tint), var(--card));
   border-radius: 5px;
-  background-color: color-mix(in oklab, var(--badge-color) 25%, var(--card));
-  color: color-mix(in oklab, var(--foreground) 65%, var(--badge-color));
+  background-color: color-mix(in oklab, var(--badge-color) var(--caniuse-status-fill-tint), var(--card));
+  color: color-mix(in oklab, var(--badge-color) var(--caniuse-status-text-tint), var(--foreground));
   padding: 2px 6px;
   line-height: 1.5;
 }

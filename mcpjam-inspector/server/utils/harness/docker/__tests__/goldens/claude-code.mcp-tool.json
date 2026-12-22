@@ -143,21 +143,34 @@
               "toolOrigin": "mcp"
             },
             {
+              "cacheCreationInputTokens": 0,
+              "cachedInputTokens": 0,
               "category": "llm",
               "endMs": "<time>",
               "finishReason": "stop",
+              "harnessFirstRequest": null,
               "id": "<id-5>",
+              "inputTokens": 110,
               "messageEndIndex": 1,
               "messageStartIndex": 1,
               "modelId": "<id-6>",
               "name": "anthropic/claude-haiku-4.5",
+              "outputTokens": 30,
               "promptIndex": 0,
               "startMs": "<time>",
               "status": "ok",
-              "stepIndex": 0
+              "stepIndex": 0,
+              "totalTokens": 140
             }
           ],
-          "traceVersion": 1
+          "traceVersion": 1,
+          "usage": {
+            "cacheCreationInputTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 110,
+            "outputTokens": 30,
+            "totalTokens": 140
+          }
         },
         "turnId": "<id-1>",
         "type": "trace_snapshot"
@@ -274,39 +287,49 @@
               "toolOrigin": "mcp"
             },
             {
+              "cacheCreationInputTokens": 0,
+              "cachedInputTokens": 0,
               "category": "llm",
               "endMs": "<time>",
               "finishReason": "stop",
+              "harnessFirstRequest": null,
               "id": "<id-5>",
+              "inputTokens": 110,
               "messageEndIndex": 1,
               "messageStartIndex": 1,
               "modelId": "<id-6>",
               "name": "anthropic/claude-haiku-4.5",
+              "outputTokens": 30,
               "promptIndex": 0,
               "startMs": "<time>",
               "status": "ok",
-              "stepIndex": 0
+              "stepIndex": 0,
+              "totalTokens": 140
             },
             {
+              "cacheCreationInputTokens": 0,
+              "cachedInputTokens": 0,
               "category": "llm",
               "endMs": "<time>",
               "finishReason": "stop",
               "id": "<id-8>",
-              "inputTokens": 240,
+              "inputTokens": 130,
               "messageEndIndex": 3,
               "messageStartIndex": 3,
               "modelId": "<id-6>",
               "name": "anthropic/claude-haiku-4.5",
-              "outputTokens": 42,
+              "outputTokens": 12,
               "promptIndex": 0,
               "startMs": "<time>",
               "status": "ok",
               "stepIndex": 1,
-              "totalTokens": 282
+              "totalTokens": 142
             }
           ],
           "traceVersion": 1,
           "usage": {
+            "cacheCreationInputTokens": 0,
+            "cachedInputTokens": 0,
             "inputTokens": 240,
             "outputTokens": 42,
             "totalTokens": 282
@@ -321,6 +344,8 @@
     {
       "finishReason": "stop",
       "messageMetadata": {
+        "cacheCreationInputTokens": 0,
+        "cachedInputTokens": 0,
         "inputTokens": 240,
         "outputTokens": 42,
         "totalTokens": 282
@@ -334,6 +359,8 @@
         "turnId": "<id-1>",
         "type": "turn_finish",
         "usage": {
+          "cacheCreationInputTokens": 0,
+          "cachedInputTokens": 0,
           "inputTokens": 240,
           "outputTokens": 42,
           "totalTokens": 282
@@ -429,6 +456,14 @@
           }
         ],
         "promptIndex": 0,
+        "rawResult": {
+          "content": [
+            {
+              "text": "PROBE_MCP_OK",
+              "type": "text"
+            }
+          ]
+        },
         "serverId": "delivery_probe",
         "stepIndex": 0,
         "toolCallId": "<id-3>",

@@ -488,6 +488,32 @@ describe("structured output of tools with an output schema", () => {
     );
   });
 
+  it("checks a tool that keeps the real tool's output schema when given the real tools", () => {
+    const realTools = [
+      { name: "count", inputSchema: { type: "object" as const }, outputSchema },
+      {
+        name: "broken",
+        inputSchema: { type: "object" as const },
+        outputSchema: { type: "object", properties: { n: { type: "numbr" } } },
+      },
+    ];
+    const saved = (structuredContent: unknown) => ({
+      from: "saved" as const,
+      cases: [{ result: { content: [], structuredContent } }],
+    });
+    const definition = {
+      tools: {
+        count: { answer: saved({ count: "x" }) },
+        // The real server's own schema does not compile: that is its to fix.
+        broken: { answer: saved({ n: "x" }) },
+      },
+    } as MockDefinition;
+    expect(checkSavedOutputs(definition)).toEqual([]);
+    expect(checkSavedOutputs(definition, realTools).map((i) => i.path)).toEqual([
+      "tools.count.answer.cases.0.result",
+    ]);
+  });
+
   it("leaves a result with placeholders to the call, which fills them first", () => {
     expect(
       checkSavedOutputs({

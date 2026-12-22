@@ -18,8 +18,10 @@ import {
   failedResult,
   notApplicableResult,
   passedResult,
+  timedOutResult,
 } from "./helpers.js";
 import { isEventStream, parseSseEvents } from "../raw-capture.js";
+import { modernRequestBody } from "../raw-http.js";
 type RawHttpResponse = {
   statusCode: number;
   headers: IncomingHttpHeaders;
@@ -44,6 +46,13 @@ interface RawSendOptions {
    * never ends must not hold the check until its timeout.
    */
   statusOnly?: boolean;
+  /**
+   * For the foreign-Origin request, whose verdict is its status line. A 2xx
+   * settles on the headers (the request was served, whatever the body does),
+   * and a refusal whose body never ends settles at the deadline on the status
+   * and the body read so far. Only a request with no status at all times out.
+   */
+  gradeOnStatus?: boolean;
 }
 
 // Exported so `tests/conformance-catalog.test.ts` can assert the browser-safe
@@ -54,7 +63,7 @@ export const SECURITY_CHECK_METADATA = {
     category: "security",
     title: "Reject Invalid Origin",
     description:
-      "Local servers reject an untrusted Origin while accepting the same request without Origin.",
+      "Checks whether the server rejects an untrusted Origin.",
   },
 } as const satisfies Record<
   "localhost-host-rebinding-rejected",
@@ -101,6 +110,14 @@ function answeredOnStream(bodyText: string, id: unknown): boolean {
   });
 }
 
+/** The server did not finish answering within the request's own limit. */
+class ProbeTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "ProbeTimeoutError";
+  }
+}
+
 async function sendRaw(
   serverUrl: string,
   options: RawSendOptions
@@ -116,6 +133,8 @@ async function sendRaw(
 
   return await new Promise<RawHttpResponse>((resolve, reject) => {
     let settled = false;
+    /** What has arrived so far, once the status line has. */
+    let received: (() => RawHttpResponse) | undefined;
     const settle = (outcome: () => void) => {
       if (settled) return;
       settled = true;
@@ -141,7 +160,11 @@ async function sendRaw(
         },
       },
       (res) => {
-        if (options.statusOnly) {
+        const statusCode = res.statusCode ?? 0;
+        if (
+          options.statusOnly ||
+          (options.gradeOnStatus && statusCode >= 200 && statusCode < 300)
+        ) {
           settle(() =>
             resolve({
               statusCode: res.statusCode ?? 0,
@@ -155,17 +178,17 @@ async function sendRaw(
         }
         const chunks: Buffer[] = [];
         const stream = isEventStream(String(res.headers["content-type"] ?? ""));
-        const answered = () => {
+        received = () => {
           const bodyText = Buffer.concat(chunks).toString("utf8");
-          settle(() =>
-            resolve({
-              statusCode: res.statusCode ?? 0,
-              headers: res.headers,
-              body: parseResponseBody(bodyText),
-              bodyText,
-            })
-          );
+          return {
+            statusCode,
+            headers: res.headers,
+            body: parseResponseBody(bodyText),
+            bodyText,
+          };
         };
+        const snapshot = received;
+        const answered = () => settle(() => resolve(snapshot()));
         res.on("data", (chunk) => {
           chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
           if (
@@ -188,8 +211,11 @@ async function sendRaw(
     );
 
     const deadline = setTimeout(() => {
+      const partial = options.gradeOnStatus ? received : undefined;
       settle(() =>
-        reject(new Error(`Request timed out after ${options.timeoutMs}ms`))
+        partial
+          ? resolve(partial())
+          : reject(new ProbeTimeoutError(options.timeoutMs))
       );
       req.destroy();
     }, options.timeoutMs);
@@ -201,18 +227,48 @@ async function sendRaw(
   });
 }
 
+const REMOTE_SERVED_MESSAGE =
+  "The server answered a request with the foreign Origin http://evil.example.com. Servers must validate Origin, but each remote server decides which origins it allows, so MCPJam cannot tell whether this one is invalid there.";
+
+/** The 2026-07-28 wire, for a modern run that pinned no exact version. */
+const MODERN_PROBE_VERSION = "2026-07-28";
+
+/**
+ * The request both halves of the probe send. On 2025 it is `initialize`. On
+ * 2026-07-28, which has no `initialize` and no session, it is a stateless
+ * `server/discover` framed as a conforming client frames it (envelope and
+ * standard headers), so a server that validates Origin and then the request
+ * itself accepts the control.
+ */
 async function sendRequest(
   serverUrl: string,
   headers: Record<string, string>,
   timeoutMs: number,
   protocolVersion: string,
-  signal?: AbortSignal
+  options: { modern: boolean; signal?: AbortSignal; gradeOnStatus?: boolean }
 ): Promise<RawHttpResponse> {
+  const { modern, signal, gradeOnStatus } = options;
+  if (modern) {
+    const method = "server/discover";
+    return await sendRaw(serverUrl, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "MCP-Protocol-Version": protocolVersion,
+        "Mcp-Method": method,
+      },
+      timeoutMs,
+      signal,
+      gradeOnStatus,
+      message: modernRequestBody({ id: 1, method, protocolVersion }),
+    });
+  }
   return await sendRaw(serverUrl, {
     method: "POST",
     headers,
     timeoutMs,
     signal,
+    gradeOnStatus,
     message: {
       jsonrpc: "2.0",
       id: 1,
@@ -239,7 +295,7 @@ const NOT_SENT_REASON = {
     "The initialize answer carried no result, so initialization was not confirmed.",
 } as const;
 
-/** Finish the control handshake and release its session. */
+/** Finish a legacy handshake and release any session the server issued. */
 async function finishHandshake(
   ctx: RawHttpCheckContext,
   probeHeaders: Record<string, string>,
@@ -334,17 +390,14 @@ export async function runSecurityChecks(
       ),
     ];
   }
-  if (!isLocalhostUrl(ctx.serverUrl)) {
-    return [
-      notApplicableResult(
-        metadata,
-        "Security host-header checks only apply to localhost servers",
-        { serverUrl: ctx.serverUrl }
-      ),
-    ];
-  }
+  // "Servers MUST validate the Origin header on all incoming connections"
+  // names no kind of server, so a remote one is probed too. Only the reading
+  // of a served request differs (see below).
+  const local = isLocalhostUrl(ctx.serverUrl);
 
-  const protocolVersion = ctx.config.protocolVersion ?? "2025-11-25";
+  const modern = ctx.config.era === "modern";
+  const protocolVersion =
+    ctx.config.protocolVersion ?? (modern ? MODERN_PROBE_VERSION : "2025-11-25");
   const startedAt = Date.now();
   try {
     const headers = new Headers(buildBaseHeaders(ctx));
@@ -354,15 +407,14 @@ export async function runSecurityChecks(
     headers.forEach((value, name) => {
       controlHeaders[name] = value;
     });
+    const probeHeaders = { ...controlHeaders, Origin: "http://evil.example.com" };
     const response = await sendRequest(
       ctx.serverUrl,
-      {
-        ...controlHeaders,
-        Origin: "http://evil.example.com",
-      },
+      probeHeaders,
       ctx.config.checkTimeout,
       protocolVersion,
-      ctx.config.signal
+      // The foreign-Origin request is graded on its status line.
+      { modern, signal: ctx.config.signal, gradeOnStatus: true }
     );
     // 2025-11-25 sharpened the requirement (changelog PR #1439): "If the
     // Origin header is present and invalid, servers MUST respond with HTTP
@@ -373,13 +425,32 @@ export async function runSecurityChecks(
     // falls back to 2025-11-25 to have something to put on the wire, and
     // letting that fallback also decide the assertion would newly fail an
     // unpinned run against a server that answers 400 — a run that asserted
-    // nothing about which revision it was judging.
+    // nothing about which revision it was judging. 2026-07-28 states the 403
+    // in the same words, and a modern run is always one that asked for it.
     const requires403 =
-      ctx.config.protocolVersion !== undefined &&
-      ctx.config.protocolVersion >= "2025-11-25";
+      modern ||
+      (ctx.config.protocolVersion !== undefined &&
+        ctx.config.protocolVersion >= "2025-11-25");
     const rejected = requires403
       ? response.statusCode === 403
       : response.statusCode >= 400 && response.statusCode < 500;
+    // A local server is what DNS rebinding reaches, and no web page's Origin
+    // belongs there, so serving the foreign one fails it. A remote server
+    // decides which origins it allows, and a public one may allow any, so
+    // serving it does not show the Origin was invalid there.
+    if (!local && response.statusCode >= 200 && response.statusCode < 300) {
+      // The status-only initialize can still open a session in its headers.
+      const handshake = !modern && response.headers["mcp-session-id"]
+        ? await finishHandshake(ctx, probeHeaders, response, protocolVersion)
+        : undefined;
+      return [
+        couldNotRunResult(metadata, REMOTE_SERVED_MESSAGE, {
+          ...(handshake ? { handshake } : {}),
+          statusCode: response.statusCode,
+          serverUrl: ctx.serverUrl,
+        }),
+      ];
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       try {
         const control = await sendRequest(
@@ -387,7 +458,7 @@ export async function runSecurityChecks(
           controlHeaders,
           ctx.config.checkTimeout,
           protocolVersion,
-          ctx.config.signal
+          { modern, signal: ctx.config.signal }
         );
         const details = {
           statusCode: response.statusCode,
@@ -402,17 +473,16 @@ export async function runSecurityChecks(
             ),
           ];
         }
-        const handshake = await finishHandshake(
-          ctx,
-          controlHeaders,
-          control,
-          protocolVersion
-        );
+        // 2026-07-28 has no handshake to finish: the control was one
+        // stateless request, and no session was opened.
+        const handshake = modern
+          ? undefined
+          : await finishHandshake(ctx, controlHeaders, control, protocolVersion);
         if (rejected)
           return [
             passedResult(metadata, Date.now() - startedAt, {
               ...details,
-              handshake,
+              ...(handshake ? { handshake } : {}),
             }),
           ];
       } catch (error) {
@@ -444,13 +514,15 @@ export async function runSecurityChecks(
     ];
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
+    // No answer in time is neither a refusal nor a served request, so the
+    // requirement went untested, as every other check reports a timeout.
+    if (error instanceof ProbeTimeoutError)
+      return [timedOutResult(metadata, ctx.config.checkTimeout)];
     return [
-      failedResult(
+      couldNotRunResult(
         metadata,
-        Date.now() - startedAt,
-        error instanceof Error ? error.message : String(error),
-        undefined,
-        error
+        "Origin validation is inconclusive because the probe could not complete.",
+        { probeError: errorMessage(error) }
       ),
     ];
   }

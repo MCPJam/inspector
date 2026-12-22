@@ -10,6 +10,7 @@ import { checkRole } from "@mcpjam/sdk/predicates";
 import type { SuiteSettingsTab } from "@/lib/eval-route-types";
 import type { RemoteServer } from "@/hooks/useProjects";
 import { CheckDraftBoundary } from "@/components/evals/checks-section";
+import { useEvaluatorLibraryEnabled } from "@/components/evals/evaluator-library/evaluator-library-flag";
 import type { AvailableTool } from "@/components/evals/step-fields";
 import type { EvalJudgeConfig } from "@/components/evals/types";
 import type { PredicateKind } from "@mcpjam/sdk/contract";
@@ -23,7 +24,6 @@ import {
   safeResolveMatchOptions,
   type CaseScorecard,
 } from "../case-scorecard/case-scorecard-model";
-import { EvalAddDrawer } from "../case-spine/assertion-drawer";
 import {
   canRemoveAction,
   deleteActionPlan,
@@ -36,8 +36,10 @@ import { RemoveStepDialog } from "./remove-step-dialog";
 import { removeStepById } from "../simple-case/simple-case-model";
 import { assertionSummary } from "./assertion-summary";
 import { CaseAfterRun } from "./case-after-run";
+import { CaseEvaluatorPicker } from "./case-evaluator-picker";
 import { RepliesSection } from "./replies-section";
 import { ActionCard, AssertionEditor, PromptBox } from "./case-step-body";
+import { AgentStepCard } from "./agent-step-card";
 import {
   addAnything,
   addAssertionAt,
@@ -47,8 +49,6 @@ import {
   type DraftEdit,
 } from "./case-step-edits";
 import {
-  ADD_SMALL,
-  ADD_WIDE,
   NonBlockingChip,
   ProposedChips,
   RemoveProposed,
@@ -71,6 +71,7 @@ export interface CaseStepsEditorProps {
   onDraftChange: (update: (current: CaseStepsDraft) => CaseStepsDraft) => void;
   card: CaseScorecard;
   suite: {
+    defaultAcceptancePolicy?: "expectedOutcome";
     name: string;
     judgeConfig?: EvalJudgeConfig;
     defaultPredicates: Predicate[];
@@ -88,6 +89,7 @@ export interface CaseStepsEditorProps {
   openKey: string | null;
   onOpenKeyChange: (key: string | null) => void;
   onOpenSuiteSettings: (tab: SuiteSettingsTab) => void;
+  suiteSettingsDisabled?: boolean;
   onDraftValidityChange?: (invalid: boolean) => void;
   /**
    * False for a draft not in the suite yet: it stores no judge opt-out or tool
@@ -101,9 +103,11 @@ export interface CaseStepsEditorProps {
 /** `steps` is what the plan was counted on; a reload under the dialog drops it. */
 type PendingRemove = DeleteActionPlan & { stepId: string; steps: TestStep[] };
 
-/** A widget check added after an Interact step checks its view; else pick one. */
+/** A widget check added after an Interact or Agent step checks its view; else pick one. */
 const viewOf = (step: TestStep | undefined) =>
-  step?.kind === "interact" ? step.toolName : "";
+  step?.kind === "interact" || step?.kind === "agent"
+    ? (step.toolName ?? "")
+    : "";
 
 export function CaseStepsEditor({
   draft,
@@ -116,10 +120,12 @@ export function CaseStepsEditor({
   openKey,
   onOpenKeyChange,
   onOpenSuiteSettings,
+  suiteSettingsDisabled,
   onDraftValidityChange,
   caseOverrides = true,
   proposed,
 }: CaseStepsEditorProps) {
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const groups = useMemo(() => groupCaseSteps(draft.steps), [draft.steps]);
   const section = useMemo(() => afterRunSection(card), [card]);
   const [pendingRemove, setPendingRemove] = useState<PendingRemove | null>(
@@ -134,6 +140,12 @@ export function CaseStepsEditor({
   const toggle = (key: string) => onOpenKeyChange(openKey === key ? null : key);
   const lastActionId = groups.steps.at(-1)?.step.id ?? null;
   const openSettings = () => onOpenSuiteSettings("evaluators");
+  const assertionEditor = {
+    draft,
+    availableTools,
+    suiteDefaultMatchOptions: suite.defaultMatchOptions,
+    checkPolicy: suite.checkPolicy === true,
+  };
   const routeMatching = safeResolveMatchOptions(
     suite.defaultMatchOptions,
     draft.matchOptions,
@@ -242,6 +254,14 @@ export function CaseStepsEditor({
             if (step.kind === "assert") return null; // never an action
             const copy = STEP_COPY[step.kind];
             const n = action.ordinal;
+            // The primary picker already places inline checks after the last step.
+            const showStepPicker =
+              !readOnly &&
+              !(
+                evaluatorLibraryEnabled &&
+                step.kind === "prompt" &&
+                step.id === lastActionId
+              );
             const menuItems = [
               {
                 label: "Move up",
@@ -285,7 +305,14 @@ export function CaseStepsEditor({
                     }
                   />
                 ) : step.kind === "agent" ? (
-                  <p className="text-sm text-foreground">{step.instruction}</p>
+                  <AgentStepCard
+                    step={step}
+                    availableTools={availableTools}
+                    readOnly={readOnly}
+                    onChange={(next) =>
+                      edit((current) => updateStep(current, next))
+                    }
+                  />
                 ) : (
                   <ActionCard
                     step={step}
@@ -300,49 +327,36 @@ export function CaseStepsEditor({
                     }
                   />
                 )}
-                <div
-                  className="mt-4 space-y-2"
-                  role="group"
-                  aria-label={`Assertions after step ${n}`}
-                >
-                  {action.checks.length > 0 ? (
-                    <>
-                      <p className="text-xs font-medium text-muted-foreground">
-                        Assertions at this point
-                      </p>
-                      <ul className="space-y-2">
-                        {action.checks.map((child) =>
-                          renderAssertion(child, step.id),
-                        )}
-                      </ul>
-                    </>
-                  ) : null}
-                  {readOnly ? null : (
-                    <EvalAddDrawer
-                      triggerLabel="Add assertion"
-                      ariaLabel={`Add assertion after step ${n}`}
-                      title="Add an assertion"
-                      description={`Graded after step ${n}.`}
-                      filter={(entry) =>
-                        entry.choice.kind === "widget-check" ||
-                        (entry.choice.kind === "check" &&
-                          entry.scope === "inline")
-                      }
-                      className={ADD_SMALL}
-                      authorableKinds={suite.authorableKinds}
-                      onSelect={(choice) => {
-                        const result = addAssertionAt(
-                          step.id,
-                          choice,
-                          viewOf(step),
-                        );
-                        if (!result) return;
-                        edit(result.edit);
-                        onOpenKeyChange(result.openKey);
-                      }}
-                    />
-                  )}
-                </div>
+                {action.checks.length > 0 || showStepPicker ? (
+                  <div
+                    className="mt-4 space-y-2"
+                    role="group"
+                    aria-label={`Assertions after step ${n}`}
+                  >
+                    {action.checks.length > 0 ? (
+                      <>
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Assertions at this point
+                        </p>
+                        <ul className="space-y-2">
+                          {action.checks.map((child) =>
+                            renderAssertion(child, step.id),
+                          )}
+                        </ul>
+                      </>
+                    ) : null}
+                    {showStepPicker ? (
+                      <CaseEvaluatorPicker
+                        placement={{ kind: "step", number: n }}
+                        authorableKinds={suite.authorableKinds}
+                        editor={assertionEditor}
+                        createEdit={(choice) => addAssertionAt(step.id, choice, viewOf(step))}
+                        onEdit={edit}
+                        onOpen={onOpenKeyChange}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
               </StepSection>
             );
           })}
@@ -353,23 +367,24 @@ export function CaseStepsEditor({
               }
               dashed
             >
-              <EvalAddDrawer
-                triggerLabel="Add actions or assertions"
-                allowRouteChecks
-                className={ADD_WIDE}
+              <CaseEvaluatorPicker
+                placement={{
+                  kind: "rail",
+                  lastStep: groups.steps.at(-1)?.ordinal,
+                }}
                 authorableKinds={suite.authorableKinds}
-                onSelect={(choice) => {
-                  const result = addAnything(choice, {
+                editor={assertionEditor}
+                createEdit={(choice) =>
+                  addAnything(choice, {
                     lastActionId,
                     suiteServers: suite.servers,
                     viewTool: viewOf(groups.steps.at(-1)?.step),
                     suiteDefaultMatchOptions: suite.defaultMatchOptions,
                     nextCaseIndex: nextCasePredicateIndex(draft),
-                  });
-                  if (!result) return;
-                  edit(result.edit);
-                  onOpenKeyChange(result.openKey);
-                }}
+                  })
+                }
+                onEdit={edit}
+                onOpen={onOpenKeyChange}
               />
             </StepRail>
           )}
@@ -381,6 +396,8 @@ export function CaseStepsEditor({
             onEdit={edit}
           />
           <CaseOutcome
+            outcomePolicy={suite.defaultAcceptancePolicy === "expectedOutcome"}
+            suiteChecks={suite.defaultPredicates}
             ordinal={groups.outcomeOrdinal}
             draft={draft}
             card={card}
@@ -388,6 +405,7 @@ export function CaseStepsEditor({
             caseOverrides={caseOverrides}
             onEdit={edit}
             onOpenSuiteSettings={openSettings}
+            suiteSettingsDisabled={suiteSettingsDisabled}
           />
           <CaseAfterRun
             ordinal={groups.afterRunOrdinal}
@@ -404,6 +422,7 @@ export function CaseStepsEditor({
             onOpen={onOpenKeyChange}
             onEdit={edit}
             onOpenSuiteSettings={openSettings}
+            suiteSettingsDisabled={suiteSettingsDisabled}
           />
         </div>
       </CheckDraftBoundary>

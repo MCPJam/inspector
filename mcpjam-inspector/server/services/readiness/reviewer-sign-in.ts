@@ -276,11 +276,11 @@ function agentEnding(
 ): Ending {
   const reason = drive.scrub(outcome.reason).replace(/[.\s]*$/, ".");
   const evidence = outcome.evidence ? { evidence: outcome.evidence } : {};
-  if (outcome.kind === "stopped" && !outcome.needsPerson) {
+  if (outcome.kind === "stopped" && outcome.stopReason === "credentials-rejected") {
     return ending({
       stage: outcome.stage,
       status: "failed",
-      detail: `MCPJam's browser agent stopped: ${reason} Check the saved credentials and tenant, then ${START_AGAIN.toLowerCase()}`,
+      detail: `The sign-in page rejected the saved reviewer credentials: ${reason} Update the credentials in project secrets, then ${START_AGAIN.toLowerCase()}`,
       ...evidence,
     });
   }

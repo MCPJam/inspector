@@ -142,11 +142,13 @@ describe("JsonEditor", () => {
           height="100%"
           rawContent='{"text":"long long long long long long"}'
           mode="edit"
+          ariaLabel="Arguments JSON"
           showToolbar={false}
           wrapLongLinesInEdit={true}
         />,
       );
 
+      expect(screen.getByRole("textbox", { name: "Arguments JSON" })).toBeVisible();
       expect(container.querySelector(".cm-editor")).toBeTruthy();
       expect(container.querySelector(".cm-lineWrapping")).toBeTruthy();
       expect(container.querySelector("textarea")).toBeNull();
@@ -382,5 +384,21 @@ describe("JsonEditor", () => {
         (layouts[0]?.height ?? 0) + (layouts[1]?.height ?? 0),
       );
     });
+  });
+
+  it("marks the view and the edit surface as secret surfaces for replay", () => {
+    const props = {
+      height: "100%",
+      rawContent: '{"token":"t"}',
+      showToolbar: false,
+    };
+    const { container, rerender } = render(
+      <JsonEditor {...props} mode="edit" />,
+    );
+    expect(container.querySelector(".ph-no-capture[data-ph-no-capture]")).not.toBeNull();
+    rerender(<JsonEditor {...props} mode="view" />);
+    expect(container.querySelector(".ph-no-capture[data-ph-no-capture]")).not.toBeNull();
+    rerender(<JsonEditor {...props} mode="view" collapsible />);
+    expect(container.querySelector(".ph-no-capture[data-ph-no-capture]")).not.toBeNull();
   });
 });

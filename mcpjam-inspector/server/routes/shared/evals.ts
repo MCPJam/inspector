@@ -1,12 +1,25 @@
+import { observeJourneySkills } from "../../services/evals/benchmark-launch.js";
+import { checkSkillConnection, checkSkillRunner, type ManualSkills } from "../../services/evals/experiment-skill-evidence.js";
+import { scriptedJourneySelectionSchema, unsupportedJourneyLaunch, type HostedJourneyLaunch } from "../../services/evals/scripted-journey-launch.js";
 import type {
   EvalAccountPlan,
   EvalAccountSelection,
   QuickRunAccounts,
 } from "../../services/evals/suite-account-choices.js";
 import { makeFunctionReference } from "convex/server";
+import {
+  quickRunUnavailableIteration,
+  quickRunResponse,
+  quickRunPrimaryIteration,
+  summarizeQuickRunIterations,
+} from "./quick-run-response.js";
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
+import { evalSkillPins, evalSkillPreflight, type EvalSkillPin } from "../../services/evals/server-skill-manifest.js";
+import { evalSkillUnavailable, observeLatestEvalSkills } from "../../services/evals/server-skill-origin.js";
+import { assertLazyEvalSkillsSupported } from "../../services/evals/server-skill-artifacts.js";
+import { caseJobKey } from "../../services/evals/case-jobs.js";
 import { casesAssertingWidgetRender, failRunBeforeExecution } from "../../services/evals/harness-admission.js";
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
 import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
@@ -14,8 +27,10 @@ import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemera
 import { hostedBrowserAdvertisable } from "../../utils/computers/runtime-config.js";
 import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connections.js";
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
+import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
+import { ConvexError } from "convex/values";
 import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
 import { readTasksPolicy } from "@mcpjam/sdk";
 import {
@@ -32,6 +47,7 @@ import { mcpToolOptionsFor } from "../../utils/mcp-tool-options.js";
 import { browserMcpProfileSchema } from "../../utils/browser-host-capabilities.js";
 import { z } from "zod";
 import { generateTestCases } from "../../services/eval-agent";
+import { assertToolSnapshotCaptured } from "../../services/eval-generation-coverage";
 import {
   convertToEvalTestCases,
   generateNegativeTestCases,
@@ -164,6 +180,7 @@ import {
   casePredicatesSchema,
   type MatchOptionsDTO,
 } from "@/shared/eval-matching";
+import { withToolCheck, withFailOnToolError } from "@/shared/tool-error-policy";
 import {
   bearerNow,
   followBearer,
@@ -357,6 +374,7 @@ export const passCriteriaSchema = z
   }));
 
 export const RunEvalsRequestSchema = z.object({
+  scenarioSelection: scriptedJourneySelectionSchema.optional(),
   projectId: z.string().optional(),
   suiteId: z.string().optional(),
   runAccounts: z.array(z.object({
@@ -684,8 +702,12 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
  * {@link EvalRunProvenance} beside the mutation call that has to honour it.
  */
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
+  benchmark?: import("../../services/evals/benchmark-launch.js").BenchmarkLaunch;
+  journey?: HostedJourneyLaunch;
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
+  sharedSkillBearer?: string;
+  manualSkills?: ManualSkills;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -898,6 +920,14 @@ export const RunTestCaseRequestSchema = z.object({
   model: z.string().optional(),
   provider: z.string().optional(),
   compareRunId: z.string().optional(),
+  retryTarget: z
+    .object({
+      hostId: z.string().min(1),
+      modelId: z.string().min(1),
+      venue: z.enum(["hosted", "local"]),
+      revision: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
   skipLastMessageRunUpdate: z.boolean().optional(),
   /**
    * Legacy runs: the servers to connect (at least one, enforced at
@@ -1424,6 +1454,10 @@ export function resolveServerIdsOrThrow(
   return resolved;
 }
 
+function sourceKey(source: CaseCreateSource | undefined): string {
+  return source === undefined ? "" : JSON.stringify(normalizeForComparison(source));
+}
+
 function normalizeForComparison(obj: any): any {
   if (obj === null || obj === undefined) return null;
   if (typeof obj !== "object") return obj;
@@ -1653,6 +1687,7 @@ function toCaseBatchItem(
     matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
     predicates?: import("@/shared/eval-matching").CasePredicates;
     suppressedSuiteStandardCheckIds?: string[];
+    source?: CaseCreateSource;
   },
   opts: { idempotencyKey?: string },
 ): EvalCaseBatchItem {
@@ -1685,6 +1720,9 @@ function toCaseBatchItem(
           suppressedSuiteStandardCheckIds:
             testCaseData.suppressedSuiteStandardCheckIds,
         }
+      : {}),
+    ...(testCaseData.source !== undefined
+      ? { source: testCaseData.source }
       : {}),
     ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
   };
@@ -1938,7 +1976,17 @@ export async function authorEvalSuite(args: {
     selectedServerIds?: string[];
   }>;
   convexClient: ReturnType<typeof createConvexClients>["convexClient"];
-  tests: RunEvalsRequest["tests"];
+  /**
+   * `source` is server-internal, like a run's origin: the suite-create route
+   * sets it from its own validated body, and `RunEvalsRequestSchema` names
+   * none, so `POST /eval-runs` cannot send one.
+   */
+  tests: Array<
+    RunEvalsRequest["tests"][number] & {
+      source?: CaseCreateSource;
+      failOnToolError?: boolean;
+    }
+  >;
   resolvedServerIds: string[];
   persistedServerRefs: string[];
   serverNames: string[] | undefined;
@@ -2022,13 +2070,27 @@ export async function authorEvalSuite(args: {
       matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
       predicates?: import("@/shared/eval-matching").CasePredicates;
       suppressedSuiteStandardCheckIds?: string[];
+      source?: CaseCreateSource;
+      failOnToolError?: boolean;
     }
   >();
 
   for (const test of tests) {
     const authoringSteps = resolveAuthoringSteps(test);
     const key = buildUpsertCaseKey(test);
-    if (!testCaseMap.has(key)) {
+    const merged = testCaseMap.get(key);
+    // Tests that share a key merge into one case, which keeps one source. A
+    // different source (one omitted included) would drop the session's save
+    // check, so it is refused before anything is written.
+    if (merged && sourceKey(merged.source) !== sourceKey(test.source)) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `Tests titled "${test.title}" have the same steps but different sources, so they can't be saved as one case. Give them the same source, or different titles.`,
+        { title: test.title },
+      );
+    }
+    if (!merged) {
       testCaseMap.set(key, {
         title: test.title,
         query: test.query,
@@ -2043,9 +2105,11 @@ export async function authorEvalSuite(args: {
         inputAnswers: test.inputAnswers,
         toolApprovals: test.toolApprovals,
         advancedConfig: test.advancedConfig,
+        failOnToolError: test.failOnToolError,
         matchOptions: test.matchOptions,
         predicates: test.predicates,
         suppressedSuiteStandardCheckIds: test.suppressedSuiteStandardCheckIds,
+        ...(test.source !== undefined ? { source: test.source } : {}),
       });
     }
     // Probe entries carry display-only model sentinels — never collect them
@@ -2363,6 +2427,20 @@ export async function authorEvalSuite(args: {
       item: EvalCaseBatchItem;
     }> = [];
     for (const [caseDedupeKey, testCaseData] of testCaseMap.entries()) {
+      if (
+        createdSuite.defaultAcceptancePolicy === "expectedOutcome" &&
+        testCaseData.failOnToolError !== undefined
+      ) {
+        testCaseData.predicates =
+          withToolCheck(
+            testCaseData.predicates,
+            testCaseData.failOnToolError,
+          ) ?? undefined;
+        testCaseData.advancedConfig = withFailOnToolError(
+          testCaseData.advancedConfig,
+          true,
+        );
+      }
       pendingCreates.push({
         slot: outcomes.length,
         title: testCaseData.title,
@@ -2448,8 +2526,6 @@ const RUN_PINNED_SKILLS_RETRY_DELAYS_MS = [250, 1_000] as const;
  * script-less skill under an ambiguous name and reported success.
  */
 export async function fetchRunPinnedSkillsWithRetry(
-  // Structural: satisfied by ConvexHttpClient (whose `query` takes a typed
-  // FunctionReference) and by a plain fake in tests.
   convexClient: {
     query: (name: any, ...args: any[]) => Promise<any>;
   },
@@ -2457,6 +2533,16 @@ export async function fetchRunPinnedSkillsWithRetry(
   sleep: (ms: number) => Promise<void> = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<RunPinnedSkill[] | undefined> {
+  const result = await fetchRunSkillSnapshot(convexClient, runId, sleep);
+  return result.pinnedSkills.length > 0 ? result.pinnedSkills : undefined;
+}
+
+export async function fetchRunSkillSnapshot(
+  convexClient: Parameters<typeof fetchRunPinnedSkillsWithRetry>[0],
+  runId: string,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<{ pinnedSkills: RunPinnedSkill[]; evalServerSkills: EvalSkillPin[] }> {
   const attempts = RUN_PINNED_SKILLS_RETRY_DELAYS_MS.length + 1;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
@@ -2465,10 +2551,12 @@ export async function fetchRunPinnedSkillsWithRetry(
         { runId },
       )) as {
         pinnedSkills?: RunPinnedSkill[];
+        evalServerSkills?: unknown;
       };
-      const list = res?.pinnedSkills ?? [];
-      if (list.length === 0) return undefined;
-      return list;
+      return {
+        pinnedSkills: res?.pinnedSkills ?? [],
+        evalServerSkills: evalSkillPins.parse(res?.evalServerSkills ?? []),
+      };
     } catch (error) {
       logger.warn("[evals] getRunPinnedSkills failed", {
         runId,
@@ -2488,8 +2576,8 @@ export async function fetchRunPinnedSkillsWithRetry(
 }
 
 /**
- * Whether a keyed launch that failed the server preflight was already started
- * by an earlier attempt with the same key.
+ * What an earlier attempt with the same key started, for a keyed launch that
+ * failed the server preflight, or null.
  *
  * The backend dedupes a keyed launch inside the start mutation, which the
  * preflight runs before. Without this a retry of a started launch — a
@@ -2502,15 +2590,15 @@ export async function fetchRunPinnedSkillsWithRetry(
  * keeps the refusal: that was the behaviour before the lookup existed, and a
  * refusal never creates or charges anything.
  */
-async function keyedLaunchAlreadyStarted(
+async function keyedLaunchLookup(
   convexClient: ReturnType<typeof createConvexClients>["convexClient"],
   query:
     | "testSuites:findSuiteRunByIdempotencyKey"
     | "testSuites:findQuickRunByIdempotencyKey",
   args: { idempotencyKey: string; suiteId?: string },
-): Promise<boolean> {
+): Promise<unknown> {
   try {
-    return (await convexClient.query(query as any, args)) !== null;
+    return await convexClient.query(query as any, args);
   } catch (error) {
     logger.warn(
       "[evals] Idempotent launch lookup failed; keeping the refusal",
@@ -2519,8 +2607,17 @@ async function keyedLaunchAlreadyStarted(
         error: error instanceof Error ? error.message : String(error),
       },
     );
-    return false;
+    return null;
   }
+}
+
+/** The start refused a replay because its key no longer names the looked-up run. */
+function isReplayStale(error: unknown): boolean {
+  return (
+    error instanceof ConvexError &&
+    (error.data as { code?: unknown } | undefined)?.code ===
+      "IDEMPOTENCY_REPLAY_STALE"
+  );
 }
 
 /**
@@ -2535,7 +2632,11 @@ async function keyedLaunchAlreadyStarted(
 export async function prepareEvalRun(
   clientManager: MCPClientManager,
   request: RunEvalsWithManagerRequest,
+  experiment?: import("../../services/evals/recorder.js").RoundLaunch,
 ): Promise<PreparedEvalRun> {
+  if (request.scenarioSelection && ((!request.journey && !request.benchmark) || experiment || !request.suiteId)) {
+    throw unsupportedJourneyLaunch();
+  }
   const {
     suiteId,
     projectId,
@@ -2555,6 +2656,8 @@ export async function prepareEvalRun(
     suiteRerun,
     iterationOverride,
     caseIds,
+    scenarioSelection,
+    journey,
     matchOptionsOverride,
     namedHostId,
     refreshSnapshot,
@@ -2645,7 +2748,10 @@ export async function prepareEvalRun(
     // the backend refuses the launch with `ENV_MODEL_REQUIRED`.) Keeping the
     // check here would make an unattended env-backed rerun the one launch
     // shape that cannot run a suite the interactive UI runs fine.
-    if (!environmentId) {
+    const reviewedModel = experiment?.reviewed?.hostConfig.modelId;
+    const environmentBacked = Boolean(environmentId) ||
+      (typeof reviewedModel === "string" && reviewedModel.trim().length > 0);
+    if (!environmentBacked) {
       assertBareRerunCasesRunnable(
         persistedCases as Parameters<typeof assertBareRerunCasesRunnable>[0],
       );
@@ -2653,7 +2759,7 @@ export async function prepareEvalRun(
     assertSuiteRunWithinCap({
       ...request,
       tests: buildCapEntriesFromPersistedCases(persistedCases ?? [], {
-        environmentBacked: Boolean(environmentId),
+        environmentBacked,
       }),
     });
   } else {
@@ -2715,6 +2821,7 @@ export async function prepareEvalRun(
         ? resolvedEnvironment
         : await resolveEnvironmentForLaunch(convexClient, {
             serverSource: EVAL_LAUNCH_SERVER_SOURCE,
+            suiteServerSkills: Boolean(request.sharedSkillBearer),
             runtimeVenue: requestedVenue,
             ...(environmentLocalHarness ? { runnerCapabilities: localHarnessCapabilities([environmentLocalHarness]) } : {}),
             ...(provenance.source === "github_check" ? { serversReplaced: true } : {}),
@@ -2769,6 +2876,10 @@ export async function prepareEvalRun(
   // benchmark scores as a failed child run, where a refusal here would leave
   // the cell unattached and read as a coverage gap.
   let preflightRefusal: unknown;
+  // The run the key lookup found. The start then only replays it, and refuses
+  // with IDEMPOTENCY_REPLAY_STALE, creating nothing, if the key no longer
+  // names it by then.
+  let replayRunId: string | undefined;
   if (provenance.source !== "benchmark") {
     try {
       throwIfEvalToolSnapshotFailed({
@@ -2784,17 +2895,17 @@ export async function prepareEvalRun(
         }),
       });
     } catch (refusal) {
-      if (
-        !idempotencyKey ||
-        !(await keyedLaunchAlreadyStarted(
-          convexClient,
-          "testSuites:findSuiteRunByIdempotencyKey",
-          { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
-        ))
-      ) {
-        throw refusal;
-      }
+      const started = idempotencyKey
+        ? await keyedLaunchLookup(
+            convexClient,
+            "testSuites:findSuiteRunByIdempotencyKey",
+            { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
+          )
+        : null;
+      if (started === null || started === undefined) throw refusal;
       preflightRefusal = refusal;
+      const startedRunId = (started as { runId?: unknown }).runId;
+      if (typeof startedRunId === "string") replayRunId = startedRunId;
     }
   }
 
@@ -2809,7 +2920,7 @@ export async function prepareEvalRun(
   // the recorder below. `resolvedSuiteId`/`committedCases`/`failedCases` keep
   // their names so the run record + return below still reference them.
   const { suiteId: resolvedSuiteId, caseUpsert: authoredCaseUpsert } =
-    await authorEvalSuite({
+    (journey || request.benchmark) && suiteId ? { suiteId, caseUpsert: { committed: [], failed: [] } } : await authorEvalSuite({
       hostAttachments: request.hostAttachments,
       convexClient,
       tests,
@@ -2839,16 +2950,60 @@ export async function prepareEvalRun(
     serverNames,
   });
 
-  const launchHostConfig = environmentHostConfig ?? await loadSuiteHostConfig(
+  const launchHostConfig = experiment?.reviewed?.hostConfig ?? environmentHostConfig ?? await loadSuiteHostConfig(
     convexClient, resolvedSuiteId, environmentLaunch?.hostId ?? namedHostId,
   );
-  if (!environmentId && venueProjectId) {
+  if (!experiment?.reviewed && !environmentId && venueProjectId) {
     localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" });
   }
+  let manualStartClient: ConvexHttpClient | undefined;
+  if (request.manualSkills) {
+    const { serverId } = request.manualSkills;
+    if (!request.sharedSkillBearer || !suiteId || !idempotencyKey ||
+        !resolvedServerIds.includes(serverId) || replayedFromRunId ||
+        mode === "frozen" || skillsOverride || experiment || localAvailable) {
+      throw new WebRouteError(422, ErrorCode.FEATURE_NOT_SUPPORTED,
+        "Sign in and start a new live run with a saved suite, selected server and request key.");
+    }
+    checkSkillRunner(launchHostConfig);
+    // Background renewal can switch to a delegated actor before start.
+    // Only the member can opt in; keep the renewing client for execution.
+    manualStartClient = createConvexClients(request.sharedSkillBearer).convexClient;
+    const managers = new Set([clientManager]);
+    if (request.evalAccounts) {
+      for (const row of request.evalAccounts.plan) {
+        managers.add(request.evalAccounts.managerForCase(row.testCaseId));
+      }
+    }
+    for (const selected of managers) {
+      await checkSkillConnection(selected, serverId, true);
+    }
+  }
+  const observedJourneySkills = request.benchmark?.review.request.skillScope
+    ? await observeJourneySkills(request.benchmark, clientManager, environmentId, launchHostConfig)
+    : undefined;
   const launchVenue = localAvailable ? "local" as const : "hosted" as const;
   const launchLocalHarness = localAvailable
     ? localHarnessIdOf(harnessOfHostConfig(launchHostConfig))
     : null;
+  const lazyPreflight = environmentLaunch?.evalServerSkills &&
+    evalSkillPreflight.parse(environmentLaunch.evalServerSkills);
+  const refreshLatest = !replayedFromRunId && !skillsOverride && !preflightRefusal &&
+    environmentLaunch && projectId && lazyPreflight?.latest.length;
+  const launchKey = idempotencyKey ?? (request.sharedSkillBearer && refreshLatest ? randomUUID() : undefined);
+  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && (await keyedLaunchLookup(
+    convexClient, "testSuites:findSuiteRunByIdempotencyKey",
+    { idempotencyKey, suiteId: resolvedSuiteId },
+  )) !== null;
+  const observationId = request.sharedSkillBearer && refreshLatest && environmentLaunch && launchKey && !alreadyStarted
+    ? await observeLatestEvalSkills({
+        bearer: request.sharedSkillBearer, manager: clientManager, projectId,
+        suiteId: resolvedSuiteId, environmentId: environmentLaunch.environmentRef.environmentId,
+        environmentRevision: environmentLaunch.environmentRef.revision,
+        launchKey, latest: lazyPreflight.latest,
+        connectionKey: (serverId) => clientManager.hasServer(serverId) ? serverId : undefined,
+      })
+    : undefined;
 
   const {
     runId,
@@ -2866,8 +3021,14 @@ export async function prepareEvalRun(
     // What the run row records, which a mode-less replay inherits from its
     // source: execute this, not the request's `mode`.
     mode: runMode,
+    evalServerSkills: committedEvalServerSkills,
   } = await startSuiteRunWithRecorder({
     convexClient,
+    ...(experiment ? { experiment } : {}),
+    ...(request.manualSkills ? { manualSkills: request.manualSkills, manualStartClient } : {}),
+    ...(experiment && !environmentId ? {
+      environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
+    } : {}),
     suiteId: resolvedSuiteId,
     notes,
     passCriteria,
@@ -2876,6 +3037,10 @@ export async function prepareEvalRun(
     toolSnapshotDebug,
     iterationOverride,
     caseIds,
+    scenarioSelection,
+    journey,
+    benchmark: request.benchmark,
+    observedJourneySkills,
     matchOptionsOverride,
     namedHostId,
     runGroupId,
@@ -2899,7 +3064,10 @@ export async function prepareEvalRun(
     // refused by `startTestSuiteRun`, so anything that can drop the id here
     // turns a valid launch into a FORBIDDEN at the wire.
     ...provenance,
-    idempotencyKey,
+    idempotencyKey: launchKey,
+    ...(replayRunId ? { replayRunId } : {}),
+    ...(observationId ? { evalServerSkillObservationId: observationId } : {}),
+    suiteServerSkills: Boolean(request.sharedSkillBearer),
     ...(sourceHash ? { sourceHash } : {}),
     skillsOverride,
     ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
@@ -2926,9 +3094,14 @@ export async function prepareEvalRun(
     // object because the recorder's parameter list is the mutation's argument
     // list, and the backend takes the two as siblings of `source`.
     ...(launchContext?.launcher ? { launcher: launchContext.launcher } : {}),
-    ...(launchContext?.ciMetadata
+    ...(!experiment && launchContext?.ciMetadata
       ? { ciMetadata: launchContext.ciMetadata }
       : {}),
+  }).catch((error: unknown) => {
+    // The looked-up run ended without running before this start, so nothing
+    // was started and the server preflight's refusal is the answer.
+    if (replayRunId && isReplayStale(error)) throw preflightRefusal;
+    throw error;
   });
   // An adopted run belongs to its original executor. Later setup gates may
   // finalize a run when they refuse, so replay must return before those gates.
@@ -3285,9 +3458,16 @@ export async function prepareEvalRun(
     // persistent setup failure would otherwise strand the run as
     // running/pending forever. Finalize it as failed before rethrowing.
     try {
-      const runPinnedSkills = await fetchRunPinnedSkillsWithRetry(
-        convexClient,
-        runId,
+      const runSkillSnapshot = await fetchRunSkillSnapshot(convexClient, runId);
+      const lazyPins = committedEvalServerSkills === undefined
+        ? runSkillSnapshot.evalServerSkills
+        : evalSkillPins.parse(committedEvalServerSkills);
+      if (lazyPreflight?.required && !skillsOverride && !lazyPins.length) {
+        throw evalSkillUnavailable("The run did not freeze its shared server skills. Retry after the backend is updated.");
+      }
+      assertLazyEvalSkillsSupported(lazyPins,
+        Boolean(request.sharedSkillBearer && projectId) && harnessRuntimeVenue === "hosted" &&
+        !harnessOfHostConfig(suiteHostConfig) && !githubCheckEnvironmentLaunch,
       );
 
       // INS-5 — decision D2, at the last moment before execution.
@@ -3321,7 +3501,11 @@ export async function prepareEvalRun(
         ? environmentServerNames(environmentLaunch)
         : serverNames;
       const built = await buildPinnedSkillSource({
-        pins: runPinnedSkills ?? [],
+        pins: runSkillSnapshot.pinnedSkills,
+        ...(projectId && request.sharedSkillBearer && lazyPins.length ? { evalServerSkills: {
+          pins: lazyPins,
+          access: { runId, projectId, bearer: request.sharedSkillBearer },
+        } } : {}),
         // Straight from `configSnapshot.environmentPluginVersions` — the run's
         // own record. NOT re-resolved to the plugin's active version, which is
         // what would let a mid-run re-import change an in-flight run.
@@ -3358,6 +3542,13 @@ export async function prepareEvalRun(
       // field, which the runner reads as "resolve the platform defaults" —
       // same code path, differing only in which rung each field came from.
       ...(runExecutionBudgets ? { executionBudgets: runExecutionBudgets } : {}),
+      caseJobKey: caseJobKey({
+        // Resolved, so a request that omits the project shares its launch's line.
+        projectId: venueProjectId ? String(venueProjectId) : undefined,
+        suiteId: resolvedSuiteId,
+        runGroupId,
+        runId,
+      }),
       config: executionConfig,
       modelApiKeys: resolvedModelApiKeys ?? undefined,
       orgModelConfig: resolvedOrgModelConfig,
@@ -3643,7 +3834,6 @@ export async function prepareSingleCaseExecution(
     scenarioId,
     accessVersion,
     convexAuthToken,
-    testCaseOverrides,
     matchOptionsOverride,
     namedHostId,
     hostConfigOverride,
@@ -3651,7 +3841,12 @@ export async function prepareSingleCaseExecution(
     environmentId,
     projectId,
     idempotencyKey,
+    retryTarget,
   } = request;
+  const testCaseOverrides = retryTarget
+    ? { ...request.testCaseOverrides, runs: 1 }
+    : request.testCaseOverrides;
+  const runtimeVenue = retryTarget?.venue ?? request.runtimeVenue;
   const { convexClient, convexHttpUrl } = createConvexClients(convexAuthToken);
 
   let environmentLaunch: ResolvedEnvironmentForLaunch | undefined;
@@ -3661,13 +3856,13 @@ export async function prepareSingleCaseExecution(
     assertNoConflictingEnvironmentOverrides(request);
     environmentLaunch =
       request.resolvedEnvironment &&
-      request.resolvedEnvironment.environmentRef.environmentId === environmentId
+      request.resolvedEnvironment.environmentRef.environmentId === environmentId &&
+      (!retryTarget ||
+        (request.resolvedEnvironment.runtimeVenue ?? "hosted") === runtimeVenue)
         ? request.resolvedEnvironment
         : await resolveEnvironmentForLaunch(convexClient, {
             serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-            ...(request.runtimeVenue
-              ? { runtimeVenue: request.runtimeVenue }
-              : {}),
+            ...(runtimeVenue ? { runtimeVenue } : {}),
             projectId: projectId!,
             environmentId,
           }).catch((error) => {
@@ -3678,6 +3873,19 @@ export async function prepareSingleCaseExecution(
     // Deploy skew (no model fields at all) and an environment with no model
     // are different refusals with different fixes.
     assertEnvironmentQuickRunModel(environmentLaunch);
+    if (
+      retryTarget &&
+      (retryTarget.hostId !== environmentLaunch.hostId ||
+        retryTarget.modelId !== environmentLaunch.effectiveModelId ||
+        (retryTarget.revision !== undefined &&
+          retryTarget.revision !== environmentLaunch.environmentRef.revision))
+    ) {
+      throw new WebRouteError(
+        409,
+        ErrorCode.VALIDATION_ERROR,
+        "Couldn't retry on the original environment settings. Start a new run with the current settings.",
+      );
+    }
   } else {
     logLegacyEvalRequest({
       surface: "quick_run",
@@ -3716,7 +3924,37 @@ export async function prepareSingleCaseExecution(
     throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Test case not found");
   }
 
-  assertTestCaseRunWithinCap(request, 1, {
+  if (retryTarget && !environmentLaunch) {
+    const getSuite = makeFunctionReference<
+      "query",
+      { suiteId: string },
+      { hostAttachments?: { namedHostId: string }[] } | null
+    >("testSuites:getTestSuite");
+    const suite = await convexClient.query(getSuite, {
+      suiteId: testCase.evalTestSuiteId,
+    });
+    if (
+      namedHostId !== retryTarget.hostId ||
+      !suite?.hostAttachments?.some(
+        (attachment) => attachment.namedHostId === namedHostId,
+      )
+    ) {
+      throw new WebRouteError(
+        409,
+        ErrorCode.VALIDATION_ERROR,
+        "Couldn't load the original client. Reattach it or start a new run.",
+      );
+    }
+    if (retryTarget.modelId !== `${provider}/${model}` || hostConfigOverride) {
+      throw new WebRouteError(
+        409,
+        ErrorCode.VALIDATION_ERROR,
+        "Couldn't retry on the original client or model. Start a new run with the current settings.",
+      );
+    }
+  }
+
+  assertTestCaseRunWithinCap({ ...request, testCaseOverrides }, 1, {
     // resolveSteps converts legacy promptTurns/probe rows so multi-turn cases
     // without persisted `steps` count their real model calls, not a floored 1.
     modelStepCount: countModelSteps(
@@ -3750,7 +3988,22 @@ export async function prepareSingleCaseExecution(
     ? undefined
     : (hostConfigOverride as Record<string, unknown> | undefined);
   const effectiveHostConfig = legacyHostConfigOverride ?? liveHostConfig;
-  const harnessRuntimeVenue = await shouldUseLocalHarness(harnessOfHostConfig(effectiveHostConfig), convexAuthToken, testCase.projectId ?? projectId ?? undefined, { scope: "unattended" }) ? "local" : "hosted";
+  const localAvailable =
+    retryTarget?.venue !== "hosted" &&
+    (await shouldUseLocalHarness(
+      harnessOfHostConfig(effectiveHostConfig),
+      convexAuthToken,
+      testCase.projectId ?? projectId ?? undefined,
+      { scope: "unattended" },
+    ));
+  const harnessRuntimeVenue = localAvailable ? "local" : "hosted";
+  if (retryTarget?.venue && retryTarget.venue !== harnessRuntimeVenue) {
+    throw new WebRouteError(
+      409,
+      ErrorCode.VALIDATION_ERROR,
+      "Couldn't reach the original local runner. Reconnect it and retry this result.",
+    );
+  }
   // The same honesty gate the suite path applies, with the surface named: a
   // single-case run passes `runId: null` and boots a box only for a HARNESS
   // (keyed to the iteration). A non-harness host granting a computer-backed
@@ -3942,11 +4195,11 @@ export async function prepareSingleCaseExecution(
     } catch (refusal) {
       if (
         !idempotencyKey ||
-        !(await keyedLaunchAlreadyStarted(
+        (await keyedLaunchLookup(
           convexClient,
           "testSuites:findQuickRunByIdempotencyKey",
           { idempotencyKey },
-        ))
+        )) === null
       ) {
         throw refusal;
       }
@@ -4022,7 +4275,7 @@ export async function prepareSingleCaseExecution(
         startedAt: Date.now(),
         idempotencyKey: idempotencyKey ?? `quick-run:${randomUUID()}`,
         namedHostId,
-        runtimeVenue: request.runtimeVenue,
+        runtimeVenue,
         accounts: request.quickRunAccounts,
       })
     : undefined;
@@ -4054,6 +4307,14 @@ export async function prepareSingleCaseExecution(
 }
 
 /** Is this iteration row finished? */
+type EvalIterationRow = { _id: string; status?: unknown };
+
+const getTestIteration = makeFunctionReference<
+  "query",
+  { iterationId: string },
+  EvalIterationRow | null
+>("testSuites:getTestIteration");
+
 function isTerminalIteration(iteration: unknown): boolean {
   const status = (iteration as { status?: unknown } | null)?.status;
   return (
@@ -4070,15 +4331,20 @@ function isTerminalIteration(iteration: unknown): boolean {
 /** The runner options an environment quick run adds (none for legacy). */
 function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
   committedQuickRunIterationIds?: string[];
+  evalHostConfigId?: string;
   projectEnvironmentId?: string;
   pinnedSkillSource?: PinnedSkillSource;
 } {
   const environment = prepared.environment;
-  if (!environment) return prepared.accountCommit ? {
-    committedQuickRunIterationIds: prepared.accountCommit.iterationIds,
-  } : {};
+  const evalHostConfigId = environment?.committed.execution.hostConfigId;
+  if (!environment) {
+    return prepared.accountCommit
+      ? { committedQuickRunIterationIds: prepared.accountCommit.iterationIds }
+      : {};
+  }
   return {
     committedQuickRunIterationIds: environment.committed.iterationIds,
+    ...(evalHostConfigId ? { evalHostConfigId } : {}),
     projectEnvironmentId: environment.resolved.environmentRef.environmentId,
     ...(environment.frozenSkills?.pinnedSkillSource
       ? { pinnedSkillSource: environment.frozenSkills.pinnedSkillSource }
@@ -4093,13 +4359,18 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
  */
 async function replayedQuickRunIteration(
   prepared: PreparedSingleCaseExecution,
-): Promise<{ iterationId: string; iteration: unknown }> {
-  const iterationId = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds[0]!;
-  const iteration = await prepared.convexClient.query(
-    "testSuites:getTestIteration" as any,
-    { iterationId },
+): Promise<{ iterationId: string; iteration: unknown; repetitions: unknown[] }> {
+  const iterationIds = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds;
+  const repetitions = await Promise.all(
+    iterationIds.map((iterationId) =>
+      prepared.convexClient.query(getTestIteration, { iterationId }),
+    ),
   );
-  return { iterationId, iteration };
+  return {
+    iterationId: iterationIds[0]!,
+    iteration: repetitions[0],
+    repetitions,
+  };
 }
 
 export async function runEvalTestCaseWithManager(
@@ -4121,14 +4392,7 @@ export async function runEvalTestCaseWithManager(
   const committed = prepared.environment?.committed ?? prepared.accountCommit;
   if (committed?.replayed) {
     const replay = await replayedQuickRunIteration(prepared);
-    return {
-      success: true,
-      replayed: true,
-      message: isTerminalIteration(replay.iteration)
-        ? "This quick run already completed."
-        : "This quick run is already running in another request.",
-      iteration: replay.iteration,
-    };
+    return quickRunResponse(replay.iteration, true, replay.repetitions);
   }
 
   let quickResult: Awaited<ReturnType<typeof runEvalSuiteWithAiSdk>>;
@@ -4178,22 +4442,30 @@ export async function runEvalTestCaseWithManager(
   // An environment run answers with ITS committed row, never "the latest
   // iteration of this case" — which could be another run's, and would report
   // a rejected or crashed execution as this one's success.
-  const expectedIterationId = committed?.iterationIds[0] ?? quickResult?.quickRunIterationOutcomes?.[0]?.iterationId;
-
-  let latestIteration: unknown = null;
-  if (expectedIterationId) {
-    latestIteration = await convexClient.query(
-      "testSuites:getTestIteration" as any,
-      { iterationId: expectedIterationId },
-    );
-  }
-  if (!latestIteration && !committed) {
-    const recentIterations = await convexClient.query(
-      "testSuites:listTestIterations" as any,
-      { testCaseId },
-    );
-    latestIteration = recentIterations?.[0] || null;
-  }
+  const outcomes = quickResult?.quickRunIterationOutcomes ?? [];
+  const expectedIterations = committed
+    ? [
+        ...committed.iterationIds.map((iterationId, index) => ({
+          iterationId,
+          outcome: outcomes[index],
+        })),
+        ...outcomes.slice(committed.iterationIds.length).map((outcome) => ({
+          iterationId: undefined,
+          outcome,
+        })),
+      ]
+    : outcomes.map((outcome) => ({ iterationId: outcome.iterationId, outcome }));
+  const latestIterations = await Promise.all(
+    expectedIterations.map(async ({ iterationId, outcome }) => {
+      if (!iterationId) return quickRunUnavailableIteration(outcome);
+      const iteration = await convexClient.query(
+        getTestIteration,
+        { iterationId },
+      );
+      return iteration ?? quickRunUnavailableIteration(outcome);
+    }),
+  );
+  const latestIteration = quickRunPrimaryIteration(latestIterations);
 
   if (
     !options?.skipLastMessageRunUpdate &&
@@ -4206,11 +4478,7 @@ export async function runEvalTestCaseWithManager(
     });
   }
 
-  return {
-    success: true,
-    message: "Test case completed successfully",
-    iteration: latestIteration,
-  };
+  return quickRunResponse(latestIteration, false, latestIterations);
 }
 
 // Map each manager key back to the runtime display name the inspector client
@@ -4368,6 +4636,7 @@ export async function generateEvalTestsWithManager(
       serverNames,
     ),
   );
+  assertToolSnapshotCaptured(toolSnapshot);
   const filteredTools = flattenServerToolSnapshotTools(toolSnapshot);
 
   if (filteredTools.length === 0) {
@@ -4501,25 +4770,23 @@ export async function streamEvalTestCaseWithManager(
     // An earlier request with this idempotency key owns these iterations.
     // Report where they stand; never execute them a second time.
     const replay = await replayedQuickRunIteration(prepared);
+    const replayIterationId =
+      replay.iteration &&
+      typeof replay.iteration === "object" &&
+      "_id" in replay.iteration &&
+      typeof replay.iteration._id === "string"
+        ? replay.iteration._id
+        : undefined;
     return new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(
           sseEncode(
-            isTerminalIteration(replay.iteration)
-              ? {
-                  type: "complete",
-                  iterationId: replay.iterationId,
-                  iteration: replay.iteration,
-                }
-              : {
-                  type: "error",
-                  message:
-                    "This quick run is already running in another request.",
-                  details: JSON.stringify({
-                    reason: "QUICK_RUN_ALREADY_STARTED",
-                    iterationId: replay.iterationId,
-                  }),
-                },
+            {
+              type: "complete",
+              ...(replayIterationId ? { iterationId: replayIterationId } : {}),
+              iteration: replay.iteration ?? null,
+              executionSummary: summarizeQuickRunIterations(replay.repetitions),
+            },
           ),
         );
         controller.close();
@@ -4684,74 +4951,48 @@ export async function streamEvalTestCaseWithManager(
           },
         });
 
-        // Retrieve the finalized iteration to attach to the `complete` event.
-        // The iteration is pre-created as `running` and finalized to a terminal
-        // status (`completed`/`failed`/`cancelled`) by `finalizeEvalIteration`
-        // right before the stream loop returns. An immediate read can race that
-        // write and return either `null` (write not yet visible) or the still
-        // `running` row (mid-finalize). Both are toxic to the client: a `null`
-        // or non-terminal `iteration` on `complete` makes a fully-graded run
-        // look like a failure — the Preview row vanishes and the user sees
-        // "Compare run failed for all selected models" (telemetry: rare
-        // `result=unknown` / `pending` compare_model_completed events). Poll
-        // briefly for the terminal row before emitting.
-        // An environment run reports ITS committed row — never another run's.
-        const expectedIterationId =
-          committed?.iterationIds[0] ??
-          outcomes[0]?.iterationId;
-        let latestIteration: unknown = null;
-        if (expectedIterationId) {
-          for (let attempt = 0; attempt < 6; attempt++) {
-            latestIteration = await convexClient.query(
-              "testSuites:getTestIteration" as any,
-              { iterationId: expectedIterationId },
-            );
-            if (isTerminalIteration(latestIteration)) break;
-            // Backoff ~150ms between reads; total budget ~0.75s before we fall
-            // back. Don't keep the last (possibly non-terminal) read on the
-            // final attempt — let the fallback try a fresh listing instead.
-            if (attempt < 5) {
-              await new Promise((resolve) => setTimeout(resolve, 150));
-            } else {
-              latestIteration = null;
+        // Poll every committed iteration and keep each repetition's outcome.
+        const expectedIterations = committed
+          ? [
+              ...committed.iterationIds.map((iterationId, index) => ({
+                iterationId,
+                outcome: outcomes[index],
+              })),
+              ...outcomes.slice(committed.iterationIds.length).map((outcome) => ({
+                iterationId: undefined,
+                outcome,
+              })),
+            ]
+          : outcomes.map((outcome) => ({
+              iterationId: outcome.iterationId,
+              outcome,
+            }));
+        const latestIterations = await Promise.all(
+          expectedIterations.map(async ({ iterationId, outcome }) => {
+            if (!iterationId) return quickRunUnavailableIteration(outcome);
+            let latestIteration: unknown = null;
+            for (let attempt = 0; attempt < 6; attempt++) {
+              latestIteration = await convexClient.query(
+                getTestIteration,
+                { iterationId },
+              );
+              if (isTerminalIteration(latestIteration)) break;
+              if (attempt < 5) {
+                await new Promise((resolve) => setTimeout(resolve, 150));
+              }
             }
-          }
-        }
-        if (
-          committed &&
-          expectedIterationId &&
-          !isTerminalIteration(latestIteration)
-        ) {
-          // Still finalizing: report the committed row as it stands. Never
-          // the listing fallback below, which can pick another run's row.
-          latestIteration = await convexClient.query(
-            "testSuites:getTestIteration" as any,
-            { iterationId: expectedIterationId },
-          );
-        } else if (!isTerminalIteration(latestIteration)) {
-          const recentIterations = await convexClient.query(
-            "testSuites:listTestIterations" as any,
-            { testCaseId },
-          );
-          // Prefer a TERMINAL row so we never emit a `running` iteration on
-          // `complete` (the client reads that as a failed run). Order: our own
-          // created row if terminal → most recent terminal row → then the
-          // non-terminal fallbacks only as a last resort.
-          const byId = expectedIterationId
-            ? recentIterations?.find(
-                (iter: any) => iter?._id === expectedIterationId,
-              )
-            : undefined;
-          const terminalById = isTerminalIteration(byId) ? byId : undefined;
-          const terminalRecent = recentIterations?.find((iter: any) =>
-            isTerminalIteration(iter),
-          );
-          latestIteration =
-            terminalById ??
-            terminalRecent ??
-            byId ??
-            recentIterations?.[0] ??
-            latestIteration;
+            if (!isTerminalIteration(latestIteration)) {
+              latestIteration = await convexClient.query(
+                getTestIteration,
+                { iterationId },
+              );
+            }
+            return latestIteration ?? quickRunUnavailableIteration(outcome);
+          }),
+        );
+        const latestIteration = quickRunPrimaryIteration(latestIterations);
+        if (latestIterations.length === 0) {
+          throw new Error(quickRunResponse(null).message);
         }
 
         // Update lastMessageRun
@@ -4771,8 +5012,9 @@ export async function streamEvalTestCaseWithManager(
           controller.enqueue(
             sseEncode({
               type: "complete",
-              iterationId: expectedIterationId,
+              iterationId: latestIteration?._id,
               iteration: latestIteration,
+              executionSummary: summarizeQuickRunIterations(latestIterations),
             }),
           );
         } catch {

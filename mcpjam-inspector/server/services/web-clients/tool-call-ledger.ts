@@ -47,8 +47,11 @@ export type LedgerMatch = {
 };
 
 export interface ToolCallLedger {
+  /** `id` is the one the call's frames already carry, when the caller minted it. */
   forwarded(
-    entry: Omit<LedgerEntry, "id" | "state" | "forwardedAt" | "settledAt">,
+    entry: Omit<LedgerEntry, "id" | "state" | "forwardedAt" | "settledAt"> & {
+      id?: string;
+    },
   ): LedgerEntry;
   settle(
     id: string,
@@ -139,7 +142,7 @@ export function createInMemoryToolCallLedger(
       prune();
       const recorded: LedgerEntry = {
         ...entry,
-        id: randomUUID(),
+        id: entry.id ?? randomUUID(),
         state: "forwarded",
         forwardedAt: new Date().toISOString(),
       };
