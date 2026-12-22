@@ -65,6 +65,10 @@ export function formatCreditsSummary(
   let text = hasByok ? summary.trim() : stripApiKeySentence(summary);
   if (ctx.plan === "free") {
     text = text.replace(
+      /ran out of MCPJam credits\.?/gi,
+      "ran out of today's free MCPJam credits, which reset daily.",
+    );
+    text = text.replace(
       /for this billing period\.?/gi,
       "today. Free credits reset daily.",
     );
