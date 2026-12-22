@@ -58,6 +58,9 @@ vi.mock("convex/react", async (importOriginal) => ({
 vi.mock("@/components/conformance/PersistConformanceRun", () => ({
   PersistConformanceRun: () => null,
 }));
+vi.mock("@/components/conformance/PersistEventsConformanceRun", () => ({
+  PersistEventsConformanceRun: () => null,
+}));
 vi.mock("@/components/connection/ServerDetailModal", () => ({
   ServerDetailModal: (props: ComponentProps<typeof ServerDetailModal>) => (
     <div role="dialog" aria-label="Connection settings">
