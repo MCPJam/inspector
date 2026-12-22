@@ -1,5 +1,6 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
 import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
 import {
   HISTORY_ACCESS_EXPIRED_LINK_COPY,
@@ -6621,6 +6622,7 @@ export function PlaygroundMain({
     lastUserMessageText &&
     (isRetryableOrgKeysRefusal(errorMessage?.code) ||
       errorMessage?.code === CONTINUATION_CHANGED_CODE ||
+      errorMessage?.code === "mcpjam_rate_limit" ||
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
@@ -7071,6 +7073,19 @@ export function PlaygroundMain({
   );
   const sharedChatInputProps = {
     hideExecutionControls: isMultiHostMode,
+    renderVoiceLimitNotice: ({
+      refusal,
+      onRetry,
+    }: {
+      refusal: import("@/shared/limit-refusal").LimitRefusal;
+      onRetry: () => void;
+    }) => (
+      <SurfaceLimitNotice
+        refusal={refusal}
+        activity="playground"
+        onRetry={onRetry}
+      />
+    ),
     showContextPopover: tester ? false : !isMultiHostMode,
     mentions: composerMentions.mentions,
     // Forms take the composer's place whether or not mentions are on.

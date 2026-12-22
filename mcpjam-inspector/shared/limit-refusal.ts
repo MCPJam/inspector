@@ -64,6 +64,10 @@ export interface LimitRefusal {
   title: string;
   summary: string;
   facts?: LimitFacts;
+  viewer?: {
+    role: LimitViewerRole;
+    plan: LimitViewerPlan;
+  };
   recovery: LimitRecovery;
 }
 
