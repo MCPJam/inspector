@@ -228,7 +228,7 @@ function RecoveryControl({
       return (
         <Button asChild>
           <a href={control.url} target="_blank" rel="noopener noreferrer">
-            Raise spend budget
+            Raise spend limit
           </a>
         </Button>
       );

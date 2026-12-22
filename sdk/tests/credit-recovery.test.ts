@@ -529,7 +529,7 @@ describe("the error describer", () => {
   );
 
   it.each([
-    ["spend_budget_reached", "Spend budget reached"],
+    ["spend_budget_reached", "Spend limit reached"],
     ["wallet_locked", "Credit spending paused"],
   ])("keeps the reason a %s refusal gives beside its step", (code, title) => {
     const recovery = {
@@ -568,9 +568,9 @@ describe("the error describer", () => {
         }
       )
     );
-    expect(described.title).toBe("Spend budget reached");
+    expect(described.title).toBe("Spend limit reached");
     expect(described.oneLine).toBe(
-      "An owner or admin can raise the spend budget."
+      "An owner or admin can raise the spend limit."
     );
   });
 
