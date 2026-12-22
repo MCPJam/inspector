@@ -8,7 +8,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -20,7 +20,10 @@ import {
 } from "../../sdk/tests/support/events-fixture.js";
 import { serveLegacyTasksFixture } from "../../sdk/tests/support/legacy-tasks-fixture.js";
 import { verifyWebhookDelivery } from "../../sdk/src/events/standard-webhooks.js";
-import { isValidWebhookSecret } from "../../sdk/src/mcp-client-manager/events-ext.js";
+import {
+  generateWebhookSecret,
+  isValidWebhookSecret,
+} from "../../sdk/src/mcp-client-manager/events-ext.js";
 import {
   errorOf,
   httpTarget,
@@ -328,6 +331,152 @@ test("events watch refuses a plain-http --public-url without --insecure-local-re
   const error = errorOf(run);
   assert.equal(error.code, "USAGE_ERROR");
   assert.match(error.message, /must be https/);
+});
+
+test("events watch --secret-file is refused outside webhook mode", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "mcpjam-events-cli-"));
+  const secretFile = path.join(dir, "webhook.secret");
+  try {
+    for (const extra of [[], ["--mode", "poll"], ["--mode", "push"]]) {
+      const run = await runCli([
+        "events",
+        "watch",
+        "comment.created",
+        "--secret-file",
+        secretFile,
+        ...extra,
+        ...httpTarget("http://127.0.0.1:9/mcp"),
+      ]);
+      assert.equal(run.exitCode, 2, run.stderr);
+      const error = errorOf(run);
+      assert.equal(error.code, "USAGE_ERROR");
+      assert.match(error.message, /--secret-file applies only to --mode webhook/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("events watch --secret-file refuses a file that holds something else", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "mcpjam-events-cli-"));
+  const secretFile = path.join(dir, "webhook.secret");
+  writeFileSync(secretFile, "not-a-secret\n", { mode: 0o600 });
+  try {
+    const run = await runCli([
+      "events",
+      "watch",
+      "comment.created",
+      "--mode",
+      "webhook",
+      "--public-url",
+      "https://example.com",
+      "--secret-file",
+      secretFile,
+      ...httpTarget("http://127.0.0.1:9/mcp"),
+    ]);
+    assert.equal(run.exitCode, 2, run.stderr);
+    assert.match(errorOf(run).message, /does not hold a valid webhook secret/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("events watch --secret-file subscribes with the file's secret and verifies deliveries signed with it", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "mcpjam-events-cli-"));
+  const secretFile = path.join(dir, "webhook.secret");
+  const secret = generateWebhookSecret();
+  writeFileSync(secretFile, `${secret}\n`, { mode: 0o600 });
+  await withFixture(
+    async (fixture) => {
+      const port = await freePort();
+      const origin = `http://127.0.0.1:${port}`;
+      const running = runCli([
+        "events",
+        "watch",
+        "comment.created",
+        ...EVENT_ARGS,
+        "--mode",
+        "webhook",
+        "--listen",
+        `127.0.0.1:${port}`,
+        "--public-url",
+        origin,
+        "--insecure-local-receiver",
+        "--secret-file",
+        secretFile,
+        "--max-events",
+        "1",
+        "--duration",
+        "60",
+        ...httpTarget(fixture.url),
+      ]);
+      await waitFor(
+        () => fixture.subscriptions().some((entry) => entry.verified),
+        "verified subscription",
+      );
+      // The server signs with the secret the watch subscribed with: the
+      // challenge and the event only verify locally if it was the file's.
+      assert.deepEqual(fixture.subscriptions()[0]!.secrets, [secret]);
+      await fixture.emit("comment.created", { ...DOC, comment_id: "s1", text: "hooked" });
+      const run = await running;
+      assert.equal(run.exitCode, 0, run.stderr);
+      const [line, ...rest] = ndjson(run.stdout);
+      assert.deepEqual(rest, []);
+      assert.equal((line!.data as { comment_id: string }).comment_id, "s1");
+      assert.match(run.stderr, /Webhook secret read from /);
+      assert.equal(readFileSync(secretFile, "utf8").trim(), secret);
+      assertNoSecrets(run);
+    },
+    { allowInsecureCallbacks: true },
+  );
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("events watch --secret-file writes a generated secret (0600) when the file is missing", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "mcpjam-events-cli-"));
+  const secretFile = path.join(dir, "webhook.secret");
+  await withFixture(
+    async (fixture) => {
+      const port = await freePort();
+      const running = runCli([
+        "events",
+        "watch",
+        "comment.created",
+        ...EVENT_ARGS,
+        "--mode",
+        "webhook",
+        "--listen",
+        `127.0.0.1:${port}`,
+        "--public-url",
+        `http://127.0.0.1:${port}`,
+        "--insecure-local-receiver",
+        "--secret-file",
+        secretFile,
+        "--max-events",
+        "1",
+        "--duration",
+        "60",
+        ...httpTarget(fixture.url),
+      ]);
+      await waitFor(
+        () => fixture.subscriptions().some((entry) => entry.verified),
+        "verified subscription",
+      );
+      const written = readFileSync(secretFile, "utf8").trim();
+      assert.ok(isValidWebhookSecret(written));
+      if (process.platform !== "win32") {
+        assert.equal(statSync(secretFile).mode & 0o777, 0o600);
+      }
+      assert.deepEqual(fixture.subscriptions()[0]!.secrets, [written]);
+      await fixture.emit("comment.created", { ...DOC, comment_id: "s2", text: "hooked" });
+      const run = await running;
+      assert.equal(run.exitCode, 0, run.stderr);
+      assert.match(run.stderr, /Webhook secret written to /);
+      assertNoSecrets(run);
+    },
+    { allowInsecureCallbacks: true },
+  );
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("events watch refuses a delivery mode the profile does not use", async () => {

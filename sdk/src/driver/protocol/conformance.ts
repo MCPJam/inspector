@@ -366,7 +366,7 @@ type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    "signal" | "login" | "__suppressTelemetry" | "__telemetryRunSource"
+    "signal" | "login" | "onTaskProgress" | "__suppressTelemetry" | "__telemetryRunSource"
   >
 >;
 

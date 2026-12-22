@@ -1,7 +1,7 @@
 /**
  * Convex control-plane client for Project Computers.
  *
- * The inspector server is the DATA plane (it holds `E2B_API_KEY` and the live
+ * The inspector server is the DATA plane (it holds the live
  * exec/PTY connections); Convex owns the durable rows. This module wraps the
  * backend's `/computers/*` HTTP routes (mcpjam-backend
  * `convex/computersDataPlane.ts`), reached via `CONVEX_HTTP_URL` like
@@ -15,6 +15,7 @@
  *   commands          service-token auth — durable command log (idempotent)
  *   terminal-sessions service-token auth — session open/close records
  */
+import { hasConnectionConfig } from "./connection-settings.js";
 import { logger } from "../logger.js";
 import { type ExecutionScope } from "../execution-scope.js";
 import { redactForLog } from "../../routes/v1/redact-log-message.js";
@@ -51,6 +52,7 @@ export interface ReservedComputer {
 }
 
 export interface ComputerSandboxInfo {
+  pool?: string;
   computerId?: string;
   sandboxRowId?: string;
   providerComputerId: string | null;
@@ -199,7 +201,7 @@ function getServiceToken(): string | null {
  * RS256/JWKS.
  *
  * Values may arrive from the environment OR from the boot bootstrap
- * (`runtime-config.ts`, which fills env in place) — callers that can run
+ * (`runtime-config.ts`, which records readiness) — callers that can run
  * before startup finishes must await `initComputersRuntimeConfigBootstrap`
  * first (see `initComputersStartup` in `remote-data-plane.ts`).
  */
@@ -207,7 +209,7 @@ export function isComputersDataPlaneConfigured(): boolean {
   return Boolean(
     getConvexHttpUrl() &&
     getServiceToken() &&
-    process.env.E2B_API_KEY &&
+    hasConnectionConfig() &&
     process.env.COMPUTERS_TERMINAL_TOKEN_SECRET?.trim(),
   );
 }
@@ -1288,7 +1290,7 @@ export async function getComputerSandboxInfo(args: {
       error: "exactly one of computerId or sandboxRowId is required",
     };
   }
-  return postJson<ComputerSandboxInfo>(
+  const result = await postJson<ComputerSandboxInfo>(
     "/computers/sandbox-info",
     headers,
     args.computerId
@@ -1296,11 +1298,34 @@ export async function getComputerSandboxInfo(args: {
       : { sandboxRowId: args.sandboxRowId },
     args.signal,
   );
+  // Consumers that pass only an ID must never reinterpret another pool's ID.
+  if (
+    result.ok &&
+    result.value.pool !== undefined &&
+    (result.value.pool !== "e2b" || result.value.provider !== "e2b")
+  )
+    return { ok: false, status: 503, error: "Unsupported Computer pool" };
+  return result;
+}
+
+export async function getSandboxConnection(
+  target: { providerComputerId: string; pool: string },
+  signal: AbortSignal,
+): Promise<ControlPlaneResult<unknown>> {
+  const headers = authHeaders();
+  if (!headers)
+    return {
+      ok: false,
+      status: 0,
+      error: "Computers service authentication is unavailable",
+    };
+  return postJson("/computers/connection", headers, target, signal);
 }
 
 /** The backend owns provider wake and timeout renewal for an existing sandbox. */
 export async function prepareSandboxConnection(args: {
   providerComputerId: string;
+  pool: string;
   signal?: AbortSignal;
 }): Promise<ControlPlaneResult<{ ok: true }>> {
   const headers = authHeaders();
@@ -1313,7 +1338,7 @@ export async function prepareSandboxConnection(args: {
   return postJson<{ ok: true }>(
     "/computers/prepare-connection",
     headers,
-    { providerComputerId: args.providerComputerId },
+    { providerComputerId: args.providerComputerId, pool: args.pool },
     args.signal,
   );
 }
@@ -1326,6 +1351,7 @@ export type SandboxEgressStatus =
 /** Read the backend's policy fence without waking or changing the sandbox. */
 export async function getSandboxEgressStatus(args: {
   providerComputerId: string;
+  pool: string;
   signal?: AbortSignal;
 }): Promise<ControlPlaneResult<SandboxEgressStatus>> {
   const headers = authHeaders();
@@ -1338,7 +1364,7 @@ export async function getSandboxEgressStatus(args: {
   return postJson<SandboxEgressStatus>(
     "/computers/egress-status",
     headers,
-    { providerComputerId: args.providerComputerId },
+    { providerComputerId: args.providerComputerId, pool: args.pool },
     args.signal,
   );
 }

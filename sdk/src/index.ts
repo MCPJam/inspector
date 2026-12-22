@@ -2431,6 +2431,8 @@ export {
   isTasksToolCheck,
   planTasksConformance,
   validateTaskOverrides,
+  combineTaskSteps,
+  unfinishedTaskChecks,
   mergeTasksConformanceResults,
   taskGroupFailure,
 } from "./tasks-conformance/index.js";
@@ -2438,6 +2440,7 @@ export type {
   MCPTasksToolCheckId,
   MCPTasksToolSetup,
   MCPTasksCheckOverrides,
+  TaskPollCursor,
   MCPTasksRunOptions,
   MCPTasksRunGroup,
 } from "./tasks-conformance/index.js";
