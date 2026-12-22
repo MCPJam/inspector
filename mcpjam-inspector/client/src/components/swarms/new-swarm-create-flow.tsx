@@ -108,6 +108,7 @@ import { useSkillsEnabled } from "@/hooks/useSkillsEnabled";
 import { useHostList } from "@/hooks/useClients";
 import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
 import { pickableHosts } from "@/lib/web-accounts/clients";
+import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
 import { usePreviewedEnvironmentId } from "@/hooks/use-previewed-environment-id";
@@ -751,7 +752,14 @@ function NewSwarmCreateFlowSession({
     const offerableAttachments = serverAttachments.filter(
       (group) => group.serverIds.length > 0,
     );
-    const next = hasSavedTarget
+    const preferMcpjamHarness =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("harness") === "mcpjam";
+    const mcpjamHosts = preferMcpjamHarness
+      ? hosts.filter((host) => !harnessTargetOfHost(host))
+      : hosts;
+    const mcpjamHostSet = new Set(mcpjamHosts.map((host) => host.hostId));
+    const baseNext = hasSavedTarget
       ? restoreLastSwarmTarget(
           savedTarget,
           effectiveEnvList,
@@ -759,13 +767,44 @@ function NewSwarmCreateFlowSession({
           offerableAttachments,
         )
       : defaultComposerState({
-          environments: effectiveEnvList,
-          hosts,
-          preferredHostId: previewedHostId,
-          preferredEnvironmentId: previewedEnvironmentId,
+          environments: preferMcpjamHarness ? [] : effectiveEnvList,
+          hosts: mcpjamHosts.length > 0 ? mcpjamHosts : hosts,
+          preferredHostId: preferMcpjamHarness ? undefined : previewedHostId,
+          preferredEnvironmentId: preferMcpjamHarness
+            ? undefined
+            : previewedEnvironmentId,
           serverAttachments: offerableAttachments,
-          environmentsEnabled,
+          environmentsEnabled: preferMcpjamHarness
+            ? false
+            : environmentsEnabled,
         });
+    const next =
+      baseNext && preferMcpjamHarness && hasSavedTarget
+        ? (() => {
+            const keptMcpjamHostIds = baseNext.stack.hostIds.filter((id) =>
+              mcpjamHostSet.has(id),
+            );
+            const fallbackHostId = mcpjamHosts[0]?.hostId;
+            return {
+              ...baseNext,
+              environmentIds: [],
+              customized: true,
+              stack: {
+                ...baseNext.stack,
+                serverAttachmentId:
+                  baseNext.stack.serverAttachmentId ??
+                  offerableAttachments[0]?._id ??
+                  null,
+                hostIds:
+                  keptMcpjamHostIds.length > 0
+                    ? keptMcpjamHostIds
+                    : fallbackHostId
+                      ? [fallbackHostId]
+                      : baseNext.stack.hostIds,
+              },
+            };
+          })()
+        : baseNext;
     // Latch only once something was actually seeded. Latching first meant a
     // mount where hosts and environments were both momentarily empty — `next`
     // is null then — latched forever and never re-seeded when the queries

@@ -1259,6 +1259,98 @@ describe("ChatInput", () => {
       ).toBeInTheDocument();
       expect(onChange).not.toHaveBeenCalled();
     });
+
+    it("retries the recorded audio when Try again is clicked after a concurrency 429", async () => {
+      installAudioRecordingMocks();
+      vi.mocked(authFetch)
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ code: "voice_transcription_in_progress" }),
+            {
+              status: 429,
+              headers: { "Content-Type": "application/json" },
+            }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ text: "Retried audio transcript" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        );
+      const onChange = vi.fn();
+
+      render(<ChatInput {...defaultProps} value="" onChange={onChange} />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start voice input" })
+      );
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Stop recording voice input" })
+        ).toBeInTheDocument();
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Stop recording voice input" })
+      );
+
+      const retryButton = await screen.findByRole("button", {
+        name: "Try again",
+      });
+      fireEvent.click(retryButton);
+
+      await waitFor(() => {
+        expect(onChange).toHaveBeenCalledWith("Retried audio transcript");
+      });
+      expect(vi.mocked(authFetch)).toHaveBeenCalledTimes(2);
+    });
+
+    it("handles daily voice budget exhaustion (user_rate_limit with retryAfter) separately from concurrency errors", async () => {
+      installAudioRecordingMocks();
+      vi.mocked(authFetch).mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: false,
+            code: "user_rate_limit",
+            error: "You've used today's voice budget.",
+            retryAfter: 3_600_000,
+          }),
+          {
+            status: 429,
+            headers: { "Content-Type": "application/json" },
+          }
+        )
+      );
+      const onChange = vi.fn();
+
+      render(<ChatInput {...defaultProps} value="" onChange={onChange} />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start voice input" })
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Stop recording voice input" })
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Stop recording voice input" })
+      );
+
+      expect(
+        await screen.findByText("Out of MCPJam credits")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/You've used today's voice budget\..*Try again in 1h/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Another voice message is still processing/i)
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/Try again in 30s/i)).not.toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("model selection", () => {
