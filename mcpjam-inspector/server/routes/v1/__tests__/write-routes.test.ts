@@ -2628,6 +2628,27 @@ describe("v1 write routes", () => {
       expect(prepareEvalRunMock).not.toHaveBeenCalled();
     });
 
+    it.each(["agentLoop", "harness"])("refuses a saved app %s before launching a group", async (field) => {
+      hostSuiteQueries({
+        "hosts:getHost": () => ({ config: { [field]: "claude-ios-app" } }),
+      });
+      mockPendingLaunches();
+      const res = await request(
+        makeApp(),
+        "POST",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-run-groups",
+        {
+          suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+          targets: [{ namedHostId: "hostclaudexxxxxxxxxxxxxxxxxxxxxx" }],
+        }
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        details: { reason: "HARNESS_UNAVAILABLE", harness: "claude-ios-app" },
+      });
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    });
+
     it("refuses a target whose host selects an unavailable harness, before any sibling starts", async () => {
       // The static half of the harness admission gate, run during the group's
       // dry pass. Without it target 1 would already be spending when target 2
