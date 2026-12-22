@@ -69,6 +69,23 @@ export function extractLimitRefusal(input: unknown): LimitRefusal | null {
   return null;
 }
 
+export function buildProactiveCreditsRefusal(): LimitRefusal {
+  return {
+    version: 2,
+    code: "INSUFFICIENT_CREDITS",
+    category: "credits",
+    title: "Out of MCPJam credits",
+    summary: "You've used all of your MCPJam credits for this billing period.",
+    facts: { available: 0 },
+    recovery: {
+      version: 2,
+      actor: "owner_or_admin",
+      primaryAction: "upgrade_plan",
+      secondaryAction: "buy_credits",
+    },
+  };
+}
+
 export function buildSpendBudgetRefusal(options?: {
   summary?: string;
   targetUrl?: string;
@@ -331,6 +348,250 @@ export function buildAiAnalysisQuotaRefusal(options: {
       primaryAction: "upgrade_plan",
       secondaryAction: "see_plans",
       actor: "owner_or_admin",
+    },
+  };
+}
+
+function readErrorMeta(failure: unknown): {
+  code?: string;
+  status?: number;
+  retryAfterMs?: number;
+  targetUrl?: string;
+  message?: string;
+} {
+  if (!isRecord(failure)) {
+    return typeof failure === "string" ? { message: failure } : {};
+  }
+  const data = isRecord(failure.data) ? failure.data : undefined;
+  const details = isRecord(failure.details)
+    ? failure.details
+    : isRecord(data?.details)
+      ? data.details
+      : undefined;
+  const recovery = isRecord(failure.recovery)
+    ? failure.recovery
+    : isRecord(data?.recovery)
+      ? data.recovery
+      : undefined;
+
+  const code =
+    typeof failure.code === "string"
+      ? failure.code
+      : typeof data?.code === "string"
+        ? data.code
+        : typeof details?.code === "string"
+          ? details.code
+          : undefined;
+  const status =
+    typeof failure.status === "number"
+      ? failure.status
+      : typeof failure.statusCode === "number"
+        ? failure.statusCode
+        : typeof data?.status === "number"
+          ? data.status
+          : undefined;
+  const retryAfterMs =
+    typeof failure.retryAfterMs === "number"
+      ? failure.retryAfterMs
+      : typeof data?.retryAfterMs === "number"
+        ? data.retryAfterMs
+        : typeof details?.retryAfterMs === "number"
+          ? details.retryAfterMs
+          : undefined;
+  const targetUrl =
+    typeof recovery?.targetUrl === "string" ? recovery.targetUrl : undefined;
+  const message =
+    typeof failure.message === "string"
+      ? failure.message
+      : typeof data?.message === "string"
+        ? data.message
+        : undefined;
+  return { code, status, retryAfterMs, targetUrl, message };
+}
+
+export function extractEvaluateLaunchLimitRefusal(
+  failure: unknown,
+  fallbackMessage?: string,
+): LimitRefusal | null {
+  const direct = extractLimitRefusal(failure);
+  if (direct) return direct;
+
+  const meta = readErrorMeta(failure);
+  const combined = `${meta.code ?? ""} ${meta.message ?? ""} ${fallbackMessage ?? ""}`;
+
+  if (
+    meta.code === "ORGANIZATION_SPEND_BUDGET_REACHED" ||
+    /spend\s*budget|spending\s*cap/i.test(combined)
+  ) {
+    return buildSpendBudgetRefusal({
+      summary: fallbackMessage || meta.message,
+      targetUrl: meta.targetUrl,
+    });
+  }
+  if (meta.code === AUTO_TOPUP_DECLINED_CODE) {
+    return buildAutoTopupDeclinedRefusal({
+      summary: fallbackMessage || meta.message,
+      targetUrl: meta.targetUrl,
+    });
+  }
+  if (meta.code === "generation_rate_limited") {
+    return buildGenerationRateLimitRefusal({
+      retryAfterMs: meta.retryAfterMs,
+      summary: fallbackMessage || meta.message,
+    });
+  }
+  if (meta.code === "native_harness_trial_exhausted") {
+    return buildNativeHarnessTrialRefusal({
+      summary: fallbackMessage || meta.message,
+    });
+  }
+  if (meta.code === "mcpjam_rate_limit") {
+    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
+    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
+    return buildPlatformCapacityRefusal({
+      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
+      summary: fallbackMessage || meta.message,
+    });
+  }
+  if (
+    meta.code === "EVAL_RATE_LIMITED" ||
+    meta.code === "RATE_LIMITED" ||
+    meta.status === 429 ||
+    /too\s+many\s+requests|rate[- ]limit(?:ed)?|\b429\b/i.test(combined)
+  ) {
+    const waitMatch = combined.match(/try\s+again\s+in\s+(\d+)\s*s/i);
+    const parsedWaitMs = waitMatch ? Number(waitMatch[1]) * 1000 : undefined;
+    return buildEvalLaunchRateLimitRefusal({
+      retryAfterMs: meta.retryAfterMs ?? parsedWaitMs ?? 30_000,
+    });
+  }
+  return null;
+}
+
+export function extractGenerationLimitRefusal(
+  error: unknown,
+  errorText?: string,
+): LimitRefusal | null {
+  const direct = extractEvaluateLaunchLimitRefusal(error, errorText);
+  if (direct) return direct;
+  if (!errorText) return null;
+  if (
+    /generation\s+(rate\s+)?limit|daily\s+generation\s+limit|too\s+many\s+generation\s+requests/i.test(
+      errorText,
+    )
+  ) {
+    return buildGenerationRateLimitRefusal({ summary: errorText });
+  }
+  return null;
+}
+
+const AI_ANALYSIS_LIMIT_CODES = new Set([
+  "auto_limit_reached",
+  "ai_analysis_quota_exceeded",
+  "daily_limit",
+  "daily_limit_reached",
+  "quota_exceeded",
+  "rate_limited",
+  "insufficient_credits",
+  "organization_spend_budget_reached",
+]);
+
+export function isAiAnalysisLimitCode(errorCode?: string | null): boolean {
+  if (!errorCode) return false;
+  return AI_ANALYSIS_LIMIT_CODES.has(errorCode.trim().toLowerCase());
+}
+
+export interface EvalIterationLimitSnapshot {
+  status?: string;
+  error?: string;
+  infraError?: {
+    class?: string;
+    layer?: string;
+    code?: string;
+  } | null;
+}
+
+const SKIPPED_ACCOUNT_LIMIT_RE =
+  /insufficient_credits|out of .*credits|credits exhausted|credit balance|spend\s*(?:budget|cap|limit)|auto[- ]?reload.*declined|organization usage limit/i;
+
+export function isAccountLimitStoppedIteration(
+  it: EvalIterationLimitSnapshot,
+): boolean {
+  if (
+    it.infraError?.class === "account_limit" &&
+    it.infraError?.layer !== "model"
+  ) {
+    return true;
+  }
+  return (
+    it.status === "skipped" &&
+    !it.infraError &&
+    typeof it.error === "string" &&
+    SKIPPED_ACCOUNT_LIMIT_RE.test(it.error)
+  );
+}
+
+/**
+ * Builds a structured mid-run limit refusal when one or more iterations in an
+ * Evaluate run stopped on an MCPJam platform account limit
+ * (`infraError.class === "account_limit"` and `layer !== "model"`).
+ */
+export function extractEvaluateMidRunLimitRefusal(
+  iterations: readonly EvalIterationLimitSnapshot[],
+): LimitRefusal | null {
+  if (!iterations.length) return null;
+  const limitStopped = iterations.filter(isAccountLimitStoppedIteration);
+  if (!limitStopped.length) return null;
+
+  const total = iterations.length;
+  const stopped = limitStopped.length;
+  const finished = iterations.filter(
+    (it) => it.status === "completed" && !it.infraError,
+  ).length;
+
+  const first = limitStopped[0];
+  const code = first.infraError?.code ?? "";
+  const errorText = first.error ?? "";
+  const combined = `${code} ${errorText}`;
+
+  if (code === "native_harness_trial_exhausted") {
+    return null;
+  }
+  if (
+    code === "ORGANIZATION_SPEND_BUDGET_REACHED" ||
+    /spend\s*budget|spend(?:ing)?\s*(?:cap|limit)/i.test(combined)
+  ) {
+    return buildSpendBudgetRefusal({
+      summary: `${finished} of ${total} runs finished and were saved. The other ${stopped} stopped because your organization reached its configured spend limit.`,
+    });
+  }
+  if (
+    code === AUTO_TOPUP_DECLINED_CODE ||
+    /auto[- ]?reload|declined/i.test(combined)
+  ) {
+    return buildAutoTopupDeclinedRefusal();
+  }
+
+  return {
+    version: 2,
+    code: "INSUFFICIENT_CREDITS",
+    category: "credits",
+    title: "Out of MCPJam credits",
+    summary: `${finished} of ${total} runs finished and were saved. The other ${stopped} stopped because your organization ran out of MCPJam credits.`,
+    ...(total - finished === stopped
+      ? {
+          facts: {
+            used: finished,
+            cap: total,
+            unit: "runs",
+          },
+        }
+      : {}),
+    recovery: {
+      version: 2,
+      actor: "owner_or_admin",
+      primaryAction: "upgrade_plan",
+      secondaryAction: "buy_credits",
     },
   };
 }
