@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { journeyRunSelection } from "@/lib/evals/journey-run-selection";
 import { createFetchResponse } from "@/test";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
@@ -28,6 +29,7 @@ import {
   generateNegativeEvalTests,
   listEvalTools,
   runEvals,
+  runPinnedJourney,
   runEvalTestCase,
   streamEvalTestCase,
 } from "../evals-api";
@@ -91,6 +93,100 @@ describe("evals-api hosted mode", () => {
       storageServerIds: ["Server A", "Server B"],
     });
     expect(body).not.toHaveProperty("convexAuthToken");
+  });
+
+  it.each([
+    { mockId: "mock-1", mockVersion: 4 },
+    { reference: { serverId: "reference-1", version: "echo-add-v1" } },
+  ])("launches the exact reviewed target and grading with the strict hosted body (%j)", async (target) => {
+    const selection = journeyRunSelection("suite-1", "env-a", "case-1", "r1");
+    const capability = {
+      available: true,
+      goalCompletion: { role: "advisory", threshold: 0.73 },
+      ...target,
+    } as const;
+    authFetchMock.mockResolvedValue(
+      createFetchResponse({ success: true, suiteId: "suite-1", runId: "run-1" }, 202),
+    );
+
+    await expect(runPinnedJourney("project-1", selection, "click-1", capability)).resolves.toBe("run-1");
+
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    const [route, request] = authFetchMock.mock.calls[0];
+    expect(route).toBe("/api/web/evals/run");
+    expect(JSON.parse(request.body)).toStrictEqual({
+      suiteId: "suite-1",
+      caseIds: ["case-1"],
+      environmentId: "env-a",
+      iterationOverride: 1,
+      scenarioSelection: {
+        runner: "scripted-v1",
+        pins: [{ testCaseId: "case-1", evalScenarioRevisionId: "r1" }],
+      },
+      projectId: "project-1",
+      tests: [],
+      suiteRerun: true,
+      idempotencyKey: "click-1",
+      reviewedCapability: capability,
+    });
+    expect(buildServerBatchRequestMock).not.toHaveBeenCalled();
+  });
+
+  const launchPinned = () => runPinnedJourney(
+    "project-1",
+    journeyRunSelection("suite-1", "env-a", "case-1", "r1"),
+    "click-1",
+    {
+      available: true,
+      mockId: "mock-1",
+      mockVersion: 4,
+      goalCompletion: { role: "required", threshold: 0.8 },
+    },
+  );
+
+  it("retains the typed response to review again after capability drift", async () => {
+    authFetchMock.mockResolvedValue(createFetchResponse({
+      code: "JOURNEY_STALE_PIN",
+      details: { reason: "JOURNEY_CAPABILITY_CHANGED" },
+      message: "Journey target or grading changed.",
+    }, 409));
+    await expect(launchPinned()).rejects.toMatchObject({
+      code: "JOURNEY_STALE_PIN",
+      reason: "JOURNEY_CAPABILITY_CHANGED",
+    });
+  });
+
+  it("propagates a lost response without retrying the launch", async () => {
+    const offline = new TypeError("Network error");
+    authFetchMock.mockRejectedValueOnce(offline);
+    await expect(launchPinned()).rejects.toBe(offline);
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { success: true, suiteId: "suite-1" },
+    { success: true, suiteId: "another-suite", runId: "run-1" },
+    { success: false, suiteId: "suite-1", runId: "run-1" },
+  ])("does not confirm an incomplete or mismatched result (%j)", async (body) => {
+    authFetchMock.mockResolvedValue(createFetchResponse(body, 202));
+    await expect(launchPinned()).rejects.toThrow("Check for run");
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [400, "JOURNEY_UNSUPPORTED_LAUNCH"],
+    [403, "JOURNEY_ACCESS_DENIED"],
+    [409, "JOURNEY_STALE_PIN"],
+    [409, "JOURNEY_REQUIRED_JUDGE_UNAVAILABLE"],
+    [409, "JOURNEY_ISOLATION_BUSY"],
+    [409, "JOURNEY_ISOLATION_UNAVAILABLE"],
+    [409, "IDEMPOTENCY_CONFLICT"],
+    [500, "INTERNAL_ERROR"],
+  ])("preserves a pinned launch error without retrying (%i %s)", async (status, code) => {
+    const message = "Launch response";
+    authFetchMock.mockResolvedValue(createFetchResponse({ code, message }, status));
+    await expect(launchPinned()).rejects.toMatchObject({ code, message });
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("posts guest full-suite runs through the unified hosted payload", async () => {
@@ -197,7 +293,7 @@ describe("evals-api hosted mode", () => {
     authFetchMock.mockResolvedValueOnce(
       createFetchResponse(
         {
-          code: "mcpjam_rate_limit",
+          code: "org_rate_limit",
           error: "Daily usage limit reached.",
         },
         429
@@ -588,7 +684,7 @@ describe("evals-api hosted mode", () => {
     authFetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          code: "mcpjam_rate_limit",
+          code: "org_rate_limit",
           error: "Daily usage limit reached.",
         }),
         {
@@ -676,7 +772,7 @@ describe("evals-api hosted mode", () => {
             controller.enqueue(
               encoder.encode(
                 [
-                  'data: {"type":"error","message":"Backend stream error: 429","details":"{\\"code\\":\\"mcpjam_rate_limit\\",\\"error\\":\\"Daily usage limit reached.\\"}"}',
+                  'data: {"type":"error","message":"Backend stream error: 429","details":"{\\"code\\":\\"org_rate_limit\\",\\"error\\":\\"Daily usage limit reached.\\"}"}',
                   "",
                 ].join("\n")
               )

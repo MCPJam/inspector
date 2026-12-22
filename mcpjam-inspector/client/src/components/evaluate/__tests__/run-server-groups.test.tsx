@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { EvalSuiteRun } from "../../evals/types";
+import type { EvalRunAccount, EvalSuiteRun } from "../../evals/types";
 import { RunServerGroups } from "../run-server-groups";
 
 const mocks = vi.hoisted(() => ({
@@ -23,6 +23,9 @@ vi.mock("@/hooks/useViews", () => ({
     serverAttachments: mocks.groups,
     isLoading: false,
   }),
+}));
+vi.mock("@/hooks/useProjects", () => ({
+  useProjectServers: () => ({ servers: [{ _id: "srv-asana", name: "Asana" }] }),
 }));
 vi.mock("../../evals/use-runs-iterations", () => ({
   useRunsIterations: () => ({
@@ -63,10 +66,20 @@ const hostNamesById = new Map<string, string | null>([
   ["h-codex", "Codex"],
 ]);
 
-function renderWith(runs: EvalSuiteRun[]) {
+const asanaAccount: EvalRunAccount = {
+  serverId: "srv-asana",
+  kind: "account",
+  name: "Work",
+};
+
+function renderWith(runs: EvalSuiteRun[], accounts?: EvalRunAccount[]) {
   mocks.runsById = new Map(runs.map((run) => [run._id, run]));
   return render(
-    <RunServerGroups targets={runs} hostNamesById={hostNamesById} />,
+    <RunServerGroups
+      targets={runs}
+      hostNamesById={hostNamesById}
+      accounts={accounts}
+    />,
   );
 }
 
@@ -106,7 +119,28 @@ describe("RunServerGroups", () => {
   it("shows servers without a group name when the run recorded none", () => {
     renderWith([makeRun("r1", "h-claude", ["DMS DEV"])]);
     expect(screen.getByText("DMS DEV")).toBeInTheDocument();
-    expect(screen.getByLabelText("Servers")).toBeInTheDocument();
+    expect(screen.getByLabelText("Servers: DMS DEV")).toBeInTheDocument();
+  });
+
+  it("leaves out a line that only repeats the servers the accounts name", () => {
+    const { container } = renderWith(
+      [makeRun("r1", "h-claude", ["Asana"])],
+      [asanaAccount],
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps the group beside the servers the accounts name", () => {
+    renderWith([makeRun("r1", "h-claude", ["Asana"], "g-uat")], [asanaAccount]);
+    expect(screen.getByText("CTRL UAT")).toBeInTheDocument();
+  });
+
+  it("keeps a server the accounts do not name", () => {
+    renderWith(
+      [makeRun("r1", "h-claude", ["Asana", "Weather"])],
+      [asanaAccount],
+    );
+    expect(screen.getByText("Weather")).toBeInTheDocument();
   });
 
   it("reads a group missing from the list as deleted", () => {

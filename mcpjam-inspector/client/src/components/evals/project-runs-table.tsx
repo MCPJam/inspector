@@ -1,3 +1,4 @@
+import { RESULT_BADGE_BASE, RESULT_BADGE_TONE } from "@mcpjam/design-system/result-badge";
 import { dependentFilterOptions, selectedFilter } from "./filter-options";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { SuiteHealth } from "../evaluate/suite-health";
@@ -37,7 +38,7 @@ import {
   type MetricStripData,
 } from "./metric-strip-data";
 import {
-  buildSuiteRunHistoryRows,
+  buildSuiteRunHistoryRowsFromMetrics,
   formatRunHistoryDate,
   formatRunHistoryMetric,
   type SuiteRunHistoryRow,
@@ -192,11 +193,11 @@ function statusMeta(row: ProjectRunRow): {
   const effective = runEffectiveOutcome(row);
   switch (effective) {
     case "passed":
-      return { label: "Passed", className: "bg-success/50 text-foreground" };
+      return { label: "Passed", className: cn(RESULT_BADGE_BASE, RESULT_BADGE_TONE.passed) };
     case "failed":
       return {
         label: "Failed",
-        className: "bg-destructive/50 text-foreground",
+        className: cn(RESULT_BADGE_BASE, RESULT_BADGE_TONE.failed),
       };
     case "cancelled":
       return {
@@ -543,13 +544,10 @@ export function ProjectRunsTable({
     const historyRuns = [...history.details.values()].map(
       (detail) => detail.run,
     );
-    const historyIterations = [...history.details.values()].flatMap(
-      (detail) => detail.iterations,
-    );
     const historyRows = new Map(
-      buildSuiteRunHistoryRows(
+      buildSuiteRunHistoryRowsFromMetrics(
         historyRuns,
-        historyIterations,
+        metrics.metricsByRun,
         {},
         hostNamesById,
         projectEnvironmentsEnabled,
@@ -794,6 +792,7 @@ export function ProjectRunsTable({
     sourceAndSuiteRows,
     platformFilters,
     history.details,
+    metrics.metricsByRun,
     rawRunServers,
     suiteServersById,
     hosts,
@@ -869,7 +868,9 @@ export function ProjectRunsTable({
     );
   }
 
-  if (rows.length === 0 && !isLoadingFirstPage && !isFiltering) {
+  // Benchmark runs are hidden after pagination. An empty page can still have a cursor.
+  const emptyPage = rows.length === 0 && !isLoadingFirstPage && !isFiltering;
+  if (emptyPage && status === "Exhausted") {
     if (emptyState) {
       return (
         <div className="flex flex-1 flex-col">
@@ -906,7 +907,7 @@ export function ProjectRunsTable({
         !embedded && "h-full min-h-0 overflow-y-auto px-6 pb-6 pt-5",
       )}
     >
-      {evaluateLayout && (
+      {evaluateLayout && !emptyPage && (
         <SuiteHealth
           key={projectId}
           rows={rows}
@@ -1293,11 +1294,13 @@ export function ProjectRunsTable({
                     }
                     className="h-24 text-center text-sm text-muted-foreground"
                   >
-                    {history.loading &&
-                    (clientFilter !== ALL_EVAL_FILTER_VALUES ||
-                      serverFilter !== ALL_EVAL_FILTER_VALUES)
-                      ? "Loading matching runs…"
-                      : "No runs match these filters."}
+                    {emptyPage
+                      ? "No runs to show on this page."
+                      : history.loading &&
+                          (clientFilter !== ALL_EVAL_FILTER_VALUES ||
+                            serverFilter !== ALL_EVAL_FILTER_VALUES)
+                        ? "Loading matching runs…"
+                        : "No runs match these filters."}
                   </TableCell>
                 </TableRow>
               ) : evaluateLayout ? (

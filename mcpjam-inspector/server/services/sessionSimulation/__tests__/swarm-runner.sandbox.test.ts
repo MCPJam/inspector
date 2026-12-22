@@ -54,7 +54,10 @@ vi.mock("../../../utils/assistant-turn.js", async () => {
   >("../../../utils/assistant-turn.js");
   return {
     ...actual,
-    runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
+    runAssistantTurn: async (opts: { firstPersonaMessage?: () => Promise<string> }) => {
+      await opts.firstPersonaMessage?.();
+      return runAssistantTurnMock(opts);
+    },
   };
 });
 
@@ -64,6 +67,8 @@ vi.mock("../../../utils/org-model-config.js", async () => {
   >("../../../utils/org-model-config.js");
   return {
     ...actual,
+    resolveHostModelDefinition: async ({ modelId }: { modelId: string }) =>
+      actual.buildSyntheticModelDefinition(modelId),
     resolveSyntheticModelSource: (...args: unknown[]) =>
       resolveSyntheticModelSourceMock(...args),
   };
@@ -316,6 +321,12 @@ function baseOpts(
     managerFactory: async () => ({
       manager: {
         hasServer: () => false,
+        getManagedClient: vi.fn().mockReturnValue({}),
+        listTools: async () => ({
+          tools: ["open_view_a", "open_view_b"].map(name => ({
+            name, annotations: { readOnlyHint: true },
+          })),
+        }),
         executeTool: vi.fn(),
         getAllToolsMetadata: vi.fn().mockReturnValue({}),
       } as never,
@@ -1632,6 +1643,12 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
           }),
           await approve({
             serverId: "server-1",
+            toolName: "open_view_a",
+            invocationId: "call-a-again",
+            input: { page: 2 },
+          }),
+          await approve({
+            serverId: "server-1",
             toolName: "open_view_b",
             invocationId: "call-b",
             input: { transition: "from-app" },
@@ -1655,7 +1672,21 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
         expect(startWorkspace).toHaveBeenCalledWith(
           expect.objectContaining({ hasClientDecisions: true }),
         );
-        expect(decisions).toEqual([true, "denied"]);
+        expect(decisions).toEqual([true, true, "denied"]);
+        expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(expect.objectContaining({
+          turnTrace: expect.objectContaining({
+            clientActions: [
+              expect.objectContaining({
+                actor: "persona", kind: "approval", outcome: "approved",
+                serverId: "server-1", toolName: "open_view_a", invocationId: "call-a",
+              }),
+              expect.objectContaining({
+                actor: "persona", kind: "approval", outcome: "denied",
+                serverId: "server-1", toolName: "open_view_b", invocationId: "call-b",
+              }),
+            ],
+          }),
+        }));
         expect(performClientAction).toHaveBeenCalledTimes(2);
         const [terminal] = terminalReports();
         expect(terminal.status, String(terminal.errorMessage)).toBe("succeeded");

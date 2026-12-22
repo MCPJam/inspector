@@ -667,6 +667,26 @@ describe("host targeting dispatches the real harness", () => {
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
   });
 
+  it("returns the hosted model's tool refusal to CLI and API callers", async () => {
+    const message = "This model does not support tool calling. Choose a model that supports tools.";
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async ({ onEngineError }) => {
+      onEngineError({
+        message,
+        code: "capability_missing",
+        httpStatus: 400,
+        infra: { source: "backend_model", code: "capability_missing" },
+      });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+    const response = await turn(firstTurn({ hostId: HOST }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "FEATURE_NOT_SUPPORTED",
+      message,
+      details: { code: "capability_missing" },
+    });
+  });
+
   it("returns a public configuration refusal from harness setup", async () => {
     runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
       onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;

@@ -37,7 +37,7 @@ vi.mock("../../../utils/view-origin-label.js", () => ({
 }));
 import { pluginModelAppRoutes } from "../plugin-model-apps.js";
 import { modelApps } from "../../../services/plugin-host/model-apps.js";
-import { PLUGIN_MODEL_APP_META } from "../../../../shared/plugin-model-app.js";
+import { PLUGIN_MODEL_APP_META, pluginModelAppSchema } from "../../../../shared/plugin-model-app.js";
 import { webReceiptApp, withReceiptSigning, expectOwnedSourceReceipt } from "./owned-source-receipt-fixture.js";
 const actor = {
   actorId: "actor",
@@ -71,7 +71,7 @@ async function fixture(visitor = actor, web = false) {
     meta,
     new AbortController().signal,
   )) as any;
-  const token = result._meta[PLUGIN_MODEL_APP_META].instanceToken;
+  const { instanceToken: token, replay } = pluginModelAppSchema.parse(result._meta[PLUGIN_MODEL_APP_META]);
   const admission = { revalidate: vi.fn(async () => {}) };
   const routes = pluginModelAppRoutes({
       route: async (_c, action) => {
@@ -93,14 +93,27 @@ async function fixture(visitor = actor, web = false) {
   return {
     token,
     router,
-    request: () =>
+    replay: (changes: Record<string, unknown> = {}) =>
+      router.request(`${prefix}/replay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: "project",
+          pluginWorkspace: { version: 1, workspaceId: "workspace" },
+          hostId: source.hostId,
+          serverId: source.owner.serverId,
+          replay,
+          ...changes,
+        }),
+      }),
+    request: (instanceToken = token) =>
       router.request(`${prefix}/open`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           projectId: "project",
           pluginWorkspace: { version: 1, workspaceId: "workspace" },
-          instanceToken: token,
+          instanceToken,
         }),
       }),
   };
@@ -115,6 +128,10 @@ beforeEach(() => {
   });
   mocks.resolve.mockResolvedValue({
     revision: "source-revision",
+    bindingId: source.owner.bindingId,
+    hostRevision: source.hostRevision,
+    serverIdentity: source.serverIdentity,
+    extensions: { enabled: true, capabilities: {} },
     appToolsEnabled: true,
     resourcesEnabled: true,
     contextEnabled: true,
@@ -126,6 +143,71 @@ beforeEach(() => {
     resolveTools: mocks.resolveTools,
     release: mocks.release,
     catalog: mocks.catalog,
+  });
+});
+
+describe("replaying an App from a saved chat", () => {
+  it("opens a new instance with its own source receipt", async () => {
+    await withReceiptSigning(async () => {
+      const f = await fixture(actor, true);
+      const open = async (token: string) => {
+        const response = await f.request(token);
+        expect(response.status).toBe(200);
+        const { operationId, resourceUri, widgetContent } = await response.json();
+        const viewSource = { serverId: "saved-id", toolCallId: operationId, resourceUri };
+        expectOwnedSourceReceipt(widgetContent, viewSource);
+        await close(token);
+        return { operationId };
+      };
+      const live = await open(f.token);
+      const fresh = pluginModelAppSchema.parse(await (await f.replay()).json());
+      const replay = await open(fresh.instanceToken);
+      expect(replay.operationId).not.toBe(live.operationId);
+    });
+  });
+
+  it("issues independent owners without restoring the old token or calling the tool", async () => {
+    const f = await fixture();
+    await close(f.token);
+    const first = pluginModelAppSchema.parse(await (await f.replay()).json());
+    const second = pluginModelAppSchema.parse(await (await f.replay()).json());
+    try {
+      expect(new Set([f.token, first.instanceToken, second.instanceToken]).size).toBe(3);
+      expect((await f.request()).status).toBe(403);
+      expect((await f.request(first.instanceToken)).status).toBe(200);
+      await close(first.instanceToken);
+      expect((await f.request(first.instanceToken)).status).toBe(403);
+      expect((await f.request(second.instanceToken)).status).toBe(200);
+      expect(mocks.read).toHaveBeenCalledTimes(2);
+      expect(mocks.invoke).not.toHaveBeenCalled();
+    } finally {
+      await close(second.instanceToken);
+    }
+  });
+
+  it.each(["actorId", "projectId", "workspaceId", "subject"] as const)(
+    "rejects a saved source from another %s before discovery",
+    async (field) => {
+      const f = await fixture({ ...actor, [field]: "other" });
+      await close(f.token);
+      expect((await f.replay()).status).toBe(403);
+      expect(mocks.runtime).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses altered bindings and checks current permissions and tool revision", async () => {
+    const f = await fixture();
+    await close(f.token);
+    expect((await f.replay({ serverId: "other" })).status).toBe(403);
+    expect((await f.replay({ hostId: "other" })).status).toBe(403);
+    expect((await f.replay({ instanceToken: f.token })).status).toBe(403);
+    expect(mocks.runtime).not.toHaveBeenCalled();
+    mocks.resolve.mockResolvedValueOnce({ extensions: { enabled: true }, revision: "changed" });
+    expect((await f.replay()).status).toBe(403);
+    mocks.resolve.mockResolvedValueOnce({ extensions: { enabled: false }, revision: "source-revision" });
+    expect((await f.replay()).status).toBe(403);
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.release).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -457,6 +539,21 @@ describe("owned model App resource operations", () => {
     expect(mocks.resolve).toHaveBeenCalledTimes(2);
     expect(mocks.release).toHaveBeenCalledOnce();
   });
+  it("lists without read access and checks listing permission again after the call", async () => {
+    const f = await fixture();
+    const owner = { ...await mocks.resolve(), resourcesEnabled: false, resourceListingEnabled: true };
+    mocks.resolve.mockResolvedValue(owner);
+    mocks.listResources.mockResolvedValue({ resources: [] });
+    const operation = { method: "resources/list" };
+    expect((await resourceRequest(f, operation)).status).toBe(200);
+    mocks.resolve.mockResolvedValueOnce(owner).mockResolvedValueOnce({
+      ...owner, resourcesEnabled: true, resourceListingEnabled: false,
+    });
+    expect((await resourceRequest(f, operation)).status).toBe(403);
+    expect(mocks.listResources).toHaveBeenCalledTimes(2);
+    expect(mocks.read).not.toHaveBeenCalled();
+  });
+
   it("refuses reads when the original host has resources disabled", async () => {
     const source = await mocks.resolve(); mocks.resolve.mockClear();
     mocks.resolve.mockResolvedValueOnce({ ...source, resourcesEnabled: false });

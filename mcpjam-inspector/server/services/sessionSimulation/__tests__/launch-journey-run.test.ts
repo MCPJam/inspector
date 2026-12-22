@@ -28,8 +28,9 @@ vi.mock("../../swarm-agent.js", async (importOriginal) => {
   return { ...actual, createJourneyRun: createRunMock, finalizePendingAttempts: finalizeMock };
 });
 vi.mock("../swarm-runner.js", () => ({ startJourneyRun: startRunMock }));
+const authorizeMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../routes/web/auth.js", () => ({
-  createAuthorizedManager: vi.fn(),
+  createAuthorizedManager: authorizeMock,
 }));
 vi.mock("../../evals/route-helpers.js", () => ({
   createConvexClient: () => ({ query: queryMock }),
@@ -241,6 +242,28 @@ describe("launchJourneyRun", () => {
     });
     await settle();
     expect(startRunMock).not.toHaveBeenCalled();
+  });
+
+  it("announces authorized server names before listing finishes", async () => {
+    createRunMock.mockResolvedValue(created());
+    await launchJourneyRun(DEPS, INPUT);
+    await settle();
+    const listing = Promise.withResolvers<void>();
+    const onConnecting = vi.fn();
+    authorizeMock.mockResolvedValueOnce({
+      manager: { listTools: () => listing.promise },
+      serverNamesById: { opaque: "stateless" },
+    });
+    const pending = startRunMock.mock.calls[0]![0].managerFactory(
+      { hostId: "h1", targetId: "t1", serverIds: ["opaque"], modelId: "m" },
+      { onConnecting },
+    );
+    await settle();
+    expect(onConnecting).toHaveBeenCalledWith(["stateless"]);
+    listing.resolve();
+    await expect(pending).resolves.toMatchObject({
+      connectedServerIds: ["opaque"],
+    });
   });
 
   it("hands the runner a THUNK, not a captured token", async () => {

@@ -17,19 +17,39 @@
  */
 
 import { Hono } from "hono";
+import { z } from "zod";
 import {
+  handleRoute,
+  parseWithSchema,
+  readJsonBody,
   serverSkillsGetSchema,
   serverSkillsListSchema,
   serverSkillsReadFileSchema,
   withEphemeralConnection,
 } from "./auth.js";
+import { ErrorCode, WebRouteError } from "./errors.js";
 import {
   getServerSkillCore,
   listServerSkillsCore,
   readServerSkillFileCore,
 } from "../../utils/server-skill-route-core.js";
+import { confirmSharedEvalSkill, listSharedEvalSkills } from "../../services/evals/server-skill-picker.js";
+import { evalSkillSessionBearer } from "../../services/evals/server-skill-origin.js";
 
 const serverSkills = new Hono();
+const sharedOrigin = z.object({ projectId: z.string().min(1), serverId: z.string().min(1) });
+const sharedSkill = sharedOrigin.extend({ uri: z.string().min(1).max(2048) });
+
+serverSkills.post("/eval-list", (c) => handleRoute(c, async () => {
+  const bearer = evalSkillSessionBearer(c);
+  return bearer ? listSharedEvalSkills(bearer, parseWithSchema(sharedOrigin, await readJsonBody(c))) : { skills: [] };
+}));
+
+serverSkills.post("/eval-confirm", (c) => handleRoute(c, async () => {
+  const bearer = evalSkillSessionBearer(c);
+  if (!bearer) throw new WebRouteError(403, ErrorCode.FORBIDDEN, "Sign in to select a shared server skill.");
+  return confirmSharedEvalSkill(bearer, parseWithSchema(sharedSkill, await readJsonBody(c)));
+}));
 
 serverSkills.post("/list", async (c) =>
   withEphemeralConnection(

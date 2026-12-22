@@ -25,7 +25,7 @@ import {
   cancelPluginOperation,
   receiptOnlyPorts,
 } from "../../services/plugin-host/operation-authorization.js";
-import { getToolVisibility } from "@mcpjam/sdk/widget-runtime";
+import { isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { PLUGIN_APP_UI_MAX_BYTES } from "../../../shared/plugin-app-ui-limits.js";
 import { pluginResourceUri } from "../../services/plugin-host/bindings.js";
 import { widgetResourceContent } from "../../utils/widget-resource-content.js";
@@ -698,7 +698,7 @@ routes.post("/app/call", (c) =>
         assertOrigin: (resolved) => {
           if (
             !resolved.appToolsEnabled ||
-            !getToolVisibility(resolved.tool._meta).includes("app")
+            isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls)
           )
             throw denied();
         },

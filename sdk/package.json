@@ -1,6 +1,6 @@
 {
   "name": "@mcpjam/sdk",
-  "version": "12.4.0",
+  "version": "12.7.0",
   "description": "MCP server unit testing, end to end (e2e) testing, and server evals",
   "type": "module",
   "main": "dist/index.js",
@@ -86,6 +86,11 @@
       "types": "./dist/model-native-ids.d.ts",
       "import": "./dist/model-native-ids.js",
       "default": "./dist/model-native-ids.js"
+    },
+    "./internal/provider-tool-names": {
+      "types": "./dist/provider-tool-names.d.ts",
+      "import": "./dist/provider-tool-names.js",
+      "default": "./dist/provider-tool-names.js"
     },
     "./model-factory": {
       "types": "./dist/model-factory.d.ts",
@@ -265,7 +270,7 @@
     "@ai-sdk/openai": "4.0.91",
     "@ai-sdk/xai": "5.0.20",
     "@cfworker/json-schema": "^4.1.1",
-    "@mcpjam/evaluators": "^0.11.0",
+    "@mcpjam/evaluators": "^0.12.1",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/ext-apps": "^1.7.4",
     "@modelcontextprotocol/server": "2.3.1",
