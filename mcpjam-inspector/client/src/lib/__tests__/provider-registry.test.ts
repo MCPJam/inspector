@@ -19,8 +19,11 @@ const SNAPSHOT_MONOGRAM_PREFIXES = new Set([
   "inference-net",
   "meituan",
   "mixedbread",
+  "paperinstruments",
+  "particle",
   "perplexity",
   "quiverai",
+  "reflection",
   "sakana",
   // Only a `Xiaomi MiMo` WORDMARK is available upstream — unreadable at the
   // 12px the badge renders at, so the monogram is the better badge here.
