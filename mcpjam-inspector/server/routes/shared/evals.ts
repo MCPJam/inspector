@@ -3003,10 +3003,10 @@ export async function prepareEvalRun(
   const refreshLatest = !replayedFromRunId && !skillsOverride && !preflightRefusal &&
     environmentLaunch && projectId && lazyPreflight?.latest.length;
   const launchKey = idempotencyKey ?? (request.sharedSkillBearer && refreshLatest ? randomUUID() : undefined);
-  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && await keyedLaunchAlreadyStarted(
+  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && (await keyedLaunchLookup(
     convexClient, "testSuites:findSuiteRunByIdempotencyKey",
     { idempotencyKey, suiteId: resolvedSuiteId },
-  );
+  )) !== null;
   const observationId = request.sharedSkillBearer && refreshLatest && environmentLaunch && launchKey && !alreadyStarted
     ? await observeLatestEvalSkills({
         bearer: request.sharedSkillBearer, manager: clientManager, projectId,
