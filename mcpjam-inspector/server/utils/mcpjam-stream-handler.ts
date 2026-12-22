@@ -2027,6 +2027,7 @@ function writeStepLimitNote(
   messageHistory: ModelMessage[],
   traceTurn: LiveTraceTurnContext,
   onLiveTextDelta?: (delta: string) => void,
+  contentParts?: AssistantModelMessage["content"],
 ): void {
   const id = `step-limit-${traceTurn.turnId}`;
   writer.write({ type: "start-step" });
@@ -2037,7 +2038,7 @@ function writeStepLimitNote(
   writer.write({ type: "finish-step" });
   messageHistory.push({
     role: "assistant",
-    content: [{ type: "text", text: STEP_LIMIT_NOTE }],
+    content: contentParts ?? [{ type: "text", text: STEP_LIMIT_NOTE }],
   });
 }
 
@@ -4685,14 +4686,19 @@ async function processOneStep(ctx: StepContext): Promise<{
     unfinishedToolNames,
   } = streamResult.value;
   const llmEndAbs = Date.now();
-  const assistantParts =
-    hostedContextCompaction.completeHostedContextCompactionStep({
-      context: ctx,
-      parts: contentParts,
-      result: preparedCompaction,
-      finishChunk,
-      readUsage: readUsageFromFinishChunk,
-    });
+  const needsDeferredStepLimitNoteCompaction =
+    enforceNoToolExecutionOnFinalStep &&
+    suppressedToolCalls &&
+    contentParts.length === 0;
+  const assistantParts = needsDeferredStepLimitNoteCompaction
+    ? []
+    : hostedContextCompaction.completeHostedContextCompactionStep({
+        context: ctx,
+        parts: contentParts,
+        result: preparedCompaction,
+        finishChunk,
+        readUsage: readUsageFromFinishChunk,
+      });
 
   // Update message history with assistant response
   if (assistantParts.length > 0) {
@@ -5519,7 +5525,22 @@ async function processOneStep(ctx: StepContext): Promise<{
     (part) => part.type === "text" && part.text.trim().length > 0,
   );
   if (finalStepSuppressedTools && !hasStepText) {
-    writeStepLimitNote(writer, messageHistory, traceTurn, onLiveTextDelta);
+    const noteParts = needsDeferredStepLimitNoteCompaction
+      ? hostedContextCompaction.completeHostedContextCompactionStep({
+          context: ctx,
+          parts: [{ type: "text" as const, text: STEP_LIMIT_NOTE }],
+          result: preparedCompaction,
+          finishChunk,
+          readUsage: readUsageFromFinishChunk,
+        })
+      : undefined;
+    writeStepLimitNote(
+      writer,
+      messageHistory,
+      traceTurn,
+      onLiveTextDelta,
+      noteParts,
+    );
   }
   const finalStepMessageEndIndex =
     messageHistory.length > traceTurn.promptMessageStartIndex
