@@ -8,6 +8,7 @@ describe("inline eval billing", () => {
     const definition = buildModelDefinition(
       { title: "Codex", model: "gpt-5", provider: "openai" },
       {
+        inlineTests: true,
         suiteHostConfig: { harness: "codex" },
         modelApiKeys: { openai: "test-key" },
       },
@@ -24,7 +25,7 @@ describe("inline eval billing", () => {
     const provider = model === "gemini-helium" ? "google" : "openai";
     const definition = buildModelDefinition(
       { title: model, model, provider },
-      { modelApiKeys: { [keyProvider]: "test-key" } },
+      { inlineTests: true, modelApiKeys: { [keyProvider]: "test-key" } },
     );
     const id = getCanonicalModelId(String(definition.id), provider);
     expect(decideTurnRail({ model: { ...definition, id } })).toBe(expected);

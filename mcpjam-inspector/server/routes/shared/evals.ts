@@ -3530,6 +3530,7 @@ export async function prepareEvalRun(
         runId,
       }),
       config: executionConfig,
+      inlineTests: tests.length > 0 && !suiteRerun,
       modelApiKeys: resolvedModelApiKeys ?? undefined,
       orgModelConfig: resolvedOrgModelConfig,
       orgModelConfigTarget: resolvedOrgModelConfigTarget,
