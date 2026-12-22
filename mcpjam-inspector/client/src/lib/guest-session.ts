@@ -16,11 +16,11 @@ import { guestTabRecovery } from "./auth/guest-tab-recovery";
 import {
   GUEST_ACCESS_DISABLED_CODE,
   GUEST_SESSION_REFUSAL_HEADER,
-  GUEST_SESSION_REVOKED_CODE,
   sanitizeGuestSessionFailureDetails,
   type GuestSessionFailureDetails,
 } from "@/shared/guest-session-failure";
 import {
+  classifyGuestSessionRefusalSource,
   GuestSessionRefusedError,
   GuestSessionRequestError,
   GuestSessionRevokedError,
@@ -399,15 +399,21 @@ async function requestGuestSession(
     const upstreamFailure = sanitizeGuestSessionFailureDetails(
       errorBody?.details,
     );
-    const revoked =
-      response.status === 403 &&
-      response.headers?.get?.(GUEST_SESSION_REFUSAL_HEADER) ===
-        GUEST_SESSION_REVOKED_CODE;
-    throw new (revoked ? GuestSessionRevokedError : GuestSessionRequestError)(
-      `guest-session request failed: ${response.status} ${response.statusText}${describeUpstreamFailure(upstreamFailure)}`,
+    const refusalSource = classifyGuestSessionRefusalSource(
       response.status,
-      upstreamFailure,
+      response.headers?.get?.(GUEST_SESSION_REFUSAL_HEADER),
+      errorBody?.code,
     );
+    const message = `guest-session request failed: ${response.status} ${response.statusText}${describeUpstreamFailure(upstreamFailure)}`;
+    throw refusalSource === "revoked"
+      ? new GuestSessionRevokedError(message, response.status, upstreamFailure)
+      : new GuestSessionRequestError(
+          message,
+          response.status,
+          upstreamFailure,
+          undefined,
+          refusalSource,
+        );
   }
 
   let session: GuestSession;
