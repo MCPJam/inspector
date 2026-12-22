@@ -1041,6 +1041,7 @@ export function NewSwarmRunningStep({
     ["failed", "partial", "rate_limited", "stale"].includes(run.status),
   );
   const stopRequestedRef = useRef(false);
+  const accountLimitRef = useRef(false);
 
   // Read through a ref so the effect below depends on `allTerminal` alone:
   // re-running it because a callback's identity changed would clear the
@@ -1071,9 +1072,13 @@ export function NewSwarmRunningStep({
     if (!completionAnnouncedRef.current) {
       completionAnnouncedRef.current = true;
       callbacksRef.current.onRunsComplete?.();
-      // A stopped wave already said so ("Run stopped"); calling it complete
-      // would contradict the viewer's own action.
-      if (!stopRequestedRef.current && !cancellationRequested)
+      // A stopped wave already said so ("Run stopped" or LimitNotice); calling
+      // it complete would contradict the stopped state.
+      if (
+        !stopRequestedRef.current &&
+        !cancellationRequested &&
+        !accountLimitRef.current
+      )
         toast.success("Swarm complete!");
     }
     const timer = window.setTimeout(() => {
@@ -1284,6 +1289,7 @@ export function NewSwarmRunningStep({
       heldCredits: held === 0 ? null : { count: held },
     };
   }, [snapshots, stoppedRunIds]);
+  accountLimitRef.current = accountLimit !== null;
 
   // Sponsored conversations that ended because MCPJam's platform could not pay
   // for them. Kept apart from the account limit above: nothing here is lifted
