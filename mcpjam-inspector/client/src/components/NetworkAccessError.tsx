@@ -14,9 +14,7 @@ export function NetworkAccessError() {
   const hostname = window.location.hostname || "";
   const port =
     window.location.port ||
-    (window.location.host?.includes(":")
-      ? window.location.host.split(":").pop()
-      : "") ||
+    window.location.host?.match(/:(\d+)$/)?.[1] ||
     "";
   const localhostLabel = port ? `localhost:${port}` : "localhost";
   const localhostUrl = `http://${localhostLabel}${window.location.pathname ?? ""}${window.location.search ?? ""}${window.location.hash ?? ""}`;
