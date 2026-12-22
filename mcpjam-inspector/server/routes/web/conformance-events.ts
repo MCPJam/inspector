@@ -1,0 +1,58 @@
+import { Hono, type Context } from "hono";
+import type { MCPServerConfig } from "@mcpjam/sdk";
+import {
+  assertBearerToken,
+  handleRoute,
+  parseWithSchema,
+  readJsonBody,
+  type WebRouteError,
+} from "./auth.js";
+import { createConformanceFetch } from "../shared/conformance.js";
+import {
+  eventsConformanceBodySchema,
+  executeHostedEventsConformance,
+} from "../shared/conformance-events.js";
+
+export interface EventsConformanceWebDeps {
+  resolveHostedServerConfig: (
+    c: Context,
+    bearerToken: string,
+    body: Record<string, unknown>,
+  ) => Promise<MCPServerConfig>;
+  toWebError: (error: unknown) => WebRouteError;
+}
+
+export function createEventsConformanceWebRoute(
+  deps: EventsConformanceWebDeps,
+): Hono {
+  const route = new Hono();
+
+  route.post("/", async (c) =>
+    handleRoute(c, async () => {
+      const bearerToken = assertBearerToken(c);
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const serverConfig = await deps.resolveHostedServerConfig(
+        c,
+        bearerToken,
+        body,
+      );
+      const parsed = parseWithSchema(eventsConformanceBodySchema, body);
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, c.req.raw.signal]);
+      const guardedFetch = createConformanceFetch("Events trigger URL");
+      try {
+        const result = await executeHostedEventsConformance({
+          serverConfig,
+          body: parsed,
+          signal,
+          triggerFetch: guardedFetch,
+        });
+        return { success: true, result };
+      } catch (error) {
+        throw deps.toWebError(error);
+      }
+    }),
+  );
+
+  return route;
+}
