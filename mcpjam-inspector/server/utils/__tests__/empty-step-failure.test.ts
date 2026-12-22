@@ -36,9 +36,9 @@ import { handleMCPJamFreeChatModel } from "../mcpjam-stream-handler";
 import {
   createEmptyTurnWatcher,
   describeEmptyStepFailure,
-  EMPTY_STEP_SENTINEL,
   isMcpjamOwnedEmptyStep,
 } from "../empty-step-failure";
+import { EMPTY_STEP_SENTINEL, FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 let lastExecution: Promise<void> | null = null;
@@ -110,6 +110,7 @@ const sseOf = (events: unknown[]) =>
 async function runTurn(
   chunks: unknown[],
   messages: unknown[] = [{ role: "user", content: "Hi." }],
+  failureReporter?: ReturnType<typeof vi.fn>,
 ): Promise<{
   events: EngineErrorEvent[];
   spans: EvalTraceSpan[];
@@ -121,6 +122,7 @@ async function runTurn(
   global.fetch = vi.fn().mockResolvedValue(sseOf(chunks));
   await handleMCPJamFreeChatModel({
     messages: messages as any,
+    failureReporter,
     modelId: "google/gemini-2.5-flash-lite",
     systemPrompt: "You are helpful",
     tools: {},
@@ -521,16 +523,42 @@ describe("a quiet finish after settled tool work ends the turn normally", () => 
     expect(settledWithError).toEqual([true]);
   });
 
+  const stopWithUsage = {
+    ...finishChunk("stop"),
+    totalUsage: { inputTokens: 7, outputTokens: 21, totalTokens: 28 },
+  };
+  const whitespaceOnly = [
+    { type: "text-delta", id: "t", delta: "  " },
+    stopWithUsage,
+  ];
   const reasoningOnly = [
     { type: "reasoning-start", id: "r" },
     { type: "reasoning-delta", id: "r", delta: "internal reasoning" },
     { type: "reasoning-end", id: "r" },
-    { type: "text-delta", id: "t", delta: "  " },
-    {
-      ...finishChunk("stop"),
-      totalUsage: { inputTokens: 7, outputTokens: 21, totalTokens: 28 },
-    },
+    ...whitespaceOnly,
   ];
+
+  it.each([
+    { reply: "an empty step", chunks: [stopWithUsage] },
+    { reply: "whitespace", chunks: whitespaceOnly },
+    { reply: "reasoning", chunks: reasoningOnly },
+  ])("fails a reply containing only $reply after an MCP error without reporting an incident", async ({ chunks }) => {
+    const report = vi.fn();
+    const { events, settledWithError } = await runTurn(
+      chunks,
+      historyWithToolResult({ type: "json", value: { isError: true } }),
+      report,
+    );
+    expect(settledWithError).toEqual([true]);
+    expect(events[0].message).toBe(FAILED_TOOL_EMPTY_STEP);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("accepts a whitespace-only stop only after a successful tool", async () => {
+    expect((await runTurn(whitespaceOnly)).settledWithError).toEqual([true]);
+    const history = historyWithToolResult({ type: "json", value: { isError: false } });
+    expect((await runTurn(whitespaceOnly, history)).settledWithError).toEqual([false]);
+  });
 
   it("reports a reasoning-only reply after a failed tool to chat and the engine", async () => {
     const { events, settledWithError } = await runTurn(
@@ -786,6 +814,21 @@ describe("createEmptyTurnWatcher (direct BYOK turns)", () => {
     expect(afterTools(false, true)).toBeUndefined();
   });
 
+  it("treats whitespace as empty and preserves the direct tool outcome", () => {
+    const step = [
+      { type: "start-step" },
+      { type: "text-delta", id: "t", delta: "  " },
+    ];
+    expect(watch(step, "stop")).toContain(EMPTY_STEP_SENTINEL);
+    expect(watch(step, "stop", true)).toBeUndefined();
+    expect(watch([
+      { type: "start-step" },
+      { type: "tool-output-available", toolCallId: "c1", output: { isError: true } },
+      { type: "finish-step" },
+      ...step,
+    ], "stop")).toBe(FAILED_TOOL_EMPTY_STEP);
+  });
+
   it("reports reasoning without an answer after a direct tool error", () => {
     expect(watch([
       { type: "start-step" },
@@ -815,7 +858,7 @@ describe("createEmptyTurnWatcher (direct BYOK turns)", () => {
       "stop",
     );
 
-    expect(message).toContain("finishReason: stop");
+    expect(message).toBe(FAILED_TOOL_EMPTY_STEP);
   });
 
   it("passes a quiet `stop` after a tool came back, in this stream or before it", () => {

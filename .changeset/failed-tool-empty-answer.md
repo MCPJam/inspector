@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Show a retryable chat error when a tool fails and the model returns only reasoning.
+Show a chat error when a failed tool call leaves the user without an answer. Treat whitespace-only replies consistently in hosted and direct chat.

@@ -1,3 +1,4 @@
+import { FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import type { TurnAuthorization } from "../turn-authorization.js";
 import {
   createUIMessageStream,
@@ -412,7 +413,9 @@ export function streamDirectChatWithLiveTrace(options: {
             // swallow it.
             emptyStepFailed = true;
             emitError(writer, emptyTurnMessage);
-            report(new Error(emptyTurnMessage), "empty-step");
+            if (emptyTurnMessage !== FAILED_TOOL_EMPTY_STEP) {
+              report(new Error(emptyTurnMessage), "empty-step");
+            }
             continue;
           }
           const outgoing = withMcpToolOriginChunkMetadata(

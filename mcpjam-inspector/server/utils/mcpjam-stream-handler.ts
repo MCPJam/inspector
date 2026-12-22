@@ -5459,11 +5459,11 @@ async function processOneStep(ctx: StepContext): Promise<{
   const toolOutcome = noAnswer
     ? promptToolOutcome(messageHistory, traceTurn.promptMessageStartIndex)
     : "none";
-  const reasoningAfterFailure =
-    toolOutcome === "failed" &&
-    contentParts.some((part) => part.type === "reasoning");
+  const failedToolWithoutAnswer = toolOutcome === "failed";
+  const emptyStep =
+    noAnswer && !contentParts.some((part) => part.type === "reasoning");
   const quietFinishAfterToolCall =
-    contentParts.length === 0 &&
+    emptyStep &&
     toolInputErrors.length === 0 &&
     harnessSpanMeta.finishReason === "stop" &&
     toolOutcome === "settled";
@@ -5485,8 +5485,7 @@ async function processOneStep(ctx: StepContext): Promise<{
   // agentic loop reads as `settledWithError`.
   if (
     !suppressedToolsForNoToolStep &&
-    (reasoningAfterFailure ||
-      (contentParts.length === 0 && !quietFinishAfterToolCall))
+    (failedToolWithoutAnswer || (emptyStep && !quietFinishAfterToolCall))
   ) {
     const emptyStepFacts: EmptyStepFacts = {
       finishReason: harnessSpanMeta.finishReason,
@@ -5494,12 +5493,12 @@ async function processOneStep(ctx: StepContext): Promise<{
       unfinishedToolNames,
       outputTokens: stepUsage?.outputTokens,
     };
-    const emptyStepMessage = reasoningAfterFailure
+    const emptyStepMessage = failedToolWithoutAnswer
       ? FAILED_TOOL_EMPTY_STEP
       : describeEmptyStepFailure(emptyStepFacts);
     const emptyStepNormalized = describeError(emptyStepMessage);
     const emptyStepOwnedByMcpjam =
-      !reasoningAfterFailure && isMcpjamOwnedEmptyStep(emptyStepFacts);
+      !failedToolWithoutAnswer && isMcpjamOwnedEmptyStep(emptyStepFacts);
     traceTurn.failure = partialTurn.turnFailure(turnMs(llmEndAbs), "provider_empty_response");
     pushBackendStepLlmFailureSpans(
       traceTurn.turnSpans,
@@ -5530,7 +5529,8 @@ async function processOneStep(ctx: StepContext): Promise<{
     // Same silent-cancel guard as the sites above: an empty step that lands
     // after the signal fired belongs to a turn the client already cancelled,
     // and must not inflate the operation-failure rate.
-    const emptyStepReport = abortSignal?.aborted
+    // A failed tool explains the missing answer without a platform incident.
+    const emptyStepReport = abortSignal?.aborted || failedToolWithoutAnswer
       ? undefined
       : failureReporter({
           message: "[mcpjam-stream-handler] backend step returned no content",

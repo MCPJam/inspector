@@ -450,7 +450,7 @@ function summarizeEmptyModelResponse(message: unknown): FormattedError | null {
     return {
       message: FAILED_TOOL_NO_ANSWER,
       code: "tool_failed_no_answer",
-      isRetryable: true,
+      isRetryable: false,
     };
   }
   const sentinel = EMPTY_STEP_SENTINEL;

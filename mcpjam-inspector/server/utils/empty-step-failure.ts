@@ -82,18 +82,6 @@ export function promptToolOutcome(
 }
 
 /**
- * The sentence every empty-step failure opens with, verbatim.
- *
- * This family is classified BY TEXT: `describe.ts`'s inspector-sentinel sniff
- * matches it to `provider/empty_response` ("The model returned no response, so
- * the turn could not complete"), and the eval runner's own fallback in
- * `drive-hosted-eval-turn.ts` emits the identical sentence when the engine
- * reported nothing structured. So detail is APPENDED to this prefix, never
- * substituted for it — a message that explains itself must stay classifiable.
- */
-export { EMPTY_STEP_SENTINEL };
-
-/**
  * Explain a step that produced zero content parts.
  *
  * A step that emits no text, no reasoning and no tool call has failed at the
@@ -334,9 +322,8 @@ export function createEmptyTurnWatcher(options: {
     },
     failureFor(finishChunk) {
       if (!sawStep || sawError || stepHasContent) return undefined;
-      if (stepHasReasoning) {
-        return toolOutcome === "failed" ? FAILED_TOOL_EMPTY_STEP : undefined;
-      }
+      if (toolOutcome === "failed") return FAILED_TOOL_EMPTY_STEP;
+      if (stepHasReasoning) return undefined;
       const finishReason = normalizeFinishReason(
         (finishChunk as { finishReason?: unknown }).finishReason,
       );

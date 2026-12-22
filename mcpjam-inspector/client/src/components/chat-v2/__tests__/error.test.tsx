@@ -29,7 +29,7 @@ beforeEach(() => {
   });
 });
 
-it("offers Retry in the existing ErrorBox after a tool fails without an answer", () => {
+it("shows a non-retryable error in ErrorBox after a tool fails without an answer", () => {
   const formatted = formatErrorMessage(new Error(FAILED_TOOL_EMPTY_STEP));
   if (!formatted) throw new Error("Expected a formatted chat error");
   expect(formatted.code).toBe("tool_failed_no_answer");
@@ -37,8 +37,7 @@ it("offers Retry in the existing ErrorBox after a tool fails without an answer",
   render(<ErrorBox {...formatted} onRetry={onRetry} />);
   expect(screen.getByText(/The tool call failed and the model returned no answer/)).toBeInTheDocument();
   expect(screen.queryByText(/Backend step returned/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect(onRetry).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 describe("ErrorBox hosted ChatGPT refusal", () => {
