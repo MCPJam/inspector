@@ -1,12 +1,4 @@
-/**
- * Unified billing, quota, budget, and rate-limit refusal contract (v2).
- *
- * Generalizes `SpendRecovery` (v1) from `mcpjam-backend/convex/lib/spendRecovery.ts`
- * so every backend gate emits structured facts + recovery metadata, and every
- * surface (Web dialog/banner/inline/toast, CLI, Public API, MCP) renders from
- * the same contract without regex-parsing prose.
- */
-
+/** Unified billing, quota, budget, and rate-limit refusal contract (v2). */
 import {
   buildLimitCopyMessage,
   buildMemberBaseSummary,
@@ -26,51 +18,20 @@ export type LimitRefusalCategory =
   | "account_access";
 
 export type LimitRefusalAction =
-  | "upgrade_plan"
-  | "see_plans"
-  | "buy_credits"
-  | "update_card"
-  | "turn_on_auto_reload"
-  | "raise_budget"
-  | "view_usage"
-  | "ask_owner"
-  | "copy_message"
-  | "use_byok"
-  | "switch_harness"
-  | "sign_in"
-  | "contact_support"
-  | "retry_after_wait";
+  | "upgrade_plan" | "see_plans" | "buy_credits" | "update_card"
+  | "turn_on_auto_reload" | "raise_budget" | "view_usage"
+  | "ask_owner" | "copy_message" | "use_byok" | "switch_harness"
+  | "sign_in" | "contact_support" | "retry_after_wait";
 
-export type LimitRefusalActor =
-  | "caller"
-  | "owner_or_admin"
-  | "time"
-  | "support";
-
+export type LimitRefusalActor = "caller" | "owner_or_admin" | "time" | "support";
 export type LimitNoticeSurface = "dialog" | "banner" | "inline" | "toast";
-
-export type LimitActivity =
-  | "playground"
-  | "evaluate"
-  | "swarms"
-  | "insights"
-  | "general";
-
-export type LimitViewerPlan =
-  | "guest"
-  | "free"
-  | "pro"
-  | "team"
-  | "enterprise";
-
+export type LimitActivity = "playground" | "evaluate" | "swarms" | "insights" | "general";
+export type LimitViewerPlan = "guest" | "free" | "pro" | "team" | "enterprise";
 export type LimitViewerRole = "owner" | "admin" | "member" | "guest";
 
 export interface LimitSetterAttribution {
-  /** Display name of the teammate who configured the limit (e.g. spend budget). */
   name: string;
-  /** 1-2 character avatar initials. */
   initials: string;
-  /** Formatted date label (e.g. "Dec 1"). */
   setAtLabel: string;
 }
 
@@ -81,11 +42,8 @@ export interface LimitFacts {
   used?: number;
   cap?: number;
   unit?: string;
-  /** Epoch ms when the quota/credits reset. */
   resetAt?: number;
-  /** Cooldown duration in ms; Retry stays disabled until elapsed. */
   retryAfterMs?: number;
-  /** Real Convex schema metadata (`spendBudgetUpdatedByUserId`, `spendBudgetUpdatedAt`). */
   setBy?: LimitSetterAttribution;
 }
 
@@ -101,12 +59,9 @@ export interface LimitRecovery {
 
 export interface LimitRefusal {
   version: 2;
-  /** Exact machine cause (e.g. `credits_exhausted`, `mcpjam_rate_limit`, `native_harness_trial_exhausted`). */
   code: string;
   category: LimitRefusalCategory;
-  /** Plain-language title naming what stopped. */
   title: string;
-  /** Plain-language 1-2 sentence summary with numbers and reset/wait timing. */
   summary: string;
   facts?: LimitFacts;
   recovery: LimitRecovery;
@@ -116,7 +71,6 @@ export interface LimitViewerContext {
   plan: LimitViewerPlan;
   role: LimitViewerRole;
   activity: LimitActivity;
-  /** Optional organization ID used to build org-scoped billing/plans routes. */
   organizationId?: string;
   /** Runtime flag from billing status; gates `Buy credits`. */
   topUpEligible?: boolean;
