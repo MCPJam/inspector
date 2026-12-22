@@ -4,7 +4,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
 } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@mcpjam/design-system/alert";
+import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { ErrorCard } from "@/components/ui/error-card";
 import { UPSTREAM_ERROR_PAGE_CODE } from "./shared/chat-helpers";
@@ -665,9 +665,7 @@ export function ErrorBox({
   const isRateLimit =
     !isAuthError &&
     !isMCPJamModelLimit &&
-    !canTopUp &&
-    !onTopUp &&
-    !askAdminToTopUp &&
+    !canTopUp && !onTopUp && !askAdminToTopUp && !onSignInAndSend &&
     (_statusCode === 429 ||
       refusalCode === "rate_limit_exceeded" ||
       /\brate limit\b|too many requests/i.test(`${message} ${errorDetails ?? ""}`));
