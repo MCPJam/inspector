@@ -302,13 +302,25 @@ const ACTION_REQUIRED_BILLING_CODES: ReadonlySet<string> = new Set([
   "auto_topup_declined",
   "spend_budget_reached",
   "user_rate_limit",
+  "organization_spend_budget_reached",
+  "credits_exhausted",
+  "insufficient_credits",
 ]);
 
 const ACTION_REQUIRED_PRIMARY_ACTIONS: ReadonlySet<string> = new Set([
+  "upgrade_plan",
+  "see_plans",
+  "buy_credits",
+  "update_card",
+  "turn_on_auto_reload",
+  "raise_budget",
+  "view_usage",
+  "ask_owner",
+  "sign_in",
+  "contact_support",
   "upgrade",
   "top_up",
   "update_payment",
-  "contact_support",
   "sign_up",
   "open_billing",
 ]);
@@ -322,6 +334,7 @@ function isActionRequiredBillingStop(error: PlatformApiError): boolean {
     !Array.isArray(details.refusal)
       ? (details.refusal as {
           code?: unknown;
+          facts?: { retryAfterMs?: unknown };
           recovery?: { primaryAction?: unknown };
         })
       : undefined;
@@ -329,22 +342,27 @@ function isActionRequiredBillingStop(error: PlatformApiError): boolean {
     typeof structured?.recovery?.primaryAction === "string"
       ? structured.recovery.primaryAction
       : undefined;
-  if (primaryAction === "wait") return false;
+  if (primaryAction === "retry_after_wait" || primaryAction === "wait") {
+    return false;
+  }
+  const hasPositiveRetryDelay =
+    (typeof error.retryAfter === "number" && error.retryAfter > 0) ||
+    (typeof details.retryAfterMs === "number" && details.retryAfterMs > 0) ||
+    (typeof structured?.facts?.retryAfterMs === "number" &&
+      structured.facts.retryAfterMs > 0);
+  if (details.isRetryable === true || hasPositiveRetryDelay) {
+    return false;
+  }
   if (primaryAction && ACTION_REQUIRED_PRIMARY_ACTIONS.has(primaryAction)) {
     return true;
   }
-  const code =
-    typeof details.code === "string"
-      ? details.code
-      : typeof structured?.code === "string"
-        ? structured.code
-        : undefined;
-  if (code && ACTION_REQUIRED_BILLING_CODES.has(code)) {
-    return (
-      details.isRetryable === false ||
-      (error.retryAfter === undefined &&
-        !(typeof details.retryAfterMs === "number" && details.retryAfterMs > 0))
-    );
+  for (const candidate of [details.reason, details.code, structured?.code]) {
+    if (
+      typeof candidate === "string" &&
+      ACTION_REQUIRED_BILLING_CODES.has(candidate.toLowerCase())
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -388,23 +406,13 @@ export function toCliError(
     if (refusal) {
       const skipWaitHint =
         isActionRequiredBillingStop(error) && error.message.trim().length > 0;
-      const hasStructuredRefusal =
-        error.details?.refusal &&
-        typeof error.details.refusal === "object" &&
-        !Array.isArray(error.details.refusal) &&
-        (error.details.refusal as { version?: unknown }).version === 2;
       return cliError(
         error.code,
         skipWaitHint
           ? error.message
           : `${error.message} ${platformRefusalHint(refusal)}`,
         1,
-        withRequestId(
-          hasStructuredRefusal
-            ? { ...(error.details ?? {}), platformRefusal: refusal }
-            : { ...(error.details ?? {}), refusal },
-          error.requestId,
-        ),
+        withRequestId({ ...(error.details ?? {}), refusal }, error.requestId),
       );
     }
     const hint = feedbackHint(error, context.command);
