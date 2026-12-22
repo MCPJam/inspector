@@ -447,6 +447,7 @@ describe("a quiet finish after settled tool work ends the turn normally", () => 
    *  `buildMcpToolResultMessage`: a real reply is `content`, never `error-`. */
   const historyWithToolResult = (
     output: Record<string, unknown> = { type: "content", value: [] },
+    result?: Record<string, unknown>,
   ) => [
     { role: "user", content: "Draw three boxes." },
     {
@@ -468,6 +469,7 @@ describe("a quiet finish after settled tool work ends the turn normally", () => 
           toolCallId: "call_1",
           toolName: "create_view",
           output,
+          ...(result && { result }),
         },
       ],
     },
@@ -547,6 +549,27 @@ describe("a quiet finish after settled tool work ends the turn normally", () => 
     expect(writeChunk).toHaveBeenCalledWith(
       expect.objectContaining({ type: "finish", finishReason: "error" }),
     );
+  });
+
+  it.each([true, false])(
+    "checks isError=%s on a returned MCP result before accepting reasoning alone",
+    async (isError) => {
+      const { events, settledWithError } = await runTurn(
+        reasoningOnly,
+        historyWithToolResult({ type: "json", value: { content: [], isError } }),
+      );
+      expect(settledWithError).toEqual([isError]);
+      if (isError) expect(events[0].message).toContain("The tool call failed");
+      else expect(events).toEqual([]);
+    },
+  );
+
+  it("checks the raw MCP result when the model only receives content", async () => {
+    const { events } = await runTurn(
+      reasoningOnly,
+      historyWithToolResult({ type: "content", value: [] }, { isError: true }),
+    );
+    expect(events[0].message).toContain("The tool call failed");
   });
 
   it("allows reasoning after a tool returned a result", async () => {
@@ -743,6 +766,24 @@ describe("createEmptyTurnWatcher (direct BYOK turns)", () => {
     );
 
     expect(message).toContain("started a call to `create_view`");
+  });
+
+  it("checks returned MCP errors without discarding successful direct results", () => {
+    const afterTools = (...errors: boolean[]) =>
+      watch([
+        { type: "start-step" },
+        ...errors.map((isError, index) => ({
+          type: "tool-output-available",
+          toolCallId: String(index),
+          output: { content: [], isError },
+        })),
+        { type: "finish-step" },
+        { type: "start-step" },
+        { type: "reasoning-delta", id: "r", delta: "hm" },
+      ], "stop");
+    expect(afterTools(true)).toContain("The tool call failed");
+    expect(afterTools(true, false)).toBeUndefined();
+    expect(afterTools(false, true)).toBeUndefined();
   });
 
   it("reports reasoning without an answer after a direct tool error", () => {

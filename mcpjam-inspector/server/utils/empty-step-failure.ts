@@ -14,6 +14,15 @@ import { EMPTY_STEP_SENTINEL, FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step
 
 type PromptToolOutcome = "none" | "failed" | "settled";
 
+function isMcpToolError(result: unknown): boolean {
+  return (
+    result !== null &&
+    typeof result === "object" &&
+    "isError" in result &&
+    result.isError === true
+  );
+}
+
 /**
  * One successful tool can supply the answer even if another tool failed.
  *
@@ -30,11 +39,8 @@ type PromptToolOutcome = "none" | "failed" | "settled";
  * whether any call is genuinely DONE. A call with no result is a turn still
  * mid-flight, which must not excuse an empty step.
  *
- * An `error-` output does NOT count. A tool that threw, or one auto-denied by
- * policy, is the model TRYING to act and being refused — the opposite of
- * having acted — so "every tool failed, then the model said nothing" stays a
- * failure. A domain error from a server that did reply travels the ordinary
- * `content` shape and counts as the completed round-trip it is.
+ * MCP can report failure in a normal response. Check the original result
+ * too, since projecting image content for the model drops the error flag.
  */
 export function promptToolOutcome(
   messageHistory: ModelMessage[],
@@ -60,7 +66,11 @@ export function promptToolOutcome(
         if (part?.type !== "tool-result") continue;
         if (!toolCallIds.has(part.toolCallId)) continue;
         const outputType = part.output?.type;
-        if (typeof outputType === "string" && outputType.startsWith("error-")) {
+        if (
+          (typeof outputType === "string" && outputType.startsWith("error-")) ||
+          (outputType === "json" && isMcpToolError(part.output.value)) ||
+          isMcpToolError(part.result)
+        ) {
           outcome = "failed";
           continue;
         }
@@ -313,7 +323,9 @@ export function createEmptyTurnWatcher(options: {
           stepHasContent = true;
           return;
         case "tool-output-available":
-          toolOutcome = "settled";
+          if (toolOutcome !== "settled") {
+            toolOutcome = isMcpToolError(chunk.output) ? "failed" : "settled";
+          }
           stepHasContent = true;
           return;
         default:
