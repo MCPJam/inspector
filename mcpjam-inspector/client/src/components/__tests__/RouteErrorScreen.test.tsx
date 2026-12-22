@@ -151,11 +151,15 @@ describe("RouteErrorScreen", () => {
       await screen.findByRole("button", { name: "Downloading…" }),
     ).toBeDisabled();
 
+    const announcement = screen.getByRole("status");
+    expect(announcement).toBeEmptyDOMElement();
+    expect(announcement).toHaveAttribute("aria-live", "polite");
     const [[notify]] = update.onUpdateStatus.mock.calls;
     act(() => notify({ kind: "downloaded", version: "3.33.0" }));
     expect(
       screen.getByRole("button", { name: "Relaunch to update" }),
     ).toBeEnabled();
+    expect(announcement).toHaveTextContent("Update ready. Relaunch to update.");
     expect(update.restartAndInstall).not.toHaveBeenCalled();
     unmount();
     expect(update.removeUpdateStatusListener).toHaveBeenCalledOnce();

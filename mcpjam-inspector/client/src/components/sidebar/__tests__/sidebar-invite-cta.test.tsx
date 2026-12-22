@@ -494,6 +494,7 @@ describe("sidebar update pill", () => {
 
     renderSidebar();
 
+    expect(screen.getByRole("status")).toHaveTextContent("Update ready.");
     const button = screen.getByRole("button", { name: "Relaunch to update" });
     expect(button.textContent).toBe("");
     expect(button).toHaveAttribute("title", "Relaunch to update");
@@ -513,6 +514,7 @@ describe("sidebar update pill", () => {
 
     renderSidebar();
 
+    expect(screen.getByRole("status")).toHaveTextContent("Update ready.");
     const button = screen.getByRole("button", { name: "Relaunch to update" });
     expect(button).toHaveTextContent("Relaunch to update");
     expect(button).toHaveClass("w-full");

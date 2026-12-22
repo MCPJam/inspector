@@ -29,7 +29,6 @@ export function DesktopUpdateButton({
     retryUpdate,
     restartAndInstall,
   } = useUpdateNotification();
-  if (status.kind === "idle") return null;
 
   const collapsed = layout === "collapsed";
   const busy =
@@ -46,7 +45,7 @@ export function DesktopUpdateButton({
     } else restartAndInstall();
   };
 
-  const button = (
+  const button = status.kind !== "idle" && (
     <Button
       size={collapsed ? "icon" : layout === "sidebar" ? "sm" : "default"}
       variant={layout === "error" ? "contrast" : "default"}
@@ -74,10 +73,22 @@ export function DesktopUpdateButton({
       {!collapsed && label}
     </Button>
   );
-  if (layout === "error") return button;
   return (
-    <div className={cn("pt-2", collapsed ? "flex justify-center" : "px-3")}>
-      {button}
-    </div>
+    <>
+      <span role="status" aria-live="polite" className="sr-only">
+        {status.kind === "downloaded" && !restartRequested
+          ? "Update ready. Relaunch to update."
+          : null}
+      </span>
+      {layout === "error"
+        ? button
+        : button && (
+            <div
+              className={cn("pt-2", collapsed ? "flex justify-center" : "px-3")}
+            >
+              {button}
+            </div>
+          )}
+    </>
   );
 }
