@@ -4142,13 +4142,14 @@ async function processOneStep(ctx: StepContext): Promise<{
   // evals) still wins.
   const toolChoice = isFinalStep ? ("none" as const) : undefined;
   const callerToolChoice = ctx.extraBodyFields?.toolChoice;
-  const enforceNoToolExecutionOnFinalStep =
-    Boolean(isFinalStep) &&
-    (callerToolChoice === undefined ||
-      callerToolChoice === "none" ||
-      (typeof callerToolChoice === "object" &&
-        callerToolChoice !== null &&
-        (callerToolChoice as { type?: unknown }).type === "none"));
+  const isCallerToolChoiceNone =
+    callerToolChoice === "none" ||
+    (typeof callerToolChoice === "object" &&
+      callerToolChoice !== null &&
+      (callerToolChoice as { type?: unknown }).type === "none");
+  const isAutomaticFinalStep =
+    Boolean(isFinalStep) && callerToolChoice === undefined;
+  const enforceNoToolExecution = isAutomaticFinalStep || isCallerToolChoiceNone;
 
   const { abortSignal } = ctx;
   if (abortSignal?.aborted) {
@@ -4342,6 +4343,7 @@ async function processOneStep(ctx: StepContext): Promise<{
                 ),
               }
             : {}),
+          ...(isAutomaticFinalStep ? { isFinalStep: true } : {}),
           ...(extraBodyFields ?? {}),
           ...journeyStepFields(extraBodyFields, stepIndex),
           // A hosted eval's own `toolChoice` rides in `extraBodyFields`.
@@ -4664,7 +4666,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           emittedBrowserOutput = true;
         },
         toolProvider,
-        enforceNoToolExecutionOnFinalStep,
+        enforceNoToolExecution,
       ),
     canRetry: () => !emittedBrowserOutput,
     retry: (error) =>
@@ -4687,7 +4689,8 @@ async function processOneStep(ctx: StepContext): Promise<{
   } = streamResult.value;
   const llmEndAbs = Date.now();
   const needsDeferredStepLimitNoteCompaction =
-    enforceNoToolExecutionOnFinalStep &&
+    Boolean(isFinalStep) &&
+    enforceNoToolExecution &&
     suppressedToolCalls &&
     contentParts.length === 0;
   const assistantParts = needsDeferredStepLimitNoteCompaction
@@ -4770,15 +4773,16 @@ async function processOneStep(ctx: StepContext): Promise<{
     return gateToolsToAdvertisedSubset(tracedTools, () => callable);
   };
 
-  // On the final answer-only step, never execute tools even if the model still
+  // On any step with no-tool enforcement (automatic final step or explicit
+  // caller `toolChoice: "none"`), never execute tools even if the model still
   // emitted one (for example, when /stream omits toolChoice "none" for Claude
   // to preserve thinking-block tool signatures).
-  const finalStepSuppressedTools =
-    enforceNoToolExecutionOnFinalStep &&
+  const suppressedToolsForNoToolStep =
+    enforceNoToolExecution &&
     (suppressedToolCalls || hasUnresolvedToolCalls(messageHistory));
 
   // Check for unresolved tool calls and execute them
-  if (!finalStepSuppressedTools && hasUnresolvedToolCalls(messageHistory)) {
+  if (!suppressedToolsForNoToolStep && hasUnresolvedToolCalls(messageHistory)) {
     // We only pause when at least one unresolved tool call actually needs
     // approval this turn (`toolCallNeedsApproval`): a tool whose declaration
     // says so. Meta-tools declare `never` — gating progressive discovery
@@ -5406,7 +5410,7 @@ async function processOneStep(ctx: StepContext): Promise<{
   if (
     contentParts.length === 0 &&
     !quietFinishAfterToolCall &&
-    !finalStepSuppressedTools
+    !suppressedToolsForNoToolStep
   ) {
     const emptyStepFacts: EmptyStepFacts = {
       finishReason: harnessSpanMeta.finishReason,
@@ -5524,7 +5528,7 @@ async function processOneStep(ctx: StepContext): Promise<{
   const hasStepText = assistantParts.some(
     (part) => part.type === "text" && part.text.trim().length > 0,
   );
-  if (finalStepSuppressedTools && !hasStepText) {
+  if (Boolean(isFinalStep) && suppressedToolsForNoToolStep && !hasStepText) {
     const noteParts = needsDeferredStepLimitNoteCompaction
       ? hostedContextCompaction.completeHostedContextCompactionStep({
           context: ctx,
@@ -5579,20 +5583,24 @@ async function processOneStep(ctx: StepContext): Promise<{
   );
   emitTraceSnapshot(writer, messageHistory, tools, traceTurn);
 
-  if (finalStepSuppressedTools) {
+  if (suppressedToolsForNoToolStep) {
+    const suppressedFinishReason = isFinalStep ? "length" : "stop";
     writer.write(
       createClientFinishChunk(
         finishChunk
-          ? ({ ...finishChunk, finishReason: "length" } as UIMessageChunk)
+          ? ({
+              ...finishChunk,
+              finishReason: suppressedFinishReason,
+            } as UIMessageChunk)
           : null,
         traceTurn,
-        "length",
+        suppressedFinishReason,
       ),
     );
     return {
       shouldContinue: false,
       didEmitFinish: true,
-      modelFinishReason: "length",
+      modelFinishReason: suppressedFinishReason,
     };
   }
 
