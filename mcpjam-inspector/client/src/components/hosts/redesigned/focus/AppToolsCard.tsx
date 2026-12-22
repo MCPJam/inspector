@@ -26,15 +26,10 @@ function useSavedProfile(draft: Draft, savedDraft?: Draft) {
   return savedDraft ? savedDraft.mcpProfile : initial;
 }
 
-const excludedTemplateIds = new Set(["mcpjam"]);
-
-function useOtherClients() {
+function useCatalogSubjects() {
   const { catalog } = useHostCatalog();
   return useMemo(
-    () =>
-      catalog
-        ? buildPresetCompareEntries(catalog, { excludedTemplateIds }).subjects
-        : {},
+    () => (catalog ? buildPresetCompareEntries(catalog).subjects : {}),
     [catalog],
   );
 }
@@ -136,14 +131,14 @@ export function AppToolsCard({
   onDraftChange: DraftChange;
 }) {
   const stored = draft.mcpProfile?.apps?.appTools;
-  const others = useOtherClients();
+  const subjects = useCatalogSubjects();
   const saved = useSavedProfile(draft, savedDraft)?.apps?.appTools;
   const showMcpApps =
     stored?.mcpApps !== undefined ||
-    caniuseFieldHasPresetData(hostConfigField("appTools.mcpApps"), others);
+    caniuseFieldHasPresetData(hostConfigField("appTools.mcpApps"), subjects);
   const showWebmcp =
     stored?.webmcp !== undefined ||
-    caniuseFieldHasPresetData(hostConfigField("appTools.webmcp"), others);
+    caniuseFieldHasPresetData(hostConfigField("appTools.webmcp"), subjects);
   if (!showMcpApps && !showWebmcp) return null;
   return (
     <section
@@ -196,11 +191,11 @@ export function WebmcpCard({
   onDraftChange: DraftChange;
 }) {
   const stored = draft.mcpProfile?.webmcp;
-  const others = useOtherClients();
+  const subjects = useCatalogSubjects();
   const keepExplicit = useSavedProfile(draft, savedDraft)?.webmcp !== undefined;
   if (
     stored === undefined &&
-    !caniuseFieldHasPresetData(hostConfigField("webmcp"), others)
+    !caniuseFieldHasPresetData(hostConfigField("webmcp"), subjects)
   )
     return null;
   return (

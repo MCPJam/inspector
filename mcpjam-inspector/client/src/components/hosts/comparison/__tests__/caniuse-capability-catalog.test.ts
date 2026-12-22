@@ -13,6 +13,7 @@ import {
   getCaniuseSupportLabel,
   getCaniuseSupportLevel,
   caniuseFieldHasPresetData,
+  caniuseFieldsWithData,
   clientCompareFieldsWithData,
   publicCaniuseFieldsWithData,
 } from "../caniuse-capability-catalog";
@@ -609,13 +610,46 @@ describe("app tools and WebMCP rows", () => {
     }
   });
 
-  it("shows only the measured row once one client has a value", () => {
-    const measured = subjects({ apps: { appTools: { webmcp: false } } });
-    const shown = publicCaniuseFieldsWithData(measured);
-    expect(shown).toContain(hostConfigField("appTools.webmcp"));
-    expect(shown).not.toContain(hostConfigField("appTools.mcpApps"));
-    expect(shown).not.toContain(hostConfigField("webmcp"));
-  });
+  it.each([
+    { expected: [], profile: {} },
+    { expected: ["webmcp"], profile: { webmcp: true } },
+    {
+      expected: ["appTools.mcpApps"],
+      profile: { apps: { appTools: { mcpApps: false } } },
+    },
+    {
+      expected: ["appTools.webmcp"],
+      profile: { apps: { appTools: { webmcp: true } } },
+    },
+  ])(
+    "ignores MCPJam and shows only external measurements $expected",
+    ({ profile, expected }) => {
+      const { mcpjam, claude } = bundledHostCompatCatalog().hostsById;
+      const { subjects: presets } = buildPresetCompareEntries({
+        hostsById: {
+          mcpjam: {
+            ...mcpjam,
+            mcpProfile: {
+              profileVersion: 1,
+              webmcp: true,
+              apps: { appTools: { mcpApps: true, webmcp: false } },
+            },
+          },
+          claude: { ...claude, mcpProfile: { profileVersion: 1, ...profile } },
+        },
+      });
+      for (const visible of [
+        caniuseFieldsWithData,
+        publicCaniuseFieldsWithData,
+        clientCompareFieldsWithData,
+      ]) {
+        const fields = visible(presets);
+        expect(
+          ids.filter((id) => fields.includes(hostConfigField(id))),
+        ).toEqual(expected);
+      }
+    },
+  );
 
   it("reads absent as not yet tested, not unsupported", () => {
     const config = subjects()["preset:claude"]!.config;
