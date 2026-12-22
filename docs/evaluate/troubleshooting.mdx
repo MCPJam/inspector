@@ -44,9 +44,9 @@ Each heading is the message you see, or the symptom when there is no message.
   </Accordion>
 
   <Accordion title="This run reached its judge spending limit. Try again with a smaller judge model.">
-    **Cause:** the run hit its per-run judge spending cap (`judge_job_cap_reached`).
+    **Cause:** the run hit its per-run judge spending cap (`judge_job_cap_reached`). Judge budgets scale at $2 per iteration ($5 minimum): MCPJam-funded grading caps at $50 per run (shared across regrades), customer-funded grading has no $50 ceiling, and organization-owned provider keys have no per-run judge cap. Scores for iterations that already finished grading are preserved; only the remaining iterations stop with this error.
 
-    **Fix:** on a **Report only** judge, pick a smaller model on the **Goal completion** (**LLM as Judge**) card and click **Regrade all**. On a **Must pass** judge, pick a smaller judge model in **Suite settings** and start a new run.
+    **Fix:** on a **Report only** judge, pick a smaller model on the **Goal completion** (**LLM as Judge**) card and click **Regrade all**, or switch to an organization-owned provider key. On a **Must pass** judge, pick a smaller judge model in **Suite settings** and start a new run.
   </Accordion>
 
   <Accordion title="An SDK suite appeared twice after renaming it">
