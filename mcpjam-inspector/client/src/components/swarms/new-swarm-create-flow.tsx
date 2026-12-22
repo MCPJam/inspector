@@ -783,6 +783,10 @@ function NewSwarmCreateFlowSession({
               customized: true,
               stack: {
                 ...baseNext.stack,
+                serverAttachmentId:
+                  baseNext.stack.serverAttachmentId ??
+                  offerableAttachments[0]?._id ??
+                  null,
                 hostIds:
                   keptMcpjamHostIds.length > 0
                     ? keptMcpjamHostIds
