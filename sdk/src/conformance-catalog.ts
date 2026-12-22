@@ -264,7 +264,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-protocol-version-header-mismatch": {
     title: "Protocol Version Header Mismatch",
     description:
-      "A MCP-Protocol-Version header disagreeing with the request envelope is rejected with HTTP 400 and JSON-RPC -32020.",
+      "A MCP-Protocol-Version header disagreeing with the request envelope is rejected with HTTP 400 and JSON-RPC -32020, or -32022 from a server that doesn't support the header's revision.",
   },
   "modern-method-header-mismatch": {
     title: "Mcp-Method Header Mismatch",
@@ -419,7 +419,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-subscription-ack-precedes-notifications": {
     title: "Subscription Acknowledgement Ordering",
     description:
-      "A subscriptions/listen stream acknowledges before it emits any notification.",
+      "A subscriptions/listen stream acknowledges before it sends any other message carrying the subscription's ID.",
   },
   "modern-subscription-filter-and-tagging": {
     title: "Subscription Filtering And Tagging",
@@ -578,6 +578,11 @@ export const TASKS_CHECK_CATALOG = {
     title: "No Progress Or Logs On A Task's Listen Stream",
     description:
       "The server sends no progress or log notifications on a subscriptions/listen stream opened for a task.",
+  },
+  "tasks-undeclared-unknown-task-rejected": {
+    title: "Undeclared Request For An Unknown Task Rejected",
+    description:
+      "tasks/get, tasks/update and tasks/cancel sent WITHOUT the extension declaration for a task id the server never issued must be rejected with -32021 (Missing Required Client Capability) on HTTP 400. tasks/get may answer -32602 instead: the extension makes both errors a MUST there and does not order them. On tasks/update and tasks/cancel -32602 is only a SHOULD, so -32021 is required.",
   },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckInfo>;
 

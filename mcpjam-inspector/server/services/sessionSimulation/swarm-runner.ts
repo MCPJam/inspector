@@ -5,6 +5,7 @@ import { describeError, originOf, readTasksPolicy } from "@mcpjam/sdk";
 import {
   DEFAULT_BROWSER_HOST_CAPABILITIES,
   resolveBrowserHostCapabilities,
+  resolveBrowserWidgetSettings,
 } from "../../utils/browser-host-capabilities.js";
 import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
@@ -39,7 +40,10 @@ import type {
   ResolvedExecutionBudgets,
 } from "@mcpjam/sdk/contract";
 import { swarmRunBudgets } from "./swarm-run-budgets.js";
-import { buildSyntheticModelDefinition } from "../../utils/org-model-config.js";
+import {
+  buildSyntheticModelDefinition,
+  resolveHostModelDefinition,
+} from "../../utils/org-model-config.js";
 import {
   backendModelSelection,
   ModelResolutionRefusalError,
@@ -53,6 +57,7 @@ import {
 } from "../../utils/model-selection-settings.js";
 import type { ModelSelection } from "@mcpjam/sdk";
 import type { ModelDefinition } from "@/shared/types";
+import { swarmPreferenceBinding } from "./swarm-preferences.js";
 import {
   captureAndPersistWidgetSnapshotsForSession,
   runSyntheticHostSession,
@@ -216,31 +221,36 @@ export const MAX_CONCURRENT_HOSTS = MAX_CONCURRENT_TARGETS;
  * the selection decides the rail: `hosted` is marked hosted, and an explicit
  * `org` / `local` selection is marked `hosted: false` so it never matches the
  * hosted catalog first, executed with its provider-native id. A `local`
- * selection also names its provider. Without one (legacy snapshot), the
- * pinned `hosted` flag and id-based lookup apply exactly as before.
+ * selection also names its provider. For bare ids, consult the project's
+ * providers unless the snapshot pins hosted execution.
  *
  * An `org` selection's provider still comes from the id: the snapshot carries
  * the connection's row id, not its provider key, and mapping one to the other
  * is the backend resolver's job.
  */
-export function swarmTargetModelDefinition(
+export async function swarmTargetModelDefinition(
   target: Pick<
     PinnedHostExecutionSpec,
     "modelId" | "hosted" | "resolvedSelection"
   >,
-): ModelDefinition {
+  context?: { projectId: string; bearerToken: string },
+): Promise<ModelDefinition> {
   const selection = readStoredModelSelection(target.resolvedSelection);
   if (!selection || selection.modelId !== target.modelId.trim()) {
     // A STORED legacy selection means "own key only": `hosted: false` keeps
     // the id off MCPJam credits however it looks. An unlabelled snapshot keeps
     // its pinned routing provenance exactly as before.
     const legacy = readStoredLegacySelection(target.resolvedSelection);
-    return buildSyntheticModelDefinition(target.modelId, {
-      hosted:
-        legacy && legacy.modelId.trim() === target.modelId.trim()
-          ? false
-          : target.hosted,
+    const hosted = legacy?.modelId.trim() === target.modelId.trim()
+      ? false
+      : target.hosted;
+    if (hosted) return buildSyntheticModelDefinition(target.modelId, { hosted });
+    const definition = await resolveHostModelDefinition({
+      modelId: target.modelId,
+      projectId: context?.projectId,
+      auth: { bearerToken: context?.bearerToken },
     });
+    return hosted === false ? { ...definition, hosted } : definition;
   }
   const wireModelId = wireModelIdForSelection(selection);
   // Native deployment names need not identify their provider. Classify the saved canonical id.
@@ -347,7 +357,7 @@ export type JourneyManagerFactory = (
   host: PinnedHostExecutionSpec,
   hooks?: {
     /** Called once the factory starts waiting on the host's MCP servers. */
-    onConnecting?: () => void;
+    onConnecting?: (labels: string[]) => void;
     clientDriver?: Parameters<SimulationManagerFactory>[0];
   },
 ) => Promise<{
@@ -986,12 +996,13 @@ async function runJourneyFanOut(
       bearer = await getBearer();
       if (localHarness) assertLocalHarnessCapabilities({ builtInToolIds: target.builtInToolIds, browserToolPolicy: target.browserToolPolicy, computerEnvironmentId: target.computerEnvironment ? "configured" : undefined, harnessId: (target.agentLoop ?? target.harness) });
 
-      // Resolve the pinned target's modelId to a ModelDefinition once per target
-      // (catalog hits pass through; BYOK shapes get a derived provider). NEVER
-      // refetch the live host config — everything comes from the immutable
-      // snapshot. A model-less / unresolvable pinned spec throws HERE, before any
+      // Resolve the pinned id once per target without refetching the live host.
+      // A model-less / unresolvable pinned spec throws HERE, before any
       // attempt is claimed — the catch finalizes this target's pending attempts.
-      const modelDefinition = swarmTargetModelDefinition(target);
+      const modelDefinition = await swarmTargetModelDefinition(target, {
+        projectId,
+        bearerToken: bearer,
+      });
       const modelSelection = swarmTargetBackendSelection(target);
       const targetSettings = swarmTargetSettings(target, modelDefinition);
       // The persona answers the client's approvals and clicks its Apps only
@@ -1652,6 +1663,7 @@ async function runJourneyFanOut(
             // Prepared for THIS target's harness — a Codex target gets a Codex
             // runtime and grant, never the Claude Code one.
             const localResources = localHarness ? await prepareLocalHarnessRun({ bearer: bearer!, projectId, trustedActor: opts.localHarnessActor, harnessId: localHarnessIdOf((target.agentLoop ?? target.harness)) ?? "claude-code" }) : undefined;
+            let serverLabels = [...(target.serverIds ?? []), ...(target.pluginServerIds ?? [])];
             try { return await runSyntheticHostSession({
             runId,
             projectId,
@@ -1659,7 +1671,7 @@ async function runJourneyFanOut(
             maxTurns,
             runtime: {
               clientWorkspaceHost: target,
-              hostCapabilities: resolveBrowserHostCapabilities(target),
+              ...resolveBrowserWidgetSettings(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),
               systemPrompt: target.systemPrompt,
@@ -1742,7 +1754,11 @@ async function runJourneyFanOut(
             authHeader: `Bearer ${bearer}`,
             // Each attempt gets a fresh manager + browser context, scoped to THIS
             // target's pinned required servers.
-            managerFactory: (clientDriver) => managerFactory(target, { clientDriver }),
+            startupServerLabels: () => serverLabels,
+            managerFactory: (clientDriver) => managerFactory(target, {
+              clientDriver,
+              onConnecting: labels => { serverLabels = labels; },
+            }),
             // Thread the run-level stop signal (composed with shutdown/cancel) so a
             // spend-cap short-circuit cancels this host's in-flight turns.
             abortSignal: attemptSignal,
@@ -1750,6 +1766,7 @@ async function runJourneyFanOut(
             ...(personaClientActions
               ? {
                   enablePersonaAppClicks: true,
+                  preferenceBinding: swarmPreferenceBinding,
                   ...(requiresPersonaApprovals && !harnessTargetBlockedReason
                     ? { personaApprovalPresentationAdmitted: true }
                     : {}),

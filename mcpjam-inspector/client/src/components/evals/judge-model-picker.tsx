@@ -10,9 +10,7 @@
  * being offered again.
  *
  * While the organization requires its own keys, only organization models are
- * listed and there is no default: an unset judge reads "Choose a judge model",
- * and a saved judge the policy no longer allows shows only on the trigger, as
- * a warning.
+ * listed. An inherited default is a label, not a selectable model row.
  */
 import { useMemo } from "react";
 import { ChevronDown } from "lucide-react";
@@ -59,6 +57,7 @@ export function JudgeModelPicker({
   className,
   inModal = false,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
   variant = "outline",
@@ -75,6 +74,7 @@ export function JudgeModelPicker({
   selection?: ModelSelection | null;
   /** The organization requires its own provider keys for AI features. */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers. Passed only to a viewer who may
    * manage them; with no organization model to pick, the menu then offers
@@ -115,7 +115,7 @@ export function JudgeModelPicker({
       selectionsSupported,
     ],
   );
-  // Under the policy nothing stands in for an unset judge: one must be chosen.
+  const inheritsDefault = requireOrgKeys && orgDefaultReady && !current;
   const currentModel =
     current ??
     (requireOrgKeys
@@ -168,9 +168,9 @@ export function JudgeModelPicker({
           ) : currentModel === NO_JUDGE_MODEL ? (
             <span
               className="min-w-0 truncate text-muted-foreground"
-              title={CHOOSE_ORG_JUDGE_MODEL}
+              title={inheritsDefault ? undefined : CHOOSE_ORG_JUDGE_MODEL}
             >
-              {CHOOSE_JUDGE_MODEL}
+              {inheritsDefault ? "Organization default" : CHOOSE_JUDGE_MODEL}
             </span>
           ) : (
             <span className="min-w-0 truncate">

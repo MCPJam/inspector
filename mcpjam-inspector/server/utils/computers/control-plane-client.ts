@@ -1,7 +1,7 @@
 /**
  * Convex control-plane client for Project Computers.
  *
- * The inspector server is the DATA plane (it holds `E2B_API_KEY` and the live
+ * The inspector server is the DATA plane (it holds the live
  * exec/PTY connections); Convex owns the durable rows. This module wraps the
  * backend's `/computers/*` HTTP routes (mcpjam-backend
  * `convex/computersDataPlane.ts`), reached via `CONVEX_HTTP_URL` like
@@ -15,6 +15,7 @@
  *   commands          service-token auth — durable command log (idempotent)
  *   terminal-sessions service-token auth — session open/close records
  */
+import { hasConnectionConfig } from "./connection-settings.js";
 import { logger } from "../logger.js";
 import { type ExecutionScope } from "../execution-scope.js";
 import { redactForLog } from "../../routes/v1/redact-log-message.js";
@@ -51,6 +52,7 @@ export interface ReservedComputer {
 }
 
 export interface ComputerSandboxInfo {
+  pool?: string;
   computerId?: string;
   sandboxRowId?: string;
   providerComputerId: string | null;
@@ -199,7 +201,7 @@ function getServiceToken(): string | null {
  * RS256/JWKS.
  *
  * Values may arrive from the environment OR from the boot bootstrap
- * (`runtime-config.ts`, which fills env in place) — callers that can run
+ * (`runtime-config.ts`, which records readiness) — callers that can run
  * before startup finishes must await `initComputersRuntimeConfigBootstrap`
  * first (see `initComputersStartup` in `remote-data-plane.ts`).
  */
@@ -207,7 +209,7 @@ export function isComputersDataPlaneConfigured(): boolean {
   return Boolean(
     getConvexHttpUrl() &&
     getServiceToken() &&
-    process.env.E2B_API_KEY &&
+    hasConnectionConfig() &&
     process.env.COMPUTERS_TERMINAL_TOKEN_SECRET?.trim(),
   );
 }
@@ -385,10 +387,8 @@ function withPairedBrowser<T extends { browser?: PairedBrowserBox }>(
  * while the pool was saturated recorded its iterations as genuine failures,
  * and a capacity blip read as a quality regression on the run's chart.
  *
- * The LOOP is `withCapacityRetry`, shared with the Playground path; the POLICY
- * is {@link EVAL_SANDBOX_CAPACITY_POLICY}, which is deliberately not the
- * Playground's — see that constant for why a suite needs jitter and a much
- * shorter ceiling than one waiting user does.
+ * Suite admission sets the aggregate budget. Other callers use the bounded
+ * attempts in {@link EVAL_SANDBOX_CAPACITY_POLICY}.
  *
  * Every other failure (409, auth, a malformed body) is returned untouched on
  * the first attempt: only capacity is worth waiting on.
@@ -422,13 +422,16 @@ export async function provisionEvalSandbox(
     bearer: string;
     runtimeKind?: RuntimeKind;
     signal?: AbortSignal;
-    /**
-     * Shorter aggregate wait than the policy's default. The caller knows what
-     * is LEFT of the iteration's clock; this function only knows the policy,
-     * and a capacity wait that outlives the iteration it is blocking is pure
-     * waste.
-     */
+    /** Aggregate bound, including the wait for admission on each retry. */
     timeoutMs?: number;
+    admission?: {
+      bearer: () => string;
+      attempt: (
+        work: (signal: AbortSignal) => Promise<ControlPlaneResult<EvalSandbox>>,
+        signal: AbortSignal,
+        retry: boolean,
+      ) => Promise<ControlPlaneResult<EvalSandbox>>;
+    };
     onWait?: (info: { delayMs: number; resource?: string }) => void;
   },
 ): Promise<ControlPlaneResult<EvalSandbox>> {
@@ -436,14 +439,10 @@ export async function provisionEvalSandbox(
   const atCapacity = (result: Result): boolean =>
     !result.ok && result.status === 503 && result.code === "at_capacity";
 
-  const outcome = await withCapacityRetry<Result>(
-    // The attempt signal, not `args.signal`: `postJson` sets no timeout of its
-    // own, so a control plane that accepts the connection and then stalls must
-    // cost ONE attempt rather than the whole budget.
-    (_attempt, signal) =>
+  const request = (signal: AbortSignal) =>
       postJson<EvalSandbox>(
         "/evals/sandbox/provision",
-        bearerHeader(args.bearer),
+        bearerHeader(args.admission?.bearer() ?? args.bearer),
         {
           // Byte-identical to every suite-run request: `runId` first, and
           // absent only for a single-case iteration.
@@ -457,9 +456,19 @@ export async function provisionEvalSandbox(
           ...("attempt" in args && args.attempt ? { attempt: args.attempt } : {}),
         },
         signal,
-      ).then(withPairedBrowser),
+      ).then(withPairedBrowser);
+  const outcome = await withCapacityRetry<Result>(
+    (attempt, signal) => args.admission
+      ? args.admission.attempt(request, signal, attempt > 1)
+      : request(signal),
     {
       ...EVAL_SANDBOX_CAPACITY_POLICY,
+      // Only suite cases have a separate admission clock. Their retry lane
+      // starts the request timer after admission, not while waiting in line.
+      ...(args.admission ? {
+        maxAttempts: Infinity,
+        attemptTimeoutMs: args.timeoutMs,
+      } : {}),
       totalBudgetMs:
         args.timeoutMs ?? EVAL_SANDBOX_CAPACITY_POLICY.totalBudgetMs,
       shouldRetry: atCapacity,
@@ -1281,7 +1290,7 @@ export async function getComputerSandboxInfo(args: {
       error: "exactly one of computerId or sandboxRowId is required",
     };
   }
-  return postJson<ComputerSandboxInfo>(
+  const result = await postJson<ComputerSandboxInfo>(
     "/computers/sandbox-info",
     headers,
     args.computerId
@@ -1289,11 +1298,34 @@ export async function getComputerSandboxInfo(args: {
       : { sandboxRowId: args.sandboxRowId },
     args.signal,
   );
+  // Consumers that pass only an ID must never reinterpret another pool's ID.
+  if (
+    result.ok &&
+    result.value.pool !== undefined &&
+    (result.value.pool !== "e2b" || result.value.provider !== "e2b")
+  )
+    return { ok: false, status: 503, error: "Unsupported Computer pool" };
+  return result;
+}
+
+export async function getSandboxConnection(
+  target: { providerComputerId: string; pool: string },
+  signal: AbortSignal,
+): Promise<ControlPlaneResult<unknown>> {
+  const headers = authHeaders();
+  if (!headers)
+    return {
+      ok: false,
+      status: 0,
+      error: "Computers service authentication is unavailable",
+    };
+  return postJson("/computers/connection", headers, target, signal);
 }
 
 /** The backend owns provider wake and timeout renewal for an existing sandbox. */
 export async function prepareSandboxConnection(args: {
   providerComputerId: string;
+  pool: string;
   signal?: AbortSignal;
 }): Promise<ControlPlaneResult<{ ok: true }>> {
   const headers = authHeaders();
@@ -1306,7 +1338,7 @@ export async function prepareSandboxConnection(args: {
   return postJson<{ ok: true }>(
     "/computers/prepare-connection",
     headers,
-    { providerComputerId: args.providerComputerId },
+    { providerComputerId: args.providerComputerId, pool: args.pool },
     args.signal,
   );
 }
@@ -1319,6 +1351,7 @@ export type SandboxEgressStatus =
 /** Read the backend's policy fence without waking or changing the sandbox. */
 export async function getSandboxEgressStatus(args: {
   providerComputerId: string;
+  pool: string;
   signal?: AbortSignal;
 }): Promise<ControlPlaneResult<SandboxEgressStatus>> {
   const headers = authHeaders();
@@ -1331,7 +1364,7 @@ export async function getSandboxEgressStatus(args: {
   return postJson<SandboxEgressStatus>(
     "/computers/egress-status",
     headers,
-    { providerComputerId: args.providerComputerId },
+    { providerComputerId: args.providerComputerId, pool: args.pool },
     args.signal,
   );
 }

@@ -3,6 +3,18 @@ import { useLayoutEffect } from "react";
 import { act, renderWithProviders, screen, userEvent, waitFor } from "@/test";
 import { EvalExportModal } from "../eval-export-modal";
 
+const configState = vi.hoisted(() => ({ hostedMode: false }));
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    ...actual,
+    get HOSTED_MODE() {
+      return configState.hostedMode;
+    },
+  };
+});
+
 const mockCapture = vi.fn();
 const mockExportServerApi = vi.fn();
 const mockDownloadTextFile = vi.fn();
@@ -513,4 +525,36 @@ describe("EvalExportModal", () => {
       expect(mockExportServerApi).toHaveBeenCalledTimes(2);
     },
   );
+
+  it("includes MCPJAM_BASE_URL in the SDK env snippet only on self-hosted hosted installs", () => {
+    configState.hostedMode = true;
+    window.__MCP_RUNTIME_CONFIG__ = {
+      publicOrigin: "https://gcp.mcpjam.com",
+    };
+    try {
+      const selfHosted = renderWithProviders(<EvalExportModal {...baseProps} />);
+      expect(
+        screen.getByText(/export MCPJAM_BASE_URL='https:\/\/gcp\.mcpjam\.com'/),
+      ).toBeInTheDocument();
+      selfHosted.unmount();
+
+      window.__MCP_RUNTIME_CONFIG__ = {
+        publicOrigin: "https://app.mcpjam.com",
+      };
+      const cloud = renderWithProviders(<EvalExportModal {...baseProps} />);
+      expect(screen.queryByText(/MCPJAM_BASE_URL/)).not.toBeInTheDocument();
+      cloud.unmount();
+
+      configState.hostedMode = false;
+      window.__MCP_RUNTIME_CONFIG__ = {
+        publicOrigin: "http://10.0.0.5:6274",
+      };
+      const oss = renderWithProviders(<EvalExportModal {...baseProps} />);
+      expect(screen.queryByText(/MCPJAM_BASE_URL/)).not.toBeInTheDocument();
+      oss.unmount();
+    } finally {
+      configState.hostedMode = false;
+      delete window.__MCP_RUNTIME_CONFIG__;
+    }
+  });
 });

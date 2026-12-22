@@ -1,8 +1,10 @@
 import { ArrowLeft } from "lucide-react";
+import type { ReactNode } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { ClimbFromRunAction } from "@/components/climbs/ClimbFromRunButton";
 import { fixShort } from "./review-api";
+import { FindingFollowUpActions } from "./finding-follow-up-actions";
 import { sourceLabel, type SortCard } from "./review-cards";
 
 export function ResultStep({
@@ -12,6 +14,9 @@ export function ResultStep({
   projectId,
   runId,
   serverNames,
+  suiteId,
+  findingAction,
+  journeyClimbAction,
 }: {
   cards: SortCard[];
   noteCount: number;
@@ -19,6 +24,9 @@ export function ResultStep({
   projectId?: string;
   runId: string;
   serverNames?: string[];
+  suiteId?: string;
+  findingAction?: (findingId: string) => ReactNode;
+  journeyClimbAction?: ReactNode;
 }) {
   const accepted = cards.filter((c) => c.status === "accepted");
   const dismissed = cards.filter((c) => c.status === "dismissed");
@@ -47,6 +55,17 @@ export function ResultStep({
                     {sourceLabel(c.source)} · {c.sessionCount}{" "}
                     {c.sessionCount === 1 ? "session" : "sessions"}
                   </p>
+                  {suiteId && projectId && c.decidedId && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+                      {c.fixIn !== "client" && c.fixIn !== "test" && findingAction?.(c.decidedId)}
+                      <FindingFollowUpActions
+                        findingId={c.decidedId}
+                        projectId={projectId}
+                        suiteId={suiteId}
+                        runId={runId}
+                      />
+                    </div>
+                  )}
                 </div>
                 <Badge variant="outline" className="shrink-0" data-testid={`result-fix-${c.id}`}>
                   Fix: {fixShort(c.fixIn)}
@@ -71,11 +90,13 @@ export function ResultStep({
             </ul>
           </>
         ) : null}
-        <div className="mt-6 flex items-center gap-2">
+        <div className="mt-6 flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={onBackToSort}>
             <ArrowLeft /> Back to sorting
           </Button>
-          <ClimbFromRunAction projectId={projectId} runId={runId} serverNames={serverNames} />
+          {journeyClimbAction ?? (
+            <ClimbFromRunAction projectId={projectId} runId={runId} serverNames={serverNames} />
+          )}
         </div>
       </div>
     </div>

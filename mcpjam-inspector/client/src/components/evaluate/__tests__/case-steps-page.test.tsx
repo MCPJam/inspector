@@ -19,7 +19,8 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
-  useQueries: () => ({}),
+  useQueries: (requests: Record<string, unknown>) =>
+    requests.result ? { result: state.suite } : {},
   useQuery: (name: string, args?: unknown) => {
     if (args === "skip") return undefined;
     return name === "testSuites:getTestSuite" ? state.suite : state.cases;

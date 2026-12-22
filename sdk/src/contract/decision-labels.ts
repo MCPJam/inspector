@@ -399,6 +399,14 @@ export const DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION =
   "the hosted client account was signed out for this run; sign that account in again, then re-run";
 
 /**
+ * The action for a hosted web client turn that stopped as `send_ambiguous`: the
+ * prompt may have been sent, so a plain re-run could send it twice. It shares
+ * the `provider_unavailable` class, whose own action is to re-run.
+ */
+export const DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION =
+  "the prompt may already have been sent; check the original chat in the hosted client before re-running, because a re-run could send it again";
+
+/**
  * The action when no failure category was established.
  *
  * Deliberately says to go and look rather than naming a system: with no

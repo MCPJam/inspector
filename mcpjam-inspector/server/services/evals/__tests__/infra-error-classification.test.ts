@@ -425,6 +425,16 @@ describe("classifyEvalInfraError — harness producers", () => {
     ).toMatchObject({ class: "sandbox", layer: "sandbox", retryable: false });
   });
 
+  it("excludes a sleeping sandbox even when setup returns 409", () => {
+    expect(
+      classifyEvalInfraError({
+        source: "sandbox_setup",
+        code: "sandbox_asleep",
+        httpStatus: 409,
+      }),
+    ).toMatchObject({ class: "sandbox", layer: "sandbox", retryable: false });
+  });
+
   it("a setup refusal of THIS request (400/403/404/409/422) is never infra", () => {
     for (const httpStatus of [400, 403, 404, 409, 422]) {
       expect(
@@ -864,6 +874,7 @@ describe("classifyEvalInfraError — a web client turn that stopped on the vendo
     ["needs_sign_in", "auth", "platform", false],
     ["plan_limit", "account_limit", "platform", false],
     ["turn_running", "capacity", "platform", true],
+    ["grant_refused", "capacity", "platform", true],
     ["page_changed", "provider_unavailable", "platform", false],
     ["send_ambiguous", "provider_unavailable", "platform", false],
     ["driver", "sandbox", "sandbox", true],

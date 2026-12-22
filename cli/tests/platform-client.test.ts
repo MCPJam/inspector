@@ -251,6 +251,96 @@ test("a usage-limit refusal keeps its code and exit, and carries when to retry",
   });
 });
 
+test("v2 structured refusals keep server copy without duplicating links, retry timers, or wait hints", () => {
+  const billingError = toCliError(
+    new PlatformApiError(
+      "Out of daily MCPJam credits on Free. Daily credits reset in 9h. Upgrade to Pro: https://app.mcpjam.com/organizations/org_1/plans",
+      "RATE_LIMITED",
+      {
+        status: 429,
+        details: {
+          code: "user_rate_limit",
+          isRetryable: false,
+          refusal: {
+            version: 2,
+            code: "user_rate_limit",
+            category: "credits",
+            recovery: {
+              version: 2,
+              primaryAction: "upgrade",
+              actor: "caller",
+              targetUrl: "https://app.mcpjam.com/organizations/org_1/plans",
+            },
+          },
+        },
+      },
+    ),
+  );
+  assert.equal(
+    billingError.message,
+    "Out of daily MCPJam credits on Free. Daily credits reset in 9h. Upgrade to Pro: https://app.mcpjam.com/organizations/org_1/plans",
+  );
+
+  const lockedWalletError = toCliError(
+    new PlatformApiError(
+      "This organization's credit wallet is locked. Contact support at support@mcpjam.com.",
+      "RATE_LIMITED",
+      {
+        status: 429,
+        details: {
+          code: "wallet_locked",
+          isRetryable: false,
+          refusal: {
+            version: 2,
+            code: "wallet_locked",
+            category: "billing",
+            recovery: {
+              version: 2,
+              primaryAction: "contact_support",
+              actor: "support",
+              supportEmail: "support@mcpjam.com",
+            },
+          },
+        },
+      },
+    ),
+  );
+  assert.equal(
+    lockedWalletError.message,
+    "This organization's credit wallet is locked. Contact support at support@mcpjam.com.",
+  );
+
+  const busyError = toCliError(
+    new PlatformApiError(
+      "Another request from your organization is using credits right now. Retry in 5s.",
+      "RATE_LIMITED",
+      {
+        status: 429,
+        retryAfter: 5,
+        details: {
+          code: "spending_reservation_busy",
+          isRetryable: true,
+          retryAfterMs: 5000,
+          refusal: {
+            version: 2,
+            code: "spending_reservation_busy",
+            category: "platform_capacity",
+            recovery: {
+              version: 2,
+              primaryAction: "wait",
+              actor: "time",
+            },
+          },
+        },
+      },
+    ),
+  );
+  assert.equal(
+    busyError.message,
+    "Another request from your organization is using credits right now. Retry in 5s.",
+  );
+});
+
 test("a failing request's id rides in details, beside the server's own", () => {
   const error = toCliError(
     new PlatformApiError("Something broke.", "INTERNAL_ERROR", {

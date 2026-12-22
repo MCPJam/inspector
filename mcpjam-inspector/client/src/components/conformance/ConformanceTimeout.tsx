@@ -137,7 +137,7 @@ export function ConformanceTimeoutSetting({
           : "Maximum time for the whole run. Defaults to 300 seconds (5 minutes)."}
       </p>
       {invalid && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+        <p id={`${id}-error`} role="alert" className="text-sm text-result-fail">
           {INVALID}
         </p>
       )}

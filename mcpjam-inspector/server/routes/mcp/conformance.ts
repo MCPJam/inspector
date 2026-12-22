@@ -1,5 +1,6 @@
 import { conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { Hono } from "hono";
+import { taskStepSchema } from "../shared/conformance-task-step.js";
 import { z } from "zod";
 import {
   MCP_PROTOCOL_VERSIONS,
@@ -297,6 +298,7 @@ const tasksSchema = z.object({
   toolArguments: z.record(z.string(), z.unknown()).optional(),
   inputResponses: conformanceInputResponsesSchema,
   checkOverrides: conformanceCheckFields.tasksCheckOverrides,
+  taskStep: taskStepSchema,
   pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
   /** Run only these checks, as picked before Run; absent ⇒ all of them. */
   checkIds: conformanceCheckFields.tasksCheckIds,

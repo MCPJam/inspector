@@ -40,8 +40,14 @@ vi.mock("convex/react", () => ({
   useQueries: (queries: Record<string, { query: never; args: unknown }>) =>
     Object.fromEntries(
       Object.entries(queries).map(([key, { query, args }]) => {
-        state.queried.push({ name: getFunctionName(query), args });
-        return [key, state.view];
+        const name = getFunctionName(query);
+        state.queried.push({ name, args });
+        return [
+          key,
+          name === "webClientSuites:getMySuiteWebAccountChoices"
+            ? state.webSelections
+            : state.view,
+        ];
       }),
     ),
 }));
@@ -146,9 +152,7 @@ describe("SuiteAccountsRow", () => {
     });
     const row = document.querySelector('[data-setting-key="accounts"]');
     expect(row).toHaveTextContent("Accounts");
-    expect(row).toHaveTextContent(
-      "Choose the accounts your runs use.",
-    );
+    expect(screen.getByRole("button", { name: "About Accounts" })).toBeTruthy();
   });
 
   it("drafts a shared server default through suite settings", async () => {

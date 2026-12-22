@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { PlatformApiClient } from "../../src/platform/client.js";
 import {
@@ -971,6 +972,16 @@ describe("judge rubric parity", () => {
 });
 
 describe("update_eval_suite grading scope", () => {
+  it("explains that repetitions cannot upgrade a legacy suite", () => {
+    const schema = z.toJSONSchema(updateEvalSuiteOperation.inputSchema, {
+      io: "input",
+    });
+    expect(schema).toHaveProperty(
+      "properties.settings.properties.repetitions.description",
+      expect.stringContaining("rejects repetitions even with passThreshold")
+    );
+  });
+
   it.each([
     {
       settings: { policy: "legacy" },

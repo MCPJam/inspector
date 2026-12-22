@@ -1,8 +1,8 @@
-import { compactModelIdTail } from "@/lib/environment-label";
 import {
   computeIterationResult,
   computeMeasuredIterationResult,
 } from "../evals/pass-criteria";
+import { isAccountLimitStoppedIteration } from "@/lib/limit-refusal-adapter";
 import {
   iterationLatencyP95,
   sumIterationCost,
@@ -44,14 +44,27 @@ export function launchRuns<TRun extends EvalSuiteRunListItem>(
 }
 
 export function resultCounts(iterations: readonly EvalIteration[]) {
-  const counts = { passed: 0, failed: 0, pending: 0, cancelled: 0, leftRecording: 0 };
+  const counts = {
+    passed: 0,
+    failed: 0,
+    stopped: 0,
+    pending: 0,
+    cancelled: 0,
+    setupFailed: 0,
+    leftRecording: 0,
+  };
   for (const iteration of iterations) {
+    if (isAccountLimitStoppedIteration(iteration)) {
+      counts.stopped++;
+      continue;
+    }
     const result = computeIterationResult(iteration);
     if (result === "passed") counts.passed++;
     else if (result === "failed" || result === "timed_out") counts.failed++;
     else if (result === "cancelled") counts.cancelled++;
     // Finished, but neither passed nor failed: its script is out of date.
     else if (result === "left_recording") counts.leftRecording++;
+    else if (result === "setup_failed") counts.setupFailed++;
     else counts.pending++;
   }
   return counts;
@@ -71,12 +84,19 @@ export function measuredResultCounts(iterations: readonly EvalIteration[]) {
   );
 }
 
+export function passFraction(counts: ReturnType<typeof resultCounts>, size: number) {
+  const total = size - counts.setupFailed;
+  return total ? `${counts.passed}/${total}` : "—";
+}
+
 /** Match the overall result displayed for a case/client/model cell. */
 export function cellResult(iterations: readonly EvalIteration[]) {
   if (!iterations.length) return null;
   const counts = resultCounts(iterations);
   if (counts.pending) return "pending";
   if (counts.failed) return "failed";
+  if (counts.stopped) return "stopped";
+  if (counts.setupFailed) return "setup_failed";
   if (counts.leftRecording) return "left_recording";
   if (counts.cancelled) return "cancelled";
   return "passed";
@@ -103,6 +123,68 @@ export function matrixCaseKey(iteration: EvalIteration): string {
   );
 }
 
+export const CLIENT_DEFAULT_TARGET = "Client default";
+
+export function resultsTargetKey(
+  run: EvalSuiteRunListItem,
+  iteration?: EvalIteration,
+) {
+  return (
+    runIterationTargetKey(run, iteration) ??
+    runTargetKey(run) ??
+    run.client?.modelId ??
+    CLIENT_DEFAULT_TARGET
+  );
+}
+
+export function describeRunTargets<TRun extends EvalSuiteRunListItem>(
+  run: TRun,
+  iterations: readonly EvalIteration[],
+  snapshotTests: EvalSuiteRun["configSnapshot"]["tests"],
+  hostNamesById?: ReadonlyMap<string, string | null>,
+) {
+  const models = new Map<string, EvalIteration[]>();
+  for (const iteration of iterations) {
+    const key = resultsTargetKey(run, iteration);
+    const bucket = models.get(key);
+    if (bucket) bucket.push(iteration);
+    else models.set(key, [iteration]);
+  }
+  // Only seed from the snapshot until the run starts recording iterations.
+  if (!models.size && !run.effectiveModelId) {
+    for (const test of snapshotTests) {
+      const entries = snapshotTestModels(test);
+      if (!entries.length) models.set(resultsTargetKey(run), []);
+      for (const entry of entries) {
+        models.set(iterationTargetKey({ testCaseSnapshot: entry }) ?? entry.model, []);
+      }
+    }
+  }
+  if (!models.size) models.set(resultsTargetKey(run), []);
+
+  const client = runClientIdentity(run, hostNamesById).name;
+  return [...models].map(([targetKey, rows]) => ({
+    key: JSON.stringify([run._id, targetKey]),
+    run,
+    client,
+    targetKey,
+    modelId: targetKey === CLIENT_DEFAULT_TARGET ? undefined : modelIdFromTargetKey(targetKey),
+    iterations: rows,
+  }));
+}
+
+export function labelRunTargets<T extends { targetKey: string }>(targets: T[]) {
+  const labels = targetKeyLabels(
+    targets
+      .map(({ targetKey }) => targetKey)
+      .filter((key) => key !== CLIENT_DEFAULT_TARGET),
+  );
+  return targets.map((target) => ({
+    ...target,
+    model: labels.get(target.targetKey) ?? CLIENT_DEFAULT_TARGET,
+  }));
+}
+
 export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
   run,
   runs,
@@ -123,15 +205,7 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
     const targetIterations = iterations.filter(
       (iteration) => iteration.suiteRunId === targetRun._id,
     );
-    const models = new Map<string, EvalIteration[]>();
     for (const iteration of targetIterations) {
-      // Keyed by TARGET (`targetKey`, the bare model id for a default
-      // selection), so two efforts of one model are two columns.
-      const model =
-        runIterationTargetKey(targetRun, iteration) ?? "Client default";
-      const bucket = models.get(model) ?? [];
-      bucket.push(iteration);
-      models.set(model, bucket);
       const key = matrixCaseKey(iteration);
       cases.set(key, {
         key,
@@ -159,56 +233,20 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
       if (!cases.has(key))
         cases.set(key, { key, title: test.title, testCaseId: test.testCaseId });
     }
-    // Models are NOT seeded the same way. Once a target has produced
-    // iterations they are the truth about what it ran, and a snapshot model it
-    // never used would mint a phantom empty column beside the real one.
-    if (targetIterations.length === 0) {
-      for (const test of snapshotTests) {
-        const snapshotModels = snapshotTestModels(test).map(
-          (entry) =>
-            iterationTargetKey({ testCaseSnapshot: entry }) ?? entry.model,
-        );
-        for (const model of targetRun.effectiveModelId
-          ? [runTargetKey(targetRun) ?? targetRun.effectiveModelId]
-          : snapshotModels.length
-            ? snapshotModels
-            : ["Client default"]) {
-          if (!models.has(model)) models.set(model, []);
-        }
-      }
-    }
-    if (!models.size)
-      models.set(runTargetKey(targetRun) ?? "Client default", []);
-    return [...models].map(([model, items]) => ({
-      key: JSON.stringify([targetRun._id, model]),
-      run: targetRun,
-      client: runClientIdentity(targetRun, hostNamesById).name,
-      /** The model id this target ran (the target key without its selection). */
-      modelId: modelIdFromTargetKey(model),
-      /** `comparisonKey` of the selection; the bare model id when default. */
-      targetKey: model,
-      // Relabelled below once every target is known (only what differs).
-      model: compactModelIdTail(model),
-      iterations: items,
-      counts: resultCounts(items),
-      p95Ms: iterationLatencyP95(items),
-      cost: sumIterationCost(items),
+    const descriptors = describeRunTargets(targetRun, targetIterations, snapshotTests, hostNamesById);
+    return descriptors.map((target) => ({
+      ...target,
+      counts: resultCounts(target.iterations),
+      p95Ms: iterationLatencyP95(target.iterations),
+      cost: sumIterationCost(target.iterations),
       cells: new Map(
         [...cases.keys()].map((key) => [
           key,
-          items.filter((item) => matrixCaseKey(item) === key),
+          target.iterations.filter((item) => matrixCaseKey(item) === key),
         ]),
       ),
     }));
   });
-  const labels = targetKeyLabels(
-    targets
-      .map((target) => target.targetKey)
-      .filter((key) => key !== "Client default"),
-  );
-  for (const target of targets) {
-    target.model = labels.get(target.targetKey) ?? target.model;
-  }
   const rows = [...cases.values()].sort((a, b) => {
     const failures = (key: string) =>
       targets.reduce(
@@ -217,6 +255,6 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
       );
     return failures(b.key) - failures(a.key) || a.title.localeCompare(b.title);
   });
-  return { targets, rows };
+  return { targets: labelRunTargets(targets), rows };
 }
 export type RunResultsMatrixData = ReturnType<typeof buildRunResultsMatrix>;

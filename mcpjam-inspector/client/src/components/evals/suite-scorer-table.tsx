@@ -114,6 +114,7 @@ export function SuiteScorerTable({
   onJudgeConfigChange,
   availableModels = [],
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
   scenarioMigrationNotice,
@@ -136,6 +137,7 @@ export function SuiteScorerTable({
   availableModels?: ModelDefinition[];
   /** The organization requires its own provider keys for AI features. */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -282,6 +284,14 @@ export function SuiteScorerTable({
       scope.onDraftChange(addCaseRule(scope.draft, predicate));
     }
   };
+  const addAssertion = (
+    <SuiteScorerLibraryMenu
+      primary
+      authorableKinds={authorableKinds}
+      triggerLabel="Add assertion"
+      onAdd={(kind) => addPredicate(blankPredicate(kind))}
+    />
+  );
 
   /**
    * The On column, per row kind.
@@ -441,14 +451,9 @@ export function SuiteScorerTable({
                 capabilities={capabilities}
                 codeEvaluators={codeEvaluators}
                 onAdd={library.add}
+                fallback={addAssertion}
               />
-            ) : null}
-            <SuiteScorerLibraryMenu
-              primary
-              authorableKinds={authorableKinds}
-              triggerLabel="Add assertion"
-              onAdd={(kind) => addPredicate(blankPredicate(kind))}
-            />
+            ) : addAssertion}
           </div>
         </div>
         {headerDescription ? (
@@ -680,6 +685,7 @@ export function SuiteScorerTable({
               onChange={onJudgeConfigChange}
               availableModels={availableModels}
               requireOrgKeys={requireOrgKeys}
+              orgDefaultReady={orgDefaultReady}
               onManageOrgProviders={onManageOrgProviders}
               onAddProvider={onAddProvider}
             />

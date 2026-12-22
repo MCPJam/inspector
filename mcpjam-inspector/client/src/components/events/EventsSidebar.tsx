@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useState } from "react";
 import { PanelLeftClose, RefreshCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -10,7 +11,7 @@ import type {
   EventsSubscriptionView,
 } from "@/shared/events-api";
 import { EventsListItem } from "./EventsListItem";
-import { formatTime, observedStateLabel, safeJson } from "./event-utils";
+import { formatTime, safeJson, subscriptionStateLabel } from "./event-utils";
 
 export type EventsBrowseTab = "events" | "subscriptions" | "occurrences";
 
@@ -68,7 +69,7 @@ export function EventsSidebar({
     ),
   );
   const visibleSubscriptions = subscriptions.filter((subscription) =>
-    `${subscription.eventName} ${subscription.mode} ${observedStateLabel(subscription.observedState)} ${safeJson(subscription.arguments)}`
+    `${subscription.eventName} ${subscription.mode} ${subscriptionStateLabel(subscription)} ${safeJson(subscription.arguments)}`
       .toLowerCase()
       .includes(needle),
   );
@@ -192,11 +193,13 @@ export function EventsSidebar({
                 <li key={subscription.id}>
                   <EventsListItem
                     title={subscription.eventName}
-                    description={safeJson(subscription.arguments)}
+                    description={
+                      <JsonText text={safeJson(subscription.arguments)} />
+                    }
                     meta={
                       <span className="text-[11px] text-muted-foreground">
                         {subscription.mode} ·{" "}
-                        {observedStateLabel(subscription.observedState)}
+                        {subscriptionStateLabel(subscription)}
                       </span>
                     }
                     selected={subscription.id === selectedSubscriptionId}

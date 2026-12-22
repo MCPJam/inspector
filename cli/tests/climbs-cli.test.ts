@@ -78,7 +78,7 @@ const REFUSAL = {
   },
 };
 
-function stubFetch(): string[] {
+function stubFetch(success = false, launches?: unknown[]): string[] {
   const requests: string[] = [];
   globalThis.fetch = (async (target: unknown, init?: RequestInit) => {
     const url = new URL(String(target));
@@ -89,7 +89,7 @@ function stubFetch(): string[] {
     if (key === `GET ${BASE}/servers`) return Response.json({ items: SERVERS });
     if (key === `GET ${BASE}/climbs/climb-1`)
       return Response.json({
-        climb: CLIMB,
+        experimentLaunchVersion: 1, climb: CLIMB,
         baseline: {},
         rounds: [],
         mock: MOCK,
@@ -130,8 +130,10 @@ function stubFetch(): string[] {
           },
         ],
       });
-    if (key === `POST ${BASE}/eval-runs`)
-      return Response.json(REFUSAL, { status: 409 });
+    if (key === `POST ${BASE}/climbs/climb-1/launch`) {
+      launches?.push(JSON.parse(String(init?.body)));
+      return success ? Response.json({ runId: "r", number: 0 }) : Response.json(REFUSAL, { status: 409 });
+    }
     throw new Error(`unexpected ${key}`);
   }) as typeof fetch;
   return requests;
@@ -177,13 +179,14 @@ test("get --mock reads the climb with that mock and prints its sign-in", async (
     "Acme Orders mock",
   ]);
   assert.deepEqual(printed.mock, MOCK);
-  assert.ok(requests.includes(`GET ${BASE}/climbs/climb-1?mock=mock-1`));
+  assert.ok(requests.includes(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`));
 });
 
 test("round fails with the climb page's link when the run is refused for sign-in", async () => {
   const requests = stubFetch();
   await assert.rejects(
     run("round", [
+      "--request-key", "baseline-1",
       "--climb",
       "climb-1",
       "--mock",
@@ -202,4 +205,28 @@ test("round fails with the climb page's link when the run is refused for sign-in
       key.startsWith(`POST ${BASE}/climbs/climb-1/rounds`),
     ),
   );
+});
+
+test("the copied baseline command registers its per-climb key and never posts a generic run", async () => {
+  const launches: unknown[] = [];
+  const requests = stubFetch(true, launches);
+  const result = await run("round", [
+    "--climb", "climb-1", "--mock", "Acme Orders mock",
+    "--summary", "No change, to measure noise", "--baseline", "--request-key", "baseline-climb-1",
+  ]);
+  assert.partialDeepStrictEqual(launches, [{experiment: {kind: "baseline", requestKey: "baseline-climb-1"}}]);
+  assert.equal(result.runId, "r");
+  assert.equal(result.round, 0);
+  assert.deepEqual(requests.filter(path => path.startsWith("POST")), [`POST ${BASE}/climbs/climb-1/launch`]);
+});
+
+
+test("round --live-skills opts the unchanged mock into live discovery", async () => {
+  const launches: unknown[] = [];
+  stubFetch(true, launches);
+  await run("round", [
+    "--climb", "climb-1", "--request-key", "first", "--mock", "mock-1",
+    "--summary", "Unchanged", "--baseline", "--live-skills",
+  ]);
+  assert.partialDeepStrictEqual(launches, [{experiment: {liveSkillsEnabled: true}}]);
 });

@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
   PLATFORM_FEATURE_KEYS,
+  featureAvailabilityFromReport,
+  compareEvalRunOperation,
   expandComposeModelChoices,
   generateGoalsOperation,
+  getEvalCoverageOperation,
   getPluginVersionOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
@@ -100,9 +103,10 @@ function jsonBodyOf(result: ToolResult): Record<string, unknown> {
   return JSON.parse(separator === -1 ? text : text.slice(separator + 2));
 }
 
-const EVERY_FEATURE_ON: Record<string, boolean> = Object.fromEntries(
-  PLATFORM_FEATURE_KEYS.map((key) => [key, true]),
-);
+const EVERY_FEATURE_ON = featureAvailabilityFromReport({
+  enabled: [...PLATFORM_FEATURE_KEYS],
+  organizations: [{ organizationId: "org", enabled: [...PLATFORM_FEATURE_KEYS] }],
+});
 
 function fakeToolContext(
   overrides: {
@@ -179,6 +183,24 @@ const PLAIN_TOOLS = [
   "refresh_mock_server",
   "get_mock_forwarding_policy",
   "set_mock_forwarding_policy",
+  "get_eval_coverage",
+  "explore_eval_goals",
+  "review_eval_goals",
+  "decide_eval_goal",
+  "plan_eval_benchmark",
+  "run_eval_benchmark",
+  "pin_eval_benchmark_journey",
+  "search_review_evidence",
+  "propose_review_evidence",
+  "get_review_status",
+  "get_approval_status",
+  "request_benchmark_approval",
+  "get_benchmark_approval",
+  "get_experiment_decision",
+  "propose_finding_evaluator",
+  "get_finding_resolution",
+  "start_experiment",
+  "submit_experiment_round",
   "get_review_queue",
   "list_session_notes",
   "add_session_note",
@@ -200,6 +222,7 @@ const PLAIN_TOOLS = [
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
+  "list_held_connectors",
   "delete_server_account",
   "call_server_tool",
   // The render verdict is structured evidence (tree, console errors, blocked
@@ -319,6 +342,16 @@ const PLAIN_TOOLS = [
   "list_project_skills",
   "get_project_skill",
   "get_eval_iteration_trace",
+  "get_eval_persona_accounts",
+  "set_eval_persona_account",
+  "list_eval_journeys",
+  "get_eval_journey_revision",
+  "save_eval_journey",
+  "get_eval_journey_pin",
+  "adopt_eval_journey",
+  "estimate_eval_journey",
+  "run_eval_journey",
+  "get_eval_iteration_origin",
   "compare_eval_run",
   // The gate-waiver read: an agent-oriented payload, no widget view.
   "get_eval_gate_waiver",
@@ -472,6 +505,7 @@ describe("platform tool registration", () => {
       PLATFORM_CATALOG_OPERATIONS.map((operation) => operation.name),
     );
     const excluded = new Set(Object.keys(EXCLUDED_FROM_CATALOG));
+    expect(EXCLUDED_FROM_CATALOG.settle_held_send).toMatch(/check the chat/i);
     const all = new Set(ALL_OPERATIONS.map((operation) => operation.name));
     expect(exposed.size + excluded.size).toBe(all.size);
     expect([...exposed].filter((name) => excluded.has(name))).toEqual([]);
@@ -552,12 +586,86 @@ describe("platform tool registration", () => {
     expect(released).toContain("list_projects");
     expect(released).not.toContain("create_mock_server");
     expect(released).not.toContain("list_directory_submissions");
+    expect(released).not.toContain("get_eval_iteration_origin");
+    const journeys = [
+      "list_eval_journeys",
+      "get_eval_journey_revision",
+      "save_eval_journey",
+      "get_eval_journey_pin",
+      "adopt_eval_journey",
+      "estimate_eval_journey",
+      "run_eval_journey",
+    ];
+    for (const operation of journeys) {
+      expect(released).not.toContain(operation);
+      expect(listed({ "evals-preview": false })).not.toContain(operation);
+      expect(listed({ "evals-preview": true })).toContain(operation);
+    }
+    expect(listed({ "evals-preview": true })).toContain("get_eval_iteration_origin");
     expect(listed({ "mock-servers": true })).toEqual(
       expect.arrayContaining(["create_mock_server", "close_mock_run"]),
     );
     expect(listed({ "mock-servers": true })).not.toContain(
       "list_directory_submissions",
     );
+  });
+
+  it("changes only the selected persona mapping without calling the server", async () => {
+    const fetcher = vi.fn(async (target: URL, init?: RequestInit) =>
+      new URL(target).pathname.endsWith("/projects")
+        ? Response.json({ items: [{ id: "p1", name: "Orders", organizationId: "org" }] })
+        : Response.json({ updated: init?.method === "PUT" }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext({ bearerToken: "jwt" }));
+    const tool = registrations.find(({ name }) => name === "set_eval_persona_account");
+    const result = await tool?.callback({
+      project: "Orders",
+      suiteId: "suite",
+      environmentId: "env",
+      personaId: "persona",
+      serverId: "server",
+      connectionId: null,
+    });
+    expect(result).toMatchObject({ structuredContent: { updated: true } });
+    expect(fetcher.mock.calls.map(([target]) => new URL(target).pathname)).toEqual([
+      "/api/v1/projects",
+      "/api/v1/projects/p1/eval-suites/suite/environments/env/personas/persona/accounts",
+    ]);
+    expect(fetcher.mock.calls[1][1]?.body).toBe(
+      JSON.stringify({ serverId: "server", connectionId: null }),
+    );
+  });
+
+  it("the hosted origin tool returns the verified source using only the origin read", async () => {
+    const body = {
+      origin: {
+        sourceSessionId: "session-1",
+        goalRunId: "goal-run-1",
+        personaName: "Original persona",
+        goal: "Original goal",
+      },
+    };
+    const fetcher = vi.fn(async (target: URL) =>
+      new URL(target).pathname.endsWith("/projects")
+        ? Response.json({ items: [{ id: "p1", name: "Fixture" }] })
+        : Response.json(body)
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext({
+      bearerToken: "jwt",
+      features: { "evals-preview": true },
+    }));
+    const tool = registrations.find(({ name }) => name === "get_eval_iteration_origin");
+    expect(tool).toBeDefined();
+    const result = await tool?.callback({ project: "p1", runId: "r1", iterationId: "i1" });
+    expect(result).toMatchObject({ structuredContent: body });
+    expect(fetcher.mock.calls.map(([target]) => new URL(target).pathname)).toEqual([
+      "/api/v1/projects",
+      "/api/v1/projects/p1/eval-runs/r1/iterations/i1/origin",
+    ]);
   });
 
   it("registers the whole operation catalog in order", () => {
@@ -601,6 +709,24 @@ describe("platform tool registration", () => {
       "end_mock_sign_in",
       "get_mock_forwarding_policy",
       "set_mock_forwarding_policy",
+      "get_eval_coverage",
+      "explore_eval_goals",
+      "review_eval_goals",
+      "decide_eval_goal",
+      "plan_eval_benchmark",
+      "run_eval_benchmark",
+      "pin_eval_benchmark_journey",
+      "search_review_evidence",
+      "propose_review_evidence",
+      "get_review_status",
+      "get_approval_status",
+      "request_benchmark_approval",
+      "get_benchmark_approval",
+      "get_experiment_decision",
+      "propose_finding_evaluator",
+      "get_finding_resolution",
+      "start_experiment",
+      "submit_experiment_round",
       "get_review_queue",
       "list_session_notes",
       "add_session_note",
@@ -621,6 +747,7 @@ describe("platform tool registration", () => {
       "export_report",
       "list_server_accounts",
       "get_server_account",
+      "list_held_connectors",
       "delete_server_account",
       "call_server_tool",
       "render_server_widget",
@@ -713,6 +840,16 @@ describe("platform tool registration", () => {
       "get_eval_gate_waiver",
       "list_eval_run_iterations",
       "get_eval_iteration_trace",
+      "get_eval_persona_accounts",
+      "set_eval_persona_account",
+      "list_eval_journeys",
+      "get_eval_journey_revision",
+      "save_eval_journey",
+      "get_eval_journey_pin",
+      "adopt_eval_journey",
+      "estimate_eval_journey",
+      "run_eval_journey",
+      "get_eval_iteration_origin",
       "get_eval_run_steps",
       "cancel_eval_run",
       "backtest_eval_run",
@@ -947,6 +1084,25 @@ describe("platform tool registration", () => {
       registrations.find((registration) => registration.name === name)?.config
         .annotations;
     for (const name of [
+      "get_eval_persona_accounts",
+      "list_eval_journeys",
+      "get_eval_journey_revision",
+      "get_eval_journey_pin",
+    ]) {
+      expect(annotationsOf(name), name).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+    }
+    for (const name of ["save_eval_journey", "adopt_eval_journey", "set_eval_persona_account"]) {
+      expect(annotationsOf(name), name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: false,
+      });
+    }
+    for (const name of [
       "call_server_tool",
       "run_eval_suite",
       "run_eval_case",
@@ -993,11 +1149,14 @@ describe("platform tool registration", () => {
       "list_projects",
       "get_eval_run",
       "update_eval_case",
+      "review_eval_goals",
+      "decide_eval_goal",
     ]) {
       expect(annotationsOf(name)?.openWorldHint, name).toBe(false);
     }
     for (const name of [
       "list_server_tools",
+      "explore_eval_goals",
       "call_server_tool",
       "run_eval_case",
       "publish_study",
@@ -1133,6 +1292,33 @@ describe("widget payload tagging", () => {
   });
 });
 
+describe("eval compare tool", () => {
+  it("preserves the optional environment summary in both result channels", async () => {
+    const environmentSummary = {
+      client: "same",
+      model: "changed",
+      serverVersions: "unknown",
+      skillPins: "same",
+      accounts: "redacted",
+    };
+    stubPlatformFetch({
+      "/projects": PROJECTS_PAGE,
+      "/projects/project-1/eval-runs/run-1/compare": { environmentSummary },
+    });
+
+    const result = (await runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      compareEvalRunOperation,
+      { project: "project-1", runId: "run-1" },
+    )) as ToolResult;
+
+    const expected = { compare: { environmentSummary } };
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toMatchObject(expected);
+    expect(jsonBodyOf(result)).toMatchObject(expected);
+  });
+});
+
 describe("plugin read tools", () => {
   it("list_project_plugins resolves the project and returns the live plugins", async () => {
     const pluginsPage = {
@@ -1225,6 +1411,51 @@ describe("runPlatformOperation", () => {
       },
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("paginates oversized Coverage from text alone without skipping rows", async () => {
+    const benchmarkIds = Array.from({ length: 8 }, (_, i) => "benchmark-" + i);
+    const results = benchmarkIds.map((benchmarkId) => ({
+      benchmarkId, benchmarkName: benchmarkId, status: "notPinned", met: 0, graded: 0, iterations: [],
+    }));
+    const rows = Array.from({ length: 27 }, (_, i) => ({
+      goalId: "goal-" + i, projectGoalId: "g" + i, personaId: "u", goal: "Save",
+      ui: [], api: [], mcp: [], journeyIds: [], results,
+    }));
+    vi.stubGlobal("fetch", async (target: URL) => {
+      const url = new URL(target);
+      if (url.pathname.endsWith("/projects")) {
+        return Response.json({ items: [{ id: "p", name: "Project", organizationId: "a" }] });
+      }
+      const start = Number(url.searchParams.get("cursor"));
+      const end = start + Number(url.searchParams.get("limit") ?? 25);
+      return Response.json({
+        items: rows.slice(start, end),
+        nextCursor: end < rows.length ? String(end) : undefined,
+      });
+    });
+    const context = { ...fakeToolContext({ bearerToken: "user-jwt" }), previewOrganizationId: "a" };
+    const read = (cursor?: string, limit?: number) =>
+      runPlatformOperation(context, getEvalCoverageOperation, { project: "p", benchmarkIds, cursor, limit });
+
+    const first = await read();
+    expect(first.structuredContent).toEqual({ items: rows.slice(0, 25), nextCursor: "25", permalinks: [] });
+    const text = first.content[0]!.text;
+    expect(text).toContain("…[truncated");
+    expect(text).toContain('"nextCursor": "25"');
+    expect(text).toContain("same cursor");
+    const limit = Number(/limit: (\d+)/.exec(text)?.[1]);
+    expect(limit).toBe(1);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const result = await read(cursor, limit);
+      const page = JSON.parse(result.content[0]!.text);
+      seen.push(page.items[0].goalId);
+      cursor = page.nextCursor;
+    } while (cursor && seen.length <= rows.length);
+    expect(cursor).toBeUndefined();
+    expect(seen).toEqual(rows.map((row) => row.goalId));
   });
 
   it("caps the model-visible text while keeping structuredContent complete", async () => {
