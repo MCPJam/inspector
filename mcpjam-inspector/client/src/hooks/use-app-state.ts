@@ -649,6 +649,7 @@ export function useAppState({
     oauthProjectIds,
     isAuthLoading: isAuthLoading || isWorkOsLoading,
     isLoadingProjects: projectState.isLoadingProjects,
+    isLoadingProjectServers: projectState.isLoadingRemoteProjects,
     activeOrganizationId,
     restoreActiveOrganizationId: setActiveOrganizationId,
     effectiveProjects: projectState.effectiveProjects,
@@ -669,7 +670,7 @@ export function useAppState({
     isLoadingRemoteProjects,
     effectiveActiveProjectId,
   } = projectState;
-  const { handleDisconnect } = serverState;
+  const { applyProjectOAuthFailure, handleDisconnect } = serverState;
 
   const disconnectRuntimeServersForScopeReset = useCallback(
     (servers: AppState["servers"], reason: string) => {
@@ -736,26 +737,25 @@ export function useAppState({
     const previousScope = previousRuntimeScopeRef.current;
     previousRuntimeScopeRef.current = nextScope;
 
-    if (!previousScope) {
-      return;
-    }
-
     if (
-      previousScope.actorKey === nextScope.actorKey &&
-      previousScope.organizationId === nextScope.organizationId &&
-      previousScope.projectId === nextScope.projectId
+      previousScope &&
+      (previousScope.actorKey !== nextScope.actorKey ||
+        previousScope.organizationId !== nextScope.organizationId ||
+        previousScope.projectId !== nextScope.projectId)
     ) {
-      return;
+      disconnectRuntimeServersForScopeReset(
+        appState.servers,
+        "authenticated-scope-changed",
+      );
+      dispatch({ type: "CLEAR_RUNTIME_STATE" });
     }
 
-    disconnectRuntimeServersForScopeReset(
-      appState.servers,
-      "authenticated-scope-changed",
-    );
-    dispatch({ type: "CLEAR_RUNTIME_STATE" });
+    // Publish the callback failure after clearing the previous project's state.
+    applyProjectOAuthFailure();
   }, [
     activeOrganizationId,
     appState.servers,
+    applyProjectOAuthFailure,
     currentActorKey,
     disconnectRuntimeServersForScopeReset,
     dispatch,

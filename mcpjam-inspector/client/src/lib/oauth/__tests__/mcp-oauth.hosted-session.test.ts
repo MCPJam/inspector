@@ -629,7 +629,11 @@ describe("mcp-oauth hosted callback sessions", () => {
     }
   });
 
-  it("stops waiting for hosted completion once session progress reports a terminal failure", async () => {
+  it.each([
+    ["project", "Reconnect from the server card to try again."],
+    ["scenario", "Select Authorize again to retry."],
+    ["score", "Start the scan again."],
+  ] as const)("stops waiting for %s completion after a terminal progress failure", async (surface, recovery) => {
     vi.useFakeTimers();
     try {
       const failureTrace = {
@@ -694,15 +698,15 @@ describe("mcp-oauth hosted callback sessions", () => {
       const { completeHostedOAuthCallback } = await import("../mcp-oauth");
       const resultPromise = completeHostedOAuthCallback(
         {
-          surface: "project",
+          surface,
           projectId: "ws_1",
           serverId: "srv_linear",
           serverName: "linear",
           serverUrl: "https://mcp.linear.app/mcp",
           sessionId: "hosted-session-1",
-          accessScope: "project_member",
-          scenarioId: null,
-          returnPath: "#servers",
+          accessScope: surface === "project" ? "project_member" : undefined,
+          scenarioId: surface === "scenario" ? "scenario-1" : null,
+          returnPath: surface === "score" ? "/embed/score" : "#servers",
           startedAt: Date.now(),
         },
         "oauth-code",
@@ -720,8 +724,8 @@ describe("mcp-oauth hosted callback sessions", () => {
       const result = await resultPromise;
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain(
-        "Requested resource was not included in the authorization request"
+      expect(result.error).toBe(
+        `Sign-in could not finish. ${recovery}`
       );
       expect(
         onTraceUpdate.mock.calls.some(([trace]) =>

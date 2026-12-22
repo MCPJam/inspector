@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { appReducer } from "../app-reducer.js";
 import type { AppState, ServerWithName, Project } from "../app-types.js";
+import { createOAuthTrace } from "@/lib/oauth/oauth-trace";
 
 // Helper to create minimal valid state
 function createInitialState(overrides: Partial<AppState> = {}): AppState {
@@ -677,6 +678,34 @@ describe("appReducer", () => {
       });
 
       expect(result.servers["connecting"].connectionStatus).toBe("connecting");
+    });
+
+    it.each([
+      { servers: [], agentStatus: "absent" },
+      {
+        servers: [{ id: "server", status: "disconnected" as const }],
+        agentStatus: "disconnected",
+      },
+    ])("preserves a failed OAuth callback when the agent is $agentStatus", ({ servers }) => {
+        const initial = createInitialState({
+          servers: { server: createServer("server") },
+        });
+        const failed = appReducer(initial, {
+          type: "CONNECT_FAILURE",
+          name: "server",
+          error: "Sign-in could not finish. Reconnect from the server card to try again.",
+          oauthTrace: createOAuthTrace({ source: "hosted_callback" }),
+        });
+        const synced = appReducer(failed, {
+          type: "SYNC_AGENT_STATUS",
+          servers,
+        });
+        expect(synced.servers.server).toBe(failed.servers.server);
+        const connected = appReducer(synced, {
+          type: "SYNC_AGENT_STATUS",
+          servers: [{ id: "server", status: "connected" }],
+        });
+        expect(connected.servers.server.connectionStatus).toBe("connected");
     });
 
     it("sets disconnected for servers not in agent list", () => {

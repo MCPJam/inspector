@@ -23,7 +23,14 @@ import {
   OAUTH_CONNECTIONS_CHANGED,
   listOAuthConnections,
 } from "@/lib/apis/web/oauth-connections";
-import { useCallback, useEffect, useMemo, useRef, type Dispatch } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+} from "react";
 import { useConvex } from "convex/react";
 import { toast } from "@/lib/toast";
 import type {
@@ -670,6 +677,7 @@ interface UseServerStateParams {
   oauthProjectIds?: ReadonlySet<string>;
   isAuthLoading: boolean;
   isLoadingProjects: boolean;
+  isLoadingProjectServers?: boolean;
   activeOrganizationId?: string;
   /**
    * Re-applies an organization as the user's explicit selection. Called when
@@ -723,6 +731,8 @@ const SERVER_PROJECT_ORG_MISMATCH_ERROR_MESSAGE =
   "Cannot save server: the selected project is not in the active organization. Refresh and try again.";
 const OAUTH_PROJECT_BINDING_ERROR_MESSAGE =
   "Could not load the saved OAuth settings. Reopen the project and try again.";
+const PROJECT_OAUTH_CALLBACK_FAILURE_MESSAGE =
+  "Sign-in could not finish. Reconnect from the server card to try again.";
 
 function remoteServerBelongsToProject(
   server: RemoteServer,
@@ -947,6 +957,7 @@ export function useServerState({
   oauthProjectIds,
   isAuthLoading,
   isLoadingProjects,
+  isLoadingProjectServers = isLoadingProjects,
   activeOrganizationId,
   restoreActiveOrganizationId,
   effectiveProjects,
@@ -969,6 +980,10 @@ export function useServerState({
   // on the inbox's attempt id too: a second answer deposited onto the same
   // `/oauth/callback?oauth_pending=1` (a second desktop callback) runs it.
   const oauthCallbackAttempt = readOAuthCallbackAttempt();
+  const [projectOAuthFailure, setProjectOAuthFailure] = useState<{
+    context: NonNullable<ReturnType<typeof getHostedOAuthCallbackContext>>;
+    oauthTrace?: OAuthTrace;
+  } | null>(null);
   const oauthAccessRef = useRef({
     loading: isAuthLoading,
     userId: currentUserId,
@@ -1058,9 +1073,15 @@ export function useServerState({
   const removedAtOpTokenRef = useRef(new Map<string, number>());
 
   const failPendingOAuthConnection = useCallback(
-    (errorMessage: string, oauthTrace?: OAuthTrace) => {
-      const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
-      if (pendingServerName) {
+    (
+      errorMessage: string,
+      oauthTrace?: OAuthTrace,
+      serverName?: string,
+      deferCardFailure = false,
+    ) => {
+      const pendingServerName =
+        serverName ?? localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
+      if (pendingServerName && !deferCardFailure) {
         dispatch({
           type: "CONNECT_FAILURE",
           name: pendingServerName,
@@ -1389,6 +1410,58 @@ export function useServerState({
   const effectiveServers = useMemo(() => {
     return activeProject?.servers || {};
   }, [activeProject]);
+
+  const failedProjectAccess = projectOAuthFailure
+    ? checkProjectOAuthAccess(projectOAuthFailure.context, {
+        loading: isAuthLoading,
+        userId: currentUserId,
+        projectIds: oauthProjectIds,
+      })
+    : null;
+
+  // The callback route can hydrate a different project first. Publish only
+  // after the return route has selected the saved server's project and loaded
+  // its authoritative server rows.
+  const applyProjectOAuthFailure = useCallback(() => {
+    if (!projectOAuthFailure || oauthCallbackAttempt || isLoadingProjectServers)
+      return;
+    const { context, oauthTrace } = projectOAuthFailure;
+    if (failedProjectAccess === "wait") return;
+    if (failedProjectAccess !== "allow") {
+      setProjectOAuthFailure(null);
+      return;
+    }
+    if (
+      context.projectId !== effectiveActiveProjectId ||
+      !activeProjectServersFlat
+    )
+      return;
+    const row = activeProjectServersFlat.find(
+      (candidate) =>
+        candidate.projectId === context.projectId &&
+        candidate._id === context.serverId,
+    );
+    setProjectOAuthFailure(null);
+    const server = row && effectiveServers[row.name];
+    if (server) {
+      dispatch({
+        type: "CONNECT_FAILURE",
+        name: server.name,
+        error: PROJECT_OAUTH_CALLBACK_FAILURE_MESSAGE,
+        oauthTrace,
+        server,
+      });
+    }
+  }, [
+    activeProjectServersFlat,
+    dispatch,
+    effectiveActiveProjectId,
+    effectiveServers,
+    failedProjectAccess,
+    isLoadingProjectServers,
+    oauthCallbackAttempt,
+    projectOAuthFailure,
+  ]);
 
   const connectedOrConnectingServerConfigs = useMemo(
     () =>
@@ -3363,7 +3436,10 @@ export function useServerState({
         // "connecting". Only a chat callback awaits a digest before that check.
         const connectingName =
           hostedCallbackContext?.serverName ?? pendingServerName;
-        const callbackServer = connectingName
+        const callbackServer =
+          connectingName &&
+          (!hostedCallbackContext?.projectId ||
+            hostedCallbackContext.projectId === effectiveActiveProjectIdRef.current)
           ? effectiveServers[connectingName]
           : undefined;
         if (connectingName && callbackServer)
@@ -3421,12 +3497,6 @@ export function useServerState({
           localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
         }
 
-        if (!result.success && onlyStoresCredential(hostedCallbackContext)) {
-          if (!suppressErrorToast) {
-            toast.error(result.error ?? "Could not connect the account");
-          }
-          return;
-        }
         if (result.success && onlyStoresCredential(hostedCallbackContext)) {
           markOnboardingSignInCompleted(hostedCallbackContext?.pluginSignIn);
           const settledServerName =
@@ -3761,8 +3831,16 @@ export function useServerState({
         }
       } catch (error) {
         if (isCancelled()) return;
-        const errorMessage =
-          error instanceof Error
+        const deferCardFailure =
+          isServerSideProjectCallback &&
+          Boolean(hostedCallbackContext.serverId) &&
+          checkProjectOAuthAccess(
+            hostedCallbackContext,
+            oauthAccessRef.current,
+          ) === "allow";
+        const errorMessage = deferCardFailure
+          ? PROJECT_OAUTH_CALLBACK_FAILURE_MESSAGE
+          : error instanceof Error
             ? error.message
             : typeof error === "object" &&
                 error !== null &&
@@ -3779,9 +3857,22 @@ export function useServerState({
           typeof error === "object" && error !== null && "oauthTrace" in error
             ? (error as { oauthTrace?: OAuthTrace }).oauthTrace
             : undefined;
+        if (deferCardFailure) {
+          setProjectOAuthFailure({ context: hostedCallbackContext, oauthTrace });
+        }
         const failedServerName =
-          failPendingOAuthConnection(errorMessage, oauthTrace) ??
-          pendingServerName;
+          failPendingOAuthConnection(
+            errorMessage,
+            oauthTrace,
+            hostedCallbackContext?.surface === "project" &&
+              checkProjectOAuthAccess(
+                hostedCallbackContext,
+                oauthAccessRef.current,
+              ) === "allow"
+              ? hostedCallbackContext.serverName
+              : undefined,
+            deferCardFailure,
+          ) ?? pendingServerName;
         if (failedServerName) {
           cancelPendingChatScopeStepUpForCallback(
             failedServerName,
@@ -7456,6 +7547,7 @@ export function useServerState({
   return {
     activeProject,
     effectiveServers,
+    applyProjectOAuthFailure,
     projectServers: effectiveServers,
     displayServerConfigs,
     connectedOrConnectingServerConfigs,

@@ -47,6 +47,7 @@ const {
     handleImportProject: vi.fn(),
   },
   serverStateValue: {
+    applyProjectOAuthFailure: vi.fn(),
     projectServers: {},
     connectedOrConnectingServerConfigs: {},
     selectedServerEntry: undefined,
