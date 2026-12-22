@@ -726,6 +726,14 @@ export function ConformanceTab({
           ? (start?.inputs ?? probesFor(server.name))
           : probesFor(server.name)
       }
+      onSaveEventsInput={(eventsInput) => {
+        const nextInputs = { ...probesFor(server.name), eventsInput };
+        setProbes(server.name, nextInputs);
+        const selection = defaultsFor(server.name) ?? {};
+        saveDefaults?.(server.name, selection, nextInputs).catch(() => {
+          toast.error("Could not save your Events inputs. Try again.");
+        });
+      }}
       runTimeoutSeconds={timeoutFor(server.name)}
     />
   );
