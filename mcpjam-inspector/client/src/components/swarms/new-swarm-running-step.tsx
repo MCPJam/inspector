@@ -1627,11 +1627,17 @@ export function NewSwarmRunningStep({
                                 category: "credits",
                                 title: "Out of MCPJam credits",
                                 summary: `${uncanceledTotals.succeeded} of ${uncanceledTotals.total} sessions finished and were saved. The other ${accountLimit.count} stopped because your organization ran out of MCPJam credits.`,
-                                facts: {
-                                  used: uncanceledTotals.succeeded,
-                                  cap: uncanceledTotals.total,
-                                  unit: "sessions",
-                                },
+                                ...(uncanceledTotals.total -
+                                  uncanceledTotals.succeeded ===
+                                accountLimit.count
+                                  ? {
+                                      facts: {
+                                        used: uncanceledTotals.succeeded,
+                                        cap: uncanceledTotals.total,
+                                        unit: "sessions",
+                                      },
+                                    }
+                                  : {}),
                                 recovery: {
                                   version: 2,
                                   actor: "owner_or_admin",
