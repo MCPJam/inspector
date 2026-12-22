@@ -250,7 +250,7 @@ export async function runEventsConformanceForCli(
       ...(args.status
         ? {
             onProgress: (event) => {
-              if (event.kind === "trigger" && event.status === "skipped_wait") {
+              if (event.phase === "modes_ready" && event.triggerKind === "wait") {
                 args.status?.(
                   `Listeners ready — waiting for external "${event.eventName}" event (${event.modes.join(", ")})...`,
                 );
