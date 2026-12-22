@@ -103,6 +103,7 @@ export {
 export {
   isCreditBlock,
   type EvalResumeInstruction,
+  type EvalResumeWithheld,
 } from "../eval-credit-resume.js";
 export type {
   PlatformWidgetSessionTarget,
