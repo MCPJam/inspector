@@ -185,7 +185,7 @@ import {
 } from "../../services/evals/resume-source.js";
 import {
   keyedResumeReceipt,
-  readRunResumeSelection,
+  readRunResumeFields,
   resumeTargetFor,
 } from "./eval-resume.js";
 import {
@@ -4928,43 +4928,32 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
       suiteId,
       "preflight",
     );
-    const resumeSource = await readResumeSourceRun(
+    // A retry whose key already started a run gets that run. Looked up before
+    // the source and its target are checked: either may have changed since,
+    // and a refusal here would hide a run the caller is paying for.
+    const startedRunId = await resumeKeyStartedRunId(
+      createConvexClient(convexAuthToken),
+      body.idempotencyKey,
+      suiteId,
+    );
+    if (startedRunId) {
+      return v1Resource(
+        c,
+        keyedResumeReceipt(
+          await readSourceRun(convexAuthToken, projectId, startedRunId),
+        ),
+        202,
+      );
+    }
+    const sourceRun = await readResumeSourceRun(
       convexAuthToken,
       projectId,
       suiteId,
       body.resumeFromRunId,
-    ).then(
-      (run) => ({ run, keyed: false }),
-      async (error: unknown) => {
-        // The backend returns a keyed retry's run before it reads the source,
-        // so a source deleted since the first launch must not refuse it here.
-        if (
-          !(error instanceof WebRouteError) ||
-          error.details?.reason !== "RESUME_SOURCE_NOT_FOUND"
-        ) {
-          throw error;
-        }
-        const startedRunId = await resumeKeyStartedRunId(
-          createConvexClient(convexAuthToken),
-          body.idempotencyKey,
-          suiteId,
-        );
-        if (!startedRunId) throw error;
-        return {
-          run: await readSourceRun(convexAuthToken, projectId, startedRunId),
-          keyed: true,
-        };
-      },
     );
-    // A replay executes nothing, so the retry gets the run its key started.
-    // Checking that run's target against the suite as it is now could refuse
-    // a run that already exists.
-    if (resumeSource.keyed) {
-      return v1Resource(c, keyedResumeReceipt(resumeSource.run), 202);
-    }
     Object.assign(
       body,
-      resumeTargetFor(suite, resumeSource.run, suiteEnvironmentIds(suite)),
+      resumeTargetFor(suite, sourceRun, suiteEnvironmentIds(suite)),
     );
   }
 
@@ -5877,21 +5866,22 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
   // to load it — including an authorization refusal for a caller who can see
   // the run but not its insights — omits the field rather than failing the
   // read: the run itself is the resource here.
-  const [insights, resumeSelection] = await Promise.all([
+  const [insights, resumeFields] = await Promise.all([
     loadInsightsEnvelope("v1.evals", () =>
       convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
         suiteRunId: runId,
       }),
     ),
-    readRunResumeSelection(convex, runId),
+    readRunResumeFields(convex, run!),
   ]);
 
   return v1Resource(c, {
     ...toRunDto(run!),
     ...(insights ? { insights } : {}),
     // DETAIL only. The exact cases a resume of this terminal run would launch,
-    // so a preview of "what the resume reruns" is the backend's own selection.
-    ...(resumeSelection ? { resumeSelection } : {}),
+    // so a preview of "what the resume reruns" is the backend's own selection,
+    // or why that launch would be refused.
+    ...resumeFields,
     // DETAIL only, like `insights` — a suite's run list stays compact. Always
     // present, so a caller can read `judges.goalCompletion.status` without
     // first proving the field exists; `null` there means never requested.

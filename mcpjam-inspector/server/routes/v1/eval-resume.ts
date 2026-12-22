@@ -1,6 +1,7 @@
 import type { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { parseResumeSelection } from "@mcpjam/sdk";
+import { parseResumeSelection, RESUME_SOURCE_TOO_LARGE } from "@mcpjam/sdk";
+import { isTooLargeToResume } from "../../services/evals/resume-source.js";
 import { logger } from "../../utils/logger.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { looksLikeConvexId } from "./convex-id-param.js";
@@ -14,25 +15,35 @@ const runResumeSelectionQuery = makeFunctionReference<
 >("testSuites:getTestSuiteRunResumeSelection");
 
 /**
- * The resume selection of a run the caller has already read, or undefined
- * when there is none or the read fails. It has its own query because it reads
+ * What a run read says about resuming a run the caller has already read: the
+ * cases, or the refusal when a finished run has too many to list. Empty when
+ * the run cannot be resumed yet or the read fails, since a failure does not
+ * prove the launch would be refused. The selection has its own query because it reads
  * every selected case and can exceed Convex's read limit on a huge run, and
  * that failure should omit this field while the run still returns.
  */
-export async function readRunResumeSelection(
+export async function readRunResumeFields(
   convex: ConvexHttpClient,
-  runId: string,
-): Promise<ReturnType<typeof parseResumeSelection>> {
+  run: RunDoc,
+): Promise<{
+  resumeSelection?: NonNullable<ReturnType<typeof parseResumeSelection>>;
+  resumeRefusal?: { reason: typeof RESUME_SOURCE_TOO_LARGE };
+}> {
   try {
-    return parseResumeSelection(
-      await convex.query(runResumeSelectionQuery, { runId }),
-    );
+    const answer = await convex.query(runResumeSelectionQuery, {
+      runId: String(run._id),
+    });
+    if (answer === null && isTooLargeToResume(run)) {
+      return { resumeRefusal: { reason: RESUME_SOURCE_TOO_LARGE } };
+    }
+    const resumeSelection = parseResumeSelection(answer);
+    return resumeSelection ? { resumeSelection } : {};
   } catch (error) {
     logger.warn("[v1.evals] run resume selection unavailable", {
       scope: "v1.evals",
       detail: redactForLog(error),
     });
-    return undefined;
+    return {};
   }
 }
 
