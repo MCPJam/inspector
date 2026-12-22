@@ -97,7 +97,7 @@ export function HostCanvasSelector({
     [sortedHosts, activeHostId],
   );
   const active = activeIndex >= 0 ? sortedHosts[activeIndex] : null;
-  const hasActive = active !== null;
+  const hasActive = active !== null || listedHosts.some((host) => host.hostId === activeHostId);
 
   // Entry step of the overlay → client_created funnel: once per mount, after
   // the controls render, so a loading or empty selector is not an entrant.
@@ -202,7 +202,7 @@ export function HostCanvasSelector({
   // showing nothing. `activeHostId` is nullable since the Servers view
   // started passing its previewed id straight through. An empty project says
   // whether its first client is on the way.
-  if (!active) {
+  if (!hasActive || hosts.length === 0) {
     return hosts.length === 0 ? (
       <ProjectClientInitNotice projectId={projectId} />
     ) : null;
@@ -288,17 +288,21 @@ export function HostCanvasSelector({
                 "focus-visible:ring-2 focus-visible:ring-ring/45",
               )}
             >
-              <img
-                src={logoFor(active)}
-                alt=""
-                className="size-4 shrink-0 object-contain"
-              />
+              {active && (
+                <img
+                  src={logoFor(active)}
+                  alt=""
+                  className="size-4 shrink-0 object-contain"
+                />
+              )}
               <span className="max-w-[10rem] truncate text-sm font-semibold">
-                {clientDisplayName(active)}
+                {active ? clientDisplayName(active) : "Choose a client"}
               </span>
-              <span className="shrink-0 rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                {activeIndex + 1} / {sortedHosts.length}
-              </span>
+              {active && (
+                <span className="shrink-0 rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                  {activeIndex + 1} / {sortedHosts.length}
+                </span>
+              )}
               <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
             </button>
           </DropdownMenuTrigger>
@@ -310,7 +314,7 @@ export function HostCanvasSelector({
             className="min-w-[15rem]"
           >
             <DropdownMenuRadioGroup
-              value={active.hostId}
+              value={active?.hostId ?? ""}
               onValueChange={switchTo}
             >
               {sortedHosts.map((host) => (
