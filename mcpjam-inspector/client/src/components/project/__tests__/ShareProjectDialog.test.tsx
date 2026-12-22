@@ -883,7 +883,7 @@ describe("ShareProjectDialog failures", () => {
     await waitFor(() => expect(mockToastError).toHaveBeenCalled());
     const { title, description } = lastToast();
     expect(title).toBe(
-      "Uncaught Error: unique() query returned more than one result from table users",
+      "unique() query returned more than one result from table users",
     );
     expect(description).toBe("Reference da0bbc6cf9261481");
     expect(title).not.toContain("at handler");

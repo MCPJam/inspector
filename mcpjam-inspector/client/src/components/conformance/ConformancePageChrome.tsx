@@ -120,7 +120,7 @@ export function ConformanceConnectError({
     return (
       <div className="mb-4">
         <ErrorCard
-          error={`Couldn't connect to ${server.name}. The server needs a bearer token. Add one in the server's settings.`}
+          error={`Couldn't connect to ${server.name}. The server needs an access token. Add one in the server's settings.`}
           density="card"
           action={onEdit ? { label: "Add token", onClick: onEdit } : undefined}
         />

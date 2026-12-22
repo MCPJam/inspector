@@ -74,8 +74,7 @@ export function TunnelExplanationModal({
             <div className="flex-1">
               <h4 className="font-medium text-sm mb-1">Paste the URL</h4>
               <p className="text-sm text-muted-foreground">
-                Copy the tunnel URL and paste it into ChatGPT settings. The URL
-                includes a secret key for authentication.
+                Copy the tunnel URL and paste it into ChatGPT settings.
               </p>
             </div>
           </div>
