@@ -428,6 +428,14 @@ function countDirectSonnerImports(path, text) {
       ts.isStringLiteral(node.moduleSpecifier) &&
       node.moduleSpecifier.text === "sonner"
     ) {
+      if (
+        node.exportClause &&
+        ts.isNamedExports(node.exportClause) &&
+        node.exportClause.elements.length > 0 &&
+        node.exportClause.elements.every((el) => el.isTypeOnly)
+      ) {
+        return;
+      }
       count += 1;
       return;
     }

@@ -281,6 +281,7 @@ describe("rules", () => {
       'import type { ExternalToast } from "sonner";',
       'import { type ExternalToast } from "sonner";',
       'export type { ExternalToast } from "sonner";',
+      'export { type ExternalToast } from "sonner";',
       'import { toast } from "@/lib/toast";',
     ].join("\n");
     assert.equal(
