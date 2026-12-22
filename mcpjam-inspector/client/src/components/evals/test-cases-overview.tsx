@@ -932,9 +932,9 @@ export function TestCasesOverview({
                         {testCase.lastSdkWriteAt != null ? (
                           <span
                             className="inline-flex shrink-0 items-center rounded border border-border/50 px-1 py-px text-[9px] font-medium uppercase tracking-wide text-muted-foreground"
-                            title="Synced from CI. Edit the test in your repository to keep changes."
+                            title="Synced from code. Edit the test in your repository to keep changes."
                           >
-                            CI
+                            Code
                           </span>
                         ) : null}
                         <ImportClaimBadge claim={testCase.import} />

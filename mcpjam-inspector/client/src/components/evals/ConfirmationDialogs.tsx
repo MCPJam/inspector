@@ -74,9 +74,9 @@ export function ConfirmationDialogs({
   const ciDeleteNotice = !suiteToDelete
     ? null
     : isCiOwnedSuite(suiteToDelete)
-      ? "This suite is managed by CI. Deleting it removes the run history stored here; the next CI run or SDK report creates the suite again."
+      ? "This suite is managed in code. Deleting it removes the run history stored here. The next file sync or SDK run creates the suite again."
       : suiteToDelete.lastSdkRunAt != null
-        ? "CI has reported runs into this suite. Deleting it removes that run history, and the cases authored here do not come back."
+        ? "Runs from code have been reported into this suite. Deleting it removes that run history, and the cases authored here do not come back."
         : null;
 
   // Auto-confirm test case deletion if user chose to skip confirmation

@@ -6045,7 +6045,7 @@ const declaredSuiteIdField = z
   .max(128)
   .optional()
   .describe(
-    "The suite file's `suite.id`, when this write is that file syncing itself. Required to edit a CI-managed suite (one whose configuration lives in a repository); omit it otherwise."
+    "The suite file's `suite.id`, when this write is that file syncing itself. Required to edit a suite managed in code (one whose configuration lives in a repository); omit it otherwise."
   );
 
 // Every nested object here is STRICT for the same reason the top level is:

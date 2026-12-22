@@ -282,7 +282,7 @@ function CasePage({
             recordingOn
               ? "Stop recording to save this case."
               : data.readOnly
-              ? "This suite is managed by CI, so cases can't be added here."
+              ? "This suite is managed in code, so cases can't be added here."
               : readOnly
                 ? "This suite is read-only, so cases can't be added here."
                 : null

@@ -1291,7 +1291,7 @@ describe("SuiteDetailOverview — a CI-managed suite", () => {
     // make the way out discoverable only by hovering the thing that does not
     // work.
     expect(screen.getByTestId("suite-detail-ci-owned")).toHaveTextContent(
-      /Managed by CI/i,
+      /Managed in code/i,
     );
     expect(screen.getByTestId("suite-detail-duplicate-to-edit")).toBeTruthy();
   });

@@ -323,7 +323,7 @@ export function toCliError(
       return cliError(
         "CI_OWNED_SUITE_READ_ONLY",
         `${error.message} If this run is syncing a suite file, make sure the file's ` +
-          "`suite.id` still matches the suite it created — a renamed id no longer owns it.",
+          "`suite.id` still matches the suite it created. A renamed id no longer owns it.",
         1,
         withRequestId(error.details, error.requestId),
       );

@@ -108,7 +108,7 @@ const CI_OWNED_SUITE_READ_ONLY_CODE = "CI_OWNED_SUITE_READ_ONLY";
  * the backend is asked, so it has to say what the backend would have said.
  */
 const CI_OWNED_SUITE_READ_ONLY_MESSAGE =
-  "This suite is managed by CI. Edit the test file in your repository and run it again, or duplicate the suite to get an editable copy.";
+  "This suite is managed in code. Edit the test file in your repository and run it again, or duplicate the suite to get an editable copy.";
 
 /**
  * The backend's refusal of a marker on a suite SDK ingest created, which has
