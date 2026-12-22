@@ -660,6 +660,7 @@ export function ChatInput({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
   const recordedAudioChunksRef = useRef<Blob[]>([]);
+  const lastRecordedAudioRef = useRef<Blob | null>(null);
   const recordingMimeTypeRef = useRef("audio/webm");
   const recordingFinalizedRef = useRef(false);
   const stopFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -1267,6 +1268,65 @@ export function ChatInput({
     [transcribeAudio],
   );
 
+  const submitAudioForTranscription = useCallback(
+    (audioBlob: Blob) => {
+      setVoiceLimitRefusal(null);
+      setVoiceInputError(null);
+      setVoiceInputState("transcribing");
+      const runId = transcriptionRunRef.current + 1;
+      transcriptionRunRef.current = runId;
+      const guardTimer = window.setTimeout(() => {
+        if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+          return;
+        }
+        transcriptionRunRef.current += 1;
+        transcriptionAbortRef.current?.controller.abort();
+        transcriptionAbortRef.current = null;
+        mediaRecorderRef.current = null;
+        setVoiceInputError(VOICE_TRANSCRIPTION_TIMEOUT_MESSAGE);
+        setVoiceInputState("idle");
+      }, VOICE_TRANSCRIPTION_GUARD_MS);
+
+      handleRecordedAudio(audioBlob)
+        .then((transcript) => {
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          lastRecordedAudioRef.current = null;
+          commitTranscriptToDraft(transcript);
+        })
+        .catch((error) => {
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          setVoiceInputError(
+            error instanceof Error
+              ? error.message
+              : "Voice transcription failed.",
+          );
+        })
+        .finally(() => {
+          window.clearTimeout(guardTimer);
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          mediaRecorderRef.current = null;
+          setVoiceInputState("idle");
+        });
+    },
+    [commitTranscriptToDraft, handleRecordedAudio],
+  );
+
+  const handleRetryVoiceTranscription = useCallback(() => {
+    const audioBlob = lastRecordedAudioRef.current;
+    if (audioBlob && voiceInputState === "idle") {
+      submitAudioForTranscription(audioBlob);
+      return;
+    }
+    setVoiceLimitRefusal(null);
+    setVoiceInputError(null);
+  }, [submitAudioForTranscription, voiceInputState]);
+
   const finalizeRecordedAudio = useCallback(
     (recorder?: MediaRecorder | null) => {
       if (recordingFinalizedRef.current) return;
@@ -1291,54 +1351,10 @@ export function ChatInput({
         type:
           recorder?.mimeType || recordingMimeTypeRef.current || "audio/webm",
       });
-
-      setVoiceInputState("transcribing");
-      const runId = transcriptionRunRef.current + 1;
-      transcriptionRunRef.current = runId;
-      const guardTimer = window.setTimeout(() => {
-        if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-          return;
-        }
-        transcriptionRunRef.current += 1;
-        transcriptionAbortRef.current?.controller.abort();
-        transcriptionAbortRef.current = null;
-        mediaRecorderRef.current = null;
-        setVoiceInputError(VOICE_TRANSCRIPTION_TIMEOUT_MESSAGE);
-        setVoiceInputState("idle");
-      }, VOICE_TRANSCRIPTION_GUARD_MS);
-
-      handleRecordedAudio(audioBlob)
-        .then((transcript) => {
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          commitTranscriptToDraft(transcript);
-        })
-        .catch((error) => {
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          setVoiceInputError(
-            error instanceof Error
-              ? error.message
-              : "Voice transcription failed.",
-          );
-        })
-        .finally(() => {
-          window.clearTimeout(guardTimer);
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          mediaRecorderRef.current = null;
-          setVoiceInputState("idle");
-        });
+      lastRecordedAudioRef.current = audioBlob;
+      submitAudioForTranscription(audioBlob);
     },
-    [
-      clearStopFallbackTimer,
-      commitTranscriptToDraft,
-      handleRecordedAudio,
-      stopAudioStream,
-    ],
+    [clearStopFallbackTimer, stopAudioStream, submitAudioForTranscription],
   );
 
   const startVoiceInput = useCallback(async () => {
@@ -1360,6 +1376,7 @@ export function ChatInput({
     try {
       setVoiceInputError(null);
       setVoiceLimitRefusal(null);
+      lastRecordedAudioRef.current = null;
       recordedAudioChunksRef.current = [];
       recordingFinalizedRef.current = false;
       clearStopFallbackTimer();
@@ -1953,10 +1970,7 @@ export function ChatInput({
               {renderVoiceLimitNotice
                 ? renderVoiceLimitNotice({
                     refusal: voiceLimitRefusal,
-                    onRetry: () => {
-                      setVoiceLimitRefusal(null);
-                      setVoiceInputError(null);
-                    },
+                    onRetry: handleRetryVoiceTranscription,
                   })
                 : (() => {
                     const presentation = resolveLimitPresentation(
@@ -1984,10 +1998,7 @@ export function ChatInput({
                               retryAfterMs={
                                 voiceLimitRefusal.facts?.retryAfterMs ?? 0
                               }
-                              onRetry={() => {
-                                setVoiceLimitRefusal(null);
-                                setVoiceInputError(null);
-                              }}
+                              onRetry={handleRetryVoiceTranscription}
                             />
                           ) : null}
                         </div>
