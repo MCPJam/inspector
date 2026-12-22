@@ -961,6 +961,7 @@ export {
   pooledConformanceScore,
   scorableOAuthIds,
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,

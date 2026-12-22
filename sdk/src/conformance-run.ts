@@ -12,11 +12,20 @@ import type { MCPAppsConformanceConfig } from "./apps-conformance/types.js";
 import { toConformanceReport, type ConformanceReport } from "./conformance-reporting.js";
 import {
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
 } from "./conformance-score.js";
-import type { MCPServerConfig } from "./mcp-client-manager/index.js";
+import {
+  MCPClientManager,
+  type MCPServerConfig,
+} from "./mcp-client-manager/index.js";
+import {
+  runEventsConformance,
+  type EventsConformanceConfig,
+} from "./events-conformance/runner.js";
+import { DRAFT_PROFILE_ID } from "./events/profiles.js";
 import { MCPConformanceTest } from "./mcp-conformance/runner.js";
 import type { MCPConformanceConfig } from "./mcp-conformance/types.js";
 import { OAuthConformanceTest } from "./oauth-conformance/runner.js";
@@ -94,6 +103,7 @@ export type RunConformanceConfig = {
   protocol?: Partial<Omit<MCPConformanceConfig, "url" | "command" | "args">>;
   apps?: Partial<Omit<MCPAppsConformanceConfig, "url" | "command" | "args">>;
   tasks?: Partial<Omit<MCPTasksConformanceConfig, "url" | "command" | "args">>;
+  events?: Partial<Omit<EventsConformanceConfig, "manager" | "serverId">>;
   oauth?: RunConformanceOAuthConfig;
   /**
    * Enable shared login. Called once on an authorization challenge when OAuth tests are off.
@@ -256,6 +266,34 @@ async function runSuite(
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromOAuthResult(result) };
     }
+    case "events": {
+      const serverId = "events-conformance-target";
+      const manager = new MCPClientManager(
+        {},
+        {
+          defaultClientName: "mcpjam-events-conformance",
+          ...(config.protocolVersion && "url" in server
+            ? {
+                defaultSupportedProtocolVersions: [config.protocolVersion],
+              }
+            : {}),
+        },
+      );
+      try {
+        await manager.connectToServer(serverId, server);
+        const result = await runEventsConformance({
+          ...config.events,
+          profile: config.events?.profile ?? DRAFT_PROFILE_ID,
+          manager,
+          serverId,
+          __suppressTelemetry: true,
+        });
+        const report = toConformanceReport(result);
+        return { ...report, score: scoreFromEventsResult(result) };
+      } finally {
+        await manager.disconnectAllServers();
+      }
+    }
   }
 }
 
@@ -270,6 +308,9 @@ function withRunSignal(config: RunConformanceConfig): RunConformanceConfig {
     protocol: { ...config.protocol, signal: join(config.protocol?.signal) },
     apps: { ...config.apps, signal: join(config.apps?.signal) },
     tasks: { ...config.tasks, signal: join(config.tasks?.signal) },
+    ...(config.events
+      ? { events: { ...config.events, signal: join(config.events.signal) } }
+      : { events: { signal: run } }),
     ...(config.oauth
       ? { oauth: { ...config.oauth, signal: join(config.oauth.signal) } }
       : {}),

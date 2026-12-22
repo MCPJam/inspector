@@ -14,6 +14,7 @@ import {
 import {
   parseConformanceCheckIds,
   parseConformanceEventArguments,
+  parseConformanceTargets,
   planConformanceReceiver,
   renderEventsConformanceTable,
   runEventsConformanceForCli,
@@ -21,6 +22,7 @@ import {
 import {
   buildConformanceTrigger,
   parseConformanceTrigger,
+  toSdkConformanceTrigger,
 } from "../lib/events-conformance-trigger.js";
 import { conformanceExitCode } from "../lib/conformance-exit-code.js";
 import { captureConformanceRunEvent } from "../lib/telemetry.js";
@@ -295,6 +297,8 @@ function registerUnsubscribe(events: Command): void {
 
 export interface EventsConformanceOptions extends EventsTargetOptions {
   eventArgs?: string[];
+  target?: string[];
+  triggerWait?: boolean;
   triggerTool?: string;
   triggerArgs?: string;
   triggerUrl?: string;
@@ -338,6 +342,16 @@ function registerConformance(events: Command): void {
             "Subscription arguments for one event type, as <eventName>=<json>. Repeat for several. Required fields are never invented.",
             collect,
             [],
+          )
+          .option(
+            "--target <mode=eventName>",
+            "Select a specific event per delivery mode (webhook, poll, or push). Repeat for multiple modes.",
+            collect,
+            [],
+          )
+          .option(
+            "--trigger-wait",
+            "Wait for a real external event without sending a tool call or HTTP request. Can't be combined with --trigger-tool or --trigger-url.",
           )
           .option(
             "--trigger-tool <name>",
@@ -395,6 +409,8 @@ function registerConformance(events: Command): void {
     const checkIds = parseConformanceCheckIds(options.checks);
     const receiverPlan = planConformanceReceiver(options);
     const triggerPlan = parseConformanceTrigger(options);
+    const sdkTrigger = toSdkConformanceTrigger(triggerPlan);
+    const targets = parseConformanceTargets(options.target, eventArguments, sdkTrigger);
     if (receiverPlan?.insecure) {
       ctx.warn(
         insecureModeWarning(
@@ -406,12 +422,15 @@ function registerConformance(events: Command): void {
 
     captureConformanceRunEvent("events", "single");
     const result = await withEventsConnection(options, ctx, (manager, serverId) => {
-      const triggerEvent = buildConformanceTrigger(triggerPlan, ctx, { manager, serverId });
+      const triggerEvent = targets
+        ? undefined
+        : buildConformanceTrigger(triggerPlan, ctx, { manager, serverId });
       return runEventsConformanceForCli({
         manager,
         serverId,
         profile: ctx.profile.id,
         ...(receiverPlan ? { receiverPlan } : {}),
+        ...(targets ? { targets } : {}),
         eventArguments,
         ...(triggerEvent ? { triggerEvent } : {}),
         ...(options.waitMs !== undefined ? { waitForEventMs: options.waitMs } : {}),
