@@ -4428,7 +4428,7 @@ describe("App hosted OAuth callback handling", () => {
         screen.getByRole("heading", { name: "Set up your server" }),
       ).toBeInTheDocument();
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "Failed to connect to MCP server",
+        "Connection refused",
       );
     });
     expect(mockTrack).toHaveBeenCalledWith(
