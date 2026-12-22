@@ -78,6 +78,10 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "conformanceTaskProgress:load":
+    "Only the owner can restore a checkpoint from an active Tasks run started in Inspector.",
+  "conformanceTaskProgress:save":
+    "Only the owner can checkpoint an active Inspector Tasks run for browser recovery.",
   "testSuites:getJourneyPin":
     "Signed-in Preview selection for the Benchmark dialog. Agents read explicit pins.",
   "testSuites:addJourney":
