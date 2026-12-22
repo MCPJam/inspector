@@ -102,8 +102,11 @@ export function EventsModeCheckCard({
                 onValueChange={(value) => {
                   const nextEventName =
                     value === AUTO_EVENT_VALUE ? "" : value;
+                  const currentResolved =
+                    draft.eventName.trim() || autoEvent?.name || "";
+                  const nextResolved = nextEventName || autoEvent?.name || "";
                   onChange(
-                    nextEventName !== draft.eventName
+                    nextResolved !== currentResolved
                       ? { eventName: nextEventName, argumentsJson: "" }
                       : { eventName: nextEventName },
                   );
