@@ -37,15 +37,19 @@ import type {
   SetStateAction,
 } from "react";
 import { cn } from "@/lib/chat-utils";
+import { Alert } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
-import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { CooldownRetryButton } from "@/components/billing/CooldownRetryButton";
 import {
   buildVoiceBudgetRefusal,
   buildVoiceConcurrencyRefusal,
   buildVoiceRateLimitRefusal,
   extractLimitRefusal,
 } from "@/lib/limit-refusal-adapter";
-import type { LimitRefusal } from "@/shared/limit-refusal";
+import {
+  resolveLimitPresentation,
+  type LimitRefusal,
+} from "@/shared/limit-refusal";
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
 import { PromptsPopover } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
 import {
@@ -490,6 +494,10 @@ interface ChatInputProps {
    * reachable from only some of them.
    */
   notice?: ReactNode;
+  renderVoiceLimitNotice?: (args: {
+    refusal: LimitRefusal;
+    onRetry: () => void;
+  }) => ReactNode;
 }
 
 export function ChatInput({
@@ -570,6 +578,7 @@ export function ChatInput({
   environmentServersOverridden = false,
   onResetEnvironmentServers,
   notice,
+  renderVoiceLimitNotice,
   mentions,
   formWorkspaceId: formWorkspaceIdProp,
   contextAttachments = [],
@@ -1941,14 +1950,50 @@ export function ChatInput({
 
           {voiceLimitRefusal ? (
             <div className="px-4 py-1" role="status" aria-live="polite">
-              <SurfaceLimitNotice
-                refusal={voiceLimitRefusal}
-                activity="playground"
-                onRetry={() => {
-                  setVoiceLimitRefusal(null);
-                  setVoiceInputError(null);
-                }}
-              />
+              {renderVoiceLimitNotice
+                ? renderVoiceLimitNotice({
+                    refusal: voiceLimitRefusal,
+                    onRetry: () => {
+                      setVoiceLimitRefusal(null);
+                      setVoiceInputError(null);
+                    },
+                  })
+                : (() => {
+                    const presentation = resolveLimitPresentation(
+                      voiceLimitRefusal,
+                      {
+                        plan: "free",
+                        role: "owner",
+                        activity: "playground",
+                      },
+                    );
+                    return (
+                      <Alert variant="warning" className="p-3">
+                        <div className="space-y-1">
+                          <p className="text-sm font-medium">
+                            {presentation.title}
+                          </p>
+                          {presentation.whatHappened ? (
+                            <p className="text-xs text-muted-foreground">
+                              {presentation.whatHappened}
+                            </p>
+                          ) : null}
+                          {presentation.primaryMove?.action ===
+                          "retry_after_wait" ? (
+                            <CooldownRetryButton
+                              retryAfterMs={
+                                voiceLimitRefusal.facts?.retryAfterMs ?? 0
+                              }
+                              onRetry={() => {
+                                setVoiceLimitRefusal(null);
+                                setVoiceInputError(null);
+                              }}
+                            />
+                          ) : null}
+                        </div>
+                      </Alert>
+                    );
+                  })()}
             </div>
           ) : voiceInputError ? (
             <div className="px-4 py-1" role="status" aria-live="polite">
