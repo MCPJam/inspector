@@ -2932,6 +2932,7 @@ host-compat:scanWidgetPermissionNames	app-internal
 host-compat:scanWidgetSource	python
 host-compat:scanWidgetUsage	app-internal
 host-config/internal:ANTHROPIC_REASONING_EFFORTS	app-internal
+host-config/internal:APP_HARNESS_IDS	app-internal
 host-config/internal:DEFAULT_TEMPERATURE_V2	app-internal
 host-config/internal:GOOGLE_REASONING_EFFORTS	app-internal
 host-config/internal:HARNESS_IDS	app-internal
@@ -2963,6 +2964,7 @@ host-config/internal:OPENAI_REASONING_EFFORTS	app-internal
 host-config/internal:PLUGIN_EXTENSION_BEHAVIOR_VALUES	app-internal
 host-config/internal:PLUGIN_EXTENSION_CAPABILITY_KEYS	app-internal
 host-config/internal:PLUGIN_EXTENSION_STYLE_DEFAULTS	app-internal
+host-config/internal:RUNNABLE_HARNESS_IDS	app-internal
 host-config/internal:SEP_1865_PERMISSION_FEATURES	app-internal
 host-config/internal:applyHostConnectionProfile	app-internal
 host-config/internal:applyPluginExtensionsToClientCapabilities	app-internal
@@ -2981,6 +2983,7 @@ host-config/internal:extractHostExecutionPolicy	app-internal
 host-config/internal:filterAppOnlyTools	app-internal
 host-config/internal:harnessReasoningEfforts	app-internal
 host-config/internal:hostConnectionProfile	app-internal
+host-config/internal:isAppHarness	app-internal
 host-config/internal:isAppOnlyTool	app-internal
 host-config/internal:isHarness	app-internal
 host-config/internal:isLegacySelection	app-internal

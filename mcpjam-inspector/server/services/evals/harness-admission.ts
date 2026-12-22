@@ -39,7 +39,7 @@ import { isLocalHarnessVenue } from "../../utils/harness/local/run-resources.js"
  * when the host selects no harness, which is the overwhelming majority of runs
  * — exactly the ones its rule is about.
  */
-import { type Harness } from "@mcpjam/sdk/host-config/internal";
+import type { Harness, RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 import { readXaaEnterprisePolicy } from "@mcpjam/sdk";
 import { getCanonicalModelId } from "@/shared/types";
 import { appliedToolApproval } from "@/shared/tool-approval";
@@ -65,8 +65,8 @@ import type { ModelDefinition } from "@/shared/types";
  * admissible and is what the vast majority of suites run.
  */
 export type EvalHarnessAdmission =
-  | { ok: true; harness?: Harness }
-  | { ok: false; harness: Harness; reason: string; kind?: HarnessUnavailableKind };
+  | { ok: true; harness?: RunnableHarness }
+  | { ok: false; harness: RunnableHarness; reason: string; kind?: HarnessUnavailableKind };
 
 /** The one case-shaped input the gate reads. Matches the recorder's
  *  `config.tests` rows, so callers pass those straight through. */
@@ -124,7 +124,7 @@ export function isModelFreeCase(test: EvalHarnessCase): boolean {
  *  resolver applies, so the two can never disagree about what a run runs. */
 export function harnessOfHostConfig(
   hostConfig: Record<string, unknown> | null | undefined
-): Harness | undefined {
+): RunnableHarness | undefined {
   if (!hostConfig) return undefined;
   return resolveAgentLoop(hostConfig).harnessId;
 }
@@ -697,7 +697,7 @@ function isModelKind(kind: HarnessUnavailableKind): boolean {
  * that mattered — never the acting member's personal computer.
  */
 function admitHarness(
-  harness: Harness,
+  harness: RunnableHarness,
   args: {
     mcpClient: "mcpjam" | "harness";
     widgetAssertingCaseTitles?: readonly string[];

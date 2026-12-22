@@ -3,7 +3,7 @@ import type {
   HarnessOwnerRef,
   HarnessResumePayload,
 } from "../../harness-session-state";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { HARNESS_CONVERSATION_STATE } from "../../conversation-state";
 import { startSessionSnapshotRestore } from "../restore-session-snapshot";
 import { encodeSnapshot, type SnapshotFileSession } from "../snapshot-bundle";
@@ -197,7 +197,7 @@ describe("startSessionSnapshotRestore", () => {
 });
 
 describe.each(
-  HARNESS_IDS.filter((id) => HARNESS_CONVERSATION_STATE[id] !== null),
+  RUNNABLE_HARNESS_IDS.filter((id) => HARNESS_CONVERSATION_STATE[id] !== null),
 )("a replaced box running %s", (harnessId) => {
   const declaration = HARNESS_CONVERSATION_STATE[harnessId]!;
   const committed: HarnessResumePayload = {
