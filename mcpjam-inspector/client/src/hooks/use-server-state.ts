@@ -6939,7 +6939,8 @@ export function useServerState({
           keepsConnection: Boolean(options?.connectionIntent),
           restart: () => {
             reconnectServerInternalRef
-              .current?.(serverName, options)
+              // Whoever would have shown the error got its answer already.
+              .current?.(serverName, { ...options, suppressErrors: false })
               .catch((error: unknown) =>
                 toast.error(
                   error instanceof Error
@@ -7081,7 +7082,20 @@ export function useServerState({
           ...signInServer(name),
           serverId: mockId,
           keepsConnection: true,
-          restart: () => void signInToMockRef.current?.(mockId),
+          restart: () => {
+            const report = (error: string) =>
+              toastServerConnectionFailure(name, error);
+            signInToMockRef.current?.(mockId).then(
+              (retried) => {
+                if (
+                  retried.kind === "error" ||
+                  retried.kind === "reauth_required"
+                )
+                  report(retried.error);
+              },
+              () => report(`Could not restart sign-in for ${name}. Try again.`),
+            );
+          },
         },
         (): OAuthResult => ({
           kind: "error",

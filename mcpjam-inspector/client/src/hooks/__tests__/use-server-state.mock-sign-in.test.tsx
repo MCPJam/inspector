@@ -11,6 +11,7 @@ import {
   getPendingSignIn,
   resetSignInsForTests,
 } from "@/lib/oauth/sign-in-claims";
+import { toast } from "@/lib/toast";
 import { useServerState } from "../use-server-state";
 import type { RemoteServer } from "../useProjects";
 import type { AppState, Project, ServerWithName } from "@/state/app-types";
@@ -275,6 +276,7 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
           result.current.ensureServersReady([mockRow.name], {
             allowInteractiveOAuthFlow: true,
           }),
+        mock: () => result.current.signInToMock(mockServerRow._id),
       };
     };
 
@@ -302,6 +304,24 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
       expect(openBrowser).toHaveBeenCalledTimes(2);
       expect(getPendingSignIn(mockRow.name)?.phase).toBe("browser");
     });
+
+    it.each(["servers", "playground", "mock"] as const)(
+      "says why a retry started from %s failed",
+      async (surface) => {
+        const toastError = vi.spyOn(toast, "error").mockReturnValue("");
+        const surfaces = render();
+        await act(async () => void (await surfaces[surface]()));
+        expect(getPendingSignIn(mockRow.name)?.phase).toBe("browser");
+        openBrowser.mockReturnValueOnce(false);
+        await act(async () => cancelAndRetrySignIn(mockRow.name));
+        expect(openBrowser).toHaveBeenCalledTimes(2);
+        expect(toastError).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(toastError.mock.calls[0])).toContain(
+          "Could not open the browser.",
+        );
+        toastError.mockRestore();
+      },
+    );
 
     it("can be tried again after the browser fails to open", async () => {
       openBrowser.mockReturnValueOnce(false);
