@@ -104,4 +104,43 @@ describe("platformRefusalHint", () => {
       "Whoever manages billing for your organization can resolve this at https://app.mcpjam.com/organizations/org_1/plans."
     );
   });
+
+  it("points locked-wallet and support-only refusals to support instead of waiting", () => {
+    const parsed = describePlatformRefusal(
+      refusal429({
+        code: "wallet_locked",
+        isRetryable: false,
+        refusal: {
+          version: 2,
+          code: "wallet_locked",
+          category: "billing",
+          recovery: {
+            version: 2,
+            primaryAction: "contact_support",
+            actor: "support",
+            supportEmail: "support@mcpjam.com",
+          },
+        },
+      })
+    );
+    expect(parsed).toMatchObject({
+      reason: "wallet_locked",
+      primaryAction: "contact_support",
+      actor: "support",
+      supportEmail: "support@mcpjam.com",
+    });
+    expect(platformRefusalHint(parsed!)).toBe(
+      "Contact support at support@mcpjam.com."
+    );
+    expect(
+      platformRefusalHint({
+        status: 429,
+        code: "RATE_LIMITED",
+        primaryAction: "contact_support",
+        actor: "owner_or_admin",
+      })
+    ).toBe(
+      "Ask whoever manages billing for your organization to contact support."
+    );
+  });
 });
