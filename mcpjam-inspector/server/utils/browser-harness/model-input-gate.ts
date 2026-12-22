@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import type { Page } from "playwright";
 import type { BrowserActionSpec } from "../mcp-app-browser-harness";
+import { appMount } from "./app-frames";
 
 /**
  * Keeps the model under test's `computer` input inside its App on the run
@@ -9,7 +10,7 @@ import type { BrowserActionSpec } from "../mcp-app-browser-harness";
  * harness applies to the whole page.
  *
  * A pointer action applies only where the host page's own hit test reaches
- * the active App's frame, so host chrome drawn over the App (a dialog, a menu,
+ * the active App's mount, so host chrome drawn over the App (a dialog, a menu,
  * display-mode controls) is refused as well as the chrome beside it. Keys and
  * typing apply only while focus is inside the App. A refused action sends no
  * input. While a model action runs, the host bindings that act as the user
@@ -21,11 +22,6 @@ export const OUTSIDE_APP = "outside_app";
 
 const POINTER_ACTIONS = new Set(["left_click", "double_click", "right_click", "mouse_move", "scroll"]);
 const KEY_ACTIONS = new Set(["type", "key"]);
-
-/** The part of `host-page.ts`'s page API the checks read. */
-type HostPage = typeof globalThis & {
-  __mcpjamHarness: { appFrame(widgetId: string): HTMLIFrameElement | null };
-};
 
 export class ModelInputGate {
   private running = 0;
@@ -47,7 +43,7 @@ export class ModelInputGate {
   }
 
   /**
-   * Scrolls the App's frame into view, then returns the action to apply, with
+   * Scrolls the App's mount into view, then returns the action to apply, with
    * its pointer resolved, or `undefined` when it would reach outside the App.
    * Call it after the App is shown, right before applying the action.
    */
@@ -58,9 +54,10 @@ export class ModelInputGate {
     // moves it back there first.
     const point = pointer ? action.coordinate ?? (action.action === "scroll" ? this.pointer : undefined) : undefined;
     if (pointer && !point) return undefined;
-    const inside = await page.evaluate(({ id, at, keys, click }) => {
-      const frame = (globalThis as HostPage).__mcpjamHarness.appFrame(id);
-      if (!frame) return false;
+    const inside = await appMount(page, appId).evaluateAll((mounts, { at, keys, click }) => {
+      // Two mounts with one tool call id name no App, so neither is trusted.
+      const [frame, ...others] = mounts;
+      if (!frame || others.length) return false;
       // An inline App scrolls with the conversation; bring it back first.
       frame.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       // Focus inside a frame makes the frame its document's active element.
@@ -71,7 +68,7 @@ export class ModelInputGate {
       // gives it back in a browser, but not in headless Chromium.
       if (click && !document.hasFocus()) window.focus();
       return true;
-    }, { id: appId, at: point, keys: KEY_ACTIONS.has(action.action), click: action.action.endsWith("_click") });
+    }, { at: point, keys: KEY_ACTIONS.has(action.action), click: action.action.endsWith("_click") });
     if (!inside) return undefined;
     if (!point) return action;
     this.pointer = point;

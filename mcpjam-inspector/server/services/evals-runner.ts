@@ -227,6 +227,7 @@ import {
   type ResolvedOrgModelConfig,
 } from "../utils/org-model-config";
 import { providerForModelId } from "@/shared/model-provider";
+import { customModelWithProtocol } from "../utils/custom-model-tools.js";
 import { admitEachLocalOrgAttempt } from "../utils/local-org-attempt-admission.js";
 import {
   getCanonicalModelId,
@@ -662,9 +663,13 @@ export type RunEvalSuiteOptions = {
   /**
    * The caller's model (`mcpjam test`: its own key or MCPJam lease), run in
    * this process. No rail, saved selection, host promotion or org key policy
-   * of the runner's applies. Absent: the runner's rails.
+   * of the runner's applies. Called once per iteration, with its number.
+   * Absent: the runner's rails.
    */
-  createModel?: (modelDefinition: ModelDefinition) => LanguageModel;
+  createModel?: (
+    modelDefinition: ModelDefinition,
+    iteration: { iterationNumber: number },
+  ) => LanguageModel;
   /** Iterations of one case at once. Absent: `MCPJAM_EVAL_ITERATION_CONCURRENCY`. */
   iterationConcurrency?: number;
   /** Cancels the run as a user cancel does, as soon as it aborts. */
@@ -5938,11 +5943,15 @@ const runLocalIteration = async ({
       accountRouting = accountRoutingFromTools(prepared.allTools);
 
       llmModel = createModel
-        ? createModel(modelDefinition)
-        : createLlmModel(
+        ? createModel(modelDefinition, { iterationNumber: runIndex + 1 })
+        : customModelWithProtocol(
+            createLlmModel(
+              modelDefinition,
+              modelRuntime!.apiKey,
+              modelRuntime!.baseUrls,
+              modelRuntime!.customProviders,
+            ),
             modelDefinition,
-            modelRuntime!.apiKey,
-            modelRuntime!.baseUrls,
             modelRuntime!.customProviders,
           );
 

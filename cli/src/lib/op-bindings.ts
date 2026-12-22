@@ -112,6 +112,8 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   export_report: { command: "cloud reports export" },
   // `default` runs the same operation as `rename`, with `isDefault` in place
   // of a name.
+  list_held_connectors: { command: "cloud held-connectors list" },
+  settle_held_send: { command: "cloud held-connectors settle" },
   list_server_accounts: { command: "cloud server-accounts list" },
   get_server_account: { command: "cloud server-accounts show" },
   upload_server_account_tokens: { command: "cloud server-accounts set" },

@@ -108,9 +108,16 @@ vi.mock("../ui/three-panel-layout", () => ({
 }));
 
 vi.mock("@/components/ui/json-editor", () => ({
-  JsonEditor: (props: { value: unknown }) => (
-    <div data-testid="json-editor">{JSON.stringify(props.value)}</div>
-  ),
+  JsonEditor: (props: import("../ui/json-editor").JsonEditorProps) =>
+    props.rawContent !== undefined ? (
+      <textarea
+        aria-label={props.ariaLabel}
+        value={props.rawContent}
+        onChange={(e) => props.onRawChange?.(e.target.value)}
+      />
+    ) : (
+      <div data-testid="json-editor">{JSON.stringify(props.value)}</div>
+    ),
   ScrollableJsonView: (props: { value: unknown }) => (
     <div data-testid="json-view">{JSON.stringify(props.value)}</div>
   ),

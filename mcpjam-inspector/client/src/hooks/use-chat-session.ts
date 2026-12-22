@@ -3575,7 +3575,7 @@ export function useChatSession(
   const outOfCredits = outOfCreditsReason !== null;
   const freeTierOnly = useFreeTierOnly();
   const { hostedCatalog } = useHostedModelCatalog();
-  const cursorCatalog = useCursorModels(hostedProjectId, !isHostedGuest, [...savedModelIds, initialModelId ?? "", preferredModelId ?? ""]);
+  const cursorCatalog = useCursorModels(hostedProjectId, !isHostedGuest && !hostedScenarioId, [...savedModelIds, initialModelId ?? "", preferredModelId ?? ""]);
   const baseModels = useMemo(
     () =>
       composeAvailableModels({

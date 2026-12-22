@@ -6,6 +6,7 @@ import type {
   MCPCheckId,
   MCPOAuthReadinessId,
   MCPReadinessId,
+  TaskPollCursor,
   MCPTasksCheckId,
   MCPTasksCheckOverrides,
   MCPTasksReadinessId,
@@ -164,6 +165,8 @@ export async function runTasksConformance(
   serverNameOrId: string,
   options?: ConformanceRunBudget & {
     protocolVersion?: McpProtocolVersion;
+    taskClaim?: {runId:string;version:number};
+    taskStep?: { resume?: TaskPollCursor };
     checkOverrides?: MCPTasksCheckOverrides;
     toolName?: string;
     toolArguments?: Record<string, unknown>;
@@ -180,6 +183,8 @@ export async function runTasksConformance(
       : {}),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
     ...(options?.readinessIds ? { readinessIds: options.readinessIds } : {}),
+    ...(options?.taskClaim ? {taskClaim:options.taskClaim} : {}),
+    ...(options?.taskStep ? {taskStep: options.taskStep} : {}),
     ...(options?.checkOverrides
       ? { checkOverrides: options.checkOverrides }
       : {}),

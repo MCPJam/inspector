@@ -12,6 +12,9 @@ vi.mock("ai", async () => {
 });
 
 import { ConvexHttpClient } from "convex/browser";
+import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
+import { customModelWithProtocol } from "../../../utils/custom-model-tools";
+import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
 import { createToolPolicyGate } from "../tool-policy-gate";
 import { withReplySecrets } from "../input-answers";
 import { persistEvalTraceFanout } from "../persist-eval-trace";
@@ -118,6 +121,86 @@ function params(
 describe("driveLocalEvalTurn through the unified turn", () => {
   beforeEach(() => {
     streamTextMock.mockReset();
+  });
+
+  it("grades the original MCP call across two custom provider steps", async () => {
+    const ai = await vi.importActual<typeof import("ai")>("ai");
+    streamTextMock.mockImplementationOnce(ai.streamText);
+    const requests: string[] = [];
+    const model = new MockLanguageModelV4({
+      doStream: async ({ tools, prompt }) => {
+        requests.push(JSON.stringify({ tools, prompt }));
+        const first = requests.length === 1;
+        return {
+          stream: convertArrayToReadableStream([
+            { type: "stream-start", warnings: [] },
+            ...(first
+              ? [
+                  {
+                    type: "tool-call" as const,
+                    toolCallId: "c1",
+                    toolName: "item_search_2",
+                    input: "{}",
+                  },
+                ]
+              : [
+                  { type: "text-start" as const, id: "t1" },
+                  { type: "text-delta" as const, id: "t1", delta: "Done" },
+                  { type: "text-end" as const, id: "t1" },
+                ]),
+            {
+              type: "finish",
+              finishReason: {
+                unified: first ? "tool-calls" : "stop",
+                raw: undefined,
+              },
+              usage: {
+                inputTokens: {
+                  total: 1,
+                  noCache: 1,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+            },
+          ]),
+        };
+      },
+    });
+    const definition = {
+      provider: "custom",
+      id: "custom:proxy:test",
+      name: "Test",
+      customProviderName: "proxy",
+    };
+    const execute = vi.fn(async () => "found");
+    const inputSchema = ai.jsonSchema({ type: "object", properties: {} });
+    const turn = params({
+      test: { model: definition.id, provider: definition.provider },
+      llmModel: customModelWithProtocol(model, definition, [
+        {
+          name: "proxy",
+          protocol: "openai-compatible",
+          baseUrl: "https://proxy.example",
+          modelIds: ["test"],
+        },
+      ]),
+      extractToolCalls: extractToolCallsFromConversation,
+    });
+    if (!turn.prepared) throw new Error("Missing prepared tools");
+    turn.prepared.allTools = {
+      "item.search": ai.tool({ inputSchema, execute }),
+      item_search: ai.tool({ inputSchema }),
+    };
+    expect(await driveLocalEvalTurn(turn)).toEqual({ kind: "completed" });
+    expect(requests).toHaveLength(2);
+    expect(requests.join("")).not.toContain("item.search");
+    expect(requests[1]).toContain('"toolName":"item_search_2"');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(turn.acc.toolsCalledByPrompt[0]).toMatchObject([
+      { toolName: "item.search" },
+    ]);
   });
 
   it("hands the run's turnRetries to the model call and reports the provider's model", async () => {

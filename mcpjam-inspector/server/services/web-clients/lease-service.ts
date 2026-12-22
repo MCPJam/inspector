@@ -6,6 +6,7 @@ import type { WebClientService } from "./backend-connector-resolver.js";
 import { refusalCode } from "./backend-refusal.js";
 import type { WebActor } from "./hosted-web-client-environment.js";
 import { frontDeskNames, type FrontDesk } from "./front-desk.js";
+import type { TurnOwner } from "./hold-service.js";
 
 const id = z.string().min(1);
 export const grantHold = z.object({
@@ -109,12 +110,15 @@ async function frontDeskContext(
   }
 }
 
-/** One binding per turn. A generation is never looked up again by lease id. */
+/**
+ * One binding per turn. A generation is never looked up again by lease id.
+ * `calls` reads the turn's own calls as the actor the desk names.
+ */
 export async function hostedDesk(
   service: WebClientService,
   projectId: string,
   actor: WebActor,
-  calls: FrontDesk["calls"],
+  calls: (owner: TurnOwner) => FrontDesk["calls"],
 ): Promise<FrontDesk | undefined> {
   const read = await frontDeskContext(service, projectId, actor);
   if (!read?.enabled) return;
@@ -195,7 +199,7 @@ export async function hostedDesk(
       if (!result.ok && result.reason === "open_call") return "forwarded";
       throw new Error("The lease release could not be confirmed.");
     },
-    calls,
+    calls: calls({ projectId, actorUserId }),
     journal: {
       async read({ leaseId, sendKey }) {
         return (

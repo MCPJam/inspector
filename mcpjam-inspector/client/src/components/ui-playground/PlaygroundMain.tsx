@@ -1206,7 +1206,9 @@ export function PlaygroundMain({
   // Same storage scope as `useComparePanes` / `usePreviewedHostId` below.
   // Hoisted above `useChatSession` because the environment target has to be in
   // the hosted context before the first transport body is built.
-  const multiHostProjectId = convexProjectId ?? activeProjectId ?? null;
+  const multiHostProjectId = tester
+    ? convexProjectId
+    : (convexProjectId ?? activeProjectId ?? null);
   // The Compare panes, pane 0 on the lead: `useComparePanes` reads the lead
   // from the per-project `usePreviewedHostId`.
   //

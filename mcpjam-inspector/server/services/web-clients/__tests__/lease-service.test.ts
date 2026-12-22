@@ -21,6 +21,12 @@ const actor = { actorExternalId: "member" };
 const account = { webAccountId: "account" };
 const context = { organizationId: "org", actorUserId: "user", enabled: true };
 
+/** The turn's call reader as the server mounts it. */
+function reader(service: ReturnType<typeof stub>) {
+  return (owner: { projectId: string; actorUserId: string }) =>
+    serviceCalls(service, owner);
+}
+
 function stub() {
   const read = vi.fn<(command: Record<string, unknown>) => Promise<unknown>>();
   const apply = vi.fn<(command: Record<string, unknown>) => Promise<unknown>>();
@@ -31,7 +37,7 @@ it("does not request a grant on a disabled project", async () => {
   const service = stub();
   service.read.mockResolvedValue({ actorUserId: "user", enabled: false });
   expect(
-    await hostedDesk(service, "project", actor, serviceCalls(service)),
+    await hostedDesk(service, "project", actor, reader(service)),
   ).toBeUndefined();
   expect(service.read).toHaveBeenCalledWith({
     action: "frontDeskContext",
@@ -50,7 +56,7 @@ it("runs without the front desk where the backend refuses its read, and says so 
   );
   for (let turn = 0; turn < 2; turn++)
     expect(
-      await hostedDesk(service, "project", actor, serviceCalls(service)),
+      await hostedDesk(service, "project", actor, reader(service)),
     ).toBeUndefined();
   expect(service.apply).not.toHaveBeenCalled();
   expect(warn).toHaveBeenCalledTimes(1);
@@ -60,7 +66,7 @@ it("runs without the front desk where the backend refuses its read, and says so 
   // A read that failed without an answer still stops the turn.
   service.read.mockRejectedValueOnce(new Error("fetch failed"));
   await expect(
-    hostedDesk(service, "project", actor, serviceCalls(service)),
+    hostedDesk(service, "project", actor, reader(service)),
   ).rejects.toThrow("fetch failed");
   warn.mockRestore();
 });
@@ -68,12 +74,7 @@ it("runs without the front desk where the backend refuses its read, and says so 
 it("keeps the granted generation on each journal, renewal and release command", async () => {
   const service = stub();
   service.read.mockResolvedValueOnce(context);
-  const desk = await hostedDesk(
-    service,
-    "project",
-    actor,
-    serviceCalls(service),
-  );
+  const desk = await hostedDesk(service, "project", actor, reader(service));
   if (!desk) throw new Error("Expected a desk");
   service.apply.mockResolvedValueOnce({
     outcome: "granted",
@@ -196,12 +197,7 @@ it("keeps the granted generation on each journal, renewal and release command", 
 it("asks for a new lease, under a new attempt id, after a stop before the click ended the last", async () => {
   const service = stub();
   service.read.mockResolvedValueOnce(context);
-  const desk = await hostedDesk(
-    service,
-    "project",
-    actor,
-    serviceCalls(service),
-  );
+  const desk = await hostedDesk(service, "project", actor, reader(service));
   if (!desk) throw new Error("Expected a desk");
   const request = {
     ...desk.identity,
@@ -338,27 +334,70 @@ it("uses the connector read for the hold, and rejects receipts from another leas
     id: "receipt",
     state: "error",
   });
+});
+
+it("reads the turn's own calls through its lease, as the actor the desk names", async () => {
+  const service = stub();
+  service.read.mockResolvedValueOnce(context);
+  const desk = await hostedDesk(service, "project", actor, reader(service));
+  if (!desk) throw new Error("Expected a desk");
+  const keys = { leaseId: ref.leaseId, runId: "run", turnId: "turn" };
+  const args = { marker: "fixture", nested: { $ref: "#/example" } };
+  const row = {
+    ...keys,
+    connectorId: hold.connectorId,
+    id: "receipt",
+    jsonrpcId: "9",
+    argsHash: hashPayload(args),
+    toolName: "echo",
+    state: "result",
+    forwardedAt: new Date(0).toISOString(),
+  };
+  const other = { ...row, leaseId: "other" };
+  const refused = {
+    ...row,
+    id: "denied",
+    state: "refused",
+    refusal: "not_recorded",
+  };
+  // An upload's arguments are never served: the row says only that.
+  const uploaded = {
+    ...row,
+    id: "uploaded",
+    argsBytes: 300000,
+    argsInBlob: true,
+  };
   service.read
     .mockResolvedValueOnce({
       entries: [{ ...row, argsJson: JSON.stringify(args) }, other],
       cursor: "next",
     })
     .mockResolvedValueOnce({ entries: [], cursor: "end" })
-    .mockResolvedValueOnce({ entries: [refused], cursor: null });
-  expect(await gate.forTurn(keys.leaseId, keys.turnId)).toEqual([
+    .mockResolvedValueOnce({ entries: [refused, uploaded], cursor: null });
+  expect(await desk.calls.forTurn(ref, keys.turnId)).toEqual([
     { ...row, arguments: args },
     refused,
+    uploaded,
   ]);
+  const scope = { projectId: "project", ...ref, turnId: keys.turnId };
+  const page = { action: "turnCallPage", actorUserId: "user", scope };
   expect(service.read.mock.calls.slice(1)).toEqual([
-    [{ action: "webToolCallPage", turnId: keys.turnId }],
-    [{ action: "webToolCallPage", turnId: keys.turnId, cursor: "next" }],
-    [{ action: "webToolCallPage", turnId: keys.turnId, cursor: "end" }],
+    [page],
+    [{ ...page, cursor: "next" }],
+    [{ ...page, cursor: "end" }],
   ]);
   service.read.mockResolvedValueOnce({
     entries: [{ ...row, argsJson: "{" }],
     cursor: null,
   });
-  await expect(gate.forTurn(keys.leaseId, keys.turnId)).rejects.toThrow();
+  await expect(desk.calls.forTurn(ref, keys.turnId)).rejects.toThrow();
+  // The desk answers only the lease's own actor, project and generation.
+  service.read.mockRejectedValueOnce(
+    new ConvexError({ code: "INVALID_EVIDENCE_LEASE" }),
+  );
+  await expect(
+    desk.calls.forTurn({ ...ref, generation: 3 }, keys.turnId),
+  ).rejects.toThrow();
 });
 
 it("records each refused call with the endpoint's reason, and a policy denial's classification", async () => {

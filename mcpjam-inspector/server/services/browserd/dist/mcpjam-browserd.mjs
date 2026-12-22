@@ -1477,10 +1477,10 @@ var WorkspacePreviewRelay = class {
       socket.once("close", () => this.sockets.delete(socket));
     });
     server.on("upgrade", (req, client, head) => {
-      let gone = false;
+      let gone2 = false;
       client.on("error", () => client.destroy());
       client.once("close", () => {
-        gone = true;
+        gone2 = true;
       });
       if (previewRequestRefusal(req.headers, port, this.granted())) {
         client.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -1488,7 +1488,7 @@ var WorkspacePreviewRelay = class {
       }
       openTunnel(relay.grant).then(
         (tunnel) => {
-          if (gone) return void tunnel.destroy();
+          if (gone2) return void tunnel.destroy();
           const lines = [`${req.method} ${req.url} HTTP/1.1`];
           for (let i = 0; i < req.rawHeaders.length; i += 2)
             lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
@@ -2027,6 +2027,7 @@ var BrowserdRequestHandler = class {
   captureTypedText;
   recorder;
   profileExport;
+  stopForSnapshot;
   preview;
   /**
    * How many frame streams are open, asked of the stream host.
@@ -2048,6 +2049,7 @@ var BrowserdRequestHandler = class {
    */
   lastActivityAt = null;
   retiring = false;
+  snapshotState;
   suspensionId = null;
   completedSuspensions = /* @__PURE__ */ new Set();
   activeOperations = 0;
@@ -2078,6 +2080,7 @@ var BrowserdRequestHandler = class {
     this.captureTypedText = deps.captureTypedText === true;
     this.recorder = deps.recorder;
     this.profileExport = deps.profileExport;
+    this.stopForSnapshot = deps.stopForSnapshot;
     this.preview = deps.preview;
   }
   /**
@@ -2116,7 +2119,8 @@ var BrowserdRequestHandler = class {
    * check from failing the first.
    */
   authorize(req) {
-    if (!constantTimeEquals(presentedBearer(req.authorization), this.token)) {
+    const presented = req.authorization === void 0 ? req.browserdToken ?? "" : presentedBearer(req.authorization);
+    if (!constantTimeEquals(presented, this.token)) {
       return { status: 401 };
     }
     if (req.origin !== void 0) {
@@ -2148,6 +2152,8 @@ var BrowserdRequestHandler = class {
       if (req.method !== "GET" && req.method !== "HEAD") {
         return { status: 405, headers: { allow: "GET, HEAD" } };
       }
+      if (this.snapshotState)
+        return { status: 200, body: { ok: true, state: this.snapshotState } };
       const health = await this.driver.health();
       return health.ok ? { status: 200, body: { ok: true } } : { status: 503, body: { ok: false, detail: health.detail } };
     }
@@ -2172,6 +2178,19 @@ var BrowserdRequestHandler = class {
         this.suspensionId = null;
         this.completedSuspensions.add(body.operationId);
         return { status: 200, body: { ok: true, bootId: this.bootId } };
+      }
+      if (body.action === "stop_for_snapshot" && this.stopForSnapshot) {
+        if (this.suspensionId && this.suspensionId !== body.operationId || this.completedSuspensions.has(body.operationId) || !this.tryRetireIfIdle())
+          return { status: 409 };
+        this.snapshotState = "stopping_for_snapshot";
+        try {
+          await this.stopForSnapshot();
+          this.snapshotState = "stopped_for_snapshot";
+          return { status: 200, body: { ok: true, bootId: this.bootId } };
+        } catch {
+          this.snapshotState = void 0;
+          return { status: 503, body: { error: "snapshot_not_ready" } };
+        }
       }
       if (body.action !== "prepare_sleep") return { status: 400 };
       if (this.completedSuspensions.has(body.operationId) || this.completedSuspensions.size >= 4096)
@@ -4141,18 +4160,19 @@ function createDaemonServer(handler, options = {}) {
       writeResponse(res, { status: 404 });
       return;
     }
+    const request2 = {
+      method: req.method ?? "GET",
+      path,
+      origin: headerValue(req.headers.origin),
+      authorization: headerValue(req.headers.authorization),
+      browserdToken: headerValue(req.headers["x-mcpjam-browserd-token"]),
+      query
+    };
     if (path === "/v1/frames") {
       frames.handle({
         req,
         res,
-        daemonRequest: {
-          method: req.method ?? "GET",
-          path,
-          origin: headerValue(req.headers.origin),
-          authorization: headerValue(req.headers.authorization),
-          body: "",
-          query
-        }
+        daemonRequest: { ...request2, body: "" }
       });
       return;
     }
@@ -4168,14 +4188,7 @@ function createDaemonServer(handler, options = {}) {
           return;
         }
       }
-      const response = await handler.handle({
-        method: req.method ?? "GET",
-        path,
-        origin: headerValue(req.headers.origin),
-        authorization: headerValue(req.headers.authorization),
-        body,
-        query
-      });
+      const response = await handler.handle({ ...request2, body });
       writeResponse(res, response);
     })().catch(() => {
       if (!res.headersSent) writeResponse(res, { status: 500 });
@@ -4222,6 +4235,7 @@ function buildBrowserdStack(driver, config) {
     ...config.video ? { setVideoTier: (tier) => config.video?.setTier(tier) } : {},
     ...config.recorder ? { recorder: config.recorder } : {},
     ...config.profileExport ? { profileExport: config.profileExport } : {},
+    stopForSnapshot: config.stopForSnapshot,
     ...config.preview ? { preview: config.preview } : {}
   });
   const { server, frames } = createDaemonServer(handler, {
@@ -10982,11 +10996,11 @@ async function bundledChromiumMajorVersion() {
   try {
     const { createRequire } = await import("node:module");
     const { readFileSync: readFileSync2 } = await import("node:fs");
-    const { dirname, join: join5 } = await import("node:path");
+    const { dirname, join: join6 } = await import("node:path");
     const require_ = createRequire(import.meta.url);
     const root = dirname(require_.resolve("playwright-core/package.json"));
     resolved = chromiumMajorFromManifest(
-      readFileSync2(join5(root, "browsers.json"), "utf8")
+      readFileSync2(join6(root, "browsers.json"), "utf8")
     );
   } catch {
   }
@@ -11575,9 +11589,9 @@ async function launchBrowserdContext(options) {
   }
   if (policy && options.contextMode !== "ephemeral" && options.userDataDir) {
     const { rm: rm2 } = await import("node:fs/promises");
-    const { join: join5 } = await import("node:path");
+    const { join: join6 } = await import("node:path");
     for (const cache of ["Service Worker", "Cache", "Code Cache"]) {
-      await rm2(join5(options.userDataDir, "Default", cache), {
+      await rm2(join6(options.userDataDir, "Default", cache), {
         recursive: true,
         force: true
       });
@@ -11629,6 +11643,7 @@ async function launchBrowserdContext(options) {
       customExecutable: Boolean(options.executablePath)
     }) : void 0;
     const launchArgs = {
+      ...options.daemonHandlesSignals ? { handleSIGINT: false, handleSIGTERM: false } : {},
       ...proxy ? { proxy: proxy.proxy } : {},
       headless: options.headless ?? false,
       ...options.channel ? { channel: options.channel } : {},
@@ -12342,12 +12357,15 @@ async function emptyExcept(dir, keep) {
     await rm(join4(dir, entry), { recursive: true, force: true });
   }
 }
-async function withProfileClaim(userDataDir, boot) {
+async function withProfileClaim(userDataDir, boot, holdUntilExit = false) {
   const claim = await takeProfileClaim(userDataDir);
   try {
-    return await boot();
-  } finally {
+    const result = await boot();
+    if (!holdUntilExit) claim?.close();
+    return result;
+  } catch (error) {
     claim?.close();
+    throw error;
   }
 }
 async function takeProfileClaim(userDataDir) {
@@ -12548,6 +12566,9 @@ function readBrowserdConfig(env = process.env, mintToken = defaultMintToken) {
     ...tokenFile ? { tokenFile } : {},
     ...env.MCPJAM_BROWSERD_PROFILE_ARCHIVE?.trim() ? { profileArchivePath: env.MCPJAM_BROWSERD_PROFILE_ARCHIVE.trim() } : {},
     freshProfile: env.MCPJAM_BROWSERD_FRESH_PROFILE === "1",
+    // Requires ReadWriteOncePod, not ReadWriteOnce: the local claim cannot
+    // fence a second pod in another network namespace on the same node.
+    ...env.MCPJAM_BROWSERD_SINGLE_WRITER === "1" && env.MCPJAM_BROWSERD_EPHEMERAL !== "true" ? { singleWriter: true } : {},
     // Only a daemon that had to mint its own token was started by the box.
     startedBy: supplied.length === 0 && tokenFile ? "prelaunch" : "inspector"
   };
@@ -12616,6 +12637,92 @@ function defaultHashFile(path) {
   return createHash3("sha256").update(readFileSync(path)).digest("hex");
 }
 
+// server/services/browserd/daemon/volume-profile.ts
+import { readFile as readFile3, readdir as readdir3, readlink as readlink2, realpath } from "node:fs/promises";
+import { isAbsolute as isAbsolute2, join as join5 } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+async function lockPid(dir) {
+  try {
+    const target = await readlink2(join5(dir, "SingletonLock"));
+    const pid = Number(target.match(/-(\d+)$/)?.[1]);
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 2147483647)
+      throw new Error("profile_in_use");
+    return pid;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return void 0;
+    throw error;
+  }
+}
+function commandLine(pid) {
+  return readFile3(`/proc/${pid}/cmdline`, "utf8");
+}
+function gone(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ESRCH";
+  }
+}
+async function mayOwnProfile(dir, pid, read) {
+  if (gone(pid)) return false;
+  try {
+    const title = await read(pid);
+    if (!title.replaceAll("\0", "").trim()) return true;
+    const prefix = "--user-data-dir=";
+    const args = title.split("\0").filter(Boolean);
+    const joined = args.length === 1;
+    const flags = (joined ? args[0].split(/ (?=--)/) : args).filter(
+      (arg) => arg.startsWith(prefix)
+    );
+    if (!flags.length) {
+      if (title.includes("--user-data-dir") || looksLikeBrowser(args[0]))
+        return true;
+      const exe = await readlink2(`/proc/${pid}/exe`);
+      return looksLikeBrowser(exe);
+    }
+    if (flags.length !== 1) return true;
+    const path = flags[0].slice(prefix.length);
+    if (!isAbsolute2(path)) return true;
+    if (await realpath(path) === await realpath(dir)) return true;
+    return joined && path.includes(" ");
+  } catch {
+    return true;
+  }
+}
+async function reclaimVolumeProfile(dir, read = commandLine) {
+  if (process.platform !== "linux")
+    throw new Error("unsupported_profile_volume");
+  const result = await clearStaleSingletonLock(dir, async () => {
+    const pid = await lockPid(dir);
+    return {
+      pid,
+      live: pid !== void 0 && await mayOwnProfile(dir, pid, read)
+    };
+  });
+  if (result.heldBy) throw new Error("profile_in_use");
+  if (result.failed.length) throw new Error("profile_lock_cleanup_failed");
+}
+async function closeVolumeProfile(dir, context) {
+  const pid = await lockPid(dir);
+  if (!pid || !context.isConnected()) throw new Error("browser_not_running");
+  await context.close();
+  if (context.isConnected() || !gone(pid))
+    throw new Error("browser_not_stopped");
+  for (let attempt = 0; !gone(-pid); attempt++) {
+    if (attempt >= 100) throw new Error("browser_helpers_not_stopped");
+    await delay(50);
+  }
+  if ((await readdir3(dir)).some((name) => name.startsWith("Singleton")))
+    throw new Error("profile_still_locked");
+  const prefs = JSON.parse(
+    await readFile3(join5(dir, "Default", "Preferences"), "utf8")
+  );
+  if (prefs?.profile?.exit_type !== "Normal")
+    throw new Error("profile_unclean_exit");
+}
+
 // server/services/browserd/daemon/main.ts
 function log(message) {
   process.stderr.write(`[mcpjam-browserd] ${message}
@@ -12651,15 +12758,20 @@ async function main() {
   const bundleHash = readBundleHash();
   const context = await withProfileClaim(
     config.userDataDir,
-    async () => launchBrowserdContext({
-      userDataDir: config.userDataDir,
-      profileImported: await prepareBrowserProfile(config),
-      headless: config.headless,
-      extraArgs: extraArgsFor(config),
-      contextMode: config.contextMode,
-      deviceScaleFactor: config.deviceScaleFactor,
-      ...config.networkPolicy === "public" ? { egressPolicy: createPublicNetworkPolicy() } : {}
-    })
+    async () => {
+      if (config.singleWriter) await reclaimVolumeProfile(config.userDataDir);
+      return launchBrowserdContext({
+        ...config.singleWriter ? { daemonHandlesSignals: true, channel: "chromium" } : {},
+        userDataDir: config.userDataDir,
+        profileImported: await prepareBrowserProfile(config),
+        headless: config.headless,
+        extraArgs: extraArgsFor(config),
+        contextMode: config.contextMode,
+        deviceScaleFactor: config.deviceScaleFactor,
+        ...config.networkPolicy === "public" ? { egressPolicy: createPublicNetworkPolicy() } : {}
+      });
+    },
+    config.singleWriter
   );
   const lease = new HandoffLease();
   let encoder;
@@ -12745,7 +12857,22 @@ async function main() {
     return { width, height };
   };
   const preview = new WorkspacePreviewRelay();
+  let stopping;
+  const stopBrowser = () => stopping ??= stop();
+  async function stop() {
+    stack.closeStreams();
+    try {
+      await recorder?.finalize({ graceMs: 2e3 });
+      video?.dispose();
+      await preview.close();
+      if (config.singleWriter)
+        await closeVolumeProfile(config.userDataDir, context);
+    } finally {
+      await driver.close();
+    }
+  }
   const stack = buildBrowserdStack(driver, {
+    ...config.singleWriter ? { stopForSnapshot: stopBrowser } : {},
     token: config.token,
     preview,
     lease,
@@ -12794,14 +12921,13 @@ async function main() {
   const shutdown = async (signal) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    stack.closeStreams();
-    await recorder?.finalize({ graceMs: 2e3 }).catch(() => {
-    });
-    video?.dispose();
-    await preview.close();
     stack.server.close();
-    await driver.close().catch(() => {
-    });
+    try {
+      await stopBrowser();
+    } catch {
+      log("could not confirm clean browser shutdown");
+      process.exit(1);
+    }
     log(`shut down on ${signal}`);
     process.exit(0);
   };

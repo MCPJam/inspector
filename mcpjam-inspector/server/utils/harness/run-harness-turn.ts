@@ -218,7 +218,7 @@ import {
   projectSelectedMcpServersAsHostTools,
   type HostExecutedMcpProjection,
 } from "./host-executed-mcp-tools.js";
-import { identifyHarnessTool } from "./harness-tool-names.js";
+import { gatewayToolNameTarget, identifyHarnessTool } from "./harness-tool-names.js";
 import {
   logPluginSkillDelivery,
   pluginVersionsFingerprint,
@@ -2054,7 +2054,9 @@ export async function runHarnessTurn(
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
-              toolNameTarget: { provider, modelId, harness: harnessAdapter.id },
+              toolNameTarget: org.upstreamProfile === "org-gateway"
+                ? gatewayToolNameTarget(harnessAdapter.id)
+                : { provider, modelId, harness: harnessAdapter.id },
               manager: mcpClientManager,
               selectedServerIds: selectedServers ?? [],
               serverDisplayNames: Object.fromEntries(
