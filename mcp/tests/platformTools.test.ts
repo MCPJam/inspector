@@ -1579,6 +1579,29 @@ describe("runPlatformOperation", () => {
         `Once that is done, call run_eval_suite once with ${JSON.stringify(resume.arguments)}.`
       );
     });
+
+    it("gives a stopped run's step without a call the server would refuse", () => {
+      const resumeWithheld = {
+        reason: "approval_required",
+        testCaseIds: ["case_b"],
+        message: "Ask the user to approve case_b.",
+      };
+      for (const withheld of [{ resumeWithheld }, {}]) {
+        const result = toolSuccess({
+          status: "failed",
+          creditRecovery: recovery,
+          ...withheld,
+        });
+
+        const hint = (result.content[0]?.text ?? "").split("\n\n")[0];
+        expect(hint).toContain("https://app.mcpjam.com/billing");
+        expect(hint).not.toContain("run_eval_suite");
+        expect(hint.includes("Ask the user to approve case_b.")).toBe(
+          "resumeWithheld" in withheld
+        );
+        expect(result.structuredContent).not.toHaveProperty("resume");
+      }
+    });
   });
 
   it("relays no resume a server put on another operation's credit refusal", async () => {

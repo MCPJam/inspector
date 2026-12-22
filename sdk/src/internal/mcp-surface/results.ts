@@ -363,12 +363,13 @@ export function toolSuccess(
 ) {
   payload = compactInsightsForModel(payload);
   // A credit-stopped run's one step and resume call lead as well, for the
-  // same reason: a run with many diagnostics would cut them off below.
-  const { creditRecovery, resume } = payload as Partial<CreditRefusal>;
-  const creditHint =
-    creditRecovery && resume
-      ? creditRefusalHint({ creditRecovery, resume }, "")
-      : undefined;
+  // same reason: a run with many diagnostics would cut them off below. A run
+  // with no call to offer still leads with its step, and with why.
+  const { creditRecovery, resume, resumeWithheld } =
+    payload as Partial<CreditRefusal>;
+  const creditHint = creditRecovery
+    ? creditRefusalHint({ creditRecovery, resume, resumeWithheld }, "")
+    : undefined;
   const header = [
     permalinks.length ? formatPermalinkLines(permalinks) : undefined,
     creditHint,

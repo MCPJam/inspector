@@ -6,6 +6,7 @@ import {
   runEvalSuiteOperation,
   type CreditRecovery,
   type EvalResumeInstruction,
+  type EvalResumeWithheld,
 } from "../../platform/index.js";
 
 /**
@@ -17,6 +18,8 @@ import {
 export interface CreditRefusal {
   creditRecovery: CreditRecovery;
   resume?: EvalResumeInstruction;
+  /** Why a stopped run has no call to offer yet, or at all. */
+  resumeWithheld?: EvalResumeWithheld;
   /** The refused call was the resume itself, so there is no call to offer. */
   stillBlocked?: true;
 }
@@ -102,6 +105,9 @@ export function creditRefusalHint(
     message.includes(step) ? undefined : step,
     refusal.resume
       ? `Once that is done, call ${refusal.resume.tool} once with ${JSON.stringify(refusal.resume.arguments)}.`
+      : undefined,
+    refusal.resumeWithheld
+      ? `Do not resume this run as it is. ${refusal.resumeWithheld.message}`
       : undefined,
   ].filter((part): part is string => part !== undefined);
   return parts.length > 0 ? parts.join(" ") : undefined;
