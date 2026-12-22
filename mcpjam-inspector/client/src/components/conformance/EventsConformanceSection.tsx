@@ -132,19 +132,36 @@ export function EventsConformanceSection({
     setExpanded(next);
     if (next && catalogLoadedForRef.current !== serverName) {
       catalogLoadedForRef.current = serverName;
-      void loadEventsCatalog(serverName)
-        .then((catalog) => {
+      void (async () => {
+        const allEvents: Array<{ delivery?: string[] }> = [];
+        let support: { capability?: Record<string, unknown> } | undefined;
+        let cursor: string | undefined;
+        const seenCursors = new Set<string>();
+        for (let page = 0; page < 20; page += 1) {
+          const catalog = await loadEventsCatalog(serverName, cursor);
           if (catalogLoadedForRef.current !== serverName) return;
-          const advertised = extractServerDeliveryModes(catalog);
-          setServerModes(advertised.length > 0 ? advertised : null);
-        })
-        .catch((err: unknown) => {
-          // Fall back to runtime/profile modes if catalog discovery fails.
-          void err;
-          if (catalogLoadedForRef.current === serverName) {
-            setServerModes(null);
+          if (!support) support = catalog.support;
+          if (Array.isArray(catalog.events)) {
+            allEvents.push(...catalog.events);
           }
+          if (!catalog.nextCursor || seenCursors.has(catalog.nextCursor)) {
+            break;
+          }
+          seenCursors.add(catalog.nextCursor);
+          cursor = catalog.nextCursor;
+        }
+        const advertised = extractServerDeliveryModes({
+          events: allEvents,
+          support,
         });
+        setServerModes(advertised.length > 0 ? advertised : null);
+      })().catch((err: unknown) => {
+        // Fall back to runtime/profile modes if catalog discovery fails.
+        void err;
+        if (catalogLoadedForRef.current === serverName) {
+          setServerModes(null);
+        }
+      });
     }
   };
 
