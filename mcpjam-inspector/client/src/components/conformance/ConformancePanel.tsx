@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { OAuthPopupBlockedDialog } from "@/components/conformance/OAuthPopupBlockedDialog";
 import { ConformanceAdvice, suiteAdviceGroups } from "./ConformanceAdvice";
+import { EventsConformanceSection } from "./EventsConformanceSection";
 import { ConformanceVersionNotice } from "./ConformanceVersionNotice";
 import { liveConformanceVersionRefusal } from "./conformance-version-refusal";
 import { SuiteList, sourceVersionOf } from "./conformance-source-version";
@@ -792,6 +793,8 @@ export function ConformanceContent({
                       </div>
                     ) : null}
                   </SuiteSection>
+
+                  <EventsConformanceSection serverName={server.name} />
                 </SuiteList>
               </div>
             )}
