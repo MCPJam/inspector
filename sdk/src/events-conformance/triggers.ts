@@ -210,7 +210,8 @@ export function planTriggerGroups(
 export function previewEventsConformanceActions(
   targets: EventsConformanceTargets,
   fallbackCallback = false,
-  catalog?: readonly EventsCatalogEntryLike[]
+  catalog?: readonly EventsCatalogEntryLike[],
+  eventArguments?: Record<string, Record<string, unknown>>
 ): { actions: EventsConformanceActionPreview[]; outgoingCallCount: number } {
   const inputs: TriggerGroupInput[] = [];
   const modes: DeliveryMode[] = ["webhook", "poll", "push"];
@@ -222,8 +223,17 @@ export function previewEventsConformanceActions(
     const resolvedEventName =
       trimmedName ||
       (catalog
-        ? resolveAutoEventForMode(catalog, mode, target.arguments)?.name ?? ""
+        ? resolveAutoEventForMode(
+            catalog,
+            mode,
+            target.arguments,
+            eventArguments
+          )?.name ?? ""
         : "");
+    const resolvedArguments =
+      target.arguments ??
+      (resolvedEventName ? eventArguments?.[resolvedEventName] : undefined) ??
+      {};
     const trigger: ResolvedConformanceTrigger | undefined =
       target.trigger ??
       (fallbackCallback
@@ -243,7 +253,7 @@ export function previewEventsConformanceActions(
     inputs.push({
       mode,
       eventName: resolvedEventName,
-      arguments: target.arguments ?? {},
+      arguments: resolvedArguments,
       trigger,
       ...(resolvedEventName ? {} : { groupingEventKey: `__auto__:${mode}` }),
     });
