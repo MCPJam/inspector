@@ -54,6 +54,8 @@ it("describes every SDK harness and nothing else", () => {
 it.each(APP_HARNESS_IDS)("%s has no driver or admitted surface", (id) => {
   const descriptor = HARNESS_DESCRIPTORS[id];
   expect(descriptor.runtimeVersion).toBeNull();
+  expect(descriptor.mcpClient).toBeNull();
+  expect(descriptor.modelAccess).toBeNull();
   expect(descriptor.credential).toBeNull();
   expect(descriptor.orgKeys).toBe(false);
   expect(descriptor.protocol).toBeNull();

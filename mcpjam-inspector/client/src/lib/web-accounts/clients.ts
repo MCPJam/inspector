@@ -7,7 +7,6 @@ import {
   webClientVendorForRuntime,
   type WebClientVendor,
 } from "@/shared/web-clients";
-import { APP_TEMPLATE_IDS } from "../host-compat/feature-visibility";
 import type { WebAccount } from "./api";
 
 /**
@@ -43,7 +42,6 @@ export function pickableHosts<
   return hosts.filter((host) => {
     // Neither the web flag nor a stale selection qualifies an app driver.
     if (
-      APP_TEMPLATE_IDS.has(host.hostId) ||
       isAppHarness(host.runtime) ||
       isAppHarness(effectiveHarnessId(host))
     ) {

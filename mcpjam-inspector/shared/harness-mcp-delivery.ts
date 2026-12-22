@@ -49,7 +49,7 @@ export const HARNESS_MCP_DELIVERY = {
   "claude-web": HARNESS_DESCRIPTORS["claude-web"].mcpClient,
   "chatgpt-web": HARNESS_DESCRIPTORS["chatgpt-web"].mcpClient,
 } as const satisfies Record<RunnableHarness, HarnessMcpDelivery>;
-export function harnessMcpDelivery(harness: Harness): HarnessMcpDelivery {
-  return HARNESS_DESCRIPTORS[harness]?.mcpClient;
+export function harnessMcpDelivery(harness: Harness): HarnessMcpDelivery | null {
+  return HARNESS_DESCRIPTORS[harness].mcpClient;
 }
 export const HARNESS_MCP_DELIVERY_IDS: readonly Harness[] = RUNNABLE_HARNESS_IDS;

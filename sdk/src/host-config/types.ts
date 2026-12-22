@@ -102,7 +102,8 @@ export function isAppHarness(value: unknown): value is AppHarness {
 }
 
 /**
- * Which real agent **harness** runs a host's turn. Absent ⇒ the MCPJam
+ * Runtime identity stored on a host, including unavailable apps. Only
+ * RunnableHarness IDs can run a turn. Absent ⇒ the MCPJam
  * **emulated** loop — the only historical behavior, so pre-feature rows hash
  * byte-identically (the key is simply never written). `"claude-code"` runs the
  * turn inside a real Claude Code runtime via the AI SDK harness; `"codex"` runs
@@ -117,7 +118,7 @@ export function isAppHarness(value: unknown): value is AppHarness {
  */
 export type Harness = (typeof HARNESS_IDS)[number];
 
-/** Type guard — the single membership check every layer routes through. */
+/** Checks persisted identity, not whether an adapter exists. */
 export function isHarness(value: unknown): value is Harness {
   return (
     typeof value === "string" &&

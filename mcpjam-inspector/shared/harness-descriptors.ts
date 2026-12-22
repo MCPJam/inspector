@@ -137,7 +137,8 @@ function unavailableApp(displayName: string) {
   const disabled = { enforced: false, note } as const;
   return {
     displayName, runtimeName: displayName, runtimeVersion: null,
-    modelAccess: "external-account", protocol: null, credential: null, reasoningEfforts: [],
+    mcpClient: null, modelAccess: null, orgKeys: false,
+    protocol: null, credential: null, reasoningEfforts: [],
     controls: {
       modelId: disabled, temperature: disabled, requireToolApproval: disabled,
       progressiveToolDiscovery: disabled,
@@ -239,30 +240,14 @@ export const HARNESS_DESCRIPTORS = {
     credential: { kind: "web-account", label: "ChatGPT account", sites: WEB_CLIENT_SITES.chatgpt },
     controls: LOOP_CONTROLS["chatgpt-web"], reasoningEfforts: HARNESS_REASONING_EFFORTS["chatgpt-web"],
   },
-  "claude-macos-app": {
-    ...unavailableApp("Claude for macOS"), mcpClient: "harness", orgKeys: false,
-  },
-  "chatgpt-macos-app": {
-    ...unavailableApp("ChatGPT for macOS"), mcpClient: "harness", orgKeys: false,
-  },
-  "claude-windows-app": {
-    ...unavailableApp("Claude for Windows"), mcpClient: "harness", orgKeys: false,
-  },
-  "chatgpt-windows-app": {
-    ...unavailableApp("ChatGPT for Windows"), mcpClient: "harness", orgKeys: false,
-  },
-  "claude-android-app": {
-    ...unavailableApp("Claude for Android"), mcpClient: "harness", orgKeys: false,
-  },
-  "chatgpt-android-app": {
-    ...unavailableApp("ChatGPT for Android"), mcpClient: "harness", orgKeys: false,
-  },
-  "claude-ios-app": {
-    ...unavailableApp("Claude for iOS"), mcpClient: "harness", orgKeys: false,
-  },
-  "chatgpt-ios-app": {
-    ...unavailableApp("ChatGPT for iOS"), mcpClient: "harness", orgKeys: false,
-  },
+  "claude-macos-app": unavailableApp("Claude for macOS"),
+  "chatgpt-macos-app": unavailableApp("ChatGPT for macOS"),
+  "claude-windows-app": unavailableApp("Claude for Windows"),
+  "chatgpt-windows-app": unavailableApp("ChatGPT for Windows"),
+  "claude-android-app": unavailableApp("Claude for Android"),
+  "chatgpt-android-app": unavailableApp("ChatGPT for Android"),
+  "claude-ios-app": unavailableApp("Claude for iOS"),
+  "chatgpt-ios-app": unavailableApp("ChatGPT for iOS"),
 } as const satisfies Record<
   Harness,
   { unavailableOn: Partial<Record<HarnessSurface, string>>; [fact: string]: unknown }

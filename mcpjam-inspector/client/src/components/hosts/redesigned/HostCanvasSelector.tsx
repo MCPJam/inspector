@@ -18,6 +18,8 @@ import {
   type HostListItem,
 } from "@/hooks/useClients";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
+import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
+import { pickableHosts } from "@/lib/web-accounts/clients";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
 import { buildHostsPath, useAppNavigate } from "@/lib/app-navigation";
 import { getHostLogoSrc } from "@/lib/host-ui-metadata";
@@ -63,7 +65,12 @@ export function HostCanvasSelector({
   const { isAuthenticated } = useConvexAuth();
   const catalogState = useHostCatalog();
   const themeMode = usePreferencesStore((s) => s.themeMode);
-  const { hosts, isLoading } = useHostList({ isAuthenticated, projectId });
+  const { hosts: listedHosts, isLoading } = useHostList({ isAuthenticated, projectId });
+  const webClientsEnabled = useWebClientsEnabled();
+  const hosts = useMemo(
+    () => pickableHosts(listedHosts, webClientsEnabled),
+    [listedHosts, webClientsEnabled],
+  );
   const { deleteHost } = useHostMutations();
   const [, setPreviewedHostId] = usePreviewedHostId(projectId);
   const [showCreate, setShowCreate] = useState(false);
