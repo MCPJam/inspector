@@ -5,6 +5,7 @@ import { UnifiedFindingsPanel } from "@/components/shared/actionable-insights/un
 import { buildRunErrorBreakdown } from "../run-error-breakdown-model";
 import { pairingPassRate } from "../run-verdict-hero-deltas";
 import { RunReviewQueue } from "../run-review-queue";
+import { CellResults } from "../run-results-cell";
 import type { EvalIteration } from "../../evals/types";
 import {
   extractEvaluateMidRunLimitRefusal,
@@ -233,5 +234,9 @@ describe("Evaluate LimitNotice live wiring", () => {
       />,
     );
     expect(container.firstChild).toBeNull();
+
+    render(<CellResults items={[...passed, ...stopped]} />);
+    expect(screen.getByText("4 stopped")).toBeInTheDocument();
+    expect(screen.queryByText(/4 failed/i)).not.toBeInTheDocument();
   });
 });
