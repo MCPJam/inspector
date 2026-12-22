@@ -163,7 +163,7 @@ export function ChatGenericErrorCard({
 }: ChatGenericErrorCardProps) {
   const friendlyMessage = formatUserError(
     message,
-    "Couldn't get a response. Try again.",
+    "Couldn't get a response from the model. Try again.",
   );
   const displayError = /^internal server error$/i.test(friendlyMessage)
     ? "Couldn't get a response from the server. Try again."
