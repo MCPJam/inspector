@@ -110,7 +110,7 @@ describe("Evaluate LimitNotice live wiring", () => {
       { status: "completed" },
       { status: "completed" },
       { status: "failed", infraError: { class: "account_limit", code: "INSUFFICIENT_CREDITS" } },
-      { status: "failed", infraError: { class: "account_limit", code: "INSUFFICIENT_CREDITS" } },
+      { status: "skipped", error: "Skipped: credits exhausted during run." },
     ]);
     expect(creditStop?.category).toBe("credits");
     expect(creditStop?.facts).toEqual({ used: 2, cap: 4, unit: "runs" });
