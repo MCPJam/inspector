@@ -44,13 +44,35 @@ describe("suiteGradingMode", () => {
     expect(suiteGradingMode({ gradingEngine: { mode: "turbo" } })).toBe("off");
   });
 
-  it("counts enforce only on a suite under verdict policy v2", () => {
+  it("counts enforce only when verdict policy v2 is authoritative", () => {
+    expect(
+      suiteGradingMode({
+        gradingEngine: { mode: "enforce" },
+        verdictPolicyVersion: 2,
+        verdictPolicyRolloutMode: "enforce",
+      }),
+    ).toBe("enforce");
+    // Run start lowers enforce to dual_write when v2 rollout is shadow, off, or absent.
+    expect(
+      suiteGradingMode({
+        gradingEngine: { mode: "enforce" },
+        verdictPolicyVersion: 2,
+        verdictPolicyRolloutMode: "shadow",
+      }),
+    ).toBe("dual_write");
+    expect(
+      suiteGradingMode({
+        gradingEngine: { mode: "enforce" },
+        verdictPolicyVersion: 2,
+        verdictPolicyRolloutMode: "off",
+      }),
+    ).toBe("dual_write");
     expect(
       suiteGradingMode({
         gradingEngine: { mode: "enforce" },
         verdictPolicyVersion: 2,
       }),
-    ).toBe("enforce");
+    ).toBe("dual_write");
     // Run start lowers a legacy suite's enforce to dual_write.
     expect(suiteGradingMode({ gradingEngine: { mode: "enforce" } })).toBe(
       "dual_write",

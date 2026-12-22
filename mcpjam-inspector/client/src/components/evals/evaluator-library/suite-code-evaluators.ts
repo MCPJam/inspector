@@ -30,18 +30,23 @@ export type SuiteGradingMode = (typeof GRADING_MODES)[number];
 
 /**
  * The mode the suite's next run would grade at. An absent or unknown stored
- * mode reads as `off`, as the runner reads it, and `enforce` counts only on a
- * suite under verdict policy v2: run start lowers it to `dual_write` on a
- * legacy suite.
+ * mode reads as `off`, as the runner reads it, and `enforce` counts only when
+ * verdict policy v2 is authoritative on the suite (`verdictPolicyVersion === 2`
+ * and `verdictPolicyRolloutMode === "enforce"`): otherwise run start lowers
+ * `enforce` to `dual_write`.
  */
 export function suiteGradingMode(
-  suite: Pick<EvalSuite, "gradingEngine" | "verdictPolicyVersion">,
+  suite: Pick<
+    EvalSuite,
+    "gradingEngine" | "verdictPolicyVersion" | "verdictPolicyRolloutMode"
+  >,
 ): SuiteGradingMode {
   const stored =
     GRADING_MODES.find((mode) => mode === suite.gradingEngine?.mode) ?? "off";
-  return stored === "enforce" && suite.verdictPolicyVersion !== 2
-    ? "dual_write"
-    : stored;
+  const v2Authoritative =
+    suite.verdictPolicyVersion === 2 &&
+    suite.verdictPolicyRolloutMode === "enforce";
+  return stored === "enforce" && !v2Authoritative ? "dual_write" : stored;
 }
 
 function writesScores(mode: SuiteGradingMode): boolean {
@@ -69,7 +74,11 @@ export function suiteCodeEvaluators({
 }: {
   suite: Pick<
     EvalSuite,
-    "_id" | "projectId" | "gradingEngine" | "verdictPolicyVersion"
+    | "_id"
+    | "projectId"
+    | "gradingEngine"
+    | "verdictPolicyVersion"
+    | "verdictPolicyRolloutMode"
   >;
   draft: SuiteSettingsDraft;
   dispatch: Dispatch<SuiteSettingsAction>;

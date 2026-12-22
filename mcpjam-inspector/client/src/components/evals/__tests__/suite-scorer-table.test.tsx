@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { USER_VALUE_STAGE_QUESTIONS } from "@mcpjam/sdk/contract";
 import type { Predicate } from "@mcpjam/sdk/predicates";
 import { SuiteScorerTable } from "../suite-scorer-table";
+import { suiteGradingMode } from "../evaluator-library/suite-code-evaluators";
 import { PASS_OR_FAIL_HINT, JUDGE_HINT } from "../suite-pass-or-fail-section";
 import type { SuiteCapabilities } from "@/hooks/use-suite-capabilities";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
@@ -454,6 +455,51 @@ describe("SuiteScorerTable", () => {
     });
     expect(reportOnly).toBeEnabled();
     await user.click(reportOnly);
+    const [next] = onJudgeConfigChange.mock.calls.at(-1)!;
+    expect(next.goalCompletion).toMatchObject({ role: "advisory" });
+  });
+
+  it("disables Must pass and warns for a saved selection when v2 rollout is in shadow", async () => {
+    const user = userEvent.setup();
+    const effectiveMode = suiteGradingMode({
+      gradingEngine: { mode: "enforce" },
+      verdictPolicyVersion: 2,
+      verdictPolicyRolloutMode: "shadow",
+    });
+    expect(effectiveMode).toBe("dual_write");
+
+    const { unmount } = renderTable({ gradingMode: effectiveMode });
+    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    const advisoryJudgeRole = screen.getByRole("group", { name: "Judge role" });
+    expect(
+      within(advisoryJudgeRole).getByRole("button", { name: "Must pass" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(
+        "This suite's grading settings do not let Goal Completion fail an iteration. Choose Report only.",
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    const { onJudgeConfigChange } = renderTable({
+      gradingMode: effectiveMode,
+      judgeConfig: { goalCompletion: { role: "required" } },
+    });
+    expect(
+      screen.getByText(
+        "This suite cannot run with Goal Completion set to Must pass. Choose Report only.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    const savedJudgeRole = screen.getByRole("group", { name: "Judge role" });
+    const mustPass = within(savedJudgeRole).getByRole("button", {
+      name: "Must pass",
+    });
+    expect(mustPass).toHaveAttribute("aria-pressed", "true");
+    expect(mustPass).toBeDisabled();
+    await user.click(
+      within(savedJudgeRole).getByRole("button", { name: "Report only" }),
+    );
     const [next] = onJudgeConfigChange.mock.calls.at(-1)!;
     expect(next.goalCompletion).toMatchObject({ role: "advisory" });
   });
