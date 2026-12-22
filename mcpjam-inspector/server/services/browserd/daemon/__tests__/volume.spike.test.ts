@@ -13,13 +13,14 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, expect } from "vitest";
+import { exportBrowserProfileArchive } from "../../profile-archive";
 import { reclaimVolumeProfile } from "../volume-profile";
 
 it
   .skipIf(
     process.env.RUN_BROWSERD_SPIKE !== "true" || process.platform !== "linux",
   )
-  .each(["snapshot", "SIGTERM"])(
+  .each(["snapshot", "import", "malformed", "SIGTERM"])(
   "boots the shipped daemon on a stale volume and flushes Chromium on %s",
   async (mode) => {
     const socket = createServer().listen(0, "127.0.0.1");
@@ -30,12 +31,16 @@ it
     const dir = await mkdtemp(join(tmpdir(), "volume-"));
     const token = "synthetic-volume-token";
     await symlink("previous-host-2147483647", join(dir, "SingletonLock"));
-    if (mode === "snapshot") {
+    const archive = join(dir, "profile.tar.gz");
+    if (mode !== "SIGTERM") {
       await mkdir(join(dir, "Default"));
-      await writeFile(
-        join(dir, "Default", "Preferences"),
-        '{"profile":{"exit_type":"Crashed"}}',
-      );
+      const path = join(dir, "Default", "Preferences");
+      const crashed = '{"profile":{"exit_type":"Crashed"}}';
+      await writeFile(path, mode === "malformed" ? "not-json" : crashed);
+      if (mode === "import") {
+        await writeFile(archive, await exportBrowserProfileArchive(dir));
+        await rm(path);
+      }
     }
     const child = spawn(
       process.execPath,
@@ -49,6 +54,8 @@ it
           MCPJAM_BROWSERD_PORT: String(addr.port),
           MCPJAM_BROWSERD_TOKEN: token,
           MCPJAM_BROWSERD_USER_DATA_DIR: dir,
+          MCPJAM_BROWSERD_PROFILE_ARCHIVE:
+            mode === "import" ? archive : undefined,
           MCPJAM_BROWSERD_SINGLE_WRITER: "1",
         },
       },

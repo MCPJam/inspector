@@ -37,7 +37,11 @@ import {
 } from "../protocol";
 import { exportBrowserProfileArchive } from "../profile-archive";
 import { WorkspacePreviewRelay } from "./workspace-preview";
-import { closeVolumeProfile, reclaimVolumeProfile } from "./volume-profile";
+import {
+  closeVolumeProfile,
+  reclaimVolumeProfile,
+  resetStaleCrash,
+} from "./volume-profile";
 
 function log(message: string): void {
   process.stderr.write(`[mcpjam-browserd] ${message}\n`);
@@ -98,12 +102,14 @@ async function main(): Promise<void> {
     config.userDataDir,
     async () => {
       if (config.singleWriter) await reclaimVolumeProfile(config.userDataDir);
+      const profileImported = await prepareBrowserProfile(config);
+      if (config.singleWriter) await resetStaleCrash(config.userDataDir);
       return launchBrowserdContext({
         ...(config.singleWriter
           ? { daemonHandlesSignals: true, channel: "chromium" }
           : {}),
         userDataDir: config.userDataDir,
-        profileImported: await prepareBrowserProfile(config),
+        profileImported,
         headless: config.headless,
         extraArgs: extraArgsFor(config),
         contextMode: config.contextMode,

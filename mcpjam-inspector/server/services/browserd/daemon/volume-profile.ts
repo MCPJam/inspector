@@ -93,12 +93,11 @@ export async function reclaimVolumeProfile(
   });
   if (result.heldBy) throw new Error("profile_in_use");
   if (result.failed.length) throw new Error("profile_lock_cleanup_failed");
-  await resetStaleCrash(dir);
 }
 
 // Chromium can carry a previous crash through subsequent clean shutdowns.
 // Reset only before launch: the snapshot barrier must see this run's exit.
-async function resetStaleCrash(dir: string): Promise<void> {
+export async function resetStaleCrash(dir: string): Promise<void> {
   const profile = join(dir, "Default");
   const path = join(profile, "Preferences");
   let contents: string;
@@ -114,9 +113,10 @@ async function resetStaleCrash(dir: string): Promise<void> {
   let prefs;
   try {
     prefs = JSON.parse(contents);
-  } catch (cause) {
-    // Parser errors can include private preference values in the boot log.
-    throw new Error("invalid_profile_preferences", { cause });
+  } catch (error) {
+    // Chromium sets corrupt preferences aside and starts with defaults.
+    if (error instanceof SyntaxError) return;
+    throw error;
   }
   if (prefs?.profile?.exit_type !== "Crashed") return;
   prefs.profile.exit_type = "Normal";

@@ -12,7 +12,11 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { readBrowserdConfig } from "../config";
-import { closeVolumeProfile, reclaimVolumeProfile } from "../volume-profile";
+import {
+  closeVolumeProfile,
+  reclaimVolumeProfile,
+  resetStaleCrash,
+} from "../volume-profile";
 
 const linux = it.skipIf(process.platform !== "linux");
 
@@ -47,16 +51,14 @@ linux.each([
 });
 
 linux(
-  "leaves malformed preferences intact without logging their contents",
+  "leaves malformed preferences intact for Chromium to recover at boot",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "profile-"));
     try {
       await mkdir(join(dir, "Default"));
       const path = join(dir, "Default", "Preferences");
       await writeFile(path, "not-json");
-      await expect(reclaimVolumeProfile(dir)).rejects.toThrow(
-        /^invalid_profile_preferences$/,
-      );
+      await resetStaleCrash(dir);
       expect(await readFile(path, "utf8")).toBe("not-json");
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -89,6 +91,7 @@ linux.each([
       });
       await writeFile(path, JSON.stringify(prefs(previous)));
       await reclaimVolumeProfile(dir);
+      await resetStaleCrash(dir);
       expect(JSON.parse(await readFile(path, "utf8"))).toEqual(prefs("Normal"));
       await symlink(`current-${pid}`, lock);
       let connected = true;

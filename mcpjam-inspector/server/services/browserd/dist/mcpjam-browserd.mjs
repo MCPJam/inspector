@@ -12713,7 +12713,6 @@ async function reclaimVolumeProfile(dir, read = commandLine) {
   });
   if (result.heldBy) throw new Error("profile_in_use");
   if (result.failed.length) throw new Error("profile_lock_cleanup_failed");
-  await resetStaleCrash(dir);
 }
 async function resetStaleCrash(dir) {
   const profile = join5(dir, "Default");
@@ -12731,8 +12730,9 @@ async function resetStaleCrash(dir) {
   let prefs;
   try {
     prefs = JSON.parse(contents);
-  } catch (cause) {
-    throw new Error("invalid_profile_preferences", { cause });
+  } catch (error) {
+    if (error instanceof SyntaxError) return;
+    throw error;
   }
   if (prefs?.profile?.exit_type !== "Crashed") return;
   prefs.profile.exit_type = "Normal";
@@ -12803,10 +12803,12 @@ async function main() {
     config.userDataDir,
     async () => {
       if (config.singleWriter) await reclaimVolumeProfile(config.userDataDir);
+      const profileImported = await prepareBrowserProfile(config);
+      if (config.singleWriter) await resetStaleCrash(config.userDataDir);
       return launchBrowserdContext({
         ...config.singleWriter ? { daemonHandlesSignals: true, channel: "chromium" } : {},
         userDataDir: config.userDataDir,
-        profileImported: await prepareBrowserProfile(config),
+        profileImported,
         headless: config.headless,
         extraArgs: extraArgsFor(config),
         contextMode: config.contextMode,
