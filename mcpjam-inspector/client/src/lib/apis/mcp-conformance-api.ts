@@ -292,6 +292,8 @@ export interface RunEventsConformanceInput {
   pushHeartbeatWaitMs?: number;
   cleanupTimeoutMs?: number;
   publicOrigin?: string;
+  modes?: Array<"webhook" | "poll" | "push">;
+  listenPort?: number;
   insecureLocalReceiver?: boolean;
   signal?: AbortSignal;
 }
@@ -302,6 +304,7 @@ export async function runEventsConformanceApi(
 ): Promise<{ success: boolean; result: EventsConformanceResult }> {
   const payload = {
     ...(options?.profile ? { profile: options.profile } : {}),
+    ...(options?.modes ? { modes: options.modes } : {}),
     ...(options?.targets ? { targets: options.targets } : {}),
     ...(options?.eventArguments
       ? { eventArguments: options.eventArguments }
@@ -317,6 +320,9 @@ export async function runEventsConformanceApi(
       ? { cleanupTimeoutMs: options.cleanupTimeoutMs }
       : {}),
     ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
+    ...(options?.listenPort !== undefined
+      ? { listenPort: options.listenPort }
+      : {}),
     ...(options?.insecureLocalReceiver
       ? { insecureLocalReceiver: options.insecureLocalReceiver }
       : {}),

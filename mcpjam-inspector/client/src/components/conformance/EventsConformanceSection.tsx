@@ -45,17 +45,24 @@ const MODE_LABELS: Record<DeliveryModeKey, string> = {
 
 function parseJsonObject(
   raw: string,
+  fieldLabel: string,
 ): { ok: true; value: Record<string, unknown> | undefined } | { ok: false; error: string } {
   const trimmed = raw.trim();
   if (!trimmed) return { ok: true, value: undefined };
   try {
     const parsed = JSON.parse(trimmed);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { ok: false, error: "Must be a JSON object." };
+      return {
+        ok: false,
+        error: `${fieldLabel} must be a JSON object wrapped in { }. Fix the value before starting.`,
+      };
     }
     return { ok: true, value: parsed as Record<string, unknown> };
   } catch {
-    return { ok: false, error: "Invalid JSON." };
+    return {
+      ok: false,
+      error: `${fieldLabel} could not be read as JSON. Check quotes and braces before starting.`,
+    };
   }
 }
 
@@ -83,6 +90,7 @@ export function EventsConformanceSection({
   const [triggerUrlBodyJson, setTriggerUrlBodyJson] = useState("");
   const [triggerHeaders, setTriggerHeaders] = useState<HeaderDraft[]>([]);
   const [publicOrigin, setPublicOrigin] = useState("");
+  const [listenPort, setListenPort] = useState("");
   const [waitForEventMs, setWaitForEventMs] = useState("10000");
 
   const [running, setRunning] = useState(false);
@@ -94,6 +102,16 @@ export function EventsConformanceSection({
     () => supportedModes.filter((mode) => modes[mode].enabled),
     [modes, supportedModes],
   );
+
+  const triggerGroupCount = useMemo(() => {
+    if (triggerKind === "wait" || selectedModes.length === 0) return 0;
+    const keys = new Set(
+      selectedModes.map(
+        (mode) => `${modes[mode].eventName.trim()}::${modes[mode].argumentsJson.trim()}`,
+      ),
+    );
+    return keys.size;
+  }, [modes, selectedModes, triggerKind]);
 
   const updateMode = (mode: DeliveryModeKey, patch: Partial<ModeDraft>) => {
     setModes((prev) => ({ ...prev, [mode]: { ...prev[mode], ...patch } }));
@@ -113,9 +131,9 @@ export function EventsConformanceSection({
         setError("Enter an MCP tool name to call.");
         return;
       }
-      const parsedArgs = parseJsonObject(triggerToolArgsJson);
+      const parsedArgs = parseJsonObject(triggerToolArgsJson, "Tool arguments");
       if (!parsedArgs.ok) {
-        setError(`Tool arguments: ${parsedArgs.error}`);
+        setError(parsedArgs.error);
         return;
       }
       trigger = {
@@ -128,9 +146,9 @@ export function EventsConformanceSection({
         setError("Enter an HTTP or HTTPS trigger URL.");
         return;
       }
-      const parsedBody = parseJsonObject(triggerUrlBodyJson);
+      const parsedBody = parseJsonObject(triggerUrlBodyJson, "Trigger body");
       if (!parsedBody.ok) {
-        setError(`Trigger body: ${parsedBody.error}`);
+        setError(parsedBody.error);
         return;
       }
       const headers: Record<string, string> = {};
@@ -148,10 +166,12 @@ export function EventsConformanceSection({
     const targets: EventsConformanceTargets = {};
     for (const mode of selectedModes) {
       const draft = modes[mode];
-      if (!draft.eventName.trim()) continue;
-      const parsedArgs = parseJsonObject(draft.argumentsJson);
+      const parsedArgs = parseJsonObject(
+        draft.argumentsJson,
+        `${MODE_LABELS[mode]} arguments`,
+      );
       if (!parsedArgs.ok) {
-        setError(`${MODE_LABELS[mode]} arguments: ${parsedArgs.error}`);
+        setError(parsedArgs.error);
         return;
       }
       targets[mode] = {
@@ -162,18 +182,31 @@ export function EventsConformanceSection({
     }
 
     const waitMs = Number(waitForEventMs);
+    const parsedPort = listenPort.trim() ? Number(listenPort.trim()) : undefined;
+    if (
+      !hosted &&
+      parsedPort !== undefined &&
+      (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535)
+    ) {
+      setError("Local receiver port must be a whole number between 0 and 65535.");
+      return;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
     setRunning(true);
     try {
       const response = await runEventsConformanceApi(serverName, {
         profile,
+        modes: selectedModes,
         ...(Object.keys(targets).length > 0 ? { targets } : {}),
         ...(Number.isFinite(waitMs) && waitMs > 0
           ? { waitForEventMs: Math.round(waitMs) }
           : {}),
         ...(!hosted && publicOrigin.trim()
           ? { publicOrigin: publicOrigin.trim() }
+          : {}),
+        ...(!hosted && parsedPort !== undefined
+          ? { listenPort: parsedPort }
           : {}),
         signal: controller.signal,
       });
@@ -186,6 +219,7 @@ export function EventsConformanceSection({
     }
   }, [
     hosted,
+    listenPort,
     modes,
     profile,
     publicOrigin,
@@ -277,12 +311,20 @@ export function EventsConformanceSection({
                   Automatic isolated HTTPS inbox
                 </div>
               ) : (
-                <Input
-                  placeholder="https://your-tunnel.example"
-                  value={publicOrigin}
-                  onChange={(e) => setPublicOrigin(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <div className="flex gap-1.5">
+                  <Input
+                    placeholder="https://your-tunnel.example"
+                    value={publicOrigin}
+                    onChange={(e) => setPublicOrigin(e.target.value)}
+                    className="h-8 flex-1 text-xs"
+                  />
+                  <Input
+                    placeholder="Port"
+                    value={listenPort}
+                    onChange={(e) => setListenPort(e.target.value)}
+                    className="h-8 w-20 text-xs"
+                  />
+                </div>
               )}
             </div>
           </div>
@@ -484,7 +526,9 @@ export function EventsConformanceSection({
             )}
             <span className="text-xs text-muted-foreground">
               {selectedModes.length} mode{selectedModes.length === 1 ? "" : "s"} selected
-              {triggerKind === "wait" ? ", 0 trigger requests" : ", shared trigger grouped once"}
+              {triggerKind === "wait"
+                ? ", 0 trigger requests"
+                : `, ${triggerGroupCount} trigger action${triggerGroupCount === 1 ? "" : "s"}`}
             </span>
           </div>
 
