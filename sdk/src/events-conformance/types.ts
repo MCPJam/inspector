@@ -95,6 +95,8 @@ export type EventsConformanceTrigger =
       kind: "tool";
       toolName: string;
       arguments?: Record<string, unknown>;
+      /** Optional delay in ms after listeners are ready before calling the tool. */
+      delayMs?: number;
     }
   | {
       kind: "url";
@@ -102,12 +104,16 @@ export type EventsConformanceTrigger =
       headers?: Record<string, string>;
       body?: Record<string, unknown>;
       timeoutMs?: number;
+      /** Optional delay in ms after listeners are ready before sending the POST. */
+      delayMs?: number;
     };
 
 export interface EventsConformanceModeTarget {
   eventName: string;
   arguments?: Record<string, unknown>;
   trigger?: EventsConformanceTrigger;
+  /** Optional per-mode wait timeout in ms after triggering; falls back to config.waitForEventMs. */
+  waitForEventMs?: number;
 }
 
 export type EventsConformanceTargets = Partial<

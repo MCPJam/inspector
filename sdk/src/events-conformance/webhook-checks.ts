@@ -26,6 +26,7 @@ export interface ResolvedWebhookTarget {
   descriptor: EventDescriptorWire;
   arguments: Record<string, unknown>;
   trigger?: ResolvedConformanceTrigger;
+  waitForEventMs?: number;
 }
 
 export interface MainWebhookState {

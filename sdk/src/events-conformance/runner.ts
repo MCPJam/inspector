@@ -33,7 +33,10 @@ import {
   type PreparedPollListener,
 } from "./delivery-watchers.js";
 import type { EventsConformanceReceiverPort } from "./receiver.js";
-import type { ResolvedConformanceTrigger } from "./triggers.js";
+import {
+  resolveAutoEventForMode,
+  type ResolvedConformanceTrigger,
+} from "./triggers.js";
 import {
   EVENTS_CHECK_IDS,
   EVENTS_POLL_CHECK_IDS,
@@ -378,12 +381,12 @@ export async function runEventsConformance(
         const trimmedName = explicit.eventName.trim();
         const descriptor = trimmedName
           ? descriptors.find((d) => d.name === trimmedName)
-          : descriptors.find(
-              (d) =>
-                d.delivery.includes(mode) &&
-                requiredMissing(d, explicit.arguments ?? config.eventArguments?.[d.name]).length ===
-                  0
-            ) ?? descriptors.find((d) => d.delivery.includes(mode));
+          : resolveAutoEventForMode(
+              descriptors,
+              mode,
+              explicit.arguments,
+              config.eventArguments
+            );
         if (!descriptor) {
           return trimmedName
             ? {
@@ -416,7 +419,18 @@ export async function runEventsConformance(
         const trigger: ResolvedConformanceTrigger | undefined =
           explicit.trigger ??
           (config.triggerEvent ? { kind: "callback", fn: config.triggerEvent } : undefined);
-        return { ok: true, target: { mode, descriptor, arguments: args, trigger } };
+        return {
+          ok: true,
+          target: {
+            mode,
+            descriptor,
+            arguments: args,
+            trigger,
+            ...(explicit.waitForEventMs !== undefined
+              ? { waitForEventMs: explicit.waitForEventMs }
+              : {}),
+          },
+        };
       }
       const usable = descriptors.find(
         (d) =>

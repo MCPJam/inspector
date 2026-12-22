@@ -90,6 +90,7 @@ const triggerSchema = z.discriminatedUnion("kind", [
       kind: z.literal("tool"),
       toolName: z.string().min(1),
       arguments: z.record(z.string(), z.unknown()).optional(),
+      delayMs: z.number().int().min(0).max(300_000).optional(),
     })
     .strict(),
   z
@@ -99,6 +100,7 @@ const triggerSchema = z.discriminatedUnion("kind", [
       headers: z.record(z.string(), z.string()).optional(),
       body: z.record(z.string(), z.unknown()).optional(),
       timeoutMs: z.number().int().positive().max(30_000).optional(),
+      delayMs: z.number().int().min(0).max(300_000).optional(),
     })
     .strict(),
 ]);
@@ -108,6 +110,7 @@ const modeTargetSchema = z
     eventName: z.string(),
     arguments: z.record(z.string(), z.unknown()).optional(),
     trigger: triggerSchema.optional(),
+    waitForEventMs: z.number().int().min(100).max(300_000).optional(),
   })
   .strict();
 

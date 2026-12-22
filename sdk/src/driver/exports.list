@@ -1085,6 +1085,7 @@
 .:resetXaaClientKeyPairForTests	app-internal
 .:resolveActiveToolNames	app-internal
 .:resolveAuthorizationPlan	not-applicable undocumented
+.:resolveAutoEventForMode	app-internal
 .:resolveCaseNames	not-applicable undocumented
 .:resolveClaudeIntrusiveMode	not-applicable undocumented
 .:resolveDirectoryTestArguments	app-internal
