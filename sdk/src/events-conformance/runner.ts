@@ -237,6 +237,7 @@ export async function runEventsConformance(
   let mainWebhookState: MainWebhookState | undefined;
 
   try {
+    run: {
     // ---- 1. Capability + discovery -------------------------------------------
     const support = await manager.ensureEventsSupport(serverId);
     protocolVersion = manager.getNegotiatedProtocolVersion(serverId);
@@ -295,11 +296,11 @@ export async function runEventsConformance(
 
     if (!declared) {
       skipAll([...selected], "the server does not declare events", "not-applicable");
-      return finish();
+      break run;
     }
     if (signal?.aborted) {
       skipAll([...selected], "run cancelled", "could-not-run");
-      return finish();
+      break run;
     }
 
     const needsList =
@@ -339,12 +340,12 @@ export async function runEventsConformance(
           "events/list failed; dependent checks could not run",
           "could-not-run"
         );
-        return finish();
+        break run;
       }
 
       if (signal?.aborted) {
         skipAll([...selected], "run cancelled", "could-not-run");
-        return finish();
+        break run;
       }
 
       if (isChatgptProfileId(profile)) {
@@ -506,7 +507,7 @@ export async function runEventsConformance(
 
     if (signal?.aborted) {
       skipAll([...selected], "run cancelled", "could-not-run");
-      return finish();
+      break run;
     }
 
     // ---- 4. Shared-trigger delivery phase ------------------------------------
@@ -535,7 +536,7 @@ export async function runEventsConformance(
 
     if (signal?.aborted) {
       skipAll([...selected], "run cancelled", "could-not-run");
-      return finish();
+      break run;
     }
 
     // ---- 5. Standalone poll null-cursor check --------------------------------
@@ -613,6 +614,7 @@ export async function runEventsConformance(
 
     if (signal?.aborted) {
       skipAll([...selected], "run cancelled", "could-not-run");
+    }
     }
   } finally {
     if (mainWebhookState && !mainWebhookState.unsubscribed) {
