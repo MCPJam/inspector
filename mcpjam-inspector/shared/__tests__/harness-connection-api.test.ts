@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { HARNESS_DESCRIPTORS } from "../harness-descriptors";
 import {
   connectionServesHarnessApi,
@@ -24,7 +24,7 @@ describe("orgKeys", () => {
   it("lets only the qualified harnesses run on an organization connection", () => {
     expect(
       Object.fromEntries(
-        HARNESS_IDS.map((id) => [id, HARNESS_DESCRIPTORS[id].orgKeys]),
+        RUNNABLE_HARNESS_IDS.map((id) => [id, HARNESS_DESCRIPTORS[id].orgKeys]),
       ),
     ).toEqual({
       "claude-code": true,
@@ -49,7 +49,7 @@ describe("orgKeys", () => {
 describe("harnessWireApi", () => {
   it("names the API each harness speaks, from its protocol", () => {
     expect(
-      Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessWireApi(id)])),
+      Object.fromEntries(RUNNABLE_HARNESS_IDS.map((id) => [id, harnessWireApi(id)])),
     ).toEqual({
       "claude-code": "anthropicMessages",
       codex: "responses",
