@@ -3524,6 +3524,7 @@ function MCPAppsRendererSurfaceAttempt({
               // the user hasn't dismissed fullscreen, and this is one-shot.
               if (
                 appCaps?.tools &&
+                (appToolsMcpApps || appToolsWebmcp) &&
                 !hasAutoPromotedForAppToolsRef.current &&
                 !userPreferInlineRef.current &&
                 declaredAppModes?.includes("fullscreen")
@@ -3899,6 +3900,8 @@ function MCPAppsRendererSurfaceAttempt({
       setIsReady,
       logWidgetDebug,
       refreshAppProvidedTools,
+      appToolsMcpApps,
+      appToolsWebmcp,
       hasResourceReadV2,
       effectiveHostCapabilitiesKey,
       hasOwnedModelContext,

@@ -1664,7 +1664,9 @@ export function PlaygroundMain({
     // ticked it for the page they currently have open in the WebMCP tab.
     usePageTools:
       webmcpPageToolsEnabled &&
-      previewedHost?.config?.mcpProfile?.webmcp !== false,
+      (tester
+        ? tester.executionConfig.webmcp
+        : previewedHost?.config?.mcpProfile?.webmcp) !== false,
     ...(eventAgentTools ? { eventAgentTools } : {}),
     directVisibility: pendingDirectVisibility,
     hostedOrgModelConfig,

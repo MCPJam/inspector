@@ -1503,6 +1503,7 @@ export function ScenarioChatPage({
             systemPrompt: session.payload.systemPrompt,
             temperature: session.payload.temperature,
             requireToolApproval: session.payload.requireToolApproval,
+            webmcp: session.payload.mcpProfile?.webmcp,
             modelVisibleMcpToolResults:
               session.payload.modelVisibleMcpToolResults,
             mcpToolResultImageRendering:

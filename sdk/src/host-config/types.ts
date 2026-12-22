@@ -340,6 +340,7 @@ export const CONFORMANCE_PROFILE_KEYS = [
   "toolResultAuthChallenge",
   "toolResultAuthChallengeTrigger",
   "versionNegotiation",
+  "webmcp",
 ] as const;
 
 /**
