@@ -552,7 +552,7 @@ describe("resolveLimitPresentation", () => {
       { plan: "free", role: "member", activity: "insights" },
     );
     expect(e3FreeMember.whatHappened).toBe(
-      "AI analysis was skipped because your organization used today's 25 free analyses, which reset daily. Pro has unlimited daily analysis. Requesting an upgrade emails whoever manages billing.",
+      "Automatic AI analysis was skipped because your organization reached today's 12 free automatic analyses, which reset daily. Manual analysis is still available, and Pro raises the automatic limit to 50 per day. Requesting an upgrade emails whoever manages billing.",
     );
 
     const s1aRefusal: LimitRefusal = {
