@@ -44,6 +44,8 @@ import { LimitNotice } from "@/components/billing/LimitNotice";
 import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
 import {
   buildVoiceBudgetRefusal,
+  buildVoiceConcurrencyRefusal,
+  buildVoiceRateLimitRefusal,
   extractLimitRefusal,
 } from "@/lib/limit-refusal-adapter";
 import type { LimitRefusal } from "@/shared/limit-refusal";
@@ -1157,6 +1159,7 @@ export function ChatInput({
           error?: unknown;
           message?: unknown;
           code?: unknown;
+          retryAfter?: unknown;
           retryAfterMs?: unknown;
           refusal?: unknown;
           details?: unknown;
@@ -1172,31 +1175,47 @@ export function ChatInput({
               ? result.message
               : "Voice transcription failed";
           const extracted = extractLimitRefusal(result);
-          if (extracted) {
-            setVoiceLimitRefusal(extracted);
-          } else if (
-            response.status === 429 ||
-            result?.code === "RATE_LIMITED" ||
-            result?.code === VOICE_TRANSCRIPTION_IN_PROGRESS_CODE
-          ) {
-            const retryAfterHeader = response.headers.get("Retry-After");
-            const headerSeconds = retryAfterHeader
-              ? Number.parseFloat(retryAfterHeader)
-              : Number.NaN;
-            const retryMs =
-              typeof result?.retryAfterMs === "number" &&
-              Number.isFinite(result.retryAfterMs) &&
-              result.retryAfterMs > 0
-                ? result.retryAfterMs
+          const retryAfterHeader = response.headers.get("Retry-After");
+          const headerSeconds = retryAfterHeader
+            ? Number.parseFloat(retryAfterHeader)
+            : Number.NaN;
+          const retryMs =
+            typeof result?.retryAfterMs === "number" &&
+            Number.isFinite(result.retryAfterMs) &&
+            result.retryAfterMs > 0
+              ? result.retryAfterMs
+              : typeof result?.retryAfter === "number" &&
+                  Number.isFinite(result.retryAfter) &&
+                  result.retryAfter > 0
+                ? Math.ceil(result.retryAfter * 1000)
                 : Number.isFinite(headerSeconds) && headerSeconds > 0
                   ? Math.ceil(headerSeconds * 1000)
-                  : result?.code === VOICE_TRANSCRIPTION_IN_PROGRESS_CODE
-                    ? 5_000
-                    : 30_000;
+                  : undefined;
+          if (extracted) {
+            setVoiceLimitRefusal(extracted);
+          } else if (result?.code === VOICE_TRANSCRIPTION_IN_PROGRESS_CODE) {
+            setVoiceLimitRefusal(
+              buildVoiceConcurrencyRefusal({ retryAfterMs: retryMs }),
+            );
+          } else if (result?.code === "user_rate_limit") {
+            const detailText =
+              typeof result.details === "string" && result.details.trim()
+                ? `${message} ${result.details.trim()}`
+                : message;
             setVoiceLimitRefusal(
               buildVoiceBudgetRefusal({
-                summary: message,
+                summary: detailText,
                 retryAfterMs: retryMs,
+              }),
+            );
+          } else if (
+            response.status === 429 ||
+            result?.code === "RATE_LIMITED"
+          ) {
+            setVoiceLimitRefusal(
+              buildVoiceRateLimitRefusal({
+                summary: message,
+                retryAfterMs: retryMs ?? 30_000,
               }),
             );
           }
