@@ -6621,6 +6621,7 @@ export function PlaygroundMain({
     lastUserMessageText &&
     (isRetryableOrgKeysRefusal(errorMessage?.code) ||
       errorMessage?.code === CONTINUATION_CHANGED_CODE ||
+      errorMessage?.code === "tool_failed_no_answer" ||
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;

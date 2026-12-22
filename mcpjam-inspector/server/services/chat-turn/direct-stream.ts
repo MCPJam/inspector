@@ -34,7 +34,7 @@ import {
 import { buildDirectChatTraceCallbacks } from "../../utils/direct-chat-sse-callbacks.js";
 import {
   createEmptyTurnWatcher,
-  hasSettledToolCallThisPrompt,
+  promptToolOutcome,
 } from "../../utils/empty-step-failure.js";
 import { emitError } from "../../utils/chat-stream-chunks.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
@@ -369,7 +369,7 @@ export function streamDirectChatWithLiveTrace(options: {
       // left a blank bubble and no record. Same verdict as the hosted engine.
       let threw = false;
       const emptyTurn = createEmptyTurnWatcher({
-        settledToolBeforeStream: hasSettledToolCallThisPrompt(
+        toolOutcomeBeforeStream: promptToolOutcome(
           turnOptions.messageHistory,
           handle.traceTurn.promptMessageStartIndex,
         ),

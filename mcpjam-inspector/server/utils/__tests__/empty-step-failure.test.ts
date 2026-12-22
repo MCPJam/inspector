@@ -42,13 +42,14 @@ import {
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 let lastExecution: Promise<void> | null = null;
+const writeChunk = vi.fn();
 
 vi.mock("ai", async () => {
   const actual = await vi.importActual<typeof import("ai")>("ai");
   return {
     ...actual,
     createUIMessageStream: vi.fn(({ execute, onFinish }) => {
-      const writer = { write: vi.fn() };
+      const writer = { write: writeChunk };
       lastExecution = Promise.resolve(execute({ writer })).then(async () => {
         await onFinish?.();
       });
@@ -518,6 +519,57 @@ describe("a quiet finish after settled tool work ends the turn normally", () => 
     expect(settledWithError).toEqual([true]);
   });
 
+  const reasoningOnly = [
+    { type: "reasoning-start", id: "r" },
+    { type: "reasoning-delta", id: "r", delta: "internal reasoning" },
+    { type: "reasoning-end", id: "r" },
+    { type: "text-delta", id: "t", delta: "  " },
+    {
+      ...finishChunk("stop"),
+      totalUsage: { inputTokens: 7, outputTokens: 21, totalTokens: 28 },
+    },
+  ];
+
+  it("reports a reasoning-only reply after a failed tool to chat and the engine", async () => {
+    const { events, settledWithError } = await runTurn(
+      reasoningOnly,
+      historyWithToolResult({ type: "error-text", value: "private failure" }),
+    );
+    expect(settledWithError).toEqual([true]);
+    expect(events).toHaveLength(1);
+    expect(events[0].code).toBe("provider_empty_response");
+    expect(events[0].message).toContain("The tool call failed");
+    expect(events[0].message).not.toMatch(/private failure|internal reasoning/);
+    expect(writeChunk).toHaveBeenCalledWith({
+      type: "error",
+      errorText: events[0].message,
+    });
+    expect(writeChunk).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "finish", finishReason: "error" }),
+    );
+  });
+
+  it("allows reasoning after a tool returned a result", async () => {
+    const { events, settledWithError } = await runTurn(
+      reasoningOnly,
+      historyWithToolResult(),
+    );
+    expect(events).toEqual([]);
+    expect(settledWithError).toEqual([false]);
+  });
+
+  it("keeps a visible explanation after a failed tool", async () => {
+    const { events } = await runTurn(
+      [
+        ...reasoningOnly.slice(0, -1),
+        { type: "text-delta", id: "t", delta: "Lookup failed." },
+        finishChunk("stop"),
+      ],
+      historyWithToolResult({ type: "error-json", value: { error: "boom" } }),
+    );
+    expect(events).toEqual([]);
+  });
+
   it("still fails when the only tool ERRORED — trying to act and being refused is not acting", async () => {
     // Same shape an auto-denied tool produces, so "every tool was denied, then
     // the model said nothing" keeps its error instead of reading as a finish.
@@ -655,7 +707,9 @@ describe("createEmptyTurnWatcher (direct BYOK turns)", () => {
     finishReason: string,
     settledToolBeforeStream = false,
   ) => {
-    const watcher = createEmptyTurnWatcher({ settledToolBeforeStream });
+    const watcher = createEmptyTurnWatcher({
+      toolOutcomeBeforeStream: settledToolBeforeStream ? "settled" : "none",
+    });
     for (const chunk of chunks) watcher.observe(chunk as any);
     return watcher.failureFor(finish(finishReason));
   };
@@ -689,6 +743,16 @@ describe("createEmptyTurnWatcher (direct BYOK turns)", () => {
     );
 
     expect(message).toContain("started a call to `create_view`");
+  });
+
+  it("reports reasoning without an answer after a direct tool error", () => {
+    expect(watch([
+      { type: "start-step" },
+      { type: "tool-output-error", toolCallId: "c1", errorText: "boom" },
+      { type: "finish-step" },
+      { type: "start-step" },
+      { type: "reasoning-delta", id: "r", delta: "hm" },
+    ], "stop")).toContain("The tool call failed");
   });
 
   it("judges only the LAST step, so earlier text does not hide an empty ending", () => {

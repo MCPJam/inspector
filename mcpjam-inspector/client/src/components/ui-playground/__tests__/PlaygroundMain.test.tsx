@@ -6631,6 +6631,24 @@ describe("PlaygroundMain", () => {
       );
     });
 
+    it("offers a manual retry when the model only reasoned after a tool failed", async () => {
+      mockUseChatSession.messages = [
+        { id: "1", role: "user", parts: [{ type: "text", text: "Check my badge" }] },
+        { id: "2", role: "assistant", parts: [{ type: "reasoning", text: "..." }] },
+      ];
+      mockUseChatSession.error = Object.assign(new Error("The tool call failed"), {
+        formatted: { code: "tool_failed_no_answer", isRetryable: true },
+      });
+      render(<PlaygroundMain {...defaultProps} />);
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("error-box-retry"));
+      await waitFor(() => {
+        expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ text: "Check my badge" })
+        );
+      });
+    });
+
     it("offers Retry for a pending turn its changed client can't continue and resends the last user message", async () => {
       mockUseChatSession.messages = [
         {

@@ -1,4 +1,9 @@
 import { messagePartPlainText } from "@/shared/plugin-message";
+import {
+  EMPTY_STEP_SENTINEL,
+  FAILED_TOOL_EMPTY_STEP,
+  FAILED_TOOL_NO_ANSWER,
+} from "@/shared/empty-step";
 import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 import { PROVIDER_NOT_ALLOWLISTED_CODE } from "@/lib/provider-not-allowlisted";
 import {
@@ -426,8 +431,14 @@ const formatMCPJamModelLimit = (
 });
 
 function summarizeEmptyModelResponse(message: unknown): FormattedError | null {
-  const sentinel =
-    "Backend step returned no content (stream error or empty response)";
+  if (message === FAILED_TOOL_EMPTY_STEP) {
+    return {
+      message: FAILED_TOOL_NO_ANSWER,
+      code: "tool_failed_no_answer",
+      isRetryable: true,
+    };
+  }
+  const sentinel = EMPTY_STEP_SENTINEL;
   if (
     typeof message !== "string" ||
     !message.startsWith(sentinel) ||
