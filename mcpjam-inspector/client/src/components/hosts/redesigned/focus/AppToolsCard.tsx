@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Switch } from "@mcpjam/design-system/switch";
 import {
   Tooltip,
@@ -10,6 +10,10 @@ import {
   type HostConfigInputV2,
   type HostConfigMcpProfileV1,
 } from "@/lib/client-config-v2";
+import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
+import { hostConfigField } from "@/lib/host-config-field-schema";
+import { buildPresetCompareEntries } from "../../comparison/host-compare-presets";
+import { caniuseFieldHasPresetData } from "../../comparison/caniuse-capability-catalog";
 
 type Draft = HostConfigInputV2;
 type DraftChange = (updater: (prev: Draft) => Draft) => void;
@@ -22,23 +26,33 @@ function useSavedProfile(draft: Draft, savedDraft?: Draft) {
   return savedDraft ? savedDraft.mcpProfile : initial;
 }
 
-/**
- * Write one leaf of `mcpProfile.apps.appTools`. Absent means on, so only
- * `false` is stored; switching back on restores a measured `true` when the
- * client had one (`measuredTrue`) and otherwise collapses to absence, so
- * switching off and on mints no new config row.
- */
+const excludedTemplateIds = new Set(["mcpjam"]);
+
+function useOtherClients() {
+  const { catalog } = useHostCatalog();
+  return useMemo(
+    () =>
+      catalog
+        ? buildPresetCompareEntries(catalog, { excludedTemplateIds }).subjects
+        : {},
+    [catalog],
+  );
+}
+
+// Keep an explicit setting once saved. Deleting a saved false on re-enable
+// would hide the switch when no other client has reported the capability.
+// A draft that started unset can still round-trip without creating an override.
 export function withAppTools(
   prev: Draft,
   key: AppToolsKey,
   on: boolean,
-  measuredTrue = false,
+  keepExplicit = false,
 ): Draft {
   const base: HostConfigMcpProfileV1 = prev.mcpProfile ?? { profileVersion: 1 };
   const apps = { ...(base.apps ?? {}) };
   const appTools = { ...(apps.appTools ?? {}) };
   if (!on) appTools[key] = false;
-  else if (appTools[key] === true || measuredTrue) appTools[key] = true;
+  else if (appTools[key] === true || keepExplicit) appTools[key] = true;
   else delete appTools[key];
   if (Object.keys(appTools).length > 0) apps.appTools = appTools;
   else delete apps.appTools;
@@ -56,12 +70,12 @@ export function withAppTools(
 export function withWebmcp(
   prev: Draft,
   on: boolean,
-  measuredTrue = false,
+  keepExplicit = false,
 ): Draft {
   const base: HostConfigMcpProfileV1 = prev.mcpProfile ?? { profileVersion: 1 };
   const updated: HostConfigMcpProfileV1 = { ...base };
   if (!on) updated.webmcp = false;
-  else if (updated.webmcp === true || measuredTrue) updated.webmcp = true;
+  else if (updated.webmcp === true || keepExplicit) updated.webmcp = true;
   else delete updated.webmcp;
   return {
     ...prev,
@@ -106,6 +120,12 @@ export function CapabilitySwitchRow({
   );
 }
 
+/**
+ * Whether the model can call tools an MCP App's view offers. A row shows once
+ * a client other than MCPJam has been measured for it, or when this client
+ * already stores a value: a switch someone set another way (the API, a
+ * duplicated client) must stay visible so it can be undone.
+ */
 export function AppToolsCard({
   draft,
   savedDraft,
@@ -116,9 +136,15 @@ export function AppToolsCard({
   onDraftChange: DraftChange;
 }) {
   const stored = draft.mcpProfile?.apps?.appTools;
+  const others = useOtherClients();
   const saved = useSavedProfile(draft, savedDraft)?.apps?.appTools;
-  const mcpAppsTrue = saved?.mcpApps === true;
-  const webmcpTrue = saved?.webmcp === true;
+  const showMcpApps =
+    stored?.mcpApps !== undefined ||
+    caniuseFieldHasPresetData(hostConfigField("appTools.mcpApps"), others);
+  const showWebmcp =
+    stored?.webmcp !== undefined ||
+    caniuseFieldHasPresetData(hostConfigField("appTools.webmcp"), others);
+  if (!showMcpApps && !showWebmcp) return null;
   return (
     <section
       data-testid="app-tools-card"
@@ -130,28 +156,36 @@ export function AppToolsCard({
           When off, the model can't call tools your app offers that way.
         </p>
       </div>
-      <CapabilitySwitchRow
-        label="App tools (MCP Apps)"
-        stored={stored?.mcpApps}
-        onChange={(on) =>
-          onDraftChange((prev) =>
-            withAppTools(prev, "mcpApps", on, mcpAppsTrue),
-          )
-        }
-      />
-      <CapabilitySwitchRow
-        label="App tools (WebMCP)"
-        stored={stored?.webmcp}
-        onChange={(on) =>
-          onDraftChange((prev) =>
-            withAppTools(prev, "webmcp", on, webmcpTrue),
-          )
-        }
-      />
+      {showMcpApps ? (
+        <CapabilitySwitchRow
+          label="App tools (MCP Apps)"
+          stored={stored?.mcpApps}
+          onChange={(on) =>
+            onDraftChange((prev) =>
+              withAppTools(prev, "mcpApps", on, saved?.mcpApps !== undefined),
+            )
+          }
+        />
+      ) : null}
+      {showWebmcp ? (
+        <CapabilitySwitchRow
+          label="App tools (WebMCP)"
+          stored={stored?.webmcp}
+          onChange={(on) =>
+            onDraftChange((prev) =>
+              withAppTools(prev, "webmcp", on, saved?.webmcp !== undefined),
+            )
+          }
+        />
+      ) : null}
     </section>
   );
 }
 
+/**
+ * Whether the model can use a web page's own WebMCP tools. Shows under the
+ * same rule as {@link AppToolsCard}'s rows.
+ */
 export function WebmcpCard({
   draft,
   savedDraft,
@@ -162,7 +196,13 @@ export function WebmcpCard({
   onDraftChange: DraftChange;
 }) {
   const stored = draft.mcpProfile?.webmcp;
-  const measuredTrue = useSavedProfile(draft, savedDraft)?.webmcp === true;
+  const others = useOtherClients();
+  const keepExplicit = useSavedProfile(draft, savedDraft)?.webmcp !== undefined;
+  if (
+    stored === undefined &&
+    !caniuseFieldHasPresetData(hostConfigField("webmcp"), others)
+  )
+    return null;
   return (
     <section
       data-testid="webmcp-card"
@@ -178,7 +218,7 @@ export function WebmcpCard({
         label="WebMCP"
         stored={stored}
         onChange={(on) =>
-          onDraftChange((prev) => withWebmcp(prev, on, measuredTrue))
+          onDraftChange((prev) => withWebmcp(prev, on, keepExplicit))
         }
       />
     </section>

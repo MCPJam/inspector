@@ -6,9 +6,27 @@ import {
   emptyHostConfigInputV2,
   type HostConfigInputV2,
 } from "@/lib/client-config-v2";
+import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
+import { HostCatalogProvider } from "@/lib/host-compat/use-host-catalog";
 import { AppToolsCard, WebmcpCard } from "../AppToolsCard";
 
-function renderCards(initial?: Partial<HostConfigInputV2>) {
+const allOn = {
+  profileVersion: 1,
+  webmcp: true,
+  apps: { appTools: { mcpApps: true, webmcp: true } },
+};
+
+function renderCards(
+  initial?: Partial<HostConfigInputV2>,
+  otherProfile?: Record<string, unknown>,
+) {
+  const { mcpjam, claude } = bundledHostCompatCatalog().hostsById;
+  const catalog = {
+    hostsById: {
+      mcpjam: { ...mcpjam, mcpProfile: allOn },
+      claude: { ...claude, mcpProfile: otherProfile },
+    },
+  };
   const draftRef: { current: HostConfigInputV2 } = {
     current: emptyHostConfigInputV2({ hostStyle: "claude", ...initial }),
   };
@@ -26,10 +44,20 @@ function renderCards(initial?: Partial<HostConfigInputV2>) {
       });
     if (hidden) return null;
     return (
-      <>
-        <AppToolsCard savedDraft={savedDraft} draft={draft} onDraftChange={onDraftChange} />
-        <WebmcpCard savedDraft={savedDraft} draft={draft} onDraftChange={onDraftChange} />
-      </>
+      <HostCatalogProvider
+        value={{ status: "live", catalog, version: 1, source: "test" }}
+      >
+        <AppToolsCard
+          savedDraft={savedDraft}
+          draft={draft}
+          onDraftChange={onDraftChange}
+        />
+        <WebmcpCard
+          savedDraft={savedDraft}
+          draft={draft}
+          onDraftChange={onDraftChange}
+        />
+      </HostCatalogProvider>
     );
   }
   const { rerender } = render(<Harness />);
@@ -45,16 +73,36 @@ function renderCards(initial?: Partial<HostConfigInputV2>) {
 describe("App tools and WebMCP toggles", () => {
   const labels = ["WebMCP", "App tools (MCP Apps)", "App tools (WebMCP)"];
 
-  it("shows all three switches on by default without catalog data", () => {
+  it("hides both cards when only MCPJam has measurements", () => {
     renderCards();
-    for (const name of labels) {
-      expect(screen.getByRole("switch", { name })).toBeChecked();
-    }
+    expect(screen.queryByTestId("app-tools-card")).toBeNull();
+    expect(screen.queryByTestId("webmcp-card")).toBeNull();
   });
 
-  it("write an explicit off and collapse back to unset", async () => {
+  it.each([
+    { name: labels[0], profile: { webmcp: true } },
+    { name: labels[1], profile: { apps: { appTools: { mcpApps: false } } } },
+    { name: labels[2], profile: { apps: { appTools: { webmcp: true } } } },
+  ])(
+    "shows only $name when another client has that value",
+    ({ name, profile }) => {
+      renderCards(undefined, profile);
+      expect(screen.getAllByRole("switch")).toHaveLength(1);
+      expect(screen.getByRole("switch", { name })).toBeChecked();
+    },
+  );
+
+  it("keeps a saved override visible without exposing its siblings", () => {
+    renderCards({
+      mcpProfile: { profileVersion: 1, apps: { appTools: { webmcp: false } } },
+    });
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(screen.getByRole("switch", { name: labels[2] })).not.toBeChecked();
+  });
+
+  it("returns an initially unset switch to the default without saving an override", async () => {
     const user = userEvent.setup();
-    const { draftRef } = renderCards();
+    const { draftRef } = renderCards(undefined, allOn);
     const appTools = () =>
       screen.getByRole("switch", { name: "App tools (MCP Apps)" });
     const webmcp = () => screen.getByRole("switch", { name: "WebMCP" });
@@ -77,7 +125,7 @@ describe("App tools and WebMCP toggles", () => {
     expect(draftRef.current.mcpProfile).toBeUndefined();
   });
 
-  it("keeps all switches usable after restoring defaults and reopening the tabs", async () => {
+  it("keeps saved switches usable after turning them back on without catalog data", async () => {
     const user = userEvent.setup();
     const { draftRef, switchTabs } = renderCards({
       mcpProfile: {
@@ -91,7 +139,7 @@ describe("App tools and WebMCP toggles", () => {
       expect(toggle).not.toBeChecked();
       await user.click(toggle);
     }
-    expect(draftRef.current.mcpProfile).toBeUndefined();
+    expect(draftRef.current.mcpProfile).toEqual(allOn);
 
     switchTabs();
     for (const name of labels) {
