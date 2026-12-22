@@ -325,15 +325,15 @@ export function LimitNotice({
       role="group"
       className={cn(
         "text-sm text-foreground",
-        surface === "banner" ? "rounded-none border-x-0 px-5" : "px-4 py-3.5",
+        surface === "banner" ? "rounded-none border-x-0 px-5 py-4" : "p-4",
         className,
       )}
     >
       <Icon data-slot="alert-icon" aria-hidden="true" />
-      <div className="col-start-2 flex min-w-0 flex-col gap-2">
+      <div className="col-start-2 flex min-w-0 flex-col gap-3">
         <div
           className={cn(
-            "flex min-w-0 gap-x-4 gap-y-2.5",
+            "flex min-w-0 gap-x-4 gap-y-3.5",
             stackActionsBelow
               ? "flex-col items-start"
               : "flex-wrap items-center justify-between",
@@ -341,19 +341,21 @@ export function LimitNotice({
         >
           <div
             className={cn(
-              "min-w-0 space-y-0.5 wrap-anywhere",
+              "min-w-0 space-y-1.5 wrap-anywhere",
               stackActionsBelow ? "w-full" : "flex-1 basis-56",
             )}
           >
-            <p className="font-medium text-foreground">{resolved.title}</p>
+            <p className="font-medium leading-5 text-foreground">
+              {resolved.title}
+            </p>
             {resolved.whatHappened ? (
-              <p className="text-muted-foreground text-pretty">
+              <p className="leading-relaxed text-muted-foreground text-pretty">
                 {resolved.whatHappened}
               </p>
             ) : null}
           </div>
           {resolved.primaryMove || resolved.secondaryMove ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
               {resolved.secondaryMove ? (
                 <ActionControl
                   move={resolved.secondaryMove}
