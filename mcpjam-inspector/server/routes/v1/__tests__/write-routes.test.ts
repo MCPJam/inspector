@@ -1324,11 +1324,15 @@ describe("v1 write routes", () => {
         function mockKeyedRetry(
           suite: Record<string, unknown>,
           keyedRun: Record<string, unknown>,
+          sourceRun?: Record<string, unknown>,
         ): void {
           mockConvexQueries({
             "testSuites:getTestSuite": () => suite,
-            // The source is gone; the run the key started is still there.
+            // Unless given, the source is gone; the run its key started is not.
             "testSuites:getTestSuiteRun": ({ runId }: { runId: string }) => {
+              if (runId === SOURCE_RUN_ID && sourceRun) {
+                return { ...RUN_DOC, _id: SOURCE_RUN_ID, ...sourceRun };
+              }
               if (runId !== KEYED_RUN_ID) {
                 throw new Error("Test suite run not found or unauthorized");
               }
@@ -1425,7 +1429,10 @@ describe("v1 write routes", () => {
           expect(prepareEvalRunMock).not.toHaveBeenCalled();
         });
 
-        it("returns a keyed retry's default-host run after its source is deleted and environments are attached", async () => {
+        it.each([
+          ["its source is deleted", undefined],
+          ["its source is kept", { status: "failed" }],
+        ])("returns a keyed retry's default-host run after %s and environments are attached", async (_label, sourceRun) => {
           mockHappyCreate();
           mockKeyedRetry(
             {
@@ -1436,6 +1443,7 @@ describe("v1 write routes", () => {
               ],
             },
             { status: "running", configSnapshot: {} },
+            sourceRun,
           );
 
           const res = await postKeyedRetry();
@@ -3977,7 +3985,11 @@ describe("v1 write routes", () => {
 
   describe("eval read proxies", () => {
     it("returns the run DTO for a project-matched run", async () => {
-      convexQueryMock.mockResolvedValueOnce(RUN_DOC);
+      const resumeSelection = { caseIds: [], totalCaseCount: 1 };
+      mockConvexQueries({
+        "testSuites:getTestSuiteRun": () => RUN_DOC,
+        "testSuites:getTestSuiteRunResumeSelection": () => resumeSelection,
+      });
       const res = await request(
         makeApp(),
         "GET",
@@ -3985,6 +3997,7 @@ describe("v1 write routes", () => {
       );
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
+        resumeSelection,
         id: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
         environment: null,

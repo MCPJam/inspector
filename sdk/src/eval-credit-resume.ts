@@ -202,6 +202,58 @@ export function parseResumeSelection(
   return { caseIds, totalCaseCount };
 }
 
+/** The reason a run read gives when the run has too many cases to resume. */
+export const RESUME_SOURCE_TOO_LARGE = "RESUME_SOURCE_TOO_LARGE";
+
+/** Why a credit-stopped run has no ready resume call, and what to do instead. */
+export type EvalResumeWithheld =
+  | {
+      reason: "approval_required";
+      /** The unfinished approximated cases, each needing its own approval. */
+      testCaseIds: string[];
+      message: string;
+    }
+  | { reason: typeof RESUME_SOURCE_TOO_LARGE; message: string };
+
+/**
+ * Why the server would refuse a plain resume of this run, or `undefined` when
+ * it can go ahead.
+ *
+ * The backend does not carry a run's approved approximations into a resume, so
+ * each unfinished one needs approval again. It also refuses an approval for a
+ * case the resume does not run, so a finished one is left out. Without the
+ * backend's selection nothing says which approved cases finished, so all of
+ * them count. A missing selection alone is not a size refusal, because an
+ * older deployment omits it too.
+ */
+export function resumeWithheldOf(run: {
+  resumeSelection?: unknown;
+  resumeRefusal?: { reason?: unknown };
+  importEligibility?: {
+    approvedApproximationReceipts?: readonly { testCaseId: string }[];
+  };
+}): EvalResumeWithheld | undefined {
+  if (run.resumeRefusal?.reason === RESUME_SOURCE_TOO_LARGE) {
+    return {
+      reason: RESUME_SOURCE_TOO_LARGE,
+      message:
+        "This run is too large to resume. Start a smaller run with the IDs of the cases you still need.",
+    };
+  }
+  const selection = parseResumeSelection(run.resumeSelection);
+  const testCaseIds = (
+    run.importEligibility?.approvedApproximationReceipts ?? []
+  )
+    .map((receipt) => receipt.testCaseId)
+    .filter((id) => selection?.caseIds.includes(id) ?? true);
+  if (testCaseIds.length === 0) return undefined;
+  return {
+    reason: "approval_required",
+    testCaseIds,
+    message: `This run can't resume until the user approves these imported cases again, with a reason for each: ${testCaseIds.join(", ")}.`,
+  };
+}
+
 /**
  * The cases a resume of this run will rerun. The backend's own selection wins
  * when the run read carries one, because it is the list the resume launches;

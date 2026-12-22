@@ -1264,6 +1264,13 @@ export interface PlatformEvalRun {
    */
   resumeSelection?: { caseIds: string[]; totalCaseCount: number };
   /**
+   * On a finished run the server would refuse to resume, why. The one reason
+   * today is `RESUME_SOURCE_TOO_LARGE`: too many trials or unfinished cases to
+   * list. ABSENT on deployments that do not serve it, which omit
+   * `resumeSelection` for such a run without saying why.
+   */
+  resumeRefusal?: { reason: string };
+  /**
    * The project environment this run executed against, read from the run's
    * immutable config snapshot — NOT the suite's current attachments, which may
    * have changed since. `null` for a legacy (saved-server-selection) run, and

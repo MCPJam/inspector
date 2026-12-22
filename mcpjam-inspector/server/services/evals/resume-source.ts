@@ -46,7 +46,7 @@ export async function keyedLaunchLookup(
 }
 
 /** The part of a run read that a resume's source check needs. */
-type SourceRun = {
+export type SourceRun = {
   suiteId?: unknown;
   status?: unknown;
   manualSkills?: unknown;
@@ -66,6 +66,15 @@ const FINISHED_RUN_STATUSES: readonly unknown[] = [
   "cancelled",
   "timed_out",
 ];
+
+/**
+ * True when a run with no resume selection is one the backend could not list.
+ * A source still running, or one with live skills, has no selection either,
+ * and the launch is left to refuse those with the backend's own reason.
+ */
+export function isTooLargeToResume(run: SourceRun): boolean {
+  return !run.manualSkills && FINISHED_RUN_STATUSES.includes(run.status);
+}
 
 const sourceRunResumeSelectionQuery = makeFunctionReference<
   "query",
@@ -173,13 +182,7 @@ async function readResumeSourceUnkeyed(
       : translated;
   }
   const caseIds = parseResumeSelection(selection)?.caseIds;
-  // A source still running, or one with live skills, has no selection either,
-  // and the launch is left to refuse those with the backend's own reason.
-  if (
-    !caseIds &&
-    !sourceRun.manualSkills &&
-    FINISHED_RUN_STATUSES.includes(sourceRun.status)
-  ) {
+  if (!caseIds && isTooLargeToResume(sourceRun)) {
     throw resumeSourceTooLargeError();
   }
   return {

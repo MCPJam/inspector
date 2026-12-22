@@ -367,6 +367,7 @@
 .:REMOVED_MCP_TASKS_CHECK_IDS	app-internal
 .:RENAMED_MCP_TASKS_CHECK_IDS	app-internal
 .:RESOLVED_EXECUTION_BUDGET_FIELDS	not-applicable undocumented
+.:RESUME_SOURCE_TOO_LARGE	app-internal
 .:RETIRED_MCP_CHECK_IDS	app-internal
 .:RETIRED_MCP_READINESS_IDS	app-internal
 .:RETRYABLE_NODE_ERROR_CODES	not-applicable undocumented
@@ -1115,6 +1116,7 @@
 .:resourceIndicatorsFrom	not-applicable undocumented
 .:resumeDirectoryTestCall	app-internal
 .:resumeInputRequiredOperation	app-internal
+.:resumeWithheldOf	app-internal
 .:retryAfterMsFromError	not-applicable undocumented
 .:retryWithPolicy	app-internal
 .:rollUpLaneStatus	not-applicable undocumented

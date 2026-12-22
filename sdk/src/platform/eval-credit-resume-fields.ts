@@ -7,8 +7,10 @@ import {
   parseResumeSelection,
   readEvalRunIncompleteCases,
   replayLaunchResumeInstruction,
+  resumeWithheldOf,
   stoppedRunResumeInstruction,
   type EvalResumeInstruction,
+  type EvalResumeWithheld,
   type IncompleteEvalCases,
 } from "../eval-credit-resume.js";
 import type { PlatformApiClient } from "./client.js";
@@ -179,18 +181,19 @@ export function pinnedReplayInput<
 
 /**
  * For a run credits stopped with a step a person must take: the call that
- * resumes it and the cases that call will run. Nothing for any other run.
+ * resumes it and the cases that call will run. When the server would refuse
+ * that call, `resumeWithheld` says why in its place. Nothing for any other run.
  */
 export async function creditStopResumeFields(
   client: Pick<PlatformApiClient, "listEvalRunIterations">,
   signal: AbortSignal | undefined,
   projectId: string,
-  run: Pick<PlatformEvalRun, "id" | "suiteId" | "accounts"> & {
-    resumeSelection?: unknown;
-  },
+  run: Pick<PlatformEvalRun, "id" | "suiteId" | "accounts"> &
+    Parameters<typeof resumeWithheldOf>[0],
   recovery: CreditRecovery | undefined
 ): Promise<{
   resume?: EvalResumeInstruction;
+  resumeWithheld?: EvalResumeWithheld;
   incompleteCases?: IncompleteEvalCases;
 }> {
   if (!isCreditBlock(recovery)) return {};
@@ -206,8 +209,11 @@ export async function creditStopResumeFields(
     projectId,
     run
   );
+  const resumeWithheld = resumeWithheldOf(run);
   return {
-    resume: stoppedRunResumeInstruction(projectId, run),
+    ...(resumeWithheld
+      ? { resumeWithheld }
+      : { resume: stoppedRunResumeInstruction(projectId, run) }),
     ...(incompleteCases ? { incompleteCases } : {}),
   };
 }
