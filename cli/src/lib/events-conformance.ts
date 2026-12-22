@@ -251,8 +251,17 @@ export async function runEventsConformanceForCli(
         ? {
             onProgress: (event) => {
               if (event.phase === "modes_ready" && event.triggerKind === "wait") {
+                const safeEventName = Array.from(
+                  JSON.stringify(event.eventName),
+                  (ch) => {
+                    const code = ch.charCodeAt(0);
+                    return code >= 0x7f && code <= 0x9f
+                      ? `\\u${code.toString(16).padStart(4, "0")}`
+                      : ch;
+                  },
+                ).join("");
                 args.status?.(
-                  `Listeners ready — waiting for external "${event.eventName}" event (${event.modes.join(", ")})...`,
+                  `Listeners ready — waiting for external ${safeEventName} event (${event.modes.join(", ")})...`,
                 );
               }
             },
