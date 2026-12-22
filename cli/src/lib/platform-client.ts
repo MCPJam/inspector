@@ -341,7 +341,9 @@ export function toCliError(
         (error.details.refusal as { version?: unknown }).version === 2;
       return cliError(
         error.code,
-        `${error.message} ${platformRefusalHint(refusal)}`,
+        hasStructuredRefusal && error.message.trim().length > 0
+          ? error.message
+          : `${error.message} ${platformRefusalHint(refusal)}`,
         1,
         withRequestId(
           hasStructuredRefusal
