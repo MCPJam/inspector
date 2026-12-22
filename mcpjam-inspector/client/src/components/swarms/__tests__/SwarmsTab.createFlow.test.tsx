@@ -72,7 +72,7 @@ const { hostsRef, projectServersRef } = vi.hoisted(() => ({
     current: [
       { hostId: "host-1", name: "Claude" },
       { hostId: "host-2", name: "Cursor" },
-    ] as Array<{ hostId: string; name: string; serverCount?: number }>,
+    ] as Array<{ hostId: string; name: string; serverCount?: number; runtime?: string }>,
   },
   projectServersRef: {
     current: [] as Array<{
@@ -3792,6 +3792,18 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
     expect(
       screen.queryByTestId("new-swarm-confirm-env-moves"),
     ).not.toBeInTheDocument();
+  });
+
+  it("skips an unavailable app when seeding the first client", async () => {
+    hostsRef.current = [
+      { hostId: "app", name: "Native", runtime: "claude-ios-app" },
+      { hostId: "host-1", name: "Claude" },
+    ];
+    setEnvironments([]);
+    render(createFlowTab());
+    await waitFor(() =>
+      expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent("Claude"),
+    );
   });
 
   it("re-seeds the target once hosts and environments land", async () => {

@@ -106,6 +106,8 @@ import { useProjectEnvironmentsEnabledState } from "@/hooks/useProjectEnvironmen
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useSkillsEnabled } from "@/hooks/useSkillsEnabled";
 import { useHostList } from "@/hooks/useClients";
+import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
+import { pickableHosts } from "@/lib/web-accounts/clients";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
 import { usePreviewedEnvironmentId } from "@/hooks/use-previewed-environment-id";
@@ -396,10 +398,15 @@ function NewSwarmCreateFlowSession({
   const hostsQueryEnabled = isAuthenticated && shouldQueryProjectId(projectId);
   const attachmentsQueryEnabled =
     isAuthenticated && isUserReady && shouldQueryProjectId(projectId);
-  const { hosts, isLoading: hostsLoading } = useHostList({
+  const { hosts: listedHosts, isLoading: hostsLoading } = useHostList({
     isAuthenticated,
     projectId,
   });
+  const webClientsEnabled = useWebClientsEnabled();
+  const hosts = useMemo(
+    () => pickableHosts(listedHosts, webClientsEnabled),
+    [listedHosts, webClientsEnabled],
+  );
   const { serverAttachments, isLoading: attachmentsLoading } =
     useProjectServerAttachments({ isAuthenticated, projectId });
   const [previewedHostId] = usePreviewedHostId(projectId);
