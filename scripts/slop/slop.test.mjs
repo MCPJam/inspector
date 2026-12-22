@@ -292,6 +292,82 @@ describe("rules", () => {
     );
   });
 
+  it("counts raw error.message display in client UI outside central error modules", () => {
+    const sample = [
+      'toast.error(err.message);',
+      'toast.error(error instanceof Error ? error.message : "Fallback");',
+      'toast.error(`Failed: ${e.message}`);',
+      'const view = <p>{error.message}</p>;',
+      'toast.error("Couldn\'t save the key. Try again.");',
+      'const clean = <p>{item.message}</p>;',
+    ].join("\n");
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/Foo.tsx")[
+        "client-raw-error-display"
+      ],
+      4,
+    );
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/ui/error-card.tsx")[
+        "client-raw-error-display"
+      ],
+      0,
+    );
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/lib/toast.tsx")[
+        "client-raw-error-display"
+      ],
+      0,
+    );
+  });
+
+  it("counts validation messages in toasts", () => {
+    const sample = [
+      'toast.error("Please enter a valid email address");',
+      'toast.error("Server URL is required");',
+      'toast.warning("Name must be at least 3 characters");',
+      'toast.error("Invalid URL format");',
+      'toast.error("Keep at least one check selected.");',
+      'toast.error("Couldn\'t save the changes. Try again.");',
+    ].join("\n");
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/Foo.tsx")[
+        "client-validation-toast"
+      ],
+      5,
+    );
+  });
+
+  it("counts hand-built error boxes outside shared error components", () => {
+    const sample = [
+      'const a = <div role="alert">Bad</div>;',
+      'const b = <div className="rounded border border-destructive/40 bg-destructive/10 p-3">Oops</div>;',
+      'const c = <p className="bg-red-50 border-red-200">Oops</p>;',
+      'const d = <ErrorCard error={err} />;',
+      'const e = <FieldError>Enter a URL.</FieldError>;',
+      'const f = <Alert variant="destructive">Notice</Alert>;',
+      'const g = <div className="p-3">Normal</div>;',
+    ].join("\n");
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/Foo.tsx")[
+        "client-handbuilt-error-box"
+      ],
+      3,
+    );
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/ui/error-card.tsx")[
+        "client-handbuilt-error-box"
+      ],
+      0,
+    );
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/ui/alert.tsx")[
+        "client-handbuilt-error-box"
+      ],
+      0,
+    );
+  });
+
   it("counts effects and timers only in executable code", () => {
     const path = "mcpjam-inspector/client/src/a.tsx";
     const commented = [

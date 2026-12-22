@@ -12,6 +12,13 @@
 
 import { parse, typescript, walk } from "./parse.mjs";
 import { extractUiStrings, isUiFile } from "./ui-strings.mjs";
+import {
+  countHandBuiltErrorBoxes,
+  countRawErrorMessageDisplay,
+  countValidationToasts,
+  isClientNonCentralErrorFile,
+  isClientNonCentralErrorTsx,
+} from "./error-rules.mjs";
 
 const SOURCE_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$/;
 
@@ -573,6 +580,27 @@ export const RULES = [
     appliesTo: isClientNonToastWrapper,
     fix: 'Import `toast` from `@/lib/toast` instead of `"sonner"` directly so error toasts keep copy support, support references, and consistent duration. Type-only imports (`import type { ExternalToast } from "sonner"`) are allowed.',
     count: (text, path) => countDirectSonnerImports(path, text),
+  },
+  {
+    id: "client-raw-error-display",
+    label: "raw `error.message` displayed in inspector client UI",
+    appliesTo: isClientNonCentralErrorFile,
+    fix: "Never show raw `error.message` in the UI (DESIGN.md E1). Pass errors through `ErrorCard`, `describeError`, or the central error presentation module instead.",
+    count: (text, path) => countRawErrorMessageDisplay(path, text),
+  },
+  {
+    id: "client-validation-toast",
+    label: "input validation messages shown in `toast.error` / `toast.warning`",
+    appliesTo: isClientNonCentralErrorFile,
+    fix: "Validation never goes in a toast (DESIGN.md, Where the message goes). Render a `FieldError` adjacent to the control instead.",
+    count: (text, path) => countValidationToasts(path, text),
+  },
+  {
+    id: "client-handbuilt-error-box",
+    label: "hand-built error boxes or banners outside shared error components",
+    appliesTo: isClientNonCentralErrorTsx,
+    fix: "Use shared error components (`ErrorCard`, `FieldError`, `AppBanner`, `LimitNotice`, `PreflightNotice`) instead of hand-built `role=\"alert\"` or destructive-tinted native containers (DESIGN.md, Where the message goes).",
+    count: (text, path) => countHandBuiltErrorBoxes(path, text),
   },
   {
     id: "eslint-disable",
