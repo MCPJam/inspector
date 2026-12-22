@@ -10,17 +10,12 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import {
   MCPConformanceTest,
   type MCPConformanceResult,
 } from "../../src/mcp-conformance/index.js";
-import {
-  CACHE_FIXTURE_SERVER_INFO,
-  CACHE_FIXTURE_TTL_MS,
-  serveCountingFixtureOnPort,
-  type ServedCountingFixture,
-} from "../support/cache-fixture.js";
+import type { ServedCountingFixture } from "../support/cache-fixture.js";
+import { serveToolListings } from "../support/tool-order-fixture.js";
 
 const MODERN = "2026-07-28" as const;
 const TOOL_NAMES = ["alpha", "beta", "gamma"] as const;
@@ -40,40 +35,14 @@ afterEach(async () => {
  */
 type SecondListing = "same" | "reversed" | "grown";
 
-/**
- * A server whose `tools/list` carries `ttlMs` and lists three tools.
- *
- * The server is built per request, so the listing is chosen when a request
- * arrives. The count already includes the request being answered, so the
- * first listing is always the three tools in order.
- */
+/** A server that lists the three tools, then answers `secondListing`. */
 async function serveToolOrderFixture(options: {
   secondListing: SecondListing;
 }): Promise<ServedCountingFixture> {
-  let fixture: ServedCountingFixture | undefined;
-  const handler = createMcpHandler(() => {
-    const server = new McpServer(CACHE_FIXTURE_SERVER_INFO, {
-      capabilities: { tools: {} },
-      cacheHints: {
-        "tools/list": { ttlMs: CACHE_FIXTURE_TTL_MS, cacheScope: "public" },
-      },
-    });
-    const isSecondListing = (fixture?.count("tools/list") ?? 0) % 2 === 0;
-    const names: string[] = [...TOOL_NAMES];
-    if (isSecondListing && options.secondListing !== "same") {
-      names.reverse();
-      if (options.secondListing === "grown") names.push(ADDED_TOOL);
-    }
-    for (const name of names) {
-      server.registerTool(
-        name,
-        { description: `The ${name} tool.` },
-        async () => ({ content: [{ type: "text" as const, text: name }] })
-      );
-    }
-    return server;
-  });
-  fixture = await serveCountingFixtureOnPort(handler);
+  const second: string[] = [...TOOL_NAMES];
+  if (options.secondListing !== "same") second.reverse();
+  if (options.secondListing === "grown") second.push(ADDED_TOOL);
+  const fixture = await serveToolListings({ first: TOOL_NAMES, second });
   closers.push(fixture.close);
   return fixture;
 }

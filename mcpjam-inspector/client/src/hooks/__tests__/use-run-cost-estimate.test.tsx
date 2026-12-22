@@ -603,16 +603,18 @@ describe("surface-specific query dispatch", () => {
 
 function JourneyQuoteProbe({
   revisionId,
+  environmentId = "env-a",
   environmentRevision = 1,
 }: {
   revisionId?: string;
+  environmentId?: string;
   environmentRevision?: number;
 }) {
   const selection = revisionId
-    ? journeyRunSelection("suite-1", "env-a", "case-1", revisionId)
+    ? journeyRunSelection("suite-1", environmentId, "case-1", revisionId)
     : null;
   const quote = useJourneyRunCostEstimate(selection, environmentRevision, 0);
-  return <span>{quote.error ?? quote.estimate?.credits ?? quote.status}</span>;
+  return <span data-refusal={quote.journeyRefusal}>{quote.error ?? quote.estimate?.credits ?? quote.status}</span>;
 }
 
 describe("pinned Journey estimate", () => {
@@ -636,6 +638,33 @@ describe("pinned Journey estimate", () => {
     rerender(<JourneyQuoteProbe />);
     expect(screen.getByText("idle")).toBeVisible();
     expect(queryCalls).toHaveLength(3);
+  });
+
+  it("ignores a late refusal from another environment at the same revision", async () => {
+    let rejectFirst: (reason: Error) => void;
+    const first = new Promise<RunCostEstimate>((_, reject) => { rejectFirst = reject; });
+    queryImpl = () => first;
+    const { rerender } = render(<JourneyQuoteProbe revisionId="r1" />);
+    queryImpl = async () => estimate({ credits: 8 });
+    rerender(<JourneyQuoteProbe revisionId="r1" environmentId="env-b" />);
+    expect(await screen.findByText("8")).toBeVisible();
+    await act(async () => rejectFirst(new ConvexError({
+      code: "JOURNEY_ISOLATION_UNAVAILABLE", message: "Unavailable",
+    })));
+    expect(screen.getByText("8")).not.toHaveAttribute("data-refusal");
+    expect(screen.queryByText("Unavailable")).toBeNull();
+  });
+
+  it("only reports the refusal code for the current environment revision", async () => {
+    queryImpl = async () => {
+      throw new ConvexError({ code: "JOURNEY_ISOLATION_UNAVAILABLE", message: "Unavailable" });
+    };
+    const { rerender } = render(<JourneyQuoteProbe revisionId="r1" />);
+    expect(await screen.findByText("Unavailable")).toHaveAttribute("data-refusal", "JOURNEY_ISOLATION_UNAVAILABLE");
+    queryImpl = async () => estimate({ credits: 7 });
+    rerender(<JourneyQuoteProbe revisionId="r1" environmentRevision={2} />);
+    expect(screen.getByText("loading")).not.toHaveAttribute("data-refusal");
+    expect(await screen.findByText("7")).not.toHaveAttribute("data-refusal");
   });
 
   it("renders the backend's typed refusal without a capability", async () => {

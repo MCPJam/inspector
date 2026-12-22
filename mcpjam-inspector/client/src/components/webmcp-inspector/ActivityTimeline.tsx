@@ -1,3 +1,6 @@
+import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
+import { JSON_PREVIEW_HIGHLIGHT_LIMIT, JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { useMemo, useState } from "react";
 import { Download, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -305,9 +308,9 @@ function ActivityDetail({ entry }: { entry: WebMcpActivityEntry }) {
       );
     default:
       return (
-        <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 text-[11px]">
-          {JSON.stringify(activityPayload(entry), null, 2)}
-        </pre>
+        <div className="max-h-56 overflow-auto rounded border bg-muted/40 text-[11px]">
+          <JsonEditor viewOnly value={activityPayload(entry)} height="auto" showLineNumbers={false} />
+        </div>
       );
   }
 }
@@ -330,6 +333,7 @@ function Payload({
   truncated?: boolean;
   bytes?: number;
 }) {
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return (
     <div className="space-y-1">
       <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
@@ -337,9 +341,17 @@ function Payload({
         {truncated ? ` · truncated${bytes ? ` from ${bytes} bytes` : ""}` : ""}
       </p>
       {/* Text, never markup: page output is untrusted. */}
-      <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 text-[11px]">
-        {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
-      </pre>
+      <div className="max-h-56 overflow-auto rounded border bg-muted/40 text-[11px]">
+        {typeof value === "string" || text?.length > JSON_PREVIEW_HIGHLIGHT_LIMIT ? (
+          <ExpandableJsonBlock value={value}>
+            <pre className="whitespace-pre-wrap break-words p-2">
+              <JsonText text={text} />
+            </pre>
+          </ExpandableJsonBlock>
+        ) : (
+          <JsonEditor viewOnly value={value} height="auto" showLineNumbers={false} />
+        )}
+      </div>
     </div>
   );
 }

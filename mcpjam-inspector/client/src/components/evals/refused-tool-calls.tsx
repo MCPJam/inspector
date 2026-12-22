@@ -1,3 +1,5 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import {
@@ -74,6 +76,7 @@ function RefusedToolCallRow({ call }: { call: RefusedToolCall }) {
               ? "Arguments sent"
               : "Arguments sent as raw text"
           }
+          jsonValue={call.arguments}
           text={rawText ?? JSON.stringify(call.arguments ?? {}, null, 2)}
         />
         <Detail
@@ -85,15 +88,25 @@ function RefusedToolCallRow({ call }: { call: RefusedToolCall }) {
   );
 }
 
-function Detail({ label, text }: { label: string; text: string }) {
+function Detail({
+  label,
+  text,
+  jsonValue,
+}: {
+  label: string;
+  text: string;
+  jsonValue?: unknown;
+}) {
   return (
     <div>
       <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
         {label}
       </div>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-foreground/90">
-        {text}
-      </pre>
+      <ExpandableJsonBlock value={jsonValue}>
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-foreground/90">
+          <JsonText text={text} />
+        </pre>
+      </ExpandableJsonBlock>
     </div>
   );
 }

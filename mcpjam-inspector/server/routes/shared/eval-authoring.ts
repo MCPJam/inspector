@@ -35,7 +35,10 @@ import {
   formatGenerationServerDiscoveryError,
   NO_READ_ONLY_TOOLS_MESSAGE,
 } from "../../../shared/eval-generation-errors.js";
-import { readOnlyGenerationSnapshot } from "../../services/eval-generation-coverage.js";
+import {
+  hasToolSnapshotCaptureError,
+  readOnlyGenerationSnapshot,
+} from "../../services/eval-generation-coverage.js";
 import { serviceCredentialHeaders } from "../../services/service-credential.js";
 
 const startSchema = z
@@ -271,7 +274,11 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
           );
         }
       }
-      if (input.options?.toolCoverage === "read-only" && toolSnapshot) {
+      if (
+        input.options?.toolCoverage === "read-only" &&
+        toolSnapshot &&
+        !hasToolSnapshotCaptureError(toolSnapshot)
+      ) {
         try {
           toolSnapshot = readOnlyGenerationSnapshot(toolSnapshot);
         } catch (error) {

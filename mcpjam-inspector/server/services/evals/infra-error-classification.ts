@@ -367,8 +367,12 @@ function classifyProviderCall(
 }
 
 const CAPACITY_CODES = new Set(["at_capacity", "sandbox_at_capacity"]);
-/** The box itself is gone or past its ceiling. */
-const SANDBOX_GONE_CODES = new Set(["sandbox_not_found", "sandbox_expiring"]);
+/** The box itself cannot be used by this trial. */
+const SANDBOX_UNAVAILABLE_CODES = new Set([
+  "sandbox_not_found",
+  "sandbox_expiring",
+  "sandbox_asleep",
+]);
 
 /**
  * A web client turn that stopped on the vendor's page, by its failure kind: a
@@ -381,6 +385,8 @@ const WEB_CLIENT_ROWS: Record<string, Row> = {
   needs_sign_in: { class: "auth", layer: "platform", retryable: false },
   plan_limit: { class: "account_limit", layer: "platform", retryable: false },
   turn_running: { class: "capacity", layer: "platform", retryable: true },
+  // No lease on the run's connectors: the same capacity stop as a busy one.
+  grant_refused: { class: "capacity", layer: "platform", retryable: true },
   page_changed: {
     class: "provider_unavailable",
     layer: "platform",
@@ -426,7 +432,7 @@ function classifySetup(
   if (code && CAPACITY_CODES.has(code)) {
     return { class: "capacity", layer, retryable: true };
   }
-  if (code && SANDBOX_GONE_CODES.has(code)) {
+  if (code && SANDBOX_UNAVAILABLE_CODES.has(code)) {
     return { class: "sandbox", layer: "sandbox", retryable: false };
   }
   if (code && isAccountLimitCode(code)) {

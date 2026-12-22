@@ -340,7 +340,7 @@ export function buildHeroPairings({
       cancelled: counts.cancelled,
       ...(stopped > 0 ? { stopped } : {}),
       leftRecording: counts.leftRecording,
-      total: target.iterations.length,
+      total: target.iterations.length - counts.setupFailed,
       passRate,
       passRateDelta: deltaOf(
         passRate,

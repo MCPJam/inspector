@@ -1,4 +1,4 @@
-import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import { getConvexSiteUrl } from "@/lib/convex-site-url";
 import {
   BlobUploadError,

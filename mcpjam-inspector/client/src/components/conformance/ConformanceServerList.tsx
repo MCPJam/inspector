@@ -23,7 +23,7 @@ import type { ProtocolVersionPin } from "@/hooks/use-conformance-run";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { isHttpServer } from "@/hooks/conformance-suite-state";
 import { useConformanceProtocolConnection } from "@/hooks/use-conformance-protocol-connection";
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import { type ConformanceRunListItem } from "./ConformanceHistory";
 import { RunResultRing } from "./RunResultRing";
 import { SUITE_COPY, ServerAvatar } from "./conformance-ui";

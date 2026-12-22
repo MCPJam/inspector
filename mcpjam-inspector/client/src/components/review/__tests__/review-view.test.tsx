@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 
 const state = vi.hoisted(() => ({
+  decision: undefined as unknown,
   matches: undefined as unknown,
   queue: undefined as unknown,
   notes: [] as unknown[],
@@ -11,6 +12,7 @@ const state = vi.hoisted(() => ({
   me: { _id: "ana" } as unknown,
   members: [] as unknown[],
 }));
+const readStatus = vi.hoisted(() => vi.fn(async () => state.decision));
 const mutations = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
   fail: new Set<string>(),
@@ -29,6 +31,7 @@ vi.mock("convex/react", () => ({
   },
   useMutation: (ref: never) => {
     const name = getFunctionName(ref);
+    if (name === "reviewQueue:decisionStatus") return readStatus;
     return async (args: unknown) => {
       mutations.calls.push([name, args]);
       if (mutations.hold) await mutations.hold;
@@ -86,6 +89,36 @@ beforeEach(() => {
 });
 
 describe("ReviewView", () => {
+  it.each(["proposed", "stale"])("reveals only the linked decision (%s)", async (status) => {
+    state.found = {
+      suggestions: [suggestion],
+      findings: ["first", "second"].map((_id) => ({
+        _id, title: _id, source: "agent", status: "proposed", sessionIds: ["s1"],
+      })),
+    };
+    state.decision = { status, findingId: "second" };
+    const user = userEvent.setup();
+    render(<ReviewView runId="r1" projectId="p1" preview blind
+      decision={{ suiteId: "suite", findingId: "second", decidedAt: null }} />);
+    expect(screen.queryByText("second")).toBeNull();
+    screen.getByTestId("review-view").focus();
+    await user.keyboard("s");
+    await user.click(screen.getByRole("button", { name: "Reveal suggestions" }));
+    expect(mutations.calls).toEqual([]);
+    expect(readStatus).toHaveBeenCalledWith({ projectId: "p1", suiteId: "suite", runId: "r1", findingId: "second" });
+    expect(screen.queryByText("first")).toBeNull();
+    if (status === "stale") {
+      expect(screen.queryByText("second")).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent("no longer available");
+    } else {
+      expect(screen.getByText("second")).toBeVisible();
+      await user.keyboard("d");
+      expect(mutations.calls).toContainEqual([
+        "reviewFindings:decide", expect.objectContaining({ findingId: "second", decision: "dismiss" }),
+      ]);
+    }
+  });
+
   it.each(["cancel", "escape", "confirm"])(
     "keeps shortcuts working after Sort %s",
     async (exit) => {

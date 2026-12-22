@@ -1,3 +1,4 @@
+import { getFunctionName } from "convex/server";
 import { useBrowserChatHandoff } from "@/lib/browser-shell/chat-handoff";
 import { useState } from "react";
 import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
@@ -68,6 +69,8 @@ const mockState = vi.hoisted(() => ({
   selectedModelSelection: undefined as ModelSelection | undefined,
   persistedModelInitialized: undefined as boolean | undefined,
   includeHaiku55: false,
+  workOsUser: null as { id: string } | null,
+  queryCalls: [] as Array<{ name: string; args: unknown }>,
 }));
 vi.mock("@/state/app-state-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/app-state-context")>()),
@@ -246,6 +249,7 @@ vi.mock("@/lib/apis/web/context", () => ({
 
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
+    user: mockState.workOsUser,
     getAccessToken: mockState.getAccessToken,
   }),
 }));
@@ -260,7 +264,10 @@ vi.mock("convex/react", async () =>
   useConvexAuth: () => mockState.convexAuth,
   // useChatSession reads the credit balance (to lock free models at 0
   // credits); no balance in these tests → outOfCredits resolves false.
-  useQuery: (name: string) => {
+  useQuery: (ref: unknown, args?: unknown) => {
+    const name =
+      typeof ref === "string" ? ref : getFunctionName(ref as any);
+    mockState.queryCalls.push({ name, args });
     if (name === "users:getCurrentUser") return { isAnonymous: false };
     if (name === "harnessApprovalCancellation:stoppedTurnBlocksSend") return mockState.stoppedTurnBlocksSend;
     if (name === "harnessApprovalCancellation:stoppedTurnInOtherChat") return mockState.stoppedTurnInOtherChat;
@@ -381,6 +388,8 @@ describe("useChatSession hosted mode", () => {
     mockState.selectedModelId = "anthropic/claude-haiku-4.5";
     mockState.selectedModelSelection = undefined;
     mockState.includeHaiku55 = false;
+    mockState.workOsUser = null;
+    mockState.queryCalls = [];
     mockState.latestOnData = undefined;
     mockState.latestOnToolCall = undefined;
     mockState.addToolOutput.mockReset();
@@ -3489,5 +3498,67 @@ describe("useChatSession — hidden environment (a Playground chat's plugins)", 
       expect((await response.json()).details.code).toBe("ENV_HOST_MISSING");
       unmount();
     });
+  });
+});
+
+describe("Cursor models query on study links (PLB-674)", () => {
+  beforeEach(() => {
+    mockState.convexAuth.isAuthenticated = true;
+    mockState.convexAuth.isLoading = false;
+    mockState.workOsUser = { id: "user-outsider" };
+    mockState.queryCalls = [];
+  });
+
+  it("skips organizationHarnessModels:listForProject for a signed-in user on a study link", () => {
+    const { unmount } = renderHook(
+      () =>
+        useChatSession({
+          selectedServers: [],
+          hostedContext: {
+            projectId: "project-study-owner",
+            selectedServerIds: [],
+            scenarioId: "scenario-1",
+          },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>
+        ),
+      },
+    );
+
+    const cursorQueries = mockState.queryCalls.filter(
+      (call) => call.name === "organizationHarnessModels:listForProject",
+    );
+    expect(cursorQueries.length).toBeGreaterThan(0);
+    expect(cursorQueries.every((call) => call.args === "skip")).toBe(true);
+    unmount();
+  });
+
+  it("queries organizationHarnessModels:listForProject for a signed-in user in a project chat", () => {
+    const { unmount } = renderHook(
+      () =>
+        useChatSession({
+          selectedServers: [],
+          hostedContext: {
+            projectId: "project-1",
+            selectedServerIds: [],
+          },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>
+        ),
+      },
+    );
+
+    const cursorQueries = mockState.queryCalls.filter(
+      (call) => call.name === "organizationHarnessModels:listForProject",
+    );
+    expect(cursorQueries).toContainEqual({
+      name: "organizationHarnessModels:listForProject",
+      args: { projectId: "project-1", harnessId: "cursor" },
+    });
+    unmount();
   });
 });
