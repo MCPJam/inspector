@@ -28,6 +28,32 @@ const testCase: EvalCase = {
 };
 
 describe("Evaluate LimitNotice live wiring", () => {
+  it("shows E1a LimitNotice immediately on Start run drawer open when out of credits", () => {
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[testCase]}
+        hostNamesById={new Map()}
+        preflight={{
+          disconnected: [],
+          removed: [],
+          refused: [],
+          disabledProviders: [],
+          outOfCreditsReason: "Out of MCPJam credits",
+          serverName: (ref) => ref,
+        }}
+        onClose={vi.fn()}
+        onStart={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Out of MCPJam credits")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Upgrade to Pro" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  });
+
   it("renders LimitNotice with CTAs on Start run spend-budget failure (no dead-end prose)", async () => {
     const onStart = vi.fn().mockRejectedValue({
       code: "ORGANIZATION_SPEND_BUDGET_REACHED",
@@ -83,8 +109,8 @@ describe("Evaluate LimitNotice live wiring", () => {
       { status: "failed", infraError: { class: "account_limit", code: "INSUFFICIENT_CREDITS" } },
     ]);
     expect(creditStop?.category).toBe("credits");
-    expect(creditStop?.facts).toEqual({ used: 2, cap: 4, unit: "iterations" });
-    expect(creditStop?.summary).toContain("2 of 4 iterations finished and were saved");
+    expect(creditStop?.facts).toEqual({ used: 2, cap: 4, unit: "runs" });
+    expect(creditStop?.summary).toContain("2 of 4 runs finished and were saved");
 
     const spendStop = extractEvaluateMidRunLimitRefusal([
       { status: "completed" },

@@ -154,7 +154,8 @@ describe("suite run review", () => {
       preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
         outOfCreditsReason: reason, serverName: (ref) => ref }}
       onStart={onStart} onClose={vi.fn()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    expect(screen.getByText("Out of MCPJam credits")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upgrade to Pro" })).toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Run test case" });
     expect(button).toBeDisabled();
     await userEvent.setup().click(button);

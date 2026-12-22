@@ -28,7 +28,7 @@ import { hasBlockingPreflight, scopePreflightToEnvironments, scopePreflightToHos
 import { OrgProviderSetupNotice, RunPreflightNotices } from "./run-preflight-notices";
 import { PreflightNotice } from "./preflight-notice";
 import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
-import { extractEvaluateLaunchLimitRefusal } from "@/lib/limit-refusal-adapter";
+import { buildProactiveCreditsRefusal, extractEvaluateLaunchLimitRefusal } from "@/lib/limit-refusal-adapter";
 import type { LimitRefusal } from "@/shared/limit-refusal";
 import { RunReviewServers } from "./run-review-servers";
 import {
@@ -321,6 +321,11 @@ export function SuiteRunReviewContent({
   );
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
+  const activeLimitRefusal =
+    limitRefusal ??
+    (!blockedReason && scopedPreflight?.outOfCreditsReason
+      ? buildProactiveCreditsRefusal()
+      : null);
   const launchBlocked =
     Boolean(disabledReason) ||
     matrix?.needsModelChoice === true ||
@@ -709,9 +714,9 @@ export function SuiteRunReviewContent({
               onCheckedChange={setWritesChecked}
             />
           ) : null}
-          {limitRefusal ? (
+          {activeLimitRefusal ? (
             <SurfaceLimitNotice
-              refusal={limitRefusal}
+              refusal={activeLimitRefusal}
               activity="evaluate"
               onRetry={() => { setLimitRefusal(null); void start("run"); }}
             />
@@ -746,7 +751,7 @@ export function SuiteRunReviewContent({
             )}
           <Button
             className="w-full"
-            disabled={startDisabled || cooldownBlocked || Boolean(limitRefusal)}
+            disabled={startDisabled || cooldownBlocked || Boolean(activeLimitRefusal)}
             onClick={() => void start("run")}
           >
             {startingAction === "run" ? (
