@@ -56,39 +56,51 @@ export function useSendOwnerLimitRequest(options: {
   organizationId?: string | null;
   plan?: LimitViewerPlan;
   refusal?: LimitRefusal | null;
-}): (() => Promise<boolean>) | undefined {
+}): ((overrideRefusal?: LimitRefusal | null) => Promise<boolean>) | undefined {
   const sendRequest = useMutation(sendOwnerCreditRequestRef);
   const { organizationId, plan, refusal } = options;
-  return useCallback(async () => {
-    if (!organizationId) return false;
-    const requestKind = resolveOwnerLimitRequestKind(refusal, plan);
-    return sendRequest({
-      organizationId,
-      requestKind,
-      creditState: "empty",
-    }).then(
-      (result) => {
-        if (result.status === "sent") {
-          toast.success(
-            result.primaryOwnerName
-              ? `Sent email to ${result.primaryOwnerName}`
-              : "Sent email to your organization owner",
+  return useCallback(
+    async (overrideRefusal?: LimitRefusal | null) => {
+      if (!organizationId) return false;
+      const requestKind = resolveOwnerLimitRequestKind(
+        overrideRefusal ?? refusal,
+        plan,
+      );
+      return sendRequest({
+        organizationId,
+        requestKind,
+        creditState: "empty",
+      }).then(
+        (result) => {
+          if (result.status === "sent") {
+            toast.success(
+              result.primaryOwnerName
+                ? `Sent email to ${result.primaryOwnerName}`
+                : "Sent email to your organization owner",
+            );
+            return true;
+          }
+          if (result.status === "already_sent") {
+            toast.info(
+              "Already sent a request to your organization owner today",
+            );
+            return false;
+          }
+          toast.info(
+            "No billing contact email found for this organization. Reach out to whoever manages billing.",
           );
-          return true;
-        }
-        if (result.status === "already_sent") {
-          toast.info("Already sent a request to your organization owner today");
           return false;
-        }
-        toast.info("No organization owner email found. Use Copy message instead.");
-        return false;
-      },
-      () => {
-        toast.error("Couldn't send request email. Use Copy message instead.");
-        return false;
-      },
-    );
-  }, [organizationId, plan, refusal, sendRequest]);
+        },
+        () => {
+          toast.error(
+            "Couldn't send request email. Reach out to whoever manages billing.",
+          );
+          return false;
+        },
+      );
+    },
+    [organizationId, plan, refusal, sendRequest],
+  );
 }
 
 export interface LimitNoticeActionHandlers {
@@ -102,7 +114,9 @@ export interface LimitNoticeActionHandlers {
   onUpgrade?: (url?: string) => void;
   onBuyCredits?: (url?: string) => void;
   onOpenBilling?: (url?: string) => void;
-  onAskOwner?: () => void | boolean | Promise<boolean | void>;
+  onAskOwner?: (
+    refusal?: LimitRefusal | null,
+  ) => void | boolean | Promise<boolean | void>;
 }
 
 function navigateToLimitUrl(url: string): void {
@@ -176,7 +190,7 @@ export function executeLimitMove(
     }
     case "ask_owner":
       if (handlers.onAskOwner) {
-        return handlers.onAskOwner();
+        return handlers.onAskOwner(handlers.refusal);
       }
       if (
         handlers.refusal &&
