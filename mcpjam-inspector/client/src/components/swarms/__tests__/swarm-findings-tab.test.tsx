@@ -1121,7 +1121,7 @@ describe("SwarmFindingsTab on shared findings", () => {
 
   it.each([
     ["pending", "Reading session evidence…"],
-    ["failed", "Session analysis did not complete."],
+    ["failed", "Couldn't finish session analysis."],
     ["skipped", "Session analysis was skipped."],
   ] as const)("states a %s analysis job", (status, copy) => {
     render(
