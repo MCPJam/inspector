@@ -33,21 +33,50 @@ export interface ReceiverObservation {
   bodyKind?: string;
   /** For events: the body's `eventId`, to compare with `webhook-id`. */
   eventId?: string;
+  /** For events: the body's `name`. */
+  eventName?: string;
+  /** For events: the body's `timestamp`. */
+  eventTimestamp?: string;
+  /** For events: the body's `data` payload when parsed. */
+  eventData?: Record<string, unknown>;
 }
 
-export interface EventsConformanceReceiver {
-  inbox: MemoryEventInbox;
+export interface ReceiverRejection {
+  slotId?: string | null;
+  reason: string;
+  at: number;
+}
+
+/**
+ * Shared async receiver interface implemented by both the local Node
+ * conformance receiver and the hosted `events-inbox` Worker adapter.
+ */
+export interface EventsConformanceReceiverPort {
   /** The origin callback URLs are minted under. */
-  origin: string;
-  insecure: boolean;
-  observations: ReceiverObservation[];
+  readonly origin: string;
+  readonly insecure: boolean;
+  allocateSlot(args: {
+    logicalSubscriptionId: string;
+    idempotencyKey: string;
+    pendingTtlMs?: number;
+  }): Promise<{ slotId: string; callbackUrl: string; secret: string }>;
+  reconcile(slotId: string, serverSubscriptionId: string): Promise<void>;
+  removeSlot?(slotId: string): Promise<void>;
   /** Answer this slot's verification with the WRONG challenge. */
-  refuseChallenge(slotId: string): void;
+  refuseChallenge(slotId: string): Promise<void> | void;
   /** Answer every request to this slot with a 307 to a trap path. */
-  redirect(slotId: string): void;
+  redirect(slotId: string): Promise<void> | void;
+  getObservations(slotId?: string): Promise<ReceiverObservation[]> | ReceiverObservation[];
+  getRejections(slotId?: string): Promise<ReceiverRejection[]> | ReceiverRejection[];
+  getRedirectHits(slotId?: string): Promise<string[]> | string[];
+  close(): Promise<void>;
+}
+
+export interface EventsConformanceReceiver extends EventsConformanceReceiverPort {
+  inbox: MemoryEventInbox;
+  observations: ReceiverObservation[];
   /** Requests that followed a redirect into the trap. */
   redirectHits: string[];
-  close(): Promise<void>;
 }
 
 export async function startEventsConformanceReceiver(options: {
@@ -89,6 +118,11 @@ export async function startEventsConformanceReceiver(options: {
         const parsed = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
         observation.bodyKind = typeof parsed.type === "string" ? parsed.type : "event";
         if (typeof parsed.eventId === "string") observation.eventId = parsed.eventId;
+        if (typeof parsed.name === "string") observation.eventName = parsed.name;
+        if (typeof parsed.timestamp === "string") observation.eventTimestamp = parsed.timestamp;
+        if (parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)) {
+          observation.eventData = parsed.data as Record<string, unknown>;
+        }
       } catch {
         // Not JSON: recorded by size only.
       }
@@ -98,12 +132,13 @@ export async function startEventsConformanceReceiver(options: {
         res.writeHead(status, { "content-type": "application/json", ...headers });
         res.end(payload === undefined ? "" : JSON.stringify(payload));
       };
-      if (path.startsWith("/redirect-trap/")) {
-        redirectHits.push(path);
+      const pathname = path.split("?")[0] ?? "/";
+      if (pathname.startsWith("/redirect-trap/") || pathname.includes("/redirect-trap/")) {
+        redirectHits.push(pathname);
         respond(200, { challenge: "trap" });
         return;
       }
-      const match = /^\/i\/([a-z2-7]+)\/s\/([a-z2-7]+)$/.exec(path);
+      const match = /\/i\/([a-z2-7]+)\/s\/([a-z2-7]+)$/.exec(pathname);
       if (req.method !== "POST" || !match || match[1] !== inbox.inboxId) {
         respond(404, { error: "not_found" });
         return;
@@ -145,8 +180,40 @@ export async function startEventsConformanceReceiver(options: {
     origin,
     insecure: !origin.startsWith("https://"),
     observations,
-    refuseChallenge: (slotId) => refusing.add(slotId),
-    redirect: (slotId) => redirecting.add(slotId),
+    allocateSlot: (args) =>
+      inbox.allocateSlot({
+        logicalSubscriptionId: args.logicalSubscriptionId,
+        projectId: "conformance",
+        environmentId: null,
+        bindingKey: "conformance",
+        dispatch: false,
+        idempotencyKey: args.idempotencyKey,
+        ...(args.pendingTtlMs !== undefined ? { pendingTtlMs: args.pendingTtlMs } : {}),
+      }),
+    reconcile: async (slotId, serverSubscriptionId) => {
+      await inbox.reconcile(slotId, serverSubscriptionId);
+    },
+    removeSlot: async (slotId) => {
+      await inbox.remove(slotId);
+    },
+    refuseChallenge: (slotId) => {
+      refusing.add(slotId);
+    },
+    redirect: (slotId) => {
+      redirecting.add(slotId);
+    },
+    getObservations: (slotId) =>
+      slotId === undefined
+        ? [...observations]
+        : observations.filter((o) => o.slotId === slotId),
+    getRejections: (slotId) =>
+      slotId === undefined
+        ? [...inbox.rejections]
+        : inbox.rejections.filter((r) => r.slotId === slotId),
+    getRedirectHits: (slotId) =>
+      slotId === undefined
+        ? [...redirectHits]
+        : redirectHits.filter((hit) => hit.endsWith(`/${slotId}`) || hit.endsWith(slotId)),
     redirectHits,
     close: () =>
       new Promise<void>((resolve) => {
