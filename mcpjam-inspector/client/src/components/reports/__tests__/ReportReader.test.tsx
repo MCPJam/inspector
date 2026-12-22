@@ -19,9 +19,11 @@ const artifacts = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/artifact-urls", () => ({
   fetchArtifact: artifacts.fetchArtifact,
-  useArtifactQuery: artifacts.versions,
   registerArtifactUrls: vi.fn(),
   useFreshArtifactUrl: (url: string | null) => url,
+}));
+vi.mock("@/lib/artifact-query", () => ({
+  useArtifactQuery: artifacts.versions,
 }));
 vi.mock("@/lib/session-token", () => ({ authFetch: artifacts.authFetch }));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: async () => true }));

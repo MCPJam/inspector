@@ -1,5 +1,10 @@
 import { useConvex } from "convex/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { convexErrMessage, convexErrorCode } from "@/lib/convex-error";
+import type {
+  JourneyCapability,
+  JourneyRunSelection,
+} from "@/lib/evals/journey-run-selection";
 
 
 /**
@@ -44,6 +49,7 @@ export interface RunCostEstimate {
   sampleCount: number;
   truncated: boolean;
   lines: RunCostEstimateLine[];
+  journeyCapability?: JourneyCapability;
 }
 
 export type RunCostEstimateStatus = "idle" | "loading" | "ready" | "error";
@@ -53,6 +59,8 @@ export interface RunCostEstimateState {
   estimate: RunCostEstimate | null;
   /** Set when the query rejected — the hint renders "Estimate unavailable". */
   error: string | null;
+  /** Only Journey review needs to distinguish a refusal from a failed estimate. */
+  journeyRefusal?: string;
   /** Call when the tooltip opens (`true`) or closes (`false`). */
   setOpen: (open: boolean) => void;
   open: boolean;
@@ -80,23 +88,27 @@ function useFetchOnOpenEstimate({
   queryName,
   args,
   argsKey,
+  alwaysOpen = false,
 }: {
   enabled: boolean;
   queryName: string;
   args: Record<string, unknown> | null;
   argsKey: string;
+  alwaysOpen?: boolean;
 }): RunCostEstimateState {
   const convex = useConvex();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<RunCostEstimateStatus>("idle");
   const [estimate, setEstimate] = useState<RunCostEstimate | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; code?: string | null } | null>(null);
 
   // Monotonic request id. Only the newest in-flight request may write state, so
   // a slow earlier response cannot overwrite a newer one.
   const requestIdRef = useRef(0);
 
-  const active = enabled && open && args !== null;
+  const visible = open || alwaysOpen;
+  const active = enabled && visible && args !== null;
+  const [responseKey, setResponseKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!active) {
@@ -104,6 +116,7 @@ function useFetchOnOpenEstimate({
       // the painted value — reopening always re-fetches rather than flashing a
       // stale number.
       requestIdRef.current += 1;
+      setResponseKey(null);
       setStatus("idle");
       setEstimate(null);
       setError(null);
@@ -112,6 +125,7 @@ function useFetchOnOpenEstimate({
 
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
+    setResponseKey(null);
     setStatus("loading");
     setError(null);
 
@@ -127,20 +141,52 @@ function useFetchOnOpenEstimate({
           args as any,
         )) as RunCostEstimate | undefined;
         if (requestId !== requestIdRef.current) return;
+        setResponseKey(argsKey);
         setEstimate(result ?? null);
         setStatus(result ? "ready" : "error");
       } catch (err) {
         if (requestId !== requestIdRef.current) return;
         setEstimate(null);
-        setError(err instanceof Error ? err.message : String(err));
+        setResponseKey(argsKey);
+        setError(
+          alwaysOpen
+            ? {
+                code: convexErrorCode(err),
+                message: convexErrMessage(err, "Couldn’t estimate this Journey. Refresh the review and try again."),
+              }
+            : { message: err instanceof Error ? err.message : String(err) },
+        );
         setStatus("error");
       }
     })();
+    return () => { requestIdRef.current += 1; };
     // `useConvex()` may return a new object each render; the client is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, queryName, argsKey]);
+  }, [active, queryName, argsKey, alwaysOpen]);
 
-  return { status, estimate, error, open, setOpen };
+  const current = active && responseKey === argsKey;
+  return {
+    status: current ? status : active ? "loading" : "idle",
+    estimate: current ? estimate : null,
+    error: current ? error?.message ?? null : null,
+    ...(current && error?.code ? { journeyRefusal: error.code } : {}),
+    open: visible,
+    setOpen,
+  };
+}
+
+export function useJourneyRunCostEstimate(
+  selection: JourneyRunSelection | null,
+  environmentRevision: number | undefined,
+  refresh: number,
+) {
+  return useFetchOnOpenEstimate({
+    enabled: selection !== null,
+    alwaysOpen: true,
+    queryName: RUN_COST_ESTIMATE_QUERIES.suite,
+    args: selection,
+    argsKey: JSON.stringify([selection, environmentRevision, refresh]),
+  });
 }
 
 export function useSuiteRunCostEstimate({

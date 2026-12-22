@@ -32,7 +32,7 @@ export type LocalAuthChallengeObserver = {
 };
 
 /** The parsed fields a report keeps; the raw header stays out of it. */
-function reportedChallenge(
+export function reportedChallenge(
   challenge: AuthChallengeSignal
 ): SuiteFileAuthRequired["challenge"] {
   return {

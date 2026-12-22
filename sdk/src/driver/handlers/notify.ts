@@ -7,6 +7,20 @@ import { toWire } from "../wire.js";
  * backed by a client callback. A failed callback is reported on stderr, which
  * the client shows.
  */
+/**
+ * A callback the engine waits for (`onEvent`, whose end-of-run wait must
+ * cover the client's work). A failure rejects, for the engine to record.
+ */
+export function awaited(
+  ctx: DriverContext,
+  ref: CallbackRef
+): (...args: unknown[]) => Promise<void> {
+  const call = ctx.callback(ref);
+  return async (...args) => {
+    await call(...args.map(toWire));
+  };
+}
+
 export function notifier(
   ctx: DriverContext,
   ref: CallbackRef,

@@ -142,11 +142,13 @@ describe("JsonEditor", () => {
           height="100%"
           rawContent='{"text":"long long long long long long"}'
           mode="edit"
+          ariaLabel="Arguments JSON"
           showToolbar={false}
           wrapLongLinesInEdit={true}
         />,
       );
 
+      expect(screen.getByRole("textbox", { name: "Arguments JSON" })).toBeVisible();
       expect(container.querySelector(".cm-editor")).toBeTruthy();
       expect(container.querySelector(".cm-lineWrapping")).toBeTruthy();
       expect(container.querySelector("textarea")).toBeNull();

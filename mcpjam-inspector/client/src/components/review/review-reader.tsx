@@ -5,19 +5,23 @@ import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { TraceViewer } from "../evals/trace-viewer";
 import { ErrorCard } from "../ui/error-card";
-import { getTrace, type QueueItem, type Suggestion } from "./review-api";
+import { getTrace, type Comparison, type QueueItem, type Suggestion } from "./review-api";
 import { Kbd, reviewError } from "./review-parts";
 
 export type Loaded = { trace?: Record<string, unknown>; error?: unknown };
 
 /** Loads traces with the action the iteration page uses, when a session is picked. */
-export function useTraces() {
+export function useTraces(comparison?: Comparison) {
   const fetchTrace = useAction(getTrace);
   const [traces, setTraces] = useState<Record<string, Loaded>>({});
   const load = (iterationId: string) => {
     setTraces((t) => ({ ...t, [iterationId]: {} }));
-    fetchTrace({ iterationId }).then(
-      (trace) => setTraces((t) => ({ ...t, [iterationId]: { trace } })),
+    fetchTrace({ iterationId, ...(comparison ? { comparison } : {}) }).then(
+      (trace) =>
+        setTraces((t) => ({
+          ...t,
+          [iterationId]: trace ? { trace } : { error: new Error("No saved trace") },
+        })),
       (error: unknown) => setTraces((t) => ({ ...t, [iterationId]: { error } })),
     );
   };
@@ -33,13 +37,15 @@ export function turnCountOf(trace: Record<string, unknown> | undefined): number 
 }
 
 export function SessionReader({
+  blind,
   item,
   position,
   total,
   loaded,
   onRetry,
 }: {
-  item: QueueItem;
+  blind: boolean;
+  item: Pick<QueueItem, "iterationId" | "caseTitle" | "environment" | "result">;
   position: number;
   total: number;
   loaded: Loaded | undefined;
@@ -55,12 +61,12 @@ export function SessionReader({
         <Badge variant="outline" className="shrink-0">
           {item.environment}
         </Badge>
-        <Badge
+        {!blind && <Badge
           className="shrink-0"
           variant={item.result === "failed" ? "destructive" : "secondary"}
         >
           {item.result === "failed" ? "Failed" : "Passed"}
-        </Badge>
+        </Badge>}
         <span className="ml-auto shrink-0 text-xs text-muted-foreground">
           {position} of {total}
         </span>
@@ -125,12 +131,14 @@ function howPicked(items: QueueItem[]): string {
     .join(" ");
 }
 
-const STEPS = (items: QueueItem[]) =>
+const STEPS = (items: QueueItem[], blind: boolean) =>
   [
-    ["MCPJam picks what to read", howPicked(items)],
+    ["MCPJam picks what to read", blind ? "Read each session before checking the results." : howPicked(items)],
     [
       "You read and note",
-      "Write what is wrong in your own words. A pass can hide trouble too. MCPJam's guess about a session stays hidden until you have left a note on it.",
+      blind
+        ? "Write what is wrong in your own words."
+        : "Write what is wrong in your own words. A pass can hide trouble too. MCPJam's guess about a session stays hidden until you have left a note on it.",
     ],
     [
       "You decide",
@@ -139,10 +147,12 @@ const STEPS = (items: QueueItem[]) =>
   ] as const;
 
 export function ReviewOverview({
+  blind,
   items,
   suggestions,
   onStart,
 }: {
+  blind: boolean;
   items: QueueItem[];
   suggestions: Suggestion[];
   onStart: () => void;
@@ -157,7 +167,7 @@ export function ReviewOverview({
         notes become the findings, and you decide which ones are real.
       </p>
       <ol className="mt-4 grid gap-3 md:grid-cols-3" data-testid="how-it-works">
-        {STEPS(items).map(([title, text], i) => (
+        {STEPS(items, blind).map(([title, text], i) => (
           <li key={title} className="rounded-md border border-border bg-card p-3">
             <p className="text-sm font-semibold">
               {i + 1}. {title}

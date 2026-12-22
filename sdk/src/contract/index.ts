@@ -36,6 +36,7 @@
  *     boundary checks a reported derivation against.
  */
 
+export * from "./case-acceptance-policy.js";
 export * from "./client-action-receipt.js";
 
 export type {

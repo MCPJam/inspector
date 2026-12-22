@@ -111,6 +111,8 @@ export interface BrowserdConfig {
    * nothing an earlier boot on this box left behind reaches this browser.
    */
   freshProfile: boolean;
+  /** Only for a volume externally fenced to one Linux writer. */
+  singleWriter?: boolean;
   /**
    * `public`: the browser reaches public internet addresses only, through the
    * egress proxy (`public-network.ts`), and the daemon announces it. Only the
@@ -262,6 +264,12 @@ export function readBrowserdConfig(
       ? { profileArchivePath: env.MCPJAM_BROWSERD_PROFILE_ARCHIVE.trim() }
       : {}),
     freshProfile: env.MCPJAM_BROWSERD_FRESH_PROFILE === "1",
+    // Requires ReadWriteOncePod, not ReadWriteOnce: the local claim cannot
+    // fence a second pod in another network namespace on the same node.
+    ...(env.MCPJAM_BROWSERD_SINGLE_WRITER === "1" &&
+    env.MCPJAM_BROWSERD_EPHEMERAL !== "true"
+      ? { singleWriter: true }
+      : {}),
     // Only a daemon that had to mint its own token was started by the box.
     startedBy: supplied.length === 0 && tokenFile ? "prelaunch" : "inspector",
   };
