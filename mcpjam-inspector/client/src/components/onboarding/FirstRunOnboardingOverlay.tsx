@@ -1372,7 +1372,11 @@ function ConnectionFailureNotice({ error }: { error: string }) {
 
   return (
     <div className="mt-3">
-      <ErrorCard error={friendly} density="card" />
+      <ErrorCard
+        title="Couldn't connect to server"
+        error={friendly}
+        density="card"
+      />
     </div>
   );
 }

@@ -134,6 +134,7 @@ export function ChatRateLimitErrorCard({
 }: ChatRateLimitErrorCardProps) {
   return (
     <ErrorCard
+      title="Too many requests"
       error="This model is rate-limiting requests right now. Wait a moment and try again, or switch to another model."
       density="card"
       onRetry={onRetry}
@@ -170,6 +171,7 @@ export function ChatGenericErrorCard({
     : friendlyMessage;
   return (
     <ErrorCard
+      title="Couldn't get a response"
       error={displayError}
       density="card"
       onRetry={onRetry}

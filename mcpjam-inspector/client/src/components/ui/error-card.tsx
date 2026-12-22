@@ -63,6 +63,7 @@ export type ErrorCardProps = {
    * `describeError(error)`.
    */
   error: NormalizedError | WebApiError | Error | string | unknown;
+  title?: string;
   onRetry?: () => void;
   onDismiss?: () => void;
   /**
@@ -156,8 +157,8 @@ function resolveNormalized(input: unknown): NormalizedError {
  * who just read the headline; a bug report wants the literal string that came
  * off the wire regardless, so this keeps every field.
  */
-function copyText(normalized: NormalizedError, rawLabel: string): string {
-  const lines = [normalized.title, normalized.oneLine];
+function copyText(normalized: NormalizedError, rawLabel: string, title?: string): string {
+  const lines = [displayTitle(normalized, title), normalized.oneLine];
   if (normalized.likelyCauses.length > 0) {
     lines.push(
       "",
@@ -268,8 +269,9 @@ const UNKNOWN_SLUG = "internal/unknown";
  *
  * Only when there is no raw text at all do we admit to knowing nothing.
  */
-function displayTitle(normalized: NormalizedError): string {
+function displayTitle(normalized: NormalizedError, title?: string): string {
   if (normalized.slug !== UNKNOWN_SLUG) return normalized.title;
+  if (title?.trim()) return title.trim();
   return normalized.rawMessage.trim() ? "Connection error" : normalized.title;
 }
 
@@ -331,6 +333,7 @@ function MonoBlock({ children }: { children: React.ReactNode }) {
 
 export function ErrorCard({
   error,
+  title,
   onRetry,
   onDismiss,
   action,
@@ -380,9 +383,10 @@ export function ErrorCard({
     },
     [],
   );
+  const resolvedTitle = displayTitle(normalized, title);
   const handleCopy = async () => {
     // `copyToClipboard` reports failure by returning false, not by throwing.
-    const copied = await copyToClipboard(copyText(normalized, rawLabel));
+    const copied = await copyToClipboard(copyText(normalized, rawLabel, title));
     setCopyState(copied ? "copied" : "failed");
     if (copyResetTimer.current) clearTimeout(copyResetTimer.current);
     copyResetTimer.current = setTimeout(() => setCopyState("idle"), 2000);
@@ -619,7 +623,7 @@ export function ErrorCard({
           >
             <Icon data-slot="alert-icon" className="size-3.5" />
             <span className="min-w-0 truncate font-medium leading-none text-foreground">
-              {displayTitle(normalized)}
+              {resolvedTitle}
             </span>
           </Button>
           {action ? (
@@ -676,7 +680,7 @@ export function ErrorCard({
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <AlertTitle className="line-clamp-none min-h-0 font-bold leading-tight tracking-normal text-foreground">
-              {displayTitle(normalized)}
+              {resolvedTitle}
             </AlertTitle>
             {badge ? (
               <span

@@ -18,6 +18,7 @@ export function CreditUsagePage() {
       name="credit_usage"
       fallback={({ reset }) => (
         <ErrorCard
+          title="Couldn't load credit usage"
           error="Couldn't load credit usage. Try again."
           density="card"
           onRetry={reset}

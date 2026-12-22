@@ -199,7 +199,12 @@ export function ClimbPage({
       </div>
 
       {stopError ? (
-        <ErrorCard error={stopError} density="card" onRetry={onStop} />
+        <ErrorCard
+          title="Couldn't stop climb"
+          error={stopError}
+          density="card"
+          onRetry={onStop}
+        />
       ) : null}
 
       {signedInFromLink ? (

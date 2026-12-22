@@ -586,6 +586,7 @@ export function SwarmRunDetail({
       {runAgainError ? (
         <div className="mx-3 mt-4 sm:mx-8">
           <ErrorCard
+            title="Couldn't start run"
             error={runAgainError}
             density="card"
             onRetry={() => void handleRunAgain()}
