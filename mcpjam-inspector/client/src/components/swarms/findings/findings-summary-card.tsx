@@ -12,6 +12,7 @@
 import { SectionLabel } from "@/components/shared/section-label";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
 import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { navigateApp, swarmsCreatePath } from "@/lib/app-navigation";
 import {
   buildNativeHarnessTrialRefusal,
   buildSpendBudgetRefusal,
@@ -142,9 +143,11 @@ function detectLaunchLimitRefusal(message: string) {
 export function FindingsLaunchReason({
   reason,
   organizationId,
+  onSwitchHarness,
 }: {
   reason?: string | null;
   organizationId?: string | null;
+  onSwitchHarness?: () => void;
 }) {
   const message = reason?.trim();
   if (!message) return null;
@@ -158,6 +161,9 @@ export function FindingsLaunchReason({
           refusal={limitRefusal}
           activity="swarms"
           organizationId={organizationId}
+          onSwitchHarness={
+            onSwitchHarness ?? (() => navigateApp(swarmsCreatePath))
+          }
         />
       </div>
     );

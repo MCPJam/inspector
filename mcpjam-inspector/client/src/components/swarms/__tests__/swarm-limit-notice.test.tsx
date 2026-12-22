@@ -1,9 +1,17 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { FindingsLaunchReason } from "../findings/findings-summary-card";
+import { swarmRunningTitle } from "../new-swarm-running-step";
+
+const { navigateAppMock } = vi.hoisted(() => ({ navigateAppMock: vi.fn() }));
+vi.mock("@/lib/app-navigation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/app-navigation")>();
+  return { ...actual, navigateApp: navigateAppMock };
+});
 
 describe("Swarms LimitNotice live wiring", () => {
-  it("renders LimitNotice with Upgrade and Switch CTAs for native harness trial exhaustion (no BYOK)", () => {
+  it("renders LimitNotice with Upgrade and working Switch to MCPJam Harness CTAs (no BYOK)", () => {
+    navigateAppMock.mockClear();
     render(
       <FindingsLaunchReason
         reason="This organization has used its 20 free native harness turns."
@@ -15,12 +23,27 @@ describe("Swarms LimitNotice live wiring", () => {
     expect(
       screen.getByRole("button", { name: "Upgrade to Pro" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Switch to MCPJam Harness" }),
-    ).toBeInTheDocument();
+    const switchBtn = screen.getByRole("button", {
+      name: "Switch to MCPJam Harness",
+    });
+    fireEvent.click(switchBtn);
+    expect(navigateAppMock).toHaveBeenCalledWith("/swarms/new");
     expect(
       screen.queryByRole("button", { name: "Use own API key" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("formats limit-stopped Swarm title as Swarm stopped after X of Y sessions", () => {
+    expect(
+      swarmRunningTitle({
+        allTerminal: true,
+        succeeded: 6,
+        rateLimited: 4,
+        done: 10,
+        total: 10,
+        limitStopped: true,
+      }),
+    ).toBe("Swarm stopped after 6 of 10 sessions");
   });
 
   it("renders LimitNotice with Contact support and View usage on spend cap refusal (never Out of MCPJam credits or BYOK)", () => {
