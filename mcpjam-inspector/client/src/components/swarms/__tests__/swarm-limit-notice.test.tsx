@@ -27,7 +27,7 @@ describe("Swarms LimitNotice live wiring", () => {
       name: "Switch to MCPJam Harness",
     });
     fireEvent.click(switchBtn);
-    expect(navigateAppMock).toHaveBeenCalledWith("/swarms/new");
+    expect(navigateAppMock).toHaveBeenCalledWith("/swarms/new?harness=mcpjam");
     expect(
       screen.queryByRole("button", { name: "Use own API key" }),
     ).not.toBeInTheDocument();

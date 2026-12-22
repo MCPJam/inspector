@@ -162,7 +162,8 @@ export function FindingsLaunchReason({
           activity="swarms"
           organizationId={organizationId}
           onSwitchHarness={
-            onSwitchHarness ?? (() => navigateApp(swarmsCreatePath))
+            onSwitchHarness ??
+            (() => navigateApp(`${swarmsCreatePath}?harness=mcpjam`))
           }
         />
       </div>
