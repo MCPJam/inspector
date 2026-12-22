@@ -68,6 +68,64 @@ describe("isCreditBlock", () => {
   });
 });
 
+describe("a resume the server would refuse", () => {
+  const run = { id: "run_9", suiteId: "s1" };
+  const approved = (...ids: string[]) => ({
+    importEligibility: {
+      approvedApproximationReceipts: ids.map((testCaseId) => ({ testCaseId })),
+    },
+  });
+  const fieldsOf = (extra: object) =>
+    creditStopResumeFields(
+      { listEvalRunIterations: vi.fn(async () => ({ items: [] })) as never },
+      undefined,
+      "p1",
+      { ...run, ...extra },
+      recovery()
+    );
+
+  it("withholds the call and names only the unfinished approximations", async () => {
+    const fields = await fieldsOf({
+      resumeSelection: { caseIds: ["a", "b"], totalCaseCount: 3 },
+      ...approved("b", "done"),
+    });
+    expect(fields.resume).toBeUndefined();
+    expect(fields.resumeWithheld).toMatchObject({
+      reason: "approval_required",
+      testCaseIds: ["b"],
+    });
+    expect(fields.incompleteCases?.cases).toHaveLength(2);
+  });
+
+  it("offers the call when every approximation finished", async () => {
+    const fields = await fieldsOf({
+      resumeSelection: { caseIds: ["a"], totalCaseCount: 2 },
+      ...approved("done"),
+    });
+    expect(fields.resume).toEqual(stoppedRunResumeInstruction("p1", run));
+    expect(fields.resumeWithheld).toBeUndefined();
+  });
+
+  it("asks for every approval when the server sends no selection", async () => {
+    const fields = await fieldsOf(approved("a", "b"));
+    expect(fields.resume).toBeUndefined();
+    expect(fields.resumeWithheld).toMatchObject({ testCaseIds: ["a", "b"] });
+  });
+
+  it("withholds the call only on an explicit size refusal", async () => {
+    const refused = await fieldsOf({
+      resumeRefusal: { reason: "RESUME_SOURCE_TOO_LARGE" },
+      ...approved("a"),
+    });
+    expect(refused.resume).toBeUndefined();
+    expect(refused.resumeWithheld?.reason).toBe("RESUME_SOURCE_TOO_LARGE");
+
+    // An older server omits the selection without a reason.
+    const older = await fieldsOf({});
+    expect(older.resume).toEqual(stoppedRunResumeInstruction("p1", run));
+  });
+});
+
 describe("resume instructions", () => {
   it("resumes a stopped run on its suite, names no target, and is safe to repeat", () => {
     expect(
