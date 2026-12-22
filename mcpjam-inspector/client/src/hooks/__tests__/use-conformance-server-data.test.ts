@@ -3,10 +3,11 @@ import { getFunctionName } from "convex/server";
 import { convexToJson } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { client, save, queries } = vi.hoisted(() => ({
-  client: { query: vi.fn() },
+  client: { query: vi.fn(), mutation: vi.fn() },
   save: vi.fn(),
   queries: vi.fn(),
 }));
+vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: () => true }));
 vi.mock("convex/react", () => ({
   useConvex: () => client,
   useMutation: () => save,
@@ -31,6 +32,15 @@ describe("useConformanceServerData", () => {
     queries.mockReturnValue({});
     client.query.mockResolvedValue(row);
     save.mockResolvedValue("settings_1");
+  });
+  it("selects a pending Tasks server only for a matching hosted checkpoint", async () => {
+    const run = { serverId: "srv_1", _id: "a", requestedSuites: ["tasks"], source: "ui", status: "running" };
+    queries.mockImplementation((args) => args.result ? { result: [run] } : {});
+    const { result } = renderHook(() => useConformanceServerData(props));
+    client.mutation.mockResolvedValueOnce(null).mockResolvedValueOnce({ runId: "a" });
+    expect(await result.current.findPendingTask?.()).toBeUndefined();
+    expect(await result.current.findPendingTask?.()).toBe("alpha");
+    expect(client.mutation).toHaveBeenCalledWith(expect.anything(), { projectId: "proj_1", serverId: "srv_1" });
   });
   it("loads just the target server and returns its checks, advice and inputs", async () => {
     const { result } = renderHook(() => useConformanceServerData(props));

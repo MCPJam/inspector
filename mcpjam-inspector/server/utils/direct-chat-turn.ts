@@ -67,6 +67,7 @@ import { buildDirectChatTurnTrace } from "./direct-chat-turn-full-stream";
 import { turnFailure, type TurnFailure } from "../services/chat-turn/partial-turn-save.js";
 import { providerErrorType } from "../services/chat-turn/direct-partial-turn.js";
 import { logger } from "./logger";
+import { prepareCustomModel } from "./custom-model-tools.js";
 import { withoutEmptyTextBlocks } from "./empty-text-blocks";
 import { withProviderSafeToolNames, withUniqueToolCallIds, redactUnavailableToolError } from "@mcpjam/sdk";
 import {
@@ -76,6 +77,9 @@ import {
 } from "./advertised-tools";
 import type { StepCallPricer } from "./call-cost/direct-call-pricer.js";
 import type { TurnModelCall } from "./call-cost/local-usage-cost.js";
+
+/** Model steps one direct turn may take when its caller sets none. */
+export const DIRECT_TURN_MAX_STEPS = 20;
 
 /**
  * Stream parts that mean the model has produced something — the subset AI
@@ -112,6 +116,7 @@ const TTFC_CONTENT_CHUNK_TYPES: ReadonlySet<string> = new Set([
  * stay identical to chat's existing wire — this is a refactor, not a
  * behavior change.
  */
+
 
 export interface DirectChatTurnTraceTurn {
   turnId: string;
@@ -324,13 +329,14 @@ function providerReadyModel(
   getShown: () => readonly string[] | undefined,
   onRenames: Parameters<typeof withProviderSafeToolNames>[2],
 ): LanguageModel {
-  const model = withoutEmptyTextBlocks(llmModel);
-  return typeof model === "string"
+  if (typeof llmModel === "string") return llmModel;
+  const custom = prepareCustomModel(llmModel, getShown, onRenames);
+  const model = withoutEmptyTextBlocks(custom ?? llmModel);
+  if (typeof model === "string") return model;
+  const ready = custom
     ? model
-    : withUniqueToolCallIds(
-        withProviderSafeToolNames(model, getShown, onRenames, { provider, modelId }),
-        history,
-      );
+    : withProviderSafeToolNames(model, getShown, onRenames, { provider, modelId });
+  return withUniqueToolCallIds(ready, history);
 }
 
 export interface RunDirectChatTurnOptions {
@@ -698,7 +704,7 @@ export function runDirectChatTurn(
   const resolvedMaxSteps =
     typeof maxSteps === "number" && Number.isFinite(maxSteps) && maxSteps > 0
       ? Math.floor(maxSteps)
-      : 20;
+      : DIRECT_TURN_MAX_STEPS;
 
   // Separate array for tracing — we must NOT mutate `messageHistory` because
   // `streamText` holds a reference and internally accumulates step responses.

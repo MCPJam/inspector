@@ -10,6 +10,8 @@ import { TextPart } from "@/components/chat-v2/thread/parts/text-part";
 import { ToolPart } from "@/components/chat-v2/thread/parts/tool-part";
 import { FullscreenChatOverlay } from "@/components/chat-v2/fullscreen-chat-overlay";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import { SESSION_RECORDING_OPTIONS } from "../session-privacy/posthog-replay";
 
 const ACCESS_TOKEN = "at_SNTLq7Zxaccess";
@@ -72,6 +74,8 @@ describe("full replay of the OAuth debugger's secret views", () => {
 
 describe("full replay of a chat", () => {
   it("masks user messages, model replies and tool results, and keeps the chrome", () => {
+    // The Playground's chat, whose tool cards open to their results.
+    const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
     render(
       <PreferencesStoreProvider themeMode="light" themePreset="default">
         <h2>Playground chat</h2>
@@ -85,6 +89,7 @@ describe("full replay of a chat", () => {
           role="assistant"
           text={`Your account balance note reads ${MODEL_TOKEN} today`}
         />
+        <PlaygroundTools>
         <ToolPart
           part={
             {
@@ -97,6 +102,7 @@ describe("full replay of a chat", () => {
             } as never
           }
         />
+        </PlaygroundTools>
       </PreferencesStoreProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /lookup_customer/i }));

@@ -1,3 +1,4 @@
+import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
 import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -17,8 +18,8 @@ import {
   readClimb,
   submitRound,
   confirmRoundBuild,
-  readServerName,
-  readPreviewTarget,
+  preflightRoundCell,
+  readReviewedTarget,
 } from "./climb-io.js";
 import { gatedReadError, gatedWriteError } from "./gated-feature-errors.js";
 
@@ -111,7 +112,7 @@ export async function readRoundLaunch(
       "This project cannot launch rounds yet. Ask an admin to enable the experiment preview.",
     );
   }
-  let registrationHash: string | undefined;
+  let reviewed: Awaited<ReturnType<typeof readReviewedTarget>> | undefined;
   if (experiment.pair) {
     if (
       experiment.pair.control.kind === "preview" &&
@@ -122,23 +123,12 @@ export async function readRoundLaunch(
         ErrorCode.VALIDATION_ERROR,
         "Use the original server as the control.",
       );
-    const preview = target.buildId
-      ? await readPreviewTarget(c, projectId, { ...experiment, climbId }).catch(
-          (error: unknown) => {
-            throw gatedReadError(error, "Climb", "v1.climbs");
-          },
-        )
-      : undefined;
-    registrationHash = preview?.registrationHash;
-    const name =
-      preview?.name ?? (await readServerName(c, projectId, target.serverId));
-    if (!name)
-      throw new WebRouteError(
-        404,
-        ErrorCode.NOT_FOUND,
-        "Registered server not found.",
-      );
-    launch.serverNames = [name];
+    reviewed = await readReviewedTarget(c, projectId, { ...experiment, climbId }).catch(
+      (error: unknown) => {
+        throw gatedReadError(error, "Climb", "v1.climbs");
+      },
+    );
+    launch.serverNames = [reviewed.name];
   }
   if (
     typeof read.climb.serverId !== "string" ||
@@ -172,8 +162,9 @@ export async function readRoundLaunch(
     experiment: {
       ...experiment,
       climbId,
-      ...(registrationHash && { registrationHash }),
+      ...(reviewed?.registrationHash && { registrationHash: reviewed.registrationHash }),
     },
+    reviewed,
     launch,
     serverId: read.climb.serverId,
     journeyReference: journeyReference?.data,
@@ -184,6 +175,7 @@ export async function registerRound(
   c: Context,
   experiment: ExperimentLaunch,
   runId: string,
+  runBearer: RunBearer,
 ) {
   const { climbId, mockServerId, mockVersion, kind, aimKey, summary } =
     experiment;
@@ -201,14 +193,27 @@ export async function registerRound(
       aimKey,
       summary,
     });
-    if (!receipt.ownsExecution || !resolveRoundTarget(experiment).buildId)
-      return receipt;
+    if (!receipt.ownsExecution || !experiment.pair) return receipt;
+    const preflight = async (
+      identity: { runId: string; iterationId: string },
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      if (identity.runId !== runId) throw new Error("Experiment run changed.");
+      const cell = await preflightRoundCell(bearerNow(runBearer), {
+        climbId, executorId, runId, iterationId: identity.iterationId,
+      });
+      signal.throwIfAborted();
+      return cell;
+    };
+    if (!resolveRoundTarget(experiment).buildId) return { ...receipt, preflight };
     return {
       ...receipt,
+      preflight,
       verifyCompletion: async (fresh: TargetManager) => {
         const buildId = await verifyRoundTarget(experiment, fresh);
         if (buildId)
-          await confirmRoundBuild(c, { climbId, runId, executorId, buildId });
+          await confirmRoundBuild(bearerNow(runBearer), { climbId, runId, executorId, buildId });
       },
     };
   };

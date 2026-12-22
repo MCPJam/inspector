@@ -253,14 +253,8 @@ export function SingleRunContent({
     [compare.dto],
   );
 
-  // Advisory only, and read from the same place the existing triage card reads
-  // it. `autoRequest` is deliberately off: a server-quality generation costs
-  // money, and this page's primary action does not depend on it.
-  //
-  // ALSO the controller the unified-findings experiment borrows. One per run,
-  // deliberately: mounting a second would give the page two lifecycles for the
-  // same lease and let one click become two billable requests.
-  const serverQuality = useServerQuality(run, { autoRequest: false });
+  // One controller per run for saved suggestions and explicit Findings requests.
+  const serverQuality = useServerQuality(run);
 
   /**
    * Every failing case's prompt, measured failures first.
@@ -403,7 +397,7 @@ export function SingleRunContent({
                 error: serverQuality.error,
                 unavailable: serverQuality.unavailable,
                 canRequest: serverQuality.canRequest,
-                requestInsight: serverQuality.requestServerQuality,
+                requestInsight: serverQuality.requestFindings,
               }}
               {...(onOpenIteration
                 ? { onOpenIteration: openEvidenceIteration }

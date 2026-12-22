@@ -179,6 +179,16 @@ export function EvaluateRunPage({
   const reviewEnabled = useFeatureFlagEnabled("session-review-enabled");
   const reviewTab = reviewEnabled === true && onViewChange;
   const { search } = useCurrentLocationParts();
+  const reviewParams = new URLSearchParams(search);
+  const findingId = reviewParams.get("findingId");
+  const decision =
+    preview && findingId !== null
+      ? {
+          suiteId: reviewParams.get("benchmark") ?? "",
+          findingId,
+          decidedAt: reviewParams.get("decidedAt"),
+        }
+      : undefined;
   // A URL hint can hide outcomes before access resolves, never grant Preview.
   const blindPreview =
     view === "review" && (preview || !!previewResultOrigin(search, run.suiteId));
@@ -470,7 +480,9 @@ export function EvaluateRunPage({
               )}
             </div>
           </header>}
-          {!blindPreview && run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
+          {!blindPreview && (run.manualSkills || isJourneyRun) && !comparing && (
+            <ManualSkillReport runId={run._id} journey={isJourneyRun} />
+          )}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
             {comparing && !blindPreview ? (
@@ -497,6 +509,7 @@ export function EvaluateRunPage({
                 ) : null}
                 {reviewTab && view === "review" ? (
                   <ReviewView
+                    decision={decision}
                     blind={blindPreview}
                     suiteId={preview && run.status === "completed" ? run.suiteId : undefined}
                     findingAction={preview && climbFromRun ? renderClimb : undefined}

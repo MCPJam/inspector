@@ -45,19 +45,23 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   judge: "suite grading model keys",
   lc: "canvas builder option strings",
   match: "suite grading model keys",
-  md: "Tailwind responsive class names",
   mode: "tool choice picker values",
   node: "Node built-in module specifiers in test fixtures",
   preset: "host capability catalog preset ids",
   read: "OAuth scope names",
   route: "case scorecard and case spine keys",
   scenario: "raw data export section keys",
-  sm: "Tailwind responsive class names",
   style: "eval helper fallback labels",
   swarm: "raw data export section keys",
   toolCalls: "suite grading model keys",
   vite: "Vite runtime event names",
   widget: "eval step picker widget check ids",
+};
+
+// These routes have no UI caller, so the app scan alone cannot guard them.
+export const HELD_CONNECTOR_OPERATIONS = {
+  "webClientTurns:heldLeases": "list_held_connectors",
+  "webClientTurns:settleHeldSend": "settle_held_send",
 };
 
 /**
@@ -87,7 +91,9 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "testSuites:getTestIterationImportOrigin":
     "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
   "serverSkills:manualSkillReport":
-    "Signed-in manual Preview results only. Agent launches do not opt into live skill discovery.",
+    "Signed-in Preview run history for manual and Journey skills; this panel does not start a run.",
+  "serverSkills:getEvalSkillEvidence":
+    "Member-only drill-down into saved Journey evidence. Agent launch approval does not grant access to stored file history.",
   "featureAvailability:getProjectEvalsPreview":
     "Follows the active project in Inspector. Agents discover organization flags through /v1/me/features, and preview handlers check access to the target project.",
   "serverSkills:listEvalServerSkillVersions":
@@ -102,8 +108,18 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Recovers a signed-in member’s Journey from its original launch key. Agent launches check replay internally.",
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewQueue:similarSessions": "Only a reviewer compares sessions from their own notes after revealing outcomes.",
+  "evalRunStarts:reviewBenchmarkApproval": "Only the member sees full case and environment details. Hosted status returns a bounded selection instead.",
+  "evalRunStarts:decideBenchmarkApproval": "Only a member may grant or decline spending in Inspector.",
+  "evalRunStarts:withdrawBenchmarkApproval": "Only a member may withdraw spending approval in Inspector.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
+  "reviewFindings:getResolution": "Only members can inspect private verification evidence.",
+  "reviewFindings:proposeFindingEvaluator":
+    "Agents get the same draft through proposeHostedFindingEvaluator, which rechecks history access on every request.",
+  "reviewFindings:verifyFix": "Only a member can confirm a fix after reviewing traces.",
+  "testSuites:addFindingCheck": "Only a member can link an assertion to a private finding.",
+  "eventSubscriptions:get":
+    "Playground rechecks permission before sending a live event to an open chat. Background runs check the same subscription before dispatch.",
   "eventSubscriptions:access":
     "Gates the signed-in Events UI and supplies the allowlist for its inbox token; Events operations enforce access independently",
   "harnessApprovalCancellation:stoppedTurnBlocksSend":
@@ -150,6 +166,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
   "swarmJudge:requestSwarmSessionJudge":
     "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
+  "billing:sendOwnerCreditRequest":
+    "Only a signed-in member can email owners to request credits or an upgrade; scoped credentials cannot send these requests",
   "billing:createOrganizationCheckoutSession":
     "The upgrade page's embedded card form; an agent upgrade route that returns a Stripe link for a person to confirm follows with agent billing",
   "billing/planChange:previewOrganizationPlanChange":

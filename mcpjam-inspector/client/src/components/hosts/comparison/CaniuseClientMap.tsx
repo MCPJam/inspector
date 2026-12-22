@@ -87,6 +87,7 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
         .map(({ status, title, tint, clients }) => (
           <section
             key={status}
+            data-status={status}
             aria-label={title}
             className={cn(
               "caniuse-map-group grid items-start gap-2.5 rounded-lg border border-border/75 p-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4",

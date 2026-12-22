@@ -6,6 +6,7 @@ import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits.js";
 import {
   driveHostedEvalTurn,
   type DriveHostedEvalTurnParams,
+  type HostedEvalTurnOutcome,
 } from "./drive-hosted-eval-turn.js";
 import {
   journeyFields,
@@ -137,10 +138,17 @@ type Context = Omit<
   DriveHostedEvalTurnParams,
   "prompt" | "promptIndex" | "widgetChecks"
 >;
+export class JourneyTurnFailure extends Error {
+  constructor(readonly outcome: Extract<HostedEvalTurnOutcome, { kind: "failed" }>) {
+    super(outcome.iterationError);
+  }
+}
+
 export function hostedJourneyDriver(
-  ctx: Context,
+  ctx: Context & { reviewedProjectId?: string },
   snapshot?: Simulation["snapshot"],
   recheck?: () => Promise<void>,
+  skills?: import("./benchmark-driver.js").BenchmarkIteration["skills"],
 ) {
   if (
     ctx.harness ||
@@ -156,6 +164,8 @@ export function hostedJourneyDriver(
     );
   if (snapshot && !model)
     throw new Error("Choose a hosted model for the simulated user.");
+  // The persona shares the reviewed project, not the assistant's model or tools.
+  const project = ctx.reviewedProjectId ? { projectId: ctx.reviewedProjectId } : {};
   return {
     async invokeAssistant({
       prompt,
@@ -165,20 +175,32 @@ export function hostedJourneyDriver(
       slot,
     }: Assistant) {
       const offset = ctx.acc.messageHistory.length;
+      const prepared = skills && promptIndex > 0
+        ? await skills.prepare(promptIndex)
+        : ctx.prepared;
+      let authorized = false;
+      const check = skills ? async () => {
+        await skills.check(promptIndex);
+        authorized = true;
+      } : recheck;
       const outcome = await driveHostedEvalTurn({
         ...ctx,
+        prepared,
         prompt,
         promptIndex,
         abortSignal: signal,
         maxSteps: caps.maxSteps,
         extraBodyFields: {
           ...ctx.extraBodyFields,
-          ...journeyFields(slot, caps, recheck),
+          ...project,
+          ...journeyFields(slot, caps, check),
         },
       });
       if (outcome.kind === "cancelled")
         throw new DOMException("Journey cancelled", "AbortError");
-      if (outcome.kind === "failed") throw new Error(outcome.iterationError);
+      if (skills && authorized) await skills.record(prepared, promptIndex);
+      if (outcome.kind === "failed") throw new JourneyTurnFailure(outcome);
+      if (skills && !authorized) throw new Error("The Journey turn was not authorized.");
       return (
         extractFinalAssistantMessage(ctx.acc.messageHistory.slice(offset)) ?? ""
       );
@@ -202,6 +224,7 @@ export function hostedJourneyDriver(
           ),
         },
         modelDefinition: model,
+        ...project,
         messages: input.messages,
         systemPrompt: input.system,
         temperature: input.temperature,

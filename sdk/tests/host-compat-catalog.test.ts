@@ -292,9 +292,13 @@ describe("buildHostProfilesFromCatalog", () => {
 
   it("carries each host's explicit sandbox permission allowlist", () => {
     const profiles = buildMarketHostProfiles();
+    // Claude denied both declared permissions.
     expect(
       profiles.find((p) => p.id === "claude")?.sandboxPermissionAllow
-    ).toEqual({ clipboardWrite: true });
+    ).toEqual({});
+    expect(
+      profiles.find((p) => p.id === "mistral")?.sandboxPermissionAllow
+    ).toEqual({ clipboardWrite: true, microphone: true });
     expect(
       profiles.find((p) => p.id === "goose")?.sandboxPermissionAllow
     ).toEqual({});
@@ -439,7 +443,12 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
           ...minimalHost("claude"),
           mcpProfile: {
             profileVersion: 1,
-            apps: { mcpAppsOverrides: { serverResources: false, serverResourcesList: true } },
+            apps: {
+              mcpAppsOverrides: {
+                serverResources: false,
+                serverResourcesList: true,
+              },
+            },
           },
         },
       },
@@ -472,6 +481,22 @@ describe("hostCompatCatalogEnvelopeSchema forward-compat", () => {
         xhr: false,
       });
     }
+  });
+
+  it("skips only hosts requiring an unknown harness", () => {
+    const hosts = bundled().hostsById;
+    const future = { ...minimalHost("future"), harness: "future-runtime" };
+    const parsed = hostCompatCatalogSchema.parse({
+      hostsById: { ...hosts, future },
+    });
+    expect(parsed).toEqual(hostCompatCatalogSchema.parse({ hostsById: hosts }));
+    expect(Object.keys(parsed.hostsById)).toEqual(Object.keys(hosts));
+  });
+
+  it.each([null, 42, "", " "])("rejects malformed harness %j", (harness) => {
+    const host = { ...minimalHost("broken"), harness };
+    expect(hostCompatCatalogSchema.safeParse({ hostsById: { host } }).success)
+      .toBe(false);
   });
 
   it("strips unknown keys instead of failing", () => {

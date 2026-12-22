@@ -1,5 +1,4 @@
 import { HOSTED_MODE } from "@/lib/config";
-import { getGuestBearerToken } from "@/lib/guest-session";
 import { CLIENT_CONFIG_SYNC_PENDING_ERROR_MESSAGE } from "@/lib/client-config";
 import { BootstrapNotReadyError } from "@/lib/app-ready";
 import {
@@ -830,6 +829,7 @@ async function pollForSessionBearerToken(): Promise<string | null> {
 }
 
 export async function getApiAuthorizationHeader(
+  guest: () => Promise<string | null>, // This tab's guest bearer.
   /** Guards the re-resolution below from looping on a flapping actor. */
   retriesLeft = 1
 ): Promise<string | null> {
@@ -850,7 +850,7 @@ export async function getApiAuthorizationHeader(
     apiContextRevision !== contextRevisionAtStart ||
     shouldPreferGuestBearer() !== guestModeAtStart;
   const reresolve = () =>
-    retriesLeft > 0 ? getApiAuthorizationHeader(retriesLeft - 1) : null;
+    retriesLeft > 0 ? getApiAuthorizationHeader(guest, retriesLeft - 1) : null;
 
   // Single bearer-resolution path for hosted and local. authFetch decides
   // whether to attach the result based on the request's loopback/origin and
@@ -875,7 +875,7 @@ export async function getApiAuthorizationHeader(
   // bearer token directly. This avoids stale/invalid WorkOS tokens from
   // masking valid guest sessions.
   if (shouldPreferGuestBearer()) {
-    const guestToken = await getGuestBearerToken();
+    const guestToken = await guest();
     if (authChanged()) return reresolve();
     if (guestToken) {
       cachedBearerToken = {
@@ -928,7 +928,7 @@ export async function getApiAuthorizationHeader(
   }
 
   // Fall back to guest token for explicit guest-capable surfaces only.
-  const guestToken = await getGuestBearerToken();
+  const guestToken = await guest();
   if (authChanged()) return reresolve();
   if (guestToken) {
     cachedBearerToken = {

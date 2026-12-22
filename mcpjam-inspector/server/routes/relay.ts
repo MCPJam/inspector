@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { Hono, type Context, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { HOSTED_MODE } from "../config.js";
+import { CANIUSE_LANDING_HOSTS, HOSTED_MODE } from "../config.js";
 import { POSTHOG_PROJECT_KEY } from "../utils/analytics.js";
 import { telemetryOptedOut } from "../../shared/sentry-identity.js";
 import { createFixedWindowMap } from "../middleware/passthrough-rate-limit.js";
@@ -1439,6 +1439,7 @@ async function rewriteCapture(
   method: string,
   payload: CapturePayload,
   decision: PolicyDecision,
+  landingHost?: string,
 ): Promise<CaptureOutcome> {
   const events: Record<string, unknown>[] = [];
   const replay = new ReplayCredentialInspector(scanJsonStrings);
@@ -1455,7 +1456,10 @@ async function rewriteCapture(
     const event = applyEventPolicy(
       payload.events[i],
       decision.policies[i],
-      decision.declared[i], decision.actorIds[i]);
+      decision.declared[i],
+      decision.actorIds[i],
+      landingHost,
+    );
     if (event === null) {
       dropped++;
     } else if ((event as Record<string, unknown>).event === "$snapshot") {
@@ -1513,6 +1517,7 @@ async function processCapture(
   body: ArrayBuffer | undefined,
   token: string | null,
   livePolicy: string | undefined,
+  landingHost?: string,
 ): Promise<CaptureOutcome> {
   const tokens = queryTokens(subpath, url);
   const payloadTokens: unknown[] = [];
@@ -1566,8 +1571,19 @@ async function processCapture(
   if (decision === BUSY) return { kind: "busy" };
 
   const policy = restrictPoliciesAtSend(decision, livePolicy);
-  const outcome = await admitted(large, () => rewriteCapture(url, method, read, policy));
+  const outcome = await admitted(large, () =>
+    rewriteCapture(url, method, read, policy, landingHost),
+  );
   return outcome === BUSY ? { kind: "busy" } : outcome;
+}
+
+// Use the routed authority, never a forwarded host or client event property.
+// TLS terminates at the edge, so check the public HTTPS origin explicitly.
+function caniuseRelayHost(c: Context, url: URL): string | undefined {
+  if (!HOSTED_MODE || !CANIUSE_LANDING_HOSTS.has(url.host)) return;
+  if (c.req.header("host")?.toLowerCase() !== url.host) return;
+  if (c.req.header("origin") !== `https://${url.host}`) return;
+  return url.host;
 }
 
 const relayRoutes = new Hono();
@@ -1678,6 +1694,7 @@ relayRoutes.all("*", async (c) => {
         body as ArrayBuffer | undefined,
         token,
         c.req.header(TELEMETRY_POLICY_HEADER),
+        caniuseRelayHost(c, url),
       );
       if (capture.kind === "busy") {
         stats.busyRejects++;

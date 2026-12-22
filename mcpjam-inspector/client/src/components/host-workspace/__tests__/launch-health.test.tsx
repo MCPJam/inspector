@@ -1,4 +1,5 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook as renderHookBare } from "@testing-library/react";
+import { withPageServices } from "@/test/page-services";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useThreadAppWorkspace } from "../ThreadAppPanel";
@@ -11,7 +12,13 @@ const f = vi.hoisted(() => ({
   close: vi.fn(),
   track: vi.fn(),
 }));
-vi.mock("@/lib/analytics", () => ({ track: f.track }));
+// The page's telemetry sink records each launch.
+const renderHook = <T,>(hook: () => T) =>
+  renderHookBare(hook, {
+    wrapper: withPageServices({
+      telemetry: { track: (...args) => f.track(...args) },
+    }),
+  });
 vi.mock("../thread-app-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../thread-app-api")>()),
   createThreadAppApi: () => ({ ...f }),
