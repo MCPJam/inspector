@@ -185,12 +185,17 @@ export function registerServerConnectCommands(servers: Command): void {
         // needed. A fresh request is usually still `discovering`, so the wording
         // must not say one is, yet the link is the only way to finish it if one
         // turns out to be.
-        const writeTentativeHandoff = async (handoffUrl: string) => {
+        const writeTentativeHandoff = async (
+          handoffUrl: string,
+          signal?: AbortSignal,
+        ) => {
           process.stderr.write(
             `If the server needs sign-in, open:\n  ${handoffUrl}\n`,
           );
           process.stderr.write(
-            describeHandoffAudience(await resolveHandoffAudience(context)),
+            describeHandoffAudience(
+              await resolveHandoffAudience(context, signal),
+            ),
           );
         };
 
@@ -269,10 +274,12 @@ export function registerServerConnectCommands(servers: Command): void {
 
         // Whenever the CLI stops watching a request that is still running, the
         // user needs the id to follow it and, if no status has shown the link
-        // yet, the link that may be the only way to finish it.
+        // yet, the link that may be the only way to finish it. After Ctrl-C the
+        // account lookup is skipped, so these lines print right away.
+        const interrupt = new AbortController();
         const writeStillRunning = async (headline: string) => {
           if (!handoffShown && created.handoffUrl) {
-            await writeTentativeHandoff(created.handoffUrl);
+            await writeTentativeHandoff(created.handoffUrl, interrupt.signal);
           }
           process.stderr.write(
             headline +
@@ -291,6 +298,7 @@ export function registerServerConnectCommands(servers: Command): void {
             created.connectionRequestId,
             created.expiresAt,
             showHandoffIfNeeded,
+            interrupt,
           );
         } catch (error) {
           // A failed status check says nothing about the request itself, which
@@ -544,6 +552,11 @@ async function pollConnection(
   connectionRequestId: string,
   expiresAt: string | null | undefined,
   onStatus: (status: string, signal: AbortSignal) => Promise<void>,
+  /** Aborted by Ctrl-C. Waking the sleep is no help when the interrupt lands
+   * while a status request is in flight: the flag is not read again until that
+   * request resolves, so the terminal stays hung for up to the request timeout
+   * after the user asked for it back. */
+  interruptController: AbortController,
 ): Promise<{
   /**
    * Undefined only when Ctrl-C landed during the very first status request, so
@@ -571,11 +584,6 @@ async function pollConnection(
    * timer fires, and the terminal looks hung at exactly the moment the user
    * asked for it back. */
   let wakeSleep: (() => void) | undefined;
-  /** The other half of the same promise. Waking the sleep is no help when the
-   * interrupt lands while a status request is in flight: the flag is not read
-   * again until that request resolves, so the terminal stays hung for up to the
-   * request timeout after the user asked for it back. */
-  const interruptController = new AbortController();
   /** The last status we actually received, so an interrupt mid-request can
    * still report something true rather than failing the command. */
   let lastResult:
