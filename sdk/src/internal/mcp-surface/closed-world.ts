@@ -32,6 +32,7 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   // Not `delete_server_account`: it asks the token's issuer to revoke it.
   "list_server_accounts",
   "get_server_account",
+  "list_held_connectors",
   "list_eval_cases",
   "get_eval_case",
   "create_eval_case",

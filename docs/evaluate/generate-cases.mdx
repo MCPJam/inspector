@@ -61,7 +61,7 @@ Use the **Add case** menu on a suite's **Test Cases** card. An empty suite shows
 
     The CLI saves generated cases to the suite with no review step, so read them before you run the suite and tighten them with `mcpjam cloud eval cases update`. `--multi-tool`, `--multi-turn` and `--complex` set how many harder cases to write, and `--vary-user-styles` varies the phrasing across user styles.
 
-    Generation is included with MCPJam and spends no credits; it counts against your organization's daily generation quota. Pass `--idempotency-key <key>` so a retried call replays the first attempt instead of generating again.
+    Generation is included with MCPJam and spends no credits; it counts against your organization's daily generation quota. Pass `--idempotency-key <key>` so a retried call replays the first attempt instead of generating again. If tool discovery (`tools/list`) fails for any selected suite server, the request is refused up front with HTTP `400` (`VALIDATION_ERROR`, detail code `tool_snapshot_capture_failed`) naming the failed server and error—no job is created and no quota or credits are spent.
   </Tab>
   <Tab title="SDK">
     The SDK does not generate cases. The Inspector can copy a prompt that an LLM turns into `@mcpjam/sdk` test code:
@@ -102,7 +102,7 @@ Use the **Add case** menu on a suite's **Test Cases** card. An empty suite shows
     mcpjam cloud eval cases import --suite "Notes server" --file test-plan.md
     ```
 
-    Any text document up to 100 KiB works. The cases are added to the suite. Cases the model could not finish are not created: they come back under `skipped`, with a `reviewUrl` that opens those drafts in the app. To fix one, import only that case's corrected text; re-sending the whole document authors and bills every case in it again.
+    Any text document up to 100 KiB works. The cases are added to the suite. Cases the model could not finish are not created: they come back under `skipped`, with a `reviewUrl` that opens those drafts in the app. To fix one, import only that case's corrected text; re-sending the whole document authors and bills every case in it again. If tool discovery (`tools/list`) fails for any selected suite server, the request fails fast with HTTP `400` (`VALIDATION_ERROR`, detail code `tool_snapshot_capture_failed`) before starting a job or billing credits.
   </Tab>
 </Tabs>
 
@@ -139,6 +139,7 @@ A promoted session gives a case whose prompts a person actually typed. Unlike ge
 
 | Failure | What to do |
 | --- | --- |
+| "Couldn't reach `<server>`. Reconnect it in Servers or pick another server in Suite settings." or "Couldn't list tools from `<server>`: …" | Tool discovery (`tools/list`) failed for at least one selected suite server before generation started. Reconnect the server in **Servers** or pick another server in **Suite settings**, then try again. |
 | "No tools are marked read-only on these servers." | Retrying fails the same way. Click **Change generation settings** and pick **Read and write**, or add read-only annotations to your tools. |
 | Any other failure, including "No read-only cases matched the selected scope." | Click **Retry generation**; a second attempt can succeed. |
 

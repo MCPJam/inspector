@@ -134,6 +134,7 @@ import { isBedrockModelId, type ModelProvider } from "@/shared/types";
 import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import {
+  aiRefusalRouteError,
   asAiRefusalRouteError,
   asHarnessAiRefusalRouteError,
 } from "../../utils/ai-refusal-route-error.js";
@@ -2310,6 +2311,15 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         c.get("mcpjamOrganizationId"),
       );
       if (trialRefusal) return v1Error(c, "FORBIDDEN", message, trialRefusal);
+      // A later model step can also be refused after earlier tools ran.
+      // Preserve the turn lease when surfacing the stream's refusal.
+      if (
+        lastEngineError?.infra?.source === "backend_model" &&
+        lastEngineError.httpStatus === 400 &&
+        lastEngineError.code === "capability_missing"
+      ) {
+        throw aiRefusalRouteError(lastEngineError.code, message);
+      }
       const refusal = asHarnessAiRefusalRouteError(
         message,
         lastEngineError?.infra,

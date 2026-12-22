@@ -406,13 +406,23 @@ export function toCliError(
     if (refusal) {
       const skipWaitHint =
         isActionRequiredBillingStop(error) && error.message.trim().length > 0;
+      const hasStructuredRefusal =
+        error.details?.refusal &&
+        typeof error.details.refusal === "object" &&
+        !Array.isArray(error.details.refusal) &&
+        (error.details.refusal as { version?: unknown }).version === 2;
       return cliError(
         error.code,
         skipWaitHint
           ? error.message
           : `${error.message} ${platformRefusalHint(refusal)}`,
         1,
-        withRequestId({ ...(error.details ?? {}), refusal }, error.requestId),
+        withRequestId(
+          hasStructuredRefusal
+            ? { ...(error.details ?? {}), platformRefusal: refusal }
+            : { ...(error.details ?? {}), refusal },
+          error.requestId,
+        ),
       );
     }
     const hint = feedbackHint(error, context.command);

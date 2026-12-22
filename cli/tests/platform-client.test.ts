@@ -301,12 +301,11 @@ test("billing stops that need action omit the wait hint while real wait cases ke
     assert.equal(error.code, "RATE_LIMITED");
     assert.equal(error.exitCode, 1);
     assert.equal(error.message, message, `${reason}:${primaryAction}`);
-    // Patch release keeps 7.5.0's normalized details.refusal JSON shape.
     const details = error.details as Record<string, unknown>;
-    assert.equal("platformRefusal" in details, false);
     assert.equal(details.reason, reason);
-    const normalizedRefusal = details.refusal as Record<string, unknown>;
-    assert.equal("version" in normalizedRefusal, false);
+    const structuredRefusal = details.refusal as Record<string, unknown>;
+    assert.equal(structuredRefusal.version, 2);
+    const normalizedRefusal = details.platformRefusal as Record<string, unknown>;
     assert.equal(normalizedRefusal.status, 429);
     assert.equal(normalizedRefusal.code, "RATE_LIMITED");
   }
@@ -339,6 +338,11 @@ test("billing stops that need action omit the wait hint while real wait cases ke
     assert.equal(error.code, "RATE_LIMITED");
     assert.equal(error.exitCode, 1);
     assert.equal(error.message, message, `reason-only:${reason}`);
+    const details = error.details as Record<string, unknown>;
+    assert.equal("platformRefusal" in details, false);
+    const normalizedRefusal = details.refusal as Record<string, unknown>;
+    assert.equal(normalizedRefusal.status, 429);
+    assert.equal(normalizedRefusal.code, "RATE_LIMITED");
   }
 
   // Explicit waits and positive retry delays still keep retry guidance.
@@ -368,8 +372,11 @@ test("billing stops that need action omit the wait hint while real wait cases ke
   );
   assert.match(waitError.message, /Retry after 5s, not sooner\./);
   assert.equal(
-    (waitError.details as { refusal?: { retryAfterSeconds?: number } }).refusal
-      ?.retryAfterSeconds,
+    (
+      waitError.details as {
+        platformRefusal?: { retryAfterSeconds?: number };
+      }
+    ).platformRefusal?.retryAfterSeconds,
     5,
   );
 

@@ -224,6 +224,10 @@ import {
   listReportsOperation,
 } from "./report-operations.js";
 import {
+  listHeldConnectorsOperation,
+  settleHeldSendOperation,
+} from "./held-connectors.js";
+import {
   deleteServerAccountOperation,
   getServerAccountOperation,
   listServerAccountsOperation,
@@ -19887,6 +19891,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   // saved account choice sign in as.
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
+  settleHeldSendOperation,
   uploadServerAccountTokensOperation,
   updateServerAccountOperation,
   deleteServerAccountOperation,
