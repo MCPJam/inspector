@@ -4828,7 +4828,7 @@ describe("ConformanceTab", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
 
     fireEvent.click(
-      within(alert).getByRole("button", { name: "Edit connection" }),
+      within(alert).getByRole("button", { name: "Edit server" }),
     );
     expect(onEditServer).toHaveBeenCalledWith("alpha");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));

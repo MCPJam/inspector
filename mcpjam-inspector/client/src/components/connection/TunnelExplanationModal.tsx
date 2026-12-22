@@ -11,6 +11,7 @@ import {
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { AlertTriangle, Copy, FlaskConical, KeyRound } from "lucide-react";
+import { scrubLogText } from "@/shared/log-scrubber";
 
 export const TUNNEL_EXPLANATION_DISMISSED_KEY =
   "mcpjam_tunnel_explanation_dismissed";
@@ -116,7 +117,7 @@ export function TunnelExplanationModal({
                   Technical details
                 </summary>
                 <pre className="mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">
-                  {error}
+                  {scrubLogText(error)}
                 </pre>
               </details>
             </AlertDescription>

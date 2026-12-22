@@ -368,12 +368,25 @@ function OrganizationProviderSettings({
     editProvider: editingCustom,
     isSaving,
     onSave: async (args: UpsertOrgProviderArgs) => {
-      await upsertProvider(args);
-      toast.success(
-        editingCustom ? "Custom provider updated" : "Custom provider added",
-      );
-      setCustomDialogOpen(false);
-      setEditingCustom(null);
+      try {
+        await upsertProvider(args);
+        toast.success(
+          editingCustom ? "Custom provider updated" : "Custom provider added",
+        );
+        setCustomDialogOpen(false);
+        setEditingCustom(null);
+      } catch (err) {
+        if (gatewaysEnabled) {
+          toast.error(
+            formatUserError(
+              err,
+              "Couldn't save the custom provider. Try again.",
+            ),
+          );
+          return;
+        }
+        throw err;
+      }
     },
     onCancel: () => {
       setCustomDialogOpen(false);

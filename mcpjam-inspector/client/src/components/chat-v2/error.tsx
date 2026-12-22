@@ -7,6 +7,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { ErrorCard } from "@/components/ui/error-card";
+import { UPSTREAM_ERROR_PAGE_CODE } from "./shared/chat-helpers";
 import { ErrorDetailsPanel } from "./error-details-panel";
 import {
   describeContextLengthExceeded,
@@ -655,10 +656,12 @@ export function ErrorBox({
   }
 
   const isUpstream503 =
-    _statusCode === 503 ||
-    /\b503\b|service unavailable|provider.*unavailable|temporarily overloaded/i.test(
-      `${message} ${errorDetails ?? ""}`,
-    );
+    refusalCode !== UPSTREAM_ERROR_PAGE_CODE &&
+    !/request\s+id/i.test(message) &&
+    (_statusCode === 503 ||
+      /\b503\b|service unavailable|provider.*unavailable|temporarily overloaded/i.test(
+        `${message} ${errorDetails ?? ""}`,
+      ));
 
   if (isUpstream503 && !isAuthError && !isMCPJamModelLimit) {
     return (
@@ -671,7 +674,7 @@ export function ErrorBox({
             ? {
                 label: "Switch model",
                 onClick: () =>
-                  useModelPickerIntentStore.getState().requestOpenProvidersTab(),
+                  useModelPickerIntentStore.getState().requestOpenModelPicker(),
               }
             : undefined
         }

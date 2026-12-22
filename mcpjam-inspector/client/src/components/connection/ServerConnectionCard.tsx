@@ -381,13 +381,18 @@ export function ServerConnectionCard({
     tunnelUrl,
   ]);
 
-  const copyToClipboard = async (text: string, fieldName: string) => {
+  const copyToClipboard = async (
+    text: string,
+    fieldName: string,
+  ): Promise<boolean> => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(fieldName);
       setTimeout(() => setCopiedField(null), 2000); // Reset after 2 seconds
+      return true;
     } catch (error) {
       console.error("Failed to copy text:", error);
+      return false;
     }
   };
 
@@ -480,7 +485,9 @@ export function ServerConnectionCard({
       setShowTunnelExplanation(false);
     } catch (error) {
       const errorMessage =
-        error instanceof Error ? error.message : "Couldn't create the tunnel.";
+        error instanceof Error
+          ? error.message
+          : "Couldn't create the tunnel. Try again.";
       if (errorMessage.includes("No access token available")) {
         toast.error("Sign in to create tunnels");
       } else {
@@ -1064,8 +1071,15 @@ export function ServerConnectionCard({
                     void copyToClipboard(
                       "npx @mcpjam/inspector@latest",
                       "command",
-                    );
-                    toast.success("Copied command");
+                    ).then((copied) => {
+                      if (copied) {
+                        toast.success("Copied command");
+                      } else {
+                        toast.error(
+                          "Couldn't copy the command. Run npx @mcpjam/inspector@latest in your terminal.",
+                        );
+                      }
+                    });
                   },
                 }}
                 onDismiss={() => setShowHostedHttpError(false)}

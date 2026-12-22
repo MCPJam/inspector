@@ -342,7 +342,12 @@ export function AddServerModal({
     // Validate form
     const validationError = formState.validateForm();
     if (validationError) {
-      setUrlValidationError(validationError);
+      if (/url|https?/i.test(validationError)) {
+        setUrlValidationError(validationError);
+      } else {
+        setUrlValidationError(null);
+        toast.error(validationError);
+      }
       return;
     }
     setUrlValidationError(null);
