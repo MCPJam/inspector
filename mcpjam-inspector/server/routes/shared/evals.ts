@@ -30,6 +30,7 @@ import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
+import { ConvexError } from "convex/values";
 import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
 import { readTasksPolicy } from "@mcpjam/sdk";
 import {
@@ -2575,8 +2576,8 @@ export async function fetchRunSkillSnapshot(
 }
 
 /**
- * Whether a keyed launch that failed the server preflight was already started
- * by an earlier attempt with the same key.
+ * What an earlier attempt with the same key started, for a keyed launch that
+ * failed the server preflight, or null.
  *
  * The backend dedupes a keyed launch inside the start mutation, which the
  * preflight runs before. Without this a retry of a started launch — a
@@ -2589,15 +2590,15 @@ export async function fetchRunSkillSnapshot(
  * keeps the refusal: that was the behaviour before the lookup existed, and a
  * refusal never creates or charges anything.
  */
-async function keyedLaunchAlreadyStarted(
+async function keyedLaunchLookup(
   convexClient: ReturnType<typeof createConvexClients>["convexClient"],
   query:
     | "testSuites:findSuiteRunByIdempotencyKey"
     | "testSuites:findQuickRunByIdempotencyKey",
   args: { idempotencyKey: string; suiteId?: string },
-): Promise<boolean> {
+): Promise<unknown> {
   try {
-    return (await convexClient.query(query as any, args)) !== null;
+    return await convexClient.query(query as any, args);
   } catch (error) {
     logger.warn(
       "[evals] Idempotent launch lookup failed; keeping the refusal",
@@ -2606,8 +2607,17 @@ async function keyedLaunchAlreadyStarted(
         error: error instanceof Error ? error.message : String(error),
       },
     );
-    return false;
+    return null;
   }
+}
+
+/** The start refused a replay because its key no longer names the looked-up run. */
+function isReplayStale(error: unknown): boolean {
+  return (
+    error instanceof ConvexError &&
+    (error.data as { code?: unknown } | undefined)?.code ===
+      "IDEMPOTENCY_REPLAY_STALE"
+  );
 }
 
 /**
@@ -2866,6 +2876,10 @@ export async function prepareEvalRun(
   // benchmark scores as a failed child run, where a refusal here would leave
   // the cell unattached and read as a coverage gap.
   let preflightRefusal: unknown;
+  // The run the key lookup found. The start then only replays it, and refuses
+  // with IDEMPOTENCY_REPLAY_STALE, creating nothing, if the key no longer
+  // names it by then.
+  let replayRunId: string | undefined;
   if (provenance.source !== "benchmark") {
     try {
       throwIfEvalToolSnapshotFailed({
@@ -2881,17 +2895,17 @@ export async function prepareEvalRun(
         }),
       });
     } catch (refusal) {
-      if (
-        !idempotencyKey ||
-        !(await keyedLaunchAlreadyStarted(
-          convexClient,
-          "testSuites:findSuiteRunByIdempotencyKey",
-          { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
-        ))
-      ) {
-        throw refusal;
-      }
+      const started = idempotencyKey
+        ? await keyedLaunchLookup(
+            convexClient,
+            "testSuites:findSuiteRunByIdempotencyKey",
+            { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
+          )
+        : null;
+      if (started === null || started === undefined) throw refusal;
       preflightRefusal = refusal;
+      const startedRunId = (started as { runId?: unknown }).runId;
+      if (typeof startedRunId === "string") replayRunId = startedRunId;
     }
   }
 
@@ -2977,10 +2991,10 @@ export async function prepareEvalRun(
   const refreshLatest = !replayedFromRunId && !skillsOverride && !preflightRefusal &&
     environmentLaunch && projectId && lazyPreflight?.latest.length;
   const launchKey = idempotencyKey ?? (request.sharedSkillBearer && refreshLatest ? randomUUID() : undefined);
-  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && await keyedLaunchAlreadyStarted(
+  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && (await keyedLaunchLookup(
     convexClient, "testSuites:findSuiteRunByIdempotencyKey",
     { idempotencyKey, suiteId: resolvedSuiteId },
-  );
+  )) !== null;
   const observationId = request.sharedSkillBearer && refreshLatest && environmentLaunch && launchKey && !alreadyStarted
     ? await observeLatestEvalSkills({
         bearer: request.sharedSkillBearer, manager: clientManager, projectId,
@@ -3051,6 +3065,7 @@ export async function prepareEvalRun(
     // turns a valid launch into a FORBIDDEN at the wire.
     ...provenance,
     idempotencyKey: launchKey,
+    ...(replayRunId ? { replayRunId } : {}),
     ...(observationId ? { evalServerSkillObservationId: observationId } : {}),
     suiteServerSkills: Boolean(request.sharedSkillBearer),
     ...(sourceHash ? { sourceHash } : {}),
@@ -3082,6 +3097,11 @@ export async function prepareEvalRun(
     ...(!experiment && launchContext?.ciMetadata
       ? { ciMetadata: launchContext.ciMetadata }
       : {}),
+  }).catch((error: unknown) => {
+    // The looked-up run ended without running before this start, so nothing
+    // was started and the server preflight's refusal is the answer.
+    if (replayRunId && isReplayStale(error)) throw preflightRefusal;
+    throw error;
   });
   // An adopted run belongs to its original executor. Later setup gates may
   // finalize a run when they refuse, so replay must return before those gates.
@@ -4175,11 +4195,11 @@ export async function prepareSingleCaseExecution(
     } catch (refusal) {
       if (
         !idempotencyKey ||
-        !(await keyedLaunchAlreadyStarted(
+        (await keyedLaunchLookup(
           convexClient,
           "testSuites:findQuickRunByIdempotencyKey",
           { idempotencyKey },
-        ))
+        )) === null
       ) {
         throw refusal;
       }
