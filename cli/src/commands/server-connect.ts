@@ -3,10 +3,16 @@ import {
   cancelProjectServerConnectionOperation,
   connectProjectServerOperation,
   getProjectServerConnectionStatusOperation,
+  listProjectsOperation,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import { openUrlInBrowser } from "@mcpjam/sdk";
-import { setProcessExitCode, usageError, writeResult } from "../lib/output.js";
+import {
+  setProcessExitCode,
+  usageError,
+  writeResult,
+  type OutputFormat,
+} from "../lib/output.js";
 import { recordCommandOutcome } from "../lib/command-outcome.js";
 import {
   platformOptionsOf,
@@ -14,7 +20,15 @@ import {
   type CloudClientContext,
   type PlatformOptions as SharedPlatformOptions,
 } from "../lib/platform-command.js";
-import { resolveCloudProjectArgs } from "../lib/cloud-scope.js";
+import {
+  resolveCloudProjectArgs,
+  type ProjectCloudScope,
+} from "../lib/cloud-scope.js";
+import {
+  canPromptForProject,
+  projectRequiredError,
+  promptForProject,
+} from "../lib/project-picker.js";
 import { getGlobalOptions } from "../lib/server-config.js";
 
 type PlatformOptions = SharedPlatformOptions & {
@@ -132,7 +146,7 @@ export function registerServerConnectCommands(servers: Command): void {
         // `--url file:///etc/passwd` travel all the way to the API to be
         // rejected there — a slower, vaguer error for a mistake visible now.
         const resolved = resolveCloudProjectArgs(platformOptions);
-        const input = validateInput(connectProjectServerOperation, {
+        const parsedInput = validateInput(connectProjectServerOperation, {
           url: options.url,
           // NOT `options.project` — the `servers` group declares `--project` too
           // and therefore consumes it, so the subcommand's own copy is always
@@ -143,7 +157,11 @@ export function registerServerConnectCommands(servers: Command): void {
           name: options.name,
           reauthorize: options.reauthorize,
         });
-        const projectChosenInBrowser = resolved.project === undefined;
+        const projectScope =
+          resolved.project === undefined
+            ? await chooseProject(platformOptions, globalOptions)
+            : resolved.projectScope;
+        const input = { ...parsedInput, project: projectScope.selector };
 
         // The same client and deployment answer who the link belongs to.
         const { created, context } = await runPlatformCommand(
@@ -156,11 +174,7 @@ export function registerServerConnectCommands(servers: Command): void {
             }),
             context: { client, webOrigin },
           }),
-          {
-            cloudScope: projectChosenInBrowser
-              ? { kind: "project", source: "browser" }
-              : resolved.projectScope,
-          },
+          { cloudScope: projectScope },
         );
         const recovery = recoveryCommands(
           created.connectionRequestId,
@@ -173,20 +187,21 @@ export function registerServerConnectCommands(servers: Command): void {
         // turns out to be.
         const writeTentativeHandoff = async (handoffUrl: string) => {
           process.stderr.write(
-            `If the server needs sign-in or a project choice, open:\n  ${handoffUrl}\n`,
+            `If the server needs sign-in, open:\n  ${handoffUrl}\n`,
           );
           process.stderr.write(
             describeHandoffAudience(await resolveHandoffAudience(context)),
           );
         };
 
-        const writeProjectHint = (status: string) => {
-          if (status === "awaiting_project" && projectChosenInBrowser) {
-            process.stderr.write(
-              "No project was given, so the link asks which project to save the server in. " +
-                "Pass --project <id-or-name> to skip that step (`mcpjam cloud projects list` lists them).\n",
-            );
-          }
+        const writeSettled = async (connection: ServerConnection) => {
+          const confirmed = await withServerDetails(
+            connection,
+            platformOptions,
+            globalOptions.timeout,
+          );
+          writeResult(withoutSpentHandoff(confirmed), globalOptions.format);
+          reportSettledConnection(confirmed, recovery.status);
         };
 
         if (options.wait === false) {
@@ -197,15 +212,13 @@ export function registerServerConnectCommands(servers: Command): void {
             if (created.handoffUrl) {
               await writeTentativeHandoff(created.handoffUrl);
             }
-            writeProjectHint(created.status);
             process.stderr.write(
               `Follow it with:\n  ${recovery.status}\n` +
                 `Or stop it with:\n  ${recovery.cancel}\n` +
                 recovery.credentialNote,
             );
           }
-          writeResult(withoutSpentHandoff(created), globalOptions.format);
-          reportSettledConnection(created);
+          await writeSettled(created);
           return;
         }
 
@@ -237,7 +250,6 @@ export function registerServerConnectCommands(servers: Command): void {
               await resolveHandoffAudience(context, signal),
             ),
           );
-          writeProjectHint(status);
           // Ctrl-C during the account lookup means the user stopped watching;
           // the link above is still theirs to open by hand.
           if (options.browser !== false && !signal?.aborted) {
@@ -250,8 +262,7 @@ export function registerServerConnectCommands(servers: Command): void {
         };
 
         if (isTerminalConnectionStatus(created.status)) {
-          writeResult(withoutSpentHandoff(created), globalOptions.format);
-          reportSettledConnection(created);
+          await writeSettled(created);
           return;
         }
         await showHandoffIfNeeded(created.status);
@@ -292,8 +303,8 @@ export function registerServerConnectCommands(servers: Command): void {
         // An interrupt during the first request leaves no fresher status than the
         // one the create call returned, so report that rather than nothing.
         const latest = settled.result ?? created;
-        writeResult(withoutSpentHandoff(latest), globalOptions.format);
         if (settled.gaveUp) {
+          writeResult(withoutSpentHandoff(latest), globalOptions.format);
           // Giving up while still `discovering` never reached a status that
           // shows the link, and poll results do not carry it. A script must be
           // able to tell "it finished" from "I stopped watching"; returning the
@@ -304,7 +315,7 @@ export function registerServerConnectCommands(servers: Command): void {
           setProcessExitCode(1);
           return;
         }
-        reportSettledConnection(latest);
+        await writeSettled(latest);
       },
     );
 
@@ -389,12 +400,84 @@ function withoutSpentHandoff(connection: ServerConnection): ServerConnection {
 }
 
 /**
+ * A `ready` response may leave the server out, and then nothing in it says
+ * whether the server is enabled. Ask the status endpoint once.
+ */
+async function withServerDetails(
+  connection: ServerConnection,
+  options: SharedPlatformOptions,
+  timeoutMs: number,
+): Promise<ServerConnection> {
+  if (
+    connection.status !== "ready" ||
+    connection.server?.enabled !== undefined
+  ) {
+    return connection;
+  }
+  try {
+    return await runPlatformCommand(
+      options,
+      timeoutMs,
+      ({ client, signal }) =>
+        getProjectServerConnectionStatusOperation.execute(
+          { connectionRequestId: connection.connectionRequestId },
+          { client, signal },
+        ),
+      { announce: false },
+    );
+  } catch (error) {
+    // The connection itself settled, so its result is still printed; the
+    // caller reports the server as unconfirmed and exits non-zero.
+    const reason = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`Could not read the saved server: ${reason}\n`);
+    return connection;
+  }
+}
+
+/**
+ * The project for a `connect` that named none. The choice is made here, not in
+ * the browser: a person picks from a list, and a script or agent gets
+ * `PROJECT_REQUIRED` with the projects to ask about.
+ */
+async function chooseProject(
+  options: SharedPlatformOptions,
+  globalOptions: { timeout: number; format: OutputFormat },
+): Promise<ProjectCloudScope> {
+  const { items } = await runPlatformCommand(
+    options,
+    globalOptions.timeout,
+    ({ client, signal }) =>
+      listProjectsOperation.execute({}, { client, signal }),
+    { announce: false },
+  );
+  if (!canPromptForProject(globalOptions.format)) {
+    throw projectRequiredError(items);
+  }
+  const project = await promptForProject(items);
+  return {
+    kind: "project",
+    selector: project.id,
+    source: "prompt",
+    promptedName: project.name,
+  };
+}
+
+/**
  * Exit non-zero for every settled outcome that did not leave a usable server,
  * so a script cannot read a failed or disabled connection as success.
  */
-function reportSettledConnection(connection: ServerConnection): void {
+function reportSettledConnection(
+  connection: ServerConnection,
+  statusCommand: string,
+): void {
   if (connection.status === "ready") {
-    if (connection.server?.enabled === false) {
+    if (connection.server?.enabled === undefined) {
+      process.stderr.write(
+        "Connected, but could not confirm the saved server is enabled. Check it with:\n" +
+          `  ${statusCommand}\n`,
+      );
+      setProcessExitCode(1);
+    } else if (!connection.server.enabled) {
       // Connect adopted a saved server someone disabled on purpose. Turning it
       // back on is their decision, not a side effect of connecting.
       process.stderr.write(
