@@ -1755,7 +1755,7 @@ export function ConformanceRoute() {
     saveTimeout,
     inputsByServer,
     loadDefaults,
-    lastRunByServer,
+    lastRunByServer, findPendingTask,
     saveDefaults,
   } = useConformanceServerData({
     projectId: convexProjectId,
@@ -1837,7 +1837,7 @@ export function ConformanceRoute() {
         onLoadServerDefaults={loadDefaults}
         isSavedServer={(name) => serversByName.has(name)}
         onSaveServerDefaults={saveDefaults}
-        lastRuns={lastRunByServer}
+        lastRuns={lastRunByServer} findPendingTask={findPendingTask}
         projectServerNames={projectServers?.map(
           (server: { name: string }) => server.name,
         )}

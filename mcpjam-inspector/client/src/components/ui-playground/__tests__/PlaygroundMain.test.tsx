@@ -5502,7 +5502,9 @@ describe("PlaygroundMain", () => {
         )
       ).toBeInTheDocument();
       expect(within(pending).getByTestId("trace-raw-view")).toBeInTheDocument();
-      expect(screen.getByText(/Sample raw request/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Sample JSON request sent to the model/i)
+      ).toBeInTheDocument();
     });
 
     it("shows a Runs-style timeline empty state before the first streamed snapshot and keeps the thread mounted", () => {

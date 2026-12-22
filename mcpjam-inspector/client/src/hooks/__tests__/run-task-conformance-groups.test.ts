@@ -204,7 +204,10 @@ it("shares the shrinking total run budget across task groups", async () => {
   ).toBe(true);
 });
 
-it("does not start another group after the total deadline aborts", async () => {
+it("does not start another group after the total deadline aborts", async ({ onTestFinished }) => {
+  // Keep the last millisecond available until the first request triggers abort.
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  onTestFinished(() => clock.mockRestore());
   const controller = new AbortController();
   run.mockImplementationOnce(async () => {
     controller.abort(new Error("Run timed out after 1 seconds"));
@@ -226,4 +229,31 @@ it("does not start another group after the total deadline aborts", async () => {
   );
   expect(result).toBeUndefined();
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("resumes the same task at the saved time and then starts the remaining group once",async()=>{
+  vi.useFakeTimers();
+  try {
+    const options={toolName:"first",checkIds:["tasks-inline-result","tasks-ttl-shape"] as MCPTasksCheckId[],checkOverrides:{"tasks-ttl-shape":{toolName:"second"}}};
+    const cursor={taskId:"same-task",wire:"extension" as const,nextPollAt:Date.now()+31000,parked:0,answered:[],timeline:[]};
+    const partial=taskGroupFailure(["tasks-inline-result"],"pending","server");
+    partial.nextPoll=cursor;
+    const state={options,index:0,results:[],inFlight:false,partial,started:Date.now(),deadline:Date.now()+45000,seconds:45};
+    run.mockImplementation(async (_server,group)=>passed(group.checkIds));
+    const result=runTaskConformanceGroups("server",options,()=>true,()=>({runTimeoutSeconds:45,remainingRunTimeoutMs:state.deadline-Date.now()}),{state,save:async()=>undefined});
+    await vi.advanceTimersByTimeAsync(30999);
+    expect(run).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await result)?.passed).toBe(true);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[0][1]).toMatchObject({taskStep:{resume:cursor},remainingRunTimeoutMs:14000});
+    expect(run.mock.calls[1][1]).toMatchObject({toolName:"second",remainingRunTimeoutMs:14000});
+  } finally {vi.useRealTimers();}
+});
+it("never replays a lost response",async()=>{
+  const options={toolName:"create",checkIds:["tasks-inline-result"] as MCPTasksCheckId[]};
+  const state={options,index:0,results:[],inFlight:true,started:Date.now(),deadline:Date.now()+10000,seconds:10};
+  const result=await runTaskConformanceGroups("server",options,()=>true,()=>({runTimeoutSeconds:10}),{state,save:async()=>undefined});
+  expect(run).not.toHaveBeenCalled();
+  expect(result?.checks[0].skipReason).toBe("could-not-run");
 });

@@ -77,7 +77,7 @@ describe("ErrorBox daily-limit handling", () => {
   const guestLimitProps = {
     message:
       "Add your own API key in Settings > LLM Providers to keep chatting now, or try again tomorrow.",
-    code: "mcpjam_rate_limit",
+    code: "user_rate_limit",
     onResetChat: vi.fn(),
   };
 
@@ -562,8 +562,11 @@ describe("ErrorBox declined card", () => {
         onResetChat={vi.fn()}
       />,
     );
-    expect(screen.getByText("Update your declined card")).toBeInTheDocument();
-    expect(screen.getByText(AUTO_TOPUP_DECLINED_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByText("Auto-reload is paused")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Update card" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Your organization's card was declined/i),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
   });
@@ -666,5 +669,64 @@ describe("ErrorBox web client sign-in", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Sign in and send" }));
     expect(onSignInAndSend).toHaveBeenCalledOnce();
+  });
+});
+
+describe("ErrorBox LimitNotice live wiring", () => {
+  it("renders role-aware LimitNotice CTAs for spend cap without reading Out of MCPJam credits", () => {
+    const { rerender } = render(
+      <ErrorBox
+        message="Organization spend limit reached."
+        code="ORGANIZATION_SPEND_BUDGET_REACHED"
+        organizationId="org_123"
+        limitViewerContext={{ plan: "enterprise", role: "owner", activity: "playground" }}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Organization spend limit reached")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Contact support" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use own API key" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
+
+    rerender(
+      <ErrorBox
+        message="Organization spend limit reached."
+        code="ORGANIZATION_SPEND_BUDGET_REACHED"
+        organizationId="org_123"
+        limitViewerContext={{ plan: "free", role: "member", activity: "playground" }}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Ask to update" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/asking to update emails whoever manages billing/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Use own API key" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders single-line countdown retry on mcpjam_rate_limit with no credit upsell", () => {
+    render(
+      <ErrorBox
+        message="Too many requests. Try again in 45s."
+        code="mcpjam_rate_limit"
+        retryAfterMs={45_000}
+        onRetry={vi.fn()}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText("MCPJam's model capacity is busy right now"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Try again in 45s\. Your credits weren't charged\./i),
+    ).toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: /Try again in/i });
+    expect(retryBtn).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Buy credits|Upgrade/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
   });
 });

@@ -115,8 +115,7 @@ export async function runReadChecks(context: TaskCheckContext) {
     const rawTerminal =
       wire === "extension" &&
       createdTaskId &&
-      finalTask &&
-      !TERMINAL_STATUSES.has(String(finalTask.status))
+      !TERMINAL_STATUSES.has(String(finalTask?.status))
         ? findRawTaskStates(
             received,
             createdTaskId,
@@ -144,7 +143,7 @@ export async function runReadChecks(context: TaskCheckContext) {
               !Object.hasOwn(configured, key)
           )
         : [];
-    if (!finalTask || !graded || !createdTaskId) {
+    if (!graded || !createdTaskId || (!rawTerminal && !finalTask)) {
       checks.push(noTask("tasks-inline-result"));
     } else if (
       !TERMINAL_STATUSES.has(String(graded.status)) &&
@@ -188,7 +187,7 @@ export async function runReadChecks(context: TaskCheckContext) {
           "tasks-inline-result",
           context.pollError !== undefined
             ? `reading task ${createdTaskId} failed before it reached a terminal status (last status: ${String(
-                finalTask.status
+                graded.status
               )}): ${errorMessage(context.pollError)}`
             : context.changedInputKeys
             ? `The server put a new request under keys this run already answered: ${JSON.stringify(context.changedInputKeys)}. This run does not answer a key twice, so the task stayed waiting for input and never reached a terminal status.`
@@ -197,7 +196,7 @@ export async function runReadChecks(context: TaskCheckContext) {
             : `task did not reach a terminal status within ${
             operations.config.pollTimeoutMs
           }ms (last status: ${String(
-            finalTask.status
+            graded.status
           )}); raise --poll-timeout (SDK: pollTimeoutMs) or probe a shorter-lived task`,
           resultCall
         )
@@ -242,17 +241,17 @@ export async function runReadChecks(context: TaskCheckContext) {
     } else if (
       leg &&
       resultCall &&
-      finalTask.status !== "completed" &&
+      graded.status !== "completed" &&
       leg.couldNotAnswer()
     ) {
       // The task was waiting on an answer this run could not give, and ended
       // without a result. That is not the server breaking a rule. When every
       // question got an answer that fits, the task is graded below like any
       // other finished task.
-      const reason = leg.unfinishedReason(String(finalTask.status));
+      const reason = leg.unfinishedReason(String(graded.status));
       checks.push(
         couldNotRun("tasks-inline-result", reason.message, {
-          status: finalTask.status,
+          status: graded.status,
           ...resultCall,
           ...(reason.setup
             ? needsSetupDetails("tasksProbe", reason.message)
@@ -268,7 +267,7 @@ export async function runReadChecks(context: TaskCheckContext) {
       const isFinalError = (code: number | undefined): code is number =>
         code !== undefined &&
         code !== METHOD_NOT_FOUND &&
-        finalTask.status !== "completed";
+        graded.status !== "completed";
       // A call that already brought the final result (or, for a task that
       // ended without completing, its final error) is graded as it came,
       // rather than asked for again.
@@ -277,7 +276,7 @@ export async function runReadChecks(context: TaskCheckContext) {
       if (!held && heldError && isFinalError(heldError.code)) {
         checks.push(
           passed("tasks-inline-result", Date.now() - stepStartedAt, {
-            status: finalTask.status,
+            status: graded.status,
             errorCode: heldError.code,
             ...resultCall,
           })
@@ -298,7 +297,7 @@ export async function runReadChecks(context: TaskCheckContext) {
           checks.push(
             violations.length === 0
               ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
-                  status: finalTask.status,
+                  status: graded.status,
                   ...resultCall,
                 })
               : failed(
@@ -313,7 +312,7 @@ export async function runReadChecks(context: TaskCheckContext) {
           checks.push(
             isFinalError(code)
               ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
-                  status: finalTask.status,
+                  status: graded.status,
                   errorCode: code,
                   ...resultCall,
                 })
