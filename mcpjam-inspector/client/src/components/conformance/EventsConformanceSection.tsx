@@ -72,9 +72,10 @@ export function EventsConformanceSection({
   serverName: string;
 }) {
   const hosted = isHostedMode();
-  const supportedModes: DeliveryModeKey[] = hosted
-    ? ["webhook", "poll"]
-    : ["webhook", "poll", "push"];
+  const supportedModes = useMemo<DeliveryModeKey[]>(
+    () => (hosted ? ["webhook", "poll"] : ["webhook", "poll", "push"]),
+    [hosted],
+  );
 
   const [expanded, setExpanded] = useState(false);
   const [profile, setProfile] = useState<"draft" | "beta" | "chatgpt">("draft");

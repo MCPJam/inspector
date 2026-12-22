@@ -19,6 +19,7 @@ import {
   createHostedEventsConformanceReceiver,
   isHostedEventsConformanceReceiverConfigured,
 } from "../../services/events/conformance-receiver.js";
+import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
 import { logger } from "../../utils/logger.js";
 
 const eventsProfileSchema = z.enum([
@@ -152,7 +153,10 @@ export async function executeHostedEventsConformance(
     : undefined;
   const manager = new MCPClientManager(
     {},
-    { defaultClientName: "mcpjam-hosted-events-conformance" },
+    {
+      defaultClientName: "mcpjam-hosted-events-conformance",
+      baseFetch: hostedMcpBaseFetch(),
+    },
   );
   const serverId = "hosted-events-conformance";
   const guardedServerConfig: MCPServerConfig =
