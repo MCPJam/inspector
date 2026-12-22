@@ -54,6 +54,7 @@ import type {
 import type {
   MCPTasksConformanceResult,
 } from "./tasks-conformance/types.js";
+import type { EventsConformanceResult } from "./events-conformance/types.js";
 import {
   CONFORMANCE_CHECK_METADATA,
   type ConformanceResult as OAuthConformanceResult,
@@ -459,5 +460,45 @@ export function scoreFromOAuthResult(
       })),
     result.protocolVersion,
     { pendingCheckIds: [...unscored] }
+  );
+}
+
+/**
+ * Score an Events conformance result.
+ *
+ * MUST checks map directly into passed / failed / couldNotRun / notApplicable.
+ * SHOULD warnings are recorded as advisories (0 points, never failures).
+ * Any non-conformant override (such as plain-http callback) prevents a pass.
+ */
+export function scoreFromEventsResult(
+  result: EventsConformanceResult,
+): ConformanceScore {
+  let passed = 0;
+  let failed = 0;
+  let couldNotRun = 0;
+  let notApplicable = 0;
+  const advisories: ScoredAdvisory[] = [];
+
+  for (const check of result.checks) {
+    if (check.status === "warned") {
+      advisories.push({ id: check.id, tier: "should" });
+      continue;
+    }
+    if (check.status === "passed") {
+      passed += 1;
+    } else if (check.status === "failed") {
+      failed += 1;
+    } else if (check.skipReason === "not-applicable") {
+      notApplicable += 1;
+    } else {
+      couldNotRun += 1;
+    }
+  }
+
+  return scoreFromCounts(
+    { passed, failed, couldNotRun, notApplicable, pending: 0 },
+    advisories,
+    result.outcome,
+    result.protocolVersion,
   );
 }
