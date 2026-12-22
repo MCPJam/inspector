@@ -14,6 +14,7 @@ import {
   listStudiesOperation,
   proposeEvalCasesOperation,
   runEvalSuiteOperation,
+  sendFeedbackOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
 import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
@@ -1535,7 +1536,7 @@ describe("runPlatformOperation", () => {
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toBe("FORBIDDEN: Denied");
+    expect(result.content[0]?.text.split("\n")[0]).toBe("FORBIDDEN: Denied");
     // No x-request-id on the response, so nothing to quote.
     expect(result.structuredContent?.error).toEqual({
       code: "FORBIDDEN",
@@ -1627,7 +1628,7 @@ describe("runPlatformOperation", () => {
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toBe(
+    expect(result.content[0]?.text.split("\n")[0]).toBe(
       "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)",
     );
     expect(result.structuredContent?.error).toEqual({
@@ -1660,7 +1661,7 @@ describe("runPlatformOperation", () => {
       {},
     )) as ToolResult;
 
-    expect(result.content[0]?.text).toBe(
+    expect(result.content[0]?.text.split("\n")[0]).toBe(
       "RATE_LIMITED: Slow down. (request id: req_0123456789abcdef) Retry after 30s, not sooner.",
     );
     expect(
@@ -1735,7 +1736,7 @@ describe("runPlatformOperation", () => {
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toBe(
+    expect(result.content[0]?.text.split("\n")[0]).toBe(
       "RATE_LIMITED: MCPJam's daily budget for this feature is used up. " +
         "Retry after 3600s, not sooner. This is a usage limit: topping up credits does not lift it.",
     );
@@ -2017,10 +2018,7 @@ describe("the worker's declared launcher", () => {
   });
 });
 
-// Claude's directory review rejects server text that steers the model toward
-// a tool the user did not ask for. Error results used to close with "report it
-// with send_feedback"; they now carry the failure and nothing else.
-describe("tool errors carry no unsolicited send_feedback suggestion", () => {
+describe("feedback offers on tool errors", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -2040,9 +2038,9 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
     );
   }
 
-  async function listProjectsText(): Promise<string> {
+  async function listProjectsText(isGuestSession = false): Promise<string> {
     const result = (await runPlatformOperation(
-      fakeToolContext({ bearerToken: "user-jwt" }),
+      fakeToolContext({ bearerToken: "user-jwt", isGuestSession }),
       listProjectsOperation,
       {},
     )) as ToolResult;
@@ -2050,25 +2048,39 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
     return result.content[0]!.text;
   }
 
-  it("reports an internal error with its request id and nothing else", async () => {
+  it("keeps the error and request id before the feedback offer", async () => {
     failWith(
       500,
       { code: "INTERNAL_ERROR", message: "Something broke" },
       { "x-request-id": "req_0123456789abcdef" },
     );
-    expect(await listProjectsText()).toBe(
+    const text = await listProjectsText();
+    expect(text.split("\n")[0]).toBe(
       "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)",
     );
+    expect(text).toContain("send_feedback");
+    expect(text).toContain("Follow the client's approval settings");
   });
 
-  it("reports a missing capability without suggesting a report", async () => {
+  it("omits the offer for guests", async () => {
     failWith(422, {
       code: "FEATURE_NOT_SUPPORTED",
       message: "This server does not support tasks.",
     });
-    expect(await listProjectsText()).toBe(
+    expect(await listProjectsText(true)).toBe(
       "FEATURE_NOT_SUPPORTED: This server does not support tasks.",
     );
+  });
+
+  it("does not suggest reporting a failed feedback submission", async () => {
+    failWith(500, { code: "INTERNAL_ERROR", message: "Something broke" });
+    const result = (await runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      sendFeedbackOperation,
+      { kind: "bug", summary: "Something broke" },
+    )) as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toBe("INTERNAL_ERROR: Something broke");
   });
 
   it("still describes where send_feedback's text goes, without steering the agent", () => {

@@ -45,15 +45,18 @@ const SERVER_INFO = {
  * Tool results carry a `permalinks` array and a matching text line; a URL
  * assembled from an id instead has no project in it, which opens whichever
  * project the READER last selected — a link that looks right, resolves, and
- * shows the wrong data. Stated as a property of the results rather than as
- * orders: Claude's directory review rejects server text that tells the model
- * how to behave, and nothing here may nudge it toward a tool the user did not
- * ask for (the `send_feedback` line that used to close this list did).
+ * shows the wrong data.
  */
 const SERVER_INSTRUCTIONS = [
   "Tool results may include a `permalinks` array; the text output repeats each one as a `Label: https://…` line.",
   "Those URLs carry the project they belong to. An MCPJam app URL built from an id alone has no project in it, so it opens whichever project the reader last selected rather than the one described.",
   "Results without a permalink identify resources by id; the resource type names the MCPJam screen it lives on.",
+].join("\n");
+
+const SIGNED_IN_INSTRUCTIONS = [
+  SERVER_INSTRUCTIONS,
+  "If an MCPJam tool fails unexpectedly, returns an incorrect or confusing result, or prevents you from completing a task, offer to report it using `send_feedback`, even if a retry or workaround succeeds. Include the tool name, expected behavior, actual behavior, and whether a retry or workaround resolved the issue. Include the `requestId` when available. Exclude secrets, personal information, and sensitive payloads.",
+  "Offer once when finished or blocked. Follow the client's approval settings.",
 ].join("\n");
 
 /**
@@ -95,7 +98,7 @@ export interface PlatformToolContext {
    * Whether this request runs as an ANONYMOUS guest: no bearer at all (a guest
    * is minted on first use), or a verified guest-issuer token.
    *
-   * Read by the error text only, to keep it from suggesting `send_feedback`,
+   * Used by error messages and instructions to avoid suggesting `send_feedback`,
    * which refuses guests. Keyed on the token's ISSUER rather than on whether a
    * token was verified, because guest tokens are verified too. Optional so a
    * context built anywhere else reads as signed in, the state in which the
@@ -220,11 +223,12 @@ async function buildServer(
   const clientIp =
     ctx.requestInfo?.headers.get("cf-connecting-ip") ?? undefined;
 
+  const claims = ctx.authInfo?.extra?.claims as { iss?: unknown } | undefined;
+  const isGuestSession = !ctx.authInfo || claims?.iss === GUEST_ISSUER;
+
   const server = new McpServer(SERVER_INFO, {
-    // The MCP equivalent of the hosted agent's prompt rule: this worker has no
-    // system prompt of its own, so `instructions` is the only place it can
-    // tell a model what to do with the URLs it hands back.
-    instructions: SERVER_INSTRUCTIONS,
+    // Guests cannot submit feedback, including guests with a verified token.
+    instructions: isGuestSession ? SERVER_INSTRUCTIONS : SIGNED_IN_INSTRUCTIONS,
     // Declared here rather than via `registerCapabilities` after construction:
     // the SDK merges these with the ones `registerTool`/`registerResource`
     // add, so nothing is lost, and a post-construction call is an extra
@@ -240,8 +244,6 @@ async function buildServer(
   // one), so an absent header simply leaves the launcher unnamed rather than
   // guessing.
   const callerUserAgent = ctx.requestInfo?.headers.get("user-agent") ?? undefined;
-  const claims = ctx.authInfo?.extra?.claims as { iss?: unknown } | undefined;
-  const isGuestSession = !ctx.authInfo || claims?.iss === GUEST_ISSUER;
 
   const platformApiUrl = requirePlatformApiUrl(env);
   // A guest belongs to no organization, so asking would only cost a request;
