@@ -27,7 +27,7 @@ import {
 } from "../mcp-client-manager/auth-challenge.js";
 import { VERSION_NEGOTIATION_PREFERENCES } from "../mcp-client-manager/version-negotiation.js";
 import {
-  HARNESS_IDS,
+  RUNNABLE_HARNESS_IDS,
   HOST_CONFIG_SCHEMA_VERSION_V2,
   isHarness,
   OAUTH_AUTH_MODELS,
@@ -2730,7 +2730,7 @@ export function canonicalizeHostConfigV2(
   // normalizer.
   if (input.harness !== undefined && !isHarness(input.harness)) {
     throw new Error(
-      `hostConfigV2: harness must be one of ${HARNESS_IDS.map(
+      `hostConfigV2: harness must be one of ${RUNNABLE_HARNESS_IDS.map(
         (h) => `"${h}"`
       ).join(", ")} when set`
     );
