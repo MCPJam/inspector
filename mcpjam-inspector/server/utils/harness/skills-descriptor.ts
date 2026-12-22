@@ -12,7 +12,7 @@
  * (`codex-skill-parity.test.ts`). OpenCode, Cursor and Copilot CLI come from
  * their pinned binaries and SDKs, read without a live run.
  */
-import type { Harness } from "@mcpjam/sdk/host-config/internal";
+import type { RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 import { isValidSkillName } from "../../../shared/skill-types.js";
 import {
   COPILOT_BUILTIN_SKILLS,
@@ -82,7 +82,7 @@ const WEB_CLIENT_SKILLS: HarnessSkillsDescriptor = {
   serverSkills: "box-files",
 };
 
-export const HARNESS_SKILLS: Record<Harness, HarnessSkillsDescriptor> = {
+export const HARNESS_SKILLS: Record<RunnableHarness, HarnessSkillsDescriptor> = {
   // Reads `~/.claude/skills` and `.claude/skills` up to the repository root,
   // stopping below the home. Acts on `allowed-tools`, which is never written.
   "claude-code": {

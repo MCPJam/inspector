@@ -1,8 +1,10 @@
 import {
+  APP_HARNESS_IDS,
   canonicalizeHostConfigV2,
   computeHostConfigHashV2,
 } from "../src/host-config/internal";
 import type { HostConfigInputV2 } from "../src/host-config/internal";
+import { canonicalToPublic, isHostJson } from "../src/host-config/host";
 import {
   AUTH_CHALLENGE_ACTIONS,
   AUTH_CHALLENGE_POLICY_DEFAULTS,
@@ -1427,12 +1429,32 @@ describe("canonicalizeHostConfigV2 — tightening (Stage B)", () => {
 });
 
 describe("canonicalizeHostConfigV2 — harness field", () => {
+  it("pins distinct desktop and phone apps without reusing template IDs", async () => {
+    const ids = ["claude", "chatgpt"].flatMap((vendor) =>
+      ["macos", "windows", "android", "ios"].map((os) => `${vendor}-${os}-app`)
+    );
+    expect([...APP_HARNESS_IDS].sort()).toEqual(ids.sort());
+    const hashes = new Set([await hash(base({}))]);
+    const snapshot = canonicalToPublic(canonicalizeHostConfigV2(base()));
+    expect(isHostJson(snapshot)).toBe(true);
+    for (const harness of APP_HARNESS_IDS) {
+      expect(isHostJson({ ...snapshot, harness })).toBe(false);
+      expect(isHostJson({ ...snapshot, agentLoop: harness })).toBe(false);
+      const config = base({ harness });
+      const saved = canonicalizeHostConfigV2(config);
+      expect(saved.harness).toBe(harness);
+      expect(() => canonicalToPublic(saved)).toThrow("Choose another client");
+      hashes.add(await hash(config));
+    }
+    expect(hashes.size).toBe(ids.length + 1);
+  });
+
   it("rejects an unknown harness id (closed-enum guard)", () => {
     // Untyped (JS) callers must not persist a value the runtime can't honor.
     // `pi` is a plausible-but-unregistered runtime — not in HARNESS_IDS.
     expect(() =>
       canonicalizeHostConfigV2(base({ harness: "pi" as never }))
-    ).toThrow(/harness must be/);
+    ).toThrow(/^hostConfigV2: harness must be one of (?!.*-app).*"codex"/);
   });
 
   it.each(["claude-code", "codex"] as const)(
