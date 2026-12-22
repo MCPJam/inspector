@@ -729,6 +729,25 @@ export {
 } from "./contract/index.js";
 export type { CreditRecovery } from "./contract/index.js";
 export { readEvalRunCreditRecovery } from "./eval-credit-recovery.js";
+export {
+  INCOMPLETE_CASES_LIMIT,
+  incompleteCasesOfIterations,
+  incompleteCasesOfRun,
+  isCreditBlock,
+  parseResumeSelection,
+  readEvalRunIncompleteCases,
+  replayLaunchResumeInstruction,
+  RESUME_SOURCE_TOO_LARGE,
+  resumeWithheldOf,
+  stoppedRunResumeInstruction,
+} from "./eval-credit-resume.js";
+export type {
+  EvalResumeInstruction,
+  EvalResumeSelection,
+  EvalResumeWithheld,
+  IncompleteEvalCase,
+  IncompleteEvalCases,
+} from "./eval-credit-resume.js";
 export type {
   EvalDecisionSummary,
   EvalDecisionSummaryCase,
