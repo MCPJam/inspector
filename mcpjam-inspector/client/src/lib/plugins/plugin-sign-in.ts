@@ -7,12 +7,19 @@ import {
 import {
   OAUTH_PENDING_STORAGE_KEY,
   initiateOAuth,
+  type OAuthFlowControl,
   type OAuthResult,
 } from "@/lib/oauth/mcp-oauth";
 import { buildOAuthRequest } from "@/lib/oauth/oauth-request";
+import { withSignIn } from "@/lib/oauth/sign-in-claims";
+import { notifySignInPending } from "@/lib/oauth/sign-in-pending-notice";
+import { toast } from "@/lib/toast";
 import type { PluginSignInBinding } from "@/lib/hosted-oauth-callback";
 import type { PluginServerScopeChallenge } from "@/shared/plugin-server-unavailable";
-import { startPluginScopeStepUp } from "./plugin-scope-step-up";
+import {
+  resetPluginScopeStepUp,
+  startPluginScopeStepUp,
+} from "./plugin-scope-step-up";
 
 export interface PluginServerSignInRequest extends PluginSignInBinding {
   scopeChallenge?: PluginServerScopeChallenge;
@@ -69,6 +76,46 @@ export async function startPluginServerSignIn(args: {
   const { target } = args;
   const serverName = pluginSignInFlowName(target.serverName);
   const returnPath = args.returnPath ?? captureCurrentReturnPath();
+  const server = {
+    serverName,
+    serverId: target.serverId,
+    projectId: args.projectId,
+  };
+  return withSignIn<OAuthResult>(
+    {
+      ...server,
+      keepsConnection: true,
+      restart: () => {
+        // The canceled attempt must not count against the retry budget.
+        if (args.scopeChallenge) resetPluginScopeStepUp(target, serverName);
+        void startPluginServerSignIn({
+          ...args,
+          returnPath: returnPath ?? undefined,
+        }).then((result) => {
+          if (!result.success)
+            toast.error(
+              result.error ??
+                `Could not sign in to ${target.serverName}. Try again.`,
+            );
+        });
+      },
+    },
+    () => {
+      notifySignInPending(server);
+      // The one already open is this same sign-in.
+      return { success: true };
+    },
+    ({ control }) => openPluginSignIn(args, serverName, returnPath, control),
+  );
+}
+
+async function openPluginSignIn(
+  args: Parameters<typeof startPluginServerSignIn>[0],
+  serverName: string,
+  returnPath: string | null,
+  control: OAuthFlowControl,
+): Promise<OAuthResult> {
+  const { target } = args;
   let started = false;
   const beforeRedirect = () => {
     started = true;
@@ -106,9 +153,10 @@ export async function startPluginServerSignIn(args: {
         serverName,
         args.scopeChallenge,
         beforeRedirect,
+        control,
       )
-    : await initiateOAuth(request);
-  if (!result.success && started) {
+    : await initiateOAuth(request, control);
+  if (!result.success && started && control.shouldContinue?.() !== false) {
     // Nothing is in flight, so nothing may be left for a later callback to
     // pair with: the cleanup every hosted flow does when it fails to start.
     clearHostedOAuthPendingState();

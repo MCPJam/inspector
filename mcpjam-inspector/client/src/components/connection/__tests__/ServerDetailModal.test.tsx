@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import {
   act,
   fireEvent,
@@ -9,6 +9,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import {
+  resetSignInsForTests,
+  withSignIn,
+} from "@/lib/oauth/sign-in-claims";
+import { PendingSignInDialog } from "../AutoOAuthAuthorizationDialog";
 import type { ListToolsResultWithMetadata } from "@/lib/apis/mcp-tools-api";
 
 const settingsFixture = vi.hoisted(() => ({ available: false, mounts: 0 }));
@@ -158,6 +163,25 @@ const getProtocolVersionCombobox = () => {
   const comboboxes = screen.getAllByRole("combobox");
   return comboboxes[comboboxes.length - 1];
 };
+
+/** Leaves `serverName` waiting for approval in the browser. */
+async function openSignIn(serverName: string, restart = vi.fn()) {
+  await act(() =>
+    withSignIn(
+      { serverName, restart },
+      () => undefined,
+      async ({ control }) => {
+        control.onStart?.(vi.fn());
+        control.onAuthorizationState?.(`state-${serverName}`);
+        control.onBrowserOpened?.();
+        return undefined;
+      },
+    ),
+  );
+  return restart;
+}
+
+afterEach(resetSignInsForTests);
 
 describe("ServerDetailModal", () => {
   const createServer = (
@@ -1107,6 +1131,41 @@ describe("ServerDetailModal", () => {
       expect(onSubmit).toHaveBeenCalled();
     });
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not submit on Enter while the server is signing in", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    await openSignIn("test-server");
+    render(<ServerDetailModal {...defaultProps} onSubmit={onSubmit} />);
+
+    const input = screen.getByDisplayValue("test-server");
+    await user.type(input, "-edited{Enter}");
+    fireEvent.submit(input.closest("form")!);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("reopens the pending sign-in from the switch", async () => {
+    const onReconnect = vi.fn();
+    render(
+      <>
+        <ServerDetailModal
+          {...defaultProps}
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          onReconnect={onReconnect}
+        />
+        <PendingSignInDialog />
+      </>,
+    );
+    await act(() => openSignIn("test-server"));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Server connection" }));
+
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+    expect(onReconnect).not.toHaveBeenCalled();
   });
 
   it("does not submit when Enter is pressed in overview", () => {

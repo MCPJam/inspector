@@ -348,9 +348,10 @@ import {
 } from "./advertised-tools";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { normalizeFinishReason } from "@/shared/eval-trace";
+import { FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import {
   describeEmptyStepFailure,
-  hasSettledToolCallThisPrompt,
+  promptToolOutcome,
   isMcpjamOwnedEmptyStep,
   type EmptyStepFacts,
 } from "./empty-step-failure.js";
@@ -5449,14 +5450,23 @@ async function processOneStep(ctx: StepContext): Promise<{
   // recorded as the success it is: `status: "ok"` spans, a trace snapshot and
   // one finish chunk, with no error chunk, no trace error event, no
   // `failureReporter` and no `onEngineError`.
+  // Keep reasoning for model replay, but it cannot explain a failed tool
+  // to the user. Only scan history when the last step has no visible answer.
+  const noAnswer = contentParts.every(
+    (part) =>
+      part.type === "reasoning" || (part.type === "text" && !part.text.trim()),
+  );
+  const toolOutcome = noAnswer
+    ? promptToolOutcome(messageHistory, traceTurn.promptMessageStartIndex)
+    : "none";
+  const failedToolWithoutAnswer = toolOutcome === "failed";
+  const emptyStep =
+    noAnswer && !contentParts.some((part) => part.type === "reasoning");
   const quietFinishAfterToolCall =
-    contentParts.length === 0 &&
+    emptyStep &&
     toolInputErrors.length === 0 &&
     harnessSpanMeta.finishReason === "stop" &&
-    hasSettledToolCallThisPrompt(
-      messageHistory,
-      traceTurn.promptMessageStartIndex,
-    );
+    toolOutcome === "settled";
 
   // Everything the carve-out does not cover is still a failure, and the finish
   // chunk has been holding the reason all along.
@@ -5474,9 +5484,8 @@ async function processOneStep(ctx: StepContext): Promise<{
   // chunk: `didEmitFinish: false` with `shouldContinue: false` is the pair the
   // agentic loop reads as `settledWithError`.
   if (
-    contentParts.length === 0 &&
-    !quietFinishAfterToolCall &&
-    !suppressedToolsForNoToolStep
+    !suppressedToolsForNoToolStep &&
+    (failedToolWithoutAnswer || (emptyStep && !quietFinishAfterToolCall))
   ) {
     const emptyStepFacts: EmptyStepFacts = {
       finishReason: harnessSpanMeta.finishReason,
@@ -5484,9 +5493,12 @@ async function processOneStep(ctx: StepContext): Promise<{
       unfinishedToolNames,
       outputTokens: stepUsage?.outputTokens,
     };
-    const emptyStepMessage = describeEmptyStepFailure(emptyStepFacts);
+    const emptyStepMessage = failedToolWithoutAnswer
+      ? FAILED_TOOL_EMPTY_STEP
+      : describeEmptyStepFailure(emptyStepFacts);
     const emptyStepNormalized = describeError(emptyStepMessage);
-    const emptyStepOwnedByMcpjam = isMcpjamOwnedEmptyStep(emptyStepFacts);
+    const emptyStepOwnedByMcpjam =
+      !failedToolWithoutAnswer && isMcpjamOwnedEmptyStep(emptyStepFacts);
     traceTurn.failure = partialTurn.turnFailure(turnMs(llmEndAbs), "provider_empty_response");
     pushBackendStepLlmFailureSpans(
       traceTurn.turnSpans,
@@ -5517,7 +5529,8 @@ async function processOneStep(ctx: StepContext): Promise<{
     // Same silent-cancel guard as the sites above: an empty step that lands
     // after the signal fired belongs to a turn the client already cancelled,
     // and must not inflate the operation-failure rate.
-    const emptyStepReport = abortSignal?.aborted
+    // A failed tool explains the missing answer without a platform incident.
+    const emptyStepReport = abortSignal?.aborted || failedToolWithoutAnswer
       ? undefined
       : failureReporter({
           message: "[mcpjam-stream-handler] backend step returned no content",
