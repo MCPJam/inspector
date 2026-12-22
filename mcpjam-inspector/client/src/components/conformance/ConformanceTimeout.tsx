@@ -9,9 +9,9 @@ import {
   DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
   MAX_CONFORMANCE_RUN_TIMEOUT_SECONDS,
 } from "@/shared/conformance-timeout";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
-import { toast } from "@/lib/toast";
 
 const INVALID = `Enter a whole number from 1 to ${MAX_CONFORMANCE_RUN_TIMEOUT_SECONDS} seconds.`;
 
@@ -52,6 +52,7 @@ export function ConformanceTimeoutSetting({
   const effectiveSeconds = saved ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS;
   const [draft, setDraft] = useState(String(effectiveSeconds));
   const [invalid, setInvalid] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const editing = useRef(false);
   // A number field reports text it cannot parse (e.g. "3e" or "-") as "",
@@ -67,6 +68,7 @@ export function ConformanceTimeoutSetting({
     setDraft(String(effectiveSeconds));
     badInput.current = false;
     setInvalid(false);
+    setSaveError(null);
   }, [effectiveSeconds]);
 
   useEffect(() => {
@@ -82,6 +84,7 @@ export function ConformanceTimeoutSetting({
       return;
     }
     setInvalid(false);
+    setSaveError(null);
     // A cleared field reads as the default again.
     setDraft(String(value ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS));
     const unchanged =
@@ -93,9 +96,7 @@ export function ConformanceTimeoutSetting({
       await onSave(value);
       setSaved(value ?? undefined);
     } catch {
-      // Like the checks and inputs on this page: a toast, which still shows
-      // when Back already closed Settings.
-      toast.error("Could not save the run timeout. Try again.");
+      setSaveError("Couldn't save the run timeout. Try again.");
     } finally {
       setSaving(false);
     }
@@ -126,21 +127,20 @@ export function ConformanceTimeoutSetting({
           badInput.current = event.target.validity.badInput;
           setDraft(event.target.value);
           if (invalid) setInvalid(false);
+          if (saveError) setSaveError(null);
         }}
         onBlur={() => void commit()}
-        aria-invalid={invalid}
-        aria-describedby={`${id}-help${invalid ? ` ${id}-error` : ""}`}
+        aria-invalid={invalid || Boolean(saveError)}
+        aria-describedby={`${id}-help${invalid || saveError ? ` ${id}-error` : ""}`}
       />
       <p id={`${id}-help`} className="text-sm text-muted-foreground">
         {saving
           ? "Saving..."
           : "Maximum time for the whole run. Defaults to 300 seconds (5 minutes)."}
       </p>
-      {invalid && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
-          {INVALID}
-        </p>
-      )}
+      <FieldError id={`${id}-error`}>
+        {invalid ? INVALID : saveError}
+      </FieldError>
     </form>
   );
 }

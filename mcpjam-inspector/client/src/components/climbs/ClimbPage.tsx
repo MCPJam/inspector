@@ -15,7 +15,7 @@ import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useHostedModelCatalog } from "@/hooks/use-hosted-model-catalog";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { EmptyState } from "@/components/ui/empty-state";
-import { toast } from "@/lib/toast";
+import { ErrorCard } from "@/components/ui/error-card";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { Mountain } from "lucide-react";
 import {
@@ -128,11 +128,16 @@ export function ClimbPage({
   const baselinePath = runPath(climb, climb.baselineRunId, preview);
   const best = bestSoFar(climb, rounds);
 
+  const [stopError, setStopError] = useState<string | null>(null);
+
   const onStop = async () => {
+    setStopError(null);
     try {
       await stop({ climbId });
     } catch {
-      toast.error("Could not stop the climb. Check your connection and try again.");
+      setStopError(
+        "Couldn't stop the climb. Check your connection and try again.",
+      );
     }
   };
 
@@ -194,6 +199,10 @@ export function ClimbPage({
         ) : null}
       </div>
 
+      {stopError ? (
+        <ErrorCard error={stopError} density="card" onRetry={onStop} />
+      ) : null}
+
       {signedInFromLink ? (
         <SignedInFromLink onDismiss={() => onLinkDone?.()} />
       ) : signInRead?.status === "error" ? (
@@ -214,9 +223,7 @@ export function ClimbPage({
             />
           ))}
           {signIn.failure ? (
-            <p role="alert" className="text-sm text-destructive">
-              {signIn.failure}
-            </p>
+            <ErrorCard error={signIn.failure} density="row" />
           ) : null}
         </div>
       ) : null}

@@ -4,6 +4,7 @@ import { useParams } from "react-router";
 import { useQuery } from "convex/react";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { ErrorCard } from "@/components/ui/error-card";
 
 interface Usage {
   totalCredits: number;
@@ -15,8 +16,12 @@ export function CreditUsagePage() {
   return (
     <ErrorBoundary
       name="credit_usage"
-      fallback={() => (
-        <p role="alert">Credit usage is unavailable. Please try again later.</p>
+      fallback={({ reset }) => (
+        <ErrorCard
+          error="Couldn't load credit usage. Try again."
+          density="card"
+          onRetry={reset}
+        />
       )}
     >
       <CreditUsageDashboard />

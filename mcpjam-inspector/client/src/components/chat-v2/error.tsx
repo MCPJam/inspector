@@ -41,6 +41,12 @@ import { cn } from "@/lib/utils";
 import { trackBillingErrorAction } from "@/lib/billing-error-telemetry";
 import type { BillingErrorAction, BillingErrorCode } from "@/shared/billing-error-event";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
+import {
+  ChatGenericErrorCard,
+  ChatRateLimitErrorCard,
+  FreeTierModelRestrictedNotice,
+  PlatformFreeBudgetExhaustedNotice,
+} from "./chat-error-cards";
 
 interface ErrorBoxProps {
   message: string;
@@ -168,80 +174,47 @@ export function ErrorBox({
     );
   }
   if (refusalCode === "platform_free_budget_exhausted") {
-    const resetAt = errorDetailsJson?.resetAt;
-    const formattedResetTime =
-      typeof resetAt === "number" && Number.isFinite(resetAt)
-        ? new Date(resetAt).toLocaleTimeString([], {
-            hour: "numeric",
-            minute: "2-digit",
-          })
-        : null;
     return (
-      <Alert
-        data-testid="chat-error-free-budget-exhausted"
-        className="border-warning bg-warning/15 text-warning-foreground"
-      >
-        <AlertTitle>MCPJam&apos;s free model access has hit its limit.</AlertTitle>
-        <AlertDescription className="space-y-2.5">
-          <p>
-            {formattedResetTime
-              ? `It resets at ${formattedResetTime}. Use your own API key to keep going now.`
-              : "Try again later, or use your own API key to keep going."}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={reported("platform_free_budget_exhausted", "use_own_key", () =>
-                useModelPickerIntentStore.getState().requestOpenProvidersTab(),
-              )}
-            >
-              Use your own API key
-            </Button>
-            {canTopUp && onTopUp && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={reported(
-                  "platform_free_budget_exhausted",
-                  creditAction ?? "buy_credits",
-                  onTopUp,
-                )}
-              >
-                {creditActionLabel}
-              </Button>
-            )}
-          </div>
-        </AlertDescription>
-      </Alert>
+      <PlatformFreeBudgetExhaustedNotice
+        resetAt={errorDetailsJson?.resetAt}
+        canTopUp={canTopUp}
+        onTopUp={onTopUp}
+        creditActionLabel={creditActionLabel}
+        onUseOwnKeyClick={reported(
+          "platform_free_budget_exhausted",
+          "use_own_key",
+          () => useModelPickerIntentStore.getState().requestOpenProvidersTab(),
+        )}
+        onTopUpClick={reported(
+          "platform_free_budget_exhausted",
+          creditAction ?? "buy_credits",
+          onTopUp,
+        )}
+      />
     );
   }
 
-  if (refusalCode === "free_tier_model_restricted") {
+  if (
+    refusalCode === "free_tier_model_restricted" ||
+    refusalCode === "model_not_in_free_allowance"
+  ) {
     return (
-      <div
-        role="alert"
-        className="flex flex-col gap-2 rounded border border-warning bg-warning/20 p-4 text-warning-foreground"
-      >
-        <p>
-          This model isn’t included in your free daily allowance.{" "}
-          {canTopUp && onTopUp ? "Upgrade your plan or use an organization API key." : "Use an organization API key."}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {canTopUp && onTopUp && (
-            <Button variant="outline" onClick={reported("free_tier_model_restricted", creditAction ?? "upgrade", onTopUp)}>
-              Compare plans
-            </Button>
-          )}
-          {onManageOrgProviders && (
-            <Button variant="outline" onClick={reported("free_tier_model_restricted", "use_own_key", onManageOrgProviders)}>
-              {MANAGE_AI_PROVIDERS}
-            </Button>
-          )}
-        </div>
-        {!onManageOrgProviders && <p>Ask an organization admin to add an API key for this model.</p>}
-        {onResetChat && <Button variant="outline" onClick={onResetChat}>Reset chat</Button>}
-      </div>
+      <FreeTierModelRestrictedNotice
+        canTopUp={canTopUp}
+        onTopUp={onTopUp}
+        onManageOrgProviders={onManageOrgProviders}
+        canOpenProvidersTab={canOpenProvidersTab}
+        onUpgradeClick={reported(
+          "free_tier_model_restricted",
+          creditAction ?? "upgrade",
+          onTopUp,
+        )}
+        onManageProvidersClick={reported(
+          "free_tier_model_restricted",
+          "use_own_key",
+          onManageOrgProviders,
+        )}
+      />
     );
   }
 
@@ -685,6 +658,49 @@ export function ErrorBox({
               }
             : undefined
         }
+      />
+    );
+  }
+
+  const isRateLimit =
+    !isAuthError &&
+    !isMCPJamModelLimit &&
+    !canTopUp &&
+    !onTopUp &&
+    !askAdminToTopUp &&
+    (_statusCode === 429 ||
+      refusalCode === "rate_limit_exceeded" ||
+      /\brate limit\b|too many requests/i.test(`${message} ${errorDetails ?? ""}`));
+
+  if (isRateLimit) {
+    return (
+      <ChatRateLimitErrorCard
+        onRetry={onRetry}
+        canOpenProvidersTab={canOpenProvidersTab}
+      />
+    );
+  }
+
+  const isPlainGenericError =
+    !isAuthError &&
+    !isPlatformError &&
+    !isMCPJamModelLimit &&
+    !canTopUp &&
+    !onTopUp &&
+    !askAdminToTopUp &&
+    !onSignInAndSend &&
+    !onChangeProtocolVersion &&
+    refusalCode !== UPSTREAM_ERROR_PAGE_CODE &&
+    (_statusCode === 500 ||
+      /^internal server error$/i.test(message.trim()) ||
+      /^failed to fetch$/i.test(message.trim()));
+
+  if (isPlainGenericError) {
+    return (
+      <ChatGenericErrorCard
+        message={message}
+        onRetry={onRetry}
+        onResetChat={onResetChat}
       />
     );
   }

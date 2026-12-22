@@ -22,6 +22,8 @@ import {
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { AuthenticationSection } from "@/components/connection/shared/AuthenticationSection";
+import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError } from "@/lib/user-error";
 import { useConfidentialCimdCapability } from "@/hooks/use-confidential-cimd-capability";
 import {
   getConfidentialCimdBlockReason,
@@ -1363,54 +1365,14 @@ function GuestSessionRefusalNotice({
 }
 
 function ConnectionFailureNotice({ error }: { error: string }) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const detailsId = "first-run-connection-error-details";
+  const friendly = formatUserError(
+    error,
+    "Couldn't connect to the server. Check the URL and try again.",
+  );
 
   return (
-    <div
-      className="mt-3 rounded-lg border border-destructive/25 bg-destructive/5 p-3"
-      role="alert"
-    >
-      <div className="flex items-start gap-2.5">
-        <span
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
-          aria-hidden
-        >
-          <AlertCircle className="size-4" strokeWidth={2} />
-        </span>
-        <div className="min-w-0 flex-1 pt-0.5">
-          <p className="text-[12px] leading-4 font-semibold text-card-foreground">
-            Failed to connect to MCP server
-          </p>
-          <Button
-            type="button"
-            variant="ghost"
-            className="mt-1 h-auto gap-1 px-2 py-1 text-[10.5px] font-normal text-foreground"
-            aria-expanded={isExpanded}
-            aria-controls={detailsId}
-            onClick={() => setIsExpanded((current) => !current)}
-          >
-            {isExpanded ? "Hide technical details" : "View technical details"}
-            <ChevronDown
-              className={cn(
-                "size-3 transition-transform",
-                isExpanded && "rotate-180",
-              )}
-              aria-hidden
-            />
-          </Button>
-        </div>
-      </div>
-      {isExpanded ? (
-        <div className="mt-3 border-t border-destructive/15 pt-3">
-          <p
-            id={detailsId}
-            className="break-words font-mono text-[10.5px] leading-[1.5] text-muted-foreground"
-          >
-            {error}
-          </p>
-        </div>
-      ) : null}
+    <div className="mt-3">
+      <ErrorCard error={friendly} density="card" />
     </div>
   );
 }

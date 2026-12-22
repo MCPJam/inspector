@@ -437,17 +437,7 @@ describe("FirstRunOnboardingOverlay", () => {
     expect(
       screen.getByRole("heading", { name: "Set up your server" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Failed to connect to MCP server",
-    );
-    expect(screen.queryByText("Connection refused")).not.toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: "View technical details" }),
-    );
-    expect(screen.getByText("Connection refused")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Hide technical details" }),
-    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Connection refused/i);
     fireEvent.change(screen.getByLabelText("Server URL or command"), {
       target: { value: "   " },
     });
@@ -1198,9 +1188,7 @@ describe("FirstRunOnboardingOverlay", () => {
         bearerToken: "secret-token",
       }),
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Failed to connect to MCP server",
-    );
+    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
   it("keeps authorization in place until a selected bearer token is provided", async () => {
@@ -1410,14 +1398,7 @@ describe("FirstRunOnboardingOverlay", () => {
       screen.getByRole("button", { name: "Connect my own server" })
         .parentElement,
     ).toHaveClass("flex", "justify-center");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Failed to connect to MCP server",
-    );
-    expect(screen.queryByText("Service unavailable")).not.toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: "View technical details" }),
-    );
-    expect(screen.getByText("Service unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/Service unavailable/i);
     fireEvent.click(screen.getByRole("button", { name: "Try demo again" }));
     expect(onConnectDemo).toHaveBeenCalledOnce();
     fireEvent.click(

@@ -74,7 +74,22 @@ export function useCreditTopupReturnFlow({
           clearPendingTopup();
         } catch {
           toast.error(
-            "Credits added, but we couldn't resend your last message. Please send it again."
+            "Credits added, but couldn't resend your last message.",
+            {
+              action: {
+                label: "Send again",
+                onClick: () => {
+                  try {
+                    sendMessage({ text: pending.message });
+                    clearPendingTopup();
+                  } catch {
+                    toast.error(
+                      "Couldn't resend your last message. Send it from the chat box.",
+                    );
+                  }
+                },
+              },
+            },
           );
         }
       }

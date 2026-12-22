@@ -542,13 +542,13 @@ describe("ErrorBox free-tier model refusal", () => {
   });
 });
 
-it("keeps reset and omits upgrade advice when no upgrade action is available", () => {
+it("omits upgrade advice and destructive reset when no upgrade action is available", () => {
   const reset = vi.fn();
   render(<ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp onResetChat={reset} />);
   expect(screen.queryByText(/Upgrade your plan/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Compare plans" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Reset chat" }));
-  expect(reset).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
+  expect(screen.getByText(/Ask an organization admin to add an API key/)).toBeInTheDocument();
 });
 
 describe("ErrorBox declined card", () => {
