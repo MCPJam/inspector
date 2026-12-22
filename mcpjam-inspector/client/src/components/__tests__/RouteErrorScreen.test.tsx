@@ -1,7 +1,8 @@
 import React from "react";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
+import type { ElectronAPI, UpdateStatus } from "@/types/electron";
 
 const { reportCaught, signInMock, track, captureAppSignInReturnPath } =
   vi.hoisted(() => ({
@@ -63,6 +64,22 @@ function renderCrashingRoute() {
   return renderRouteThrowing(new Error("route exploded"));
 }
 
+function desktopUpdater(initial: UpdateStatus) {
+  const update = {
+    getUpdateStatus: vi.fn(async () => initial),
+    onUpdateStatus: vi.fn<ElectronAPI["update"]["onUpdateStatus"]>(),
+    onUpdateError: vi.fn(),
+    removeUpdateStatusListener: vi.fn(),
+    removeUpdateErrorListener: vi.fn(),
+    restartAndInstall: vi.fn(),
+    retryDownload: vi.fn(),
+    relaunchToRetry: vi.fn(),
+  } satisfies ElectronAPI["update"];
+  vi.stubGlobal("isElectron", true);
+  vi.stubGlobal("electronAPI", { update });
+  return update;
+}
+
 /**
  * What `requireProjectRole` raises once it reaches the browser: Convex
  * reconstructs the `ConvexError` on the client from its `data` payload.
@@ -100,7 +117,79 @@ describe("RouteErrorScreen", () => {
     expect(screen.getByText("route exploded")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Go home" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(2);
   });
+
+  it("keeps the desktop recovery actions available while the updater is idle", async () => {
+    const update = desktopUpdater({ kind: "idle" });
+    renderCrashingRoute();
+    await screen.findByTestId("route-error-screen");
+
+    expect(update.getUpdateStatus).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole("button")).toHaveLength(2);
+  });
+
+  it("requests one install for an update downloaded before the crash", async () => {
+    const update = desktopUpdater({ kind: "downloaded", version: "3.33.0" });
+    renderCrashingRoute();
+
+    const relaunch = await screen.findByRole("button", {
+      name: "Relaunch to update",
+    });
+    expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Go home" })).toBeEnabled();
+    fireEvent.click(relaunch);
+    fireEvent.click(relaunch);
+    expect(relaunch).toBeDisabled();
+    expect(update.restartAndInstall).toHaveBeenCalledOnce();
+  });
+
+  it("enables relaunch when a download finishes on the error screen", async () => {
+    const update = desktopUpdater({ kind: "pending", installRequested: false });
+    const { unmount } = renderCrashingRoute();
+    expect(
+      await screen.findByRole("button", { name: "Downloading…" }),
+    ).toBeDisabled();
+
+    const [[notify]] = update.onUpdateStatus.mock.calls;
+    act(() => notify({ kind: "downloaded", version: "3.33.0" }));
+    expect(
+      screen.getByRole("button", { name: "Relaunch to update" }),
+    ).toBeEnabled();
+    expect(update.restartAndInstall).not.toHaveBeenCalled();
+    unmount();
+    expect(update.removeUpdateStatusListener).toHaveBeenCalledOnce();
+  });
+
+  it("shows update failure instructions even when the app shell is gone", async () => {
+    desktopUpdater({
+      kind: "failed",
+      attemptId: "test",
+      reason: "updater_error",
+      action: "instructions",
+    });
+    renderCrashingRoute();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Update failed" }),
+    );
+    expect(
+      await screen.findByText(
+        "Update failed. Quit MCPJam completely, then open it again.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    "skips updates on access refusals (signed in: %s)",
+    async (signedIn) => {
+      const update = desktopUpdater({ kind: "downloaded", version: "3.33.0" });
+      if (!signedIn) authState = { user: null, isLoading: false };
+      renderRouteThrowing(membershipRefusal());
+      await screen.findByRole("button", { name: "Go home" });
+      expect(update.getUpdateStatus).not.toHaveBeenCalled();
+    },
+  );
 
   it("reports the route error exactly once", async () => {
     renderCrashingRoute();
