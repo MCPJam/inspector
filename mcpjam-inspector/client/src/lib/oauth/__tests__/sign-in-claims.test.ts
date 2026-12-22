@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   abandonSignIns,
@@ -10,6 +12,9 @@ import {
   withSignIn,
 } from "../sign-in-claims";
 import { isCanceledSignIn } from "../canceled-sign-ins";
+import { notifySignInPending } from "../sign-in-pending-notice";
+import { PendingSignInDialog } from "@/components/connection/AutoOAuthAuthorizationDialog";
+import { toast } from "@/lib/toast";
 
 vi.mock("@/lib/apis/web/context", () => ({
   tryResolveProjectServer: () => null,
@@ -116,6 +121,26 @@ describe("one sign-in at a time per server", () => {
     await expect(
       openBrowser("mail", "again", { replacesConnect: true }),
     ).resolves.toBe("refused");
+  });
+});
+
+describe("answering a refused attempt", () => {
+  it("reopens the pending sign-in's dialog without a second way to restart", async () => {
+    const info = vi.spyOn(toast, "info").mockReturnValue("");
+    const restart = vi.fn();
+    await openBrowser("mail", "first", { restart });
+    await openBrowser("calendar", "other");
+    render(createElement(PendingSignInDialog));
+    for (const _ of ["mail", "calendar"])
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    act(() => notifySignInPending("calendar"));
+
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("calendar");
+    expect(info).not.toHaveBeenCalled();
+    expect(restart).not.toHaveBeenCalled();
+    info.mockRestore();
   });
 });
 

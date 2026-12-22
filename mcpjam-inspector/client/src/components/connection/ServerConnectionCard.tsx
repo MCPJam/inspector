@@ -43,7 +43,7 @@ import { exportServerApi } from "@/lib/apis/mcp-export-api";
 import { ErrorCard } from "@/components/ui/error-card";
 import { MockMarker } from "./mock/MockMarker";
 import { PendingSignInNotice } from "./PendingSignInNotice";
-import { usePendingSignIns } from "@/lib/oauth/sign-in-claims";
+import { showSignInDialog, usePendingSignIns } from "@/lib/oauth/sign-in-claims";
 import {
   SERVER_CARD_CLASS_NAME,
   SERVER_CARD_INTERACTIVE_CLASS_NAME,
@@ -264,7 +264,6 @@ export function ServerConnectionCard({
     server.connectionStatus === "connecting" ||
     server.connectionStatus === "oauth-flow";
   const pendingSignIn = usePendingSignIns()(server.name);
-  const showSignInStatus = pendingSignIn?.phase === "browser" && !isConnected;
   const isReconnectMenuDisabled =
     isReconnecting || isPendingConnection || Boolean(pendingSignIn);
   useEffect(() => {
@@ -649,33 +648,30 @@ export function ServerConnectionCard({
                 className="flex items-center gap-1.5"
                 onClick={(e) => e.stopPropagation()}
               >
-                {showSignInStatus ? (
-                  <PendingSignInNotice serverName={server.name} />
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
-                    {isPendingConnection ? (
-                      <ConnectionStatusIcon className={iconClassName} />
-                    ) : (
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${indicatorClassName}`}
-                      />
-                    )}
-                    <span>
-                      {/* "(0)" is not information. The count is only worth the
-                          parentheses once something has actually been retried. */}
-                      {!checkQueueState &&
-                      server.connectionStatus === "failed" &&
-                      server.retryCount > 0
-                        ? `${connectionStatusLabel} (${server.retryCount})`
-                        : connectionStatusLabel}
-                    </span>
+                <span className="inline-flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
+                  {isPendingConnection ? (
+                    <ConnectionStatusIcon className={iconClassName} />
+                  ) : (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${indicatorClassName}`}
+                    />
+                  )}
+                  <span>
+                    {/* "(0)" is not information. The count is only worth the
+                        parentheses once something has actually been retried. */}
+                    {!checkQueueState &&
+                    server.connectionStatus === "failed" &&
+                    server.retryCount > 0
+                      ? `${connectionStatusLabel} (${server.retryCount})`
+                      : connectionStatusLabel}
                   </span>
-                )}
+                </span>
 
                 <Switch
                   data-server-card-context-menu-exempt
                   checked={Boolean(checkQueueState) || server.connectionStatus === "connected"}
                   onCheckedChange={(checked) => {
+                    if (!isConnected && showSignInDialog(server.name)) return;
                     track("connection_switch_toggled", {
                       location: "server_connection_card",
                     });
@@ -696,8 +692,13 @@ export function ServerConnectionCard({
                     }
                   }}
                   // Turning a connected server off stays possible while an
-                  // account is being added to it.
-                  disabled={Boolean(pendingSignIn) && !isConnected}
+                  // account is being added to it. A sign-in waiting in the
+                  // browser keeps the switch, which reopens its dialog.
+                  disabled={
+                    pendingSignIn !== undefined &&
+                    pendingSignIn.phase !== "browser" &&
+                    !isConnected
+                  }
                   className="cursor-pointer scale-75"
                 />
 
@@ -901,7 +902,7 @@ export function ServerConnectionCard({
             </div>
           </div>
 
-          {pendingSignIn && !showSignInStatus && server.connectionStatus !== "oauth-flow" && (
+          {pendingSignIn && server.connectionStatus !== "oauth-flow" && (
             <div
               className="mt-3 empty:hidden"
               onClick={(event) => event.stopPropagation()}

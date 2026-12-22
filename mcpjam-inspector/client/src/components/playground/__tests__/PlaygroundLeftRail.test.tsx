@@ -416,7 +416,7 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     expect(screen.getByTestId("multi-server-pane")).toBeInTheDocument();
   });
 
-  it("holds a server that is signing in, and only that one, until Cancel and retry", async () => {
+  it("reopens the pending sign-in, and restarts it only from Cancel and retry", async () => {
     playgroundState.onConnect = vi.fn();
     const openBrowser = vi.fn();
     const signIn = (serverName: string) =>
@@ -446,13 +446,25 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     playgroundState.ensureServersReady.mockImplementation(
       ([name]: string[]) => signIn(name),
     );
-    render(<PlaygroundLeftRail />);
+    render(
+      <>
+        <PlaygroundLeftRail />
+        <PendingSignInDialog />
+      </>,
+    );
     const trigger = () => screen.getByRole("button", { name: "Connect a server" });
     fireEvent.click(trigger());
     fireEvent.click(
       screen.getByRole("button", { name: "Connect stateless-mcp" }),
     );
 
+    const dismiss = () => {
+      expect(screen.getByRole("alertdialog")).toHaveTextContent(
+        "stateless-mcp",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    };
     const tryAgain = () => {
       const connect = screen.getByRole("button", {
         name: "Connect stateless-mcp",
@@ -460,15 +472,18 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
       const row = within(connect.parentElement!).getByText(
         "stateless-mcp",
       ).closest("button")!;
-      expect(connect).toBeDisabled();
-      expect(row).toBeDisabled();
-      fireEvent.click(connect);
-      fireEvent.click(row);
+      for (const control of [connect, row]) {
+        fireEvent.click(control);
+        dismiss();
+      }
       expect(screen.queryByText(/click connect/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByText(/authorizing/i)).toBeNull();
       expect(playgroundState.ensureServersReady).toHaveBeenCalledTimes(1);
       expect(openBrowser).toHaveBeenCalledTimes(1);
     };
     await waitFor(() => expect(openBrowser).toHaveBeenCalled());
+    dismiss();
     tryAgain();
     fireEvent.keyDown(document.activeElement ?? document.body, {
       key: "Escape",
@@ -484,13 +499,12 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
       screen.getByRole("button", { name: "Connect other-mcp" }),
     ).toBeEnabled();
 
-    render(<PendingSignInDialog />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
     await waitFor(() => expect(openBrowser).toHaveBeenCalledTimes(2));
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(
-      screen.getByRole("button", { name: "Connect stateless-mcp" }),
-    ).toBeDisabled();
+    dismiss();
   });
 
   it("keeps the picker open while a retried sign-in connects", async () => {
@@ -525,7 +539,12 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     rerender(<PlaygroundLeftRail />);
 
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByText("Connecting...")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Connecting to stateless-mcp…",
+    );
+    expect(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    ).toBeDisabled();
     expect(screen.queryByTestId("multi-server-pane")).not.toBeInTheDocument();
   });
 

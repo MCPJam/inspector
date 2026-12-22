@@ -239,11 +239,16 @@ export function usePendingSignIns(): typeof getPendingSignIn {
   return useSyncExternalStore(subscribe, () => lookup);
 }
 
-export function showSignInDialog(serverName: string): void {
-  const claim = find(serverName);
-  if (claim?.phase !== "browser") return;
+/**
+ * Bring back the dialog of the sign-in waiting in the browser. False when the
+ * server has none, so the caller can go on to connect.
+ */
+export function showSignInDialog(server: string | ServerRef): boolean {
+  const claim = find(server);
+  if (claim?.phase !== "browser") return false;
   claim.dialogOpen = true;
   publish();
+  return true;
 }
 
 /** Show only the current project's next browser handoff. */

@@ -1,11 +1,11 @@
 import { toast } from "@/lib/toast";
 import {
-  cancelAndRetrySignIn,
   getPendingSignIn,
+  showSignInDialog,
   type PendingSignIn,
 } from "./sign-in-claims";
 
-type PendingServer = Parameters<typeof cancelAndRetrySignIn>[0];
+type PendingServer = Parameters<typeof getPendingSignIn>[0];
 
 export const CANCEL_AND_RETRY_LABEL = "Cancel and retry";
 
@@ -33,17 +33,7 @@ export function signInPendingMessage(server: PendingServer): string {
     : `${name} is still connecting. Try again when it finishes.`;
 }
 
-/** Say why a second sign-in did not start, with the way out when there is one. */
+/** Answer a refused second sign-in with the dialog of the one under way. */
 export function notifySignInPending(server: PendingServer): void {
-  toast.info(
-    signInPendingMessage(server),
-    getPendingSignIn(server)?.phase === "browser"
-      ? {
-          action: {
-            label: CANCEL_AND_RETRY_LABEL,
-            onClick: () => cancelAndRetrySignIn(server),
-          },
-        }
-      : undefined,
-  );
+  if (!showSignInDialog(server)) toast.info(signInPendingMessage(server));
 }

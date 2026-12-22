@@ -8,13 +8,13 @@ import {
 } from "@mcpjam/design-system/popover";
 import { ServerPickerServerList } from "@mcpjam/design-system/server-picker-panel";
 import { AddServerModal } from "@/components/connection/AddServerModal";
-import { PendingSignInNotice } from "@/components/connection/PendingSignInNotice";
 import { getConnectionStatusMeta } from "@/components/connection/server-card-utils";
 import { SearchInput } from "@/components/ui/search-input";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import { track } from "@/lib/analytics";
 import {
   getPendingSignIn,
+  showSignInDialog,
   usePendingSignIns,
 } from "@/lib/oauth/sign-in-claims";
 import {
@@ -96,7 +96,8 @@ export function PlaygroundServerConnectButton({
   }, [open, catalogKnown, names.length, onAddServer]);
 
   const connect = async (name: string) => {
-    if (!ensureServersReady || getPendingSignIn(name)) return;
+    if (!ensureServersReady || showSignInDialog(name)) return;
+    if (getPendingSignIn(name)) return;
     if (inFlight.current && !isInBrowser(inFlight.current.name)) return;
     // The picker disables its server buttons during the handshake.
     searchRef.current?.focus();
@@ -172,12 +173,14 @@ export function PlaygroundServerConnectButton({
               ? { label: "Connecting…", indicatorClassName: "bg-info" }
               : getConnectionStatusMeta(servers[name].connectionStatus),
         onConnect: ensureServersReady ? () => void connect(name) : undefined,
-        disabled: Boolean(signIn),
+        // A sign-in waiting in the browser stays clickable to reopen its dialog.
+        disabled: signIn !== undefined && signIn.phase !== "browser",
       };
     });
-  const signingIn = names.filter((name) => {
+  const connecting = names.filter((name) => {
     const signIn = pendingSignIn(name);
-    return signIn && showsSignInNotice(signIn);
+    if (signIn?.phase === "browser") return false;
+    return name === pendingName || (signIn && showsSignInNotice(signIn));
   });
 
   // A sign-in waiting in the browser holds up only its own server.
@@ -256,19 +259,15 @@ export function PlaygroundServerConnectButton({
               </Button>
             </div>
           ) : null}
-          {signingIn.map((name) => (
-            <div key={name} className="border-t border-border p-3">
-              <PendingSignInNotice serverName={name} showServerName />
-            </div>
-          ))}
-          {pendingName && !signingIn.includes(pendingName) && (
+          {connecting.map((name) => (
             <p
+              key={name}
               role="status"
               className="border-t border-border p-3 text-xs text-muted-foreground"
             >
-              Connecting to {pendingName}…
+              Connecting to {name}…
             </p>
-          )}
+          ))}
           {error && (
             <p
               role="alert"

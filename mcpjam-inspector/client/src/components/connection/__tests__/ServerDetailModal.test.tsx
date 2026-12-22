@@ -13,6 +13,7 @@ import {
   resetSignInsForTests,
   withSignIn,
 } from "@/lib/oauth/sign-in-claims";
+import { PendingSignInDialog } from "../AutoOAuthAuthorizationDialog";
 import type { ListToolsResultWithMetadata } from "@/lib/apis/mcp-tools-api";
 
 const settingsFixture = vi.hoisted(() => ({ available: false, mounts: 0 }));
@@ -1143,9 +1144,28 @@ describe("ServerDetailModal", () => {
     fireEvent.submit(input.closest("form")!);
 
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(
-      screen.getAllByRole("button", { name: /Show sign-in/ }).length,
-    ).toBeGreaterThan(0);
+  });
+
+  it("reopens the pending sign-in from the switch", async () => {
+    const onReconnect = vi.fn();
+    render(
+      <>
+        <ServerDetailModal
+          {...defaultProps}
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          onReconnect={onReconnect}
+        />
+        <PendingSignInDialog />
+      </>,
+    );
+    await act(() => openSignIn("test-server"));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Server connection" }));
+
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+    expect(onReconnect).not.toHaveBeenCalled();
   });
 
   it("does not submit when Enter is pressed in overview", () => {
