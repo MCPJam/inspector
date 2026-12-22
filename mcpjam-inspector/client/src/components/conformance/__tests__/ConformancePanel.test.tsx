@@ -6902,7 +6902,7 @@ it.each(["lands", "fails"])(
       if (outcome === "fails") {
         await act(async () => save.reject(new Error("offline")));
         expect(error).toHaveBeenCalledWith(
-          "Could not save the run timeout. Try again.",
+          "Couldn't save the run timeout. Try again.",
         );
         // Not saved, so the next run is back on the default.
         await runToCompletion();
