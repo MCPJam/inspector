@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LimitRefusal } from "@/shared/limit-refusal";
 import { CooldownRetryButton } from "../CooldownRetryButton";
 import { LimitNotice, showLimitToast } from "../LimitNotice";
+import { resolveOwnerLimitRequestKind } from "../use-limit-notice-actions";
 import { toast } from "@/lib/toast";
 
 vi.mock("@/lib/toast", () => ({
@@ -108,5 +109,48 @@ describe("LimitNotice ask_owner confirmation", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Request sent" })).toBeInTheDocument(),
     );
+  });
+
+  it("maps declined card, spend limit, free/plan limit, and paid credits to distinct request kinds", () => {
+    expect(resolveOwnerLimitRequestKind(declinedCardRefusal, "pro")).toBe("update_card");
+    expect(
+      resolveOwnerLimitRequestKind(
+        {
+          version: 2,
+          code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+          category: "spend_budget",
+          title: "Spend limit reached",
+          summary: "Organization hit spend limit.",
+          recovery: { version: 2, primaryAction: "contact_support", actor: "owner_or_admin" },
+        },
+        "pro",
+      ),
+    ).toBe("spend_limit");
+    expect(
+      resolveOwnerLimitRequestKind(
+        {
+          version: 2,
+          code: "INSUFFICIENT_CREDITS",
+          category: "credits",
+          title: "Out of MCPJam credits",
+          summary: "Out of credits.",
+          recovery: { version: 2, primaryAction: "upgrade_plan", actor: "owner_or_admin" },
+        },
+        "free",
+      ),
+    ).toBe("upgrade");
+    expect(
+      resolveOwnerLimitRequestKind(
+        {
+          version: 2,
+          code: "INSUFFICIENT_CREDITS",
+          category: "credits",
+          title: "Out of MCPJam credits",
+          summary: "Out of credits.",
+          recovery: { version: 2, primaryAction: "buy_credits", actor: "owner_or_admin" },
+        },
+        "pro",
+      ),
+    ).toBe("credits");
   });
 });
