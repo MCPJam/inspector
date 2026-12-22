@@ -63,7 +63,8 @@ describe("shared settings surfaces", () => {
         new AbortController().signal,
       );
     });
-    expect(screen.getByText(/"count": 0/)).toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "Approve settings action" }))
+      .toHaveTextContent('"count": 0');
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(await answer).toBe(true);

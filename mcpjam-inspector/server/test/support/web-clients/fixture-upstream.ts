@@ -19,11 +19,13 @@ export type UpstreamReceipt = {
   id?: string | number | null;
   params?: Record<string, unknown>;
   headers: IncomingHttpHeaders;
+  reply?: string;
 };
 
 export type FixtureUpstream = {
   url: string;
   received: UpstreamReceipt[];
+  oneUseReplies?: boolean;
   /** Every request's method and path, MCP or not: what reached this origin. */
   requests: string[];
   close(): Promise<void>;
@@ -55,12 +57,13 @@ export async function startFixtureUpstream(): Promise<FixtureUpstream> {
       method: string;
       params?: Record<string, unknown>;
     };
-    received.push({
+    const observation: UpstreamReceipt = {
       method: body.method,
       id: body.id,
       params: body.params,
       headers: request.headers,
-    });
+    };
+    received.push(observation);
     if (body.id === undefined) {
       response.writeHead(202).end();
       return;
@@ -78,8 +81,9 @@ export async function startFixtureUpstream(): Promise<FixtureUpstream> {
           return { tools: [ECHO_TOOL] };
         case "tools/call": {
           const args = (body.params?.arguments ?? {}) as { message?: unknown };
+          observation.reply = fixture.oneUseReplies ? crypto.randomUUID() : `echo: ${String(args.message)}`;
           return {
-            content: [{ type: "text", text: `echo: ${String(args.message)}` }],
+            content: [{ type: "text", text: observation.reply }],
           };
         }
         default:
@@ -118,7 +122,7 @@ export async function startFixtureUpstream(): Promise<FixtureUpstream> {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return {
+  const fixture: FixtureUpstream = {
     url: `http://127.0.0.1:${port}/mcp`,
     received,
     requests,
@@ -127,4 +131,5 @@ export async function startFixtureUpstream(): Promise<FixtureUpstream> {
         server.close((error) => (error ? reject(error) : resolve())),
       ),
   };
+  return fixture;
 }

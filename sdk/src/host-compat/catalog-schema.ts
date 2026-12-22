@@ -15,6 +15,7 @@ import { extensionProbeResultSchema } from "./extension-probe-result.js";
  *  - Enum widening is absorbed rather than fatal: unknown display modes are
  *    filtered out; an unknown `provenance` falls back to `assumed` (weakest
  *    trust); an unknown `widgetDisplayModeRequests` reads as unset.
+ *  - Skip hosts requiring a newer harness rather than running a default one.
  *  - Anything else unparseable fails the WHOLE parse — callers fall back to
  *    the bundled catalog, never partially apply a fetched one.
  */
@@ -271,8 +272,26 @@ const hostCatalogHostSchema = z.intersection(
   hostConfigTemplateSchema
 );
 
+const knownHarnesses = new Set<string>(HARNESS_IDS);
+
+function requiresUnknownHarness(host: unknown): boolean {
+  return (
+    typeof host === "object" &&
+    host !== null &&
+    "harness" in host &&
+    typeof host.harness === "string" &&
+    host.harness.trim().length > 0 &&
+    !knownHarnesses.has(host.harness)
+  );
+}
+
 export const hostCompatCatalogSchema = z.object({
-  hostsById: z.record(z.string(), hostCatalogHostSchema),
+  hostsById: z.preprocess((hosts) => {
+    if (!hosts || typeof hosts !== "object" || Array.isArray(hosts)) return hosts;
+    return Object.fromEntries(
+      Object.entries(hosts).filter(([, host]) => !requiresUnknownHarness(host))
+    );
+  }, z.record(z.string(), hostCatalogHostSchema)),
 });
 
 /** The wire envelope around a catalog document. `source` is annotated by the

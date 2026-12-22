@@ -82,7 +82,8 @@ export function computeIterationResult(
   | "setup_failed"
   | "skipped"
   | "left_recording" {
-  if (iteration.incompleteSkillListing && iteration.status === "setup_failed")
+  if (iteration.status === "setup_failed" &&
+      (iteration.incompleteSkillListing || iteration.result === "pending"))
     return "setup_failed";
   // Ahead of the reported verdict, as the backend's fold reads it: the run
   // left its recorded script before failing, so its stored `failed` is not a

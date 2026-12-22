@@ -243,21 +243,21 @@ Plus shared connection flags.
 
 ## `events` commands
 
-MCP Events (triggers), pinned to the working-group draft `draft@28ec35e`. See [MCP Events](/cli/events) for the guide.
+MCP Events (triggers), supporting Events Beta (`beta@c77b843`, SEP-3415), the legacy working-group draft (`draft@28ec35e`), and ChatGPT (`chatgpt@2026-11-05`). See [MCP Events](/cli/events) for the guide.
 
 Every `events` command uses the shared connection flags, plus:
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--profile <profile>` | `draft` | Rulebook the run is judged by: `draft` (`draft@28ec35e`) or `chatgpt` (`chatgpt@2026-11-05`). Decides the usable delivery modes and the default `ttlMs`. |
+| `--profile <profile>` | negotiated | Rulebook the run is judged by: `beta` (`beta@c77b843`), `draft` (`draft@28ec35e`), or `chatgpt` (`chatgpt@2026-11-05`). Without `--profile`, defaults to `beta` when the server declares `capabilities.extensions["io.modelcontextprotocol/events"]` on `2026-07-28`, otherwise `draft`. Decides the usable delivery modes, wire format, and default `ttlMs`. |
 | `--protocol-version <version>` | SDK default | Pin the MCP protocol version (e.g. `2026-07-28`). HTTP targets only; not with `--host`. |
-| `--force` | off | Send `events/*` even though the server did not declare `capabilities.events`. Without it such a server exits `2` with `EVENTS_NOT_DECLARED`. |
+| `--force` | off | Send `events/*` even though the server did not declare the selected Events capability (`capabilities.extensions["io.modelcontextprotocol/events"]` for `beta`, or `capabilities.events` for `draft` and `chatgpt`). Without it such a server exits `2` with `EVENTS_NOT_DECLARED`. |
 | `--host <id>` | | Connect as this host. Mutually exclusive with `--client-capabilities`. |
 | `--retries <count>` / `--retry-delay-ms <ms>` | `0` | Retry transient connection failures |
 
 ### `events list`
 
-No extra flags. Prints `{support, rawCapabilities, profile, events}`; `support` and `rawCapabilities` come from the raw handshake, and `events` holds every page of `events/list`.
+No extra flags. Prints `{support, rawCapabilities, protocolVersion, profile, events}` (`protocolVersion` when observed); `support` and `rawCapabilities` come from the raw handshake, and `events` holds every page of `events/list`.
 
 ### `events poll <name>`
 
@@ -278,6 +278,8 @@ Streams journal entries as NDJSON on stdout, one per line: `{seq, kind, origin, 
 | `--mode <mode>` | `push` (`events/stream`), `poll` or `webhook`. Default: `webhook` when a receiver flag (`--public-url`, `--listen`, `--insecure-local-receiver`) is given, otherwise `push` if the event offers it, otherwise `poll`. |
 | `--duration <seconds>` | Stop after this many seconds |
 | `--max-events <n>` | Stop after this many delivered events |
+| `--ttl <seconds>` | Webhook mode only: requested subscription lifetime in seconds (default `600`). Cannot be combined with `--no-expiry`. |
+| `--no-expiry` | Webhook mode only: request no expiry (`ttlMs: null`). Cannot be combined with `--ttl`. |
 | `--cursor <cursor>` | Start from this cursor (default `null`, start from now) |
 | `--max-age-ms <ms>` | `maxAgeMs` sent with the poll, stream or subscribe request |
 | `--listen <host:port>` | Webhook mode: where the local receiver listens (default `127.0.0.1:0`) |
@@ -293,7 +295,7 @@ Sends one `events/subscribe` for a receiver you run yourself and prints the resu
 | `--callback-url <url>` | Your receiver's `https` callback URL (required) |
 | `--event-args <json>` | Event arguments (default `{}`) |
 | `--secret-file <path>` | Read the webhook secret from this file. If the file is missing or empty, a new secret is generated and written there with mode `0600`. The secret is never printed. |
-| `--ttl-ms <ms>` | Requested lifetime. Default: the profile's (`draft`: one hour; `chatgpt`: omitted) |
+| `--ttl-ms <ms>` | Requested lifetime. Default: the profile's (`beta` and `draft`: one hour; `chatgpt`: omitted) |
 | `--no-expiry` | Request no expiry (`ttlMs: null`) |
 | `--cursor <cursor>` | Replay from this cursor (default `null`) |
 | `--max-age-ms <ms>` | `maxAgeMs` for the request |
@@ -597,13 +599,13 @@ mcpjam test .mcpjam/evals/example.yaml --case c_reads_a_note --reporter junit-xm
 | `--case <id>` | every enabled case | Run only this exact case id. Repeatable. |
 | `--server <name=url>` | | Bind a target server to an HTTP(S) URL. Repeatable. Split on the first `=`; duplicate or unknown names are usage errors. |
 | `--mcp-config <path>` | | Explicit MCP JSON config, consulted before `./.mcp.json` and `./.mcpjam/mcp.json`. A missing or invalid file fails setup. |
-| `--host <template>` | none | Emulate one host template's handshake and settings. Never launches the real client. |
+| `--host <template>` | app default client | Emulate one host template's handshake and settings. Never launches the real client. When omitted, cases run on the app's default client (temperature `0.7` unless the file sets one). |
 | `--inference <mode>` | `auto` | `auto`, `byok` or `mcpjam`. |
 | `--allow-approximated <case>` | | Approve an `approximated` imported case for this run. Repeatable; requires `--approval-reason`. |
 | `--approval-reason <text>` | | 1–500 characters. |
 | `--concurrency <n>` | `1` | Iterations of one case in flight at once. |
-| `--iteration-timeout <ms>` | `120000` | Per-iteration execution timeout. |
-| `--max-steps <n>` | `10` | Model steps per prompt. |
+| `--iteration-timeout <ms>` | `600000` | Per-iteration execution timeout (10 minutes default, up to `7200000` ms / 2 hours; larger values exit `2`). |
+| `--max-steps <n>` | ignored | Accepted for compatibility and ignored with a warning in the report; `mcpjam test` runs on the app's eval engine, which allows up to 20 model steps per turn. |
 | `--reporter <format>` | | `json-summary`, `junit-xml` or `html` document on stdout. |
 | `--out <path>` | | Write the report atomically (the `--reporter` format, else JSON). |
 | `--api-key`, `--api-url`, `--api-header`, `--project` | | MCPJam-hosted inference only; resolved only when a case needs it. |
@@ -2718,16 +2720,18 @@ Omit `--session` to start a conversation; pass the `sessionId` the command retur
 
 ### `cloud sessions show`
 
-Print a session's metadata and a window of its raw messages. Message `index` values are **absolute transcript positions**: the same indices `cloud sessions trace` spans reference, so the two outputs join on that number.
+Print a session's metadata and all of its raw messages. By default the CLI reads every page of the transcript, through the final reply. Message `index` values are **absolute transcript positions**: the same indices `cloud sessions trace` spans reference, so the two outputs join on that number.
 
 A transcript that could not be read reports `transcriptUnavailable: true` and a `null` `messageCount`; never `0`, which would claim the conversation is empty.
 
 | Flag | Description |
 |------|-------------|
 | `--session <sessionId>` | The session to read (required) |
-| `--after-message <index>` | Start the window at this absolute transcript index |
-| `--limit <n>` | Messages to return (1–200) |
+| `--after-message <index>` | Return one window starting at this absolute transcript index |
+| `--limit <n>` | Return one window of this many messages (1–200) |
 | `--project <id-or-name>` | Optional project scope; a session in another project answers not-found |
+
+With `--after-message` or `--limit`, the CLI returns a single window. When more messages remain, it writes `More messages available. Continue with --after-message <n>.` to stderr.
 
 ### `cloud sessions trace`
 
@@ -2861,7 +2865,7 @@ When `MCPJAM_API_KEY` is set to an active `sk_` key, `logout` prints a warning t
 |------|---------|
 | `0` | Success / all checks passed |
 | `1` | Command ran but reported a failure |
-| `2` | Invalid arguments or configuration. Also `events` commands against a server that did not declare `capabilities.events` (`EVENTS_NOT_DECLARED`, unless `--force`), and `events watch` when no delivery mode fits both the event and the profile |
+| `2` | Invalid arguments or configuration. Also `events` commands against a server that did not declare the selected Events capability (`capabilities.extensions["io.modelcontextprotocol/events"]` for `beta`, or `capabilities.events` for `draft` and `chatgpt`; `EVENTS_NOT_DECLARED`, unless `--force`), and `events watch` when no delivery mode fits both the event and the profile |
 | `3` | `oauth conformance`, `oauth conformance-suite`, `tasks conformance`, and `events conformance`: the run was incomplete; nothing failed, but applicable checks could not run, so it is neither a pass nor a spec violation |
 | `6` | `tasks watch` only: the task needs input this run could not answer. Answer it with `tasks update`, or re-run with `--interactive` in a TTY |
 | `7` | `tasks watch` only: `--duration-ms` elapsed before the task reached a terminal status |

@@ -82,7 +82,9 @@ describe("CaniuseComparePage", () => {
       rerender(<TestPage announcement={false} />);
       expect(screen.getByText("elicitation", { exact: true, selector: ".caniuse-prompt span" })).toBeVisible();
       expect(matrixSearch()).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Skip intro" })).toBeNull();
+      const skip = screen.getByRole("button", { name: "Skip intro" });
+      act(() => skip.focus());
+      expect(skip).toHaveFocus();
       act(() => vi.advanceTimersByTime(1400));
       expect(screen.getByText("MCP Apps", { exact: true, selector: ".caniuse-prompt span" })).toBeVisible();
       fireEvent.focus(matrixSearch());
@@ -94,6 +96,23 @@ describe("CaniuseComparePage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(["ArrowRight", "Escape", "click"])("skips the intro with %s", async (action) => {
+    vi.resetModules();
+    const { CaniuseComparePage: FreshPage } = await import("../CaniuseComparePage");
+    render(
+      <MemoryRouter initialEntries={["/compare"]}>
+        <FreshPage />
+      </MemoryRouter>,
+    );
+    const skip = screen.getByRole("button", { name: "Skip intro" });
+    expect(fireEvent.keyDown(window, { key: "ArrowRight", altKey: true })).toBe(true);
+    expect(skip).toBeVisible();
+    if (action === "click") fireEvent.click(skip);
+    else expect(fireEvent.keyDown(window, { key: action })).toBe(false);
+    expect(skip).not.toBeInTheDocument();
+    expect(fireEvent.keyDown(window, { key: "ArrowRight" })).toBe(true);
   });
 
   it("fades the intro out after its last prompt", async () => {

@@ -48,6 +48,7 @@ export type SessionNote = {
 };
 
 export type Finding = {
+  decidedAt?: number;
   _id: string;
   status: "proposed" | "accepted" | "dismissed" | "merged";
   source: "pipeline" | "agent" | "member";
@@ -71,6 +72,12 @@ export type Suggestion = {
 
 export type RunKind = "eval";
 export type RunArgs = { runKind: RunKind; runId: string };
+
+export const decisionStatus = makeFunctionReference<
+  "mutation",
+  { projectId: string; suiteId: string; runId: string; findingId: string; decidedAt?: number },
+  { status: "stale" } | { status: "proposed" | "accepted" | "dismissed"; findingId: string }
+>("reviewQueue:decisionStatus");
 
 export const getQueue = makeFunctionReference<
   "query",

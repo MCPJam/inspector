@@ -140,6 +140,7 @@ from .conformance import (
     to_conformance_report,
 )
 from .elicitation import select_elicitation_form_schema
+from .eval_run_events import EvalRunEvent, OnEvent
 from .evaluators import assertion, evaluator, judge
 from .events import (
     EventsConformanceReceiver,
@@ -198,6 +199,7 @@ __all__ = [
     "Driver",
     "DriverError",
     "DriverExitedError",
+    "EvalRunEvent",
     "DriverNotFoundError",
     "DriverProtocolError",
     "DriverTimeoutError",
@@ -259,6 +261,7 @@ __all__ = [
     "NodeVersionError",
     "NotInitializedError",
     "OAuthClientProvider",
+    "OnEvent",
     "OAuthConformanceSuite",
     "OAuthConformanceTest",
     "OAuthProfileV1",

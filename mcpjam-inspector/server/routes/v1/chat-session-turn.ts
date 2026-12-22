@@ -134,6 +134,7 @@ import { isBedrockModelId, type ModelProvider } from "@/shared/types";
 import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import {
+  aiRefusalRouteError,
   asAiRefusalRouteError,
   asHarnessAiRefusalRouteError,
 } from "../../utils/ai-refusal-route-error.js";
@@ -164,6 +165,11 @@ import { logger } from "../../utils/logger.js";
 import { markRuntimeSecretsDelivered } from "../../utils/harness/runtime-secrets.js";
 import { resolveBrowserSecrets } from "../../utils/secrets/browser-secrets.js";
 import { environmentTurnSkills } from "../../services/environments/live-turn-skills.js";
+import {
+  admitPresentedTools,
+  noScreenPresentation,
+  presentsClient,
+} from "../../services/no-screen-presentation.js";
 import type { BoxSkillsResult } from "../../utils/harness/box-skills-writer.js";
 import {
   reportBoxSkillsDelivered,
@@ -1276,6 +1282,14 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     }
 
     // --- Target + model ---------------------------------------------------
+    // Read once per turn, beside the target: the API keeps no session state
+    // where the flag could be kept (HARN-266).
+    const presenting = startEarly(() =>
+      presentsClient("api", authHeader, {
+        chatSessionId: runtimeChatSessionId,
+        turnId: leaseTurnId,
+      }),
+    );
     const target = await resolveChatSessionEnvironment(
       client,
       projectId,
@@ -1290,6 +1304,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       // than running on to its own timeout after the caller has gone.
       { authHeader, signal: abortController.signal, capabilities },
     );
+    // A bare server list carries no client, so it keeps the SDK's defaults.
+    const presentation = (await takeEarly(presenting))
+      ? noScreenPresentation("api", target.host?.runtimeConfig)
+      : undefined;
     // A host-only turn deliberately pins NOTHING here. Pinning the resolved
     // server set would look like a convenience and behave like a trap twice
     // over: a bare continuation would then have a target, run the emulated
@@ -1577,9 +1595,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
             }
           : {}),
       };
-      const eligible = resolveHostTools(
-        { builtInToolIds: ["browser"] },
-        context,
+      const eligible = admitPresentedTools(
+        presentation,
+        resolveHostTools({ builtInToolIds: ["browser"] }, context),
       );
       if (eligible && Object.keys(eligible).length) {
         browser = await openConversationBrowser({
@@ -1607,9 +1625,12 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           logScope: "v1-session-browser",
         }));
         const browserTools =
-          resolveHostTools(
-            { builtInToolIds: ["browser"] },
-            { ...context, browserSessionHandle: browserHandle },
+          admitPresentedTools(
+            presentation,
+            resolveHostTools(
+              { builtInToolIds: ["browser"] },
+              { ...context, browserSessionHandle: browserHandle },
+            ),
           ) ?? {};
         builtInTools = wrapBrowserToolsForEvidence(browserTools, {
           turnId: leaseTurnId,
@@ -1700,6 +1721,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
               serverNames: connectableSelection.map((entry) => entry.name ?? entry.id),
             }
           : {}),
+        clientCapabilities: presentation?.clientCapabilities,
       },
       connectionSchema,
       {
@@ -1717,7 +1739,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         // verified read path in `server-skills.ts`. Without the declaration
         // the extension can never be active: the model is handed none of a
         // server's skills, so a server that serves skills is
-        // indistinguishable from one that does not.
+        // indistinguishable from one that does not. A presented client's own
+        // set replaces these defaults, as it does on every surface.
         advertiseSkillsExtension: true,
       },
     );
@@ -2288,6 +2311,15 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         c.get("mcpjamOrganizationId"),
       );
       if (trialRefusal) return v1Error(c, "FORBIDDEN", message, trialRefusal);
+      // A later model step can also be refused after earlier tools ran.
+      // Preserve the turn lease when surfacing the stream's refusal.
+      if (
+        lastEngineError?.infra?.source === "backend_model" &&
+        lastEngineError.httpStatus === 400 &&
+        lastEngineError.code === "capability_missing"
+      ) {
+        throw aiRefusalRouteError(lastEngineError.code, message);
+      }
       const refusal = asHarnessAiRefusalRouteError(
         message,
         lastEngineError?.infra,
@@ -2646,6 +2678,7 @@ const connectionSchema = z.object({
   projectId: z.string().min(1),
   serverIds: z.array(z.string().min(1)),
   serverNames: z.array(z.string()).optional(),
+  clientCapabilities: z.record(z.string(), z.unknown()).optional(),
 });
 
 /** Flatten this turn's assistant output to text. */

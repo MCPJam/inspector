@@ -3,6 +3,7 @@ import { jsonChildPath } from "./json-tree-path";
 import { ChevronRight, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { copyToClipboard } from "@/lib/clipboard";
+import { PayloadString } from "./payload-string";
 import { TruncatableString } from "./truncatable-string";
 
 // Progressive rendering constants
@@ -476,12 +477,11 @@ function JsonTreeNodeInner({
     }
 
     if (typeof value === "string") {
-      const displayValue = JSON.stringify(value);
       if (collapseStringsAfterLength !== undefined) {
         return (
           <TruncatableString
             value={value}
-            displayValue={displayValue}
+            displayValue={JSON.stringify(value)}
             maxLength={collapseStringsAfterLength}
             onCopy={onCopy}
           />
@@ -489,7 +489,7 @@ function JsonTreeNodeInner({
       }
       return (
         <CopyableValue path={path} value={value} onCopy={onCopy}>
-          <span className="json-string">{displayValue}</span>
+          <PayloadString value={value} path={path} keyName={keyName} />
         </CopyableValue>
       );
     }

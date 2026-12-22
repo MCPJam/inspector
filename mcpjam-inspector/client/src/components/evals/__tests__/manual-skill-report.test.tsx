@@ -1,11 +1,15 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { ManualSkillReport } from "../manual-skill-report";
 
 const saved = new Map<string, unknown>();
 vi.mock("@/hooks/use-soft-query", () => ({
-  useSoftQuery: (_: string, args: { runId: string }) => ({
-    data: saved.get(args.runId),
+  useSoftQuery: (query: string, args: { runId: string }) => ({
+    data: saved.get(
+      query.endsWith(":getEvalSkillEvidence")
+        ? JSON.stringify(args)
+        : args.runId,
+    ),
   }),
 }));
 
@@ -35,6 +39,38 @@ function report(manifestDigest: string, discovery = "complete") {
     ],
   };
 }
+
+it("loads only the selected Journey turn's saved file versions and reads", async () => {
+  saved.set("journey", report("first"));
+  saved.set(
+    JSON.stringify({
+      runId: "journey",
+      iterationId: "iteration",
+      serverId: "id",
+      turnIndex: 0,
+    }),
+    {
+      skills: [
+        {
+          uri: "skill://same",
+          files: [
+            { uri: "routing.md", digest: "saved-version" },
+            { uri: "notes.md", digest: "another-version" },
+          ],
+        },
+      ],
+      reads: [
+        { skillUri: "skill://same", uri: "routing.md", status: "verified" },
+      ],
+    },
+  );
+  render(<ManualSkillReport runId="journey" journey />);
+  expect(screen.queryByText("saved-version")).toBeNull();
+  fireEvent.click(screen.getByText("Saved files and reads"));
+  expect(await screen.findByText("saved-version")).toBeTruthy();
+  expect(screen.getByText("routing.md · verified")).toBeTruthy();
+  expect(screen.getByText("notes.md · No recorded read")).toBeTruthy();
+});
 
 it("compares saved revisions without replacing the first observation", () => {
   saved.set("original", report("alpha"));
@@ -98,11 +134,16 @@ it.each(["beta", ""])(
       ...report(secondRevision).turns[0],
       iterationId: "another-iteration",
     };
-    saved.set("original", { ...report("alpha"), turns: [firstTurn, secondTurn] });
+    saved.set("original", {
+      ...report("alpha"),
+      turns: [firstTurn, secondTurn],
+    });
     saved.set("repeat", { ...report("alpha"), turns: [secondTurn, firstTurn] });
     render(<ManualSkillReport baseRunId="original" runId="repeat" />);
 
-    expect(screen.getByText(/Skill revisions varied within a run/)).toBeTruthy();
+    expect(
+      screen.getByText(/Skill revisions varied within a run/),
+    ).toBeTruthy();
     expect(screen.queryByText(/Same skill revisions/)).toBeNull();
     expect(screen.getAllByText("alpha")).toHaveLength(2);
   },
