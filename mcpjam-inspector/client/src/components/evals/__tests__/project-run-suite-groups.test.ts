@@ -4,6 +4,8 @@ import {
   projectRunRollup,
   suiteRollupRows,
 } from "../project-run-suite-groups";
+import { runMetricsFromIterations } from "../run-metrics";
+import type { EvalIteration } from "../types";
 import type { ProjectRunRow } from "../project-runs-table";
 import type { ProjectRunHistoryDetail } from "../use-project-run-history";
 
@@ -30,6 +32,18 @@ const detail = (
 });
 
 describe("project suite grouping", () => {
+  it.each(["iterations", "metrics"])("keeps setup failures out of persisted history from %s", source => {
+    const rows = [row("one", "suite", 1)];
+    const setup = { _id: "setup", status: "setup_failed", result: "pending", resultSource: "reported", actualToolCalls: [] } as EvalIteration;
+    const pass = { ...setup, _id: "passed", status: "completed", result: "passed" } satisfies EvalIteration;
+    const rollup = (items: EvalIteration[]) => projectRunRollup(rows, new Map([
+      ["one", { ...detail("one", 2, 1), ...(source === "metrics"
+        ? { metrics: runMetricsFromIterations(items) } : { iterations: items }) }],
+    ]));
+    expect(rollup([setup, pass])).toMatchObject({ passed: 1, total: 1, passRate: 100 });
+    expect(rollup([setup])).toMatchObject({ passed: 0, total: 0, passRate: null });
+  });
+
   it("keeps same-named suites and coincident launch IDs distinct, newest first", () => {
     const rows = [
       row("old", "a", 1),

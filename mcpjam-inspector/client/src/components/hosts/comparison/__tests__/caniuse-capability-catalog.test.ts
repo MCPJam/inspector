@@ -23,6 +23,27 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("preserves the model filter URL and reads widget results independently", () => {
+    const model = hostConfigField("respectToolVisibility");
+    const widget = hostConfigField("blockModelOnlyCalls");
+    expect(getCaniuseCapabilityForField(model)?.slug).toBe("respect-tool-visibility");
+    expect(PUBLIC_CAN_I_USE_FIELDS).toContain(widget);
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const config = Object.values(subjects)[0]!.config;
+    expect(publicCaniuseFieldsWithData(subjects)).toContain(widget);
+    expect(getCaniuseSupportLevel(widget, config)).toBe("untested");
+    expect(widget.read(emptyHostConfigInputV2())).toBe(true);
+    for (const value of [true, false]) {
+      const measured = {
+        ...config,
+        respectToolVisibility: !value,
+        mcpProfile: { profileVersion: 1 as const, apps: { blockModelOnlyCalls: value } },
+      };
+      expect(getCaniuseSupportLevel(widget, measured)).toBe(value ? "supported" : "neutral");
+      expect(model.read(measured)).toBe(!value);
+    }
+  });
+
   it("publishes both context directions and only reports measured delivery", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     const acceptance = hostConfigField("appsCap.updateModelContext");
@@ -249,6 +270,7 @@ describe("caniuse capability catalog", () => {
       getCaniuseSupportLevel(hostConfigField("appsCap.toolInputPartial"), catalogRow)
     ).toBe("supported");
     for (const id of [
+      "blockModelOnlyCalls",
       "appsCap.toolCancelled",
       "appsCap.widgetDisplayModeRequests",
       "modelVisibleMcpToolResults.directContent.image",

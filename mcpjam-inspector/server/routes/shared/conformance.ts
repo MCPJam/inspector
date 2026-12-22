@@ -319,14 +319,18 @@ export async function runLocalDirectoryReadiness(input: {
 // ── Tasks ───────────────────────────────────────────────────────────────
 
 export async function runTasksConformance({
+  taskStep,
   protocolVersion,
   ...serverConfig
 }: MCPTasksConformanceConfig &
   ConformanceDeadlineInput & {
+    taskStep?: { resume?: import("@mcpjam/sdk").TaskPollCursor };
     protocolVersion?: McpProtocolVersion;
   }): Promise<{ result: MCPTasksConformanceResult }> {
   const deadline = createConformanceDeadline(serverConfig);
   try {
+    deadline.signal.throwIfAborted();
+    const budget = serverConfig.remainingRunTimeoutMs ?? (serverConfig.runTimeoutSeconds && serverConfig.runTimeoutSeconds * 1000);
     const test = new MCPTasksConformanceTest({
       ...pinSuiteVersion(serverConfig, protocolVersion),
       signal: deadline.signal,
@@ -334,10 +338,15 @@ export async function runTasksConformance({
         serverConfig.baseFetch ?? createConformanceFetch("MCP server"),
         deadline.signal,
       ),
+      ...(budget ? {
+        pollTimeoutMs: Math.min(serverConfig.pollTimeoutMs ?? budget, budget),
+        timeout: Math.min(serverConfig.timeout ?? 10_000, 10_000, budget),
+      } : {}),
       // The browser counts the whole run once; a Tasks group request must not.
       __suppressTelemetry: true,
     });
-    const result = await test.run();
+    // A stdio task lives in the child process. Keep that connection alive for the group.
+    const result = taskStep && !("command" in serverConfig) ? await test.runStep(taskStep.resume) : await test.run();
     deadline.signal.throwIfAborted();
     return { result };
   } finally {

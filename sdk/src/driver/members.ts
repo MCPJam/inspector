@@ -65,7 +65,7 @@ export const memberClassifications = {
     static: {} satisfies Statics<typeof MCPAppsConformanceSuite>,
   },
   MCPTasksConformanceTest: {
-    instance: { run: PYTHON } satisfies Classified<MCPTasksConformanceTest>,
+    instance: { run: PYTHON, runStep: "app-internal" } satisfies Classified<MCPTasksConformanceTest>,
     static: {} satisfies Statics<typeof MCPTasksConformanceTest>,
   },
   EventsCoordinator: {
@@ -314,6 +314,7 @@ export const memberClassifications = {
       removeNotificationHandler: UNDOCUMENTED,
       removeServer: UNDOCUMENTED,
       respondToElicitation: UNDOCUMENTED,
+      restrictToolCalls: UNDOCUMENTED,
       setElicitationCallback: UNDOCUMENTED,
       setElicitationHandler: UNDOCUMENTED,
       setLoggingLevel: UNDOCUMENTED,

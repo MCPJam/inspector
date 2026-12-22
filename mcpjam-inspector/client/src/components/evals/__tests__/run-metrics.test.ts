@@ -68,6 +68,14 @@ function serverMetrics(partial: Partial<EvalRunMetrics> = {}): EvalRunMetrics {
 }
 
 describe("runMetricsFromIterations", () => {
+  it("keeps explicit failed verdicts while excluding an ungraded setup failure", () => {
+    const rows = ["pending", "failed"] as const;
+    const metrics = runMetricsFromIterations(rows.map(result =>
+      iteration({ status: "setup_failed", resultSource: "reported", result }),
+    ));
+    expect(metrics.results).toMatchObject({ pending: 0, failed: 1, setupFailed: 1 });
+  });
+
   // Same scenario as the backend fold's test (`convex/__tests__/
   // evalRunMetrics.test.ts`): the two sides must count alike.
   it("maps results the way the backend fold does", () => {

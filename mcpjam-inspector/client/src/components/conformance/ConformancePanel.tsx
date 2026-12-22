@@ -306,6 +306,7 @@ export function ConformanceContent({
   // The public score page shares this run state and score calculation.
   const snapshot = useConformanceRun({
     server,
+    taskTarget:persist?.serverId ? {projectId:persist.projectId,serverId:persist.serverId} : undefined,
     initialVersionPin,
     initialResolvedProtocolVersion,
     selection,

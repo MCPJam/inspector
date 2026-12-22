@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import type { ListToolsResultWithMetadata } from "@/lib/apis/mcp-tools-api";
 import { ScrollableJsonView } from "@/components/ui/json-editor";
 import type { Tool } from "@modelcontextprotocol/client";
@@ -73,9 +74,11 @@ export function ServerInfoToolsMetadataContent({
                               : "bg-muted/50"
                           }`}
                         >
-                          {typeof value === "object"
-                            ? JSON.stringify(value, null, 2)
-                            : String(value)}
+                          {typeof value === "object" ? (
+                            <JsonText text={JSON.stringify(value, null, 2)} />
+                          ) : (
+                            String(value)
+                          )}
                         </div>
                       </div>
                     );

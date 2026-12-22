@@ -98,6 +98,7 @@ import type {
   DeclaredToolProvider,
   MintedDeclaredTool,
 } from "@/shared/declared-tools";
+import type { ModelToolOwner } from "@/shared/client-presentation/model-tools";
 import type { AuthHeaderSource } from "../run-bearer.js";
 
 /**
@@ -449,6 +450,16 @@ export function narrowHostComputer(
       ? candidate.workdir
       : undefined;
   return { kind: "personal", ...(workdir ? { workdir } : {}) };
+}
+
+/**
+ * Who a tool this registry builds belongs to, the tag the client presentation
+ * policy reads (`shared/client-presentation/model-tools.ts`). Workspace tools
+ * work on the MCPJam project, so they are the Playground's; the rest are the
+ * client's own.
+ */
+export function registryToolOwner(name: string): ModelToolOwner {
+  return isMcpjamToolId(name) ? "playground" : "client";
 }
 
 function normalizeAuthHeader(raw: string): string {
@@ -1036,6 +1047,7 @@ export function resolveHostTools(
   for (const name of Object.keys(out)) {
     out[name] = Object.assign({}, out[name], {
       _toolOrigin: "builtin" as const,
+      _toolOwner: registryToolOwner(name),
     });
   }
   return Object.keys(out).length > 0 ? out : undefined;

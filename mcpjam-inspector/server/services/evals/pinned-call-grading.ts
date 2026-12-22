@@ -22,9 +22,9 @@
  * was handed, and a pinned call hands a model nothing.
  * A declared output-schema check reads every pinned result, after the run too.
  */
-import { DECLARED_OUTPUT_SCHEMA, evaluatePredicates } from "@mcpjam/sdk/predicates";
+import { checkRole, DECLARED_OUTPUT_SCHEMA, evaluatePredicates } from "@mcpjam/sdk/predicates";
 import type { BuildTranscriptInput, IterationTranscript, Predicate } from "@mcpjam/sdk/predicates";
-import type { ToolCallStep } from "@/shared/steps";
+import { isWidgetAssertion, type TestStep, type ToolCallStep } from "@/shared/steps";
 import type { PinnedCallEvidence } from "./pinned-turn";
 import type { StepEngineOutcome, StepExecutionState } from "./step-executor";
 import { callToolResultRow, toolCallFailure } from "./transcript-evidence";
@@ -51,7 +51,26 @@ export type AssertionScope = Partial<
   Pick<BuildTranscriptInput, "toolCalls" | "toolResults" | "resultsCaptured">
 >;
 
-type GradingState = Pick<StepExecutionState, "toolCalls" | "pinnedCalls">;
+type GradingState = Pick<StepExecutionState, "toolCalls" | "pinnedCalls" | "reviewedToolChecks">;
+
+// Only a required check after a call can replace the legacy render probe.
+export function hasRequiredToolChecks(steps: TestStep[]): boolean {
+  let called = false;
+  let checked = false;
+  for (const step of steps) {
+    if (step.kind === "toolCall") {
+      if (step.renderTimeoutMs !== undefined) return false;
+      called = true;
+    } else if (step.kind === "assert") {
+      const check = step.assertion;
+      if (isWidgetAssertion(check) || typeof check.type !== "string" || check.type.startsWith("widget")) return false;
+      if (called && checkRole(check) === "gating") checked = true;
+    } else {
+      return false;
+    }
+  }
+  return checked;
+}
 
 /**
  * Record a `toolCall` step once its outcome is applied. `callsBefore` is
@@ -100,7 +119,11 @@ export function assertionScope(
   ) {
     return {};
   }
-  const latest = latestPinnedCall(state.pinnedCalls, assertion.toolName);
+  // The public result check permits omitting the name. Never guess between calls.
+  const latest = state.reviewedToolChecks && assertion.toolName === undefined &&
+    state.pinnedCalls.length === 1
+    ? state.pinnedCalls[0]
+    : latestPinnedCall(state.pinnedCalls, assertion.toolName);
   if (!latest) return {};
   // A frozen run replays a prompt as one pinned call per recorded call, all
   // under the prompt's id, so the check reads every call of the tool that

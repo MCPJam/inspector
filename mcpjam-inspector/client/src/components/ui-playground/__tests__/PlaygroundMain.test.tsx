@@ -55,6 +55,9 @@ const mockChatHistoryAction = vi.hoisted(() => vi.fn());
 // exercise both sides of that gate. Defaults to signed out, which is what every
 // other test in this file has always run as.
 const mockConvexAuthState = vi.hoisted(() => ({ isAuthenticated: false }));
+const mockQueryCalls = vi.hoisted(
+  () => [] as Array<{ name: string; args: unknown }>,
+);
 // The real App draft hook, with a count of the holds a send has not released.
 const appDraftHolds = vi.hoisted(() => ({ active: 0 }));
 vi.mock(
@@ -315,6 +318,7 @@ vi.mock("convex/react", async () =>
   // calls useQuery. The test doesn't exercise auth flows, so a static
   // null is enough — the consumer treats it as "no host resolved yet".
   useQuery: (name: string, args: unknown) => {
+    mockQueryCalls.push({ name, args });
     if (args === "skip") return undefined;
     if (name === "hosts:getHost") {
       const hostId = (args as { hostId: string }).hostId;
@@ -961,6 +965,7 @@ describe("PlaygroundMain", () => {
     mockEnvironmentReadiness.enabled = false;
     localStorage.clear();
     mockConvexAuthState.isAuthenticated = false;
+    mockQueryCalls.length = 0;
     mockHostQueryState.result = null;
     mockHostQueryState.byId.clear();
     useComparePaneDisplayStore.setState({ byPane: {} });
@@ -5497,7 +5502,9 @@ describe("PlaygroundMain", () => {
         )
       ).toBeInTheDocument();
       expect(within(pending).getByTestId("trace-raw-view")).toBeInTheDocument();
-      expect(screen.getByText(/Sample raw request/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Sample JSON request sent to the model/i)
+      ).toBeInTheDocument();
     });
 
     it("shows a Runs-style timeline empty state before the first streamed snapshot and keeps the thread mounted", () => {
@@ -8036,6 +8043,29 @@ describe("PlaygroundMain tester rules", () => {
       onEnableOptionalServer: vi.fn(),
     },
   };
+
+  it("skips hosts:listHosts when tester is set and the tester has no active Convex project (PLB-674)", () => {
+    mockConvexAuthState.isAuthenticated = true;
+    mockSharedAppState.projects = {};
+    mockQueryCalls.length = 0;
+
+    try {
+      render(
+        <PlaygroundMain
+          {...study}
+          activeProjectId="pn8casvnyybhaehahbfx6dd04h8m6xj2"
+        />,
+      );
+
+      const listHostsCalls = mockQueryCalls.filter(
+        (call) => call.name === "hosts:listHosts",
+      );
+      expect(listHostsCalls.length).toBeGreaterThan(0);
+      expect(listHostsCalls.every((call) => call.args === "skip")).toBe(true);
+    } finally {
+      mockConvexAuthState.isAuthenticated = false;
+    }
+  });
 
   it("locks the study into the shared chat session and quiets the composer", () => {
     render(<PlaygroundMain {...study} />);

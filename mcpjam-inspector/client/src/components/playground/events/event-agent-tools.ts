@@ -30,7 +30,7 @@ import {
   type EventToolsSnapshot,
 } from "@/shared/event-agent-tools";
 import type { EventDescriptorView } from "@/shared/events-api";
-import { serverHasSignIn } from "@/components/connection/server-auth";
+import { eventServerHasSignIn } from "./event-target";
 import { savedHttpsReceiver } from "@/components/events/use-callback-preference";
 import type { SubscribeFormValue } from "@/components/events/use-subscribe-form";
 import { bindingStatus } from "./binding-status";
@@ -225,7 +225,7 @@ function pickMode(
     : savedHttpsReceiver(runtime.projectId, serverName);
   const mode = preferredDeliveryModes(availability.modes, {
     runtime: runtime.hosted ? "hosted" : "local",
-    serverSignedIn: serverHasSignIn(runtime.servers[serverName]),
+    serverSignedIn: eventServerHasSignIn(runtime.servers[serverName]),
     httpsReceiver: receiver !== undefined,
   }).find(
     (candidate) =>
@@ -394,8 +394,8 @@ async function subscribe(
   // rather than leave the model to read "not listening yet" as a problem.
   const message =
     subscription.status === "connecting"
-      ? `Subscribed to ${resolved.event.name}. It's connecting and switches to listening on its own. Once it's listening, new events start a turn here while this conversation is open in the Playground; an event that arrives during another turn is skipped.`
-      : `Subscribed to ${resolved.event.name}. New events start a turn here while this conversation is open in the Playground; an event that arrives during another turn is skipped.`;
+      ? `Subscribed to ${resolved.event.name}. It's connecting and switches to listening on its own. Once it's listening, new events start a turn here while this conversation is open in the Playground; events wait for the current reply to finish.`
+      : `Subscribed to ${resolved.event.name}. New events start a turn here while this conversation is open in the Playground; events wait for the current reply to finish.`;
   return success({ subscription, message });
 }
 
@@ -522,12 +522,13 @@ const MAX_REMEMBERED_CALLS = 500;
 
 export function createEventAgentToolExecutor(
   getRuntime: () => EventAgentRuntime | null,
+  getChat?: () => EventAgentChat,
 ) {
   const calls = new Map<string, Promise<EventAgentToolResult>>();
   return {
     /** The tools to advertise for a turn, limited to the chat's selected servers. */
     snapshot: (selectedServers?: readonly string[]) =>
-      eventToolsSnapshot(getRuntime(), { selectedServers }),
+      eventToolsSnapshot(getRuntime(), getChat?.() ?? { selectedServers }),
     /** Run one call as the current conversation, within its selected servers. */
     execute(
       name: EventAgentToolName,
@@ -535,12 +536,12 @@ export function createEventAgentToolExecutor(
       input: unknown,
       selectedServers?: readonly string[],
     ): Promise<EventAgentToolResult> {
-      const existing = calls.get(toolCallId);
+      const chat = getChat?.() ?? { selectedServers };
+      const key = JSON.stringify([chat.agentScope, toolCallId]);
+      const existing = calls.get(key);
       if (existing) return existing;
-      const run = runEventAgentTool(getRuntime(), name, input, {
-        selectedServers,
-      });
-      calls.set(toolCallId, run);
+      const run = runEventAgentTool(getRuntime(), name, input, chat);
+      calls.set(key, run);
       if (calls.size > MAX_REMEMBERED_CALLS) {
         const oldest = calls.keys().next().value;
         if (oldest !== undefined) calls.delete(oldest);

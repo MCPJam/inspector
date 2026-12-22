@@ -31,6 +31,7 @@ const CLOUD_COMMAND_FILES = [
   "feedback.ts",
   "goal-lineage-options.ts",
   "goals.ts",
+  "held-connectors.ts",
   "images.ts",
   "mocks.ts",
   "organizations.ts",

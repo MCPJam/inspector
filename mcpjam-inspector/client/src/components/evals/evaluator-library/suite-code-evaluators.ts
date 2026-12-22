@@ -110,7 +110,7 @@ export const CODE_EVALUATORS_NEED_GRADING_COPY =
  * have yet.
  */
 export function codeMethodAvailability(
-  code: SuiteCodeEvaluators,
+  code: Pick<SuiteCodeEvaluators, "gate" | "gradingMode" | "evaluators">,
 ): string | null | undefined {
   if (!code.gate.canEdit) {
     return code.gate.showEmpty
