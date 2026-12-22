@@ -50,7 +50,7 @@ function stubAnthropicFetch(): void {
       if (url.startsWith(PROXY_BASE)) {
         return anthropicOkResponse("anthropic/claude-haiku-4.5");
       }
-      if (url.includes("api.anthropic.com")) {
+      if (new URL(url).hostname === "api.anthropic.com") {
         return anthropicOkResponse("claude-unknown-9-9");
       }
       return new Response("unexpected", { status: 500 });
