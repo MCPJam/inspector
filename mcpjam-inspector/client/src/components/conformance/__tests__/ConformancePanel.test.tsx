@@ -4751,7 +4751,7 @@ describe("ConformanceTab", () => {
 
     // gamma is the one picked, and its failure is still the one shown.
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      `Couldn't connect to "gamma"`,
+      "Couldn't connect to gamma.",
     );
   });
 

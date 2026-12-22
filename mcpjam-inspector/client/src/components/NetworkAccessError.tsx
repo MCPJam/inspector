@@ -201,7 +201,7 @@ export function NetworkAccessError() {
               }}
             >
               Add <strong>{hostname}</strong> to{" "}
-              <code>MCPJAM_ALLOWED_HOSTS</code>, then restart MCPJam:
+              <code>MCPJAM_ALLOWED_HOSTS</code>, then restart MCPJam.
             </p>
             <div
               style={{

@@ -23,7 +23,7 @@ describe("resolveBootstrapErrorScreen", () => {
     expect(report).toBe(false);
     render(element);
     expect(
-      screen.getByText("Network access needs configuration"),
+      screen.getByText("Open MCPJam on localhost."),
     ).toBeInTheDocument();
   });
 
