@@ -247,6 +247,17 @@ export async function runEventsConformanceForCli(
       ...(args.pushHeartbeatWaitMs !== undefined
         ? { pushHeartbeatWaitMs: args.pushHeartbeatWaitMs }
         : {}),
+      ...(args.status
+        ? {
+            onProgress: (event) => {
+              if (event.kind === "trigger" && event.status === "skipped_wait") {
+                args.status?.(
+                  `Listeners ready — waiting for external "${event.eventName}" event (${event.modes.join(", ")})...`,
+                );
+              }
+            },
+          }
+        : {}),
     });
   } finally {
     await receiver?.close();
