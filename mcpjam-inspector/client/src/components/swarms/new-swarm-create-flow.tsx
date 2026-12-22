@@ -403,10 +403,6 @@ function NewSwarmCreateFlowSession({
     projectId,
   });
   const webClientsEnabled = useWebClientsEnabled();
-  const hosts = useMemo(
-    () => pickableHosts(listedHosts, webClientsEnabled),
-    [listedHosts, webClientsEnabled],
-  );
   const { serverAttachments, isLoading: attachmentsLoading } =
     useProjectServerAttachments({ isAuthenticated, projectId });
   const [previewedHostId] = usePreviewedHostId(projectId);
@@ -426,6 +422,11 @@ function NewSwarmCreateFlowSession({
   );
   const [lastSetup, setLastSetup] = useState(() =>
     readLastSwarmDescribeSetup(projectId, userId),
+  );
+  const savedHostIds = lastSetup?.targetState.stack.hostIds;
+  const hosts = useMemo(
+    () => pickableHosts(listedHosts, webClientsEnabled, savedHostIds),
+    [listedHosts, webClientsEnabled, savedHostIds],
   );
   const [step, setStep] = useState<"describe" | "confirm" | "running">(
     restoredDraft?.step ?? "describe",
