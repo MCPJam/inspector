@@ -247,6 +247,50 @@ describe("rules", () => {
     );
   });
 
+  it("counts direct runtime sonner imports in client files outside lib/toast.tsx", () => {
+    const runtimeImports = [
+      'import { toast } from "sonner";',
+      'import * as sonner from "sonner";',
+      'import "sonner";',
+      'export { toast } from "sonner";',
+      'const mod = await import("sonner");',
+      'const req = require("sonner");',
+      '// import { toast } from "sonner";',
+      'const hint = \'import { toast } from "sonner"\';',
+    ].join("\n");
+    assert.equal(
+      count(runtimeImports, "mcpjam-inspector/client/src/a.tsx")[
+        "client-sonner-import"
+      ],
+      6,
+    );
+    assert.equal(
+      count(runtimeImports, "mcpjam-inspector/client/src/lib/toast.tsx")[
+        "client-sonner-import"
+      ],
+      0,
+    );
+    assert.equal(
+      count(runtimeImports, "design-system/src/sonner.tsx")[
+        "client-sonner-import"
+      ],
+      0,
+    );
+
+    const typeOnlyAndWrapper = [
+      'import type { ExternalToast } from "sonner";',
+      'import { type ExternalToast } from "sonner";',
+      'export type { ExternalToast } from "sonner";',
+      'import { toast } from "@/lib/toast";',
+    ].join("\n");
+    assert.equal(
+      count(typeOnlyAndWrapper, "mcpjam-inspector/client/src/a.tsx")[
+        "client-sonner-import"
+      ],
+      0,
+    );
+  });
+
   it("counts effects and timers only in executable code", () => {
     const path = "mcpjam-inspector/client/src/a.tsx";
     const commented = [

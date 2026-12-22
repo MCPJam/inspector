@@ -384,6 +384,67 @@ function countPaletteClasses(path, text) {
   return count;
 }
 
+const TOAST_WRAPPER_PATH = /^mcpjam-inspector\/client\/src\/lib\/toast\.tsx$/;
+
+const isClientNonToastWrapper = (path) =>
+  CLIENT_PATH.test(path) && !TOAST_WRAPPER_PATH.test(path);
+
+/**
+ * Runtime imports or re-exports of `"sonner"` outside `lib/toast.tsx`.
+ * Type-only imports (`import type { ExternalToast } from "sonner"`) are
+ * allowed because they emit no runtime call that bypasses `lib/toast.tsx`.
+ */
+function countDirectSonnerImports(path, text) {
+  const ts = typescript();
+  let count = 0;
+  walk(parse(path, text), (node) => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === "sonner"
+    ) {
+      const clause = node.importClause;
+      if (!clause) {
+        count += 1;
+        return;
+      }
+      if (clause.isTypeOnly) return;
+      if (
+        !clause.name &&
+        clause.namedBindings &&
+        ts.isNamedImports(clause.namedBindings) &&
+        clause.namedBindings.elements.length > 0 &&
+        clause.namedBindings.elements.every((el) => el.isTypeOnly)
+      ) {
+        return;
+      }
+      count += 1;
+      return;
+    }
+    if (
+      ts.isExportDeclaration(node) &&
+      !node.isTypeOnly &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === "sonner"
+    ) {
+      count += 1;
+      return;
+    }
+    if (
+      ts.isCallExpression(node) &&
+      node.arguments.length === 1 &&
+      ts.isStringLiteral(node.arguments[0]) &&
+      node.arguments[0].text === "sonner" &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+    ) {
+      count += 1;
+    }
+  });
+  return count;
+}
+
 /** `<pre>` elements in a TSX file that print `JSON.stringify(...)` output. */
 function countJsonInPre(path, text) {
   const ts = typescript();
@@ -497,6 +558,13 @@ export const RULES = [
     appliesTo: (path) => CLIENT_PATH.test(path) && path.endsWith(".tsx"),
     fix: "Show JSON with `JsonEditor` from `@/components/ui/json-editor` (`viewOnly`, `collapsible`): it highlights, folds and truncates long values. See DESIGN.md, Showing JSON.",
     count: (text, path) => countJsonInPre(path, text),
+  },
+  {
+    id: "client-sonner-import",
+    label: 'direct `"sonner"` imports in the inspector client',
+    appliesTo: isClientNonToastWrapper,
+    fix: 'Import `toast` from `@/lib/toast` instead of `"sonner"` directly so error toasts keep copy support, support references, and consistent duration. Type-only imports (`import type { ExternalToast } from "sonner"`) are allowed.',
+    count: (text, path) => countDirectSonnerImports(path, text),
   },
   {
     id: "eslint-disable",
