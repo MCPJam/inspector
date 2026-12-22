@@ -24,10 +24,12 @@ import type {
 } from "@/shared/eval-trace";
 import { evalTraceVideoMetaZ } from "@/shared/eval-trace";
 import { isHiddenTimelineSpan } from "./turn-trace-spans";
+import { appApprovalSummary } from "./swarm-approval-notes";
 import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
 import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import type { HostSnapshot } from "@/lib/host-snapshot";
 import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import type { DisplayMode } from "@/stores/ui-playground-store";
@@ -75,10 +77,11 @@ import type { TraceRawRequestPayloadHistory } from "./trace-raw-view";
 import { TraceRawView } from "./trace-raw-view";
 import { HarnessRequestSummary } from "./harness-request-summary";
 import { EvalRawPayloadInspector } from "./eval-raw-payload-inspector";
-import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import type { TraceDetailPlacement } from "./use-trace-detail-direction";
 import type { IterationCostContext } from "./trace-cost/iteration-model-calls";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import type {
   HostConfigDtoV2,
   McpToolResultImageRendering,
@@ -105,6 +108,9 @@ const TRANSCRIPT_NAVIGATION_AT_REST: TranscriptNavigation = {
   highlightedMessageIds: [],
   navigationKey: 0,
 };
+
+/** Trace views and replays show the registry's review set. */
+const REPLAY_DEVTOOLS = createPlaygroundTools("replays");
 
 /** Adds the rows in `rowIds` not seen before; keeps `open` when there are none. */
 function withNewRowsOpen(
@@ -241,13 +247,6 @@ interface TraceViewerProps {
    * (`system`, `tools`, `messages`) instead of the diagnostic trace blob.
    */
   rawRequestPayloadHistory?: TraceRawRequestPayloadHistory | null;
-  /**
-   * Harness native built-in tools — forwarded to Raw so a harness host's
-   * request is annotated (its `tools` are empty because the harness builds its
-   * own request in-sandbox). Only the playground passes this; undefined
-   * elsewhere. See {@link TraceRawView}.
-   */
-  harnessBuiltinTools?: HarnessBuiltinToolInfo[];
   /**
    * When true, Raw JSON uses `height: auto` and minimal wrappers so a parent
    * `StickToBottom` (or similar) owns vertical scroll as the payload grows.
@@ -464,7 +463,6 @@ export function TraceViewer({
   onFullscreenChatStop,
   onFullscreenChange,
   rawRequestPayloadHistory = null,
-  harnessBuiltinTools,
   rawGrowWithContent = false,
   rawFadeScrollEdges = false,
   activeHost,
@@ -484,6 +482,7 @@ export function TraceViewer({
   // activeHost-only capability scope and ambient presentation (PR #2169).
   const shouldInstallTraceScope =
     hostSnapshot === undefined && activeHost !== undefined;
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
 
   const [viewMode, setViewMode] = useState<
     "timeline" | "chat" | "raw" | "tools" | "browser" | "steps"
@@ -696,6 +695,11 @@ export function TraceViewer({
       connectedServerIds,
       hideInternalScreenshotCalls,
     ]
+  );
+
+  const approvalSummary = useMemo(
+    () => appApprovalSummary(getRecordedSpans(trace), adaptedTrace.messages),
+    [trace, adaptedTrace.messages],
   );
 
   // Frozen replay: when simply VIEWING a completed run, show the live App from
@@ -1008,7 +1012,6 @@ export function TraceViewer({
                     ? { entries: persistedRequestPayloads, hasUiMessages: false }
                     : null)
                 }
-                harnessBuiltinTools={harnessBuiltinTools}
                 growWithContent={rawGrowWithContent}
                 fadeScrollEdges={rawFadeScrollEdges}
               />
@@ -1021,7 +1024,6 @@ export function TraceViewer({
                     ? { entries: persistedRequestPayloads, hasUiMessages: false }
                     : null)
                 }
-                harnessBuiltinTools={harnessBuiltinTools}
                 growWithContent={rawGrowWithContent}
                 fadeScrollEdges={rawFadeScrollEdges}
               />
@@ -1162,6 +1164,7 @@ export function TraceViewer({
               )}
               data-testid="trace-viewer-chat"
             >
+              {approvalSummary && <p className="px-4 py-2 text-xs text-muted-foreground">{approvalSummary}</p>}
               {(() => {
                 // With no explicit host inputs, inherit the caller's providers.
                 const threadEl = (
@@ -1215,6 +1218,7 @@ export function TraceViewer({
                   <ActiveHostCapsResolverScope
                     activeHost={activeHost ?? null}
                     hostStyle={DEFAULT_TRACE_HOST_STYLE_FALLBACK}
+                    servers={appServers}
                   >
                     {threadEl}
                   </ActiveHostCapsResolverScope>
@@ -1281,14 +1285,18 @@ export function TraceViewer({
     </div>
   );
 
-  // The transcript's tool cards name the account their call ran on.
+  // The transcript's tool cards name the account their call ran on and
+  // carry a replay's review tools, the debug tabs among them.
   const labelled = (
-    <TraceToolCallAccounts spans={recordedSpans}>{content}</TraceToolCallAccounts>
+    <ClientPageDevtoolsProvider value={REPLAY_DEVTOOLS}>
+      <TraceToolCallAccounts spans={recordedSpans}>{content}</TraceToolCallAccounts>
+    </ClientPageDevtoolsProvider>
   );
   return hostSnapshot !== undefined ? (
     <HostStyledShell
       hostSnapshot={hostSnapshot}
       activeHost={activeHost ?? null}
+      servers={appServers}
       className={cn(flexFillChrome && "flex min-h-0 min-w-0 flex-1 flex-col")}
     >
       {labelled}

@@ -1295,6 +1295,31 @@
   cursor: pointer;
 }
 
+/* Each visible tree row owns its number, including when its text wraps. */
+.json-numbered-tree {
+  counter-reset: json-line;
+  padding-left: 4.75rem;
+}
+
+.json-numbered-tree > div {
+  counter-increment: json-line;
+  position: relative;
+}
+
+.json-numbered-tree > div::before {
+  content: counter(json-line) / "";
+  position: absolute;
+  left: -4.75rem;
+  top: 0;
+  width: 3rem;
+  height: 100%;
+  padding-right: 0.5rem;
+  border-right: 1px solid var(--border);
+  color: var(--muted-foreground);
+  text-align: right;
+  user-select: none;
+}
+
 /* JSON collapse toggle */
 .json-collapse-toggle {
   transition: transform 150ms ease-out;

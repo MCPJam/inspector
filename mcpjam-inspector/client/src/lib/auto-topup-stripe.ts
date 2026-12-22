@@ -1,4 +1,9 @@
 import { loadStripeJs } from "./seat-payment-stripe";
+
+export function isAutoTopupCardConfigured(publishableKey: string) {
+  return /^pk_(test|live)_/.test(publishableKey);
+}
+
 export interface AutoTopupCardSession {
   confirm: (clientSecret: string, setupIntentId: string) => Promise<void>;
   destroy: () => void;
@@ -8,7 +13,7 @@ export async function mountAutoTopupCard(
   publishableKey: string,
   element: HTMLElement,
 ): Promise<AutoTopupCardSession> {
-  if (!/^pk_(test|live)_/.test(publishableKey))
+  if (!isAutoTopupCardConfigured(publishableKey))
     throw new Error("Card setup is not configured for this environment.");
   await loadStripeJs();
   const stripe = window.Stripe?.(publishableKey);

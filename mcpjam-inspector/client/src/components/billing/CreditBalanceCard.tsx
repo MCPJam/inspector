@@ -48,6 +48,7 @@ interface CreditBalanceCardProps {
   organizationId?: string | null;
   organizationName?: string;
   canManageCredits?: boolean;
+  billingConfigured?: boolean;
   pricingVersion?: "v1" | "v2";
   /** Optional override for the chat session id used by the top-up flow. */
   chatSessionId?: string;
@@ -57,6 +58,7 @@ export function CreditBalanceCard({
   organizationId,
   organizationName,
   canManageCredits = false,
+  billingConfigured = true,
   chatSessionId,
   pricingVersion,
 }: CreditBalanceCardProps = {}) {
@@ -77,7 +79,7 @@ export function CreditBalanceCard({
   const nativeTrial = useNativeHarnessTrial(
     nativeHarnessEnabled ? organizationId : null,
   );
-  const topUpEligible = balance?.topUpEligible !== false;
+  const topUpEligible = billingConfigured && balance?.topUpEligible !== false;
   const [isTopupOpen, setIsTopupOpen] = useState(false);
   const [isAutoManageOpen, setIsAutoManageOpen] = useState(false);
   const [topupSource, setTopupSource] =
@@ -87,6 +89,7 @@ export function CreditBalanceCard({
   // manage credits — `canManageCredits` can arrive a render late while the
   // org role resolves.
   const [arrivedFromLimitModal, setArrivedFromLimitModal] = useState(false);
+  const [arrivedForAutoTopup, setArrivedForAutoTopup] = useState(false);
 
   // One-shot: consume the redirect flag from the URL so a reload doesn't
   // reopen the dialog. Source is recorded as `limit_modal` so the funnel can
@@ -95,6 +98,9 @@ export function CreditBalanceCard({
     if (consumeUrlFlag("topup", "open")) {
       setArrivedFromLimitModal(true);
     }
+    if (consumeUrlFlag("autoTopup", "open")) {
+      setArrivedForAutoTopup(true);
+    }
   }, []);
 
   // Open the dialog only once we know the user can manage credits. A member
@@ -102,17 +108,23 @@ export function CreditBalanceCard({
   // "ask an admin" hint below — not a silent dead-end where the flag was
   // consumed but nothing happened.
   useEffect(() => {
-    if (
-      arrivedFromLimitModal &&
-      canManageCredits &&
-      !isLoading &&
-      topUpEligible
-    ) {
+    if (!canManageCredits || isLoading || !topUpEligible) return;
+    if (arrivedFromLimitModal) {
       setTopupSource("limit_modal");
       setIsTopupOpen(true);
       setArrivedFromLimitModal(false);
     }
-  }, [arrivedFromLimitModal, canManageCredits, isLoading, topUpEligible]);
+    if (arrivedForAutoTopup) {
+      setIsAutoManageOpen(true);
+      setArrivedForAutoTopup(false);
+    }
+  }, [
+    arrivedFromLimitModal,
+    arrivedForAutoTopup,
+    canManageCredits,
+    isLoading,
+    topUpEligible,
+  ]);
 
   const handleManualTopup = () => {
     setTopupSource("billing_page");
@@ -324,7 +336,9 @@ export function CreditBalanceCard({
           >
             Monthly credits used.{" "}
             {formatMonthlyResetText(balance?.monthlyResetAt)}
-            {canManageCredits ? " — or top up to keep going." : "."}
+            {billingConfigured && canManageCredits
+              ? " — or top up to keep going."
+              : "."}
           </p>
         ) : null}
 
@@ -454,6 +468,7 @@ export function CreditBalanceCard({
           </p>
         ) : null}
         {!topUpEligible ? (
+          billingConfigured &&
           !balance?.walletLocked && (
             <p className="text-sm text-muted-foreground">
               {organizationId ? (

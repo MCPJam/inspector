@@ -29,6 +29,7 @@ import type {
   SkillSelectionEdit,
 } from "./ProjectEnvironmentSkillsPicker";
 import { RemoveEverywhere, SkillVersionSelect } from "./skill-row-controls";
+import { EvalServerSkillRows, type EvalServerSkillsChoice } from "./eval-server-skill-rows";
 
 /** What a picker that offers server skills needs from its caller. */
 export type ServerSkillsChoice = {
@@ -39,12 +40,19 @@ export type ServerSkillsChoice = {
   onChange: (edit: SkillSelectionEdit) => void;
   /** Each environment's server group. */
   serverAttachmentIds: readonly (string | null)[];
+  /**
+   * Bare server selected before its solo server group is created on submit.
+   * Treated as the server held by every environment whose attachment is null.
+   */
+  pendingServerId?: string | null;
+  evalSkills?: EvalServerSkillsChoice;
 };
 
 /** The servers every group holds; `null` while the groups load. */
 function useServersInEveryGroup(
   projectId: string,
   groups: readonly (string | null)[],
+  pendingServerId?: string | null,
 ): ReadonlySet<string> | null {
   const { isAuthenticated } = useConvexAuth();
   const { serverAttachments, isLoading } = useProjectServerAttachments({
@@ -52,9 +60,14 @@ function useServersInEveryGroup(
     projectId,
   });
   if (isLoading) return null;
-  const [first, ...others] = groups.map(
-    (id) => new Set(serverAttachments.find((row) => row._id === id)?.serverIds),
-  );
+  const [first, ...others] = groups.map((id) => {
+    if (id) {
+      return new Set(
+        serverAttachments.find((row) => row._id === id)?.serverIds,
+      );
+    }
+    return new Set(pendingServerId ? [pendingServerId] : []);
+  });
   return new Set(
     [...(first ?? [])].filter((serverId) =>
       others.every((servers) => servers.has(serverId)),
@@ -101,7 +114,11 @@ export function ServerSkillsSection({
   disabled: boolean;
 }) {
   const skills = useProjectServerSkills(projectId);
-  const served = useServersInEveryGroup(projectId, choice.serverAttachmentIds);
+  const served = useServersInEveryGroup(
+    projectId,
+    choice.serverAttachmentIds,
+    choice.pendingServerId,
+  );
   if (!skills || !served) return null;
   const selectedIds = new Set(choice.value?.serverSkillIds ?? []);
   const pins = new Map(
@@ -120,12 +137,18 @@ export function ServerSkillsSection({
   const unavailable = [...selectedIds, ...choice.across.partialIds].filter(
     (id) => !known.has(id),
   );
-  if (!rows.length && !unavailable.length) return null;
+  if (!rows.length && !unavailable.length && !choice.evalSkills) return null;
   return (
     <>
-      <div className="px-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+      {rows.length || unavailable.length ? <div className="px-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         From MCP servers
-      </div>
+      </div> : null}
+      {choice.evalSkills ? (
+        <EvalServerSkillRows projectId={projectId} choice={choice.evalSkills}
+          serverIds={[...served]} captured={rows.filter((row) => !row.unpinnable)}
+          hasHeading={rows.length > 0 || unavailable.length > 0}
+          disabled={disabled} />
+      ) : null}
       {rows.map((skill) => {
         const checked = selectedIds.has(skill.id);
         const partial = !checked && choice.across.partialIds.has(skill.id);

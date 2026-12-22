@@ -15,7 +15,7 @@ vi.mock("@/lib/apis/conformance-connection-api", () => ({
   }),
 }));
 
-vi.mock("@/lib/artifact-urls", () => ({
+vi.mock("@/lib/artifact-query", () => ({
   useArtifactQuery: () => ({
     reports: [
       {

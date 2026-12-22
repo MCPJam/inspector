@@ -664,6 +664,7 @@ async function drive() {
     emit
   });
   const q = claudeSdk.query({
+    prompt: queryInput.input,
     options: {
       ...start.model ? { model: start.model } : {},
       ...start.maxTurns !== void 0 ? { maxTurns: start.maxTurns } : {},
@@ -676,6 +677,8 @@ async function drive() {
       abortSignal: abortCtl.signal
     }
   });
+  gracefulAbort = () => {};
+  const options = { onStart: runTurn, };
 }
 const toUserMessage = (options) => ({
   type: "user",

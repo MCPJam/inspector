@@ -52,6 +52,8 @@ function createSecureTestApp(): Hono {
   app.post("/api/mcp/oauth/debug/proxy", (c) => c.json({ proxied: true }));
   app.get("/api/mcp/oauth/metadata", (c) => c.json({ metadata: true }));
 
+  app.post("/api/apps/mcp-apps/widget-content", (c) => c.json({ widget: true }));
+
   // Routes that should be unprotected
   app.get("/health", (c) => c.json({ status: "ok" }));
   app.get("/api/mcp/health", (c) => c.json({ status: "ok" }));
@@ -62,7 +64,7 @@ function createSecureTestApp(): Hono {
     }
     return c.json({ code: "ACCESS_LINK_REQUIRED" }, 401);
   });
-  app.get("/api/apps/mcp-apps/widget", (c) => c.json({ widget: true }));
+  app.get("/api/apps/mcp-apps/sandbox-proxy", (c) => c.text("sandbox"));
 
   return app;
 }
@@ -78,6 +80,7 @@ describe("Auth Integration", () => {
 
   describe("protected API routes require authentication", () => {
     const protectedRoutes = [
+      { method: "POST", path: "/api/apps/mcp-apps/widget-content" },
       { method: "GET", path: "/api/mcp/resources/list" },
       { method: "POST", path: "/api/mcp/resources/list" },
       { method: "POST", path: "/api/mcp/resources/read" },
@@ -122,7 +125,7 @@ describe("Auth Integration", () => {
     const unprotectedRoutes = [
       { path: "/health", description: "health check" },
       { path: "/api/mcp/health", description: "MCP health check" },
-      { path: "/api/apps/mcp-apps/widget", description: "MCP apps widget" },
+      { path: "/api/apps/mcp-apps/sandbox-proxy", description: "sandbox" },
     ];
 
     for (const { path, description } of unprotectedRoutes) {
