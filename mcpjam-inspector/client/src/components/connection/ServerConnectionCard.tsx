@@ -264,8 +264,11 @@ export function ServerConnectionCard({
     server.connectionStatus === "connecting" ||
     server.connectionStatus === "oauth-flow";
   const pendingSignIn = usePendingSignIns()(server.name);
+  const signInInBrowser = pendingSignIn?.phase === "browser";
+  // While a sign-in waits in the browser, connecting again reopens its dialog.
   const isReconnectMenuDisabled =
-    isReconnecting || isPendingConnection || Boolean(pendingSignIn);
+    !signInInBrowser &&
+    (isReconnecting || isPendingConnection || Boolean(pendingSignIn));
   useEffect(() => {
     if (serverTunnelUrl !== undefined) {
       setTunnelUrl(serverTunnelUrl);
@@ -692,12 +695,9 @@ export function ServerConnectionCard({
                     }
                   }}
                   // Turning a connected server off stays possible while an
-                  // account is being added to it. A sign-in waiting in the
-                  // browser keeps the switch, which reopens its dialog.
+                  // account is being added to it.
                   disabled={
-                    pendingSignIn !== undefined &&
-                    pendingSignIn.phase !== "browser" &&
-                    !isConnected
+                    Boolean(pendingSignIn) && !signInInBrowser && !isConnected
                   }
                   className="cursor-pointer scale-75"
                 />
@@ -719,6 +719,7 @@ export function ServerConnectionCard({
                   <DropdownMenuContent align="end" className="w-44">
                     <DropdownMenuItem
                       onClick={() => {
+                        if (showSignInDialog(server.name)) return;
                         if (isHostedHttpReconnectBlocked) {
                           toast.error(
                             "MCPJam’s hosted web app requires an HTTPS server URL. To connect over HTTP, run npx @mcpjam/inspector@latest on your computer or use the MCPJam desktop app."

@@ -569,6 +569,37 @@ describe("ServerConnectionCard", () => {
       await waitFor(() => expect(toggle).toHaveFocus());
     });
 
+    it("reopens a connected server's sign-in from Reconnect", async () => {
+      const onReconnect = vi.fn();
+      const onDisconnect = vi.fn();
+      await openSignIn("test-server");
+      render(
+        <>
+          <ServerConnectionCard
+            server={createServer({ connectionStatus: "connected" })}
+            {...defaultProps}
+            onReconnect={onReconnect}
+            onDisconnect={onDisconnect}
+          />
+          <PendingSignInDialog />
+        </>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      const menu = screen.getByRole("button", {
+        name: "Open actions menu for test-server",
+      });
+      menu.focus();
+      fireEvent.keyDown(menu, { key: "Enter" });
+      fireEvent.click(screen.getByRole("menuitem", { name: "Reconnect" }));
+
+      expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      await waitFor(() => expect(menu).toHaveFocus());
+      expect(onReconnect).not.toHaveBeenCalled();
+      expect(onDisconnect).not.toHaveBeenCalled();
+    });
+
     it("closes the dialog when the browser answers", async () => {
       await openSignIn("test-server");
       render(<PendingSignInDialog />);
