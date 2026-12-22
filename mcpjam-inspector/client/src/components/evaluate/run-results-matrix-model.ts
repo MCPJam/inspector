@@ -2,6 +2,7 @@ import {
   computeIterationResult,
   computeMeasuredIterationResult,
 } from "../evals/pass-criteria";
+import { isAccountLimitStoppedIteration } from "@/lib/limit-refusal-adapter";
 import {
   iterationLatencyP95,
   sumIterationCost,
@@ -43,8 +44,19 @@ export function launchRuns<TRun extends EvalSuiteRunListItem>(
 }
 
 export function resultCounts(iterations: readonly EvalIteration[]) {
-  const counts = { passed: 0, failed: 0, pending: 0, cancelled: 0, leftRecording: 0 };
+  const counts = {
+    passed: 0,
+    failed: 0,
+    stopped: 0,
+    pending: 0,
+    cancelled: 0,
+    leftRecording: 0,
+  };
   for (const iteration of iterations) {
+    if (isAccountLimitStoppedIteration(iteration)) {
+      counts.stopped++;
+      continue;
+    }
     const result = computeIterationResult(iteration);
     if (result === "passed") counts.passed++;
     else if (result === "failed" || result === "timed_out") counts.failed++;
@@ -76,6 +88,7 @@ export function cellResult(iterations: readonly EvalIteration[]) {
   const counts = resultCounts(iterations);
   if (counts.pending) return "pending";
   if (counts.failed) return "failed";
+  if (counts.stopped) return "stopped";
   if (counts.leftRecording) return "left_recording";
   if (counts.cancelled) return "cancelled";
   return "passed";
