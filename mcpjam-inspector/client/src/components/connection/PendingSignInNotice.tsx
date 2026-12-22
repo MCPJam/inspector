@@ -5,6 +5,7 @@ import {
 } from "@/lib/oauth/sign-in-claims";
 import {
   CANCEL_AND_RETRY_LABEL,
+  showsSignInNotice,
   signInProgressLabel,
 } from "@/lib/oauth/sign-in-pending-notice";
 
@@ -21,10 +22,7 @@ export function PendingSignInNotice({
   showProgress?: boolean;
 }) {
   const pending = usePendingSignIns()(serverName);
-  if (pending?.phase !== "browser" && pending?.phase !== "finishing")
-    return null;
-  const canRetry = pending.phase === "browser";
-  if (!showProgress && !canRetry) return null;
+  if (!pending || !showsSignInNotice(pending)) return null;
   return (
     <div className="flex items-center justify-between gap-2">
       {showProgress ? (
@@ -35,18 +33,17 @@ export function PendingSignInNotice({
           {signInProgressLabel(pending)}
         </p>
       ) : null}
-      {canRetry ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="shrink-0"
-          aria-label={`${CANCEL_AND_RETRY_LABEL} sign-in for ${serverName}`}
-          onClick={() => cancelAndRetrySignIn(serverName)}
-        >
-          {CANCEL_AND_RETRY_LABEL}
-        </Button>
-      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="shrink-0"
+        aria-label={`${CANCEL_AND_RETRY_LABEL} sign-in for ${serverName}`}
+        disabled={pending.phase !== "browser"}
+        onClick={() => cancelAndRetrySignIn(serverName)}
+      >
+        {CANCEL_AND_RETRY_LABEL}
+      </Button>
     </div>
   );
 }

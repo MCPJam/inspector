@@ -17,7 +17,10 @@ import {
   getPendingSignIn,
   usePendingSignIns,
 } from "@/lib/oauth/sign-in-claims";
-import { signInProgressLabel } from "@/lib/oauth/sign-in-pending-notice";
+import {
+  showsSignInNotice,
+  signInProgressLabel,
+} from "@/lib/oauth/sign-in-pending-notice";
 import type { ServerFormData } from "@/shared/types";
 import type { ServerWithName } from "@/state/app-types";
 
@@ -173,8 +176,8 @@ export function PlaygroundServerConnectButton({
       };
     });
   const signingIn = names.filter((name) => {
-    const phase = pendingSignIn(name)?.phase;
-    return phase === "browser" || phase === "finishing";
+    const signIn = pendingSignIn(name);
+    return signIn && showsSignInNotice(signIn);
   });
 
   // A sign-in waiting in the browser holds up only its own server.

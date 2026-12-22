@@ -54,6 +54,7 @@ interface SignInRequest extends ServerRef {
 interface Claim extends SignInIdentity {
   request: SignInRequest;
   phase: SignInPhase;
+  restarted: boolean;
   handle?: SignInClaim;
   /** Clears what the flow stored, unless a newer flow has replaced it. */
   clearStored?: (state?: string) => void;
@@ -64,6 +65,8 @@ interface Claim extends SignInIdentity {
 export interface PendingSignIn {
   phase: SignInPhase;
   keepsConnection: boolean;
+  /** Started by Cancel and retry. */
+  restarted: boolean;
 }
 
 export interface SignInClaim {
@@ -154,6 +157,7 @@ function begin(request: SignInRequest): Claim | undefined {
     ...identity,
     request: { ...request },
     phase: "connecting",
+    restarted: restarting,
   };
   publish([...claims, claim]);
   return claim;
@@ -190,7 +194,7 @@ export async function withSignIn<T>(
   const isCurrent = () => claims.includes(claim);
   claim.handle = {
     isCurrent,
-    restarted: restarting,
+    restarted: claim.restarted,
     update: (change) => {
       Object.assign(claim.request, change);
       if (isCurrent()) publish();
@@ -223,6 +227,7 @@ export function getPendingSignIn(
     claim && {
       phase: claim.phase,
       keepsConnection: claim.request.keepsConnection === true,
+      restarted: claim.restarted,
     }
   );
 }

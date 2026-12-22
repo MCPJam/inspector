@@ -491,6 +491,42 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     ).toBeDisabled();
   });
 
+  it("keeps the picker open while a retried sign-in connects", async () => {
+    playgroundState.onConnect = vi.fn();
+    const signIn = () =>
+      void withSignIn(
+        { serverName: "stateless-mcp", restart: signIn },
+        () => undefined,
+        ({ control, restarted }) => {
+          if (!restarted) control.onBrowserOpened?.();
+          return new Promise<undefined>(() => {});
+        },
+      );
+    const show = (connectionStatus: ServerWithName["connectionStatus"]) => {
+      playgroundState.servers = {
+        "stateless-mcp": createServer({
+          name: "stateless-mcp",
+          connectionStatus,
+        }),
+      };
+      playgroundState.activeServerNames =
+        connectionStatus === "connecting" ? ["stateless-mcp"] : [];
+    };
+    signIn();
+    show("oauth-flow");
+    const { rerender } = render(<PlaygroundLeftRail />);
+    fireEvent.click(screen.getByRole("button", { name: "Connect a server" }));
+
+    show("connecting");
+    fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+    rerender(<PlaygroundLeftRail />);
+
+    expect(
+      screen.getByRole("button", { name: /Cancel and retry/ }),
+    ).toBeDisabled();
+    expect(screen.queryByTestId("multi-server-pane")).not.toBeInTheDocument();
+  });
+
   it.each([
     ["failedServerNames", /check that the server is running and try again/i],
     ["reauthServerNames", /click connect to sign in/i],

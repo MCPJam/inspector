@@ -534,6 +534,28 @@ describe("ServerConnectionCard", () => {
       expect(onReconnect).not.toHaveBeenCalled();
     });
 
+    it("keeps Cancel and retry in place, disabled, while the retry starts", async () => {
+      const start = () =>
+        void withSignIn(
+          { serverName: "test-server", restart: vi.fn() },
+          () => undefined,
+          () => new Promise<undefined>(() => {}),
+        );
+      await openSignIn("test-server", vi.fn(start));
+      render(
+        <ServerConnectionCard
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          {...defaultProps}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+
+      expect(
+        screen.getByRole("button", { name: /Cancel and retry/ }),
+      ).toBeDisabled();
+    });
+
     it("calls onReconnect when toggling on", () => {
       const server = createServer({ connectionStatus: "disconnected" });
       const onReconnect = vi.fn().mockResolvedValue(undefined);

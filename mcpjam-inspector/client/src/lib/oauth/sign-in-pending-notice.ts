@@ -9,6 +9,15 @@ type PendingServer = Parameters<typeof cancelAndRetrySignIn>[0];
 
 export const CANCEL_AND_RETRY_LABEL = "Cancel and retry";
 
+/** A plain connect needs no notice until its sign-in opens. */
+export function showsSignInNotice(pending: PendingSignIn): boolean {
+  return (
+    pending.restarted ||
+    pending.phase === "browser" ||
+    pending.phase === "finishing"
+  );
+}
+
 export function signInProgressLabel(pending: PendingSignIn): string {
   return pending.phase === "browser"
     ? "Authorizing in browser..."
