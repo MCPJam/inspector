@@ -1,14 +1,334 @@
+import { canonicalDigest } from "@mcpjam/sdk/contract";
+import { captureToolSnapshotForEvalAuthoring } from "../route-helpers.js";
+import { getFunctionName } from "convex/server";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "ai";
+import { managerAccountsAtRun } from "../../../utils/mcp-connections.js";
+import { serveMock } from "../../mock/route.js";
+import { dialMock, resolvedMock } from "../../mock/__tests__/helpers.js";
 import { logger } from "../../../utils/logger";
+import { bearerNow, followBearer, startRefreshingBearer } from "../../../utils/run-bearer.js";
+import * as scriptedJourney from "../scripted-journey-launch.js";
 import {
   createSuiteRunRecorder,
   startSuiteRunWithRecorder,
 } from "../recorder.js";
 
+function connectMock() {
+  return dialMock((request) =>
+    serveMock(
+      request,
+      "mock",
+      {
+        kind: "in-process",
+        grant: "fixture-grant",
+        caller: { authMethod: "authkit_jwt", workosUserId: "member" },
+        bearerToken: "fixture-bearer",
+        projectId: "proj1",
+        profile: { timeoutMs: 5_000 },
+      },
+      { resolve: async () => resolvedMock({ mockId: "mock" }) },
+    ),
+  );
+}
+
 describe("startSuiteRunWithRecorder", () => {
+  it("sends the unauthenticated round mock's empty account row to the experiment writer", async () => {
+    const manager = await connectMock();
+    const client = new ConvexHttpClient("https://experiment.test");
+    const request = {
+      version: 1 as const,
+      requestKey: "unchanged",
+      climbId: "climb",
+      baselineRunId: "original",
+      parentRunId: "original",
+      mockServerId: "mock",
+      mockVersion: 1,
+      kind: "baseline" as const,
+      summary: "Unchanged reference mock",
+      removals: [],
+    };
+    const member = new ConvexHttpClient("https://member.test");
+    const mutation = vi.spyOn(member, "mutation").mockResolvedValue({
+      runId: "round",
+      testCases: [],
+      experimentOrigin: { ...request, serverId: "real" },
+    });
+    vi.spyOn(client, "action").mockResolvedValue(undefined);
+    try {
+      await startSuiteRunWithRecorder({
+        convexClient: client,
+        suiteId: "suite",
+        accountsAtRun: managerAccountsAtRun(manager),
+        experiment: {
+          admissionClient: member,
+          request,
+          serverId: "real",
+          register: async () => ({ number: 0, ownsExecution: true }),
+        },
+      });
+      const [fn, args] = mutation.mock.calls[0]!;
+      expect(getFunctionName(fn)).toBe("testSuites:startExperimentRun");
+      expect(args).toMatchObject({
+        launch: { accountsAtRun: [{ serverId: "mock", connectionIds: [] }] },
+      });
+    } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
+  it("admits trace evidence for a mixed ordinary cell, not legacy or duplicate starts", async () => {
+    const client = new ConvexHttpClient("https://admission.test");
+    const start = vi
+      .spyOn(client, "mutation")
+      .mockResolvedValue({ runId: "run", testCases: [] });
+    vi.spyOn(client, "action").mockResolvedValue(undefined);
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-test-service");
+    const manager = await connectMock();
+    const args = { convexClient: client, suiteId: "suite" };
+    const benchmark = {
+      subject: "member",
+      admissionClient: client,
+      binding: { run: null, bearer: () => "" },
+      cellIndex: 1,
+      review: {
+        request: { suiteId: "suite", projectId: "project", repetitions: 1 },
+        requestKey: "test",
+        allowanceId: "budget",
+        planHash: "plan",
+        inputHash: "input",
+        pins: [
+          { testCaseId: "journey", evalScenarioRevisionId: "revision" },
+          { testCaseId: "ordinary" },
+        ],
+      },
+    };
+    try {
+      expect(
+        (await startSuiteRunWithRecorder(args)).recorder.reviewedBenchmarkCell,
+      ).toBeUndefined();
+      const discovery = await captureToolSnapshotForEvalAuthoring(manager, ["mock"]);
+      expect(discovery.toolSnapshot.servers[0]?.initialize?.serverInfo?.version).toBeTruthy();
+      const { recorder } = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        benchmark,
+      });
+      const sent = start.mock.calls[1]![1]!;
+      expect(sent.benchmarkProof.discoveryHash).toBe(canonicalDigest({
+        toolSnapshot: sent.toolSnapshot,
+        toolSnapshotDebug: sent.toolSnapshotDebug,
+      }));
+      expect(recorder.reviewedBenchmarkCell).toBe(true);
+      expect(recorder.benchmarkJourney).toBeUndefined();
+      const worker = new ConvexHttpClient("https://worker.test");
+      vi.spyOn(worker, "action").mockResolvedValue(undefined);
+      const journey = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        convexClient: worker,
+        benchmark: { ...benchmark, cellIndex: 0 },
+        scenarioSelection: { runner: "scripted-v1", pins: [{ testCaseId: "journey", evalScenarioRevisionId: "revision" }] },
+      });
+      expect(start).toHaveBeenCalledTimes(3);
+      expect(journey.recorder.benchmarkJourney?.dispatchClient).toBe(worker);
+      const failure = new Error("final preview verification failed");
+      const verifyCompletion = vi.fn().mockRejectedValue(failure);
+      const preview = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        benchmark: {
+          ...benchmark,
+          preview: {
+            kind: "preview",
+            serverId: "mock",
+            buildId: "v1",
+            catalogHash: "a".repeat(64),
+          },
+          verifyCompletion,
+        },
+      });
+      await expect(preview.recorder.finalize({ status: "completed" })).rejects.toBe(failure);
+      expect(verifyCompletion).toHaveBeenCalledOnce();
+      expect(start.mock.calls.at(-1)?.[1]).toMatchObject({
+        runId: "run",
+        status: "failed",
+        notes: "Check the approved preview build and read-only tools before retrying.",
+      });
+      start.mockResolvedValueOnce({
+        runId: "run",
+        testCases: [],
+        deduped: true,
+      });
+      expect(
+        (await startSuiteRunWithRecorder({ ...args, benchmark })).recorder
+          .reviewedBenchmarkCell,
+      ).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      await manager.disconnectAllServers();
+    }
+  });
+
+  it("uses the original member credential for Journey admission after worker renewal", async () => {
+    const admissionClient = new ConvexHttpClient("https://admission.test");
+    admissionClient.setAuth("member-bearer");
+    const worker = new ConvexHttpClient("https://worker.test");
+    const workerAuth = vi.spyOn(worker, "setAuth");
+    const renewal = startRefreshingBearer({
+      initial: "member-bearer",
+      refresh: async () => "delegated-worker-bearer",
+    });
+    followBearer(renewal, (token) => worker.setAuth(token));
+    const renewed = new Promise<void>((resolve) => renewal.onRenew(() => resolve()));
+    const sign = vi.spyOn(scriptedJourney, "signJourneyLaunch").mockReturnValue({
+      mockVersion: 1, expiresAt: 1000, signature: "test-proof",
+    });
+    const admitted = vi.spyOn(admissionClient, "mutation").mockResolvedValue({
+      runId: "run", testCases: [], journeyMockRun: { runId: "scope", epoch: 1, version: 1 },
+      configSnapshot: { defaultPredicates: [] },
+    });
+    const reserve = vi.spyOn(worker, "action").mockResolvedValue(undefined);
+    const workerMutation = vi.spyOn(worker, "mutation").mockRejectedValue(new Error("Delegated admission is forbidden"));
+    const binding = { run: null, bearer: () => bearerNow(renewal) };
+    try {
+      await renewed;
+      await startSuiteRunWithRecorder({
+        convexClient: worker,
+        suiteId: "suite",
+        scenarioSelection: { runner: "scripted-v1", pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }] },
+        journey: { subject: "member", mockVersion: 1, admissionClient, binding },
+      });
+      expect(workerAuth).toHaveBeenLastCalledWith("delegated-worker-bearer");
+      expect(admitted).toHaveBeenCalledExactlyOnceWith("testSuites:startTestSuiteRun", expect.objectContaining({
+        scenarioSelection: { runner: "scripted-v1", pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }] },
+      }));
+      expect(workerMutation).not.toHaveBeenCalled();
+      expect(reserve).toHaveBeenCalledExactlyOnceWith("testSuites:startSuiteRunIterations", { runId: "run" });
+      expect(binding.run).toMatchObject({ runId: "scope", epoch: 1 });
+    } finally {
+      renewal.stop();
+      sign.mockRestore();
+    }
+  });
+
+  it("takes matching rules and the execution decision from the stored response on retry", async () => {
+    const client = new ConvexHttpClient("https://replay.test");
+    const matchOptions = { argumentMatching: "exact" };
+    const response = {
+      runId: "match-run",
+      useResolvedMatchOptions: true,
+      configSnapshot: { defaultPredicates: [] },
+      testCases: [{
+        title: "Echo",
+        query: "Echo the fixture",
+        models: [{ model: "test-model", provider: "openai" }],
+        matchOptions,
+      }],
+    };
+    vi.spyOn(client, "mutation")
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce({ ...response, deduped: true });
+    const startIterations = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const launch = (argumentMatching: "exact" | "partial") => startSuiteRunWithRecorder({
+      convexClient: client,
+      suiteId: "suite",
+      idempotencyKey: "match-fixture",
+      matchOptionsOverride: { argumentMatching },
+    });
+    const first = await launch("exact");
+    const retry = await launch("partial");
+    expect(first.config.tests).toMatchObject([{ matchOptions, useResolvedMatchOptions: true }]);
+    expect(retry.config.tests).toEqual(first.config.tests);
+    expect(retry.deduped).toBe(true);
+    expect(startIterations).toHaveBeenCalledOnce();
+  });
+
+  it("registers a pinned experiment before reserving usage, without generic fallback", async () => {
+    const client = new ConvexHttpClient("https://experiment.test");
+    const request = {
+      version: 1 as const, requestKey: "key", climbId: "c", parentRunId: "parent", baselineRunId: "original",
+      mockServerId: "mock", mockVersion: 2, summary: "Remove lookup", kind: "change" as const,
+      removals: [{kind: "tool" as const, name: "lookup"}],
+    };
+    const register = vi.fn().mockRejectedValue(new Error("Registration refused"));
+    const mutation = vi.spyOn(client, "mutation").mockResolvedValue({
+      runId: "r", testCases: [], experimentOrigin: { ...request, serverId: "real" },
+    });
+    const action = vi.spyOn(client, "action");
+    const start = () => startSuiteRunWithRecorder({ convexClient: client, suiteId: "s", experiment: { request, register, serverId: "real" } });
+    await expect(start()).rejects.toThrow("Registration refused");
+    expect(getFunctionName(mutation.mock.calls[0][0])).toBe("testSuites:startExperimentRun");
+    expect(mutation.mock.calls[0][1]).toMatchObject({ launch: { suiteId: "s" }, experiment: request });
+    expect(register).toHaveBeenCalledWith("r");
+    mutation.mockResolvedValueOnce({ runId: "r", testCases: [] });
+    await expect(start()).rejects.toThrow("pinned mock");
+    expect(register).toHaveBeenCalledTimes(1);
+    mutation.mockResolvedValueOnce({
+      runId: "r", testCases: [], deduped: true, status: "running",
+      experimentOrigin: { ...request, serverId: "real" },
+    });
+    register.mockResolvedValueOnce({ number: 1, ownsExecution: false });
+    await expect(start()).resolves.toMatchObject({ deduped: true, recorder: { experiment: { number: 1 } } });
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(mutation).toHaveBeenCalledTimes(3);
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("recovers a lost writer response and lets only the winning registration reserve", async () => {
+    const client = new ConvexHttpClient("https://experiment.test");
+    const request = {
+      version: 1 as const, requestKey: "key", climbId: "c", parentRunId: "source", baselineRunId: "source",
+      mockServerId: "mock", mockVersion: 1, summary: "Unchanged", kind: "baseline" as const, removals: [],
+    };
+    const response = {
+      runId: "r", testCases: [], configSnapshot: { defaultPredicates: [] }, status: "running",
+      experimentOrigin: { ...request, serverId: "real" },
+    };
+    const mutation = vi.spyOn(client, "mutation")
+      .mockRejectedValueOnce(new Error("Writer reply lost"))
+      .mockResolvedValueOnce({ ...response, deduped: true })
+      .mockResolvedValueOnce({ ...response, deduped: false });
+    const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const query = vi.spyOn(client, "query").mockResolvedValue({
+      configSnapshot: {
+        environment: {
+          serverBindings: [{ projectServerId: "real", serverName: "Original name" }],
+        },
+      },
+    });
+    const register = vi.fn()
+      .mockResolvedValueOnce({ number: 0, ownsExecution: true })
+      .mockResolvedValueOnce({ number: 0, ownsExecution: false });
+    const start = () => startSuiteRunWithRecorder({
+      convexClient: client, suiteId: "suite", experiment: { request, register, serverId: "real" },
+    });
+    await expect(start()).rejects.toThrow("Writer reply lost");
+    const results = await Promise.all([start(), start()]);
+    expect(results.map(r => r.deduped)).toEqual([false, true]);
+    expect(results.map(r => r.recorder.climbServerInstructionLabel)).toEqual([
+      { serverId: "mock", label: "Original name" },
+      undefined,
+    ]);
+    expect(query).toHaveBeenCalledOnce();
+    expect(getFunctionName(query.mock.calls[0][0])).toBe("testSuites:getTestSuiteRun");
+    expect(query.mock.calls[0][1]).toEqual({ runId: "source" });
+    expect(action).toHaveBeenCalledExactlyOnceWith("testSuites:startSuiteRunIterations", { runId: "r" });
+    expect(register.mock.invocationCallOrder[0]).toBeLessThan(action.mock.invocationCallOrder[0]);
+    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn)))
+      .toEqual(Array(3).fill("testSuites:startExperimentRun"));
+    mutation.mockResolvedValueOnce({ ...response, experimentOrigin: {
+      ...response.experimentOrigin, removals: [{ kind: "tool", name: "other" }],
+    } });
+    await expect(start()).rejects.toThrow("pinned mock");
+    mutation.mockResolvedValueOnce(response);
+    register.mockResolvedValueOnce({ number: 0 });
+    await expect(start()).rejects.toThrow("did not confirm");
+    expect(action).toHaveBeenCalledOnce();
+  });
+
   it.each(["pending", "running", "grading", "completed"])("does not prepare iterations again for a replay in %s", async (status) => {
     const client = new ConvexHttpClient("https://replay.test");
     const mutation = vi.spyOn(client, "mutation").mockResolvedValue({ runId: "existing-run", testCases: [], deduped: true, status });
@@ -1214,7 +1534,7 @@ describe("createSuiteRunRecorder", () => {
     errorSpy.mockRestore();
   });
 
-  it("records one attempt and closes timing before uploading iteration results", async () => {
+  it.each([false, true])("records one attempt and closes timing before uploading iteration results (runtime timeout: %s)", async (timeout) => {
     const query = vi.fn(async (ref: string) => {
       if (ref === "testSuites:getTestSuiteRun") return { status: "running" };
       if (ref === "testSuites:getTestSuiteRunDetails") {
@@ -1225,7 +1545,13 @@ describe("createSuiteRunRecorder", () => {
       if (ref === "testSuites:getTestIteration") return { status: "running" };
       throw new Error(`unexpected query ${ref}`);
     });
-    const mutation = vi.fn(async () => undefined);
+    let endWrites = 0;
+    const mutation = vi.fn(async (ref: string, _args: unknown) => {
+      if (ref === "testSuites:recordEvalIterationRuntimeEnd") {
+        endWrites++;
+        if (timeout && endWrites === 1) throw new Error("Mutation timed out after 1s");
+      }
+    });
     const action = vi.fn(async (ref: string) => {
       if (ref === "testSuites:appendEvalTurnTrace") return { skipped: false };
       if (ref === "testSuites:updateTestIteration") return {};
@@ -1265,7 +1591,7 @@ describe("createSuiteRunRecorder", () => {
     const refs = mutation.mock.calls.map(([ref]) => ref);
     expect(refs).toContain("testSuites:beginEvalRuntimeAttempt");
     expect(refs).toContain("testSuites:recordEvalIterationRuntimeStart");
-    expect(refs).toContain("testSuites:recordEvalIterationRuntimeEnd");
+    expect(endWrites).toBe(timeout ? 2 : 1);
     expect(refs).toContain("testSuites:finalizeEvalRuntimeAttempt");
     expect(refs.indexOf("testSuites:finalizeEvalRuntimeAttempt")).toBeLessThan(
       refs.indexOf("testSuites:updateTestSuiteRun"),

@@ -3,6 +3,7 @@
  * and the not-yet-run catalog preview.
  */
 
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useState, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -407,7 +408,7 @@ export function CheckRow({
                           {formatDetailLabel(key)}:
                         </span>{" "}
                         <span className="text-muted-foreground whitespace-pre-wrap break-words">
-                          {formatDetailValue(value)}
+                          <JsonText text={formatDetailValue(value)} />
                         </span>
                       </div>
                     ))}

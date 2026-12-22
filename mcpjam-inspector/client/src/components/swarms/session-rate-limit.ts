@@ -19,6 +19,10 @@ import {
 } from "@/shared/swarm-attempt-error";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
 import {
+  MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+  describeMcpQueueWait,
+} from "@/shared/mcp-queue-wait";
+import {
   AUTO_TOPUP_DECLINED_MESSAGE,
   AUTO_TOPUP_DECLINED_TITLE,
 } from "@/lib/mcpjam-limit";
@@ -63,6 +67,8 @@ import {
 const GENERIC_PROVIDER_LABEL = "Your provider";
 const APP_VIEW_REPLACED =
   /^(?:page\.evaluate:\s*)?(?:Error:\s*)?View replaced; list view tools again\b/i;
+const APP_VIEW_UNAVAILABLE =
+  /^(?:page\.evaluate:\s*)?(?:Error:\s*)?View is unavailable\b/i;
 
 /**
  * Display name of the provider behind a model id, or {@link
@@ -253,6 +259,8 @@ export function describeSwarmAttemptFailure(
   rawMessage: string | null | undefined,
   errorCode: string | null | undefined,
   providerLabel: string,
+  messageCount?: number,
+  surface: "run-banner" | "session" | "session-with-replay" = "session",
   storedRecovery?: CreditRecovery | null,
 ): NormalizedError {
   const humanized = humanizeSwarmAttemptError(rawMessage, errorCode);
@@ -266,6 +274,21 @@ export function describeSwarmAttemptFailure(
     rawMessage ?? undefined,
   );
   const diagnostics = { rawMessage: fallback.rawMessage, rawCode: code };
+  if (info.code === MCP_QUEUE_WAIT_EXHAUSTED_CODE) {
+    const { cause, diagnostic } = describeMcpQueueWait(info.message);
+    return {
+      ...fallback,
+      title:
+        messageCount === 0
+          ? "This conversation couldn’t start. Run fewer goals at once."
+          : "This conversation stopped early. Run fewer goals at once.",
+      oneLine: `${cause} Running fewer goals reduces the number of requests waiting at the same time.`,
+      likelyCauses: [],
+      nextSteps: [],
+      rawCode: info.code,
+      rawMessage: diagnostic,
+    };
+  }
   if (code === SWARM_SPONSORSHIP_REJECTED_CODE) {
     return {
       ...fallback,
@@ -398,6 +421,24 @@ export function describeSwarmAttemptFailure(
   if (APP_VIEW_REPLACED.test(info.message)) {
     return {
       ...describeAsSlug("swarm/app_view_replaced"),
+      ...diagnostics,
+    };
+  }
+  if (APP_VIEW_UNAVAILABLE.test(info.message)) {
+    const summary = {
+      "run-banner":
+        "The session lost access to the MCP App view. Select a failed session to see its error details.",
+      session:
+        "The session lost access to the MCP App view. Copy the error details for support.",
+      "session-with-replay":
+        "The session lost access to the MCP App view. Open Replay to review recorded interactions.",
+    };
+    return {
+      ...fallback,
+      title: "App view unavailable",
+      oneLine: summary[surface],
+      likelyCauses: [],
+      nextSteps: [],
       ...diagnostics,
     };
   }

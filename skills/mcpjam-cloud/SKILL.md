@@ -50,8 +50,8 @@ Most commands act on one project, chosen in this order: `--project <id-or-name>`
 
 ### Get a server into the project
 
-- Public HTTPS server: `mcpjam cloud projects servers connect --url <url> --project <p>`. Always pass `--project`. With no `--project`, `MCPJAM_PROJECT`, or linked project, the request stops at `awaiting_project`, which needs a person in a browser even for a server with no auth.
-  - Read `status` in the result. A browser is needed only when it is `awaiting_project` or `awaiting_authorization`. In that case the command prints a private link and opens a browser unless `--no-browser` is set; pass the link to the user rather than completing consent yourself, and never post it anywhere shared. Some CLI versions print a link line for other statuses too; go by `status`, not by the link.
+- Public HTTPS server: `mcpjam cloud projects servers connect --url <url> --project <p>`. Always pass `--project`. With no `--project`, `MCPJAM_PROJECT`, or linked project, the command exits 2 with `PROJECT_REQUIRED` and lists the projects in `error.details.projects`: ask the user which one to use, then retry with its id. Older CLI versions send the user to a browser to choose instead.
+  - Read `status` in the result. A browser is needed only when it is `awaiting_authorization` (or, on older CLI versions, `awaiting_project`). In that case the command prints a private link and opens a browser unless `--no-browser` is set; pass the link to the user rather than completing consent yourself, and never post it anywhere shared. Some CLI versions print a link line for other statuses too; go by `status`, not by the link.
   - `ready` means the server is saved in the project. If `server.enabled` is `false`, someone disabled that server on purpose. Tell the user; do not run `servers update --body '{"enabled":true}'` yourself.
   - Never edit server state to get past connect. A `failed` status carries an `error`; report it.
   - A pending request holds one of five concurrent-connection slots for up to an hour; cancel abandoned ones with `connect-cancel --request <id>`.

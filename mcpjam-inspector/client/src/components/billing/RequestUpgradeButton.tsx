@@ -136,6 +136,8 @@ interface RequestUpgradeButtonProps {
   link?: string;
   organizationId?: string | null;
   engagementContext?: CreditEngagementContext;
+  /** The person asked an owner; the limit dialog records it as their next step. */
+  onRequested?: () => void;
 }
 
 /**
@@ -162,6 +164,7 @@ export function RequestUpgradeButton({
   link,
   organizationId,
   engagementContext,
+  onRequested,
 }: RequestUpgradeButtonProps) {
   const href = buildUpgradeRequestMail({
     recipients,
@@ -199,6 +202,7 @@ export function RequestUpgradeButton({
               ),
               request_action: requestAction,
             });
+            onRequested?.();
           }}
         >
           {requestAction === "upgrade" ? "Request upgrade" : "Request credits"}

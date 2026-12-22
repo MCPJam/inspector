@@ -612,6 +612,14 @@ describe("canonicalizeHostConfigV2 — validation", () => {
     );
   });
 
+  it.each([true, false])("round-trips widget listing %s independently of reads", (serverResourcesList) => {
+    const mcpAppsOverrides = { serverResources: !serverResourcesList, serverResourcesList };
+    const saved = canonicalizeHostConfigV2(base({
+      mcpProfile: { profileVersion: 1, apps: { mcpAppsOverrides } },
+    }));
+    expect(saved.mcpProfile?.apps?.mcpAppsOverrides).toEqual(mcpAppsOverrides);
+  });
+
   it("rejects an unknown mcpAppsOverrides key (typo defense)", () => {
     expect(() =>
       canonicalizeHostConfigV2(
@@ -1605,4 +1613,36 @@ describe("canonicalizeHostConfigV2 — skillSelection", () => {
       )
     ).toThrow(/skillSelection\.skillIds entries must be non-empty strings/);
   });
+});
+
+it("preserves delivery independently of acceptance and leaves legacy profiles sparse", async () => {
+  const profile = (delivery?: boolean) =>
+    base({
+      mcpProfile: {
+        profileVersion: 1,
+        apps: {
+          mcpAppsOverrides: {
+            updateModelContext: true,
+            ...(delivery !== undefined ? { contextDelivery: delivery } : {}),
+          },
+        },
+      },
+    });
+  const overrides = (delivery?: boolean) =>
+    canonicalizeHostConfigV2(profile(delivery)).mcpProfile?.apps?.mcpAppsOverrides;
+  expect(overrides()).toEqual({ updateModelContext: true });
+  expect(overrides(false)).toEqual({ updateModelContext: true, contextDelivery: false });
+  expect(await hash(profile(false))).not.toBe(await hash(profile(true)));
+});
+
+it("preserves explicit message declarations and leaves unknown types unset", () => {
+  const messageContent = { text: true, audio: false };
+  const config = canonicalizeHostConfigV2({
+    ...base(),
+    mcpProfile: {
+      profileVersion: 1,
+      apps: { mcpAppsOverrides: { messageContent } },
+    },
+  });
+  expect(config.mcpProfile?.apps?.mcpAppsOverrides?.messageContent).toEqual(messageContent);
 });

@@ -39,6 +39,7 @@ import {
   mapEvalCasesToAgentBriefExploreCases,
 } from "@/lib/generate-agent-brief";
 import { getServerUrl } from "@/components/connection/server-card-utils";
+import { getSelfHostedBaseUrl } from "@/lib/deployment-origin";
 import type { ServerWithName } from "@/state/app-types";
 import { stableStringifyJson } from "@mcpjam/sdk/widget-runtime";
 
@@ -117,9 +118,11 @@ export function EvalExportModal({
     [serverEntries, serverIds]
   );
   const sdkInstallSnippet = useMemo(() => buildSdkInstallSnippet(), []);
+  const selfHostedBaseUrl = getSelfHostedBaseUrl();
   const sdkEnvResult = useMemo(
-    () => buildSdkEnvSnippet(serverIds, serverEntries, projectId),
-    [serverEntries, serverIds, projectId]
+    () =>
+      buildSdkEnvSnippet(serverIds, serverEntries, projectId, selfHostedBaseUrl),
+    [serverEntries, serverIds, projectId, selfHostedBaseUrl]
   );
   const sdkTestFile = useMemo(
     () =>

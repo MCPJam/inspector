@@ -12,6 +12,7 @@
 export {
   getToolVisibility,
   isVisibleToModelOnly,
+  isWidgetToolBlocked,
   isVisibleToAppOnly,
 } from "./tool-visibility.js";
 

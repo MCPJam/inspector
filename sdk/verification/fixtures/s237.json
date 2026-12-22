@@ -1,0 +1,245 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "modern-missing-protocol-version-rejected",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/basic/index.mdx",
+      "lines": "381-383",
+      "excerptSha256": "779ef97bfc6abe339d7aa0a28ed20ad68c19682a59dc8feaaa87e79a8f5040dc"
+    }
+  ],
+  "probe": {
+    "method": "tools/list",
+    "headerVersion": "2026-07-28",
+    "bodyVersion": null,
+    "bodyCapabilities": true
+  },
+  "fixtures": [
+    {
+      "id": "rejects-with-32602",
+      "server": {
+        "missing": "reject",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "passed",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 400,
+      "jsonRpcCode": -32602
+    },
+    {
+      "id": "rejects-with-32602-over-http-200",
+      "server": {
+        "missing": "status200",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "passed",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 200,
+      "jsonRpcCode": -32602
+    },
+    {
+      "id": "serves-the-request",
+      "server": {
+        "missing": "serve",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "failed",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 200,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "rejects-with-32600",
+      "server": {
+        "missing": "code32600",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "failed",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 400,
+      "jsonRpcCode": -32600
+    },
+    {
+      "id": "rejects-with-header-error-32020",
+      "server": {
+        "missing": "code32020",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "failed",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 400,
+      "jsonRpcCode": -32020
+    },
+    {
+      "id": "refuses-with-bare-400",
+      "server": {
+        "missing": "bare400",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "failed",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 400,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "login-wall-401",
+      "server": {
+        "missing": "reject",
+        "loginWall": true,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "could-not-run",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 401,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "gateway-502-in-front",
+      "server": {
+        "missing": "gateway502",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "could-not-run",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 502,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "body-cut-off",
+      "server": {
+        "missing": "cutOff",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "could-not-run",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": 400,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "no-answer-in-time",
+      "server": {
+        "missing": "hang",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "could-not-run",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": null,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "unreachable",
+      "server": {
+        "missing": "unreachable",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "could-not-run",
+      "probes": 1,
+      "probedMethod": "tools/list",
+      "httpStatus": null,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "no-tools-discover-rejects-with-32602",
+      "server": {
+        "missing": "reject",
+        "loginWall": false,
+        "noTools": true,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "passed",
+      "probes": 2,
+      "probedMethod": "server/discover",
+      "httpStatus": 400,
+      "jsonRpcCode": -32602
+    },
+    {
+      "id": "no-tools-discover-served",
+      "server": {
+        "missing": "serve",
+        "loginWall": false,
+        "noTools": true,
+        "protocolVersion": "2026-07-28"
+      },
+      "expected": "failed",
+      "probes": 2,
+      "probedMethod": "server/discover",
+      "httpStatus": 200,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "revision-2025-03-26",
+      "server": {
+        "missing": "reject",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2025-03-26"
+      },
+      "expected": "not-applicable",
+      "probes": 0,
+      "probedMethod": null,
+      "httpStatus": null,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "revision-2025-06-18",
+      "server": {
+        "missing": "reject",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2025-06-18"
+      },
+      "expected": "not-applicable",
+      "probes": 0,
+      "probedMethod": null,
+      "httpStatus": null,
+      "jsonRpcCode": null
+    },
+    {
+      "id": "revision-2025-11-25",
+      "server": {
+        "missing": "reject",
+        "loginWall": false,
+        "noTools": false,
+        "protocolVersion": "2025-11-25"
+      },
+      "expected": "not-applicable",
+      "probes": 0,
+      "probedMethod": null,
+      "httpStatus": null,
+      "jsonRpcCode": null
+    }
+  ]
+}

@@ -552,7 +552,7 @@ export function buildLlmRuntimeConfigFromOrgConfig(
       // base URL, redirects included, through the hosted egress guard.
       runtime.customProviders.push({
         name,
-        protocol: provider.protocol || "openai-compatible",
+        protocol: provider.protocol,
         baseUrl: provider.baseUrl,
         modelIds: provider.modelIds,
         ...(provider.apiKey ? { apiKey: provider.apiKey } : {}),

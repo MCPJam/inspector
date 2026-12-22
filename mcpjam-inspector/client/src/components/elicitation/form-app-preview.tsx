@@ -1,3 +1,4 @@
+import { JsonEditor } from "@/components/ui/json-editor";
 import { PluginFormFileServices } from "./form-files";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -11,6 +12,7 @@ import { authFetch } from "@/lib/session-token";
 import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
 import { useWidgetHost } from "../chat-v2/thread/mcp-apps/use-widget-host";
 import { createThreadAppHost } from "../host-workspace/thread-app-host";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import type {
   ThreadAppHandle,
   ThreadAppToolResult,
@@ -65,6 +67,7 @@ export function PluginFormPreviewServices(props: Props) {
 }
 function Controller(props: Props) {
   const host = useWidgetHost();
+  const { telemetry } = useClientPageServices();
   const workspace = useWidgetWorkspace();
   const [apps, setApps] = useState<App[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -312,11 +315,12 @@ function Controller(props: Props) {
           params,
           createThreadAppHost(host, handle, handle.serverId, "thread", {
             projectId: props.scope.projectId,
+            telemetry,
           }),
           "panel",
         );
     }
-  }, [apps, host, workspace, lifecycle, props.scope.projectId]);
+  }, [apps, host, workspace, lifecycle, props.scope.projectId, telemetry]);
   return (
     <PluginFormFileServices
       scope={props.scope}
@@ -344,9 +348,9 @@ function Controller(props: Props) {
                   aria-label="App tool approval"
                 >
                   <p>Allow {approval.value.name}?</p>
-                  <pre className="max-h-36 overflow-auto text-xs whitespace-pre-wrap">
-                    {JSON.stringify(approval.value.params, null, 2)}
-                  </pre>
+                  <div className="max-h-36 overflow-auto text-xs">
+                    <JsonEditor viewOnly value={approval.value.params} height="auto" showLineNumbers={false} />
+                  </div>
                   <div className="flex gap-2">
                     <Button
                       variant="outline"

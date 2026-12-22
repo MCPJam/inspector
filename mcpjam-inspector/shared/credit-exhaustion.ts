@@ -17,7 +17,7 @@ const OWN_MESSAGE_KEYS = ["message", "error", "errorMessage"] as const;
 // `spending_limit_reached` is the harness model proxy's: the credits the
 // platform spend precheck found spent (a budget or a locked wallet has its own).
 const EXHAUSTION_CODES =
-  /\b(?:mcpjam_rate_limit|user_rate_limit|org_rate_limit|billing_limit_reached|spending_limit_reached)\b/i;
+  /\b(?:user_rate_limit|org_rate_limit|billing_limit_reached|spending_limit_reached)\b/i;
 
 /**
  * The object a refusal states itself in: the value, or the JSON envelope a
@@ -157,7 +157,7 @@ export function isCreditExhaustion(value: unknown): boolean {
         // a wallet anyone can top up — and they arrive on a surface the
         // product calls free, so selling credits against one would be wrong
         // twice over.
-        /\b(?:platform_free_budget_exhausted|account_suspended|spend_budget_reached|ORGANIZATION_SPEND_BUDGET_REACHED|wallet_locked|platform_capacity|agent_turn_limit|agent_billing_rejected)\b/i.test(
+        /\b(?:platform_free_budget_exhausted|account_suspended|spend_budget_reached|ORGANIZATION_SPEND_BUDGET_REACHED|wallet_locked|platform_capacity|mcpjam_rate_limit|agent_turn_limit|agent_billing_rejected)\b/i.test(
           item,
         )
       ) {

@@ -40,6 +40,7 @@ function renderTable(
     judgeConfig?: Parameters<typeof SuiteScorerTable>[0]["judgeConfig"];
     capabilities?: SuiteCapabilities | null;
     requireOrgKeys?: boolean;
+    orgDefaultReady?: boolean;
     availableModels?: Parameters<typeof SuiteScorerTable>[0]["availableModels"];
     onManageOrgProviders?: () => void;
     stageFacts?: Parameters<typeof SuiteScorerTable>[0]["stageFacts"];
@@ -61,6 +62,7 @@ function renderTable(
       onJudgeConfigChange={onJudgeConfigChange}
       availableModels={overrides.availableModels ?? []}
       requireOrgKeys={overrides.requireOrgKeys}
+      orgDefaultReady={overrides.orgDefaultReady}
       onManageOrgProviders={overrides.onManageOrgProviders}
       stageFacts={overrides.stageFacts}
       capabilities={overrides.capabilities}
@@ -150,10 +152,11 @@ describe("SuiteScorerTable rubric checks", () => {
   it("authors questions in one place: the library, not the card", async () => {
     const user = userEvent.setup();
     renderTable({ capabilities: withRubricChecks(true, true) });
+    expect(screen.queryByRole("button", { name: "Add assertion" })).toBeNull();
     const card = within(screen.getByTestId("suite-judge-card-rubricChecks"));
     expect(card.queryByRole("button", { name: "Yes/no" })).toBeNull();
     expect(card.queryByRole("button", { name: "Choice" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "From library" }));
+    await user.click(screen.getByRole("button", { name: "Add evaluator" }));
     await user.click(
       screen.getByRole("button", { name: "Decision questions" }),
     );
@@ -164,7 +167,7 @@ describe("SuiteScorerTable rubric checks", () => {
   it("offers only choice and score where yes/no is not listed", async () => {
     const user = userEvent.setup();
     renderTable({ capabilities: withRubricChecks(true) });
-    await user.click(screen.getByRole("button", { name: "From library" }));
+    await user.click(screen.getByRole("button", { name: "Add evaluator" }));
     await user.click(
       screen.getByRole("button", { name: "Decision questions" }),
     );
@@ -201,7 +204,7 @@ describe("SuiteScorerTable", () => {
       ) as HTMLElement;
       // A runner check decides nothing: Built-in, never Required.
       expect(observed.textContent).toContain("Built-in");
-      expect(observed.textContent).not.toContain("Required");
+      expect(observed.textContent).not.toContain("Must pass");
       const details = group.querySelector("details");
       expect(details).toBeTruthy();
       expect(
@@ -241,7 +244,7 @@ describe("SuiteScorerTable", () => {
     await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
     const assertionRole = screen.getByRole("group", { name: "Assertion role" });
     await user.click(
-      within(assertionRole).getByRole("button", { name: "Advisory" }),
+      within(assertionRole).getByRole("button", { name: "Report only" }),
     );
     expect(nextPredicates()).toEqual([
       { type: "noToolErrors", role: "advisory" },
@@ -297,8 +300,8 @@ describe("SuiteScorerTable", () => {
     });
     await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
     const judgeRole = document.querySelector('[aria-label="Judge role"]');
-    expect(within(judgeRole as HTMLElement).getByText("Advisory")).toBeTruthy();
-    await user.click(within(judgeRole as HTMLElement).getByText("Advisory"));
+    expect(within(judgeRole as HTMLElement).getByText("Report only")).toBeTruthy();
+    await user.click(within(judgeRole as HTMLElement).getByText("Report only"));
     const [next] = onJudgeConfigChange.mock.calls.at(-1)!;
     expect(next.goalCompletion).toMatchObject({ role: "advisory" });
     expect("severity" in next.goalCompletion).toBe(false);
@@ -343,8 +346,8 @@ describe("SuiteScorerTable", () => {
     // judge-severity capability to withhold.
     expect(within(judgeRole as HTMLElement).queryByText("Warn")).toBeNull();
     expect(within(judgeRole as HTMLElement).queryByText("Report")).toBeNull();
-    expect(within(judgeRole as HTMLElement).getByText("Required")).toBeTruthy();
-    expect(within(judgeRole as HTMLElement).getByText("Advisory")).toBeTruthy();
+    expect(within(judgeRole as HTMLElement).getByText("Must pass")).toBeTruthy();
+    expect(within(judgeRole as HTMLElement).getByText("Report only")).toBeTruthy();
   });
 
   it("renders groundedness as an advisory chip with no role toggle", () => {
@@ -355,7 +358,7 @@ describe("SuiteScorerTable", () => {
     expect(row).toBeTruthy();
     expect(within(row).queryByRole("button")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
-    expect(within(row).getByText("Advisory")).toBeTruthy();
+    expect(within(row).getByText("Report only")).toBeTruthy();
     expect(within(row).queryByRole("group", { name: "Judge role" })).toBeNull();
   });
 
@@ -387,7 +390,7 @@ describe("SuiteScorerTable", () => {
     // Required is the author's choice: zero reviews hold nothing back.
     const judgeRole = screen.getByRole("group", { name: "Judge role" });
     expect(
-      within(judgeRole).getByRole("button", { name: "Required" }),
+      within(judgeRole).getByRole("button", { name: "Must pass" }),
     ).toBeEnabled();
     // The threshold stays editable.
     expect(screen.getByRole("spinbutton", { name: "Judge threshold" })).toBeTruthy();
@@ -427,12 +430,12 @@ describe("SuiteScorerTable", () => {
       '[data-scorer-id="predicate:0"]',
     ) as HTMLElement;
     fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
-    expect(within(row).getByText("Required")).toBeTruthy();
+    expect(within(row).getByText("Must pass")).toBeTruthy();
   });
 
   it("still reports an advisory check honestly when it cannot be edited", () => {
     // A suite file or the CLI can author `role: "advisory"` on a backend that
-    // does not advertise check policy. Rendering that as "Required" tells a
+    // does not advertise check policy. Rendering that as "Must pass" tells a
     // reader the check will fail their trial when it cannot. Not being able to
     // EDIT a role is not a reason to misreport it.
     const { container } = renderTable({
@@ -445,8 +448,8 @@ describe("SuiteScorerTable", () => {
       '[data-scorer-id="predicate:0"]',
     ) as HTMLElement;
     fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
-    expect(within(row).getByText("Advisory")).toBeTruthy();
-    expect(within(row).queryByText("Required")).toBeNull();
+    expect(within(row).getByText("Report only")).toBeTruthy();
+    expect(within(row).queryByText("Must pass")).toBeNull();
   });
 });
 
@@ -464,10 +467,10 @@ describe("SuiteScorerTable — role colour", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
     const withSeverity = within(
       container.querySelector('[data-scorer-id="predicate:0"]') as HTMLElement,
-    ).getByText("Advisory");
+    ).getByText("Report only");
     const without = within(
       container.querySelector('[data-scorer-id="predicate:1"]') as HTMLElement,
-    ).getByText("Advisory");
+    ).getByText("Report only");
     expect(withSeverity.className).toBe(without.className);
   });
 });
@@ -572,7 +575,7 @@ it("shows short names at rest and allows multiple role editors to stay open", ()
     container.querySelectorAll("[data-scorer-editor]").length,
   ).toBeGreaterThan(1);
   expect(within(row).getByText("No tool returns an error")).toBeInTheDocument();
-  expect(within(row).getByText("Required")).toBeInTheDocument();
+  expect(within(row).getByText("Must pass")).toBeInTheDocument();
 });
 
 it("opens every evaluator's settings from Edit evaluators, then closes them", () => {
@@ -621,7 +624,18 @@ it("opens every evaluator's settings from Edit evaluators, then closes them", ()
 });
 
 describe("SuiteScorerTable organization judge control", () => {
-  it("requires an explicit judge instead of the managed default", () => {
+  it("shows the organization default without saving a selection", () => {
+    const { onJudgeConfigChange } = renderTable({
+      requireOrgKeys: true,
+      orgDefaultReady: true,
+    });
+    expect(screen.getByTestId("suite-judge-model-trigger")).toHaveTextContent(
+      "Organization default",
+    );
+    expect(onJudgeConfigChange).not.toHaveBeenCalled();
+  });
+
+  it("asks for a judge when default readiness is unknown", () => {
     renderTable({ requireOrgKeys: true });
     expect(screen.getByTestId("suite-judge-model-trigger")).toHaveTextContent(
       "Choose a judge model",
@@ -631,6 +645,7 @@ describe("SuiteScorerTable organization judge control", () => {
   it("preserves the saved organization connection beside a hosted model twin", () => {
     renderTable({
       requireOrgKeys: true,
+      orgDefaultReady: true,
       judgeConfig: {
         goalCompletion: {
           judgeModel: "openai/gpt-4o",

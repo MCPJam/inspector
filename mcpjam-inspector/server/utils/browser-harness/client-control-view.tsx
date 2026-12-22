@@ -99,7 +99,6 @@ function mountRunClientControls(): RunClientControlView {
             <ToolApprovalCard
               key={control.requestId}
               displayLabel={control.toolName}
-              paramCount={Object.keys(control.input).length}
               hasInput
               inputData={control.input}
               visualState="pending"

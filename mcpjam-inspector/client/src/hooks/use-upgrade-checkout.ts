@@ -462,6 +462,9 @@ export function useUpgradeCheckout({
     currentPlan,
     organizationName: billingStatus?.organizationName ?? "your organization",
     canManageBilling,
+    topUpEligible: billingStatus
+      ? billingStatus.billingConfigured && billingStatus.topUpEligible !== false
+      : undefined,
     isLoadingBilling,
     /** Prices and interval support come from here, so the CTA stays disabled
      * until it can name what the user is about to buy. */

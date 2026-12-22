@@ -110,15 +110,24 @@ export interface SkillsMisbehavior {
 
 export interface SkillsFixtureOptions {
   skills?: SkillFixtureSkill[];
+  tools?: Array<{
+    name: string;
+    inputSchema: { type: "object" };
+    annotations: { readOnlyHint: true };
+  }>;
   /** Entries per `skills/list` page. Default: all in one page. */
   pageSize?: number;
   /** Declare `{ directoryRead: true }`. Default false. */
   directoryRead?: boolean;
   /** Advertised protocol versions. Default `["2026-07-28"]`. */
   supportedVersions?: string[];
+  getTtlMs?: number;
+  getCacheScope?: string;
+  readCacheScope?: (uri: string) => string;
   /** SEP-2549 attributes emitted on `skills/list`. */
   listTtlMs?: number;
   listCacheScope?: string;
+  resourceTtlMs?: number;
   misbehavior?: SkillsMisbehavior;
 }
 
@@ -131,6 +140,7 @@ export interface SkillsFixtureHandle {
   misbehave: (patch: SkillsMisbehavior) => void;
   /** Replace a skill's body, so a re-capture mints a new version. */
   editSkill: (root: string, body: string) => void;
+  editFile: (root: string, path: string, content: string) => void;
   uriFor: (root: string) => string;
   close: () => Promise<void>;
 }
@@ -373,8 +383,8 @@ export async function startSkillsFixture(
     return {
       resultType: "complete",
       skill: entryOf(skill),
-      ttlMs: LIST_RESULT_TTL_MS,
-      cacheScope: LIST_RESULT_CACHE_SCOPE,
+      ttlMs: options.getTtlMs ?? LIST_RESULT_TTL_MS,
+      cacheScope: options.getCacheScope ?? LIST_RESULT_CACHE_SCOPE,
     };
   }
 
@@ -387,8 +397,12 @@ export async function startSkillsFixture(
     // in the 2026 codec, `resources/read` included; omitting them makes the
     // client's decoder reject the response before any skills logic is reached.
     const cacheable = {
-      ttlMs: LIST_RESULT_TTL_MS,
+      ttlMs: options.resourceTtlMs ?? LIST_RESULT_TTL_MS,
       cacheScope: LIST_RESULT_CACHE_SCOPE,
+    };
+    const resourceCache = {
+      ...cacheable,
+      cacheScope: options.readCacheScope?.(uri) ?? cacheable.cacheScope,
     };
 
     const unlisted = misbehavior.serveUnlistedFile;
@@ -397,7 +411,7 @@ export async function startSkillsFixture(
       if (skill && uri === fileUriFor(skill, unlisted.path)) {
         return {
           resultType: "complete",
-          ...cacheable,
+          ...resourceCache,
           contents: [{ uri, mimeType: "text/plain", text: unlisted.content }],
         };
       }
@@ -407,7 +421,7 @@ export async function startSkillsFixture(
       if (uri === uriFor(skill)) {
         return {
           resultType: "complete",
-          ...cacheable,
+          ...resourceCache,
           contents: [
             {
               uri,
@@ -421,7 +435,7 @@ export async function startSkillsFixture(
         if (uri === fileUriFor(skill, file.path)) {
           return {
             resultType: "complete",
-            ...cacheable,
+            ...resourceCache,
             contents: [
               {
                 uri,
@@ -448,7 +462,9 @@ export async function startSkillsFixture(
           protocolVersion: supportedVersions[0],
           supportedVersions,
           capabilities: capabilities(),
-          serverInfo,
+          ...(method === "server/discover"
+            ? { _meta: { "io.modelcontextprotocol/serverInfo": serverInfo } }
+            : { serverInfo }),
         };
 
       case "tools/list":
@@ -456,7 +472,7 @@ export async function startSkillsFixture(
           resultType: "complete",
           ttlMs: LIST_RESULT_TTL_MS,
           cacheScope: LIST_RESULT_CACHE_SCOPE,
-          tools: [],
+          tools: options.tools ?? [],
         };
 
       case "resources/list":
@@ -588,6 +604,15 @@ export async function startSkillsFixture(
     editSkill: (root, nextBody) => {
       const skill = skillByRoot(root);
       if (skill) skill.body = nextBody;
+    },
+    editFile: (root, path, content) => {
+      const skill = skillByRoot(root);
+      if (!skill?.files?.some((file) => file.path === path)) {
+        throw new Error(`No fixture file at "${root}/${path}"`);
+      }
+      skill.files = skill.files.map((file) =>
+        file.path === path ? { ...file, content } : file
+      );
     },
     uriFor: (root) => {
       const skill = skillByRoot(root);

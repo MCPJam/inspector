@@ -26974,12 +26974,12 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 120
           },
           "goal": {
             "type": "string",
-            "maxLength": 4000,
-            "description": "1–4000 characters."
+            "maxLength": 1000,
+            "description": "1–1000 characters."
           },
           "personaId": {
             "type": "string",
@@ -27073,11 +27073,11 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 120
           },
           "goal": {
             "type": "string",
-            "maxLength": 4000
+            "maxLength": 1000
           },
           "environmentIds": {
             "description": "A non-empty list to set, or `null` to clear and fall back to host targets.",
@@ -27233,7 +27233,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 120
           },
           "description": {
             "type": "string",
@@ -27274,7 +27274,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 120
           },
           "description": {
             "type": ["string", "null"],

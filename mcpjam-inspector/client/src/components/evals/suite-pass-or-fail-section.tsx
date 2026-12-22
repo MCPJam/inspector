@@ -27,6 +27,7 @@ import type { Predicate } from "@mcpjam/sdk/predicates";
 import type { ModelDefinition } from "@/shared/types";
 import type { SuiteCapabilities } from "@/hooks/use-suite-capabilities";
 import { SuiteScorerTable } from "./suite-scorer-table";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 import type { SuiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
 import type { GroundednessRunEvidence } from "./suite-judge-card";
 import type { EvalJudgeConfig, EvalJudgeRubric } from "./types";
@@ -39,7 +40,7 @@ export const PASS_OR_FAIL_HINT =
   "Evaluators grade the evidence available for each iteration.";
 
 export const JUDGE_HINT =
-  "A judge scores iteration evidence from 0–1. Set goal completion to Required to let it fail a run.";
+  `A judge scores each iteration from 0–1. Choose ${ROLE_LEGEND.required.label} if the iteration should fail when the goal is missed.`;
 
 export function SuitePassOrFailSection({
   matchOptions,
@@ -50,6 +51,7 @@ export function SuitePassOrFailSection({
   onJudgeConfigChange,
   availableModels,
   requireOrgKeys,
+  orgDefaultReady,
   onManageOrgProviders,
   onAddProvider,
   scenarioMigrationNotice,
@@ -71,6 +73,7 @@ export function SuitePassOrFailSection({
   availableModels: ModelDefinition[];
   /** The organization requires its own provider keys for AI features. */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -107,6 +110,7 @@ export function SuitePassOrFailSection({
       onJudgeConfigChange={onJudgeConfigChange}
       availableModels={availableModels}
       requireOrgKeys={requireOrgKeys}
+      orgDefaultReady={orgDefaultReady}
       onManageOrgProviders={onManageOrgProviders}
       onAddProvider={onAddProvider}
       scenarioMigrationNotice={scenarioMigrationNotice}
