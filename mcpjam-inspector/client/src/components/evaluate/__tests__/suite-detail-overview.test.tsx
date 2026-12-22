@@ -1896,4 +1896,33 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
     ).toBeVisible();
     expect(screen.getByTestId("suite-detail-test-cases")).toBeVisible();
   });
+
+  it("labels a CLI-launched API run as CLI and prefers verified attribution over launcher", () => {
+    renderSuitePage({
+      runs: [
+        makeRun({
+          _id: "run-cli",
+          runNumber: 2,
+          source: "api",
+          launcher: { kind: "cli", client: "mcpjam-cli", version: "6.4.1" },
+          attribution: { surface: "rest", apiKeyId: "key_1234" },
+        }),
+        makeRun({
+          _id: "run-slack",
+          runNumber: 1,
+          source: "api",
+          launcher: { kind: "mcp", client: "mcpjam-slack/2.0.0" },
+          attribution: { surface: "slack", apiKeyId: "key_5678" },
+        }),
+      ],
+    });
+
+    const cliRow = screen.getByTestId("suite-run-row-run-cli");
+    expect(within(cliRow).getByText("CLI")).toBeVisible();
+    expect(within(cliRow).queryByText("API")).toBeNull();
+
+    const slackRow = screen.getByTestId("suite-run-row-run-slack");
+    expect(within(slackRow).getByText("Slack")).toBeVisible();
+    expect(within(slackRow).queryByText("MCP")).toBeNull();
+  });
 });
