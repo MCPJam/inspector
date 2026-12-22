@@ -95,7 +95,7 @@ function navigateToLimitUrl(url: string): void {
         navigateApp(`${parsed.pathname}${parsed.search}${parsed.hash}`);
         return;
       }
-      window.location.assign(url);
+      window.open(url, "_blank", "noopener,noreferrer");
       return;
     } catch {
       window.location.assign(url);

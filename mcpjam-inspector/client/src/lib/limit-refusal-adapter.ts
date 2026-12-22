@@ -73,14 +73,15 @@ export function buildSpendBudgetRefusal(options?: {
   summary?: string;
   targetUrl?: string;
 }): LimitRefusal {
+  const summary = options?.summary
+    ? options.summary.replace(/\bspend\s+cap\b/gi, "spend limit")
+    : "Your organization reached its configured spend limit. Contact support to review or update the spend limit.";
   return {
     version: 2,
     code: "ORGANIZATION_SPEND_BUDGET_REACHED",
     category: "spend_budget",
     title: "Organization spend limit reached",
-    summary:
-      options?.summary ||
-      "Your organization reached its configured spend limit. Contact support to review or update the cap.",
+    summary,
     recovery: {
       version: 2,
       primaryAction: "contact_support",

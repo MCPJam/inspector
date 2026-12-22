@@ -445,5 +445,145 @@ describe("resolveLimitPresentation", () => {
         code: "auto_topup_declined",
       }),
     ).toContain("auto-reload card was declined");
+    expect(
+      buildLimitCopyMessage({
+        ...CREDITS_REFUSAL,
+        category: "spend_budget",
+      }),
+    ).not.toContain("spend cap");
+  });
+
+  it("renders exact approved member copy, Team Enterprise sales link, and Enterprise Playground BYOK", () => {
+    const p1FreeMember = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "free",
+      role: "member",
+      activity: "playground",
+    });
+    expect(p1FreeMember.whatHappened).toBe(
+      "You've used today's free MCPJam credits, and they reset daily. Adding your own API key covers model calls in Playground. Or, requesting an upgrade emails whoever manages billing.",
+    );
+
+    const p1PaidMember = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "pro",
+      role: "member",
+      activity: "playground",
+    });
+    expect(p1PaidMember.whatHappened).toBe(
+      "You've used this month's MCPJam credits. Adding your own API key covers model calls in Playground. Or, requesting credits emails whoever manages billing.",
+    );
+
+    const p2PgMember = resolveLimitPresentation(
+      { ...CREDITS_REFUSAL, code: "auto_topup_declined" },
+      { plan: "pro", role: "member", activity: "playground" },
+    );
+    expect(p2PgMember.whatHappened).toBe(
+      "Your organization's card was declined, so automatic refills are paused. Adding your own API key covers model calls in Playground. Or, asking to update the card emails whoever manages billing.",
+    );
+
+    const p2EvalMember = resolveLimitPresentation(
+      { ...CREDITS_REFUSAL, code: "auto_topup_declined" },
+      { plan: "pro", role: "member", activity: "evaluate" },
+    );
+    expect(p2EvalMember.whatHappened).toBe(
+      "Your organization's card was declined, so automatic refills are paused. Asking to update the card emails whoever manages billing.",
+    );
+
+    const e1aFreeMember = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "free",
+      role: "member",
+      activity: "evaluate",
+    });
+    expect(e1aFreeMember.whatHappened).toBe(
+      "You've used today's free MCPJam credits, and they reset daily. Requesting an upgrade emails whoever manages billing.",
+    );
+
+    const e2bFreeMember = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        code: "generation_rate_limited",
+        category: "plan_limit",
+        title: "Daily generation limit reached",
+      },
+      { plan: "free", role: "member", activity: "evaluate" },
+    );
+    expect(e2bFreeMember.whatHappened).toBe(
+      "You've used today's 50 free test-case generations, and they reset daily. Pro has unlimited generations. Requesting an upgrade emails whoever manages billing.",
+    );
+
+    const e3FreeMember = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        code: "ai_analysis_quota_exceeded",
+        category: "plan_limit",
+        title: "Daily AI analysis limit reached",
+      },
+      { plan: "free", role: "member", activity: "insights" },
+    );
+    expect(e3FreeMember.whatHappened).toBe(
+      "AI analysis was skipped because your organization used today's 25 free analyses, which reset daily. Pro has unlimited daily analysis. Requesting an upgrade emails whoever manages billing.",
+    );
+
+    const s1aRefusal: LimitRefusal = {
+      ...CREDITS_REFUSAL,
+      facts: { used: 6, cap: 10, unit: "sessions" },
+    };
+    const s1aFreeMember = resolveLimitPresentation(s1aRefusal, {
+      plan: "free",
+      role: "member",
+      activity: "swarms",
+    });
+    expect(s1aFreeMember.whatHappened).toBe(
+      "6 of 10 sessions finished and were saved. The other 4 stopped because your organization ran out of today's free MCPJam credits, which reset daily. Requesting an upgrade emails whoever manages billing.",
+    );
+
+    const s1aPaidMember = resolveLimitPresentation(s1aRefusal, {
+      plan: "pro",
+      role: "member",
+      activity: "swarms",
+    });
+    expect(s1aPaidMember.whatHappened).toBe(
+      "6 of 10 sessions finished and were saved. The other 4 stopped because your organization ran out of MCPJam credits. Requesting credits emails whoever manages billing.",
+    );
+
+    const s2FreeMember = resolveLimitPresentation(
+      {
+        ...CREDITS_REFUSAL,
+        code: "native_harness_trial_exhausted",
+        category: "plan_limit",
+        title: "Native harness trial finished",
+        recovery: {
+          version: 2,
+          primaryAction: "upgrade_plan",
+          secondaryAction: "switch_harness",
+          actor: "owner_or_admin",
+        },
+      },
+      { plan: "free", role: "member", activity: "swarms" },
+    );
+    expect(s2FreeMember.whatHappened).toBe(
+      "This organization has used its free native harness runs. You can keep going on the MCPJam harness. Or, requesting an upgrade emails whoever manages billing.",
+    );
+
+    const teamAutoReloadOn = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "team",
+      role: "owner",
+      activity: "evaluate",
+      autoReloadOff: false,
+      topUpEligible: true,
+    });
+    expect(teamAutoReloadOn.tertiaryLink?.label).toBe(
+      "Contact sales for Enterprise",
+    );
+    expect(teamAutoReloadOn.tertiaryLink?.url).toBe(
+      "https://www.mcpjam.com/contact",
+    );
+
+    const entPlayground = resolveLimitPresentation(CREDITS_REFUSAL, {
+      plan: "enterprise",
+      role: "owner",
+      activity: "playground",
+    });
+    expect(entPlayground.primaryMove?.action).toBe("contact_support");
+    expect(entPlayground.secondaryMove?.action).toBe("use_byok");
   });
 });
