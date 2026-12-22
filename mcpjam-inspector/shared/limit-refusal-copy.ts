@@ -179,6 +179,20 @@ export function buildMemberBaseSummary(
     if (midRun) {
       return { summary: midRun, leadWithOr: false };
     }
+    const hasRemainingCredits =
+      typeof refusal.facts?.available === "number" &&
+      refusal.facts.available > 0;
+    if (hasRemainingCredits) {
+      return {
+        summary: formatCreditsSummary(
+          refusal.summary,
+          ctx,
+          primaryMove,
+          secondaryMove,
+        ),
+        leadWithOr: options.byok,
+      };
+    }
     if (ctx.plan === "free") {
       return options.byok
         ? {

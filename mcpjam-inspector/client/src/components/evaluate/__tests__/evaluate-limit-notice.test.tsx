@@ -93,6 +93,12 @@ describe("Evaluate LimitNotice live wiring", () => {
     expect(spendStop?.category).toBe("spend_budget");
     expect(spendStop?.title).toBe("Organization spend limit reached");
     expect(spendStop?.summary).not.toContain("spend cap");
+
+    const byokProviderLimit = extractEvaluateMidRunLimitRefusal([
+      { status: "completed" },
+      { status: "failed", infraError: { class: "account_limit", layer: "model" } },
+    ]);
+    expect(byokProviderLimit).toBeNull();
   });
 
   it("renders disabled cooldown countdown and disables Start run on 429 launch throttle", async () => {

@@ -451,20 +451,24 @@ export interface EvalIterationLimitSnapshot {
   error?: string;
   infraError?: {
     class?: string;
+    layer?: string;
     code?: string;
   } | null;
 }
 
 /**
  * Builds a structured mid-run limit refusal when one or more iterations in an
- * Evaluate run stopped on an account limit (`infraError.class === "account_limit"`).
+ * Evaluate run stopped on an MCPJam platform account limit
+ * (`infraError.class === "account_limit"` and `layer !== "model"`).
  */
 export function extractEvaluateMidRunLimitRefusal(
   iterations: readonly EvalIterationLimitSnapshot[],
 ): LimitRefusal | null {
   if (!iterations.length) return null;
   const limitStopped = iterations.filter(
-    (it) => it.infraError?.class === "account_limit",
+    (it) =>
+      it.infraError?.class === "account_limit" &&
+      it.infraError?.layer !== "model",
   );
   if (!limitStopped.length) return null;
 
@@ -479,6 +483,9 @@ export function extractEvaluateMidRunLimitRefusal(
   const errorText = first.error ?? "";
   const combined = `${code} ${errorText}`;
 
+  if (code === "native_harness_trial_exhausted") {
+    return null;
+  }
   if (
     code === "ORGANIZATION_SPEND_BUDGET_REACHED" ||
     /spend\s*budget|spend(?:ing)?\s*(?:cap|limit)/i.test(combined)
@@ -492,9 +499,6 @@ export function extractEvaluateMidRunLimitRefusal(
     /auto[- ]?reload|declined/i.test(combined)
   ) {
     return buildAutoTopupDeclinedRefusal();
-  }
-  if (code === "native_harness_trial_exhausted") {
-    return buildNativeHarnessTrialRefusal();
   }
 
   return {
