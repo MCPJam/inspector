@@ -33,7 +33,9 @@ describe("buildUpgradeRequestMail", () => {
     expect(decoded).toContain("Hi Dana,");
     expect(decoded).toContain("hit the free plan's eval iteration limit");
     // The owner cannot act on a request that doesn't say what to do.
-    expect(decoded).toContain("1. Open MCPJam, go to Organizations, then Billing.");
+    expect(decoded).toContain(
+      "1. Open MCPJam, go to your organization's settings, then select Plans.",
+    );
     expect(decoded).toContain("2. Under the Team plan, pick Annual or Monthly.");
     expect(decoded).toContain("3. Click Upgrade and finish checkout with Stripe.");
   });
@@ -81,6 +83,7 @@ describe("buildUpgradeRequestMail", () => {
     expect(decoded).toContain(
       "Could you buy more shared credits for Acme Robotics so we can continue testing before our included allowance renews?"
     );
+    expect(decoded).toContain("then select Usage & billing.");
     expect(decoded).toContain("2. Under Credits, click Buy credits.");
     expect(decoded).not.toContain("upgrade Acme Robotics to the Team plan");
   });

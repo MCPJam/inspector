@@ -74,12 +74,12 @@ export function buildUpgradeRequestMail(params: {
     : `Could you upgrade ${organizationName} to the ${teamName} plan?`;
   const steps = isCreditPurchase
     ? [
-        "1. Open MCPJam, go to Organizations, then Billing.",
+        "1. Open MCPJam, go to your organization's settings, then select Usage & billing.",
         "2. Under Credits, click Buy credits.",
         "3. Choose an amount and finish checkout with Stripe.",
       ]
     : [
-        "1. Open MCPJam, go to Organizations, then Billing.",
+        "1. Open MCPJam, go to your organization's settings, then select Plans.",
         `2. Under the ${teamName} plan, pick Annual or Monthly.`,
         "3. Click Upgrade and finish checkout with Stripe.",
       ];
