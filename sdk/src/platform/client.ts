@@ -1,3 +1,8 @@
+import type { HeldConnectorList, HeldSendResult, SettleHeldSendBody } from "./held-connectors.js";
+import type { z } from "zod";
+import { exploreEvalGoalsSchema, reviewEvalGoalsSchema, decideEvalGoalSchema, goalReviewSchema } from "./goal-discovery.js";
+import { evalCoverageQuerySchema, type ProjectCoverageRow } from "./eval-coverage.js";
+import type { PlanEvalBenchmarkBody, RunEvalBenchmarkBody, PinEvalBenchmarkJourneyBody, PlatformBenchmarkPlan, PlatformBenchmarkRun } from "./eval-benchmarks.js";
 import type {
   ChatApprovalDecision,
   ChatMessageInput,
@@ -9,6 +14,11 @@ import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
 import { getAuthBeforeDeadline } from "./request-auth.js";
 import { ReportClient } from "./report-client.js";
+import type {
+  EvalPersonaAccountScope,
+  EvalPersonaAccountChange,
+  PlatformEvalPersonaAccounts,
+} from "./eval-persona-accounts.js";
 import type {
   EstimateEvalJourneyBody,
   PlatformEvalJourneyEstimate,
@@ -58,7 +68,6 @@ import type {
 import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
 import {
-  DEFAULT_RATE_LIMIT_RETRIES,
   rateLimitRetryDelayMs,
   waitUnlessAborted,
 } from "./rate-limit-retry.js";
@@ -268,7 +277,8 @@ export interface PlatformApiClientOptions {
   timeoutMs?: number;
   /**
    * Times a request the API refused with 429 and a short Retry-After is sent
-   * again after that wait (`rate-limit-retry.ts`). Defaults to 2; 0 never does.
+   * again after that wait. Defaults to waiting within the request deadline
+   * (at most two retries for subsecond delays). Set to 0 to disable retries.
    */
   rateLimitRetries?: number;
   /**
@@ -767,6 +777,11 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
+function personaAccountsPath(params: EvalPersonaAccountScope) {
+  const { projectId, suiteId, environmentId, personaId } = params;
+  return `/projects/${encodeURIComponent(projectId)}/eval-suites/${encodeURIComponent(suiteId)}/environments/${encodeURIComponent(environmentId)}/personas/${encodeURIComponent(personaId)}/accounts`;
+}
+
 function evalJourneyPinPath(params: { projectId: string; suiteId: string; caseId: string }) {
   return `/projects/${encodeURIComponent(params.projectId)}/eval-suites/${encodeURIComponent(params.suiteId)}/cases/${encodeURIComponent(params.caseId)}/journey`;
 }
@@ -776,7 +791,7 @@ export class PlatformApiClient extends ReportClient {
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
-  private readonly rateLimitRetries: number;
+  private readonly rateLimitRetries?: number;
   private readonly userAgent?: string;
   private readonly extraHeaders?: Record<string, string>;
   /**
@@ -814,12 +829,15 @@ export class PlatformApiClient extends ReportClient {
     // client instance, which throws "Illegal invocation" in Workers/browsers.
     this.fetchFn = options.fetch ?? fetch.bind(globalThis);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const retries = options.rateLimitRetries ?? DEFAULT_RATE_LIMIT_RETRIES;
-    // Not a finite number, the retry loop would never run out.
-    if (!Number.isFinite(retries)) {
-      throw new RangeError("rateLimitRetries must be a finite number; 0 turns retries off.");
+    const retries = options.rateLimitRetries;
+    if (retries !== undefined) {
+      if (!Number.isFinite(retries)) {
+        throw new RangeError(
+          "rateLimitRetries must be a finite number; 0 turns retries off."
+        );
+      }
+      this.rateLimitRetries = Math.max(0, Math.floor(retries));
     }
-    this.rateLimitRetries = Math.max(0, Math.floor(retries));
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
@@ -943,6 +961,30 @@ export class PlatformApiClient extends ReportClient {
    */
   getMyFeatures(options?: RequestOptions): Promise<PlatformFeatureReport> {
     return this.request("GET", "/me/features", {}, options);
+  }
+
+  listHeldConnectors(
+    { projectId }: { projectId: string },
+    options?: RequestOptions
+  ): Promise<HeldConnectorList> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/held-connectors`,
+      {},
+      options
+    );
+  }
+
+  settleHeldSend(
+    { projectId, body }: { projectId: string; body: SettleHeldSendBody },
+    options?: RequestOptions
+  ): Promise<HeldSendResult> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/held-connectors/settle`,
+      { body },
+      options
+    );
   }
 
   listProjects(
@@ -2511,12 +2553,9 @@ export class PlatformApiClient extends ReportClient {
    * environments, or attached named hosts) under a single server-minted group
    * id, and respond 202 with a per-target receipt.
    *
-   * The ONLY endpoint with grouped-launch semantics: the server bounds the
-   * fan-out, validates every target before launching any of them, and holds
-   * ONE organization concurrency slot for the whole group. `createEvalRun`
-   * accepts a `runGroupId` too, but purely as a display label — it gives N
-   * separate launches no group treatment, which is why a fan-out has to come
-   * through here.
+   * The server bounds the fan-out and validates every target before launching
+   * any of them. Separate `createEvalRun` calls with the same `runGroupId`
+   * do not get this up-front validation.
    *
    * A per-target failure does not abort its siblings, so read `outcome` rather
    * than treating the 202 as "everything started".
@@ -3149,6 +3188,61 @@ export class PlatformApiClient extends ReportClient {
     );
   }
 
+  exploreEvalGoals(
+    params: { projectId: string; body: z.infer<typeof exploreEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<{requestId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/explore`,
+      { body: exploreEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  reviewEvalGoals(
+    params: { projectId: string; body: z.infer<typeof reviewEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<z.infer<typeof goalReviewSchema>> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/review`,
+      { body: reviewEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  decideEvalGoal(
+    params: { projectId: string; body: z.infer<typeof decideEvalGoalSchema> },
+    options?: RequestOptions
+  ): Promise<{goalId?:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/decide`,
+      { body: decideEvalGoalSchema.parse(params.body) }, options);
+  }
+
+  getEvalPersonaAccounts(
+    params: EvalPersonaAccountScope,
+    options?: RequestOptions
+  ): Promise<PlatformEvalPersonaAccounts> {
+    return this.request("GET", personaAccountsPath(params), {}, options);
+  }
+
+  setEvalPersonaAccount(
+    params: EvalPersonaAccountScope & EvalPersonaAccountChange,
+    options?: RequestOptions
+  ): Promise<{ updated: true }> {
+    const { serverId, connectionId } = params;
+    return this.request("PUT", personaAccountsPath(params), {
+      body: { serverId, connectionId },
+    }, options);
+  }
+
+  getEvalCoverage(
+    params: { projectId: string; benchmarkIds?: string[]; cursor?: string; limit?: number },
+    options?: RequestOptions
+  ): Promise<PlatformPage<ProjectCoverageRow>> {
+    const { projectId, ...input } = params;
+    const { benchmarkIds, ...page } = evalCoverageQuerySchema.parse(input);
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/eval-coverage`,
+      { query: { ...pageQuery(page), benchmarkIds: benchmarkIds?.length ? benchmarkIds.join(",") : undefined } },
+      options
+    );
+  }
+
   listEvalJourneys(
     params: { projectId: string; cursor?: string; limit?: number },
     options?: RequestOptions
@@ -3187,6 +3281,30 @@ export class PlatformApiClient extends ReportClient {
     options?: RequestOptions
   ): Promise<PlatformEvalJourneyEstimate> {
     return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
+      { body: params.body }, options);
+  }
+
+  planEvalBenchmark(
+    params: { projectId: string; body: PlanEvalBenchmarkBody },
+    options?: RequestOptions
+  ): Promise<PlatformBenchmarkPlan> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/plan`,
+      { body: params.body }, options);
+  }
+
+  runEvalBenchmark(
+    params: { projectId: string; body: RunEvalBenchmarkBody },
+    options?: RequestOptions
+  ): Promise<PlatformBenchmarkRun> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/run`,
+      { body: params.body, declareLaunch: true }, options);
+  }
+
+  pinEvalBenchmarkJourney(
+    params: { projectId: string; body: PinEvalBenchmarkJourneyBody },
+    options?: RequestOptions
+  ): Promise<{caseId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/pin`,
       { body: params.body }, options);
   }
 
@@ -6890,15 +7008,21 @@ export class PlatformApiClient extends ReportClient {
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       onStatus: init.onStatus,
     };
-    for (let retriesLeft = this.rateLimitRetries; ; retriesLeft -= 1) {
+    for (let retries = 0; ; retries += 1) {
       try {
         return await this.send<T>(method, url, path, headers, sent, timeout, options);
       } catch (error) {
         const waitMs =
           error instanceof PlatformApiError
-            ? rateLimitRetryDelayMs(error, retriesLeft)
+            ? rateLimitRetryDelayMs(error, retries, this.rateLimitRetries)
             : undefined;
-        if (waitMs === undefined || Date.now() + waitMs >= timeout.at) throw error;
+        if (
+          waitMs === undefined ||
+          !Number.isFinite(timeout.at) ||
+          Date.now() + waitMs >= timeout.at
+        ) {
+          throw error;
+        }
         await waitUnlessAborted(waitMs, options?.signal);
         // A timer can fire late, and no try starts once the deadline has passed.
         if (Date.now() >= timeout.at) throw error;

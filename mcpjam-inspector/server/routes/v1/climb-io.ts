@@ -136,22 +136,32 @@ export async function readServerName(
 }
 
 export async function confirmRoundBuild(
-  c: Context,
+  bearer: string,
   args: { climbId: string; runId: string; executorId: string; buildId: string },
 ) {
-  await (await client(c)).mutation(
+  await createConvexClient(bearer).mutation(
     makeFunctionReference<"mutation">("climbRounds:verifyTarget"),
     args,
   );
 }
 
-export async function readPreviewTarget(
+export async function readReviewedTarget(
   c: Context,
   projectId: string,
   experiment: import("../../services/evals/recorder.js").ExperimentLaunch,
-): Promise<{ name: string; registrationHash: string }> {
+): Promise<{ name: string; registrationHash?: string; hostConfig: Record<string, unknown>; caseIds: string[]; repetitions: number }> {
   return (await client(c)).query(
-    makeFunctionReference<"query">("climbs:previewTarget"),
+    makeFunctionReference<"query">("climbRounds:reviewedTarget"),
     { projectId, experiment },
+  );
+}
+
+export async function preflightRoundCell(
+  bearer: string,
+  args: { climbId: string; executorId: string; runId: string; iterationId: string },
+): Promise<import("../../services/evals/experiment-journey.js").ExperimentCellReceipt> {
+  return createConvexClient(bearer).query(
+    makeFunctionReference<"query">("climbRounds:preflightCell"),
+    args,
   );
 }

@@ -23,6 +23,7 @@ export const startMessageSchema = harnessV1BridgeStartBaseSchema
   .omit({ prompt: true })
   .extend({
   prompt: harnessPromptContentSchema,
+  waitForTools: z.boolean().optional(),
   nativeMcpServers: nativeMcpServersSchema.optional(),
   /** Forwarded servers: the bridge stamps the forwarder's correlation id. */
   correlateNativeMcp: z.boolean().optional(),

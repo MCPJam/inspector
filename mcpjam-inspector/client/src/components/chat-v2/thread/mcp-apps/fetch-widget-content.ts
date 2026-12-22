@@ -1,5 +1,5 @@
-import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
+import type { AuthFetch } from "@/components/client-workspace/client-page-services";
 import { buildServerRequest } from "@/lib/apis/web/context";
 import {
   MCPJAM_AGENT_WIDGET_CONTENT_PATH,
@@ -110,6 +110,7 @@ export interface FetchMcpAppsWidgetContentResponse {
 
 export async function fetchMcpAppsWidgetContent(
   request: FetchMcpAppsWidgetContentRequest,
+  authFetch: AuthFetch,
 ): Promise<FetchMcpAppsWidgetContentResponse> {
   const useWebEndpoint = HOSTED_MODE || request.forceWebEndpoint === true;
 

@@ -3009,6 +3009,9 @@
               "onFailure": {
                 "$ref": "#/$defs/CallbackRef"
               },
+              "onEvent": {
+                "$ref": "#/$defs/CallbackRef"
+              },
               "mcpjam": {
                 "$ref": "#/$defs/MCPJamReportingConfig"
               }
@@ -3332,6 +3335,9 @@
                 "$ref": "#/$defs/CallbackRef"
               },
               "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               },
               "mcpjam": {
@@ -4542,6 +4548,9 @@
                 "$ref": "#/$defs/CallbackRef"
               },
               "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               },
               "mcpjam": {
@@ -11111,7 +11120,8 @@
                             "tasks-input-request-keys-unique",
                             "tasks-input-requests-complete",
                             "tasks-listen-no-progress-or-log",
-                            "tasks-partial-update-keeps-unanswered"
+                            "tasks-partial-update-keeps-unanswered",
+                            "tasks-undeclared-unknown-task-rejected"
                           ]
                         },
                         {},
@@ -12286,6 +12296,9 @@
                 "maximum": 9007199254740991
               },
               "onProgress": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               }
             },
@@ -18895,7 +18908,8 @@
                         "tasks-input-request-keys-unique",
                         "tasks-input-requests-complete",
                         "tasks-listen-no-progress-or-log",
-                        "tasks-partial-update-keeps-unanswered"
+                        "tasks-partial-update-keeps-unanswered",
+                        "tasks-undeclared-unknown-task-rejected"
                       ]
                     },
                     {},
@@ -19175,7 +19189,8 @@
                         "tasks-input-request-keys-unique",
                         "tasks-input-requests-complete",
                         "tasks-listen-no-progress-or-log",
-                        "tasks-partial-update-keeps-unanswered"
+                        "tasks-partial-update-keeps-unanswered",
+                        "tasks-undeclared-unknown-task-rejected"
                       ]
                     },
                     {},

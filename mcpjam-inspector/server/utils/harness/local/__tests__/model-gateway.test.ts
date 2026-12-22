@@ -92,11 +92,25 @@ describe("the gateway's front door", () => {
     await send("/count_tokens");
     expect(observe).not.toHaveBeenCalled();
     await send();
-    expect(observe).toHaveBeenCalledWith(Buffer.from('{"tools":[]}'));
+    expect(observe).toHaveBeenCalledWith(Buffer.from('{"tools":[]}'), "anthropic");
     g.hold();
     g.rebind(fakeLease("last"));
     await send();
     expect(observe).toHaveBeenCalledTimes(1);
+  });
+
+  it("observes an OpenAI generation with its wire, and no other OpenAI request", async () => {
+    const g = await gateway({
+      upstreamBaseUrl: "https://api.example.test/web/harness/model-proxy/openai/v1",
+    });
+    const observe = vi.fn();
+    g.observeClaude?.(observe);
+    const headers = { authorization: `Bearer ${g.sessionCapability}` };
+    await (await fetch(`${g.baseUrl}/models`, { headers })).text();
+    expect(observe).not.toHaveBeenCalled();
+    const body = '{"tools":[{"type":"function","name":"exec_command"}]}';
+    await (await fetch(`${g.baseUrl}/responses`, { method: "POST", headers, body })).text();
+    expect(observe).toHaveBeenCalledExactlyOnceWith(Buffer.from(body), "openai");
   });
 
   it("preserves the upstream response if the observer fails", async () => {

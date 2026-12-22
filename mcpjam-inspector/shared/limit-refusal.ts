@@ -1,11 +1,13 @@
-/**
- * Unified billing, quota, budget, and rate-limit refusal contract (v2).
- *
- * Generalizes `SpendRecovery` (v1) from `mcpjam-backend/convex/lib/spendRecovery.ts`
- * so every backend gate emits structured facts + recovery metadata, and every
- * surface (Web dialog/banner/inline/toast, CLI, Public API, MCP) renders from
- * the same contract without regex-parsing prose.
- */
+/** Unified billing, quota, budget, and rate-limit refusal contract (v2). */
+import {
+  buildLimitCopyMessage,
+  buildMemberBaseSummary,
+  formatBillingRequestNotice,
+  formatCreditsSummary,
+  withAskOwnerNotice,
+} from "./limit-refusal-copy.js";
+
+export { buildLimitCopyMessage, formatBillingRequestNotice };
 
 export type LimitRefusalCategory =
   | "credits"
@@ -16,51 +18,20 @@ export type LimitRefusalCategory =
   | "account_access";
 
 export type LimitRefusalAction =
-  | "upgrade_plan"
-  | "see_plans"
-  | "buy_credits"
-  | "update_card"
-  | "turn_on_auto_reload"
-  | "raise_budget"
-  | "view_usage"
-  | "ask_owner"
-  | "copy_message"
-  | "use_byok"
-  | "switch_harness"
-  | "sign_in"
-  | "contact_support"
-  | "retry_after_wait";
+  | "upgrade_plan" | "see_plans" | "buy_credits" | "update_card"
+  | "turn_on_auto_reload" | "raise_budget" | "view_usage"
+  | "ask_owner" | "copy_message" | "use_byok" | "switch_harness"
+  | "sign_in" | "contact_support" | "retry_after_wait";
 
-export type LimitRefusalActor =
-  | "caller"
-  | "owner_or_admin"
-  | "time"
-  | "support";
-
+export type LimitRefusalActor = "caller" | "owner_or_admin" | "time" | "support";
 export type LimitNoticeSurface = "dialog" | "banner" | "inline" | "toast";
-
-export type LimitActivity =
-  | "playground"
-  | "evaluate"
-  | "swarms"
-  | "insights"
-  | "general";
-
-export type LimitViewerPlan =
-  | "guest"
-  | "free"
-  | "pro"
-  | "team"
-  | "enterprise";
-
+export type LimitActivity = "playground" | "evaluate" | "swarms" | "insights" | "general";
+export type LimitViewerPlan = "guest" | "free" | "pro" | "team" | "enterprise";
 export type LimitViewerRole = "owner" | "admin" | "member" | "guest";
 
 export interface LimitSetterAttribution {
-  /** Display name of the teammate who configured the limit (e.g. spend budget). */
   name: string;
-  /** 1-2 character avatar initials. */
   initials: string;
-  /** Formatted date label (e.g. "Dec 1"). */
   setAtLabel: string;
 }
 
@@ -71,11 +42,8 @@ export interface LimitFacts {
   used?: number;
   cap?: number;
   unit?: string;
-  /** Epoch ms when the quota/credits reset. */
   resetAt?: number;
-  /** Cooldown duration in ms; Retry stays disabled until elapsed. */
   retryAfterMs?: number;
-  /** Real Convex schema metadata (`spendBudgetUpdatedByUserId`, `spendBudgetUpdatedAt`). */
   setBy?: LimitSetterAttribution;
 }
 
@@ -91,12 +59,9 @@ export interface LimitRecovery {
 
 export interface LimitRefusal {
   version: 2;
-  /** Exact machine cause (e.g. `credits_exhausted`, `mcpjam_rate_limit`, `native_harness_trial_exhausted`). */
   code: string;
   category: LimitRefusalCategory;
-  /** Plain-language title naming what stopped. */
   title: string;
-  /** Plain-language 1-2 sentence summary with numbers and reset/wait timing. */
   summary: string;
   facts?: LimitFacts;
   viewer?: {
@@ -110,7 +75,6 @@ export interface LimitViewerContext {
   plan: LimitViewerPlan;
   role: LimitViewerRole;
   activity: LimitActivity;
-  /** Optional organization ID used to build org-scoped billing/plans routes. */
   organizationId?: string;
   /** Runtime flag from billing status; gates `Buy credits`. */
   topUpEligible?: boolean;
@@ -219,55 +183,6 @@ function shouldSuppressCreditDialog(
   return true;
 }
 
-export const ASK_OWNER_EMAIL_NOTICE =
-  "Clicking sends an email to your organization owner on your behalf.";
-
-function withAskOwnerNotice(
-  summary: string,
-  primaryMove: ResolvedLimitMove | null,
-  secondaryMove: ResolvedLimitMove | null,
-): string {
-  const hasAskOwner =
-    primaryMove?.action === "ask_owner" ||
-    secondaryMove?.action === "ask_owner";
-  if (!hasAskOwner) return summary;
-  if (summary.includes(ASK_OWNER_EMAIL_NOTICE)) return summary;
-  const trimmed = summary.trim();
-  if (!trimmed) return ASK_OWNER_EMAIL_NOTICE;
-  const separator = /[.!?]$/.test(trimmed) ? " " : ". ";
-  return `${trimmed}${separator}${ASK_OWNER_EMAIL_NOTICE}`;
-}
-
-export function buildLimitCopyMessage(
-  refusal: LimitRefusal | null | undefined,
-  ctx?: Pick<LimitViewerContext, "plan">,
-): string {
-  if (!refusal) {
-    return "We hit a limit in MCPJam. Could you review our organization plan or credits so we can continue?";
-  }
-  if (refusal.code === "auto_topup_declined") {
-    return "Our MCPJam auto-reload card was declined and refills are paused. Could you update the billing card so we can keep running?";
-  }
-  if (refusal.category === "spend_budget") {
-    return "Our organization hit its MCPJam spend limit. Could you review the spend cap or contact MCPJam support so we can continue?";
-  }
-  if (refusal.code === "native_harness_trial_exhausted") {
-    return "Our organization used its free native harness runs in MCPJam. Could you upgrade our plan to Pro so we can keep using native harnesses?";
-  }
-  if (refusal.code === "ai_analysis_quota_exceeded") {
-    return "Our organization used today's 25 free AI analyses in MCPJam. Could you upgrade our plan to Pro for unlimited daily AI analysis?";
-  }
-  if (refusal.code === "generation_rate_limited") {
-    return "Our organization used today's 50 free test-case generations in MCPJam. Could you upgrade our plan to Pro for unlimited daily generations?";
-  }
-  if (refusal.category === "credits") {
-    return ctx?.plan === "free"
-      ? "Our organization ran out of free MCPJam credits. Could you upgrade our plan to Pro so we can continue?"
-      : "Our organization ran out of MCPJam credits. Could you add credits or update our plan so we can continue?";
-  }
-  return `We hit a limit in MCPJam (${refusal.title}). Could you review our organization plan or credits so we can continue?`;
-}
-
 function defaultLabelForAction(
   action: LimitRefusalAction,
   refusal: LimitRefusal,
@@ -290,10 +205,10 @@ function defaultLabelForAction(
       return "View usage";
     case "ask_owner":
       if (refusal.category === "spend_budget") {
-        return "Ask owner";
+        return "Ask to update";
       }
       if (refusal.code === "auto_topup_declined") {
-        return "Ask owner to update card";
+        return "Ask to update card";
       }
       if (ctx.plan === "free" || refusal.category === "plan_limit") {
         return "Request upgrade";
@@ -383,6 +298,7 @@ function resolveMemberPresentation(
   ctx: LimitViewerContext,
   options: {
     title?: string;
+    summaryOverride?: string;
     tone?: "warning" | "error";
     byok: boolean;
     suppressDialog: boolean;
@@ -399,13 +315,21 @@ function resolveMemberPresentation(
     : options.byok
       ? buildMove("use_byok", refusal, ctx)
       : buildMove("copy_message", refusal, ctx);
+  const { summary: baseSummary, leadWithOr } = buildMemberBaseSummary(
+    refusal,
+    ctx,
+    options,
+    primaryMove,
+    secondaryMove,
+  );
   return {
     tone: options.tone ?? "warning",
     title: options.title ?? refusal.title,
     whatHappened: withAskOwnerNotice(
-      refusal.summary,
+      baseSummary,
       primaryMove,
       secondaryMove,
+      { leadWithOr },
     ),
     primaryMove,
     secondaryMove,
@@ -431,6 +355,9 @@ export function resolveLimitPresentation(
     if (!manager) {
       return resolveMemberPresentation(refusal, ctx, {
         title: "Auto-reload is paused",
+        summaryOverride: byok
+          ? "Your organization's card was declined, so automatic refills are paused. Adding your own API key covers model calls in Playground."
+          : "Your organization's card was declined, so automatic refills are paused.",
         tone: "error",
         byok,
         suppressDialog: false,
@@ -439,7 +366,8 @@ export function resolveLimitPresentation(
     return {
       tone: "error",
       title: "Auto-reload is paused",
-      whatHappened: refusal.summary,
+      whatHappened:
+        "Your organization's card was declined, so automatic refills are paused. Update the card to resume.",
       primaryMove: buildMove("update_card", refusal, ctx, "Update card", billingUrl(ctx)),
       secondaryMove: null,
       tertiaryLink: null,
@@ -505,7 +433,7 @@ export function resolveLimitPresentation(
     return {
       tone: "warning",
       title: capTitle,
-      whatHappened: refusal.summary,
+      whatHappened: refusal.summary.replace(/\bspend\s+cap\b/gi, "spend limit"),
       primaryMove: buildMove("contact_support", refusal, ctx),
       secondaryMove: byok
         ? buildMove("use_byok", refusal, ctx)
@@ -518,12 +446,14 @@ export function resolveLimitPresentation(
   // Credits exhaustion / shortfall.
   if (refusal.category === "credits") {
     if (ctx.plan === "guest" || ctx.role === "guest") {
+      const primaryMove = buildMove("sign_in", refusal, ctx, "Create free account");
+      const secondaryMove = buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx));
       return {
         tone: "warning",
         title: refusal.title,
-        whatHappened: refusal.summary,
-        primaryMove: buildMove("sign_in", refusal, ctx, "Create free account"),
-        secondaryMove: buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
+        whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
+        primaryMove,
+        secondaryMove,
         tertiaryLink: null,
         suppressDialog,
       };
@@ -533,12 +463,16 @@ export function resolveLimitPresentation(
       if (!manager) {
         return resolveMemberPresentation(refusal, ctx, { byok, suppressDialog });
       }
+      const primaryMove = buildMove("contact_support", refusal, ctx);
+      const secondaryMove = byok
+        ? buildMove("use_byok", refusal, ctx)
+        : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
       return {
         tone: "warning",
         title: refusal.title,
-        whatHappened: refusal.summary,
-        primaryMove: buildMove("contact_support", refusal, ctx),
-        secondaryMove: buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx)),
+        whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
+        primaryMove,
+        secondaryMove,
         tertiaryLink: null,
         suppressDialog,
       };
@@ -548,14 +482,16 @@ export function resolveLimitPresentation(
       if (ctx.role !== "owner") {
         return resolveMemberPresentation(refusal, ctx, { byok, suppressDialog });
       }
+      const primaryMove = buildMove("upgrade_plan", refusal, ctx, "Upgrade to Pro", "/upgrade?plan=pro");
+      const secondaryMove = byok
+        ? buildMove("use_byok", refusal, ctx)
+        : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx));
       return {
         tone: "warning",
         title: refusal.title,
-        whatHappened: refusal.summary,
-        primaryMove: buildMove("upgrade_plan", refusal, ctx, "Upgrade to Pro", "/upgrade?plan=pro"),
-        secondaryMove: byok
-          ? buildMove("use_byok", refusal, ctx)
-          : buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
+        whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
+        primaryMove,
+        secondaryMove,
         tertiaryLink: null,
         suppressDialog,
       };
@@ -580,7 +516,7 @@ export function resolveLimitPresentation(
       return {
         tone: "warning",
         title: refusal.title,
-        whatHappened: refusal.summary,
+        whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
         primaryMove,
         secondaryMove,
         tertiaryLink,
@@ -592,19 +528,32 @@ export function resolveLimitPresentation(
     const primaryMove = canTopUp
       ? buildMove("buy_credits", refusal, ctx, "Buy credits", topUpUrl(ctx))
       : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
+    const autoReloadIsOff = Boolean(
+      ctx.autoReloadOff || ctx.autoReloadOffOnRepeatCycle,
+    );
     const secondaryMove =
-      canTopUp && (ctx.autoReloadOff || ctx.autoReloadOffOnRepeatCycle)
+      canTopUp && autoReloadIsOff
         ? buildMove("turn_on_auto_reload", refusal, ctx, "Turn on auto-reload", billingUrl(ctx))
         : byok
           ? buildMove("use_byok", refusal, ctx)
           : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
+    const tertiaryLink =
+      ctx.autoReloadOff === false && !ctx.autoReloadOffOnRepeatCycle
+        ? buildMove(
+            "contact_support",
+            refusal,
+            ctx,
+            "Contact sales for Enterprise",
+            "https://www.mcpjam.com/contact",
+          )
+        : null;
     return {
       tone: "warning",
       title: refusal.title,
-      whatHappened: refusal.summary,
+      whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
       primaryMove,
       secondaryMove,
-      tertiaryLink: null,
+      tertiaryLink,
       suppressDialog,
     };
   }
@@ -617,6 +566,27 @@ export function resolveLimitPresentation(
       whatHappened: refusal.summary,
       primaryMove: buildMove("sign_in", refusal, ctx, "Create free account"),
       secondaryMove: buildMove("see_plans", refusal, ctx, "See plans", plansUrl(ctx)),
+      tertiaryLink: null,
+      retryAfterMs,
+      suppressDialog: false,
+    };
+  }
+
+  // Automatic AI analysis shares the 50/day ceiling across Pro, Team, and
+  // Enterprise, so no paid-plan upgrade or credit purchase raises it.
+  if (
+    refusal.code === "ai_analysis_quota_exceeded" &&
+    ctx.plan !== "free"
+  ) {
+    const label = /session analysis/i.test(refusal.summary)
+      ? "Automatic session analysis"
+      : "Automatic AI analysis";
+    return {
+      tone: "warning",
+      title: refusal.title,
+      whatHappened: `${label} reached today's 50/day limit, which resets daily. Manual analysis is still available.`,
+      primaryMove: null,
+      secondaryMove: null,
       tertiaryLink: null,
       retryAfterMs,
       suppressDialog: false,

@@ -23,6 +23,8 @@ import {
 import { runWebClientTurn } from "../run-web-client-turn";
 import { createInMemoryToolCallLedger } from "../tool-call-ledger";
 import { createInMemoryTurnWindowStore } from "../turn-windows";
+import { fixtureDesk } from "../../../test/support/web-clients/fixture-desk";
+import { fixtureVendor } from "../qa-fixture-vendor";
 
 const PROFILE: ProfileForRun = {
   webAccountId: "acct-default",
@@ -72,6 +74,93 @@ function environment(
     ...overrides,
   });
 }
+
+describe("hosted QA fixture", () => {
+  const profile = {
+    ENVIRONMENT: "local",
+    VITE_MCPJAM_HOSTED_MODE: "true",
+    MCPJAM_FEATURE_FLAGS_FILE: "flags.json",
+    MCPJAM_QA_FIXTURE_VENDOR: "3456",
+  };
+  const { desk } = fixtureDesk();
+
+  it("requires a local QA profile, a port and a durable desk", () => {
+    for (const override of [
+      { ENVIRONMENT: "production" },
+      { VITE_MCPJAM_HOSTED_MODE: "false" },
+      { MCPJAM_FEATURE_FLAGS_FILE: "" },
+      { MCPJAM_QA_FIXTURE_VENDOR: "0" },
+      { MCPJAM_QA_FIXTURE_VENDOR: "65536" },
+      { MCPJAM_QA_FIXTURE_VENDOR: "https://vendor.example" },
+    ]) {
+      expect(() => fixtureVendor({ ...profile, ...override }, desk)).toThrow();
+    }
+    expect(() => fixtureVendor(profile, undefined)).toThrow();
+  });
+
+  it("presents the grant only to the exact HTTPS connector", async () => {
+    const url = "https://inspector.example/mcp/one";
+    const vendor = await startFixtureVendor(new Map([[url, "synthetic"]]));
+    const post = fetch;
+    const send = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ result: { tools: [] } }),
+    );
+    try {
+      for (const target of [url, url + "-other"]) {
+        vendor.connectors.set("echo", target);
+        const response = await post(vendor.url + "/api/chats", {
+          method: "POST",
+          headers: { cookie: "fixture_session=runner" },
+          body: JSON.stringify({ prompt: "hello", connectors: ["echo"] }),
+        });
+        expect(response.ok).toBe(true);
+      }
+      await vi.waitFor(() => expect([...vendor.chats.values()].map((c) => c.state)).toEqual(["done", "done"]));
+      expect(send).toHaveBeenCalledTimes(3);
+      for (const [target, init] of send.mock.calls) {
+        expect(target).toBe(url);
+        expect(init?.redirect).toBe("error");
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer synthetic");
+      }
+      send.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      vendor.connectors.set("echo", url);
+      await post(vendor.url + "/api/chats", {
+        method: "POST",
+        headers: { cookie: "fixture_session=runner" },
+        body: JSON.stringify({ prompt: "hello", connectors: ["echo"] }),
+      });
+      await vi.waitFor(() => expect([...vendor.chats.values()].at(-1)?.reply).toContain("HTTP 401"));
+      expect(send).toHaveBeenCalledTimes(4);
+    } finally {
+      send.mockRestore();
+      await vendor.close();
+    }
+  });
+
+  it("drives only the loopback site and retains hosted OAuth and the lease gate", async () => {
+    const vendor = await startFixtureVendor(new Map());
+    try {
+      const { service, calls } = recordedService();
+      const hosted = environment(service, { frontDesk: desk });
+      const wrap = fixtureVendor({ ...profile, MCPJAM_QA_FIXTURE_VENDOR: new URL(vendor.url).port }, desk);
+      const qa = wrap(hosted);
+      expect(qa.turnGate).toBe(hosted.turnGate);
+      expect(qa.resolveAccount).toBe(hosted.resolveAccount);
+      const request = { projectId: "project", webAccountId: "acct-default", serverId: "server" };
+      await qa.ensureConnector({ ...request, auth: "oauth" });
+      expect(calls[0]?.command).toMatchObject({ ...request, auth: "oauth" });
+      const accountEmail = "alternate+qa@example.com";
+      const browser = await qa.openBrowser({ webAccountId: request.webAccountId, accountEmail, sites: [] });
+      try {
+        expect(await browser.driver.readText('[data-testid="account-email"]')).toBe(accountEmail);
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      await vendor.close();
+    }
+  }, 30000);
+});
 
 describe("the hosted environment's backend calls", () => {
   it("uses the run's frozen accounts, else the vendor's default, else its only one", async () => {

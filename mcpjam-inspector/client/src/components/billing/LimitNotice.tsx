@@ -25,7 +25,9 @@ export interface LimitNoticeProps {
   refusal: LimitRefusal;
   viewer: LimitViewerContext;
   surface: Exclude<LimitNoticeSurface, "toast">;
-  onAction?: (move: ResolvedLimitMove) => void;
+  onAction?: (
+    move: ResolvedLimitMove,
+  ) => void | boolean | Promise<boolean | void>;
   onDismiss?: () => void;
   /** Keep dialog inline in Storybook so screenshots capture it without portal clipping. */
   inlineDialogPreview?: boolean;
@@ -109,15 +111,18 @@ function ActionControl({
   size: "sm" | "default";
   retryAfterMs?: number;
   pauseCountdown?: boolean;
-  onAction?: (move: ResolvedLimitMove) => void;
+  onAction?: (
+    move: ResolvedLimitMove,
+  ) => void | boolean | Promise<boolean | void>;
 }) {
   const [confirmed, setConfirmed] = useState(false);
+  const [pending, setPending] = useState(false);
 
   if (move.action === "retry_after_wait") {
     return (
       <CooldownRetryButton
         retryAfterMs={retryAfterMs ?? 0}
-        onRetry={() => onAction?.(move)}
+        onRetry={() => void onAction?.(move)}
         size={size}
         variant={inAlert ? "outline" : isPrimary ? "default" : "outline"}
         paused={pauseCountdown}
@@ -131,40 +136,47 @@ function ActionControl({
   }
 
   const handleClick = () => {
-    if (move.action === "copy_message" || move.action === "ask_owner") {
+    if (move.action === "copy_message") {
       setConfirmed(true);
+      void onAction?.(move);
+      return;
     }
-    onAction?.(move);
+    if (move.action === "ask_owner") {
+      if (pending || confirmed) return;
+      const result = onAction?.(move);
+      if (result instanceof Promise) {
+        setPending(true);
+        void result
+          .then((sent) => {
+            if (sent === true) setConfirmed(true);
+          })
+          .finally(() => setPending(false));
+      } else if (result === true) {
+        setConfirmed(true);
+      }
+      return;
+    }
+    void onAction?.(move);
   };
 
   const label = confirmed
     ? move.action === "copy_message"
       ? "Copied"
-      : "Sent to owner"
+      : "Request sent"
     : move.label;
 
-  if (inAlert && isPrimary) {
-    return (
-      <Button
-        type="button"
-        size={size}
-        variant="secondary"
-        className="bg-foreground text-background hover:bg-foreground/90"
-        onClick={handleClick}
-      >
-        {confirmed ? (
-          <Check className="mr-1.5 size-3.5" aria-hidden="true" />
-        ) : null}
-        {label}
-      </Button>
-    );
-  }
-
+  const alertPrimary = inAlert && isPrimary;
   return (
     <Button
       type="button"
       size={size}
-      variant={isPrimary ? "default" : "outline"}
+      variant={alertPrimary ? "secondary" : isPrimary ? "default" : "outline"}
+      disabled={pending}
+      className={
+        alertPrimary
+          ? "bg-foreground text-background hover:bg-foreground/90"
+          : undefined
+      }
       onClick={handleClick}
     >
       {confirmed ? (
@@ -227,13 +239,17 @@ export function LimitNotice({
     );
 
     const tertiary = resolved.tertiaryLink ? (
-      <button
-        type="button"
-        onClick={() => onAction?.(resolved.tertiaryLink!)}
-        className="w-full pt-1 text-center text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-      >
-        {resolved.tertiaryLink.label}
-      </button>
+      <div className="pt-1 text-center">
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          onClick={() => onAction?.(resolved.tertiaryLink!)}
+          className="h-auto p-0 text-xs font-medium"
+        >
+          {resolved.tertiaryLink.label}
+        </Button>
+      </div>
     ) : null;
 
     const illustration =
@@ -297,6 +313,10 @@ export function LimitNotice({
         ? Clock
         : AlertTriangle;
 
+  const stackActionsBelow =
+    Boolean(resolved.primaryMove || resolved.secondaryMove) &&
+    resolved.whatHappened.length > 90;
+
   return (
     <Alert
       data-testid={`limit-notice-${surface}`}
@@ -305,21 +325,37 @@ export function LimitNotice({
       role="group"
       className={cn(
         "text-sm text-foreground",
-        surface === "banner" ? "rounded-none border-x-0 px-5" : "px-4 py-3.5",
+        surface === "banner" ? "rounded-none border-x-0 px-5 py-4" : "p-4",
         className,
       )}
     >
       <Icon data-slot="alert-icon" aria-hidden="true" />
-      <div className="col-start-2 flex min-w-0 flex-col gap-2">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-          <div className="min-w-0 flex-1 basis-56 space-y-0.5 wrap-anywhere">
-            <p className="font-medium text-foreground">{resolved.title}</p>
-            <p className="text-muted-foreground text-pretty">
-              {resolved.whatHappened}
+      <div className="col-start-2 flex min-w-0 flex-col gap-3">
+        <div
+          className={cn(
+            "flex min-w-0 gap-x-4 gap-y-3.5",
+            stackActionsBelow
+              ? "flex-col items-start"
+              : "flex-wrap items-center justify-between",
+          )}
+        >
+          <div
+            className={cn(
+              "min-w-0 space-y-1.5 wrap-anywhere",
+              stackActionsBelow ? "w-full" : "flex-1 basis-56",
+            )}
+          >
+            <p className="font-medium leading-5 text-foreground">
+              {resolved.title}
             </p>
+            {resolved.whatHappened ? (
+              <p className="leading-relaxed text-muted-foreground text-pretty">
+                {resolved.whatHappened}
+              </p>
+            ) : null}
           </div>
           {resolved.primaryMove || resolved.secondaryMove ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
               {resolved.secondaryMove ? (
                 <ActionControl
                   move={resolved.secondaryMove}
@@ -347,13 +383,15 @@ export function LimitNotice({
         </div>
         {resolved.tertiaryLink ? (
           <div>
-            <button
+            <Button
               type="button"
+              variant="link"
+              size="sm"
               onClick={() => onAction?.(resolved.tertiaryLink!)}
-              className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              className="h-auto p-0 text-xs font-medium"
             >
               {resolved.tertiaryLink.label}
-            </button>
+            </Button>
           </div>
         ) : null}
       </div>

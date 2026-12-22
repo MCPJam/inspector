@@ -8,6 +8,11 @@ import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { createConvexClient } from "./convex-client.js";
 
 const fn = {
+  requestApproval: makeFunctionReference<"mutation">("evalRunStarts:requestBenchmarkApproval"),
+  reviewApproval: makeFunctionReference<"mutation">("evalRunStarts:resumeBenchmarkApproval"),
+  approval: makeFunctionReference<"query">("evalRunStarts:approvalStatus"),
+  evidence: makeFunctionReference<"mutation">("reviewQueue:searchEvidence"),
+  status: makeFunctionReference<"mutation">("reviewQueue:decisionStatus"),
   queue: makeFunctionReference<"query">("reviewQueue:getForRun"),
   addNote: makeFunctionReference<"mutation">("sessionNotes:add"),
   updateNote: makeFunctionReference<"mutation">("sessionNotes:update"),
@@ -16,6 +21,10 @@ const fn = {
     "sessionNotes:listForSession",
   ),
   notesForRun: makeFunctionReference<"query">("sessionNotes:listForRun"),
+  resolution: makeFunctionReference<"mutation">("reviewFindings:getFindingResolution"),
+  evaluatorDraft: makeFunctionReference<"mutation">(
+    "reviewFindings:proposeHostedFindingEvaluator",
+  ),
   propose: makeFunctionReference<"mutation">("reviewFindings:propose"),
   findingsForRun: makeFunctionReference<"query">("reviewFindings:listForRun"),
   acceptedForProject: makeFunctionReference<"query">(
@@ -28,8 +37,54 @@ type Row = Record<string, unknown>;
 const client = async (c: Context) =>
   createConvexClient(await getConvexBearerForRequest(c));
 
+type Acceptance = {
+  projectId: string;
+  suiteId: string;
+  sourceRunId: string;
+  findingId: string;
+  acceptedAt: number;
+};
+
+export const readFindingResolution = async (
+  c: Context,
+  args: Acceptance & { outcomeRunId?: string },
+) =>
+  (await client(c)).mutation(fn.resolution, args);
+
+export const readEvaluatorDraft = async (
+  c: Context,
+  args: Acceptance & { toolName: string },
+) => (await client(c)).mutation(fn.evaluatorDraft, args);
+
 export const readQueue = async (c: Context, runId: string, projectId: string) =>
   (await client(c)).query(fn.queue, { runId, projectId });
+
+export const requestBenchmarkApproval = async (c: Context, args: Row) =>
+  (await client(c)).mutation(fn.requestApproval, args);
+
+export const reviewBenchmarkApproval = async (c: Context, args: { projectId: string; requestId: string }) =>
+  (await client(c)).mutation(fn.reviewApproval, args);
+
+export const readApprovalStatus = async (
+  c: Context,
+  args: { projectId: string; planHash: string; allowanceId: string },
+) => (await client(c)).query(fn.approval, args);
+
+export const readReviewEvidence = async (
+  c: Context,
+  args: { projectId: string; suiteId: string; runId: string; sessionId: string },
+) => (await client(c)).mutation(fn.evidence, args);
+
+export const readReviewStatus = async (
+  c: Context,
+  args: {
+    projectId: string;
+    suiteId: string;
+    runId: string;
+    findingId: string;
+    decidedAt?: number;
+  },
+) => (await client(c)).mutation(fn.status, args);
 
 export const readNotes = async (
   c: Context,
@@ -73,6 +128,7 @@ export const writeFindings = async (
   args: {
     runId: string;
     findings: unknown[];
+    suiteId?: string;
     viaClient: string;
     projectId: string;
   },
