@@ -1187,7 +1187,7 @@ export function ChatInput({
               : typeof result?.retryAfter === "number" &&
                   Number.isFinite(result.retryAfter) &&
                   result.retryAfter > 0
-                ? Math.ceil(result.retryAfter * 1000)
+                ? result.retryAfter
                 : Number.isFinite(headerSeconds) && headerSeconds > 0
                   ? Math.ceil(headerSeconds * 1000)
                   : undefined;
