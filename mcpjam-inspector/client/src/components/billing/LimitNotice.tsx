@@ -25,7 +25,9 @@ export interface LimitNoticeProps {
   refusal: LimitRefusal;
   viewer: LimitViewerContext;
   surface: Exclude<LimitNoticeSurface, "toast">;
-  onAction?: (move: ResolvedLimitMove) => void;
+  onAction?: (
+    move: ResolvedLimitMove,
+  ) => void | boolean | Promise<boolean | void>;
   onDismiss?: () => void;
   /** Keep dialog inline in Storybook so screenshots capture it without portal clipping. */
   inlineDialogPreview?: boolean;
@@ -109,15 +111,18 @@ function ActionControl({
   size: "sm" | "default";
   retryAfterMs?: number;
   pauseCountdown?: boolean;
-  onAction?: (move: ResolvedLimitMove) => void;
+  onAction?: (
+    move: ResolvedLimitMove,
+  ) => void | boolean | Promise<boolean | void>;
 }) {
   const [confirmed, setConfirmed] = useState(false);
+  const [pending, setPending] = useState(false);
 
   if (move.action === "retry_after_wait") {
     return (
       <CooldownRetryButton
         retryAfterMs={retryAfterMs ?? 0}
-        onRetry={() => onAction?.(move)}
+        onRetry={() => void onAction?.(move)}
         size={size}
         variant={inAlert ? "outline" : isPrimary ? "default" : "outline"}
         paused={pauseCountdown}
@@ -131,10 +136,27 @@ function ActionControl({
   }
 
   const handleClick = () => {
-    if (move.action === "copy_message" || move.action === "ask_owner") {
+    if (move.action === "copy_message") {
       setConfirmed(true);
+      void onAction?.(move);
+      return;
     }
-    onAction?.(move);
+    if (move.action === "ask_owner") {
+      if (pending || confirmed) return;
+      const result = onAction?.(move);
+      if (result instanceof Promise) {
+        setPending(true);
+        void result
+          .then((sent) => {
+            if (sent === true) setConfirmed(true);
+          })
+          .finally(() => setPending(false));
+      } else if (result === true) {
+        setConfirmed(true);
+      }
+      return;
+    }
+    void onAction?.(move);
   };
 
   const label = confirmed
@@ -143,28 +165,18 @@ function ActionControl({
       : "Request sent"
     : move.label;
 
-  if (inAlert && isPrimary) {
-    return (
-      <Button
-        type="button"
-        size={size}
-        variant="secondary"
-        className="bg-foreground text-background hover:bg-foreground/90"
-        onClick={handleClick}
-      >
-        {confirmed ? (
-          <Check className="mr-1.5 size-3.5" aria-hidden="true" />
-        ) : null}
-        {label}
-      </Button>
-    );
-  }
-
+  const alertPrimary = inAlert && isPrimary;
   return (
     <Button
       type="button"
       size={size}
-      variant={isPrimary ? "default" : "outline"}
+      variant={alertPrimary ? "secondary" : isPrimary ? "default" : "outline"}
+      disabled={pending}
+      className={
+        alertPrimary
+          ? "bg-foreground text-background hover:bg-foreground/90"
+          : undefined
+      }
       onClick={handleClick}
     >
       {confirmed ? (
