@@ -1,10 +1,10 @@
-import { isHarness, type Harness } from '@mcpjam/sdk/host-config/internal';
+import { isAppHarness, isHarness, type Harness, type RunnableHarness } from '@mcpjam/sdk/host-config/internal';
 import { HARNESS_MCP_DELIVERY } from '@/shared/harness-mcp-delivery';
 
 export type AgentLoopDispatch = {
   loop: 'mcpjam' | 'harness';
   mcpClient: 'mcpjam' | 'harness';
-  harnessId?: Harness;
+  harnessId?: RunnableHarness;
 };
 
 export function resolveAgentLoop(input: { agentLoop?: unknown; harness?: unknown; defaultMcpClient?: 'harness' | 'mcpjam'; hasAccountRouting?: boolean } = {}): AgentLoopDispatch {
@@ -13,7 +13,7 @@ export function resolveAgentLoop(input: { agentLoop?: unknown; harness?: unknown
   }
   const id = input.agentLoop ?? input.harness;
   if (id === undefined) return { loop: 'mcpjam', mcpClient: 'mcpjam' };
-  if (!isHarness(id)) throw new Error('This client has an unsupported agent runtime. Choose a supported client.');
+  if (!isHarness(id) || isAppHarness(id)) throw new Error('This client has an unsupported agent runtime. Choose a supported client.');
   return {
     loop: 'harness', harnessId: id,
     mcpClient: input.agentLoop !== undefined || input.hasAccountRouting === true || (input.defaultMcpClient ?? (HARNESS_MCP_DELIVERY[id])) === 'mcpjam' ? 'mcpjam' : 'harness',

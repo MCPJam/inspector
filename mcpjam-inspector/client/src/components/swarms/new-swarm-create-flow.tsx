@@ -106,6 +106,8 @@ import { useProjectEnvironmentsEnabledState } from "@/hooks/useProjectEnvironmen
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useSkillsEnabled } from "@/hooks/useSkillsEnabled";
 import { useHostList } from "@/hooks/useClients";
+import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
+import { pickableHosts } from "@/lib/web-accounts/clients";
 import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
@@ -397,10 +399,11 @@ function NewSwarmCreateFlowSession({
   const hostsQueryEnabled = isAuthenticated && shouldQueryProjectId(projectId);
   const attachmentsQueryEnabled =
     isAuthenticated && isUserReady && shouldQueryProjectId(projectId);
-  const { hosts, isLoading: hostsLoading } = useHostList({
+  const { hosts: listedHosts, isLoading: hostsLoading } = useHostList({
     isAuthenticated,
     projectId,
   });
+  const webClientsEnabled = useWebClientsEnabled();
   const { serverAttachments, isLoading: attachmentsLoading } =
     useProjectServerAttachments({ isAuthenticated, projectId });
   const [previewedHostId] = usePreviewedHostId(projectId);
@@ -420,6 +423,11 @@ function NewSwarmCreateFlowSession({
   );
   const [lastSetup, setLastSetup] = useState(() =>
     readLastSwarmDescribeSetup(projectId, userId),
+  );
+  const savedHostIds = lastSetup?.targetState.stack.hostIds;
+  const hosts = useMemo(
+    () => pickableHosts(listedHosts, webClientsEnabled, savedHostIds),
+    [listedHosts, webClientsEnabled, savedHostIds],
   );
   const [step, setStep] = useState<"describe" | "confirm" | "running">(
     restoredDraft?.step ?? "describe",

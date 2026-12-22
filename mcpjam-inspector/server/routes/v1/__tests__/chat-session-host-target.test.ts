@@ -169,7 +169,7 @@ vi.mock("../../../services/environments/skills-delivered-event.js", () => ({
   reportBoxSkillsDelivered: () => {},
 }));
 
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { APP_HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { MCPJAM_HOSTED_ORIGIN } from "../../../config.js";
 import { harnessSurfaceRefusal } from "@/shared/harness-descriptors";
 import { ORG_KEY_MISSING_MESSAGE } from "@/shared/org-key-surfaces";
@@ -1115,7 +1115,7 @@ describe("a runtime on the customer's own account (Cursor CLI)", () => {
   });
 
   it("runs here: no runtime declares the API off", () => {
-    const ownAccount = HARNESS_IDS.filter(harnessUsesExternalAccount);
+    const ownAccount = RUNNABLE_HARNESS_IDS.filter(harnessUsesExternalAccount);
     expect(ownAccount.length).toBeGreaterThan(0);
     for (const id of ownAccount) {
       expect(harnessSurfaceRefusal(id, "api")).toBeUndefined();
@@ -2006,6 +2006,13 @@ describe("resolveChatSessionEngine", () => {
 
   beforeEach(() => {
     __setHostedCatalogForTests([MODEL]);
+  });
+
+  it.each(APP_HARNESS_IDS)("refuses %s before resolving an adapter", (id) => {
+    for (const config of [{ harness: id }, { agentLoop: id }]) {
+      expect(resolveChatSessionEngine({ ...base, hostTarget: hostTarget(config) }))
+        .toMatchObject({ ok: false, kind: "surface-unsupported", harness: id });
+    }
   });
 
   it("is emulated when no host is targeted at all", () => {
