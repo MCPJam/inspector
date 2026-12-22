@@ -7,6 +7,8 @@ import {
   parseResumeSelection,
   readEvalRunCreditRecovery,
   readEvalRunIncompleteCases,
+  RESUME_SOURCE_TOO_LARGE,
+  resumeWithheldOf,
   type CreditRecovery,
   type IncompleteEvalCases,
 } from "@mcpjam/sdk";
@@ -213,12 +215,38 @@ export function detailsWithoutRepeatResume(details: unknown): unknown {
 }
 
 /**
- * False when the backend's resume selection for a stopped run is empty: every
- * unfinished case was deleted, and it refuses that resume with
- * RESUME_NOTHING_TO_RESUME, so there is no command to offer.
+ * False when the backend would refuse any resume of a stopped run, so there is
+ * no command to offer: its selection is empty because every unfinished case
+ * was deleted, or the run is too large to resume.
  */
 export function hasCasesToResume(run: PlatformEvalRun): boolean {
-  return parseResumeSelection(run.resumeSelection)?.caseIds.length !== 0;
+  return (
+    !tooLargeToResume(run) &&
+    parseResumeSelection(run.resumeSelection)?.caseIds.length !== 0
+  );
+}
+
+function tooLargeToResume(run: PlatformEvalRun): string | undefined {
+  const withheld = resumeWithheldOf(run);
+  return withheld?.reason === RESUME_SOURCE_TOO_LARGE
+    ? withheld.message
+    : undefined;
+}
+
+/**
+ * The human lines for stopped runs too large to resume, which get no command.
+ * Without them the reader sees a recovery step and nothing to run after it.
+ */
+export function writeTooLargeToResume(
+  format: string,
+  runs: readonly PlatformEvalRun[],
+  destination: Pick<NodeJS.WriteStream, "write"> = process.stdout,
+): void {
+  if (format !== "human") return;
+  for (const run of runs) {
+    const message = tooLargeToResume(run);
+    if (message) destination.write(`Can't resume run ${run.id}: ${message}\n`);
+  }
 }
 
 /** The suite file `eval status` cannot know, in a resume from that file. */

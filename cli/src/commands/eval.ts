@@ -204,6 +204,7 @@ import {
   creditBlocksJsonFields,
   detailsWithoutRepeatResume,
   hasCasesToResume,
+  writeTooLargeToResume,
   launchCreditExitCode,
   readRunCreditStops,
   refusedLaunchCreditBlock,
@@ -4579,6 +4580,12 @@ export function registerEvalCommands(program: Command): void {
           } else {
             writeCreditRecovery(globalOptions.format, soloRecovery);
           }
+          writeTooLargeToResume(
+            globalOptions.format,
+            completion.creditStops
+              .filter((stop) => isCreditBlock(stop.recovery))
+              .map((stop) => stop.run)
+          );
         }
 
         // Everything above has already been written — report file, reporter
@@ -4727,17 +4734,17 @@ export function registerEvalCommands(program: Command): void {
         // block: the reader must resume it once the user tops up. The resume
         // command reconstructs from the run record (suite + project + this run
         // as the source); `status` carries no launch knobs, so it is the exact
-        // minimum that runs the unfinished cases. With no `resume` the SDK found
-        // nothing left to run (every unfinished case was deleted), and the
-        // backend would refuse the command with RESUME_NOTHING_TO_RESUME. A
-        // run whose resume reruns an approved approximation resumes from its
-        // suite file instead, the only route that sends approvals.
+        // minimum that runs the unfinished cases. There is none when the backend
+        // would refuse every resume: nothing is left to run, or the run is too
+        // large. A run whose resume reruns an approved approximation resumes
+        // from its suite file instead, the only route that sends approvals; the
+        // SDK withholds its `resume` call, so that call is not the test here.
         const statusResume = statusResumeOptions(
           result.run,
           result.project.id
         );
         const statusBlock =
-          isCreditBlock(result.creditRecovery) && result.resume
+          isCreditBlock(result.creditRecovery) && hasCasesToResume(result.run)
             ? stoppedRunCreditBlock(
                 {
                   run: result.run,
@@ -4761,6 +4768,7 @@ export function registerEvalCommands(program: Command): void {
                   decisionSummary: _decisionSummary,
                   creditRecovery: _creditRecovery,
                   resume: _resume,
+                  resumeWithheld: _resumeWithheld,
                   incompleteCases: _incompleteCases,
                   ...humanResult
                 } = result;
@@ -4797,6 +4805,9 @@ export function registerEvalCommands(program: Command): void {
           }
         } else {
           writeCreditRecovery(globalOptions.format, result.creditRecovery);
+          if (isCreditBlock(result.creditRecovery)) {
+            writeTooLargeToResume(globalOptions.format, [result.run]);
+          }
         }
         writeRunLink(globalOptions.format, webOrigin, {
           projectId: result.project.id,

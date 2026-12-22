@@ -237,6 +237,42 @@ test("eval status offers no resume when nothing is left to run", async () => {
   }
 });
 
+test("eval status offers no resume for a run too large to resume", async () => {
+  const fixture = corpus.cases.find((entry) => {
+    const recovery = parseCreditRecovery(entry.body.recovery);
+    return recovery !== undefined && recovery.action !== "wait";
+  })!;
+  const server = await startRunFixture(fixture, {
+    resumeRefusal: { reason: "RESUME_SOURCE_TOO_LARGE" },
+  });
+  try {
+    const human = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "human"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(human.result.exitCode, 0, human.stderr);
+    assert.ok(
+      human.stdout.includes(`Recovery: ${fixture.expectedRecovery}\n`),
+      human.stdout
+    );
+    assert.match(human.stdout, /Can't resume run run-credit: .*smaller run/);
+    assert.doesNotMatch(human.stdout, /Resume:|resumeWithheld/);
+    const json = await captureProcessOutput(() =>
+      main(statusArgv(server.baseUrl, "json"), {
+        telemetry: telemetryDisabled,
+      })
+    );
+    assert.equal(json.result.exitCode, 0);
+    const document = JSON.parse(json.stdout.trim());
+    assert.equal(document.resume, undefined);
+    assert.equal(document.resumeCommand, undefined);
+    assert.equal(document.resumeWithheld.reason, "RESUME_SOURCE_TOO_LARGE");
+  } finally {
+    await server.close();
+  }
+});
+
 test("eval status resumes an approved approximation from the suite file", async () => {
   const fixture = corpus.cases.find((entry) => {
     const recovery = parseCreditRecovery(entry.body.recovery);
@@ -317,6 +353,9 @@ test("eval status resumes an approved approximation from the suite file", async 
       "<case-id>",
       "<reason>",
     ]);
+    // The ready call would be refused, so an agent must not see one.
+    assert.equal(document.resume, undefined);
+    assert.equal(document.resumeWithheld.reason, "approval_required");
     assert.ok(document.resumeArgv.includes("--file"), document.resumeCommand);
     assert.ok(!document.resumeArgv.includes("--suite"), document.resumeCommand);
     assert.doesNotMatch(

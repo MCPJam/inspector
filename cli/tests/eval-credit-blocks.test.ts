@@ -10,6 +10,7 @@ import type { PlatformEvalRun, RunEvalSuiteResult } from "@mcpjam/sdk/platform";
 import {
   creditBlocksJsonFields,
   hasCasesToResume,
+  writeTooLargeToResume,
   launchCreditExitCode,
   readRunCreditStops,
   receiptWithoutRepeatResumes,
@@ -175,6 +176,29 @@ test("under --resume a refused target's own resume call is dropped", () => {
   const [target] = receiptWithoutRepeatResumes(result, true).targets;
   assert.equal(target!.status, "failed");
   assert.equal("resume" in target!, false);
+});
+
+test("a stopped run too large to resume offers no command and says why", () => {
+  const run = {
+    ...stoppedRun("run_1", "env_1"),
+    resumeRefusal: { reason: "RESUME_SOURCE_TOO_LARGE" },
+  };
+  assert.equal(hasCasesToResume(run), false);
+  let text = "";
+  const destination = {
+    write: (chunk: string | Uint8Array) => {
+      text += String(chunk);
+      return true;
+    },
+  };
+  writeTooLargeToResume("json", [run], destination);
+  assert.equal(text, "");
+  writeTooLargeToResume(
+    "human",
+    [run, stoppedRun("run_2", "env_1")],
+    destination,
+  );
+  assert.match(text, /^Can't resume run run_1: .*smaller run.*\n$/);
 });
 
 test("a stopped run whose resume selection is empty has nothing to resume", () => {
