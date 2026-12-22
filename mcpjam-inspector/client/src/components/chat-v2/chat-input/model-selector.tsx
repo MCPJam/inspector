@@ -46,6 +46,7 @@ import {
   applyWorkloadCapabilityLocks,
   catalogFreshnessLabel,
   isOrgKeysDisallowedRow,
+  lacksToolCalling,
   NOT_VERIFIED_TAG,
   ORG_MODEL_PICKER_PLACEHOLDER,
   retiringTag,
@@ -155,10 +156,8 @@ interface ModelSelectorProps {
   requireOrgKeys?: boolean;
   platformPaidFallback?: boolean;
   /**
-   * What this surface runs the model for. Rows whose catalog observed a
-   * capability the workload needs as unsupported are disabled, and ones
-   * observed as unknown are tagged "Not verified" (disabled for eval and
-   * persona runs, warned elsewhere). Omitted, rows render exactly as passed.
+   * All pickers exclude models known to lack tool calling. The workload
+   * decides whether unverified support warrants a warning or a disabled row.
    * See `MODEL_WORKLOAD_POLICIES`.
    */
   workload?: ModelWorkload;
@@ -580,11 +579,10 @@ export function ModelSelector({
   };
   const handleManageOrgProviders = () => leaveTo(onManageOrgProviders);
 
-  const selectedModelsData = allowEmptySelection
-    ? (selectedModels ?? [])
-    : selectedModels && selectedModels.length > 0
-      ? selectedModels
-      : [currentModel];
+  const selectedModelsData = useMemo(() => {
+    if (allowEmptySelection) return selectedModels ?? [];
+    return selectedModels?.length ? selectedModels : [currentModel];
+  }, [allowEmptySelection, selectedModels, currentModel]);
 
   // Rows are identified by `modelRowKey`, not the raw id: one id can be
   // listed by the hosted catalog and again under an org connection. A saved
@@ -597,12 +595,18 @@ export function ModelSelector({
       ? modelRowKey(currentModel)
       : null);
 
-  // The rows on offer. A saved model the organization's AI key policy no
-  // longer allows is kept by the composition only so the surface never
-  // switches it silently; it shows on the trigger, never in the menu.
+  const selectedKeys = useMemo(
+    () => new Set(selectedModelsData.map((model) => modelRowKey(model))),
+    [selectedModelsData],
+  );
+  // A saved multi-select row must stay removable even if the catalog now
+  // rules it out. Single picks remain on the trigger until replaced.
   const listedModels = useMemo(() => {
     const listed = availableModels.filter(
-      (model) => !isOrgKeysDisallowedRow(model),
+      (model) =>
+        !isOrgKeysDisallowedRow(model) &&
+        (!lacksToolCalling(model) ||
+          (multiModelEnabled && selectedKeys.has(modelRowKey(model)))),
     );
     // Rows the surface already locked keep their reason; this only adds the
     // runtime verdict a surface may have skipped.
@@ -614,7 +618,13 @@ export function ModelSelector({
           harnessScope.purpose,
           { requireOrgKeys },
         );
-  }, [availableModels, harnessScope, requireOrgKeys]);
+  }, [
+    availableModels,
+    harnessScope,
+    requireOrgKeys,
+    multiModelEnabled,
+    selectedKeys,
+  ]);
   // Rows as displayed: the surface's capability needs applied, newest first
   // within each provider (grouping keeps this order).
   const displayModels = useMemo(
@@ -683,10 +693,6 @@ export function ModelSelector({
     return groups;
   }, [groupedModels, hideProvidedModels, sortedProviders]);
 
-  const selectedKeys = useMemo(
-    () => new Set(selectedModelsData.map((model) => modelRowKey(model))),
-    [selectedModelsData],
-  );
   const canUseMultiModel =
     enableMultiModel &&
     !!onSelectedModelsChange &&
@@ -925,7 +931,9 @@ export function ModelSelector({
   };
 
   const effortsFor = (model: ModelDefinition) =>
-    onModelEffortSelect ? rowEfforts?.(model) : undefined;
+    onModelEffortSelect && !lacksToolCalling(model)
+      ? rowEfforts?.(model)
+      : undefined;
   const effortRowAttr = (rowKey: string) => `${effortRowScope}:${rowKey}`;
   const effortAnchor =
     effortRow && typeof document !== "undefined"

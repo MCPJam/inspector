@@ -937,20 +937,35 @@ describe("catalog observations", () => {
       .getAllByRole("option")
       .map((row) => row.textContent ?? "");
     expect(names.map((text) => text.replace(/^openai/, ""))).toEqual([
-      "GPT-5.6 Luna",
       "GPT New",
       "GPT-4oRetiring Mar 3, 2027",
       "GPT Legacy",
     ]);
-    // No workload: nothing is locked or tagged as unverified.
     expect(screen.queryByText("Not verified")).not.toBeInTheDocument();
-    expect(option(/gpt-5\.6 luna/i)).not.toHaveAttribute(
-      "aria-disabled",
-      "true"
-    );
   });
 
-  it("disables tool-less and unverified models for eval targets", async () => {
+  it("hides unsupported models in plain chat, including search, without changing a saved pick", async () => {
+    const user = userEvent.setup();
+    const onModelChange = vi.fn();
+    render(
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={toolLess}
+        availableModels={catalog}
+        onModelChange={onModelChange}
+        workload="chat"
+      />
+    );
+    const trigger = screen.getByTestId("model-selector-trigger");
+    expect(trigger).toHaveTextContent(toolLess.name);
+    await user.click(trigger);
+    expect(screen.queryByRole("option", { name: /luna/i })).toBeNull();
+    await user.type(screen.getByPlaceholderText("Search models"), "luna");
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(onModelChange).not.toHaveBeenCalled();
+  });
+
+  it("hides unsupported models and disables unverified models for eval targets", async () => {
     const user = userEvent.setup();
     const onModelChange = vi.fn();
     render(
@@ -964,7 +979,7 @@ describe("catalog observations", () => {
     );
     await user.click(screen.getByTestId("model-selector-trigger"));
 
-    expect(option(/gpt-5\.6 luna/i)).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("option", { name: /luna/i })).toBeNull();
     expect(option(/gpt new/i)).toHaveAttribute("aria-disabled", "true");
     expect(option(/gpt new/i)).toHaveTextContent("Not verified");
     // A row from a catalog without observations stays selectable.
@@ -990,7 +1005,7 @@ describe("catalog observations", () => {
     );
     await user.click(screen.getByTestId("model-selector-trigger"));
 
-    expect(option(/gpt-5\.6 luna/i)).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("option", { name: /luna/i })).toBeNull();
     expect(option(/gpt new/i)).not.toHaveAttribute("aria-disabled", "true");
     expect(option(/gpt new/i)).toHaveTextContent("Not verified");
 
