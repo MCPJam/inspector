@@ -11,7 +11,10 @@ import {
   Plus,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
+import { formatUserError } from "@/lib/user-error";
 import { Card, CardContent, CardHeader } from "@mcpjam/design-system/card";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -365,18 +368,12 @@ function OrganizationProviderSettings({
     editProvider: editingCustom,
     isSaving,
     onSave: async (args: UpsertOrgProviderArgs) => {
-      try {
-        await upsertProvider(args);
-        toast.success(
-          editingCustom ? "Custom provider updated" : "Custom provider added",
-        );
-        setCustomDialogOpen(false);
-        setEditingCustom(null);
-      } catch (err) {
-        toast.error(
-          err instanceof Error ? err.message : "Failed to save custom provider",
-        );
-      }
+      await upsertProvider(args);
+      toast.success(
+        editingCustom ? "Custom provider updated" : "Custom provider added",
+      );
+      setCustomDialogOpen(false);
+      setEditingCustom(null);
     },
     onCancel: () => {
       setCustomDialogOpen(false);
@@ -475,7 +472,7 @@ function OrganizationProviderSettings({
                     <Plus className="mr-2 size-4" />
                     {gatewaysEnabled
                       ? "Add custom provider"
-                      : "Add Custom Provider"}
+                      : "Add custom provider"}
                   </Button>
                   <Button
                     variant="outline"
@@ -1180,6 +1177,21 @@ function OrgCustomProviderDialog({
   const [secret, setSecret] = useState("");
   const [modelIds, setModelIds] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [baseUrlError, setBaseUrlError] = useState<string | null>(null);
+
+  const validateBaseUrl = (value: string): string | null => {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "https:") {
+        return "Use an HTTPS URL, such as https://api.example.com/v1.";
+      }
+      return null;
+    } catch {
+      return "Use an HTTPS URL, such as https://api.example.com/v1.";
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -1197,6 +1209,7 @@ function OrgCustomProviderDialog({
         setModelIds("");
       }
       setValidationError(null);
+      setBaseUrlError(null);
     }
   }, [open, editProvider]);
 
@@ -1215,7 +1228,7 @@ function OrgCustomProviderDialog({
     open && isSaving,
   );
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setValidationError(null);
 
     const trimmedName = displayName.trim();
@@ -1230,9 +1243,15 @@ function OrgCustomProviderDialog({
 
     const trimmedBaseUrl = baseUrl.trim();
     if (!trimmedBaseUrl) {
-      setValidationError("Base URL is required");
+      setBaseUrlError("Use an HTTPS URL, such as https://api.example.com/v1.");
       return;
     }
+    const urlCheck = validateBaseUrl(trimmedBaseUrl);
+    if (urlCheck) {
+      setBaseUrlError(urlCheck);
+      return;
+    }
+    setBaseUrlError(null);
 
     const parsedModelIds = modelIds
       .split(",")
@@ -1258,7 +1277,23 @@ function OrgCustomProviderDialog({
     };
     if (secret.trim()) args.secret = secret.trim();
 
-    void onSave(args);
+    try {
+      await onSave(args);
+    } catch (err) {
+      const cleaned = formatUserError(
+        err,
+        "Couldn't save the custom provider. Try again.",
+      );
+      if (/https|url|openai|anthropic|compatible/i.test(cleaned)) {
+        setBaseUrlError(
+          /https/i.test(cleaned)
+            ? "Use an HTTPS URL, such as https://api.example.com/v1."
+            : cleaned,
+        );
+      } else {
+        setValidationError(cleaned);
+      }
+    }
   };
 
   const isValid =
@@ -1273,7 +1308,7 @@ function OrgCustomProviderDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-left">
-            {editProvider ? "Edit Custom Provider" : "Add Custom Provider"}
+            {editProvider ? "Edit custom provider" : "Add custom provider"}
           </DialogTitle>
           <DialogDescription className="text-left">
             Connect to any OpenAI-compatible or Anthropic-compatible API
@@ -1326,10 +1361,21 @@ function OrgCustomProviderDialog({
               id="org-cp-url"
               type="url"
               value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
+              aria-invalid={Boolean(baseUrlError)}
+              aria-describedby={baseUrlError ? "org-cp-url-error" : undefined}
+              onChange={(e) => {
+                setBaseUrl(e.target.value);
+                if (baseUrlError) setBaseUrlError(null);
+              }}
+              onBlur={() => setBaseUrlError(validateBaseUrl(baseUrl))}
               placeholder="https://api.groq.com/openai/v1"
               className="mt-1"
             />
+            {baseUrlError ? (
+              <FieldError id="org-cp-url-error" className="mt-1.5">
+                {baseUrlError}
+              </FieldError>
+            ) : null}
           </div>
 
           <div>
@@ -1360,7 +1406,9 @@ function OrgCustomProviderDialog({
           </div>
 
           {validationError ? (
-            <p className="text-sm text-destructive">{validationError}</p>
+            <Alert variant="destructive">
+              <AlertDescription>{validationError}</AlertDescription>
+            </Alert>
           ) : null}
         </div>
 

@@ -6,6 +6,8 @@ import { ConformanceVersionNotice } from "./ConformanceVersionNotice";
 import { liveConformanceVersionRefusal } from "./conformance-version-refusal";
 import { SuiteList, sourceVersionOf } from "./conformance-source-version";
 import { Loader2, AlertTriangle } from "lucide-react";
+import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError, isNetworkFetchError } from "@/lib/user-error";
 import { UncheckedAdvice } from "@/components/conformance/UncheckedAdvice";
 import type { ServerWithName } from "@/hooks/use-app-state";
 // Import from the browser-safe SDK entry — the top-level `@mcpjam/sdk` pulls
@@ -197,9 +199,17 @@ function SuiteSection({
       notice={
         state.status === "error" && state.error ? (
           <div className="px-4 pb-3 pl-11">
-            <div className="rounded-sm border border-red-500/20 bg-red-500/5 px-2 py-1.5 text-sm text-red-600 dark:text-red-400 whitespace-pre-wrap break-words">
-              {state.error}
-            </div>
+            <ErrorCard
+              error={
+                isNetworkFetchError(state.error)
+                  ? `Couldn't run the ${title.toLowerCase()} checks. MCPJam lost its connection during the run.`
+                  : formatUserError(
+                      state.error,
+                      `Couldn't run the ${title.toLowerCase()} checks. Try again.`,
+                    )
+              }
+              density="card"
+            />
           </div>
         ) : null
       }
@@ -221,6 +231,10 @@ function SuiteSection({
         <div className="flex items-center gap-2 py-3 pl-7 text-sm text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Running {catalog.length} checks...
+        </div>
+      ) : state.status === "error" ? (
+        <div className="py-2 pl-7 text-sm text-muted-foreground">
+          Not scored. {catalog.length} checks couldn&apos;t run.
         </div>
       ) : (
         <CatalogList

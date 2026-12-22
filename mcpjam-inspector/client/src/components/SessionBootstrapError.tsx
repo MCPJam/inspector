@@ -16,7 +16,29 @@ import {
  * renders before the app/providers mount. The app CSS, Tailwind's preflight
  * included, is already loaded, so the logo is a block box and needs auto margins.
  */
+const BOOTSTRAP_RELOAD_KEY = "mcpjam:bootstrap-reload-attempts";
+
+function readReloadAttempts(): number {
+  try {
+    return Number(window.sessionStorage.getItem(BOOTSTRAP_RELOAD_KEY) || "0");
+  } catch {
+    return 0;
+  }
+}
+
+function recordReloadAttempt(): void {
+  try {
+    window.sessionStorage.setItem(
+      BOOTSTRAP_RELOAD_KEY,
+      String(readReloadAttempts() + 1),
+    );
+  } catch {
+    // sessionStorage may be unavailable in restricted contexts
+  }
+}
+
 export function GenericBootstrapError() {
+  const alreadyReloaded = readReloadAttempts() > 0;
   return (
     <div
       style={{
@@ -39,7 +61,7 @@ export function GenericBootstrapError() {
         color: "#18181b",
       }}
     >
-      <div style={{ margin: "auto 0", textAlign: "center" }}>
+      <div style={{ margin: "auto 0", maxWidth: "420px", textAlign: "center" }}>
         <img
           src="/mcp_jam.svg"
           alt="MCPJam Logo"
@@ -53,29 +75,79 @@ export function GenericBootstrapError() {
         <h1 style={{ color: "#dc2626", marginBottom: "0.5rem" }}>
           MCPJam couldn't start
         </h1>
-        <p style={{ marginBottom: "0.25rem" }}>
-          Your session could not be started.
+        <p style={{ color: "#52525b", fontSize: "0.9375rem", lineHeight: 1.5 }}>
+          {alreadyReloaded
+            ? "MCPJam still can't reach its server after reloading. Check the status page or contact support."
+            : "MCPJam couldn't connect to its server. Check your connection and reload to try again."}
         </p>
-        <p style={{ color: "#666", fontSize: "0.875rem" }}>
-          Reload MCPJam to try again. If it still won't open, check your
-          connection and try again.
-        </p>
-        <button
-          onClick={() => location.reload()}
+        <div
           style={{
             marginTop: "1.5rem",
-            padding: "0.75rem 1.5rem",
-            cursor: "pointer",
-            backgroundColor: "#18181b",
-            color: "#fff",
-            border: "none",
-            borderRadius: "0.5rem",
-            fontSize: "1rem",
-            fontWeight: 500,
+            display: "flex",
+            gap: "0.625rem",
+            justifyContent: "center",
+            flexWrap: "wrap",
           }}
         >
-          Reload MCPJam
-        </button>
+          <button
+            onClick={() => {
+              recordReloadAttempt();
+              location.reload();
+            }}
+            style={{
+              padding: "0.75rem 1.5rem",
+              cursor: "pointer",
+              backgroundColor: "#18181b",
+              color: "#fff",
+              border: "none",
+              borderRadius: "0.5rem",
+              fontSize: "1rem",
+              fontWeight: 500,
+            }}
+          >
+            Reload MCPJam
+          </button>
+          {alreadyReloaded ? (
+            <>
+              <a
+                href="https://status.mcpjam.com"
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  padding: "0.75rem 1.125rem",
+                  backgroundColor: "var(--background)",
+                  color: "var(--foreground)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                  fontSize: "0.9375rem",
+                  fontWeight: 500,
+                  textDecoration: "none",
+                }}
+              >
+                Check status
+              </a>
+              <a
+                href="mailto:support@mcpjam.com"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  padding: "0.75rem 1.125rem",
+                  backgroundColor: "var(--background)",
+                  color: "var(--foreground)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                  fontSize: "0.9375rem",
+                  fontWeight: 500,
+                  textDecoration: "none",
+                }}
+              >
+                Contact support
+              </a>
+            </>
+          ) : null}
+        </div>
       </div>
     </div>
   );

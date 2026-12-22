@@ -51,7 +51,10 @@ function useScenarioShareInvite(scenario: ScenarioSettings) {
     if (!shareLink) return;
     const ok = await copyToClipboard(shareLink);
     if (ok) toast.success("Link copied");
-    else toast.error("Failed to copy share link");
+    else
+      toast.error(
+        "Couldn't copy the link. Select it in the box to copy it.",
+      );
   };
 
   const handleInvite = async () => {

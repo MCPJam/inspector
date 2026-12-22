@@ -6,6 +6,7 @@ import {
 } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { ErrorCard } from "@/components/ui/error-card";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { ORG_AI_CONFIG_QUERY } from "@/hooks/useOrgAiConfig";
 
@@ -48,18 +49,12 @@ export function OrgAiConfigBoundary({
       name={name}
       fallback={({ error, reset }) =>
         error && isOrgAiConfigUnavailable(error) ? null : (
-          <Alert variant="destructive" data-testid="org-ai-config-error">
-            <AlertTitle>Couldn&apos;t load the AI settings</AlertTitle>
-            <AlertDescription className="space-y-2">
-              <p>
-                The organization&apos;s AI keys setting couldn&apos;t be read.
-                Try again in a moment.
-              </p>
-              <Button variant="outline" size="sm" onClick={reset}>
-                Try again
-              </Button>
-            </AlertDescription>
-          </Alert>
+          <div data-testid="org-ai-config-error">
+            <ErrorCard
+              error="Couldn't load the AI keys setting. Try again."
+              onRetry={reset}
+            />
+          </div>
         )
       }
       isExpectedError={isOrgAiConfigUnavailable}

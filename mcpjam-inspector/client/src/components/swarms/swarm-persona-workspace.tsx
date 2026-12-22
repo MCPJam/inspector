@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, MessageSquare, Plus, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
@@ -29,7 +30,6 @@ import {
   TabsTrigger,
 } from "@mcpjam/design-system/tabs";
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
-import { toast } from "@/lib/toast";
 import { PersonaAvatarLookPicker } from "./persona-avatar-look-picker";
 import { PersonaPixelAvatar } from "./persona-pixel-avatar";
 import { PERSONA_TEXT_LIMITS, textLimitError } from "./swarm-text-limits";
@@ -226,6 +226,7 @@ export function SwarmPersonaWorkspace({
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const pickerTrigger = useRef<HTMLButtonElement>(null);
   return (
     <div className="h-full overflow-y-auto px-4 py-5 sm:px-6">
@@ -345,7 +346,10 @@ export function SwarmPersonaWorkspace({
       <AlertDialog
         open={confirmDelete}
         onOpenChange={(open) => {
-          if (!deleting) setConfirmDelete(open);
+          if (!deleting) {
+            setConfirmDelete(open);
+            if (!open) setDeleteError(null);
+          }
         }}
       >
         <AlertDialogContent
@@ -361,6 +365,11 @@ export function SwarmPersonaWorkspace({
               available in Sessions.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{deleteError}</AlertDescription>
+            </Alert>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
             <Button
@@ -368,11 +377,12 @@ export function SwarmPersonaWorkspace({
               disabled={deleting}
               onClick={async () => {
                 setDeleting(true);
+                setDeleteError(null);
                 try {
                   await onDelete();
                   setConfirmDelete(false);
                 } catch {
-                  toast.error("Couldn’t delete this persona. Try again.");
+                  setDeleteError("Couldn’t delete this persona. Try again.");
                 } finally {
                   setDeleting(false);
                 }

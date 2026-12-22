@@ -4,8 +4,8 @@
  */
 
 import { useId, useState, type ReactNode } from "react";
-import { AlertTriangle, ChevronDown, Server } from "lucide-react";
-import { Button } from "@mcpjam/design-system/button";
+import { ChevronDown, Server } from "lucide-react";
+import { ErrorCard } from "@/components/ui/error-card";
 import {
   Select,
   SelectContent,
@@ -106,35 +106,43 @@ export function ConformanceConnectError({
   onRetry: () => void;
   onEdit?: () => void;
 }) {
-  const reason = needsSignIn
-    ? "It needs you to sign in again."
-    : (server.lastNormalizedError?.oneLine ??
-      server.lastError ??
-      "Check that it is running and that its server settings are right.");
+  const rawReason =
+    server.lastNormalizedError?.oneLine ??
+    server.lastError ??
+    "Check that it is running and that its server settings are right.";
+  const isMissingBearerToken =
+    !needsSignIn &&
+    (server.lastNormalizedError?.slug === "auth/http_401" ||
+      /bearer\s+token|401|unauthorized/i.test(rawReason));
+
+  if (isMissingBearerToken) {
+    return (
+      <div className="mb-4">
+        <ErrorCard
+          error={`Couldn't connect to ${server.name}. The server needs a bearer token. Add an Authorization: Bearer <token> header in the server's settings.`}
+          density="card"
+          action={onEdit ? { label: "Add token", onClick: onEdit } : undefined}
+        />
+      </div>
+    );
+  }
+
+  const reason = needsSignIn ? "It needs you to sign in again." : rawReason;
+
   return (
-    <div
-      role="alert"
-      className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-500/30 bg-red-500/5 px-4 py-3"
-    >
-      <div className="flex min-w-0 items-start gap-2 text-sm">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
-        <div className="min-w-0">
-          <div className="font-medium">Couldn't connect to "{server.name}"</div>
-          <div className="text-muted-foreground">{reason}</div>
-        </div>
-      </div>
-      <div className="flex shrink-0 gap-2">
-        {/* A plain retry would hit the same missing sign-in, so this one
-            opens it. */}
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          {needsSignIn ? "Sign in" : "Retry"}
-        </Button>
-        {onEdit ? (
-          <Button size="sm" variant="ghost" onClick={onEdit}>
-            Edit connection
-          </Button>
-        ) : null}
-      </div>
+    <div className="mb-4">
+      <ErrorCard
+        error={`Couldn't connect to ${server.name}. ${reason}`}
+        density="card"
+        action={
+          needsSignIn
+            ? { label: "Sign in", onClick: onRetry }
+            : onEdit
+              ? { label: "Edit server", onClick: onEdit }
+              : undefined
+        }
+        onRetry={needsSignIn ? undefined : onRetry}
+      />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
+import { Button } from "@mcpjam/design-system/button";
 import { Card, CardContent } from "@mcpjam/design-system/card";
 import type { OrgModelProvider } from "@/hooks/use-org-model-config";
 import type { OrgAiModelKind } from "@/hooks/useOrgAiConfig";
@@ -66,10 +67,14 @@ export function OrganizationDefaultModelCard({
     testingKind,
     pendingEmbeddingChange,
     actionsFor,
+    retryLastSave,
     dismissEmbeddingChange,
     confirmEmbeddingChange,
   } = useDefaultModelActions(organizationId);
   if (!config || !aiModels) return null;
+
+  const currentDefaultModel =
+    aiModels.models.default?.selection?.nativeModelId ?? null;
 
   const canManage = isAdmin && config.canManage !== false;
   // Only the backend's answer locks it. Clearing a saved model never is.
@@ -107,6 +112,8 @@ export function OrganizationDefaultModelCard({
       <CardContent className="space-y-3 p-0">
         <DefaultModelCardNotices
           error={error}
+          currentDefaultModel={currentDefaultModel}
+          onRetrySave={retryLastSave}
           testError={testError}
           locked={locked}
           canManage={canManage}
@@ -160,11 +167,15 @@ export function OrganizationDefaultModelCard({
 
 function DefaultModelCardNotices({
   error,
+  currentDefaultModel,
+  onRetrySave,
   testError,
   locked,
   canManage,
 }: {
   error: string | null | undefined;
+  currentDefaultModel: string | null;
+  onRetrySave?: () => void;
   testError: string | null | undefined;
   locked: boolean;
   canManage: boolean;
@@ -173,8 +184,19 @@ function DefaultModelCardNotices({
     <>
       {error ? (
         <Alert variant="destructive" data-testid="org-ai-default-model-error">
-          <AlertTitle>Couldn&apos;t save the model</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertTitle>Couldn&apos;t save the default model.</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>
+              {currentDefaultModel
+                ? `${currentDefaultModel} is still in use. Try again.`
+                : "Try again."}
+            </p>
+            {onRetrySave ? (
+              <Button variant="outline" size="sm" onClick={onRetrySave}>
+                Try again
+              </Button>
+            ) : null}
+          </AlertDescription>
         </Alert>
       ) : null}
       {testError ? (

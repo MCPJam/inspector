@@ -30,6 +30,7 @@ import {
   formatExpiryOption,
 } from "@/lib/api-key-expiry";
 import { useApiKeyMintEligibility } from "@/hooks/useApiKeyMintEligibility";
+import { formatUserError, isNetworkFetchError } from "@/lib/user-error";
 
 export interface CreateApiKeyOrganization {
   _id: string;
@@ -64,12 +65,14 @@ export function CreateApiKeyDialog({
   const [expiresInDays, setExpiresInDays] = useState(
     DEFAULT_API_KEY_EXPIRY_DAYS,
   );
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Reset name and lifetime on open; auto-select the org when there's exactly
   // one (and clear any stale selection that's no longer in the list).
   useEffect(() => {
     if (!open) return;
     setName("");
+    setSubmitError(null);
     setExpiresInDays(DEFAULT_API_KEY_EXPIRY_DAYS);
     setOrganizationId((prev) => {
       if (organizations.length === 1) return organizations[0]._id;
@@ -102,10 +105,15 @@ export function CreateApiKeyDialog({
 
   const handleSubmit = async () => {
     if (!canCreate) return;
+    setSubmitError(null);
     try {
       await onCreate({ name: trimmed, organizationId, expiresInDays });
-    } catch {
-      /* Error toast handled by caller */
+    } catch (err) {
+      setSubmitError(
+        isNetworkFetchError(err)
+          ? "Couldn't create the key. Check your connection and try again."
+          : formatUserError(err, "Couldn't create the key. Try again."),
+      );
     }
   };
 
@@ -220,6 +228,12 @@ export function CreateApiKeyDialog({
             The key stops working after this. Create a new one before then.
           </p>
         </div>
+
+        {submitError ? (
+          <Alert variant="destructive" data-testid="api-key-create-error">
+            <AlertDescription>{submitError}</AlertDescription>
+          </Alert>
+        ) : null}
 
         <DialogFooter className="gap-2 sm:gap-2">
           <Button

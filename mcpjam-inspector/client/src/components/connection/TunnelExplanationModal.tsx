@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import {
   Dialog,
   DialogContent,
@@ -19,6 +20,7 @@ interface TunnelExplanationModalProps {
   onClose: () => void;
   onConfirm: () => void;
   isCreating?: boolean;
+  error?: string | null;
 }
 
 export function TunnelExplanationModal({
@@ -26,6 +28,7 @@ export function TunnelExplanationModal({
   onClose,
   onConfirm,
   isCreating = false,
+  error = null,
 }: TunnelExplanationModalProps) {
   const [dontShowAgain, setDontShowAgain] = useState(false);
 
@@ -68,11 +71,11 @@ export function TunnelExplanationModal({
               <Copy className="h-4 w-4 text-primary" />
             </div>
             <div className="flex-1">
-              <h4 className="font-medium text-sm mb-1">Just Paste the URL</h4>
+              <h4 className="font-medium text-sm mb-1">Just paste the URL</h4>
               <p className="text-sm text-muted-foreground">
                 Copy the tunnel URL and paste it directly into ChatGPT settings.
-                The URL contains a secret key that authenticates the connection
-                — no extra setup needed.
+                The URL contains a secret key that authenticates the connection,
+                with no extra setup needed.
               </p>
             </div>
           </div>
@@ -82,7 +85,7 @@ export function TunnelExplanationModal({
               <KeyRound className="h-4 w-4 text-primary" />
             </div>
             <div className="flex-1">
-              <h4 className="font-medium text-sm mb-1">Secured at the Edge</h4>
+              <h4 className="font-medium text-sm mb-1">Secured at the edge</h4>
               <p className="text-sm text-muted-foreground">
                 Requests without the secret key are rejected at MCPJam's relay
                 edge before they reach your machine, and the tunnel only exposes
@@ -99,6 +102,26 @@ export function TunnelExplanationModal({
           server. Share it carefully, rotate it if it leaks, and close the
           tunnel when done.
         </p>
+
+        {error ? (
+          <Alert variant="destructive">
+            <AlertDescription className="space-y-1.5">
+              <p>
+                Couldn&apos;t create the tunnel. MCPJam couldn&apos;t reach its
+                tunnel service. Try again, or restart MCPJam if it keeps
+                happening.
+              </p>
+              <details className="text-xs">
+                <summary className="cursor-pointer select-none">
+                  Technical details
+                </summary>
+                <pre className="mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">
+                  {error}
+                </pre>
+              </details>
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
         <DialogFooter className="sm:justify-between">
           <div className="flex items-center space-x-2">

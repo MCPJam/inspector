@@ -1,5 +1,5 @@
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useConvexAuth } from "convex/react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { AlertTriangle, Clock, Key, Plus, Trash2 } from "lucide-react";
@@ -12,6 +12,7 @@ import { RevealOnceDialog } from "./api-keys/RevealOnceDialog";
 import { RevokeApiKeyDialog } from "./api-keys/RevokeApiKeyDialog";
 import { OrganizationApiKeyPolicyCard } from "../organization/OrganizationApiKeyPolicyCard";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { ErrorCard } from "@/components/ui/error-card";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import { useApiKeys } from "@/hooks/useApiKeys";
@@ -106,18 +107,12 @@ export function ApiKeysRoute({
     truncated,
     loading,
     error: loadError,
+    refresh,
     create,
     isCreating,
     revoke,
     isRevoking,
   } = useApiKeys({ enabled: isSignedIn, organizationId });
-
-  // The hook RETURNS list errors so its other caller (the eval quickstart)
-  // can render them inline; this page's behavior is unchanged — surface them
-  // as the toast it always showed.
-  useEffect(() => {
-    if (loadError) toast.error(loadError);
-  }, [loadError]);
 
   const handleSignIn = useCallback(() => {
     writeApiKeysSignInReturnPath("/settings/api-keys");
@@ -129,16 +124,9 @@ export function ApiKeysRoute({
     organizationId: string;
     expiresInDays: number;
   }) => {
-    try {
-      const created = await create(args);
-      setCreateOpen(false);
-      setRevealValue(created.value);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Failed to create API key";
-      toast.error(message);
-      throw error;
-    }
+    const created = await create(args);
+    setCreateOpen(false);
+    setRevealValue(created.value);
   };
 
   const handleRevoke = async () => {
@@ -188,7 +176,7 @@ export function ApiKeysRoute({
     <SettingsPageShell>
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold text-accent-foreground">
-          API keys
+          {organizationId ? "Organization keys" : "API keys"}
         </h1>
         <SettingsPageDescription>
           {organizationId
@@ -217,11 +205,6 @@ export function ApiKeysRoute({
         </ErrorBoundary>
       )}
 
-      {loadError && (
-        <p role="alert" className="text-sm text-destructive">
-          {loadError}
-        </p>
-      )}
       {organizationId && truncated && !loadError && (
         <div
           role="status"
@@ -246,7 +229,16 @@ export function ApiKeysRoute({
           <div className="flex items-center justify-center px-4 py-8 text-sm text-muted-foreground">
             Loading…
           </div>
-        ) : loadError ? null : keys.length === 0 ? (
+        ) : loadError ? (
+          <ErrorCard
+            error={
+              organizationId
+                ? "Couldn't load organization keys. Check your connection and try again."
+                : "Couldn't load your API keys. Check your connection and try again."
+            }
+            onRetry={() => void refresh()}
+          />
+        ) : keys.length === 0 ? (
           <div className="flex items-center justify-center px-4 py-8 text-sm text-muted-foreground">
             {organizationId
               ? "This organization has no API keys."

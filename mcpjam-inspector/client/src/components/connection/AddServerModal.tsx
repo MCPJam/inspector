@@ -3,6 +3,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { toast } from "@/lib/toast";
 import { normalizeRegistrationMode } from "@/shared/xaa.js";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@mcpjam/design-system/dialog";
 import {
@@ -148,6 +149,9 @@ export function AddServerModal({
   const [mcpProtocolVersionOverride, setMcpProtocolVersionOverride] = useState<
     ServerFormData["mcpProtocolVersionOverride"]
   >(undefined);
+  const [urlValidationError, setUrlValidationError] = useState<string | null>(
+    null,
+  );
   const hostedUrlPlaceholder = "https://example.com/mcp";
   const appReady = useAppReady();
   const appReadyMessage = useAppReadyMessage();
@@ -338,9 +342,10 @@ export function AddServerModal({
     // Validate form
     const validationError = formState.validateForm();
     if (validationError) {
-      toast.error(validationError);
+      setUrlValidationError(validationError);
       return;
     }
+    setUrlValidationError(null);
 
     const finalFormData: ServerFormData = {
       ...formState.buildFormData(),
@@ -404,8 +409,12 @@ export function AddServerModal({
                 <HostedConnectionTypeControl transportType="http">
                   <Input
                     value={formState.url}
-                    onChange={(e) => formState.setUrl(e.target.value)}
+                    onChange={(e) => {
+                      formState.setUrl(e.target.value);
+                      if (urlValidationError) setUrlValidationError(null);
+                    }}
                     placeholder={hostedUrlPlaceholder}
+                    aria-invalid={Boolean(urlValidationError)}
                     required
                     className="flex-1 rounded-l-none"
                   />
@@ -465,13 +474,18 @@ export function AddServerModal({
                 </Select>
                 <Input
                   value={formState.url}
-                  onChange={(e) => formState.setUrl(e.target.value)}
+                  onChange={(e) => {
+                    formState.setUrl(e.target.value);
+                    if (urlValidationError) setUrlValidationError(null);
+                  }}
                   placeholder="http://localhost:8080/mcp"
+                  aria-invalid={Boolean(urlValidationError)}
                   required
                   className="flex-1 rounded-l-none"
                 />
               </div>
             )}
+            <FieldError>{urlValidationError}</FieldError>
           </div>
 
           {/* STDIO: Environment Variables */}

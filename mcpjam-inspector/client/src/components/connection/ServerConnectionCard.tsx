@@ -219,6 +219,8 @@ export function ServerConnectionCard({
     []
   );
   const [showTunnelExplanation, setShowTunnelExplanation] = useState(false);
+  const [tunnelError, setTunnelError] = useState<string | null>(null);
+  const [showHostedHttpError, setShowHostedHttpError] = useState(false);
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
 
   /**
@@ -465,6 +467,7 @@ export function ServerConnectionCard({
 
   const handleConfirmCreateTunnel = async () => {
     setIsCreatingTunnel(true);
+    setTunnelError(null);
     try {
       const accessToken = await getAccessToken();
       const result = await createServerTunnel(server.name, accessToken);
@@ -477,11 +480,14 @@ export function ServerConnectionCard({
       setShowTunnelExplanation(false);
     } catch (error) {
       const errorMessage =
-        error instanceof Error ? error.message : "Failed to create tunnel";
+        error instanceof Error ? error.message : "Couldn't create the tunnel.";
       if (errorMessage.includes("No access token available")) {
         toast.error("Sign in to create tunnels");
       } else {
-        toast.error(`Tunnel creation failed: ${errorMessage}`);
+        setTunnelError(errorMessage);
+        if (!showTunnelExplanation) {
+          setShowTunnelExplanation(true);
+        }
       }
     } finally {
       setIsCreatingTunnel(false);
@@ -671,9 +677,7 @@ export function ServerConnectionCard({
                       location: "server_connection_card",
                     });
                     if (checked && isHostedHttpReconnectBlocked) {
-                      toast.error(
-                        "MCPJam’s hosted web app requires an HTTPS server URL. To connect over HTTP, run npx @mcpjam/inspector@latest on your computer or use the MCPJam desktop app."
-                      );
+                      setShowHostedHttpError(true);
                       return;
                     }
                     if (!checked) {
@@ -1049,6 +1053,26 @@ export function ServerConnectionCard({
             </div>
           )}
 
+          {showHostedHttpError && isHostedHttpReconnectBlocked && (
+            <div className="mt-3" onClick={(e) => e.stopPropagation()}>
+              <ErrorCard
+                error={`Couldn't connect to ${server.name}. The hosted web app needs an HTTPS URL.`}
+                density="card"
+                action={{
+                  label: "Copy npx command",
+                  onClick: () => {
+                    void copyToClipboard(
+                      "npx @mcpjam/inspector@latest",
+                      "command",
+                    );
+                    toast.success("Copied command");
+                  },
+                }}
+                onDismiss={() => setShowHostedHttpError(false)}
+              />
+            </div>
+          )}
+
           {hasError && (
             <div className="mt-3" onClick={(e) => e.stopPropagation()}>
               {oauthFailureStep ? (
@@ -1116,9 +1140,13 @@ export function ServerConnectionCard({
       </Card>
       <TunnelExplanationModal
         isOpen={showTunnelExplanation}
-        onClose={() => setShowTunnelExplanation(false)}
+        onClose={() => {
+          setShowTunnelExplanation(false);
+          setTunnelError(null);
+        }}
         onConfirm={handleConfirmCreateTunnel}
         isCreating={isCreatingTunnel}
+        error={tunnelError}
       />
     </>
   );

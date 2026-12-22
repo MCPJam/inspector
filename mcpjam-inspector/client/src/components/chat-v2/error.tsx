@@ -4,7 +4,9 @@ import {
   ShieldAlert,
   SlidersHorizontal,
 } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
+import { ErrorCard } from "@/components/ui/error-card";
 import { ErrorDetailsPanel } from "./error-details-panel";
 import {
   describeContextLengthExceeded,
@@ -152,20 +154,66 @@ export function ErrorBox({
       run?.();
     };
   if (refusalCode === "account_suspended") {
-    return <div role="alert" className="rounded border border-warning bg-warning/20 p-4 text-warning-foreground">
-      Account suspended. <a className="underline" href="mailto:founders@mcpjam.com">Contact support</a> to request a review.
-    </div>;
+    return (
+      <Alert variant="destructive" data-testid="chat-error-account-suspended">
+        <AlertDescription>
+          Your account is suspended, so running models is turned off.{" "}
+          <a className="underline" href="mailto:founders@mcpjam.com">
+            Contact support
+          </a>{" "}
+          to request a review.
+        </AlertDescription>
+      </Alert>
+    );
   }
   if (refusalCode === "platform_free_budget_exhausted") {
     const resetAt = errorDetailsJson?.resetAt;
-    return <div role="alert" className="flex flex-col gap-2 rounded border border-warning bg-warning/20 p-4 text-warning-foreground">
-      <p>MCPJam&apos;s shared free allowance is currently unavailable.</p>
-      {typeof resetAt === "number" && Number.isFinite(resetAt) && <p>Resets {new Date(resetAt).toLocaleString()}.</p>}
-      <div className="flex gap-2">
-        <Button variant="outline" onClick={reported("platform_free_budget_exhausted", "use_own_key", () => useModelPickerIntentStore.getState().requestOpenProvidersTab())}>Use your own API key</Button>
-        {canTopUp && onTopUp && <Button variant="outline" onClick={reported("platform_free_budget_exhausted", creditAction ?? "buy_credits", onTopUp)}>{creditActionLabel}</Button>}
-      </div>
-    </div>;
+    const formattedResetTime =
+      typeof resetAt === "number" && Number.isFinite(resetAt)
+        ? new Date(resetAt).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          })
+        : null;
+    return (
+      <Alert
+        data-testid="chat-error-free-budget-exhausted"
+        className="border-warning bg-warning/15 text-warning-foreground"
+      >
+        <AlertTitle>MCPJam&apos;s free model access has hit its limit.</AlertTitle>
+        <AlertDescription className="space-y-2.5">
+          <p>
+            {formattedResetTime
+              ? `It resets at ${formattedResetTime}. Use your own API key to keep going now.`
+              : "Try again later, or use your own API key to keep going."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={reported("platform_free_budget_exhausted", "use_own_key", () =>
+                useModelPickerIntentStore.getState().requestOpenProvidersTab(),
+              )}
+            >
+              Use your own API key
+            </Button>
+            {canTopUp && onTopUp && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={reported(
+                  "platform_free_budget_exhausted",
+                  creditAction ?? "buy_credits",
+                  onTopUp,
+                )}
+              >
+                {creditActionLabel}
+              </Button>
+            )}
+          </div>
+        </AlertDescription>
+      </Alert>
+    );
   }
 
   if (refusalCode === "free_tier_model_restricted") {
@@ -603,6 +651,31 @@ export function ErrorBox({
           </div>
         </div>
       </div>
+    );
+  }
+
+  const isUpstream503 =
+    _statusCode === 503 ||
+    /\b503\b|service unavailable|provider.*unavailable|temporarily overloaded/i.test(
+      `${message} ${errorDetails ?? ""}`,
+    );
+
+  if (isUpstream503 && !isAuthError && !isMCPJamModelLimit) {
+    return (
+      <ErrorCard
+        error="This model isn't responding right now. The issue is on the provider's side. You weren't charged for this message. Try again, or switch to another model."
+        density="card"
+        onRetry={onRetry}
+        action={
+          canOpenProvidersTab
+            ? {
+                label: "Switch model",
+                onClick: () =>
+                  useModelPickerIntentStore.getState().requestOpenProvidersTab(),
+              }
+            : undefined
+        }
+      />
     );
   }
 
