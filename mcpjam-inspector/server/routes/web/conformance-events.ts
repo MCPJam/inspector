@@ -1,17 +1,19 @@
 import { Hono, type Context } from "hono";
 import type { MCPServerConfig } from "@mcpjam/sdk";
+import { ErrorCode } from "./errors.js";
 import {
   assertBearerToken,
   handleRoute,
   parseWithSchema,
   readJsonBody,
-  type WebRouteError,
+  WebRouteError,
 } from "./auth.js";
 import { createConformanceFetch } from "../shared/conformance.js";
 import {
   eventsConformanceBodySchema,
   executeHostedEventsConformance,
 } from "../shared/conformance-events.js";
+import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
 
 export interface EventsConformanceWebDeps {
   resolveHostedServerConfig: (
@@ -30,6 +32,14 @@ export function createEventsConformanceWebRoute(
   route.post("/", async (c) =>
     handleRoute(c, async () => {
       const bearerToken = assertBearerToken(c);
+      const enabled = await resolveConformanceEventsRollout(bearerToken);
+      if (!enabled) {
+        throw new WebRouteError(
+          403,
+          ErrorCode.FORBIDDEN,
+          "Events conformance is not enabled. Turn on the conformance-events-enabled feature flag to run it in Inspector.",
+        );
+      }
       const body = await readJsonBody<Record<string, unknown>>(c);
       const serverConfig = await deps.resolveHostedServerConfig(
         c,
