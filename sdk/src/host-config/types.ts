@@ -69,15 +69,8 @@ export type ServerId = string;
 
 export const HOST_CONFIG_SCHEMA_VERSION_V2 = 2;
 
-/**
- * Every harness id the persistence layer accepts. This is the portable
- * **persistence-contract source of truth**: the inspector's server registry and
- * the backend's hand-mirrored validator each assert parity with this list (so the
- * copies can't silently drift), and the canonicalizer rejects anything not in it.
- * Adding a runtime is a one-line addition here + a registry adapter + tests —
- * never a schema migration (absent ⇒ emulated still hashes byte-identically).
- */
-export const HARNESS_IDS = [
+/** Runtimes with Inspector adapters. The registry must match this list. */
+export const RUNNABLE_HARNESS_IDS = [
   "claude-code",
   "codex",
   "cursor",
@@ -86,6 +79,27 @@ export const HARNESS_IDS = [
   "claude-web",
   "chatgpt-web",
 ] as const;
+
+/** Persistable app targets, not executable adapters or published templates. */
+export const APP_HARNESS_IDS = [
+  "claude-macos-app",
+  "chatgpt-macos-app",
+  "claude-windows-app",
+  "chatgpt-windows-app",
+  "claude-android-app",
+  "chatgpt-android-app",
+  "claude-ios-app",
+  "chatgpt-ios-app",
+] as const;
+
+/** The persistence contract. Recognizing a saved ID does not authorize a run. */
+export const HARNESS_IDS = [...RUNNABLE_HARNESS_IDS, ...APP_HARNESS_IDS] as const;
+export type RunnableHarness = (typeof RUNNABLE_HARNESS_IDS)[number];
+export type AppHarness = (typeof APP_HARNESS_IDS)[number];
+
+export function isAppHarness(value: unknown): value is AppHarness {
+  return APP_HARNESS_IDS.some((id) => id === value);
+}
 
 /**
  * Which real agent **harness** runs a host's turn. Absent ⇒ the MCPJam

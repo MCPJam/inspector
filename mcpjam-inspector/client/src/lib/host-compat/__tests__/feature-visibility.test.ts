@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  APP_TEMPLATE_IDS,
   FLAG_GATED_HOST_IDS,
   excludedFlagGatedHostIds,
   filterHostsByFeatureFlags,
@@ -34,6 +35,19 @@ const ALL_OFF: HostFeatureVisibility = {
 };
 
 describe("which hosts are gated at all", () => {
+  it("blocks app templates in pickers and deep links without hiding emulated clients", () => {
+    for (const vendor of ["claude", "chatgpt"]) {
+      for (const os of ["macos", "windows", "ios", "android"]) {
+        const id = `app-${vendor}-${os}`;
+        expect(hostFeatureFlagState(id, ALL_ON)).toBe(false);
+        expect(filterHostsByFeatureFlags([{ id }], ALL_ON)).toEqual([]);
+      }
+      for (const suffix of ["desktop", "ios", "android"]) {
+        expect(hostFeatureFlagState(`${vendor}-${suffix}`, ALL_OFF)).toBe(true);
+      }
+    }
+  });
+
   it("gates the Cursor CLI host and NOT the emulated cursor template", () => {
     // The trap this file is worth the most for. `cursor` is the IDE chat-panel
     // host style, ungated and shipped for months; `cursor-cli` is the new
@@ -180,12 +194,12 @@ describe("every surface reads the same map", () => {
   });
 
   it("derives the exclusion set from the same map, for every combination", () => {
-    expect(excludedFlagGatedHostIds(ALL_ON)).toEqual(new Set());
+    expect(excludedFlagGatedHostIds(ALL_ON)).toEqual(APP_TEMPLATE_IDS);
     expect(excludedFlagGatedHostIds(ALL_OFF)).toEqual(
       new Set(FLAG_GATED_HOST_IDS),
     );
     expect(excludedFlagGatedHostIds({ ...ALL_ON, cursorCli: false })).toEqual(
-      new Set(["cursor-cli"]),
+      new Set(["cursor-cli", ...APP_TEMPLATE_IDS]),
     );
   });
 

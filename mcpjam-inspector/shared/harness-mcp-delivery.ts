@@ -36,7 +36,7 @@
  * Changing a harness's delivery mode is therefore a ONE-LINE change that moves
  * the server behavior and the editor's promise about it together.
  */
-import { HARNESS_IDS, type Harness } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS, type Harness, type RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 
 import { HARNESS_DESCRIPTORS } from "./harness-descriptors";
 export type HarnessMcpDelivery = "harness" | "mcpjam";
@@ -48,8 +48,8 @@ export const HARNESS_MCP_DELIVERY = {
   opencode: HARNESS_DESCRIPTORS.opencode.mcpClient,
   "claude-web": HARNESS_DESCRIPTORS["claude-web"].mcpClient,
   "chatgpt-web": HARNESS_DESCRIPTORS["chatgpt-web"].mcpClient,
-} as const satisfies Record<Harness, HarnessMcpDelivery>;
+} as const satisfies Record<RunnableHarness, HarnessMcpDelivery>;
 export function harnessMcpDelivery(harness: Harness): HarnessMcpDelivery {
-  return HARNESS_MCP_DELIVERY[harness];
+  return HARNESS_DESCRIPTORS[harness]?.mcpClient;
 }
-export const HARNESS_MCP_DELIVERY_IDS: readonly Harness[] = HARNESS_IDS;
+export const HARNESS_MCP_DELIVERY_IDS: readonly Harness[] = RUNNABLE_HARNESS_IDS;

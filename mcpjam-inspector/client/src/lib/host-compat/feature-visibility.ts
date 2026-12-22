@@ -1,3 +1,4 @@
+import { APP_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { WEB_CLIENT_TEMPLATE_IDS } from "@/shared/web-clients";
 
 export type HostFeatureVisibility = {
@@ -40,8 +41,13 @@ const FLAG_GATED_HOSTS: Partial<
   [WEB_CLIENT_TEMPLATE_IDS.chatgpt]: "webClients",
 };
 
+// Template IDs use app-<vendor>-<os>; the existing mobile templates are emulated.
+export const APP_TEMPLATE_IDS: ReadonlySet<string> = new Set(
+  APP_HARNESS_IDS.map((id) => `app-${id.replace(/-app$/, "")}`),
+);
+
 export const FLAG_GATED_HOST_IDS: ReadonlySet<string> = new Set(
-  Object.keys(FLAG_GATED_HOSTS)
+  [...Object.keys(FLAG_GATED_HOSTS), ...APP_TEMPLATE_IDS],
 );
 
 /**
@@ -53,6 +59,7 @@ export function hostFeatureFlagState(
   hostId: string,
   visibility: HostFeatureVisibilityState
 ): boolean | undefined {
+  if (APP_TEMPLATE_IDS.has(hostId)) return false;
   const key = FLAG_GATED_HOSTS[hostId];
   return key === undefined ? true : visibility[key];
 }
@@ -77,7 +84,7 @@ export function excludedFlagGatedHostIds(
   visibility: HostFeatureVisibility
 ): Set<string> {
   const excluded = new Set<string>();
-  for (const hostId of Object.keys(FLAG_GATED_HOSTS)) {
+  for (const hostId of FLAG_GATED_HOST_IDS) {
     if (!isHostVisibleByFeatureFlags(hostId, visibility)) excluded.add(hostId);
   }
   return excluded;

@@ -58,15 +58,9 @@ import {
  * "Claude Code", which was already wrong for a Codex host and would have been
  * wrong for two harnesses out of three.
  */
-export const HARNESS_DISPLAY_NAME = {
-  "claude-code": HARNESS_DESCRIPTORS["claude-code"].displayName,
-  codex: HARNESS_DESCRIPTORS.codex.displayName,
-  "copilot-cli": HARNESS_DESCRIPTORS["copilot-cli"].displayName,
-  cursor: HARNESS_DESCRIPTORS.cursor.displayName,
-  opencode: HARNESS_DESCRIPTORS.opencode.displayName,
-  "claude-web": HARNESS_DESCRIPTORS["claude-web"].displayName,
-  "chatgpt-web": HARNESS_DESCRIPTORS["chatgpt-web"].displayName,
-};
+export const HARNESS_DISPLAY_NAME = Object.fromEntries(
+  Object.entries(HARNESS_DESCRIPTORS).map(([id, descriptor]) => [id, descriptor.displayName]),
+);
 
 /** Behavior-tab controls whose value may not cross into a harness runtime. */
 export type HarnessGatedControl =
@@ -86,22 +80,6 @@ export type HarnessControlState =
  *  identical value rather than constructing a look-alike. */
 export const ENFORCED_CONTROL: HarnessControlState = { enforced: true };
 const ENFORCED = ENFORCED_CONTROL;
-
-/** Controls owned by the harness's own agent loop — no MCPJam-side mediation
- *  can change these answers, so they are declared per harness. */
-
-
-// Keyed by harness id. A host with no harness (emulated engine) enforces
-// everything — callers pass `undefined` and get ENFORCED for every control.
-const HARNESS_LOOP_CONTROL_STATE = {
-  "claude-code": HARNESS_DESCRIPTORS["claude-code"].controls,
-  codex: HARNESS_DESCRIPTORS.codex.controls,
-  "copilot-cli": HARNESS_DESCRIPTORS["copilot-cli"].controls,
-  cursor: HARNESS_DESCRIPTORS.cursor.controls,
-  opencode: HARNESS_DESCRIPTORS.opencode.controls,
-  "claude-web": HARNESS_DESCRIPTORS["claude-web"].controls,
-  "chatgpt-web": HARNESS_DESCRIPTORS["chatgpt-web"].controls,
-};
 
 /**
  * Whether tool-visibility filtering (SEP-1865 app-only tools) reaches this
@@ -130,7 +108,7 @@ export function harnessControlState(
   harness: HostConfigHarnessV2 | undefined,
   control: HarnessGatedControl,
 ): HarnessControlState {
-  if (!harness) return ENFORCED;
+  if (!harness || !Object.hasOwn(HARNESS_DESCRIPTORS, harness)) return ENFORCED;
   if (control === "reasoningEffort") {
     // Derived, not restated: an adapter enforces an effort exactly when the
     // SDK's evidence table lists at least one verified level for it.
@@ -147,5 +125,5 @@ export function harnessControlState(
     // not something we can reason about, so don't gray the control out.
     return delivery ? toolVisibilityState(delivery) : ENFORCED;
   }
-  return HARNESS_LOOP_CONTROL_STATE[harness]?.[control] ?? ENFORCED;
+  return HARNESS_DESCRIPTORS[harness].controls[control];
 }
