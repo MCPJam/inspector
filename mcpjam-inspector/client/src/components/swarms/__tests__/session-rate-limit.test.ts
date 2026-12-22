@@ -414,6 +414,8 @@ describe("describeSwarmAttemptFailure with the attempt's stored recovery", () =>
       row.errorMessage,
       "spend_budget_reached",
       "Anthropic",
+      undefined,
+      undefined,
       row.recovery,
     );
     const withoutRecovery = describeSwarmAttemptFailure(
@@ -433,6 +435,8 @@ describe("describeSwarmAttemptFailure with the attempt's stored recovery", () =>
       "This organization's spend budget is reached.",
       "spend_budget_reached",
       "Anthropic",
+      undefined,
+      undefined,
       {
         version: 1,
         reason: "budget_reached",
