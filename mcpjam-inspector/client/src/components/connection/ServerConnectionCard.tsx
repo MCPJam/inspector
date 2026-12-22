@@ -264,6 +264,7 @@ export function ServerConnectionCard({
     server.connectionStatus === "connecting" ||
     server.connectionStatus === "oauth-flow";
   const pendingSignIn = usePendingSignIns()(server.name);
+  const showSignInStatus = pendingSignIn?.phase === "browser" && !isConnected;
   const isReconnectMenuDisabled =
     isReconnecting || isPendingConnection || Boolean(pendingSignIn);
   useEffect(() => {
@@ -648,24 +649,28 @@ export function ServerConnectionCard({
                 className="flex items-center gap-1.5"
                 onClick={(e) => e.stopPropagation()}
               >
-                <span className="inline-flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
-                  {isPendingConnection ? (
-                    <ConnectionStatusIcon className={iconClassName} />
-                  ) : (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${indicatorClassName}`}
-                    />
-                  )}
-                  <span>
-                    {/* "(0)" is not information. The count is only worth the
-                        parentheses once something has actually been retried. */}
-                    {!checkQueueState &&
-                    server.connectionStatus === "failed" &&
-                    server.retryCount > 0
-                      ? `${connectionStatusLabel} (${server.retryCount})`
-                      : connectionStatusLabel}
+                {showSignInStatus ? (
+                  <PendingSignInNotice serverName={server.name} />
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
+                    {isPendingConnection ? (
+                      <ConnectionStatusIcon className={iconClassName} />
+                    ) : (
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${indicatorClassName}`}
+                      />
+                    )}
+                    <span>
+                      {/* "(0)" is not information. The count is only worth the
+                          parentheses once something has actually been retried. */}
+                      {!checkQueueState &&
+                      server.connectionStatus === "failed" &&
+                      server.retryCount > 0
+                        ? `${connectionStatusLabel} (${server.retryCount})`
+                        : connectionStatusLabel}
+                    </span>
                   </span>
-                </span>
+                )}
 
                 <Switch
                   data-server-card-context-menu-exempt
@@ -896,15 +901,12 @@ export function ServerConnectionCard({
             </div>
           </div>
 
-          {pendingSignIn && (
+          {pendingSignIn && !showSignInStatus && server.connectionStatus !== "oauth-flow" && (
             <div
               className="mt-3 empty:hidden"
               onClick={(event) => event.stopPropagation()}
             >
-              <PendingSignInNotice
-                serverName={server.name}
-                showProgress={server.connectionStatus !== "oauth-flow"}
-              />
+              <PendingSignInNotice serverName={server.name} />
             </div>
           )}
 

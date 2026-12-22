@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { track } from "@/lib/analytics";
 import { confirmAutoOAuthEscalation } from "@/lib/oauth/auto-oauth-escalation";
-import { AutoOAuthAuthorizationDialog } from "@/components/connection/AutoOAuthAuthorizationDialog";
+import { AutoOAuthAuthorizationDialog, PendingSignInDialog } from "@/components/connection/AutoOAuthAuthorizationDialog";
 import type { ServerFormData } from "@/shared/types";
 import { PlaygroundLeftRail } from "../PlaygroundLeftRail";
 import { useComparePaneStore } from "@/stores/compare-pane-store";
@@ -484,8 +484,10 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
       screen.getByRole("button", { name: "Connect other-mcp" }),
     ).toBeEnabled();
 
+    render(<PendingSignInDialog />);
     fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
     await waitFor(() => expect(openBrowser).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(
       screen.getByRole("button", { name: "Connect stateless-mcp" }),
     ).toBeDisabled();
@@ -518,12 +520,12 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect a server" }));
 
     show("connecting");
+    render(<PendingSignInDialog />);
     fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
     rerender(<PlaygroundLeftRail />);
 
-    expect(
-      screen.getByRole("button", { name: /Cancel and retry/ }),
-    ).toBeDisabled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText("Connecting...")).toBeInTheDocument();
     expect(screen.queryByTestId("multi-server-pane")).not.toBeInTheDocument();
   });
 

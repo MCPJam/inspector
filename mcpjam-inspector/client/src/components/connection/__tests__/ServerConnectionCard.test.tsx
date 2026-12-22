@@ -1,3 +1,4 @@
+import { PendingSignInDialog } from "../AutoOAuthAuthorizationDialog";
 import { serverCheckQueue } from "@/lib/server-check-queue";
 import {
   afterEach,
@@ -18,6 +19,7 @@ import {
 import { toast } from "sonner";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import {
+  finishSignIn,
   resetSignInsForTests,
   withSignIn,
 } from "@/lib/oauth/sign-in-claims";
@@ -527,6 +529,13 @@ describe("ServerConnectionCard", () => {
       expect(toggle).toBeDisabled();
       expect(otherToggle).toBeEnabled();
 
+      render(<PendingSignInDialog />);
+      expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(toggle).toBeDisabled();
+      expect(restart).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Show sign-in for test-server" }));
       const retry = screen.getByRole("button", { name: /Cancel and retry/ });
       fireEvent.click(retry);
       fireEvent.click(retry);
@@ -534,7 +543,15 @@ describe("ServerConnectionCard", () => {
       expect(onReconnect).not.toHaveBeenCalled();
     });
 
-    it("keeps Cancel and retry in place, disabled, while the retry starts", async () => {
+    it("closes the dialog when the browser answers", async () => {
+      await openSignIn("test-server");
+      render(<PendingSignInDialog />);
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      act(() => { finishSignIn("state-test-server")(); });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("removes retry while the next attempt starts", async () => {
       const start = () =>
         void withSignIn(
           { serverName: "test-server", restart: vi.fn() },
@@ -549,11 +566,10 @@ describe("ServerConnectionCard", () => {
         />,
       );
 
+      render(<PendingSignInDialog />);
       fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
-
-      expect(
-        screen.getByRole("button", { name: /Cancel and retry/ }),
-      ).toBeDisabled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByRole("button", {name: /Show sign-in/})).toBeNull();
     });
 
     it("calls onReconnect when toggling on", () => {

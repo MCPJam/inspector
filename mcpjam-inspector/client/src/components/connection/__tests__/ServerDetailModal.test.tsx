@@ -1144,7 +1144,7 @@ describe("ServerDetailModal", () => {
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(
-      screen.getAllByRole("button", { name: /Cancel and retry/ }).length,
+      screen.getAllByRole("button", { name: /Show sign-in/ }).length,
     ).toBeGreaterThan(0);
   });
 

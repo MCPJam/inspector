@@ -1,49 +1,42 @@
-import { Button } from "@mcpjam/design-system/button";
+import { Loader2 } from "lucide-react";
 import {
-  cancelAndRetrySignIn,
+  showSignInDialog,
   usePendingSignIns,
 } from "@/lib/oauth/sign-in-claims";
 import {
-  CANCEL_AND_RETRY_LABEL,
   showsSignInNotice,
   signInProgressLabel,
 } from "@/lib/oauth/sign-in-pending-notice";
 
-/** The sign-in a server is waiting on, and the way to start it over. */
 export function PendingSignInNotice({
   serverName,
   showServerName = false,
-  showProgress = true,
 }: {
   serverName: string;
-  /** Where several servers can be waiting at once. */
   showServerName?: boolean;
-  /** Off where the surface already shows the progress. */
-  showProgress?: boolean;
 }) {
   const pending = usePendingSignIns()(serverName);
   if (!pending || !showsSignInNotice(pending)) return null;
+  const label = signInProgressLabel(pending);
   return (
-    <div className="flex items-center justify-between gap-2">
-      {showProgress ? (
-        <p role="status" className="min-w-0 text-xs text-muted-foreground">
-          {showServerName ? (
-            <span className="block truncate text-foreground">{serverName}</span>
-          ) : null}
-          {signInProgressLabel(pending)}
-        </p>
-      ) : null}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="shrink-0"
-        aria-label={`${CANCEL_AND_RETRY_LABEL} sign-in for ${serverName}`}
-        disabled={pending.phase !== "browser"}
-        onClick={() => cancelAndRetrySignIn(serverName)}
-      >
-        {CANCEL_AND_RETRY_LABEL}
-      </Button>
+    <div role="status" className="min-w-0 text-xs text-muted-foreground">
+      {showServerName && (
+        <span className="block truncate text-foreground">{serverName}</span>
+      )}
+      {pending.phase === "browser" ? (
+        <button
+          type="button"
+          aria-label={`Show sign-in for ${serverName}`}
+          aria-haspopup="dialog"
+          className="inline-flex items-center gap-1.5 rounded-sm underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => showSignInDialog(serverName)}
+        >
+          <Loader2 aria-hidden className="size-3 animate-spin text-warning" />
+          {label}
+        </button>
+      ) : (
+        label
+      )}
     </div>
   );
 }

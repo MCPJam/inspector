@@ -55,6 +55,7 @@ interface Claim extends SignInIdentity {
   request: SignInRequest;
   phase: SignInPhase;
   restarted: boolean;
+  dialogOpen?: boolean;
   handle?: SignInClaim;
   /** Clears what the flow stored, unless a newer flow has replaced it. */
   clearStored?: (state?: string) => void;
@@ -129,6 +130,7 @@ function release(claim: Claim): void {
 function setPhase(claim: Claim, phase: SignInPhase): void {
   if (!claims.includes(claim)) return;
   claim.phase = phase;
+  claim.dialogOpen = phase === "browser";
   publish();
 }
 
@@ -235,6 +237,33 @@ export function getPendingSignIn(
 /** {@link getPendingSignIn}, re-rendering the caller when any sign-in changes. */
 export function usePendingSignIns(): typeof getPendingSignIn {
   return useSyncExternalStore(subscribe, () => lookup);
+}
+
+export function showSignInDialog(serverName: string): void {
+  const claim = find(serverName);
+  if (claim?.phase !== "browser") return;
+  claim.dialogOpen = true;
+  publish();
+}
+
+/** Show only the current project's next browser handoff. */
+export function useSignInDialog() {
+  usePendingSignIns();
+  const claim = claims.find(
+    (item) => item.dialogOpen && item.projectId === readActiveProjectId(),
+  );
+  if (!claim) return null;
+  return {
+    serverName: claim.serverName,
+    dismiss: () => {
+      if (!claim.dialogOpen) return;
+      claim.dialogOpen = false;
+      publish();
+    },
+    retry: () => {
+      if (find(claim) === claim) cancelAndRetrySignIn(claim);
+    },
+  };
 }
 
 function subscribe(listener: () => void): () => void {
