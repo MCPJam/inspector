@@ -7,6 +7,16 @@
  * the same contract without regex-parsing prose.
  */
 
+import {
+  buildLimitCopyMessage,
+  buildMemberBaseSummary,
+  formatBillingRequestNotice,
+  formatCreditsSummary,
+  withAskOwnerNotice,
+} from "./limit-refusal-copy.js";
+
+export { buildLimitCopyMessage, formatBillingRequestNotice };
+
 export type LimitRefusalCategory =
   | "credits"
   | "plan_limit"
@@ -215,88 +225,6 @@ function shouldSuppressCreditDialog(
   return true;
 }
 
-export function formatBillingRequestNotice(buttonLabel: string): string {
-  return `${buttonLabel} emails whoever manages billing for your organization.`;
-}
-
-function withAskOwnerNotice(
-  summary: string,
-  primaryMove: ResolvedLimitMove | null,
-  secondaryMove: ResolvedLimitMove | null,
-): string {
-  const askMove =
-    primaryMove?.action === "ask_owner"
-      ? primaryMove
-      : secondaryMove?.action === "ask_owner"
-        ? secondaryMove
-        : null;
-  if (!askMove) return summary;
-  const notice = formatBillingRequestNotice(askMove.label);
-  if (summary.includes(notice)) return summary;
-  const trimmed = summary.trim();
-  if (!trimmed) return notice;
-  const separator = /[.!?]$/.test(trimmed) ? " " : ". ";
-  return `${trimmed}${separator}${notice}`;
-}
-
-function stripApiKeySentence(summary: string): string {
-  return summary
-    .replace(/\s*[^.!?]*\bAPI key\b[^.!?]*[.!?]?/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-}
-
-function formatCreditsSummary(
-  summary: string,
-  ctx: LimitViewerContext,
-  primaryMove: ResolvedLimitMove | null,
-  secondaryMove: ResolvedLimitMove | null,
-): string {
-  const hasByok =
-    primaryMove?.action === "use_byok" || secondaryMove?.action === "use_byok";
-  let text = hasByok ? summary.trim() : stripApiKeySentence(summary);
-  if (ctx.plan === "free") {
-    text = text.replace(
-      /for this billing period\.?/gi,
-      "today. Free credits reset daily.",
-    );
-    if (!/reset/i.test(text) && /out of|used all/i.test(text)) {
-      text = `${text.replace(/[.!?]*$/, "")}. Free credits reset daily.`;
-    }
-  }
-  return text;
-}
-
-export function buildLimitCopyMessage(
-  refusal: LimitRefusal | null | undefined,
-  ctx?: Pick<LimitViewerContext, "plan">,
-): string {
-  if (!refusal) {
-    return "We hit a limit in MCPJam. Could you review our organization plan or credits so we can continue?";
-  }
-  if (refusal.code === "auto_topup_declined") {
-    return "Our MCPJam auto-reload card was declined and refills are paused. Could you update the billing card so we can keep running?";
-  }
-  if (refusal.category === "spend_budget") {
-    return "Our organization hit its MCPJam spend limit. Could you review the spend cap or contact MCPJam support so we can continue?";
-  }
-  if (refusal.code === "native_harness_trial_exhausted") {
-    return "Our organization used its free native harness runs in MCPJam. Could you upgrade our plan to Pro so we can keep using native harnesses?";
-  }
-  if (refusal.code === "ai_analysis_quota_exceeded") {
-    return "Our organization used today's 25 free AI analyses in MCPJam. Could you upgrade our plan to Pro for unlimited daily AI analysis?";
-  }
-  if (refusal.code === "generation_rate_limited") {
-    return "Our organization used today's 50 free test-case generations in MCPJam. Could you upgrade our plan to Pro for unlimited daily generations?";
-  }
-  if (refusal.category === "credits") {
-    return ctx?.plan === "free"
-      ? "Our organization ran out of free MCPJam credits. Could you upgrade our plan to Pro so we can continue?"
-      : "Our organization ran out of MCPJam credits. Could you add credits or update our plan so we can continue?";
-  }
-  return `We hit a limit in MCPJam (${refusal.title}). Could you review our organization plan or credits so we can continue?`;
-}
-
 function defaultLabelForAction(
   action: LimitRefusalAction,
   refusal: LimitRefusal,
@@ -429,11 +357,13 @@ function resolveMemberPresentation(
     : options.byok
       ? buildMove("use_byok", refusal, ctx)
       : buildMove("copy_message", refusal, ctx);
-  const rawSummary = options.summaryOverride ?? refusal.summary;
-  const baseSummary =
-    refusal.category === "credits" && refusal.code !== "auto_topup_declined"
-      ? formatCreditsSummary(rawSummary, ctx, primaryMove, secondaryMove)
-      : rawSummary;
+  const { summary: baseSummary, leadWithOr } = buildMemberBaseSummary(
+    refusal,
+    ctx,
+    options,
+    primaryMove,
+    secondaryMove,
+  );
   return {
     tone: options.tone ?? "warning",
     title: options.title ?? refusal.title,
@@ -441,6 +371,7 @@ function resolveMemberPresentation(
       baseSummary,
       primaryMove,
       secondaryMove,
+      { leadWithOr },
     ),
     primaryMove,
     secondaryMove,
@@ -467,7 +398,7 @@ export function resolveLimitPresentation(
       return resolveMemberPresentation(refusal, ctx, {
         title: "Auto-reload is paused",
         summaryOverride: byok
-          ? "Your organization's card was declined, so automatic refills are paused. Use your own API key for Playground model calls."
+          ? "Your organization's card was declined, so automatic refills are paused. Adding your own API key covers model calls in Playground."
           : "Your organization's card was declined, so automatic refills are paused.",
         tone: "error",
         byok,
@@ -544,7 +475,7 @@ export function resolveLimitPresentation(
     return {
       tone: "warning",
       title: capTitle,
-      whatHappened: refusal.summary,
+      whatHappened: refusal.summary.replace(/\bspend\s+cap\b/gi, "spend limit"),
       primaryMove: buildMove("contact_support", refusal, ctx),
       secondaryMove: byok
         ? buildMove("use_byok", refusal, ctx)
@@ -575,7 +506,9 @@ export function resolveLimitPresentation(
         return resolveMemberPresentation(refusal, ctx, { byok, suppressDialog });
       }
       const primaryMove = buildMove("contact_support", refusal, ctx);
-      const secondaryMove = buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
+      const secondaryMove = byok
+        ? buildMove("use_byok", refusal, ctx)
+        : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
       return {
         tone: "warning",
         title: refusal.title,
@@ -637,19 +570,32 @@ export function resolveLimitPresentation(
     const primaryMove = canTopUp
       ? buildMove("buy_credits", refusal, ctx, "Buy credits", topUpUrl(ctx))
       : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
+    const autoReloadIsOff = Boolean(
+      ctx.autoReloadOff || ctx.autoReloadOffOnRepeatCycle,
+    );
     const secondaryMove =
-      canTopUp && (ctx.autoReloadOff || ctx.autoReloadOffOnRepeatCycle)
+      canTopUp && autoReloadIsOff
         ? buildMove("turn_on_auto_reload", refusal, ctx, "Turn on auto-reload", billingUrl(ctx))
         : byok
           ? buildMove("use_byok", refusal, ctx)
           : buildMove("view_usage", refusal, ctx, "View usage", billingUrl(ctx));
+    const tertiaryLink =
+      ctx.autoReloadOff === false && !ctx.autoReloadOffOnRepeatCycle
+        ? buildMove(
+            "contact_support",
+            refusal,
+            ctx,
+            "Contact sales for Enterprise",
+            "https://www.mcpjam.com/contact",
+          )
+        : null;
     return {
       tone: "warning",
       title: refusal.title,
       whatHappened: formatCreditsSummary(refusal.summary, ctx, primaryMove, secondaryMove),
       primaryMove,
       secondaryMove,
-      tertiaryLink: null,
+      tertiaryLink,
       suppressDialog,
     };
   }
