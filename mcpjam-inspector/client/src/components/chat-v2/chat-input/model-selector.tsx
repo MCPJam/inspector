@@ -458,7 +458,6 @@ export function ModelSelector({
   // opened by a pick (click or Enter), not by hover, so the keyboard moves in.
   const [effortRow, setEffortRow] = useState<{
     key: string;
-    model: ModelDefinition;
     focus: boolean;
   } | null>(null);
   const effortRowScope = useId();
@@ -697,7 +696,7 @@ export function ModelSelector({
     enableMultiModel &&
     !!onSelectedModelsChange &&
     !!onMultiModelEnabledChange &&
-    listedModels.length > 1;
+    (multiModelEnabled || listedModels.length > 1);
   // Single mode shows the model the chat actually runs. The compare line-up
   // can lead with another model (it is kept across a reload while the single
   // chat re-seeds from the client), and labelling the button with it made a
@@ -941,7 +940,10 @@ export function ModelSelector({
           `[data-effort-row="${effortRowAttr(effortRow.key).replace(/["\\]/g, "\\$&")}"]`,
         )
       : null;
-  const openEfforts = effortRow ? effortsFor(effortRow.model) : undefined;
+  const effortModel = effortRow
+    ? displayModels.find((model) => modelRowKey(model) === effortRow.key)
+    : undefined;
+  const openEfforts = effortModel ? effortsFor(effortModel) : undefined;
   const handleEffortSelect = (
     model: ModelDefinition,
     effort: ModelReasoningEffort | undefined,
@@ -996,13 +998,13 @@ export function ModelSelector({
             onModelEffortSelect
               ? () =>
                   setEffortRow(
-                    efforts ? { key: rowKey, model, focus: false } : null,
+                    efforts ? { key: rowKey, focus: false } : null,
                   )
               : undefined
           }
           onSelect={() => {
             if (efforts) {
-              setEffortRow({ key: rowKey, model, focus: true });
+              setEffortRow({ key: rowKey, focus: true });
             } else if (multiModelEnabled) {
               handleMultiModelSelect(model);
             } else {
@@ -1521,7 +1523,7 @@ export function ModelSelector({
               );
             })()}
           </Command>
-          {effortRow && openEfforts && effortAnchor ? (
+          {effortRow && effortModel && openEfforts && effortAnchor ? (
             <Popover
               open
               onOpenChange={(open) => {
@@ -1553,7 +1555,7 @@ export function ModelSelector({
                   }
                 }}
               >
-                <div role="menu" aria-label={`${compactModelLabel(effortRow.model.name)} effort`}>
+                <div role="menu" aria-label={`${compactModelLabel(effortModel.name)} effort`}>
                   {[undefined, ...openEfforts.levels].map((level) => {
                     const taken = openEfforts.isTaken?.(level) ?? false;
                     const checked = multiModelEnabled
@@ -1581,7 +1583,7 @@ export function ModelSelector({
                         disabled={blocked}
                         className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60"
                         onClick={() =>
-                          handleEffortSelect(effortRow.model, level)
+                          handleEffortSelect(effortModel, level)
                         }
                       >
                         <span className="flex-1">

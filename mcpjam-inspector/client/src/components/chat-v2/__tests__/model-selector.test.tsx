@@ -921,6 +921,53 @@ describe("catalog observations", () => {
 
   const option = (name: RegExp) => screen.getByRole("option", { name });
 
+  it("can turn off comparison when filtering leaves one model", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={verified}
+        availableModels={[verified, toolLess]}
+        onModelChange={vi.fn()}
+        enableMultiModel
+        multiModelEnabled
+        selectedModels={[verified]}
+        onSelectedModelsChange={vi.fn()}
+        onMultiModelEnabledChange={onToggle}
+      />
+    );
+    await user.click(screen.getByTestId("model-selector-trigger"));
+    await user.click(screen.getByRole("switch", { name: "Use multiple models" }));
+    expect(onToggle).toHaveBeenCalledWith(false);
+  });
+
+  it("closes the effort menu when a selected model loses tool support", async () => {
+    const user = userEvent.setup();
+    const picker = (model: ModelDefinition) => (
+      <ModelSelector
+        harnessScope="not-client-run"
+        currentModel={verified}
+        availableModels={[model, legacy]}
+        onModelChange={vi.fn()}
+        enableMultiModel
+        multiModelEnabled
+        selectedModels={[verified, legacy]}
+        onSelectedModelsChange={vi.fn()}
+        onMultiModelEnabledChange={vi.fn()}
+        rowEfforts={() => ({ levels: ["low", "high"] })}
+        onModelEffortSelect={vi.fn()}
+      />
+    );
+    const { rerender } = render(picker(verified));
+    await user.click(screen.getByTestId("model-selector-trigger"));
+    await user.click(option(/gpt-4o/i));
+    expect(await screen.findByTestId("model-effort-menu")).toBeInTheDocument();
+    rerender(picker({ ...verified, observations: toolLess.observations }));
+    expect(screen.queryByTestId("model-effort-menu")).toBeNull();
+    expect(option(/gpt-4o/i)).not.toHaveAttribute("aria-haspopup");
+  });
+
   it("lists a provider's models newest first, undated last, and tags retiring ones", async () => {
     const user = userEvent.setup();
     render(
