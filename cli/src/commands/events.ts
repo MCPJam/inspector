@@ -410,7 +410,16 @@ function registerConformance(events: Command): void {
     const receiverPlan = planConformanceReceiver(options);
     const triggerPlan = parseConformanceTrigger(options);
     const sdkTrigger = toSdkConformanceTrigger(triggerPlan);
-    const targets = parseConformanceTargets(options.target, eventArguments, sdkTrigger);
+    const parsedTargets = parseConformanceTargets(options.target, eventArguments, sdkTrigger);
+    const targets =
+      parsedTargets ??
+      (sdkTrigger?.kind === "wait"
+        ? {
+            webhook: { eventName: "", trigger: sdkTrigger },
+            poll: { eventName: "", trigger: sdkTrigger },
+            push: { eventName: "", trigger: sdkTrigger },
+          }
+        : undefined);
     if (receiverPlan?.insecure) {
       ctx.warn(
         insecureModeWarning(

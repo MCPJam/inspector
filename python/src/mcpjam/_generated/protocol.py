@@ -2541,7 +2541,7 @@ class RunConformanceConfigTasks(_Model):
 class RunConformanceConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     server: StdioServerConfig | HttpServerConfig
-    suites: list[Literal["protocol", "apps", "tasks", "oauth"]] | None = Field(default=None)
+    suites: list[Literal["protocol", "apps", "tasks", "oauth", "events"]] | None = Field(default=None)
     protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="protocolVersion")
     protocol: RunConformanceConfigProtocol | None = Field(default=None)
     oauth: RunConformanceConfigOauth | None = Field(default=None)
