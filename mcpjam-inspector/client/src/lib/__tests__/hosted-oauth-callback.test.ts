@@ -239,4 +239,39 @@ describe("a plugin server's sign-in marker", () => {
       history.replaceState(null, "", "/");
     }
   });
+
+  it("does not clear a newer pending marker when startedAt does not match", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-04-12T00:00:00.000Z"));
+      writeHostedOAuthPendingMarker({
+        surface: "project",
+        projectId: "proj_1",
+        serverId: "srv_a",
+        serverName: "Server A",
+        serverUrl: "https://a.example.com/mcp",
+        returnPath: "/playground",
+      });
+      const firstStartedAt = readHostedOAuthPendingMarker()!.startedAt;
+
+      vi.setSystemTime(new Date("2026-04-12T00:00:05.000Z"));
+      writeHostedOAuthPendingMarker({
+        surface: "project",
+        projectId: "proj_1",
+        serverId: "srv_a",
+        serverName: "Server A",
+        serverUrl: "https://a.example.com/mcp",
+        returnPath: "/playground",
+      });
+      const secondStartedAt = readHostedOAuthPendingMarker()!.startedAt;
+
+      clearHostedOAuthPendingState("Server A", firstStartedAt);
+      expect(readHostedOAuthPendingMarker()?.startedAt).toBe(secondStartedAt);
+
+      clearHostedOAuthPendingState("Server A", secondStartedAt);
+      expect(readHostedOAuthPendingMarker()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -296,7 +296,10 @@ export function onlyStoresCredential(
   return !!(context?.connectionIntent || context?.pluginSignIn);
 }
 
-export function clearHostedOAuthPendingMarker(serverName?: string): void {
+export function clearHostedOAuthPendingMarker(
+  serverName?: string,
+  startedAt?: number,
+): void {
   if (!serverName) {
     localStorage.removeItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
     const perServerKeys: string[] = [];
@@ -311,9 +314,20 @@ export function clearHostedOAuthPendingMarker(serverName?: string): void {
     }
     return;
   }
-  localStorage.removeItem(hostedOAuthPendingServerKey(serverName));
+  const serverKey = hostedOAuthPendingServerKey(serverName);
+  if (startedAt !== undefined) {
+    const existing = readPendingMarker(serverKey);
+    if (existing && existing.startedAt !== startedAt) {
+      return;
+    }
+  }
+  localStorage.removeItem(serverKey);
   const current = readHostedOAuthPendingMarker();
-  if (!current || current.serverName === serverName) {
+  if (
+    !current ||
+    (current.serverName === serverName &&
+      (startedAt === undefined || current.startedAt === startedAt))
+  ) {
     localStorage.removeItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
   }
 }
@@ -323,9 +337,14 @@ export function clearHostedOAuthLegacyPendingKeys(): void {
   localStorage.removeItem(SCORE_OAUTH_PENDING_KEY);
 }
 
-export function clearHostedOAuthPendingState(serverName?: string): void {
-  clearHostedOAuthPendingMarker(serverName);
-  clearHostedOAuthLegacyPendingKeys();
+export function clearHostedOAuthPendingState(
+  serverName?: string,
+  startedAt?: number,
+): void {
+  clearHostedOAuthPendingMarker(serverName, startedAt);
+  if (!serverName || !readHostedOAuthPendingMarker()) {
+    clearHostedOAuthLegacyPendingKeys();
+  }
 }
 
 function inferHostedOAuthSurfaceFromSessions(
