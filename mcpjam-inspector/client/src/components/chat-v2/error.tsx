@@ -16,7 +16,7 @@ import {
 } from "./chat-error-notices";
 import { LimitNotice } from "@/components/billing/LimitNotice";
 import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
-import type { LimitViewerContext } from "@/shared/limit-refusal";
+import type { LimitRefusal, LimitViewerContext } from "@/shared/limit-refusal";
 import { ErrorDetailsPanel } from "./error-details-panel";
 import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import {
