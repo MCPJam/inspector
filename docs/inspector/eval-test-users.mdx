@@ -1,15 +1,15 @@
 ---
 title: "Run evals as test users"
-description: "Share a server's sign-in with your project, upload each test user's token from CI, and choose which account each suite runs as."
+description: "Share individual accounts with your project, upload each test user's token from CI, and choose which account each suite runs as."
 icon: "users"
 ---
 
 Some MCP servers can't be signed in to from a browser on a schedule, for example because the test user needs a password and a passkey every day. Your CI can sign each test user in itself and upload the token to MCPJam. Eval runs then act as that user, and each run records which account it used.
 
-A project admin shares the server's sign-in, CI uploads each test user's token, and each person chooses which account their runs of a suite use.
+Project admins can share individual accounts. Members can choose a shared account or keep using their own.
 
 <Note>
-  Sharing a server's sign-in, the suite **Accounts** setting and the run
+  Account sharing, the suite **Accounts** setting and the run
   page's **Credentials** line are rolling out gradually. If you don't see
   them, they aren't on for your account yet. Uploading tokens to your own
   accounts and the `accounts` field in the API and CLI are available to
@@ -21,27 +21,26 @@ A project admin shares the server's sign-in, CI uploads each test user's token, 
 - The server is saved in a project, signs in with OAuth and, if it is remote, uses HTTPS. Shared and uploaded accounts are refused over plain HTTP; loopback development addresses are allowed.
 - Use dedicated test accounts with the least access your tests need. Every project member can run as every shared account.
 
-## Share the server's sign-in
-
-A project admin does this once per server.
+## Share an account
 
 <Steps>
-  <Step title="Open the server's Auth tab">
-    Open the server from your project and select the **Auth** tab.
+  <Step title="Open Connected accounts">
+    As a project admin, open the server’s **Auth** tab. Find the account you
+    want to share or select **Connect another account** to sign in.
   </Step>
-  <Step title="Turn on Share sign-in with the project">
-    MCPJam asks you to confirm, because members' local apps will receive the
-    access tokens of the accounts admins connect here. Click **Share sign-in**.
+  <Step title="Share with the project">
+    Open that account’s menu and select **Share with project**. Confirm to
+    let everyone in the project use it in hosted runs and save it in evals.
+    Only you can replace its credentials.
   </Step>
-  <Step title="Add the project accounts">
-    Connect accounts here, or upload them from CI as described below. A server
-    holds up to 8 project accounts.
+  <Step title="Choose whether to allow local runs">
+    Shared accounts start as **Hosted only**. To let members use this account
+    locally, choose **Allow local runs** from its menu. Your organization
+    must also allow credential export.
   </Step>
 </Steps>
 
-While sharing is on, members' runs act as the project accounts, and members' own accounts on this server aren't used. Members see the project accounts but can't change them. Sharing also turns on **Allow local runs** for the server, so members' local Inspectors can use the accounts too.
-
-Turning sharing on or off clears every suite's saved account choice for this server, because the choices name accounts of the other kind. Turning it off also deletes the project accounts and asks the sign-in provider to revoke their tokens.
+Choose **Stop sharing** to keep the account private. Evals that used it need another account. Other accounts and their permissions stay the same.
 
 ## Upload each test user's token from CI
 
@@ -56,35 +55,23 @@ mcpjam cloud server-accounts set --project "My project" --server orders-api \
 
 `--access-token-env <VAR>` reads the token from an environment variable instead. The public API takes the same upload as `PUT /projects/{projectId}/servers/{serverId}/accounts/test-automation-1`. See [Server accounts](/reference/public-api#server-accounts) for the request body, and the [CLI reference](/cli/reference#cloud-server-accounts-set) for every flag.
 
-- **Upload again under the same name to replace the token.** The account keeps its ID, so suites that run as it keep doing so. Nothing checks who a token belongs to, so keep each name for one test user.
+- **Use one name per test user.** Uploading to that name replaces the token. If you replace a personal account’s credentials, share it again to restore project access.
 - **Upload more often than the token lasts.** For tokens that last an hour, upload every 30 to 45 minutes, or upload in the step right before each run. Uploads are [budgeted](/troubleshooting/error-codes#upload-budget-spent) per person and server.
 - **Say when the token expires.** `--expires-in` (`tokens.expires_in` in the API) is the token's remaining lifetime in seconds. If you leave it out and the token is a JWT with an `exp` claim, MCPJam stops using the token at that time. When both are present, the earlier one applies. An opaque token uploaded without `--expires-in` has an unknown expiry, and MCPJam relies on the server to reject it once it expires.
-- **Use a project admin's API key, and only for this job.** Only a project admin can upload to a project account. A dedicated key can be revoked without breaking anything else. New keys expire after 90 days unless you pick another lifetime when you create them, so renew the key before then.
+- **Use the account owner’s API key.** Only project admins can upload to an existing project-owned account. Use a dedicated key for CI so you can revoke it separately.
 
 ## Choose which account a suite runs as
 
-<Steps>
-  <Step title="Open the suite's settings">
-    Open the suite's **Suite settings** page.
-  </Step>
-  <Step title="Find Runs as you">
-    Under **Accounts**, the **Runs as you** group lists each of the suite's
-    servers with the accounts you can choose: your own, or on a shared server
-    the project's.
-  </Step>
-  <Step title="Tick the test user's account">
-    Tick the account for each server. To run as one test user, leave only
-    that account ticked. The choice saves right away.
-  </Step>
-</Steps>
+Open **Suite settings → Accounts**.
 
-The choice belongs to you, not to the suite. It applies to runs you start in the app or with your API key, and to schedules you own. Teammates choose their own accounts, and a schedule someone else owns uses that person's choice, shown under **Runs as** with their name. For CI, make the choice while signed in as the person who owns the CI job's API key.
+- To set a shared account for everyone who runs the suite, choose it for the server and click **Save settings**.
+- Under **Runs as you**, personal choices save immediately. They apply to runs you start in the app or with your API key and to schedules you own.
 
-The choice applies to the whole suite: every case in it runs as the same accounts. When different tests need different users, use one suite per test user. Runs with no choice saved use the server's [default account](/reference/public-api#running-evals-as-an-account).
+A case’s pinned account takes priority over a one-time run choice, which takes priority over the suite setting. With no saved choice, runs use your **Default** account. An explicit default takes priority, followed by your latest personal sign-in, then the first account still shared with you. If you lose access to a saved choice, choose another account.
 
 ## Run locally
 
-A member's local Inspector, version 3.22.0 or later, receives the access token of a shared or uploaded account when the server allows local runs. Refresh tokens and client secrets stay in MCPJam. A personal server's uploaded account is available locally only to its owner. See [`cloud server-accounts set`](/cli/reference#cloud-server-accounts-set) for what local delivery hands out and how to stop it.
+Local Inspector 3.22.0 or later can receive a shared account’s access token when a project admin allows local runs for that account and the organization permits credential export. Refresh tokens and client secrets stay in MCPJam. See [`cloud server-accounts set`](/cli/reference#cloud-server-accounts-set) for what local delivery hands out and how to stop it.
 
 ## What each run records
 
@@ -135,7 +122,7 @@ MCPJam asks the profile tool when a shared or uploaded account connects, in the 
 ## Security controls
 
 - **No browser reveals.** The token of a shared or uploaded account can't be revealed in the browser or sent to a sandbox.
-- **Allow local runs.** A project admin can turn it off for each shared server on its **Auth** tab. Members' local apps then stop receiving the accounts' tokens from their next connection or run.
+- **Stop local runs.** Choose this from the account’s menu to stop future deliveries. Tokens already sent can work until they expire.
 - **Allow credential export.** Organization owners and admins can turn it off under **Organization settings → Security**. MCPJam-hosted connections keep working, and local apps, the CLI, sandboxes and browser reveals are refused. It covers every saved credential in the organization, not only test accounts. Members can view the setting but can't change it.
 
 Turning either switch off stops new deliveries only. A token already delivered keeps working until it expires, and API keys or secrets already sent keep working until you rotate them.
