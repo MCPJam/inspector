@@ -859,7 +859,7 @@ describe("ErrorBox LimitNotice live wiring", () => {
 
     rerender(
       <ErrorBox
-        message="Internal Server Error"
+        message="OpenAI upstream error"
         statusCode={500}
         isMCPJamPlatformError={false}
         onRetry={vi.fn()}
@@ -868,6 +868,20 @@ describe("ErrorBox LimitNotice live wiring", () => {
     expect(
       screen.getByText(
         "The model provider's server ran into an error. Try sending your message again, or switch to another model.",
+      ),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ErrorBox
+        message="Internal Server Error"
+        statusCode={500}
+        isMCPJamPlatformError={false}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "MCPJam's server ran into an error. Try sending your message again.",
       ),
     ).toBeInTheDocument();
 

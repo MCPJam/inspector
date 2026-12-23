@@ -45,8 +45,8 @@ export function ChatGenericErrorCard({
 }: ChatGenericErrorCardProps) {
   const trimmed = message.trim();
   const isProviderError =
-    isMCPJamPlatformError === false ||
-    /\b(provider|anthropic|openai|google|gemini|openrouter|upstream|bedrock|azure)\b/i.test(
+    isMCPJamPlatformError !== true &&
+    /\b(provider|anthropic|openai|google|gemini|openrouter|upstream|bedrock|azure|model)\b/i.test(
       trimmed,
     );
   const isUserServerError =
