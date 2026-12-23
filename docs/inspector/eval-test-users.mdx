@@ -71,7 +71,9 @@ A case’s pinned account takes priority over a one-time run choice, which takes
 
 ## Run locally
 
-Local Inspector 3.22.0 or later can receive a shared account’s access token when a project admin allows local runs for that account and the organization permits credential export. Refresh tokens and client secrets stay in MCPJam. See [`cloud server-accounts set`](/cli/reference#cloud-server-accounts-set) for what local delivery hands out and how to stop it.
+Only the project admin who owns a shared personal account can allow local runs for it. Any project admin can allow local runs for a project-owned account.
+
+Local Inspector 3.22.0 or later can receive the access token when local runs are enabled for that account and the organization permits credential export. Refresh tokens and client secrets stay in MCPJam. See [`cloud server-accounts set`](/cli/reference#cloud-server-accounts-set) for what local delivery hands out and how to stop it.
 
 ## What each run records
 

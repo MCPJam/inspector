@@ -658,10 +658,11 @@ unique on the server, ignoring case.
   replacing a token replaces it whoever the token belongs to. Keep each name
   for one test user.
 - **Uploaded accounts support hosted and local runs.** Local Inspector 3.22.0
-  or later can receive the access token. To let members use a shared account
-  locally, a project admin must select **Allow local runs** in that account’s
-  menu under **Auth → Connected accounts**. Organization export policy can
-  block delivery. Browsers and sandbox runtimes do not receive these tokens.
+  or later can receive the access token. Only the project admin who owns a
+  shared personal account can allow local runs for it. Any project admin can
+  allow local runs for a project-owned account. Under
+  **Auth → Connected accounts**, open the account’s menu and choose
+  **Allow local runs**. Organization export policy can block delivery. Browsers and sandbox runtimes do not receive these tokens.
   Refresh tokens and client secrets stay in the backend. Disabling delivery
   stops future token deliveries, while an existing copy remains subject to the
   issuer's expiration and revocation rules.

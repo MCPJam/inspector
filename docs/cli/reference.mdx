@@ -1070,7 +1070,9 @@ Show one account.
 
 Upload an access token to an account. A name no account has creates the account; otherwise its token is replaced and its ID stays.
 
-Uploaded accounts support hosted runs and local Inspector 3.22.0 or later. To share local access, a project admin must select **Allow local runs** in the account’s menu under **Auth → Connected accounts**. Only the owner can replace a personal account’s token, even after sharing it. Replacing the token ends sharing and local access for teammates.
+Uploaded accounts support hosted runs and local Inspector 3.22.0 or later. Only the project admin who owns a shared personal account can allow local runs for it. Any project admin can allow local runs for a project-owned account. Under **Auth → Connected accounts**, open the account’s menu and choose **Allow local runs**.
+
+Only the owner can replace a personal account’s token, even after sharing it. Replacing the token ends sharing and local access for teammates.
 
 Only the access token is delivered to the local process. Refresh tokens and client secrets stay in the backend. The organization’s credential export policy can block local delivery. Every project member can use every shared account on that server. Use dedicated test accounts for sharing. Whoever holds a delivered token can use it outside MCPJam. The audit log records token delivery and its recipient. Actions performed with a copied token may occur outside MCPJam’s audit trail.
 
