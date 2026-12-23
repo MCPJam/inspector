@@ -44,7 +44,7 @@ type _ConnectionKeys = Expect<
   KeysCovered<
     z.infer<typeof mcpjamConnection>,
     McpjamInferenceConnection,
-    never
+    "projectName"
   >
 >;
 
@@ -104,7 +104,12 @@ type _RunSuiteFileKeys = Expect<
   KeysCovered<
     z.infer<typeof runSuiteFileOptions>,
     RunSuiteFileOptions,
-    "signal" | "surface" | "clientVersion"
+    | "signal"
+    | "surface"
+    | "clientVersion"
+    | "filePath"
+    | "upload"
+    | "uploadReporter"
   >
 >;
 

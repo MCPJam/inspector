@@ -25,7 +25,7 @@ import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-
 import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
 import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemeral-sandbox.js";
 import { hostedBrowserAdvertisable } from "../../utils/computers/runtime-config.js";
-import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connections.js";
+import { listBaseServers, managerAccountsAtRun, managerServerLabel } from "../../utils/mcp-connections.js";
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
@@ -723,6 +723,7 @@ type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
   convexAuthToken: RunBearer;
   sharedSkillBearer?: string;
   manualSkills?: ManualSkills;
+  resumeServerOverride?: boolean;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -1521,6 +1522,20 @@ export function filterAndRemapReplayConfigs(
       },
     ];
   });
+}
+
+function resumeServerNames(manager: MCPClientManager, ids: string[]) {
+  const names = ids.map((id) => managerServerLabel(manager, id) || id);
+  // The runner resolves IDs first, then names case-insensitively. Only bind
+  // unambiguous labels so a name-pinned call cannot target the wrong server.
+  const reserved = new Set(ids.map((id) => id.toLowerCase()));
+  const seen = new Set<string>();
+  for (const name of names) {
+    const key = name.toLowerCase();
+    if (seen.has(key)) reserved.add(key);
+    seen.add(key);
+  }
+  return names.map((name, i) => reserved.has(name.toLowerCase()) ? ids[i] : name);
 }
 
 function buildPersistedSuiteEnvironment(args: {
@@ -3038,8 +3053,14 @@ export async function prepareEvalRun(
     convexClient,
     ...(experiment ? { experiment } : {}),
     ...(request.manualSkills ? { manualSkills: request.manualSkills, manualStartClient } : {}),
-    ...(experiment && !environmentId ? {
-      environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
+    ...((experiment || request.resumeServerOverride) && !environmentId ? {
+      environmentOverride: buildPersistedSuiteEnvironment({
+        resolvedServerIds,
+        persistedServerRefs,
+        serverNames: request.resumeServerOverride && serverNames?.length !== resolvedServerIds.length
+          ? resumeServerNames(clientManager, resolvedServerIds)
+          : serverNames,
+      }),
     } : {}),
     suiteId: resolvedSuiteId,
     notes,

@@ -1062,6 +1062,28 @@ describe("v1 write routes", () => {
           });
         }
 
+        it("keeps an explicit server target after the source environment was detached", async () => {
+          mockHappyCreate();
+          mockResume([], "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: RUN_DOC.suiteId,
+              resumeFromRunId: SOURCE_RUN_ID,
+              serverIds: ["s1"],
+              serverNames: ["stateless"],
+            },
+          );
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+            resumeServerOverride: true,
+            serverIds: ["s1"],
+            serverNames: ["stateless"],
+          });
+        });
+
         it.each([
           [
             "several attached environments",
