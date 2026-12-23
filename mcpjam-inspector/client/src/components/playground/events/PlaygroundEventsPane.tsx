@@ -20,6 +20,7 @@ import {
   type EventTriggerRow,
 } from "@/lib/apis/event-triggers-api";
 import { useSoftQuery } from "@/hooks/use-soft-query";
+import { shouldQueryProjectId } from "@/hooks/useProjects";
 import { useEventsAccess } from "@/hooks/use-events-access";
 import { useCurrentSearchParam } from "@/lib/app-navigation";
 import { EventJsonEditor } from "@/components/events/SubscribeForm";
@@ -282,9 +283,12 @@ function BackgroundRules({
   const isMember = signedIn && (hosted || access?.scope === "project");
   const legacy = useCurrentSearchParam("background") === "1";
   const triggerId = useCurrentSearchParam("triggerId");
+  const queryProjectId = shouldQueryProjectId(projectId)
+    ? projectId!.trim()
+    : null;
   const { data: rows, error } = useSoftQuery<EventTriggerRow[]>(
     getFunctionName(EVENT_TRIGGERS_API.list),
-    projectId && isMember ? { projectId } : "skip",
+    queryProjectId && isMember ? { projectId: queryProjectId } : "skip",
   );
   const [open, setOpen] = useState(legacy);
   if (!isMember || error || (!rows?.length && !legacy)) return null;

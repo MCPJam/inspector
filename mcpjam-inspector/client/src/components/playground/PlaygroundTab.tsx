@@ -531,7 +531,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
   return (
     <PlaygroundStateProvider value={playgroundState}>
       <PlaygroundEventsProvider
-        projectId={projectScope}
+        projectId={props.sharedProjectId ?? null} localProjectId={props.activeProjectId ?? null}
         hostId={previewedHostId ?? props.activeHostId ?? null}
         host={effectiveHostConfig}
       >

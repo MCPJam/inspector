@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
+import { shouldQueryProjectId } from "./useProjects";
 
 /**
  * Client hooks for the Project Computers control plane (mcpjam-backend
@@ -82,9 +83,12 @@ export interface ComputerUsageView {
 export function useComputerStatus(
   projectId: string | null,
 ): ComputerView | null | undefined {
+  const queryProjectId = projectId?.trim();
   return useQuery(
     "projectComputers:getComputerStatus" as never,
-    projectId ? ({ projectId } as never) : "skip",
+    shouldQueryProjectId(queryProjectId)
+      ? ({ projectId: queryProjectId } as never)
+      : "skip",
   ) as ComputerView | null | undefined;
 }
 
