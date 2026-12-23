@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen, userEvent, waitFor } from "@/test";
 import type { EvalCase, EvalSuite } from "@/components/evals/types";
+import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import type { TestStep } from "@/shared/steps";
 import {
   CaseStepsPage,
@@ -316,6 +317,22 @@ describe("CaseStepsPage", () => {
       expect(screen.queryByRole("button", { name: "Save first" })).toBeNull();
     },
   );
+
+  it("says why under the title when the suite was uploaded from a file", async () => {
+    state.suite = { ...suite, declaredSuiteId: "asana-basics" };
+    renderPage();
+    await screen.findByTestId("case-steps-editor");
+    expect(screen.getByText(CI_OWNED_REASON_COPY)).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "What does the user ask?" }),
+    ).toHaveAttribute("readonly");
+  });
+
+  it("gives no locked reason on a suite edited in the app", async () => {
+    renderPage();
+    await screen.findByTestId("case-steps-editor");
+    expect(screen.queryByText(CI_OWNED_REASON_COPY)).toBeNull();
+  });
 
   it("hides Run where the viewer cannot launch runs", async () => {
     renderPage({ onRunCase: undefined });

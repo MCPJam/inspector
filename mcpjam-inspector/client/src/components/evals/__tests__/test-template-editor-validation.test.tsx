@@ -444,6 +444,41 @@ describe("TestTemplateEditor prompt validation UI", () => {
     expect(screen.queryByTestId("import-claim-details")).toBeNull();
   });
 
+  it.each([
+    ["shows", "uploaded from a file", { declaredSuiteId: "echo-smoke" }],
+    ["does not show", "edited in the app", {}],
+  ])(
+    "%s the managed-in-code note on an unreported case in a suite %s",
+    async (_, __, ownership) => {
+      const suite = {
+        _id: "suite-1",
+        environment: { servers: ["srv"] },
+        ...ownership,
+      };
+      useQueryMock.mockImplementation((name: string) => {
+        if (name === "testSuites:listTestCases") return [caseDoc];
+        if (name === "testSuites:getTestSuite") return suite;
+        return undefined;
+      });
+      const managed = "declaredSuiteId" in ownership;
+      renderWithProviders(
+        <TestTemplateEditor
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={[]}
+          suiteIterations={[]}
+          readOnly={managed}
+        />,
+      );
+      await screen.findByRole("heading", { name: "T" });
+      expect(screen.queryAllByText(/^Managed in code\./)).toHaveLength(
+        managed ? 1 : 0,
+      );
+    },
+  );
+
   it("marks empty user prompt and disables Run", async () => {
     renderWithProviders(
       <TestTemplateEditor

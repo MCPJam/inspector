@@ -102,6 +102,7 @@ import { IterationDetails } from "./iteration-details";
 import { TrialChainPanel } from "@/components/evaluate/trial-chain-panel";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { isTerminalEvalRunStatus } from "@/lib/evals/eval-decision-summary-store";
+import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { trialChainDisplay } from "@/components/evaluate/case-scorecard/trial-chain-state";
 import {
   JudgeVerdictPanel,
@@ -4888,7 +4889,8 @@ export function TestTemplateEditor({
                     className="-ml-1.5 mt-1 space-y-1"
                   />
                 ) : null}
-                {(currentTestCase as { lastSdkWriteAt?: number })
+                {(!isDraft && isCiOwnedSuite(suite)) ||
+                (currentTestCase as { lastSdkWriteAt?: number })
                   ?.lastSdkWriteAt != null ? (
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {readOnly

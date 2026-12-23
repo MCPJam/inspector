@@ -15,6 +15,7 @@ import type { RemoteServer } from "@/hooks/useProjects";
 import { draftTestCaseId, parseDraftTestCaseId } from "@/components/evals/draft-test-case";
 import type { EvalLiveChatPanelProps } from "@/components/evals/eval-live-chat-panel";
 import { EVAL_RECORDED_CASES_FLAG } from "@/hooks/use-decision-recording";
+import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { isPromptStep } from "@/shared/steps";
 import { CaseAccountPicker } from "@/components/evals/shared-account-pickers";
@@ -346,6 +347,7 @@ function CasePage({
         dirty={data.dirty}
         saving={data.saving}
         readOnly={locked || recordingOn}
+        lockedReason={data.readOnly ? CI_OWNED_REASON_COPY : null}
         runDisabledReason={runDisabledReason}
         onDelete={
           onDeleteTestCasesBatch ? () => setDeleteOpen(true) : undefined
