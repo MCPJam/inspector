@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { getManagerConnections } from "../../utils/mcp-connections.js";
 import { accountAnswer, accountScope, callAccountsBackend } from "./server-account-backend.js";
@@ -31,9 +31,9 @@ tools.post("/projects/:projectId/servers/:serverId/tools", async (c) =>
   )
 );
 
-const toolCallSchema = toolsExecuteSchema.safeExtend({
-  account: z.string().trim().min(1).optional(),
-});
+const accountRef = z.string().trim().min(1);
+const toolCallSchema = toolsExecuteSchema.safeExtend({ account: accountRef.optional() });
+const selectedToolCallSchema = toolsExecuteSchema.safeExtend({ account: accountRef });
 const accountUnavailable =
   "The tool didn't run. Reconnect the selected account or choose another account for this server.";
 
@@ -43,11 +43,18 @@ const accountUnavailable =
 // server answered; only transport/auth errors flow through the v1 error
 // envelope. Mirrors /api/web/tools/execute, including the hosted task
 // restriction.
-tools.post("/projects/:projectId/servers/:serverId/tools/call", async (c) => {
+tools.post("/projects/:projectId/servers/:serverId/tools/call", (c) =>
+  callTool(c, toolCallSchema),
+);
+tools.post("/projects/:projectId/servers/:serverId/tools/call-with-account", (c) =>
+  callTool(c, selectedToolCallSchema),
+);
+
+function callTool(c: Context, schema: typeof toolCallSchema | typeof selectedToolCallSchema) {
   let selectedId: string | undefined;
   return runV1ServerOp(
     c,
-    toolCallSchema,
+    schema,
     async (manager, body) => {
       // Both task opt-ins are refused here: the public API contract is a
       // separate decision from the hosted UI's, so /api/v1 stays task-free
@@ -145,6 +152,6 @@ tools.post("/projects/:projectId/servers/:serverId/tools/call", async (c) => {
       },
     },
   );
-});
+}
 
 export default tools;

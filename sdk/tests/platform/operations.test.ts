@@ -708,7 +708,7 @@ function makeClient(overrides: FixtureOverrides = {}): {
       });
     }
     if (
-      /^\/api\/v1\/projects\/[^/]+\/servers\/[^/]+\/tools\/call$/.test(path)
+      /^\/api\/v1\/projects\/[^/]+\/servers\/[^/]+\/tools\/call(?:-with-account)?$/.test(path)
     ) {
       const requestBody = JSON.parse(String(init?.body)) as Record<
         string,
@@ -3509,6 +3509,22 @@ describe("server live operations", () => {
 
     expect(result.nextCursor).toBe("");
     expect("nextCursor" in result).toBe(true);
+  });
+
+  it("never retries a selected call on a legacy endpoint that ignores accounts", async () => {
+    const { client, fetchMock } = makeClient();
+    fetchMock.mockImplementation(async (target: unknown) =>
+      String(target).endsWith("/tools/call")
+        ? Response.json({ content: [] })
+        : Response.json({ code: "NOT_FOUND", message: "Unknown route" }, { status: 404 })
+    );
+    await expect(client.callServerTool({
+      projectId: "p",
+      serverId: "s",
+      body: { toolName: "echo", account: "Support" },
+    })).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/tools\/call-with-account$/);
   });
 
   it("call_server_tool forwards a selected account outside tool arguments", async () => {

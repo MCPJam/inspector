@@ -1,3 +1,4 @@
+import { parseWithSchema } from "../../web/auth.js";
 import { recordConnectionEffectiveAuth } from "../../../utils/connection-effective-auth.js";
 import * as connections from "../../../utils/mcp-connections.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,8 +43,8 @@ function stubConnection(
   );
 }
 
-async function postToolsCall(account?: string): Promise<Response> {
-  return makeApp().request("/api/v1/projects/p1/servers/s1/tools/call", {
+async function postToolsCall(account?: string, path = "call"): Promise<Response> {
+  return makeApp().request(`/api/v1/projects/p1/servers/s1/tools/${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -93,7 +94,7 @@ describe("POST /v1/projects/:projectId/servers/:serverId/tools/call", () => {
       });
       runEphemeralConnectionMock.mockImplementation(
         async (_c, raw, schema, core, options) => {
-          const body = schema.parse(raw);
+          const body = parseWithSchema(schema, raw);
           const sets = await options.connectionIdSetsForBody(raw);
           expect(sets).toEqual(
             body.account ? { s1: [selected.id] } : undefined,
@@ -128,6 +129,13 @@ describe("POST /v1/projects/:projectId/servers/:serverId/tools/call", () => {
         expect(executeTool).toHaveBeenCalledWith("s1", "echo", {});
       },
     );
+
+    it("requires an account on the account-aware SDK route", async () => {
+      expect((await postToolsCall("Support", "call-with-account")).status).toBe(200);
+      expect(executeTool).toHaveBeenCalledOnce();
+      expect((await postToolsCall(undefined, "call-with-account")).status).toBe(400);
+      expect(executeTool).toHaveBeenCalledOnce();
+    });
 
     it("leaves the default alone when omitted", async () => {
       expect((await postToolsCall()).status).toBe(200);

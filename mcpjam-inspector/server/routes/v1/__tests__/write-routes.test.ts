@@ -1243,6 +1243,7 @@ describe("v1 write routes", () => {
               accountsAtRun: [
                 { serverId: "s_alpha", connectionId: "support", cases: [{ source: "run" }] },
                 { serverId: "s_alpha", connectionId: "work", cases: [{ source: "case" }] },
+                { serverId: "old_server", connectionId: "old", cases: [{ source: "run" }] },
               ],
             }),
             "testSuites:getTestSuiteRunResumeSelection": () => ({
@@ -1282,6 +1283,40 @@ describe("v1 write routes", () => {
             runAccounts: [choice],
           });
           expect(prepareEvalRunMock.mock.calls[0][1].evalAccounts.requested).toEqual([choice]);
+        });
+
+        it.each([false, true])("drops absent servers only for inherited choices (explicit: %s)", async (explicit) => {
+          mockHappyCreate();
+          const old = { serverId: "old_server", connectionId: "old" };
+          const plan = vi.fn().mockReturnValue(null);
+          mockConvexQueries({
+            ...RESUMABLE,
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+              accountsAtRun: [{ ...old, cases: [{ source: "run" }] }],
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: ["s_alpha"],
+              serverNames: ["alpha"],
+            }),
+            "testSuiteAccountSelections:getEvalRunAccountPlan": plan,
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: RUN_DOC.suiteId,
+              resumeFromRunId: SOURCE_RUN_ID,
+              ...(explicit && { accounts: [{ serverId: old.serverId, accountId: old.connectionId }] }),
+            },
+          );
+          expect(plan.mock.calls[0][0].runAccounts).toEqual(explicit ? [old] : undefined);
+          expect(res.status).toBe(explicit ? 400 : 202);
+          expect(prepareEvalRunMock).toHaveBeenCalledTimes(explicit ? 0 : 1);
         });
 
         it("refuses a finished source too large to list its cases before planning accounts", async () => {
