@@ -416,7 +416,7 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     expect(screen.getByTestId("multi-server-pane")).toBeInTheDocument();
   });
 
-  it("reopens the pending sign-in, and restarts it only from Cancel and retry", async () => {
+  it("reopens the pending sign-in, and restarts it only from Restart sign-in", async () => {
     playgroundState.onConnect = vi.fn();
     const openBrowser = vi.fn();
     const signIn = (serverName: string) =>
@@ -462,7 +462,9 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
       expect(screen.getByRole("alertdialog")).toHaveTextContent(
         "stateless-mcp",
       );
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
       expect(screen.queryByRole("alertdialog")).toBeNull();
     };
     const tryAgain = () => {
@@ -502,7 +504,7 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Connect stateless-mcp" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Restart sign-in/ }));
     await waitFor(() => expect(openBrowser).toHaveBeenCalledTimes(2));
     dismiss();
   });
@@ -535,7 +537,7 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
 
     show("connecting");
     render(<PendingSignInDialog />);
-    fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Restart sign-in/ }));
     rerender(<PlaygroundLeftRail />);
 
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -546,6 +548,86 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
       screen.getByRole("button", { name: "Connect stateless-mcp" }),
     ).toBeDisabled();
     expect(screen.queryByTestId("multi-server-pane")).not.toBeInTheDocument();
+  });
+
+  it("shows the other-tab modal in Playground before starting OAuth, and handles Finish in other tab and Switch to this tab", async () => {
+    playgroundState.onConnect = vi.fn();
+    playgroundState.servers = {
+      "stateless-mcp": createServer({ name: "stateless-mcp" }),
+      "other-mcp": createServer({ name: "other-mcp" }),
+    };
+    const now = Date.now();
+    localStorage.setItem(
+      "mcp-active-sign-ins",
+      JSON.stringify([
+        {
+          claimId: "tab1-claim",
+          tabId: "other-tab",
+          projectId: null,
+          serverId: null,
+          serverName: "stateless-mcp",
+          phase: "browser",
+          keepsConnection: false,
+          state: "tab1-state",
+          startedAt: now,
+          expiresAt: now + 10 * 60 * 1000,
+        },
+      ]),
+    );
+    playgroundState.ensureServersReady.mockResolvedValue(ready("other-mcp"));
+
+    render(
+      <>
+        <PlaygroundLeftRail />
+        <PendingSignInDialog />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect a server" }));
+
+    // Clicking the server already signing in on tab 1 opens the modal before any OAuth call.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Sign-in already in progress in another tab.",
+    );
+    expect(playgroundState.ensureServersReady).not.toHaveBeenCalled();
+
+    // Finish in other tab closes the modal without starting OAuth or canceling tab 1.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Finish in other tab" }),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(playgroundState.ensureServersReady).not.toHaveBeenCalled();
+
+    // Other servers still connect normally.
+    fireEvent.click(screen.getByRole("button", { name: "Connect other-mcp" }));
+    await waitFor(() =>
+      expect(playgroundState.ensureServersReady).toHaveBeenCalledWith(
+        ["other-mcp"],
+        { allowInteractiveOAuthFlow: true },
+      ),
+    );
+
+    // Reopen picker, click stateless-mcp again, and choose Switch to this tab.
+    playgroundState.ensureServersReady.mockClear();
+    playgroundState.ensureServersReady.mockResolvedValue(
+      ready("stateless-mcp"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect a server" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect stateless-mcp" }),
+    );
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Sign-in already in progress in another tab.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Switch to this tab/ }));
+    await waitFor(() =>
+      expect(playgroundState.ensureServersReady).toHaveBeenCalledWith(
+        ["stateless-mcp"],
+        { allowInteractiveOAuthFlow: true },
+      ),
+    );
   });
 
   it.each([

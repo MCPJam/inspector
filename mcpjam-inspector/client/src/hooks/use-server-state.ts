@@ -82,6 +82,7 @@ import {
 } from "@/lib/oauth/mcp-oauth";
 import {
   cancelSignIn,
+  findPendingSignInByState,
   finishSignIn,
   getPendingSignIn,
   registerSignInProject,
@@ -1253,7 +1254,7 @@ export function useServerState({
       const returnPath = captureCurrentReturnPath();
       const organizationId =
         effectiveProjects[effectiveActiveProjectId]?.organizationId ?? null;
-      clearHostedOAuthPendingState();
+      clearHostedOAuthPendingState(params.serverName);
       writeHostedOAuthPendingMarker({
         surface: "project",
         ...(params.chatAuthContinuationId
@@ -3353,7 +3354,10 @@ export function useServerState({
       isCancelled: () => boolean = () => false,
     ) => {
       const finishDiagnostic = startDesktopOperation("oauth_callback");
-      const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
+      const pendingServerName =
+        hostedCallbackContext?.serverName ??
+        findPendingSignInByState(state)?.serverName ??
+        localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
       const isServerSideProjectCallback =
         isAuthenticated &&
         hostedCallbackContext?.surface === "project" &&
@@ -3450,6 +3454,7 @@ export function useServerState({
               callbackState: state,
               callbackIss: iss,
               assertProjectAccess,
+              serverName: connectingName,
             });
 
         if (isCancelled()) return;
@@ -3478,11 +3483,21 @@ export function useServerState({
             appVersion: __APP_VERSION__,
           });
         localStorage.removeItem("mcp-oauth-return-hash");
+        const completedServerName =
+          result.serverName ??
+          hostedCallbackContext?.serverName ??
+          pendingServerName ??
+          undefined;
         if (hostedCallbackContext) {
           // Local-mode project flows write the marker too; clear it here.
-          clearHostedOAuthPendingState();
+          clearHostedOAuthPendingState(completedServerName);
         }
-        if (result.success) {
+        if (
+          result.success &&
+          (!completedServerName ||
+            localStorage.getItem(OAUTH_PENDING_STORAGE_KEY) ===
+              completedServerName)
+        ) {
           localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
         }
 
@@ -3916,8 +3931,10 @@ export function useServerState({
     const isHostedProjectCallback =
       hostedOAuthCallbackContext?.surface === "project";
     const attempt = `${state}:${code ?? error}`;
+    const pendingSignIn = findPendingSignInByState(state);
     const pendingServer =
       hostedOAuthCallbackContext?.serverName ??
+      pendingSignIn?.serverName ??
       localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
     const issuedState = pendingServer
       ? localStorage.getItem(`mcp-oauth-issued-state-${pendingServer}`)
@@ -3950,9 +3967,10 @@ export function useServerState({
       }
 
       // Prefer the hostedOAuthCallbackContext server name (already validated),
-      // fall back to the legacy localStorage key.
+      // then the state-matched sign-in claim, then the legacy localStorage key.
       const earlyPendingName =
         hostedOAuthCallbackContext?.serverName ??
+        pendingSignIn?.serverName ??
         localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
 
       // A `?code=` in the URL is NOT proof the callback is ours. This effect
@@ -4059,7 +4077,16 @@ export function useServerState({
       const savedHash = localStorage.getItem("mcp-oauth-return-hash") || "";
 
       oauthCallbackHandledRef.current.add(attempt);
-      finishSignIn(state)();
+      finishSignIn(
+        state,
+        pendingServer
+          ? {
+              serverName: pendingServer,
+              projectId: hostedOAuthCallbackContext?.projectId,
+              serverId: hostedOAuthCallbackContext?.serverId,
+            }
+          : undefined,
+      )();
       // Denied/failed authorizations return the user to where they started
       // too: same org restore + router-aware navigation as the success path.
       const leaveFailedCallback = () => {
