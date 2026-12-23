@@ -82,6 +82,7 @@ import {
   type OrganizationSeatPaymentIntent,
   type OrganizationPlan,
 } from "@/hooks/useOrganizationBilling";
+import { withPlanCheckoutTarget } from "@/hooks/usePlanCheckoutReturn";
 import {
   formatPlanName,
   canShowSubscriptionNotices,
@@ -1455,7 +1456,13 @@ function OrganizationPage({
     });
     try {
       const billingUrl = await openIntervalChangePortal(
-        getBillingReturnUrl(),
+        billingStatus
+          ? withPlanCheckoutTarget(
+              getBillingReturnUrl(),
+              billingStatus.plan,
+              targetBillingInterval,
+            )
+          : getBillingReturnUrl(),
         targetBillingInterval,
       );
       if (!(await openBillingUrl(billingUrl, "new-tab", reservedTab))) {
@@ -1648,7 +1655,7 @@ function OrganizationPage({
     });
     try {
       const result = await startPlanChange(
-        getBillingReturnUrl(),
+        withPlanCheckoutTarget(getBillingReturnUrl(), tier, billingInterval),
         tier,
         billingInterval,
         { confirmPaidPlanChange: true },

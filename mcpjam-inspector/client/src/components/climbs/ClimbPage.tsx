@@ -135,7 +135,7 @@ export function ClimbPage({
       await stop({ climbId });
     } catch {
       setStopError(
-        "Couldn't stop the climb. Check your connection and try again.",
+        "The stop request didn't go through. Check your connection and try again.",
       );
     }
   };

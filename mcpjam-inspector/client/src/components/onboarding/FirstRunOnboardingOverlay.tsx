@@ -23,7 +23,7 @@ import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { AuthenticationSection } from "@/components/connection/shared/AuthenticationSection";
 import { ErrorCard } from "@/components/ui/error-card";
-import { formatUserError } from "@/lib/user-error";
+import { formatUserError, isNetworkFetchError } from "@/lib/user-error";
 import { useConfidentialCimdCapability } from "@/hooks/use-confidential-cimd-capability";
 import {
   getConfidentialCimdBlockReason,
@@ -1365,18 +1365,24 @@ function GuestSessionRefusalNotice({
 }
 
 function ConnectionFailureNotice({ error }: { error: string }) {
-  const friendly = formatUserError(
-    error,
-    "Couldn't connect to the server. Check the URL and try again.",
-  );
+  const isMcpJamUnreachable = isNetworkFetchError(error);
+  const title = isMcpJamUnreachable
+    ? "Couldn't reach MCPJam"
+    : "Couldn't reach your server";
+  const body = isMcpJamUnreachable
+    ? "Your browser couldn't reach MCPJam to test this connection. Check your internet connection and try again."
+    : formatUserError(
+        error,
+        "MCPJam couldn't connect to your server URL. Check that the server is running and reachable, then try again.",
+      );
+  const displayError =
+    !isMcpJamUnreachable && !/check|verify|update|try again/i.test(body)
+      ? `${body.replace(/\.$/, "")}. Check that the server is running and reachable, then try again.`
+      : body;
 
   return (
     <div className="mt-3">
-      <ErrorCard
-        title="Couldn't connect to server"
-        error={friendly}
-        density="card"
-      />
+      <ErrorCard title={title} error={displayError} density="card" />
     </div>
   );
 }

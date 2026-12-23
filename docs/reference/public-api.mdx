@@ -878,10 +878,8 @@ the run listings) return `environment: { id, name, revision }` (read from the
 run's immutable snapshot, not the suite's current attachments) or `null` for a
 run that used a saved server selection.
 
-Per-organization
-concurrency is capped (default **2** concurrent runs); exceeding it returns
-`429` with `details.reason: "CONCURRENT_RUN_LIMIT"`; wait for an active run
-to finish.
+Cloud eval launches do not enforce a per-organization concurrent run cap; the
+separate [API key rate limit](#rate-limits) (`429 RATE_LIMITED`) still applies.
 
 If a server answers `401 OAUTH_REQUIRED`, complete the OAuth flow yourself
 (the SDK's `runOAuthLogin` handles interactive, headless, and

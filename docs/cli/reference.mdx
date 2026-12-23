@@ -599,13 +599,13 @@ mcpjam test .mcpjam/evals/example.yaml --case c_reads_a_note --reporter junit-xm
 | `--case <id>` | every enabled case | Run only this exact case id. Repeatable. |
 | `--server <name=url>` | | Bind a target server to an HTTP(S) URL. Repeatable. Split on the first `=`; duplicate or unknown names are usage errors. |
 | `--mcp-config <path>` | | Explicit MCP JSON config, consulted before `./.mcp.json` and `./.mcpjam/mcp.json`. A missing or invalid file fails setup. |
-| `--host <template>` | none | Emulate one host template's handshake and settings. Never launches the real client. |
+| `--host <template>` | app default client | Emulate one host template's handshake and settings. Never launches the real client. When omitted, cases run on the app's default client (temperature `0.7` unless the file sets one). |
 | `--inference <mode>` | `auto` | `auto`, `byok` or `mcpjam`. |
 | `--allow-approximated <case>` | | Approve an `approximated` imported case for this run. Repeatable; requires `--approval-reason`. |
 | `--approval-reason <text>` | | 1–500 characters. |
 | `--concurrency <n>` | `1` | Iterations of one case in flight at once. |
-| `--iteration-timeout <ms>` | `120000` | Per-iteration execution timeout. |
-| `--max-steps <n>` | `10` | Model steps per prompt. |
+| `--iteration-timeout <ms>` | `600000` | Per-iteration execution timeout (10 minutes default, up to `7200000` ms / 2 hours; larger values exit `2`). |
+| `--max-steps <n>` | ignored | Accepted for compatibility and ignored with a warning in the report; `mcpjam test` runs on the app's eval engine, which allows up to 20 model steps per turn. |
 | `--reporter <format>` | | `json-summary`, `junit-xml` or `html` document on stdout. |
 | `--out <path>` | | Write the report atomically (the `--reporter` format, else JSON). |
 | `--api-key`, `--api-url`, `--api-header`, `--project` | | MCPJam-hosted inference only; resolved only when a case needs it. |
@@ -966,7 +966,7 @@ Launch a goal run. **Spends model credits**: fans out into `targets × iteration
 
 ## `cloud projects servers` commands
 
-Manage the MCP servers saved in a project and connect new ones. All `projects servers` commands require an `sk_` API key (via `--api-key` or the `MCPJAM_API_KEY` environment variable) or a prior `mcpjam cloud login`.
+Manage the MCP servers saved in a project and connect new ones. `cloud projects servers` and `cloud projects servers list` both list the saved servers. All `projects servers` commands require an `sk_` API key (via `--api-key` or the `MCPJAM_API_KEY` environment variable) or a prior `mcpjam cloud login`.
 
 ### Shared platform flags
 
@@ -978,7 +978,9 @@ Manage the MCP servers saved in a project and connect new ones. All `projects se
 
 ### `cloud projects servers connect`
 
-Start a connection request for an MCP server URL. Discovery, browser consent, and validation happen asynchronously. When the server requires OAuth, the command prints a private authorization link and (by default) opens it in a browser. The command then polls until the request reaches a terminal status.
+Start a connection request for an MCP server URL. Discovery, browser consent, and validation happen asynchronously. The command polls until the request reaches a terminal status. Once the request waits on a person to authorize the server (`awaiting_authorization`), it prints a private link and, by default, opens it in a browser. A server that connects without anyone's help never prints the link. If no project is given or configured, the command asks which one to use in the terminal. Without a terminal, or with `--format json`, it exits 2 with `PROJECT_REQUIRED` before creating anything, and `error.details.projects` lists each project's `id` and `name`; retry with `--project <id>`.
+
+While it waits, the command exits 0 only when the request ends `ready` with an enabled server. With `--no-wait`, it also exits 0 once a request that is still running is created. It exits 1 when the request ends `failed`, `expired`, or `cancelled`, when it stops waiting before the request settles, and when the server it connected is a saved server that was disabled or can't be confirmed enabled. The command leaves a disabled server disabled; enabling it is up to you. An invalid flag value such as a non-http(s) `--url` exits 2 with `USAGE_ERROR`.
 
 | Flag | Required | Description |
 |------|----------|-------------|
@@ -990,7 +992,7 @@ Start a connection request for an MCP server URL. Discovery, browser consent, an
 | `--no-browser` | No | Print the authorization link instead of opening it |
 | `--no-wait` | No | Return as soon as the request is created |
 
-With `--no-wait`, the command prints the request id and exits immediately. The request continues in the cloud; use `connect-status` to check it and `connect-cancel` to stop it.
+With `--no-wait`, the command prints the request id, and the link in case the server turns out to need sign-in, then exits immediately. The request continues in the cloud; use `connect-status` to check it and `connect-cancel` to stop it.
 
 Each pending request holds one of the account's five concurrent-connection slots for up to an hour. If `connect` reports `ACTIVE_REQUEST_LIMIT`, the error details include the ids of the open requests; cancel the abandoned ones with `connect-cancel` to free slots.
 
@@ -1331,7 +1333,7 @@ Read a finished run's findings, ordered most-consequential-first and capped. `tr
 
 ## `cloud eval` commands
 
-All `eval` commands accept the shared platform flags below.
+`cloud evals` is an alias for `cloud eval`. All `eval` commands accept the shared platform flags below.
 
 ### Shared platform flags
 
@@ -2261,6 +2263,25 @@ live half is additive, under its own key:
 }
 ```
 
+The servers each target names are checked too, including for a suite with no
+`toolCall` steps. A server the project lacks or has disabled is reported once
+per target, with no `caseId`, ahead of the tool findings:
+
+```jsonc
+{
+  "code": "SERVER_UNRESOLVED",                // or SERVER_DISABLED
+  "path": ["target", "servers", 0],           // absent for --server and environment servers
+  "pointer": "target.servers[0]",
+  "server": "ghost",                          // the selector as written; the name when disabled
+  "serverId": "srv_123",                      // SERVER_DISABLED only
+  "targetLabel": "the file's target.servers",
+  "message": "Server \"ghost\" in the file's target.servers is not a server in this project."
+}
+```
+
+`eval run --file` refuses the same targets with `IMPORT_TARGET_UNRESOLVED`
+before it writes anything.
+
 Three properties of the live check are worth knowing before you rely on it:
 
 - **Only `toolCall` steps count.** A tool named in prompt text is a hint the
@@ -2720,16 +2741,18 @@ Omit `--session` to start a conversation; pass the `sessionId` the command retur
 
 ### `cloud sessions show`
 
-Print a session's metadata and a window of its raw messages. Message `index` values are **absolute transcript positions**: the same indices `cloud sessions trace` spans reference, so the two outputs join on that number.
+Print a session's metadata and all of its raw messages. By default the CLI reads every page of the transcript, through the final reply. Message `index` values are **absolute transcript positions**: the same indices `cloud sessions trace` spans reference, so the two outputs join on that number.
 
 A transcript that could not be read reports `transcriptUnavailable: true` and a `null` `messageCount`; never `0`, which would claim the conversation is empty.
 
 | Flag | Description |
 |------|-------------|
 | `--session <sessionId>` | The session to read (required) |
-| `--after-message <index>` | Start the window at this absolute transcript index |
-| `--limit <n>` | Messages to return (1–200) |
+| `--after-message <index>` | Return one window starting at this absolute transcript index |
+| `--limit <n>` | Return one window of this many messages (1–200) |
 | `--project <id-or-name>` | Optional project scope; a session in another project answers not-found |
+
+With `--after-message` or `--limit`, the CLI returns a single window. When more messages remain, it writes `More messages available. Continue with --after-message <n>.` to stderr.
 
 ### `cloud sessions trace`
 

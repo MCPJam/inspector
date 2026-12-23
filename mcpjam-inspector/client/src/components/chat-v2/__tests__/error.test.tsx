@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ErrorBox } from "../error";
+import { FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import { formatErrorMessage } from "../shared/chat-helpers";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import {
@@ -26,6 +27,17 @@ beforeEach(() => {
     organizationId: null,
     pendingInput: null,
   });
+});
+
+it("shows a non-retryable error in ErrorBox after a tool fails without an answer", () => {
+  const formatted = formatErrorMessage(new Error(FAILED_TOOL_EMPTY_STEP));
+  if (!formatted) throw new Error("Expected a formatted chat error");
+  expect(formatted.code).toBe("tool_failed_no_answer");
+  const onRetry = vi.fn();
+  render(<ErrorBox {...formatted} onRetry={onRetry} />);
+  expect(screen.getByText(/The tool call failed and the model returned no answer/)).toBeInTheDocument();
+  expect(screen.queryByText(/Backend step returned/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 describe("ErrorBox hosted ChatGPT refusal", () => {
@@ -77,7 +89,7 @@ describe("ErrorBox daily-limit handling", () => {
   const guestLimitProps = {
     message:
       "Add your own API key in Settings > LLM Providers to keep chatting now, or try again tomorrow.",
-    code: "mcpjam_rate_limit",
+    code: "user_rate_limit",
     onResetChat: vi.fn(),
   };
 
@@ -519,36 +531,43 @@ describe("ErrorBox free-tier model refusal", () => {
         onRetry={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Manage AI providers" }),
+      screen.getByRole("button", { name: "Use own API key" }),
     );
     expect(onTopUp).toHaveBeenCalledOnce();
     expect(onManageOrgProviders).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole("button")).toHaveLength(2);
     expect(
-      screen.queryByRole("button", { name: /use your own API key|retry/i }),
+      screen.queryByRole("button", { name: /retry|reset chat/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("reads the refusal code from details and directs members to their admin", () => {
+  it("reads the refusal code from details and shows member LimitNotice actions", () => {
     render(
       <ErrorBox
         message="Restricted"
         errorDetails={JSON.stringify({ code: "free_tier_model_restricted" })}
+        limitViewerContext={{ plan: "free", role: "member", activity: "playground" }}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(/organization admin/i);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByTestId("limit-notice-inline")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Request upgrade" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Use own API key" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(2);
   });
 });
 
-it("omits upgrade advice and destructive reset when no upgrade action is available", () => {
+it("omits destructive reset on free-tier model refusal and uses LimitNotice", () => {
   const reset = vi.fn();
   render(<ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp onResetChat={reset} />);
-  expect(screen.queryByText(/Upgrade your plan/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Compare plans" })).not.toBeInTheDocument();
+  expect(screen.getByTestId("limit-notice-inline")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
-  expect(screen.getByText(/Ask an organization admin to add an API key/)).toBeInTheDocument();
+  expect(screen.getAllByRole("button").length).toBeLessThanOrEqual(2);
 });
 
 describe("ErrorBox declined card", () => {
@@ -562,10 +581,71 @@ describe("ErrorBox declined card", () => {
         onResetChat={vi.fn()}
       />,
     );
-    expect(screen.getByText("Update your declined card")).toBeInTheDocument();
-    expect(screen.getByText(AUTO_TOPUP_DECLINED_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByText("Auto-reload is paused")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Update card" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Your organization's card was declined/i),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
+  });
+});
+
+
+describe("ErrorBox spend budget", () => {
+  const budgetUrl = "https://app.mcpjam.com/organizations/org_paid/budget";
+  const memberRefusal = (recovery?: Record<string, unknown>) =>
+    JSON.stringify({
+      ok: false,
+      code: "spend_budget_reached",
+      limitKind: "total",
+      error: "This organization's spend budget is reached.",
+      refusalReason: "budget_reached",
+      ...(recovery ? { recovery } : {}),
+    });
+  const renderFormatted = (error: string) => {
+    const formatted = formatErrorMessage(error)!;
+    render(
+      <ErrorBox
+        message={formatted.message}
+        errorDetails={formatted.details}
+        code={formatted.code}
+        recovery={formatted.recovery}
+        isRetryable={formatted.isRetryable}
+      />,
+    );
+  };
+
+  it("shows a member the refusal's raise-budget step with its link", () => {
+    renderFormatted(
+      memberRefusal({
+        version: 1,
+        reason: "budget_reached",
+        action: "raise_budget",
+        actor: "owner_or_admin",
+        url: budgetUrl,
+      }),
+    );
+    expect(
+      screen.getByText("Organization spend limit reached"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Only an organization owner or admin can raise the spend budget\. Send them this link:/,
+      ),
+    ).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: budgetUrl });
+    expect(link).toHaveAttribute("href", budgetUrl);
+    // Opening in place would navigate away from the conversation.
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows only the refusal's own sentence when it has no recovery", () => {
+    renderFormatted(memberRefusal());
+    expect(
+      screen.getByText("This organization's spend budget is reached."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 });
 
@@ -601,8 +681,8 @@ describe("ErrorBox billing banner actions", () => {
       <ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp
         onTopUp={vi.fn()} onManageOrgProviders={vi.fn()} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
-    fireEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use own API key" }));
 
     expect(billingAction).toHaveBeenCalledWith(
       expect.objectContaining({ errorCode: "free_tier_model_restricted" }),
@@ -615,7 +695,7 @@ describe("ErrorBox billing banner actions", () => {
       <ErrorBox message="Restricted" code="free_tier_model_restricted" canTopUp
         onTopUp={vi.fn()} creditAction="request_owner" />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request upgrade" }));
     expect(actions()).toEqual(["request_owner"]);
   });
 
@@ -646,8 +726,8 @@ describe("ErrorBox billing banner actions", () => {
         isScenarioSession
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }));
-    fireEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use own API key" }));
 
     expect(billingAction).not.toHaveBeenCalled();
     expect(onTopUp).toHaveBeenCalledTimes(2);
@@ -666,5 +746,64 @@ describe("ErrorBox web client sign-in", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Sign in and send" }));
     expect(onSignInAndSend).toHaveBeenCalledOnce();
+  });
+});
+
+describe("ErrorBox LimitNotice live wiring", () => {
+  it("renders role-aware LimitNotice CTAs for spend cap without reading Out of MCPJam credits", () => {
+    const { rerender } = render(
+      <ErrorBox
+        message="Organization spend limit reached."
+        code="ORGANIZATION_SPEND_BUDGET_REACHED"
+        organizationId="org_123"
+        limitViewerContext={{ plan: "enterprise", role: "owner", activity: "playground" }}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Organization spend limit reached")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Contact support" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use own API key" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
+
+    rerender(
+      <ErrorBox
+        message="Organization spend limit reached."
+        code="ORGANIZATION_SPEND_BUDGET_REACHED"
+        organizationId="org_123"
+        limitViewerContext={{ plan: "free", role: "member", activity: "playground" }}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Ask to update" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/asking to update emails whoever manages billing/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Use own API key" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders single-line countdown retry on mcpjam_rate_limit with no credit upsell", () => {
+    render(
+      <ErrorBox
+        message="Too many requests. Try again in 45s."
+        code="mcpjam_rate_limit"
+        retryAfterMs={45_000}
+        onRetry={vi.fn()}
+        onResetChat={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText("MCPJam's model capacity is busy right now"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Try again in 45s\. Your credits weren't charged\./i),
+    ).toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: /Try again in/i });
+    expect(retryBtn).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Buy credits|Upgrade/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset chat" })).not.toBeInTheDocument();
   });
 });

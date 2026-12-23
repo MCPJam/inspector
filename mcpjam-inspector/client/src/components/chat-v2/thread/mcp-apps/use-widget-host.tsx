@@ -309,6 +309,7 @@ export function useWidgetHost(): WidgetHostImpl {
       // minimal projections the renderer inspects (no `HostConfigMcpProfileV1`).
       profileKey: stableStringifyJson(activeMcpProfile ?? null),
       profileSandbox: activeMcpProfile?.apps?.sandbox,
+      profileAppTools: activeMcpProfile?.apps?.appTools,
       blockModelOnlyCalls: activeMcpProfile?.apps?.blockModelOnlyCalls,
       profileHostInfo: activeMcpProfile?.apps?.uiInitialize?.hostInfo,
       draftHostContext,

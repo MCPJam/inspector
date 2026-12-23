@@ -150,12 +150,15 @@ export function CreditTopupDialog({
         onOpenChange(false);
       }
     } catch (err) {
+      const rawMessage = getBillingErrorMessage(
+        err,
+        "Couldn't open checkout. Try again in a few minutes.",
+        canManageBilling,
+      );
       setCheckoutError(
-        getBillingErrorMessage(
-          err,
-          "Couldn't start checkout. Try again.",
-          canManageBilling,
-        ),
+        /\bstripe\b|checkout\s+unavailable/i.test(rawMessage)
+          ? "Couldn't open checkout. Try again in a few minutes."
+          : rawMessage,
       );
     }
   };
