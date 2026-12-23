@@ -123,7 +123,7 @@ export async function runV1ServerOp<S extends z.ZodTypeAny, T>(
   format: (c: Context, result: T) => Response | Promise<Response>,
   options?: Pick<
     NonNullable<Parameters<typeof runEphemeralConnection>[4]>,
-    "timeoutMs"
+    "timeoutMs" | "connectionIdSetsForBody" | "accountSetRefusal"
   >,
 ): Promise<Response> {
   const collector = HOSTED_MODE ? createHostedRpcLogCollector(null) : undefined;
@@ -145,10 +145,11 @@ export async function runV1ServerOp<S extends z.ZodTypeAny, T>(
           () => coreFn(manager, body),
         ),
       {
-      timeoutMs: options?.timeoutMs,
-      rpcLogger: collector?.rpcLogger,
-      httpLogger: collector?.httpLogger,
-    });
+        ...options,
+        rpcLogger: collector?.rpcLogger,
+        httpLogger: collector?.httpLogger,
+      },
+    );
   } catch (error) {
     if (!collector || isLocalRouteFailure(error)) throw error;
     return v1OnError(
