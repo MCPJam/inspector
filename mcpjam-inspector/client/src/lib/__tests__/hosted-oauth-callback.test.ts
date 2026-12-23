@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   HOSTED_OAUTH_PENDING_STORAGE_KEY,
+  attachHostedOAuthSession,
   clearHostedOAuthPendingState,
   getHostedOAuthCallbackContext,
   onlyStoresCredential,
@@ -139,6 +140,40 @@ describe("a plugin server's sign-in marker", () => {
         kind: "replace",
         credentialId: "row-1",
       });
+    }
+  });
+
+  it("does not restore a canceled attempt when its session arrives late", () => {
+    writeHostedOAuthPendingMarker(marker);
+    const attempt = readHostedOAuthPendingMarker()!;
+    clearHostedOAuthPendingState(marker.serverName);
+    expect(attachHostedOAuthSession(attempt, "late")).toBe(false);
+    expect(readHostedOAuthPendingMarker()).toBeNull();
+  });
+
+  it("attaches a session only to the server that requested it", () => {
+    writeHostedOAuthPendingMarker(marker);
+    const attempt = readHostedOAuthPendingMarker()!;
+    localStorage.setItem(`mcp-oauth-issued-state-${marker.serverName}`, "state-a");
+    writeHostedOAuthPendingMarker({
+      ...marker,
+      serverId: "other",
+      serverName: "calendar",
+    });
+    expect(attachHostedOAuthSession(attempt, "session-a")).toBe(true);
+    expect(readHostedOAuthPendingMarker()).toMatchObject({
+      serverName: "calendar",
+      sessionId: null,
+    });
+    history.replaceState(null, "", "/oauth/callback?code=code-a&state=state-a");
+    try {
+      expect(getHostedOAuthCallbackContext()).toMatchObject({
+        serverName: marker.serverName,
+        sessionId: "session-a",
+        startedAt: attempt.startedAt,
+      });
+    } finally {
+      history.replaceState(null, "", "/");
     }
   });
 

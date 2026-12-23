@@ -133,23 +133,22 @@ function hostedOAuthPendingServerKey(serverName: string): string {
   return `${HOSTED_OAUTH_PENDING_SERVER_PREFIX}${serverName}`;
 }
 
-function readHostedOAuthPendingMarkerFromKey(
-  storageKey: string,
-  now = Date.now(),
-): HostedOAuthPendingMarker | null {
+function parsePendingMarker(raw: string): HostedOAuthPendingMarker | null {
+  const parsed = JSON.parse(raw) as
+    | (Partial<HostedOAuthPendingMarker> & { returnHash?: unknown })
+    | null;
+  return parsed &&
+    typeof parsed.startedAt === "number" &&
+    Date.now() - parsed.startedAt <= HOSTED_OAUTH_PENDING_TTL_MS
+    ? pendingMarkerFields(parsed, parsed.startedAt)
+    : null;
+}
+
+function readPendingMarker(storageKey: string): HostedOAuthPendingMarker | null {
   try {
     const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
-
-    const parsed = JSON.parse(raw) as
-      | (Partial<HostedOAuthPendingMarker> & { returnHash?: unknown })
-      | null;
-    const marker =
-      parsed &&
-      typeof parsed.startedAt === "number" &&
-      now - parsed.startedAt <= HOSTED_OAUTH_PENDING_TTL_MS
-        ? pendingMarkerFields(parsed, parsed.startedAt)
-        : null;
+    const marker = parsePendingMarker(raw);
     if (!marker) localStorage.removeItem(storageKey);
     return marker;
   } catch {
@@ -243,8 +242,37 @@ export function writeHostedOAuthPendingMarker(
   }
 }
 
+// Session creation can finish after another server has taken the global
+// slot. Update only records that still belong to the original attempt.
+export function attachHostedOAuthSession(
+  attempt: HostedOAuthPendingMarker,
+  sessionId: string,
+): boolean {
+  let attached = false;
+  for (const key of [
+    hostedOAuthPendingServerKey(attempt.serverName),
+    HOSTED_OAUTH_PENDING_STORAGE_KEY,
+  ]) {
+    const current = readPendingMarker(key);
+    if (
+      !current ||
+      current.startedAt !== attempt.startedAt ||
+      current.serverName !== attempt.serverName ||
+      current.projectId !== attempt.projectId ||
+      current.serverId !== attempt.serverId ||
+      current.sessionId !== attempt.sessionId
+    ) {
+      continue;
+    }
+    current.sessionId = sessionId;
+    localStorage.setItem(key, JSON.stringify(current));
+    attached = true;
+  }
+  return attached;
+}
+
 export function readHostedOAuthPendingMarker(): HostedOAuthPendingMarker | null {
-  return readHostedOAuthPendingMarkerFromKey(HOSTED_OAUTH_PENDING_STORAGE_KEY);
+  return readPendingMarker(HOSTED_OAUTH_PENDING_STORAGE_KEY);
 }
 
 function isPluginSignInBinding(value: unknown): value is PluginSignInBinding {
@@ -356,7 +384,7 @@ export function getHostedOAuthCallbackContext(): HostedOAuthCallbackContext | nu
       if (localStorage.getItem(key) !== callbackState) continue;
       const matchedServerName = key.slice(statePrefix.length);
       if (!matchedServerName) continue;
-      const matchedMarker = readHostedOAuthPendingMarkerFromKey(
+      const matchedMarker = readPendingMarker(
         hostedOAuthPendingServerKey(matchedServerName),
       );
       if (matchedMarker) return matchedMarker;

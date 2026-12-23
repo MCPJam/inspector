@@ -79,7 +79,7 @@ import { captureCurrentReturnPath } from "@/lib/app-navigation";
 import {
   matchesHostedOAuthServerIdentity,
   readHostedOAuthPendingMarker,
-  writeHostedOAuthPendingMarker,
+  attachHostedOAuthSession,
   type HostedOAuthCallbackContext,
 } from "@/lib/hosted-oauth-callback";
 import { getRedirectUri } from "./constants";
@@ -1940,10 +1940,9 @@ async function createHostedOAuthSessionIfNeeded(input: {
     );
   }
 
-  writeHostedOAuthPendingMarker({
-    ...pendingMarker,
-    sessionId: result.sessionId,
-  });
+  if (!attachHostedOAuthSession(pendingMarker, result.sessionId)) {
+    throw new Error("Sign-in was canceled. Connect again to finish signing in.");
+  }
   return result.sessionId;
 }
 
