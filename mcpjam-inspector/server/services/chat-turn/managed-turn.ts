@@ -568,6 +568,7 @@ export async function handleManagedChatTurn(
           ...(scenarioParticipant ? { scenarioParticipant: true } : {}),
           authenticatedUserId,
           ...(sourceType === "direct" && typeof hostRuntimeConfig?.hostId === "string" ? { hostId: hostRuntimeConfig.hostId } : hostId ? { hostId } : {}),
+          ...(resolvedExecution.hostPolicy.hostStyle ? { hostStyle: resolvedExecution.hostPolicy.hostStyle } : {}),
           originalMessages: messages,
           ...(resolvedExecution.harness && harnessExecutionTarget
             ? { harnessExecutionTarget }

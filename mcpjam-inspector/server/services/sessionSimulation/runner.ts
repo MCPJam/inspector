@@ -1783,6 +1783,9 @@ export async function runSyntheticHostSession(
                 : {}
             ),
             ...(persist.hostId ? { hostId: persist.hostId } : {}),
+            ...(runtime.clientWorkspaceHost?.hostStyle
+              ? { hostStyle: runtime.clientWorkspaceHost.hostStyle }
+              : {}),
             // Scenario surface only. The scenario runtime-config redeem returns an
             // accessVersion that /stream/org/resolve uses to authorize the actor
             // against the versioned scenario; threading it (instead of undefined)
@@ -2721,6 +2724,7 @@ export async function drainAssistantTurn(
      * up in one query.
      */
     journeyRunId?: string;
+    hostStyle?: string;
     /**
      * The saved selection behind `modelDefinition` (see
      * `SyntheticHostRuntime.modelSelection`), forwarded by `resolveTurnRuntime`
@@ -3067,6 +3071,7 @@ export async function drainAssistantTurn(
     mcpClientManager: args.mcpClientManager,
     authContext: { kind: "user_bearer", token: args.authHeader ?? "" },
     sourceType,
+    ...(args.hostStyle ? { hostStyle: args.hostStyle } : {}),
     origin: "scenario",
     // Nobody answers a synthetic run: each gated call is denied inside the
     // loop, and the run makes forward progress.

@@ -230,6 +230,9 @@ export async function runStandaloneTurn(
         projectId: "",
         chatSessionId: body.chatSessionId,
         sourceType: "direct",
+        ...(execution.hostPolicy.hostStyle
+          ? { hostStyle: execution.hostPolicy.hostStyle }
+          : {}),
         origin: "playground",
         originalMessages: body.messages,
         selectedServerIds: serverNames,

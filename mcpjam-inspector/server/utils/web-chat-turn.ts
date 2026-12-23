@@ -347,6 +347,7 @@ export interface WebChatTurnPersistContext {
    *  through the real Claude Code runtime via handleMCPJamFreeChatModel. */
   harness?: Harness;
   agentLoop?: Harness;
+  hostStyle?: string;
   /**
    * The server-resolved LOCAL target when this turn runs on the user's own
    * machine. Forwarded verbatim to the harness turn: dropping it would run a
@@ -2137,6 +2138,7 @@ export async function streamChatTurn(
     provider: prepare.modelDefinition.provider,
     chatSessionId: hostedChatSessionId,
     ...(persist.hostId ? { hostId: persist.hostId } : {}),
+    ...(persist.hostStyle ? { hostStyle: persist.hostStyle } : {}),
     sourceType: persist.sourceType,
     systemPrompt: executionSystemPrompt,
     serverInstructions,

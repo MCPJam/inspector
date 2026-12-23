@@ -19,6 +19,12 @@ import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace"
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import { unwrapToolOutputEnvelope } from "@/shared/tool-output-envelope";
 import * as hostedContextCompaction from "./context-compaction/hosted-runtime.js";
+import {
+  STEP_LIMIT_NOTE,
+  SWARM_STEP_LIMIT_NOTE,
+  resolveFinalStepInstruction,
+  resolveStepLimitNote,
+} from "./step-limit-continuation.js";
 /**
  * MCPJam Stream Handler
  *
@@ -1149,6 +1155,7 @@ export interface MCPJamHandlerOptions
   projectId?: string;
   chatSessionId?: string;
   sourceType?: string;
+  hostStyle?: string;
   /**
    * Swarm (journey-execution) continuity identity. When `sourceType === "swarm"`
    * these key the harness `swarm-chat` owner lane (`journeyRunId` + `hostId` +
@@ -1656,6 +1663,7 @@ interface StepContext
   projectId?: string;
   chatSessionId?: string;
   sourceType?: string;
+  hostStyle?: string;
   /** Logical provider for span metadata (OTel gen_ai.provider.name). */
   provider?: string;
   systemPrompt: string;
@@ -2017,8 +2025,7 @@ function readFinishReasonFromChunk(
   return normalizeFinishReason(source?.finishReason);
 }
 
-export const STEP_LIMIT_NOTE =
-  "I reached my step limit for this message. Send a message to continue.";
+export { STEP_LIMIT_NOTE, SWARM_STEP_LIMIT_NOTE };
 
 /**
  * Writes the step-limit note as its own step: `start-step` first, because the
@@ -2031,17 +2038,18 @@ function writeStepLimitNote(
   traceTurn: LiveTraceTurnContext,
   onLiveTextDelta?: (delta: string) => void,
   contentParts?: AssistantModelMessage["content"],
+  note: string = STEP_LIMIT_NOTE,
 ): void {
   const id = `step-limit-${traceTurn.turnId}`;
   writer.write({ type: "start-step" });
   writer.write({ type: "text-start", id });
-  writer.write({ type: "text-delta", id, delta: STEP_LIMIT_NOTE });
-  safelyEmitLiveTextDelta(onLiveTextDelta, STEP_LIMIT_NOTE);
+  writer.write({ type: "text-delta", id, delta: note });
+  safelyEmitLiveTextDelta(onLiveTextDelta, note);
   writer.write({ type: "text-end", id });
   writer.write({ type: "finish-step" });
   messageHistory.push({
     role: "assistant",
-    content: contentParts ?? [{ type: "text", text: STEP_LIMIT_NOTE }],
+    content: contentParts ?? [{ type: "text", text: note }],
   });
 }
 
@@ -4258,6 +4266,20 @@ async function processOneStep(ctx: StepContext): Promise<{
   const scrubbedMessages = historyPresentation
     ? presentHistoryForModel(backendMessages, tools, historyPresentation)
     : backendMessages;
+  const finalStepInstruction = resolveFinalStepInstruction({
+    isAutomaticFinalStep,
+    hostStyle: ctx.hostStyle,
+    modelId,
+    provider,
+    endpointPath: ctx.endpointPath,
+    sourceType: ctx.sourceType,
+  });
+  const outgoingMessages = finalStepInstruction
+    ? [
+        ...scrubbedMessages,
+        { role: "user", content: finalStepInstruction } as ModelMessage,
+      ]
+    : scrubbedMessages;
 
   const normalizeToolCallId = createToolCallIdNormalizer(
     usedToolCallIds,
@@ -4285,7 +4307,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     payload: buildResolvedModelRequestPayload({
       systemPrompt: prepared.systemPrompt,
       tools: toolsForPayload,
-      messages: scrubbedMessages,
+      messages: outgoingMessages,
     }),
   };
   traceTurn.recordedRequestPayloads.push(cloneTraceValue(requestPayloadEntry));
@@ -4380,7 +4402,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           // onConversationComplete to avoid storing partial per-step traces.
           skipChatIngestion: true,
           messages: JSON.stringify(
-            renameToolNamesInMessages(scrubbedMessages, wireToolNames.toWire),
+            renameToolNamesInMessages(outgoingMessages, wireToolNames.toWire),
           ),
           model: modelId,
           systemPrompt: providerSystemPrompt,
@@ -5608,10 +5630,11 @@ async function processOneStep(ctx: StepContext): Promise<{
     (part) => part.type === "text" && part.text.trim().length > 0,
   );
   if (Boolean(isFinalStep) && suppressedToolsForNoToolStep && !hasStepText) {
+    const stepLimitNote = resolveStepLimitNote(sourceType);
     const noteParts = needsDeferredStepLimitNoteCompaction
       ? hostedContextCompaction.completeHostedContextCompactionStep({
           context: ctx,
-          parts: [{ type: "text" as const, text: STEP_LIMIT_NOTE }],
+          parts: [{ type: "text" as const, text: stepLimitNote }],
           result: preparedCompaction,
           finishChunk,
           readUsage: readUsageFromFinishChunk,
@@ -5623,6 +5646,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       traceTurn,
       onLiveTextDelta,
       noteParts,
+      stepLimitNote,
     );
   }
   const finalStepMessageEndIndex =
@@ -5781,6 +5805,7 @@ export async function runChatEngineLoop(
     extraBodyFields: callerExtraBodyFields,
     chatSessionId,
     sourceType,
+    hostStyle,
     clientIp,
     onLiveTextDelta,
     // PR 5b-pre callbacks.
@@ -6352,6 +6377,7 @@ export async function runChatEngineLoop(
             projectId,
             chatSessionId,
             sourceType,
+            hostStyle,
             modelId,
             provider,
             systemPrompt,
@@ -6508,6 +6534,8 @@ export async function runChatEngineLoop(
           messageHistory,
           traceTurn,
           onLiveTextDelta,
+          undefined,
+          resolveStepLimitNote(sourceType),
         );
       }
 
