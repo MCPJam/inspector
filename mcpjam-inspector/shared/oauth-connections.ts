@@ -26,6 +26,8 @@ export interface OAuthConnection {
     capturedAt?: number;
   };
   isDefault: boolean;
+  /** Used until the account list changes or the member saves a preference. */
+  automaticDefault?: boolean;
   needsReauth?: boolean;
   authorizedAt?: number;
   expiresAt?: number;

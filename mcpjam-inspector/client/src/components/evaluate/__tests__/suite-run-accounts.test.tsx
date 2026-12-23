@@ -202,13 +202,36 @@ describe("the Runs as line", () => {
 });
 
 describe("the Set up run account checks", () => {
-  it("waits for a choice even with just one share and no personal default", async () => {
+  it("allows a run with the only shared account selected automatically", () => {
     state.view = {
       servers: [{
         serverId: "srv-asana",
         mode: "shared",
         managed: true,
-        accounts: [{ ...dummy, access: "shared" }],
+        accounts: [{ ...live, access: "shared", automaticDefault: true }],
+        chosen: null,
+      }],
+      scheduleOwners: [],
+    } satisfies SuiteAccountsView;
+    const { result } = renderHook(() =>
+      useSuiteAccountPreflight({ suite, projectServers }),
+    );
+    renderSheet({ ...emptyPreflight, ...result.current });
+    expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Asana account: Live/ }))
+      .toHaveTextContent("(automatic)");
+  });
+
+  it("waits for a choice between shares without a default", async () => {
+    state.view = {
+      servers: [{
+        serverId: "srv-asana",
+        mode: "shared",
+        managed: true,
+        accounts: [
+          { ...dummy, access: "shared" },
+          { ...live, access: "shared", isDefault: false },
+        ],
         chosen: null,
       }],
       scheduleOwners: [],

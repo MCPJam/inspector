@@ -8,6 +8,7 @@ export function useHostedOAuthConnections(
   projectId?: string | null,
   serverId?: string | null,
   enabled = true,
+  sharingChangedAt?: number,
 ) {
   const [list, setList] = useState<{
     key: string;
@@ -51,7 +52,7 @@ export function useHostedOAuthConnections(
     return () => {
       cancelled = true;
     };
-  }, [projectId, serverId, enabled, revision]);
+  }, [projectId, serverId, enabled, revision, sharingChangedAt]);
   // A refetch keeps the current rows on screen until the new ones land, so
   // nothing that depends on them blinks; a failed one clears them, and
   // another server's rows never show.

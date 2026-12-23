@@ -588,15 +588,51 @@ describe("ConnectionAccountsSection", () => {
       ).toBeNull();
     });
 
-    it("asks the member to choose even with one available account", async () => {
+    it("lets a member save an automatic selection without prompting", async () => {
       const user = userEvent.setup();
+      show(
+        [
+          {
+            ...support,
+            access: "shared",
+            isDefault: true,
+            automaticDefault: true,
+          },
+        ],
+        false,
+      );
+      expect(screen.getByText(/Selected automatically/)).toBeTruthy();
+      expect(screen.queryByText(/choose Set as default/)).toBeNull();
+      expect(mocks.update).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: /Manage Support/ }));
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Set as default" }),
+      );
+      expect(mocks.update).toHaveBeenCalledWith(
+        "p",
+        "s",
+        "b",
+        "default",
+        undefined,
+      );
+    });
+
+    it("asks for a choice when two shares are available without a default", () => {
+      show(
+        [
+          { ...support, access: "shared" },
+          { ...personal, access: "shared", isDefault: false },
+        ],
+        false,
+      );
+      expect(screen.getByText(/choose Set as default/)).toBeTruthy();
+      expect(mocks.update).not.toHaveBeenCalled();
+    });
+
+    it("does not infer a replacement when the saved choice is revoked", () => {
       show([{ ...support, access: "shared" }], false);
       expect(screen.getByText(/choose Set as default/)).toBeTruthy();
       expect(mocks.update).not.toHaveBeenCalled();
-      await user.click(screen.getByRole("button", { name: /Manage Support/ }));
-      expect(
-        await screen.findByRole("menuitem", { name: "Set as default" }),
-      ).toBeEnabled();
     });
 
     it("lets admins revoke a stale share without allowing new local access", async () => {

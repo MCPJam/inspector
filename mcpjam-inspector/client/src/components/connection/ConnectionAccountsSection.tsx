@@ -87,7 +87,11 @@ function captionOf(
   return (
     [
       serverIdentityOf(connection, name),
-      connection.isDefault ? "Default" : null,
+      connection.automaticDefault
+        ? "Selected automatically"
+        : connection.isDefault
+          ? "Default"
+          : null,
       connection.access && connection.access !== "personal"
         ? connection.localDeliveryAllowed
           ? "Local runs allowed"
@@ -154,9 +158,9 @@ export function ConnectionAccountsSection({
   onSwitch: () => void | Promise<void>;
   signInPending?: boolean;
 }) {
-  const { connections, shared, localDeliveryAllowed, loaded, error, refetch } =
-    useHostedOAuthConnections(projectId, serverId, enabled);
   const sharing = useSignInSharing({ projectId, serverId, enabled });
+  const { connections, shared, localDeliveryAllowed, loaded, error, refetch } =
+    useHostedOAuthConnections(projectId, serverId, enabled, sharing.changedAt);
   if (!enabled || !projectId || !serverId) return null;
   return (
     <ConnectionAccountsList
@@ -332,7 +336,9 @@ export function ConnectionAccountsList({
             ? connection.access !== "shared" &&
               (connection.access !== "project" || isAdmin)
             : !shared || isAdmin;
-          const canSetDefault = !connection.isDefault && (canEdit || !!access);
+          const canSetDefault =
+            (!connection.isDefault || connection.automaticDefault) &&
+            (canEdit || !!access);
           const operations =
             isAdmin && onSharingChange ? sharingOperations(connection) : [];
           return (

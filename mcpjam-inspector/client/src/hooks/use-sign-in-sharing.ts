@@ -1,6 +1,9 @@
 import { useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { useCanManageProjectClients } from "@/hooks/useProjects";
+import {
+  useCanManageProjectClients,
+  useProjectServers,
+} from "@/hooks/useProjects";
 import { notifyOAuthConnectionsChanged } from "@/lib/apis/web/oauth-connections";
 
 export type SharingOperation = "share" | "unshare" | "allowLocal" | "denyLocal";
@@ -28,6 +31,13 @@ export function useSignInSharing({
     isAuthenticated: enabled,
     projectId,
   });
+  const { servers } = useProjectServers({
+    projectId: projectId ?? null,
+    isAuthenticated: enabled,
+  });
+  const changedAt = servers?.find(
+    (s) => s._id === serverId,
+  )?.oauthSharingChangedAt;
   const save = useMutation(setAccountSharing);
   const setSharing: UpdateSharing = async (connectionId, operation) => {
     if (!serverId || !projectId || !enabled || !canManage) {
@@ -36,5 +46,5 @@ export function useSignInSharing({
     await save({ serverId, connectionId, operation });
     notifyOAuthConnectionsChanged();
   };
-  return { isAdmin: canManage, setSharing };
+  return { isAdmin: canManage, setSharing, changedAt };
 }

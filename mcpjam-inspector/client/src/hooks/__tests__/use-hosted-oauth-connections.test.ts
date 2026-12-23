@@ -10,6 +10,22 @@ vi.mock("@/lib/apis/web/oauth-connections", () => ({
 import { useHostedOAuthConnections } from "../use-hosted-oauth-connections";
 
 describe("useHostedOAuthConnections", () => {
+  it("refreshes the open list when another member changes sharing", async () => {
+    api.list
+      .mockResolvedValueOnce({
+        connections: [{ connectionId: "a", isDefault: true }],
+      })
+      .mockResolvedValueOnce({ connections: [] });
+    const { result, rerender } = renderHook(
+      (changedAt) => useHostedOAuthConnections("p", "s", true, changedAt),
+      { initialProps: 1 },
+    );
+    await waitFor(() => expect(result.current.connections).toHaveLength(1));
+    rerender(2);
+    await waitFor(() => expect(result.current.connections).toEqual([]));
+    expect(result.current.loaded).toBe(true);
+  });
+
   it("drops the rows when a reload fails, so nothing acts on accounts that may be gone", async () => {
     api.list
       .mockResolvedValueOnce({
