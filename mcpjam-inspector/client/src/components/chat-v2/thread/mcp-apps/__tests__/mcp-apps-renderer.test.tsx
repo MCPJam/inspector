@@ -1305,10 +1305,15 @@ describe("MCPAppsRenderer tool input streaming", () => {
     act(() => triggerReady());
     mockBridge.setHostContext.mockClear();
 
+    const initialReportRecovery =
+      sandboxedIframePropsRef.current?.viewAdmission?.reportRecovery;
     sandboxProxyBehaviorRef.current.blocked = true;
     mockHostContextStoreState.draftHostContext = { safeAreaInsets: {} };
     rerender(<HostedRenderer {...baseProps} />);
     expect(mockBridge.setHostContext).not.toHaveBeenCalled();
+    expect(sandboxedIframePropsRef.current?.viewAdmission?.reportRecovery).toBe(
+      initialReportRecovery,
+    );
 
     sandboxProxyBehaviorRef.current.blocked = false;
     act(() => {

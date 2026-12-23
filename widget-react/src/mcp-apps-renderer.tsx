@@ -4170,6 +4170,15 @@ function MCPAppsRendererSurfaceAttempt({
     bridgeHostContextRef.current = hostContext;
   }, [hostContext, isReady, recoveryGeneration]);
 
+  const reportHostRecovery = host.services.reportRecovery;
+  const handleReportRecovery = useCallback<NonNullable<typeof reportHostRecovery>>(
+    (outcome) => {
+      if (outcome === "approved") setRecoveryGeneration((n) => n + 1);
+      reportHostRecovery?.(outcome);
+    },
+    [reportHostRecovery],
+  );
+
   const handleCspViolation = useCallback(
     (event: MessageEvent) => {
       const data = event.data;
@@ -4707,10 +4716,7 @@ function MCPAppsRendererSurfaceAttempt({
       onRetryAdmission={retryAdmission}
       viewAdmission={host.services.prepareSandboxView ? {
         retrying,
-        reportRecovery: (outcome) => {
-          if (outcome === "approved") setRecoveryGeneration((n) => n + 1);
-          host.services.reportRecovery?.(outcome);
-        },
+        reportRecovery: handleReportRecovery,
         services: host.services,
         request: {
           source: sandboxSource, sourceReceipt,
