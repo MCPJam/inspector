@@ -129,12 +129,14 @@ export function ConnectionAccountsSection({
   enabled,
   onAuthenticate,
   onSwitch,
+  signInPending,
 }: {
   projectId?: string | null;
   serverId?: string | null;
   enabled: boolean;
   onAuthenticate: (intent: ConnectionIntent) => void | Promise<void>;
   onSwitch: () => void | Promise<void>;
+  signInPending?: boolean;
 }) {
   const {
     connections,
@@ -190,6 +192,7 @@ export function ConnectionAccountsSection({
         ) : null
       }
       onAuthenticate={onAuthenticate}
+      signInPending={signInPending}
       onUpdate={async (connection, operation, label) => {
         await updateOAuthConnection(
           projectId,
@@ -218,6 +221,7 @@ export function ConnectionAccountsList({
   sharingControl,
   localDeliveryAllowed,
   onAuthenticate,
+  signInPending = false,
   onUpdate,
   terms = SERVER_ACCOUNT_TERMS,
   limit = SERVER_ACCOUNT_LIMIT,
@@ -234,6 +238,8 @@ export function ConnectionAccountsList({
   sharingControl?: ReactNode;
   /** Adds an account or signs one in again. Without it the list offers neither. */
   onAuthenticate?: (intent: ConnectionIntent) => void | Promise<void>;
+  /** A sign-in to this server is under way, so another can't start. */
+  signInPending?: boolean;
   onUpdate: (
     connection: OAuthConnection,
     operation: "label" | "default" | "delete",
@@ -426,6 +432,7 @@ export function ConnectionAccountsList({
                     )}
                     {terms.reauthenticate && onAuthenticate ? (
                       <DropdownMenuItem
+                        disabled={signInPending}
                         onSelect={() =>
                           void onAuthenticate({
                             kind: "replace",
@@ -455,7 +462,7 @@ export function ConnectionAccountsList({
         <>
           <button
             type="button"
-            disabled={busy || atAccountLimit}
+            disabled={busy || signInPending || atAccountLimit}
             aria-describedby={fullNote ? limitNoteId : undefined}
             onClick={() => void onAuthenticate({ kind: "add" })}
             className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-50"

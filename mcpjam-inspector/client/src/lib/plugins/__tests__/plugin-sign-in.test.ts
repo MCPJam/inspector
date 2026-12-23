@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetSignInsForTests } from "@/lib/oauth/sign-in-claims";
 
 const initiateOAuth = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/oauth/mcp-oauth", () => ({
@@ -36,6 +37,8 @@ const start = () =>
     initiatingUserId: "user_1",
   });
 
+afterEach(resetSignInsForTests);
+
 describe("startPluginServerSignIn", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -70,6 +73,7 @@ describe("startPluginServerSignIn", () => {
         scopes: ["mail.read"],
         registrationMode: "dcr",
       }),
+      expect.anything(),
     );
     expect(localStorage.getItem("mcp-oauth-return-hash")).toBe(
       "/p/abcdefghijklmnop/servers",

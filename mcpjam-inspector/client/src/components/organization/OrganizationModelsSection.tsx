@@ -15,6 +15,7 @@ import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { formatUserError } from "@/lib/user-error";
+import { validateCustomProviderBaseUrl } from "./custom-provider-url";
 import { Card, CardContent, CardHeader } from "@mcpjam/design-system/card";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -1191,20 +1192,7 @@ function OrgCustomProviderDialog({
   const [modelIds, setModelIds] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [baseUrlError, setBaseUrlError] = useState<string | null>(null);
-
-  const validateBaseUrl = (value: string): string | null => {
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol !== "https:") {
-        return "Use an HTTPS URL, such as https://api.example.com/v1.";
-      }
-      return null;
-    } catch {
-      return "Use an HTTPS URL, such as https://api.example.com/v1.";
-    }
-  };
+  const validateBaseUrl = validateCustomProviderBaseUrl;
 
   useEffect(() => {
     if (open) {

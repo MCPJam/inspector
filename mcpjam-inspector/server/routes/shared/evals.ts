@@ -30,6 +30,7 @@ import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
+import { ConvexError } from "convex/values";
 import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
 import { readTasksPolicy } from "@mcpjam/sdk";
 import {
@@ -65,6 +66,10 @@ import {
   storeReplayConfig,
 } from "../../services/evals/route-helpers";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime";
+import {
+  keyedLaunchLookup,
+  readResumeSource,
+} from "../../services/evals/resume-source.js";
 import {
   checkEvalExecutionAdmission,
   checkEvalHarnessAdmission,
@@ -649,6 +654,17 @@ export const RunEvalsRequestSchema = z.object({
    */
   rerunOfRunId: z.string().min(1).optional(),
   rerunScope: z.literal("failed_cases").optional(),
+  /**
+   * Resume a credit-stopped run: the new run executes only the source run's
+   * cases that did not finish. Threaded into Convex
+   * `startTestSuiteRun.resumeFromRunId`, which picks the cases and refuses with
+   * a `RESUME_*` code (nothing to resume, source missing, source still
+   * running, or a scope that cannot be combined with resuming).
+   *
+   * Must be declared explicitly on every Zod boundary in the wire path;
+   * unknown keys are stripped silently.
+   */
+  resumeFromRunId: z.string().min(1).optional(),
   /**
    * `frozen` replays each prompt's recorded tool calls with no model; `live`
    * asks the model. Stored on the run. Absent is live, except on a snapshot
@@ -2574,40 +2590,13 @@ export async function fetchRunSkillSnapshot(
   );
 }
 
-/**
- * Whether a keyed launch that failed the server preflight was already started
- * by an earlier attempt with the same key.
- *
- * The backend dedupes a keyed launch inside the start mutation, which the
- * preflight runs before. Without this a retry of a started launch — a
- * redelivered scheduled trigger, say — is refused as SERVER_UNREACHABLE
- * instead of being handed its run, and the caller reads the refusal as "no run
- * was created". When this is true the preflight gives way and the start
- * mutation returns the existing run.
- *
- * A failed lookup, including against a backend that predates these queries,
- * keeps the refusal: that was the behaviour before the lookup existed, and a
- * refusal never creates or charges anything.
- */
-async function keyedLaunchAlreadyStarted(
-  convexClient: ReturnType<typeof createConvexClients>["convexClient"],
-  query:
-    | "testSuites:findSuiteRunByIdempotencyKey"
-    | "testSuites:findQuickRunByIdempotencyKey",
-  args: { idempotencyKey: string; suiteId?: string },
-): Promise<boolean> {
-  try {
-    return (await convexClient.query(query as any, args)) !== null;
-  } catch (error) {
-    logger.warn(
-      "[evals] Idempotent launch lookup failed; keeping the refusal",
-      {
-        query,
-        error: error instanceof Error ? error.message : String(error),
-      },
-    );
-    return false;
-  }
+/** The start refused a replay because its key no longer names the looked-up run. */
+function isReplayStale(error: unknown): boolean {
+  return (
+    error instanceof ConvexError &&
+    (error.data as { code?: unknown } | undefined)?.code ===
+      "IDEMPOTENCY_REPLAY_STALE"
+  );
 }
 
 /**
@@ -2662,6 +2651,7 @@ export async function prepareEvalRun(
     useCurrentSuiteConfig,
     rerunOfRunId,
     rerunScope,
+    resumeFromRunId,
     mode,
     ephemeralEnvironment,
     toolPolicy,
@@ -2698,25 +2688,55 @@ export async function prepareEvalRun(
     );
   }
 
+  // A resume runs the source run's own cases, and the backend refuses inline
+  // tests, caseIds or a snapshot refresh beside it. Refused here, before the
+  // cap check counts a selection the backend would refuse, and before the
+  // suite's cases are upserted or its snapshot refreshed.
+  if (
+    resumeFromRunId &&
+    (tests.length > 0 || caseIds?.length || refreshSnapshot)
+  ) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Resuming a run cannot be combined with inline tests, caseIds or refreshSnapshot; resume runs the source run's own unfinished cases.",
+      { reason: "RESUME_SCOPE_CONFLICT" },
+    );
+  }
+
+  // A resume runs only the source run's unfinished cases at the source's
+  // iteration count unless it names its own, so the cap counts both.
+  const resumeSource =
+    resumeFromRunId && suiteId
+      ? await readResumeSource(
+          createConvexClients(convexAuthToken).convexClient,
+          { runId: resumeFromRunId, suiteId, idempotencyKey },
+        )
+      : undefined;
+  const resumeCaseIds = resumeSource?.caseIds;
   // Bare suite reruns (scheduled worker, /api/v1 suiteId-only) carry no wire
   // tests — cap-math over the empty list would let unattended runs bypass
   // MAX_TOTAL_LLM_CALLS. Assert over the persisted cases instead; the wired
   // path below re-derives the same cases for execution.
-  if (suiteId && tests.length === 0) {
+  //
+  // A resume source with no selection (still running, or nothing left) is
+  // refused by the backend with its `RESUME_*` reason, which counting the
+  // whole suite here would hide behind the cap's.
+  if (suiteId && tests.length === 0 && (!resumeFromRunId || resumeCaseIds)) {
     const { convexClient: capClient } = createConvexClients(convexAuthToken);
     const allPersistedCases = (await capClient.query(
       "testSuites:listTestCases" as any,
       { suiteId },
     )) as Parameters<typeof buildCapEntriesFromPersistedCases>[0] | null;
+    const capCaseIds = caseIds?.length ? caseIds : resumeCaseIds;
     // Single-case runs narrow cap-math (and the runnable check) to the chosen
     // case(s) so a one-case run of a large suite isn't rejected by the suite's
     // total cap. Mirrors the backend snapshot filter; same caseIds.
-    const persistedCases =
-      caseIds && caseIds.length
-        ? ((allPersistedCases ?? []).filter((c: any) =>
-            caseIds.includes(String(c._id)),
-          ) as typeof allPersistedCases)
-        : allPersistedCases;
+    const persistedCases = capCaseIds
+      ? ((allPersistedCases ?? []).filter((c: any) =>
+          capCaseIds.includes(String(c._id)),
+        ) as typeof allPersistedCases)
+      : allPersistedCases;
     if (caseIds && caseIds.length && (persistedCases?.length ?? 0) === 0) {
       throw new WebRouteError(
         404,
@@ -2748,6 +2768,8 @@ export async function prepareEvalRun(
     }
     assertSuiteRunWithinCap({
       ...request,
+      iterationOverride:
+        request.iterationOverride ?? resumeSource?.iterationOverride,
       tests: buildCapEntriesFromPersistedCases(persistedCases ?? [], {
         environmentBacked,
       }),
@@ -2866,6 +2888,10 @@ export async function prepareEvalRun(
   // benchmark scores as a failed child run, where a refusal here would leave
   // the cell unattached and read as a coverage gap.
   let preflightRefusal: unknown;
+  // The run the key lookup found. The start then only replays it, and refuses
+  // with IDEMPOTENCY_REPLAY_STALE, creating nothing, if the key no longer
+  // names it by then.
+  let replayRunId: string | undefined;
   if (provenance.source !== "benchmark") {
     try {
       throwIfEvalToolSnapshotFailed({
@@ -2881,17 +2907,17 @@ export async function prepareEvalRun(
         }),
       });
     } catch (refusal) {
-      if (
-        !idempotencyKey ||
-        !(await keyedLaunchAlreadyStarted(
-          convexClient,
-          "testSuites:findSuiteRunByIdempotencyKey",
-          { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
-        ))
-      ) {
-        throw refusal;
-      }
+      const started = idempotencyKey
+        ? await keyedLaunchLookup(
+            convexClient,
+            "testSuites:findSuiteRunByIdempotencyKey",
+            { idempotencyKey, ...(suiteId ? { suiteId } : {}) },
+          )
+        : null;
+      if (started === null || started === undefined) throw refusal;
       preflightRefusal = refusal;
+      const startedRunId = (started as { runId?: unknown }).runId;
+      if (typeof startedRunId === "string") replayRunId = startedRunId;
     }
   }
 
@@ -2977,10 +3003,10 @@ export async function prepareEvalRun(
   const refreshLatest = !replayedFromRunId && !skillsOverride && !preflightRefusal &&
     environmentLaunch && projectId && lazyPreflight?.latest.length;
   const launchKey = idempotencyKey ?? (request.sharedSkillBearer && refreshLatest ? randomUUID() : undefined);
-  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && await keyedLaunchAlreadyStarted(
+  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && (await keyedLaunchLookup(
     convexClient, "testSuites:findSuiteRunByIdempotencyKey",
     { idempotencyKey, suiteId: resolvedSuiteId },
-  );
+  )) !== null;
   const observationId = request.sharedSkillBearer && refreshLatest && environmentLaunch && launchKey && !alreadyStarted
     ? await observeLatestEvalSkills({
         bearer: request.sharedSkillBearer, manager: clientManager, projectId,
@@ -3051,6 +3077,7 @@ export async function prepareEvalRun(
     // turns a valid launch into a FORBIDDEN at the wire.
     ...provenance,
     idempotencyKey: launchKey,
+    ...(replayRunId ? { replayRunId } : {}),
     ...(observationId ? { evalServerSkillObservationId: observationId } : {}),
     suiteServerSkills: Boolean(request.sharedSkillBearer),
     ...(sourceHash ? { sourceHash } : {}),
@@ -3060,6 +3087,7 @@ export async function prepareEvalRun(
     ...(useCurrentSuiteConfig !== undefined ? { useCurrentSuiteConfig } : {}),
     ...(rerunOfRunId ? { rerunOfRunId } : {}),
     ...(rerunScope ? { rerunScope } : {}),
+    ...(resumeFromRunId ? { resumeFromRunId } : {}),
     // A replay that names no mode keeps its source run's, so a named `live`
     // must reach the backend there. Elsewhere absent already means live.
     ...(mode === "frozen" || (mode && replayedFromRunId) ? { mode } : {}),
@@ -3082,6 +3110,11 @@ export async function prepareEvalRun(
     ...(!experiment && launchContext?.ciMetadata
       ? { ciMetadata: launchContext.ciMetadata }
       : {}),
+  }).catch((error: unknown) => {
+    // The looked-up run ended without running before this start, so nothing
+    // was started and the server preflight's refusal is the answer.
+    if (replayRunId && isReplayStale(error)) throw preflightRefusal;
+    throw error;
   });
   // An adopted run belongs to its original executor. Later setup gates may
   // finalize a run when they refuse, so replay must return before those gates.
@@ -4175,11 +4208,11 @@ export async function prepareSingleCaseExecution(
     } catch (refusal) {
       if (
         !idempotencyKey ||
-        !(await keyedLaunchAlreadyStarted(
+        (await keyedLaunchLookup(
           convexClient,
           "testSuites:findQuickRunByIdempotencyKey",
           { idempotencyKey },
-        ))
+        )) === null
       ) {
         throw refusal;
       }

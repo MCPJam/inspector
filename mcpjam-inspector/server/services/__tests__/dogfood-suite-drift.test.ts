@@ -154,7 +154,8 @@ describe("the dogfood eval suites", () => {
         .map((op) => op.name)
         .filter((name) => !allowed.includes(name))
         .sort(),
-    ).toEqual(privatePreviewReads);
+    ).toEqual([...privatePreviewReads, "list_held_connectors"].sort());
+    expect(platform.operationFeature("list_held_connectors")).toBe("web-clients");
   });
 
   it("make 'asks rather than guessing' require a question put to the user", () => {

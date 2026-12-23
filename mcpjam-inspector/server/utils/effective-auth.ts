@@ -287,6 +287,16 @@ function degradedCancellationLeaves(
   return Object.keys(leaves).length > 0 ? leaves : undefined;
 }
 
+/**
+ * Whether the client may use a web page's own WebMCP tools
+ * (`mcpProfile.webmcp`). Only an explicit `false` turns it off; absent or
+ * unreadable is on, as MCPJam behaves for every client today.
+ */
+export function webmcpPolicyFromMcpProfile(mcpProfile: unknown): boolean {
+  if (mcpProfile === null || typeof mcpProfile !== "object") return true;
+  return !("webmcp" in mcpProfile && mcpProfile.webmcp === false);
+}
+
 export function conformanceKnobsFromMcpProfile(mcpProfile: unknown): {
   firstPageOnly: true | undefined;
   supportsMrtr: false | undefined;
