@@ -38,6 +38,15 @@ async function expandAdvanced(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("XAAServerModal", () => {
+  it("rejects FTP before saving", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderModal();
+    await user.type(screen.getByLabelText(/Server Name/), "test");
+    await user.type(screen.getByLabelText(/Server URL/), "ftp://example.com{Enter}");
+    expect(screen.getByText(/Enter a valid server URL/)).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("emits ServerFormData with the XAA discriminator + resource-AS credentials on save", async () => {
     const user = userEvent.setup();
     const { onSave, onOpenChange } = renderModal();
@@ -45,7 +54,7 @@ describe("XAAServerModal", () => {
     await user.type(screen.getByLabelText(/Server Name/), "staging-mcp");
     await user.type(
       screen.getByLabelText(/Server URL/),
-      "https://staging.mcp.example.com"
+      "staging.mcp.example.com"
     );
     await user.type(screen.getByLabelText(/Client ID/), "staging-client");
     await user.type(screen.getByLabelText(/Client Secret/), "super-secret");

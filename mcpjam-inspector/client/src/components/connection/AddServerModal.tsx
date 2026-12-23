@@ -404,6 +404,7 @@ export function AddServerModal({
                 <HostedConnectionTypeControl transportType="http">
                   <Input
                     value={formState.url}
+                    onBlur={formState.resolveUrl}
                     onChange={(e) => formState.setUrl(e.target.value)}
                     placeholder={hostedUrlPlaceholder}
                     required
@@ -465,6 +466,7 @@ export function AddServerModal({
                 </Select>
                 <Input
                   value={formState.url}
+                  onBlur={formState.resolveUrl}
                   onChange={(e) => formState.setUrl(e.target.value)}
                   placeholder="http://localhost:8080/mcp"
                   required
