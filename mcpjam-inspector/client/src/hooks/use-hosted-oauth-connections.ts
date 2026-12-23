@@ -1,15 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
+import { useProjectServers } from "@/hooks/useProjects";
 import {
   listOAuthConnections,
   OAUTH_CONNECTIONS_CHANGED,
 } from "@/lib/apis/web/oauth-connections";
 import type { OAuthConnection } from "@/shared/oauth-connections";
+
 export function useHostedOAuthConnections(
   projectId?: string | null,
   serverId?: string | null,
   enabled = true,
-  sharingChangedAt?: number,
 ) {
+  // A grant can change in another session while any account list is open.
+  const { servers } = useProjectServers({
+    projectId: projectId ?? null,
+    isAuthenticated: enabled && !!serverId,
+  });
+  const sharingChangedAt = servers?.find(
+    (server) => server._id === serverId,
+  )?.oauthSharingChangedAt;
   const [list, setList] = useState<{
     key: string;
     connections: OAuthConnection[];

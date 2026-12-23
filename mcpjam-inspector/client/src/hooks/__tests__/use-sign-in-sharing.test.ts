@@ -11,12 +11,6 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useProjects", () => ({
   useCanManageProjectClients: state.role,
-  useProjectServers: () => ({
-    servers: [
-      { _id: "other", oauthSharingChangedAt: 20 },
-      { _id: "server-1", oauthSharingChangedAt: 10 },
-    ],
-  }),
 }));
 vi.mock("convex/react", () => ({
   useMutation: (reference: never) => (args: unknown) =>
@@ -44,7 +38,7 @@ describe("useSignInSharing", () => {
   });
 
   it("uses the project admin role", () => {
-    expect(sharing()).toMatchObject({ isAdmin: true, changedAt: 10 });
+    expect(sharing().isAdmin).toBe(true);
     expect(state.role).toHaveBeenCalledWith({
       isAuthenticated: true,
       projectId: "project-1",

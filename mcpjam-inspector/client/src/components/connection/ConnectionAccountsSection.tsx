@@ -160,7 +160,7 @@ export function ConnectionAccountsSection({
 }) {
   const sharing = useSignInSharing({ projectId, serverId, enabled });
   const { connections, shared, localDeliveryAllowed, loaded, error, refetch } =
-    useHostedOAuthConnections(projectId, serverId, enabled, sharing.changedAt);
+    useHostedOAuthConnections(projectId, serverId, enabled);
   if (!enabled || !projectId || !serverId) return null;
   return (
     <ConnectionAccountsList

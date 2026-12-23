@@ -1,7 +1,15 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ list: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), changedAt: 1, other: 1 }));
+vi.mock("@/hooks/useProjects", () => ({
+  useProjectServers: () => ({
+    servers: [
+      { _id: "other", oauthSharingChangedAt: api.other },
+      { _id: "s", oauthSharingChangedAt: api.changedAt },
+    ],
+  }),
+}));
 vi.mock("@/lib/apis/web/oauth-connections", () => ({
   listOAuthConnections: api.list,
   OAUTH_CONNECTIONS_CHANGED: "oauth-connections-changed",
@@ -16,12 +24,15 @@ describe("useHostedOAuthConnections", () => {
         connections: [{ connectionId: "a", isDefault: true }],
       })
       .mockResolvedValueOnce({ connections: [] });
-    const { result, rerender } = renderHook(
-      (changedAt) => useHostedOAuthConnections("p", "s", true, changedAt),
-      { initialProps: 1 },
+    const { result, rerender } = renderHook(() =>
+      useHostedOAuthConnections("p", "s"),
     );
     await waitFor(() => expect(result.current.connections).toHaveLength(1));
-    rerender(2);
+    api.other++;
+    rerender();
+    expect(api.list).toHaveBeenCalledOnce();
+    api.changedAt++;
+    rerender();
     await waitFor(() => expect(result.current.connections).toEqual([]));
     expect(result.current.loaded).toBe(true);
   });
