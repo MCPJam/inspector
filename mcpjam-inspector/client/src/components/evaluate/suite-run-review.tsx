@@ -634,15 +634,7 @@ export function SuiteRunReviewContent({
               title="Selected accounts unavailable"
               error="Some selected accounts are outside the current setup."
               density="row"
-              action={{
-                label: "Clear those choices",
-                onClick: () =>
-                  setRunAccounts((accounts) =>
-                    accounts.filter(
-                      (account) => !unavailableRunAccounts.includes(account),
-                    ),
-                  ),
-              }}
+              action={{ label: "Clear those choices", onClick: () => setRunAccounts((a) => a.filter((x) => !unavailableRunAccounts.includes(x))) }}
             />
           ) : null}
           {scopedPreflight && (
