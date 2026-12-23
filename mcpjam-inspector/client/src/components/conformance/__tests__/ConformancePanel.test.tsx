@@ -6710,14 +6710,14 @@ describe("ConformanceTab Tasks picks an older build left in browser storage", ()
       if (outcome === "fails") {
         await waitFor(() =>
           expect(error).toHaveBeenCalledWith(
-            "Could not save these checks as the server's defaults. Change them in Settings to try again.",
+            "Couldn't save these checks as the server's defaults. Change them in Settings to try again.",
           ),
         );
         expect(storedPicks()).toEqual(OLD);
       } else {
         await waitFor(() => expect(storedPicks()).toBeUndefined());
         expect(error).not.toHaveBeenCalledWith(
-          "Could not save these checks as the server's defaults. Change them in Settings to try again.",
+          "Couldn't save these checks as the server's defaults. Change them in Settings to try again.",
         );
       }
       error.mockRestore();
