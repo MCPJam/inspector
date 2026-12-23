@@ -1562,6 +1562,11 @@
                     "type": "string",
                     "description": "Tool name, exactly as returned by the tools list."
                   },
+                  "account": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Saved account ID or unique name for this call only. Omit to use the default account. If the selected account cannot connect, the tool is not called."
+                  },
                   "parameters": {
                     "type": "object",
                     "description": "Tool arguments matching the tool's `inputSchema`. Defaults to `{}`.",

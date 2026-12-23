@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { recordConnectionEffectiveAuth } from "../../../utils/connection-effective-auth.js";
+import * as connections from "../../../utils/mcp-connections.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
 const { runEphemeralConnectionMock, validateGuestTokenMock } = vi.hoisted(
@@ -40,14 +42,14 @@ function stubConnection(
   );
 }
 
-async function postToolsCall(): Promise<Response> {
+async function postToolsCall(account?: string): Promise<Response> {
   return makeApp().request("/api/v1/projects/p1/servers/s1/tools/call", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer tok",
     },
-    body: JSON.stringify({ toolName: "echo" }),
+    body: JSON.stringify({ toolName: "echo", account }),
   });
 }
 
@@ -55,6 +57,135 @@ describe("POST /v1/projects/:projectId/servers/:serverId/tools/call", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     validateGuestTokenMock.mockResolvedValue({ valid: false });
+  });
+
+  describe("one-off accounts", () => {
+    const executeTool = vi.fn().mockResolvedValue({ content: [] });
+    const lookup = vi.fn();
+    let method: "oauth" | "xaa" | "none";
+    const selected = {
+      id: "support-id",
+      name: "Support",
+      kind: "personal",
+      isDefault: false,
+      needsReconnect: false,
+      hostedOnly: true,
+      expiresAt: null,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const group = (connectionId: string) => ({
+      serverId: "s1",
+      connectionId,
+      key: "s1",
+      label: "Support",
+    });
+
+    beforeEach(() => {
+      method = "oauth";
+      vi.stubEnv("CONVEX_HTTP_URL", "https://backend.example");
+      vi.stubGlobal("fetch", lookup);
+      lookup.mockImplementation(async () =>
+        Response.json({ account: selected }),
+      );
+      vi.spyOn(connections, "getManagerConnections").mockReturnValue({
+        s1: [group(selected.id)],
+      });
+      runEphemeralConnectionMock.mockImplementation(
+        async (_c, raw, schema, core, options) => {
+          const body = schema.parse(raw);
+          const sets = await options.connectionIdSetsForBody(raw);
+          expect(sets).toEqual(
+            body.account ? { s1: [selected.id] } : undefined,
+          );
+          const manager = { executeTool };
+          recordConnectionEffectiveAuth(manager, "s1", method);
+          return core(manager, body);
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    it.each(["Support", "support-id"])(
+      "pins %s to the resolved ID",
+      async (account) => {
+        const res = await postToolsCall(account);
+        expect(res.status).toBe(200);
+        expect(lookup.mock.calls[0][0]).toBe(
+          "https://backend.example/web/oauth/connections/get",
+        );
+        expect(JSON.parse(lookup.mock.calls[0][1].body)).toEqual({
+          projectId: "p1",
+          serverId: "s1",
+          account: { ref: account },
+          view: "api",
+        });
+        expect(executeTool).toHaveBeenCalledWith("s1", "echo", {});
+      },
+    );
+
+    it("leaves the default alone when omitted", async () => {
+      expect((await postToolsCall()).status).toBe(200);
+      expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it.each([{ ids: [] }, { ids: ["work"] }, { ids: ["support-id", "work"] }])(
+      "refuses an ignored, different or mixed account set (%s)",
+      async ({ ids }) => {
+        vi.mocked(connections.getManagerConnections).mockReturnValue({
+          s1: ids.map(group),
+        });
+        expect((await postToolsCall("Support")).status).toBe(409);
+        expect(executeTool).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(["xaa", "none"] as const)(
+      "rejects %s even with a matching ID",
+      async (auth) => {
+        method = auth;
+        const res = await postToolsCall("Support");
+        expect(res.status).toBe(409);
+        expect(await res.text()).toContain("doesn't use OAuth");
+        expect(executeTool).not.toHaveBeenCalled();
+      },
+    );
+
+    it("stops when the account needs reconnecting", async () => {
+      lookup.mockResolvedValueOnce(
+        Response.json({ account: { ...selected, needsReconnect: true } }),
+      );
+      const res = await postToolsCall("Support");
+      expect(res.status).toBe(409);
+      expect(await res.text()).toContain("Reconnect");
+      expect(executeTool).not.toHaveBeenCalled();
+    });
+
+    it.each([404, 409])(
+      "stops on account lookup failure %i",
+      async (status) => {
+        lookup.mockResolvedValueOnce(
+          Response.json(
+            status === 409
+              ? {
+                  code: "account_name_ambiguous",
+                  error: "Duplicate name: person@example.com",
+                }
+              : { code: "account_not_found" },
+            { status },
+          ),
+        );
+        const res = await postToolsCall("person@example.com");
+        expect(res.status).toBe(status);
+        expect(await res.text()).not.toContain("person@example.com");
+        expect(executeTool).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("returns the MCP CallToolResult plus additive durationMs", async () => {

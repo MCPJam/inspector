@@ -4272,6 +4272,8 @@ export class PlatformApiClient extends ReportClient {
   callServerTool(
     params: ServerScope & {
       body: {
+        /** Saved account ID or name for this call. Defaults to the server's default account. */
+        account?: string;
         toolName: string;
         parameters?: Record<string, unknown>;
         /** Makes a write to a mock's records safe to retry; sent as `_meta["mcpjam.com/operationKey"]`. */

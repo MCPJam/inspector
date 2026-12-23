@@ -4508,25 +4508,18 @@ async function launchEvalRun(params: {
   if (body.accounts && !body.suiteId) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Save the suite before selecting run accounts.");
   }
-  const runAccounts = body.accounts?.map(({ serverId, accountId }) => ({
-    serverId,
-    connectionId: accountId,
-  }));
   const { convexClient } = createConvexClients(convexAuthToken);
-  // A resume runs only its source's unfinished cases, and the backend checks
-  // the plan against that selection, so the plan covers the same cases.
-  const accountCaseIds =
-    params.accountSource?.caseIds ??
-    body.caseIds ??
-    (body.resumeFromRunId && body.suiteId
-      ? (
-          await readResumeSource(convexClient, {
-            runId: body.resumeFromRunId,
-            suiteId: body.suiteId,
-            idempotencyKey: body.idempotencyKey,
-          })
-        )?.caseIds
-      : undefined);
+  const resume = body.resumeFromRunId && body.suiteId
+    ? await readResumeSource(convexClient, {
+        runId: body.resumeFromRunId,
+        suiteId: body.suiteId,
+        idempotencyKey: body.idempotencyKey,
+      })
+    : undefined;
+  const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds ?? resume?.caseIds;
+  const runAccounts = body.accounts?.length
+    ? accountSelectionsForStorage(body.accounts) ?? undefined
+    : params.accountSource?.runId ? undefined : resume?.runAccounts;
   const plan = body.suiteId
     ? await loadEvalRunAccountPlan(convexClient, {
         suiteId: body.suiteId,

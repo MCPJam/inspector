@@ -3511,6 +3511,27 @@ describe("server live operations", () => {
     expect("nextCursor" in result).toBe(true);
   });
 
+  it("call_server_tool forwards a selected account outside tool arguments", async () => {
+    const { client } = makeClient({ servers: HTTP_SERVERS });
+    const input = {
+      project: "new",
+      server: "Echo",
+      toolName: "echo",
+      account: "Support",
+    };
+    const schema = callServerToolOperation.inputSchema;
+    expect(schema.safeParse({ ...input, account: " " }).success).toBe(false);
+    const { result } = await callServerToolOperation.execute(
+      schema.parse(input),
+      { client }
+    );
+    expect(result.requestBody).toEqual({
+      toolName: "echo",
+      parameters: {},
+      account: "Support",
+    });
+  });
+
   it("call_server_tool defaults parameters and posts the call body", async () => {
     const { client } = makeClient({ servers: HTTP_SERVERS });
 

@@ -3607,6 +3607,7 @@ export async function runEphemeralConnection<S extends z.ZodTypeAny, T>(
       rawBody: Record<string, unknown>,
     ) => Promise<Record<string, unknown> | undefined>;
     /** See `createManualHostedConnection`'s option of the same name. */
+    accountSetRefusal?: string;
     connectionIdSetsForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<ConnectionIdSets | undefined>;
@@ -3709,6 +3710,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     hostConfigForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<Record<string, unknown> | undefined>;
+    accountSetRefusal?: string;
     /** The accounts each server runs with, for a launcher that has a saved choice. */
     connectionIdSetsForBody?: (
       rawBody: Record<string, unknown>,
@@ -3902,7 +3904,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
       ...(pinnedSets
         ? { connectionIdSets: pinnedSets, accountSetRefusal: SAVED_ACCOUNT_UNAVAILABLE }
         : chosenSets
-          ? { connectionIdSets: chosenSets }
+          ? { connectionIdSets: chosenSets, accountSetRefusal: options?.accountSetRefusal }
           : {}),
       accessScope,
       ...(refreshBearer ? { refreshBearer } : {}),

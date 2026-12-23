@@ -1,4 +1,7 @@
 import { Hono } from "hono";
+import { z } from "zod";
+import { getManagerConnections } from "../../utils/mcp-connections.js";
+import { accountAnswer, accountScope, callAccountsBackend } from "./server-account-backend.js";
 import { toolsExecuteSchema, toolsListSchema } from "../web/auth.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { operationKeyMeta } from "@mcpjam/sdk/mocks";
@@ -28,16 +31,23 @@ tools.post("/projects/:projectId/servers/:serverId/tools", async (c) =>
   )
 );
 
+const toolCallSchema = toolsExecuteSchema.safeExtend({
+  account: z.string().trim().min(1).optional(),
+});
+const accountUnavailable =
+  "The tool didn't run. Reconnect the selected account or choose another account for this server.";
+
 // POST /v1/projects/:projectId/servers/:serverId/tools/call
 // Execute a tool and return the MCP CallToolResult plus additive durationMs.
 // Tool-level failures (result.isError === true) are successful calls — the
 // server answered; only transport/auth errors flow through the v1 error
 // envelope. Mirrors /api/web/tools/execute, including the hosted task
 // restriction.
-tools.post("/projects/:projectId/servers/:serverId/tools/call", async (c) =>
-  runV1ServerOp(
+tools.post("/projects/:projectId/servers/:serverId/tools/call", async (c) => {
+  let selectedId: string | undefined;
+  return runV1ServerOp(
     c,
-    toolsExecuteSchema,
+    toolCallSchema,
     async (manager, body) => {
       // Both task opt-ins are refused here: the public API contract is a
       // separate decision from the hosted UI's, so /api/v1 stays task-free
@@ -48,6 +58,26 @@ tools.post("/projects/:projectId/servers/:serverId/tools/call", async (c) =>
           ErrorCode.FEATURE_NOT_SUPPORTED,
           "Task-augmented tool execution is not supported on /api/v1"
         );
+      }
+      if (body.account !== undefined) {
+        // A server using another auth method can ignore the requested set.
+        const method = connectionEffectiveAuth(manager, body.serverId);
+        if (method !== "oauth" && method !== "discover") {
+          throw new WebRouteError(
+            409,
+            ErrorCode.CONFLICT,
+            "This server doesn't use OAuth accounts. Leave out account or choose a different server.",
+          );
+        }
+        const group = getManagerConnections(manager)?.[body.serverId];
+        if (
+          !selectedId ||
+          group?.length !== 1 ||
+          group[0].key !== body.serverId ||
+          group[0].connectionId !== selectedId
+        ) {
+          throw new WebRouteError(409, ErrorCode.CONFLICT, accountUnavailable);
+        }
       }
       const startedAt = Date.now();
       // A mock reads the key from the request's `_meta`; any other server ignores it.
@@ -85,8 +115,36 @@ tools.post("/projects/:projectId/servers/:serverId/tools/call", async (c) =>
       }
       return result;
     },
-    (ctx, result) => v1Resource(ctx, result)
-  )
-);
+    (ctx, result) => v1Resource(ctx, result),
+    {
+      accountSetRefusal: accountUnavailable,
+      connectionIdSetsForBody: async ({ account }) => {
+        if (typeof account !== "string") return undefined;
+        const scope = accountScope(c);
+        const { account: selected } = await callAccountsBackend(
+          c,
+          "/web/oauth/connections/get",
+          { ...scope, account: { ref: account.trim() }, view: "api" },
+          accountAnswer,
+        ).catch((error: unknown) => {
+          if (error instanceof WebRouteError && error.details?.code === "account_name_ambiguous") {
+            throw new WebRouteError(
+              409,
+              ErrorCode.CONFLICT,
+              "More than one account has that name. Use the account ID instead.",
+              error.details,
+            );
+          }
+          throw error;
+        });
+        if (selected.needsReconnect) {
+          throw new WebRouteError(409, ErrorCode.CONFLICT, accountUnavailable);
+        }
+        selectedId = selected.id;
+        return { [scope.serverId]: [selected.id] };
+      },
+    },
+  );
+});
 
 export default tools;
