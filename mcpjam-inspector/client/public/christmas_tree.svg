@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <!-- star -->
+  <path fill="#f4c84a" d="M7 0h2v1h-2zM6 1h4v1h-4zM7 2h2v1h-2z"/>
+  <!-- needles, lit side -->
+  <path fill="#5fb377" d="M6 3h1v1h-1zM5 4h1v1h-1zM4 5h1v1h-1zM5 6h1v1h-1zM4 7h1v1h-1zM3 8h1v1h-1zM2 9h1v1h-1zM4 10h1v1h-1zM3 11h1v1h-1zM2 12h1v1h-1zM1 13h1v1h-1z"/>
+  <!-- needles -->
+  <path fill="#3f8f5a" d="M7 3h2v1h-2zM6 4h2v1h-2zM9 4h1v1h-1zM5 5h6v1h-6zM6 6h4v1h-4zM5 7h1v1h-1zM7 7h4v1h-4zM4 8h6v1h-6zM11 8h1v1h-1zM3 9h2v1h-2zM6 9h7v1h-7zM5 10h6v1h-6zM4 11h5v1h-5zM10 11h2v1h-2zM3 12h3v1h-3zM7 12h6v1h-6zM2 13h1v1h-1zM4 13h7v1h-7zM12 13h2v1h-2z"/>
+  <!-- needles, shaded side -->
+  <path fill="#2a6a42" d="M9 3h1v1h-1zM10 4h1v1h-1zM11 5h1v1h-1zM10 6h1v1h-1zM11 7h1v1h-1zM12 8h1v1h-1zM13 9h1v1h-1zM11 10h1v1h-1zM12 11h1v1h-1zM13 12h1v1h-1zM14 13h1v1h-1z"/>
+  <!-- orange ornaments -->
+  <path fill="#e07856" d="M8 4h1v1h-1zM10 8h1v1h-1zM6 12h1v1h-1zM11 13h1v1h-1z"/>
+  <!-- cream ornaments -->
+  <path fill="#f6ead2" d="M6 7h1v1h-1zM5 9h1v1h-1zM9 11h1v1h-1zM3 13h1v1h-1z"/>
+  <!-- trunk -->
+  <path fill="#8a5a3b" d="M7 14h2v1h-2zM7 15h2v1h-2z"/>
+</svg>
