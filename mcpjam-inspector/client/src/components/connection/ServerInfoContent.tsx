@@ -386,7 +386,7 @@ export function ServerInfoContent({
         <div className="space-y-1">
           {oauthFailureStep ? (
             <p className="text-xs font-medium text-muted-foreground">
-              Failed during {oauthFailureStep.title}
+              Couldn&apos;t finish OAuth during {oauthFailureStep.title}
             </p>
           ) : null}
           <ErrorCard
