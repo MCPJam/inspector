@@ -3447,6 +3447,7 @@ export function useChatSession(
       hostedPresentationHostId,
       appState,
       handleLocalElicitationDataPart,
+      reportSessionError,
       handleMrtrInputRequired,
       presentChatAuthRequiredEvent,
       convexClient,
@@ -5266,7 +5267,7 @@ export function useChatSession(
       }
       return true;
     };
-  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds, stoppedTurnBlockRef]);
+  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds, stoppedTurnBlockRef, reportSessionError]);
 
   useEffect(() => {
     if (
@@ -5442,6 +5443,7 @@ export function useChatSession(
     messages,
     status,
     signInReplayTick,
+    reportSessionError,
     pendingRecoveryRevision,
     options.authRecoveryPaused,
     stoppedTurnSendBlock,
@@ -6429,6 +6431,7 @@ export function useChatSession(
       baseSendMessage,
       canStartTurn,
       releaseActiveSend,
+      reportSessionError,
       setMessages,
       savedClientSendGuard,
       stoppedTurnBlockRef,
@@ -7622,13 +7625,16 @@ export function useChatSession(
         return result.ok;
       } catch (error) {
         console.warn("[elicitation] respond failed", error);
-        reportSessionError("Couldn't send your response", "Your response didn't reach the server, so the request will time out.");
+        reportSessionError(
+          "Couldn't send your response",
+          "Your response didn't reach the server. Try sending it again.",
+        );
         return false;
       } finally {
         setElicitationResponding(false);
       }
     },
-    [convexClient],
+    [convexClient, reportSessionError],
   );
 
   const dismissUrlElicitationRequired = useCallback((toolCallId?: string) => {

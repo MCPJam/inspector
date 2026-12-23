@@ -5323,7 +5323,7 @@ export function PlaygroundMain({
           return await ensureLocalAutoApprove();
         } catch (error) {
           setPlaygroundActionError({
-            title: "Client isn't ready",
+            title: "Chat isn't ready yet",
             message: formatUserError(
               error,
               `${localHarness.harnessName ?? "Claude Code"} isn't ready. Retry setup from client settings.`,
@@ -5358,7 +5358,7 @@ export function PlaygroundMain({
           return false;
         }
         setPlaygroundActionError({
-          title: "Client isn't ready",
+          title: "Chat isn't ready yet",
           message: formatUserError(
             error,
             `${localHarness.harnessName ?? "Claude Code"} isn't ready. Retry setup from client settings.`,
@@ -6176,7 +6176,7 @@ export function PlaygroundMain({
 
   const submitComposer = useCallback(async (signal?: AbortSignal) => {
     setPlaygroundActionError(null);
-    clearSessionActionError();
+    clearSessionActionError?.();
     const { isCurrent, left } = beginThreadSend(undefined, signal);
     if (isCompareMode && !ensureCompareReady()) return false;
     if (!composerHasContent || sendBlocked) {
@@ -6648,7 +6648,7 @@ export function PlaygroundMain({
   const activePlaygroundError = sessionActionError ?? playgroundActionError;
   const dismissPlaygroundError = useCallback(() => {
     if (sessionActionError) {
-      clearSessionActionError();
+      clearSessionActionError?.();
     } else {
       setPlaygroundActionError(null);
     }
