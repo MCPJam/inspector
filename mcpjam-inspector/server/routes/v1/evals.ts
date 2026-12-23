@@ -4517,9 +4517,12 @@ async function launchEvalRun(params: {
       })
     : undefined;
   const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds ?? resume?.caseIds;
+  // Only inherited choices follow a changed target. Explicit choices must
+  // reach the planner unchanged so it can reject an out-of-scope server.
+  const inherited = resume?.runAccounts?.filter(({ serverId }) => serverIds.includes(serverId));
   const runAccounts = body.accounts?.length
     ? accountSelectionsForStorage(body.accounts) ?? undefined
-    : params.accountSource?.runId ? undefined : resume?.runAccounts;
+    : !params.accountSource?.runId && inherited?.length ? inherited : undefined;
   const plan = body.suiteId
     ? await loadEvalRunAccountPlan(convexClient, {
         suiteId: body.suiteId,
