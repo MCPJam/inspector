@@ -565,7 +565,7 @@ describe("sidebar update pill", () => {
   });
 
   it.each([
-    ["instructions", "Update failed"],
+    ["instructions", "Show recovery steps"],
     ["retry-download", "Retry download"],
     ["relaunch-retry", "Relaunch to retry"],
   ])("preserves collapsed failure action %s", (action, label) => {
@@ -595,7 +595,7 @@ describe("sidebar update pill", () => {
 
     renderSidebar();
 
-    fireEvent.click(screen.getByRole("button", { name: /Update failed/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Show recovery steps/ }));
 
     expect(mockUpdateState.showUpdateError).toHaveBeenCalledTimes(1);
     expect(mockUpdateState.restartAndInstall).not.toHaveBeenCalled();

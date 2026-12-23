@@ -175,7 +175,7 @@ describe("RouteErrorScreen", () => {
     renderCrashingRoute();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Update failed" }),
+      await screen.findByRole("button", { name: "Show recovery steps" }),
     );
     expect(
       await screen.findByText(

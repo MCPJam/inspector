@@ -12,7 +12,7 @@ function updateLabel(status: UpdateStatus, restartRequested: boolean) {
   if (status.kind === "failed") {
     if (status.action === "retry-download") return "Retry download";
     if (status.action === "relaunch-retry") return "Relaunch to retry";
-    return "Update failed";
+    return "Show recovery steps";
   }
   return "Relaunch to update";
 }
