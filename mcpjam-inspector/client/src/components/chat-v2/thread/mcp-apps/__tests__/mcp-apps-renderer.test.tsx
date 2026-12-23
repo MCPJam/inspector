@@ -105,7 +105,7 @@ const {
     sandboxedIframeElementRef,
     sandboxedIframeMountsRef,
     sandboxedIframeUnmountsRef,
-    sandboxProxyBehaviorRef: { current: { autoReady: true } },
+    sandboxProxyBehaviorRef: { current: { autoReady: true, blocked: false } },
     appBridgeArgsRef,
     stableStoreFns: stableFns,
     /** Simulate the widget completing initialization. */
@@ -185,6 +185,7 @@ vi.mock("../../../../../../../../widget-react/src/sandboxed-iframe", () => ({
     sandboxedIframeElementRef.current = iframeElementRef.current;
 
     React.useImperativeHandle(ref, () => ({
+      blocked: () => sandboxProxyBehaviorRef.current.blocked,
       getIframeElement: () => iframeElementRef.current,
       postMessage: (message: unknown) => {
         mockSandboxPostMessage(message);
@@ -449,6 +450,7 @@ describe("MCPAppsRenderer tool input streaming", () => {
     sandboxedIframeMountsRef.current = 0;
     sandboxedIframeUnmountsRef.current = 0;
     sandboxProxyBehaviorRef.current.autoReady = true;
+    sandboxProxyBehaviorRef.current.blocked = false;
     appBridgeArgsRef.current = null;
     useWidgetSurfaceStore.setState({
       surfaces: new Map(),
@@ -1295,6 +1297,24 @@ describe("MCPAppsRenderer tool input streaming", () => {
       | Record<string, unknown>
       | undefined;
     expect(hostContext?.deviceCapabilities).toEqual({ touch: true });
+  });
+
+  it("defers host context updates until sandbox admission recovers", async () => {
+    const { rerender } = render(<HostedRenderer {...baseProps} />);
+    await vi.waitFor(() => expect(mockBridge.connect).toHaveBeenCalled());
+    act(() => triggerReady());
+    mockBridge.setHostContext.mockClear();
+
+    sandboxProxyBehaviorRef.current.blocked = true;
+    mockHostContextStoreState.draftHostContext = { safeAreaInsets: {} };
+    rerender(<HostedRenderer {...baseProps} />);
+    expect(mockBridge.setHostContext).not.toHaveBeenCalled();
+
+    sandboxProxyBehaviorRef.current.blocked = false;
+    act(() => {
+      sandboxedIframePropsRef.current?.viewAdmission.reportRecovery("approved");
+    });
+    expect(mockBridge.setHostContext).toHaveBeenCalledOnce();
   });
 
   it("clears insets in the view when the host stops declaring them", async () => {
