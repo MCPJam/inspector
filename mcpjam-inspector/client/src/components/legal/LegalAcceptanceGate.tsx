@@ -17,6 +17,7 @@ import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { describeConvexFailure } from "@/lib/convex-error";
+import { formatUserError } from "@/lib/user-error";
 import { reportCaught } from "@/lib/error-reporting";
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL } from "@/lib/legal-links";
 import { ErrorCard } from "@/components/ui/error-card";
@@ -93,7 +94,7 @@ function LegalAcceptanceDialog({ status }: { status: LegalAcceptanceStatus }) {
       if (!failure.refusal) {
         reportCaught(error, { source: "legal_acceptance_accept" });
       }
-      setSubmitError(failure.message);
+      setSubmitError(formatUserError(failure.message, "Try accepting again."));
     } finally {
       setSaving(false);
     }
