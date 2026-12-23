@@ -18,9 +18,18 @@ import {
   trackCaseLaunchTarget,
   useCaseLaunches,
 } from "../case-workspace/pending-case-launches";
+import {
+  clearEvalRunError,
+  useEvalRunErrorStore,
+} from "../../evals/EvalRunErrorBanner";
 
 vi.mock("sonner", () => ({
-  toast: { loading: vi.fn(), error: vi.fn(), success: vi.fn() },
+  toast: {
+    loading: vi.fn(),
+    error: vi.fn(),
+    success: vi.fn(),
+    dismiss: vi.fn(),
+  },
 }));
 const suite = {
   _id: "suite",
@@ -40,6 +49,7 @@ const props = {
 };
 beforeEach(() => {
   useCaseLaunches.setState({ launches: [] });
+  clearEvalRunError();
   vi.clearAllMocks();
 });
 
@@ -94,10 +104,11 @@ it("reports preparation or save errors through the submission toast after closin
   );
   const id = vi.mocked(toast.loading).mock.calls[0][1]?.id;
   expect(id).toEqual(expect.any(String));
-  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-    "We couldn’t save this test. Check its settings and try again.",
-    { id },
-  );
+  expect(toast.dismiss).toHaveBeenCalledWith(id);
+  expect(useEvalRunErrorStore.getState().error).toEqual({
+    title: "Couldn't start run",
+    message: "We couldn’t save this test. Check its settings and try again.",
+  });
   expect(useCaseLaunches.getState().launches).toEqual([]);
 });
 
@@ -127,10 +138,13 @@ it("launches nothing when the save is refused", async () => {
     1,
   );
   expect(onStart).not.toHaveBeenCalled();
-  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-    CASE_SAVE_FAILURE_MESSAGE,
-    { id: vi.mocked(toast.loading).mock.calls[0][1]?.id },
+  expect(toast.dismiss).toHaveBeenCalledWith(
+    vi.mocked(toast.loading).mock.calls[0][1]?.id,
   );
+  expect(useEvalRunErrorStore.getState().error).toEqual({
+    title: "Couldn't start run",
+    message: CASE_SAVE_FAILURE_MESSAGE,
+  });
   expect(useCaseLaunches.getState().launches).toEqual([]);
 });
 
@@ -173,8 +187,12 @@ it.each([
       savedCaseTargets(props),
       1,
     );
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith(message, {
-      id: vi.mocked(toast.loading).mock.calls[0][1]?.id,
+    expect(toast.dismiss).toHaveBeenCalledWith(
+      vi.mocked(toast.loading).mock.calls[0][1]?.id,
+    );
+    expect(useEvalRunErrorStore.getState().error).toEqual({
+      title: "Couldn't start run",
+      message,
     });
     expect(useCaseLaunches.getState().launches).toEqual([]);
   },
@@ -202,10 +220,13 @@ it.each([
       savedCaseTargets(props),
       1,
     );
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-      "We couldn’t save this test. Check its settings and try again.",
-      { id: vi.mocked(toast.loading).mock.calls[0][1]?.id },
+    expect(toast.dismiss).toHaveBeenCalledWith(
+      vi.mocked(toast.loading).mock.calls[0][1]?.id,
     );
+    expect(useEvalRunErrorStore.getState().error).toEqual({
+      title: "Couldn't start run",
+      message: "We couldn’t save this test. Check its settings and try again.",
+    });
   },
 );
 
@@ -224,10 +245,13 @@ it("uses the save fallback for a save error without a readable message", async (
     savedCaseTargets(props),
     1,
   );
-  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-    "We couldn’t save this test. Check its settings and try again.",
-    { id: vi.mocked(toast.loading).mock.calls[0][1]?.id },
+  expect(toast.dismiss).toHaveBeenCalledWith(
+    vi.mocked(toast.loading).mock.calls[0][1]?.id,
   );
+  expect(useEvalRunErrorStore.getState().error).toEqual({
+    title: "Couldn't start run",
+    message: "We couldn’t save this test. Check its settings and try again.",
+  });
 });
 
 it("keeps detailed validation feedback for a direct save", () => {
@@ -291,8 +315,12 @@ it.each([
       savedCaseTargets(props),
       1,
     );
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith(expected, {
-      id: vi.mocked(toast.loading).mock.calls[0][1]?.id,
+    expect(toast.dismiss).toHaveBeenCalledWith(
+      vi.mocked(toast.loading).mock.calls[0][1]?.id,
+    );
+    expect(useEvalRunErrorStore.getState().error).toEqual({
+      title: "Couldn't start run",
+      message: expected,
     });
     expect(useCaseLaunches.getState().launches).toEqual([]);
   },

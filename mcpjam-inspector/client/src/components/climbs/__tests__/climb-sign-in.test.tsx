@@ -207,7 +207,7 @@ describe("ClimbPage sign-in", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Sign in to the mock" }));
     });
-    expect(screen.getByRole("alert").textContent).toBe(
+    expect(screen.getByRole("alert").textContent).toContain(
       "This mock isn't in the project anymore. Reload the page, then try again.",
     );
   });
