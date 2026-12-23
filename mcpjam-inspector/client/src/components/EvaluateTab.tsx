@@ -1527,7 +1527,12 @@ function EvaluateTabContent({
     }
 
     if (visibleSuites.length === 0) {
-      return landingEmpty;
+      return (
+        <div className="flex h-full min-h-0 flex-col">
+          <EvalRunErrorBanner className="px-4 pt-4 sm:px-6" />
+          <div className="min-h-0 flex-1">{landingEmpty}</div>
+        </div>
+      );
     }
 
     if (hasDetailRoute) {
