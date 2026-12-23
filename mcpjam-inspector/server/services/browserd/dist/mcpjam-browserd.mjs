@@ -11588,10 +11588,10 @@ async function launchBrowserdContext(options) {
     await policy.assertActive();
   }
   if (policy && options.contextMode !== "ephemeral" && options.userDataDir) {
-    const { rm: rm2 } = await import("node:fs/promises");
+    const { rm: rm3 } = await import("node:fs/promises");
     const { join: join6 } = await import("node:path");
     for (const cache of ["Service Worker", "Cache", "Code Cache"]) {
-      await rm2(join6(options.userDataDir, "Default", cache), {
+      await rm3(join6(options.userDataDir, "Default", cache), {
         recursive: true,
         force: true
       });
@@ -12638,7 +12638,17 @@ function defaultHashFile(path) {
 }
 
 // server/services/browserd/daemon/volume-profile.ts
-import { readFile as readFile3, readdir as readdir3, readlink as readlink2, realpath } from "node:fs/promises";
+import { randomUUID as randomUUID5 } from "node:crypto";
+import {
+  lstat as lstat2,
+  readFile as readFile3,
+  readdir as readdir3,
+  readlink as readlink2,
+  realpath,
+  rename,
+  rm as rm2,
+  writeFile as writeFile2
+} from "node:fs/promises";
 import { isAbsolute as isAbsolute2, join as join5 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 async function lockPid(dir) {
@@ -12704,6 +12714,39 @@ async function reclaimVolumeProfile(dir, read = commandLine) {
   if (result.heldBy) throw new Error("profile_in_use");
   if (result.failed.length) throw new Error("profile_lock_cleanup_failed");
 }
+async function resetStaleCrash(dir) {
+  const profile = join5(dir, "Default");
+  const path = join5(profile, "Preferences");
+  let contents;
+  try {
+    if (!(await lstat2(profile)).isDirectory() || !(await lstat2(path)).isFile())
+      throw new Error("invalid_profile_preferences");
+    contents = await readFile3(path, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return;
+    throw error;
+  }
+  let prefs;
+  try {
+    prefs = JSON.parse(contents);
+  } catch (error) {
+    if (error instanceof SyntaxError) return;
+    throw error;
+  }
+  if (prefs?.profile?.exit_type !== "Crashed") return;
+  prefs.profile.exit_type = "Normal";
+  const temporary = join5(profile, `Preferences.${randomUUID5()}`);
+  try {
+    await writeFile2(temporary, JSON.stringify(prefs), {
+      flag: "wx",
+      mode: 384
+    });
+    await rename(temporary, path);
+  } finally {
+    await rm2(temporary, { force: true });
+  }
+}
 async function closeVolumeProfile(dir, context) {
   const pid = await lockPid(dir);
   if (!pid || !context.isConnected()) throw new Error("browser_not_running");
@@ -12760,10 +12803,12 @@ async function main() {
     config.userDataDir,
     async () => {
       if (config.singleWriter) await reclaimVolumeProfile(config.userDataDir);
+      const profileImported = await prepareBrowserProfile(config);
+      if (config.singleWriter) await resetStaleCrash(config.userDataDir);
       return launchBrowserdContext({
         ...config.singleWriter ? { daemonHandlesSignals: true, channel: "chromium" } : {},
         userDataDir: config.userDataDir,
-        profileImported: await prepareBrowserProfile(config),
+        profileImported,
         headless: config.headless,
         extraArgs: extraArgsFor(config),
         contextMode: config.contextMode,

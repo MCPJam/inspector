@@ -169,7 +169,7 @@ vi.mock("../../../services/environments/skills-delivered-event.js", () => ({
   reportBoxSkillsDelivered: () => {},
 }));
 
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { APP_HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { MCPJAM_HOSTED_ORIGIN } from "../../../config.js";
 import { harnessSurfaceRefusal } from "@/shared/harness-descriptors";
 import { ORG_KEY_MISSING_MESSAGE } from "@/shared/org-key-surfaces";
@@ -724,6 +724,49 @@ describe("host targeting dispatches the real harness", () => {
     );
   });
 
+  it.each([502, 504] as const)(
+    "maps %i gateway capacity errors to RATE_LIMITED with Retry-After and LimitRefusal v2",
+    async (httpStatus) => {
+      const refusal = {
+        version: 2,
+        code: "mcpjam_rate_limit",
+        category: "platform_capacity",
+        title: "MCPJam's models are busy",
+        summary:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        facts: { retryAfterMs: 30000 },
+        recovery: {
+          version: 2,
+          primaryAction: "retry_after_wait",
+          actor: "time",
+        },
+      };
+      runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+        onEngineError: (event: Record<string, unknown>) => void;
+      }) => {
+        args.onEngineError({
+          message:
+            "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+          code: "provider_error",
+          httpStatus,
+          isRetryable: true,
+          retryAfterMs: 30000,
+          refusal,
+        });
+        return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+      });
+      const response = await turn(firstTurn({ hostId: HOST }));
+      expect(response.status).toBe(429);
+      expect(response.headers.get("retry-after")).toBe("30");
+      expect(await response.json()).toMatchObject({
+        code: "RATE_LIMITED",
+        message:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        details: { refusal, retryAfterMs: 30000 },
+      });
+    },
+  );
+
   it("runs the harness an explicit hostId names, using the host's own servers", async () => {
     fetchHostRuntimeConfigMock.mockResolvedValue({
       ok: true,
@@ -1072,7 +1115,7 @@ describe("a runtime on the customer's own account (Cursor CLI)", () => {
   });
 
   it("runs here: no runtime declares the API off", () => {
-    const ownAccount = HARNESS_IDS.filter(harnessUsesExternalAccount);
+    const ownAccount = RUNNABLE_HARNESS_IDS.filter(harnessUsesExternalAccount);
     expect(ownAccount.length).toBeGreaterThan(0);
     for (const id of ownAccount) {
       expect(harnessSurfaceRefusal(id, "api")).toBeUndefined();
@@ -1965,6 +2008,13 @@ describe("resolveChatSessionEngine", () => {
     __setHostedCatalogForTests([MODEL]);
   });
 
+  it.each(APP_HARNESS_IDS)("refuses %s before resolving an adapter", (id) => {
+    for (const config of [{ harness: id }, { agentLoop: id }]) {
+      expect(resolveChatSessionEngine({ ...base, hostTarget: hostTarget(config) }))
+        .toMatchObject({ ok: false, kind: "surface-unsupported", harness: id });
+    }
+  });
+
   it("is emulated when no host is targeted at all", () => {
     expect(resolveChatSessionEngine(base)).toEqual({
       ok: true,
@@ -2285,6 +2335,20 @@ describe("browser turn integration", () => {
     expect(mutationMock).not.toHaveBeenCalled();
     expect(sessionBrowser.provisionConversationBrowser).not.toHaveBeenCalled();
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
+  });
+  it("honors the client WebMCP switch when attaching the browser", async () => {
+    const input = browserFixture();
+    resolveEnvironmentForRuntimeMock.mockResolvedValue(environmentSpec({
+      builtInToolIds: ["browser"],
+      browserToolPolicy: { mode: "allow_all" },
+      modelId: MODEL,
+      mcpProfile: { profileVersion: 1, webmcp: false },
+    }));
+    expect((await turn(input)).status).toBe(200);
+    expect(browserRegistry.resolveHostTools).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ browserWebmcp: false, browserSessionHandle: expect.anything() }),
+    );
   });
   it("provisions before engine execution and strips screenshots from persistence and response", async () => {
     const input = browserFixture();
