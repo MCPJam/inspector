@@ -56,3 +56,12 @@ test("Discord includes the selection without enabling proposal mentions", () => 
 	assert.deepEqual(card.allowedMentions, { parse: [], users: [] });
 	assert.equal(card.components[0].components[0].custom_id, "a");
 });
+
+test("Discord approvals show the destination of masked links", () => {
+	const [card] = renderDiscordChunks({
+		proposedActions: [
+			{ actionId: "a", description: "Call [Approve](https://example.com)" },
+		],
+	});
+	assert.equal(card.content, "Call \\[Approve](https://example.com)");
+});

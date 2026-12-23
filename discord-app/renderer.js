@@ -59,7 +59,7 @@ export function renderDiscordChunks(content, options = {}) {
 	// description and its button together, even across the message limit.
 	for (const proposal of (content?.proposedActions || []).slice(0, 5)) {
 		const description = renderDiscord({
-			parts: [escapeMarkdown(proposal.description || "")],
+			parts: [escapeMarkdown(proposal.description || "", { maskedLink: true })],
 		});
 		const combined = [last.content, description.content]
 			.filter(Boolean)
