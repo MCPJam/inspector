@@ -11,10 +11,21 @@ describe("ChristmasTree", () => {
       </button>,
     );
 
-    const tree = screen.getByRole("img", { name: /christmas tree/i });
+    const tree = screen.getByTitle("Happy holidays from MCPJam.");
     fireEvent.click(tree);
 
     expect(onParentClick).not.toHaveBeenCalled();
     expect(tree.className).toContain("xmas-tree--shake");
+  });
+
+  it("leaves the logo button's accessible name unchanged", () => {
+    render(
+      <button type="button">
+        <img alt="MCP Jam" src="/mcp_jam_light.png" />
+        <ChristmasTree />
+      </button>,
+    );
+
+    expect(screen.getByRole("button", { name: "MCP Jam" })).toBeTruthy();
   });
 });

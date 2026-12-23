@@ -8,16 +8,16 @@ import { cn } from "@/lib/utils";
 /**
  * A pixel-art Christmas tree next to the MCP Jam logo. It renders inside the
  * logo's navigation button, so a click shakes the tree and stops propagation
- * instead of navigating. The artwork is a static asset, like the logo, so its
- * colors stay out of the theme tokens.
+ * instead of navigating. It is hidden from assistive tech so the button keeps
+ * its "MCP Jam" name; the shake is a mouse-only flourish. The artwork is a
+ * static asset, like the logo, so its colors stay out of the theme tokens.
  */
 export function ChristmasTree({ className }: { className?: string }) {
   const [shaking, setShaking] = useState(false);
 
   return (
     <span
-      role="img"
-      aria-label="Christmas tree"
+      aria-hidden="true"
       title="Happy holidays from MCPJam."
       onClick={(e) => {
         e.stopPropagation();
@@ -47,7 +47,6 @@ export function ChristmasTree({ className }: { className?: string }) {
       <img
         src="/christmas_tree.svg"
         alt=""
-        aria-hidden="true"
         draggable={false}
         className="h-4 w-4"
       />
