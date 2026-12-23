@@ -37,7 +37,7 @@ export function SuiteSettingsCommitBar({
       data-testid="suite-settings-commit-bar"
       className={
         layout === "inline"
-          ? "flex items-center justify-between gap-3"
+          ? "flex min-w-0 flex-wrap items-center justify-between gap-3"
           : "sticky bottom-0 z-10 -mx-6 mt-4 flex items-center justify-between gap-3 border-t border-border bg-background px-6 py-3"
       }
     >
@@ -72,7 +72,7 @@ export function SuiteSettingsCommitBar({
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="ghost"
           size="sm"
