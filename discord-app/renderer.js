@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { plainText } from "@mcpjam/surface-core";
+import { escapeMarkdown } from "discord.js";
 
 function discordText(content) {
 	return (content?.parts || [])
@@ -42,24 +43,45 @@ export function chunkDiscordText(text, maxLength = 2_000) {
 }
 
 export function renderDiscordChunks(content, options = {}) {
-	const proposalComponents = (content?.proposedActions || [])
-		.slice(0, 5)
-		.map((proposal) => ({
+	const rendered = renderDiscord(content, options);
+	const chunks = chunkDiscordText(rendered.content).map((text) => ({
+		content: text,
+		allowedMentions: rendered.allowedMentions,
+		components: [],
+	}));
+	const last = chunks.at(-1);
+	if (options.components) {
+		last.components = options.components;
+		return chunks;
+	}
+
+	// Identical button labels can refer to different accounts. Keep each
+	// description and its button together, even across the message limit.
+	for (const proposal of (content?.proposedActions || []).slice(0, 5)) {
+		const description = renderDiscord({
+			parts: [escapeMarkdown(proposal.description || "")],
+		});
+		const combined = [last.content, description.content]
+			.filter(Boolean)
+			.join("\n\n");
+		if (
+			last === chunks.at(-1) &&
+			!last.components.length &&
+			combined.length <= 2000
+		) {
+			last.content = combined;
+		} else {
+			for (const text of chunkDiscordText(description.content)) {
+				chunks.push({ ...description, content: text });
+			}
+		}
+		const button = {
 			type: 2,
 			style: 1,
 			label: String(proposal.buttonLabel || "Approve").slice(0, 80),
 			custom_id: String(proposal.actionId).slice(0, 100),
-		}));
-	const components =
-		options.components ||
-		(proposalComponents.length
-			? [{ type: 1, components: proposalComponents }]
-			: []);
-	return chunkDiscordText(renderDiscord(content, options).content).map(
-		(text, index, all) => ({
-			content: text,
-			allowedMentions: renderDiscord(content).allowedMentions,
-			components: index === all.length - 1 ? components : [],
-		}),
-	);
+		};
+		chunks.at(-1).components = [{ type: 1, components: [button] }];
+	}
+	return chunks;
 }
