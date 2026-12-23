@@ -440,10 +440,12 @@ export async function watchWebhookDelivery(args: {
       .find((o) => o.bodyKind === "event");
   };
 
+  const pollIntervalMs = Math.max(50, receiver.pollIntervalMs ?? 50);
+
   let observation = await findFresh();
   while (!observation && Date.now() < deadlineMs) {
     const ok = await sleepWithSignal(
-      Math.min(50, Math.max(0, deadlineMs - Date.now())),
+      Math.min(pollIntervalMs, Math.max(0, deadlineMs - Date.now())),
       signal
     );
     if (!ok) {

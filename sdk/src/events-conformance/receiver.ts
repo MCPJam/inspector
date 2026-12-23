@@ -55,6 +55,8 @@ export interface EventsConformanceReceiverPort {
   /** The origin callback URLs are minted under. */
   readonly origin: string;
   readonly insecure: boolean;
+  /** Optional polling interval (ms) while watching for webhook deliveries (defaults to 50ms). */
+  readonly pollIntervalMs?: number;
   allocateSlot(args: {
     logicalSubscriptionId: string;
     idempotencyKey: string;
