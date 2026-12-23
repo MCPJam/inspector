@@ -60,6 +60,12 @@ export interface AuthorizedOAuthConnection extends OAuthConnection {
   /** Absent: the person's own sign-in. */
   accountKind?: "shared" | "uploaded";
   accountUploaded?: boolean;
+  /**
+   * Sent to a local app in place of `accessToken`: the token stays in MCPJam,
+   * and the app connects through the hosted app. The same for every account
+   * of one server.
+   */
+  delivery?: "hosted_proxy";
   unavailableReason?: string;
   /**
    * Built by the Inspector from the authorize result's default credential, not

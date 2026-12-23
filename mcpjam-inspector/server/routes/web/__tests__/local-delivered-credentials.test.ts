@@ -293,7 +293,7 @@ describe("createAuthorizedManager with a delivered token", () => {
       ).get("x-mcpjam-delivery-contract");
     await inMode(false, async () => {
       await buildManager();
-      expect(await sent()).toBe("1");
+      expect(await sent()).toBe("2");
     });
     (global.fetch as ReturnType<typeof vi.fn>).mockClear();
     await inMode(true, async () => {
@@ -338,6 +338,70 @@ describe("createAuthorizedManager with a delivered token", () => {
       };
       await expect(refresh(unauthorized)).resolves.toEqual({
         accessToken: "same-origin-token",
+      });
+    });
+  });
+
+  describe("when a shared account's token stays in MCPJam", () => {
+    const proxyUrl = (account: string) =>
+      `https://hosted.example.test/api/web/shared-mcp/p1/s1/${account}`;
+
+    beforeEach(() => {
+      vi.stubEnv("MCPJAM_HOSTED_API_URL", "https://hosted.example.test");
+      batch = authorizeResult({
+        oauthAccessToken: null,
+        oauthDelivery: "hosted_proxy",
+        oauthCredentialId: "acct1",
+        oauthAccountKind: "shared",
+        serverConfig: {
+          transportType: "http",
+          url: SERVER_URL,
+          useOAuth: true,
+          name: "Lab server",
+          // Revealing them would fail this suite's fetch stub.
+          hasHeaders: true,
+        },
+      });
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("locally, connects through the hosted proxy", async () => {
+      await inMode(false, async () => {
+        const config = await buildManager();
+        expect(config).toMatchObject({
+          url: proxyUrl("acct1"),
+          requestInit: { headers: {} },
+          credentialSource: "mcpjam-backend",
+        });
+        expect(config.onUnauthorized).toBeUndefined();
+      });
+    });
+
+    it("locally, gives each account its own proxy address", async () => {
+      Object.assign(
+        (batch.results as Record<string, Record<string, unknown>>).s1!,
+        {
+          oauthConnections: ["acct1", "acct2"].map((connectionId) => ({
+            connectionId,
+            label: connectionId,
+            isDefault: connectionId === "acct1",
+            delivery: "hosted_proxy",
+          })),
+        },
+      );
+      await inMode(false, async () => {
+        await createLocal({ multiConnection: true });
+        expect(
+          Object.values(constructions[0]!).map((config) => config.url),
+        ).toEqual([proxyUrl("acct1"), proxyUrl("acct2")]);
+      });
+    });
+
+    it("hosted, never follows it", async () => {
+      await inMode(true, async () => {
+        await expect(buildManager()).rejects.toMatchObject({ status: 401 });
       });
     });
   });

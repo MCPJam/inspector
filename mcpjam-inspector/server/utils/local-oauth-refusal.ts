@@ -19,6 +19,8 @@ function hostedOnlyFallback(named: string, cause?: string): string {
     return `${named} uses the project's shared sign-in, and local runs aren't allowed for it yet. Ask a project admin to turn on Allow local runs in its sharing settings.`;
   if (cause === "client_upgrade_required")
     return `${named} signs in with a shared or uploaded account. Update MCPJam to use it locally.`;
+  if (cause === "private_server")
+    return `${named} is on a private network, so the project's shared sign-in can't be used for it in a local app. Ask a project admin to turn off sharing, then sign in with your own account.`;
   return `${named} signs in with a shared or uploaded account this app can't use. Run it from MCPJam instead.`;
 }
 

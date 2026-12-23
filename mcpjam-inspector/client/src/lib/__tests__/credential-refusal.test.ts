@@ -219,6 +219,15 @@ describe("a shared or uploaded account's refusal", () => {
     ).toMatch(/shared or uploaded account/);
   });
 
+  it("says why a shared sign-in can't reach a private server", () => {
+    expect(
+      credentialRefusalMessage(
+        { kind: "hosted_only", cause: "private_server" },
+        "Docs",
+      ),
+    ).toMatch(/"Docs" is on a private network.*turn off sharing/);
+  });
+
   it("asks for an update when the backend says this app is too old", () => {
     expect(
       credentialRefusalMessage(

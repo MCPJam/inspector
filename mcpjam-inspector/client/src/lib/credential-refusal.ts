@@ -111,6 +111,9 @@ export function credentialRefusalMessage(
     if (refusal.cause === "client_upgrade_required") {
       return `${server} signs in with a shared or uploaded account. Update MCPJam to use it locally.`;
     }
+    if (refusal.cause === "private_server") {
+      return `${server} is on a private network, so the project's shared sign-in can't be used for it in a local app. Ask a project admin to turn off sharing, then sign in with your own account.`;
+    }
     return `${server} signs in with a shared or uploaded account this app can't use. Run it from MCPJam instead.`;
   }
   const moved =
@@ -170,7 +173,9 @@ function credentialRefusalNormalized(
             ? "Local runs not allowed yet"
             : refusal.cause === "client_upgrade_required"
               ? "Update MCPJam to use this account"
-              : "Account can't run locally"
+              : refusal.cause === "private_server"
+                ? "Shared sign-in can't reach this server"
+                : "Account can't run locally"
           : "Saved credentials not sent",
     oneLine: message,
     likelyCauses: [],
@@ -218,6 +223,7 @@ export function credentialFailureMessage(source: unknown): string | undefined {
   const record = asRecord(source);
   if (!record || typeof record.error !== "string") return undefined;
   return readCredentialRefusal(record) || record.uploadedAccount === true ||
-    record.credentialRefusal === "insecure_transport"
+    record.credentialRefusal === "insecure_transport" ||
+    record.credentialRefusal === "shared_sign_in_proxy"
     ? record.error : undefined;
 }

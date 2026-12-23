@@ -31,6 +31,7 @@ describe("oauthRefusalFromAuthorize", () => {
   it.each([
     ["not_acknowledged", /Allow local runs/],
     ["client_upgrade_required", /Update MCPJam/],
+    ["private_server", /private network.*turn off sharing/],
     [undefined, /Run it from MCPJam instead/],
   ])(
     "words a %s refusal itself when the backend sent no sentence",

@@ -256,7 +256,7 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
       expect(init?.headers).toEqual({
         "Content-Type": "application/json",
         Authorization: "Bearer bearer-token",
-        "x-mcpjam-delivery-contract": "1",
+        "x-mcpjam-delivery-contract": "2",
       });
       expect(JSON.parse(init?.body)).toEqual({
         projectId: "project-1",

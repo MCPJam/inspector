@@ -1,4 +1,11 @@
 import { credentialFailureMessage } from "../routes/web/errors.js";
+import {
+  isHostedProxied,
+  isSharedProxyConnection,
+  pointAtSharedProxy,
+  serverAddressOf,
+  sharedProxyFailure,
+} from "./shared-sign-in-proxy.js";
 import { bindLocalTaskOwnerScope } from "./task-owner-binding.js";
 import { taskOwnerScope } from "../../shared/task-owner.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -207,6 +214,8 @@ type LocalAuthorizeBatchSuccess = {
   /** Absent: the person's own sign-in. */
   oauthAccountKind?: "shared" | "uploaded";
   oauthAccountUploaded?: boolean;
+  /** Set when the token stays in MCPJam; see `shared-sign-in-proxy.ts`. */
+  oauthDelivery?: "hosted_proxy";
   /** The account `oauthAccessToken` came from, pinned for refresh. */
   oauthCredentialId?: string;
   /** Why there is no token, when the backend can say; see `local-oauth-refusal.ts`. */
@@ -1483,6 +1492,12 @@ export async function resolveLocalServerForConnect(
     );
   }
   const useOAuth = effectiveAuth === "oauth";
+  // A shared account's token stays in MCPJam, so there is none to refresh, and
+  // the hosted app adds the server's stored headers too.
+  const proxied =
+    result.serverConfig.transportType === "http" &&
+    effectiveAuth !== "xaa" &&
+    isHostedProxied(result.oauthDelivery);
   // Track the access token we'll hand to `toMCPServerConfig`. Starts from
   // whatever `authorize-batch-local` returned, but for hosted-OAuth servers
   // we fall back to a server-side refresh — same `force-refresh` endpoint
@@ -1505,7 +1520,8 @@ export async function resolveLocalServerForConnect(
       : null;
   // A token the backend refused to release (policy, local runs not allowed,
   // a moved server) is answered here; a refresh would only be refused again.
-  if ((useOAuth || effectiveAuth === "discover") && !resolvedOauthAccessToken) {
+  const needsToken = !resolvedOauthAccessToken && !proxied;
+  if ((useOAuth || effectiveAuth === "discover") && needsToken) {
     const refusal = oauthRefusalFromAuthorize(result, {
       serverId,
       serverName: options?.serverDisplayName ?? serverId,
@@ -1516,7 +1532,7 @@ export async function resolveLocalServerForConnect(
     });
     if (refusal) throw refusal;
   }
-  if (useOAuth && !resolvedOauthAccessToken) {
+  if (useOAuth && needsToken) {
     const displayName = options?.serverDisplayName ?? serverId;
     try {
       resolvedOauthAccessToken =
@@ -1564,7 +1580,7 @@ export async function resolveLocalServerForConnect(
   // helper isn't even configured (CONVEX_HTTP_URL unset throws a 500) — in
   // both cases the right move is to just try the server bare; if it actually
   // needs auth, the connect 401s and the tagged error escalates client-side.
-  if (effectiveAuth === "discover" && !resolvedOauthAccessToken) {
+  if (effectiveAuth === "discover" && needsToken) {
     try {
       resolvedOauthAccessToken =
         await refreshHostedOAuthAccessTokenWithLocalFallback(
@@ -1687,17 +1703,19 @@ export async function resolveLocalServerForConnect(
   }
 
   localCheckScope.getStore()?.throwIfAborted();
-  result = await applyLocalRuntimeResolution(result, {
-    bearerToken,
-    projectId,
-    serverId,
-    // /api/mcp managers register servers under their display name — the same
-    // key `releasePluginLease` gets on the disconnect route and on connect
-    // failure — so the lease binds to it here.
-    managerKey: options?.serverDisplayName ?? serverId,
-    onPluginLease: options?.onPluginLease,
-    serverDisplayName: options?.serverDisplayName,
-  });
+  if (!proxied) {
+    result = await applyLocalRuntimeResolution(result, {
+      bearerToken,
+      projectId,
+      serverId,
+      // /api/mcp managers register servers under their display name — the same
+      // key `releasePluginLease` gets on the disconnect route and on connect
+      // failure — so the lease binds to it here.
+      managerKey: options?.serverDisplayName ?? serverId,
+      onPluginLease: options?.onPluginLease,
+      serverDisplayName: options?.serverDisplayName,
+    });
+  }
 
   const serverName = options?.serverDisplayName ?? serverId;
   // Pinned to the account that answered, so a refresh never lands on
@@ -1752,6 +1770,17 @@ export async function resolveLocalServerForConnect(
     xaaUnauthorizedHandler,
     xaaPolicy,
   });
+  if (proxied) {
+    return {
+      config: pointAtSharedProxy(
+        config as HttpServerConfig,
+        { projectId, serverId, serverName, connectionId },
+        bearerToken,
+      ),
+      authorizeResult: result,
+      effectiveAuth,
+    };
+  }
   // A mock's saved address is a placeholder: dial the mock route as this caller.
   return {
     config:
@@ -2133,12 +2162,14 @@ async function executeLocalServerConnectAttempt(
   }
 
   signal.throwIfAborted();
-  const moved = await refuseMovedDeliveredToken(
-    mcpClientManager,
-    serverDisplayName,
-    resolved,
-    { serverId, serverName: serverDisplayName },
-  );
+  const moved = isSharedProxyConnection(resolved.config)
+    ? undefined
+    : await refuseMovedDeliveredToken(
+        mcpClientManager,
+        serverDisplayName,
+        resolved,
+        { serverId, serverName: serverDisplayName },
+      );
   if (moved) return respondWithLocalRouteError(c, moved);
   registerLocalConnectionScope(mcpClientManager, serverDisplayName, {
     serverId,
@@ -2210,6 +2241,8 @@ async function executeLocalServerConnectAttempt(
     // envelope: tag it oauthRequired so the client escalates into the
     // interactive OAuth flow. Explicit "none" servers get a hint instead —
     // the user chose unauthenticated, so nothing auto-escalates.
+    const proxyFailure = sharedProxyFailure(error);
+    if (proxyFailure) return respondWithLocalRouteError(c, proxyFailure);
     if (error instanceof WebRouteError && (credentialFailureMessage(error) || error.details?.oauthRequired === true)) {
       return respondWithLocalRouteError(c, error);
     }
@@ -2298,26 +2331,40 @@ async function executeLocalServerConnectAttempt(
   const connected = [];
   for (const [index, account] of accounts.entries()) {
     signal.throwIfAborted();
+    const proxied = isHostedProxied(account.delivery);
     if (
-      !account.accessToken ||
+      (!account.accessToken && !proxied) ||
       account.needsReauth ||
       !("url" in connectConfig)
     )
       continue;
     const key = connectionKey(serverDisplayName, account.connectionId, false);
-    const headers = new Headers(connectConfig.requestInit?.headers);
-    headers.set("Authorization", `Bearer ${account.accessToken}`);
+    const headers = new Headers(
+      proxied ? undefined : connectConfig.requestInit?.headers,
+    );
+    if (!proxied) headers.set("Authorization", `Bearer ${account.accessToken}`);
     registerLocalMrtrCollector(mcpClientManager, key);
     try {
-      const delivered = deliveredAccountFields({
-        manager: mcpClientManager,
-        key,
-        baseKey: serverDisplayName,
-        url: (connectConfig as HttpServerConfig).url,
-        account,
-        stored: resolved.authorizeResult.credentialBinding,
-        target: { serverId, serverName: serverDisplayName },
-      });
+      const delivered = proxied
+        ? pointAtSharedProxy(
+            connectConfig as HttpServerConfig,
+            {
+              projectId,
+              serverId,
+              serverName: serverDisplayName,
+              connectionId: account.connectionId,
+            },
+            bearer,
+          )
+        : deliveredAccountFields({
+            manager: mcpClientManager,
+            key,
+            baseKey: serverDisplayName,
+            url: (connectConfig as HttpServerConfig).url,
+            account,
+            stored: resolved.authorizeResult.credentialBinding,
+            target: { serverId, serverName: serverDisplayName },
+          });
       // Under the account's own key, which a tunnel can name too.
       recordDeliveredAccountKind(mcpClientManager, key, {
         config: delivered,
@@ -2346,7 +2393,7 @@ async function executeLocalServerConnectAttempt(
           ...(connectConfig as HttpServerConfig),
           requestInit: { ...connectConfig.requestInit, headers },
           ...delivered,
-          onUnauthorized: registeringDeliveredToken(buildHostedOAuthUnauthorizedHandler({
+          onUnauthorized: proxied ? undefined : registeringDeliveredToken(buildHostedOAuthUnauthorizedHandler({
             bearerToken: bearer,
             projectId,
             serverId,
@@ -2419,7 +2466,7 @@ async function executeLocalServerConnectAttempt(
     managerKey: serverDisplayName,
     manager: mcpClientManager,
     convexBearer: bearer,
-    serverUrl: "url" in connectConfig ? String(connectConfig.url) : undefined,
+    serverUrl: serverAddressOf(connectConfig),
     canvasRollout,
     accountKey: resolved.authorizeResult.oauthCredentialId,
     oauthFlow: params.oauthFlowSummary,

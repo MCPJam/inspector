@@ -40,6 +40,7 @@ import swarmGenerate from "./swarm-generate.js";
 import { harnessForwardingApprovals } from "./harness-forwarding.js";
 import { harnessWidgets } from "./harness-widget.js";
 import { harnessMcp } from "./harness-mcp.js";
+import sharedSignInProxy from "./shared-sign-in-proxy.js";
 import mockMcp, { mockDoorMiddleware } from "./mock-mcp.js";
 import { registerMockInProcessHandler } from "../../services/mock/registry.js";
 import { inProcessMockHandler } from "../../services/mock/route.js";
@@ -344,6 +345,8 @@ web.use("/harness-forwarding/*", bearerAuthMiddleware, denyGuests("Forwarding ap
 web.route("/harness-forwarding", harnessWidgets);
 web.route("/harness-forwarding", harnessForwardingApprovals);
 web.route("/harness-mcp", harnessMcp);
+// Brings its own bearer middleware and limit; see the note in the router.
+web.route("/shared-mcp", sharedSignInProxy);
 web.route("/mock-mcp", mockMcp);
 // MCPJam's own dialers call a mock in process through this handler (hosted,
 // `npx` and the desktop app all mount this router).

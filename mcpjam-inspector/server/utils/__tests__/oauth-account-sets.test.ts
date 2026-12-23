@@ -51,6 +51,35 @@ function group(
   });
 }
 
+describe("an account whose token stays in MCPJam", () => {
+  const proxied = {
+    oauthAccessToken: null,
+    oauthDelivery: "hosted_proxy" as const,
+    oauthConnections: [
+      {
+        connectionId: DUMMY,
+        label: "Dummy",
+        isDefault: false,
+        delivery: "hosted_proxy" as const,
+      },
+    ],
+  };
+
+  it("can be chosen without a token", () => {
+    expect(group([DUMMY], authorized(proxied))).toMatchObject([
+      { connectionId: DUMMY },
+    ]);
+  });
+
+  it("isn't used when the backend didn't apply the choice", () => {
+    expect(
+      refusal(() =>
+        group([DUMMY], authorized({ ...proxied, oauthAccountSet: undefined })),
+      ),
+    ).toContain("couldn't confirm which Asana account");
+  });
+});
+
 function refusal(run: () => unknown): string {
   try {
     run();
