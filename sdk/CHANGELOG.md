@@ -1,5 +1,15 @@
 # `@mcpjam/sdk` changelog
 
+## 12.9.0
+
+### Minor Changes
+
+- [#9355](https://github.com/MCPJam/inspector/pull/9355) [`b1fe028`](https://github.com/MCPJam/inspector/commit/b1fe0284d1b7f73a4a6c5036542ecaf727af6d2b) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add opt-in `--upload` and TTY confirmation prompt to `mcpjam test` (bound strictly to the suite file's `suite.id`), and remove internal identifiers and raw JSON dumps from local HTML eval reports.
+
+### Patch Changes
+
+- [#9626](https://github.com/MCPJam/inspector/pull/9626) [`2061596`](https://github.com/MCPJam/inspector/commit/20615961c348d5b621814eec0c8900ebffd45a57) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Choose a saved account by ID or name for one tool call without changing the default. Resuming a stopped suite through the API keeps its one-off account unless you choose another.
+
 ## 12.8.0
 
 ### Minor Changes
