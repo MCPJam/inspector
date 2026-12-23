@@ -129,7 +129,7 @@ describe("ConnectionAccountsSection", () => {
       loaded: true,
     });
     mount();
-    expect(names()).toEqual(["Manage Account 1", "Manage Account 2: Default"]);
+    expect(names()).toEqual(["Manage Account 2: Default", "Manage Account 1"]);
   });
 
   it("names accounts by their stored numbers after one is removed", () => {
@@ -639,15 +639,19 @@ describe("ConnectionAccountsSection", () => {
       );
     });
 
-    it("keeps the first share as Default when another share appears first in the list", () => {
+    it("pins the automatic default first and preserves the order of the other rows", () => {
       show(
         [
           { ...personal, access: "shared", isDefault: false },
           { ...support, access: "shared", isDefault: true, automaticDefault: true },
+          { ...personal, connectionId: "c", label: "Home", isDefault: false },
         ],
         false,
       );
-      expect(screen.getByRole("button", { name: /Manage Support.*Default/ })).toBeTruthy();
+      const menus = screen.getAllByRole("button", { name: /^Manage / });
+      expect(menus[0]).toHaveAccessibleName(/Manage Support.*Default/);
+      expect(menus[1]).toHaveAccessibleName(/Manage Work/);
+      expect(menus[2]).toHaveAccessibleName(/Manage Home/);
       expect(screen.queryByText(/choose Set as default/)).toBeNull();
       expect(mocks.update).not.toHaveBeenCalled();
     });

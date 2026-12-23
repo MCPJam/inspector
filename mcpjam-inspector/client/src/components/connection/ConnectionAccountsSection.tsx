@@ -272,6 +272,10 @@ export function ConnectionAccountsList({
 }) {
   const perAccount = connections.some((row) => row.access !== undefined);
   const projectOnly = shared && !perAccount;
+  // Keep the original index for unnamed accounts and confirmation labels.
+  const rows = Array.from(connections.entries()).sort(
+    ([, a], [, b]) => Number(b.isDefault) - Number(a.isDefault),
+  );
   const needsDefault =
     perAccount &&
     !connections.some((row) => row.isDefault) &&
@@ -366,7 +370,7 @@ export function ConnectionAccountsList({
       )}
 
       <div className="space-y-1">
-        {connections.map((connection, index) => {
+        {rows.map(([index, connection]) => {
           // The user's name for the account, else the server's, else its
           // stored number: one name per account, the same as chat's.
           const identity = connectionLabel(connection, index);
