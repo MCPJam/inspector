@@ -4674,6 +4674,55 @@ describe("mcpjam-stream-handler", () => {
         expect(turnFinish().finishReason).toBe("length");
       });
 
+      it("appends a summary-only instruction and non-continuation limit note for scenario turns (HB-11)", async () => {
+        vi.mocked(executeToolCallsFromMessages).mockClear();
+        vi.mocked(hasUnresolvedToolCalls).mockReturnValue(true);
+        (global.fetch as any).mockResolvedValueOnce(
+          createSseResponse([
+            {
+              type: "tool-input-available",
+              toolCallId: "call-scenario-final-1",
+              toolName: "list_products",
+              input: {},
+            },
+            {
+              type: "finish",
+              finishReason: "tool-calls",
+              totalUsage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
+            },
+          ]),
+        );
+
+        const liveTextDeltas: string[] = [];
+        await runAtStep(5, {
+          maxSteps: 6,
+          modelId: "anthropic/claude-sonnet-4-6",
+          provider: "anthropic",
+          hostStyle: "mcpjam",
+          sourceType: "scenario",
+          onLiveTextDelta: (delta) => liveTextDeltas.push(delta),
+          tools: {
+            list_products: {
+              description: "List catalog products",
+              execute: vi.fn(),
+            },
+          } as any,
+        });
+
+        expect(sentBodies()).toHaveLength(1);
+        const sentMessages = JSON.parse(sentBodies()[0].messages);
+        const trailing = sentMessages[sentMessages.length - 1];
+        expect(trailing.role).toBe("user");
+        expect(trailing.content).toMatch(/final step/i);
+        expect(trailing.content).toMatch(/do not ask/i);
+
+        expect(executeToolCallsFromMessages).not.toHaveBeenCalled();
+        expect(liveTextDeltas).toHaveLength(1);
+        expect(liveTextDeltas[0]).not.toBe(STEP_LIMIT_NOTE);
+        expect(liveTextDeltas[0]).not.toMatch(/send a message to continue/i);
+        expect(turnFinish().finishReason).toBe("length");
+      });
+
       it("does not append the final-step instruction for emulated hosts, non-Claude models, /stream/org, earlier steps, or explicit toolChoice (HB-11)", async () => {
         const cases: Array<{
           label: string;

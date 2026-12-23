@@ -27,11 +27,13 @@ export function resolveFinalStepInstruction(args: {
   if (args.hostStyle !== "mcpjam") return undefined;
   if (!isClaudeModel(args.modelId, args.provider)) return undefined;
   if ((args.endpointPath ?? "/stream") === "/stream/org") return undefined;
-  return args.sourceType === "swarm"
-    ? FINAL_STEP_SWARM_INSTRUCTION
-    : FINAL_STEP_CHAT_INSTRUCTION;
+  return args.sourceType === "direct"
+    ? FINAL_STEP_CHAT_INSTRUCTION
+    : FINAL_STEP_SWARM_INSTRUCTION;
 }
 
 export function resolveStepLimitNote(sourceType?: string): string {
-  return sourceType === "swarm" ? SWARM_STEP_LIMIT_NOTE : STEP_LIMIT_NOTE;
+  return sourceType === "swarm" || sourceType === "scenario"
+    ? SWARM_STEP_LIMIT_NOTE
+    : STEP_LIMIT_NOTE;
 }

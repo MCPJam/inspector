@@ -79,7 +79,7 @@ export type RunAssistantTurnStreamSink = "ui" | "none";
 export type RunAssistantTurnPersistMode = "handler" | "caller";
 
 export interface RunAssistantTurnOptions
-  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext">,
+  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext" | "hostStyle">,
     EvalHarnessTurnOptions,
     WebTurnOptions,
     HostedTurnOptions {
@@ -276,7 +276,6 @@ export interface RunAssistantTurnOptions
    */
   journeyRunId?: MCPJamHandlerOptions["journeyRunId"];
   hostId?: MCPJamHandlerOptions["hostId"];
-  hostStyle?: MCPJamHandlerOptions["hostStyle"];
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
@@ -534,8 +533,12 @@ function buildHandlerOptions(
     ...evalHarnessTurnOptionsFrom(opts),
     toolTraceContext: opts.toolTraceContext,
     ...webTurnOptions(opts),
-    ...(opts.onHarnessEvidenceDecision ? { onHarnessEvidenceDecision: opts.onHarnessEvidenceDecision } : {}),
-    ...(opts.harnessToolPolicy ? { harnessToolPolicy: opts.harnessToolPolicy } : {}),
+    ...(opts.onHarnessEvidenceDecision
+      ? { onHarnessEvidenceDecision: opts.onHarnessEvidenceDecision }
+      : {}),
+    ...(opts.harnessToolPolicy
+      ? { harnessToolPolicy: opts.harnessToolPolicy }
+      : {}),
     onHarnessPolicyBlocks: opts.onHarnessPolicyBlocks,
     toolCallTimeoutForServer: opts.toolCallTimeoutForServer,
     onBoxSkillsWritten: opts.onBoxSkillsWritten,
