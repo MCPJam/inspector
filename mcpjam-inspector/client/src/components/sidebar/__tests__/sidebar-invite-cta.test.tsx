@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MCPSidebar } from "@/components/mcp-sidebar";
 
 const mockUseConvexAuth = vi.fn();
@@ -474,7 +474,20 @@ describe("MCPSidebar — one left margin down the rail", () => {
   });
 });
 
+function stubDesktop() {
+  vi.stubGlobal("isElectron", true);
+}
+
 describe("sidebar update pill", () => {
+  beforeEach(stubDesktop);
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the desktop update status out of the web sidebar", () => {
+    vi.stubGlobal("isElectron", false);
+    renderSidebar();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockUpdateState.status = { kind: "idle" };
@@ -591,6 +604,9 @@ describe("sidebar update pill", () => {
 });
 
 describe("sidebar update recovery", () => {
+  beforeEach(stubDesktop);
+  afterEach(() => vi.unstubAllGlobals());
+
   it("shows recovery without allowing another update click", () => {
     mockUpdateState.status = { kind: "recovering", attemptId: "attempt-1" };
     mockUpdateState.restartAndInstall.mockClear();
@@ -605,6 +621,9 @@ describe("sidebar update recovery", () => {
 });
 
 describe("sidebar download actions", () => {
+  beforeEach(stubDesktop);
+  afterEach(() => vi.unstubAllGlobals());
+
   it.each([
     ["retry-download", "Retry download"],
     ["relaunch-retry", "Relaunch to retry"],

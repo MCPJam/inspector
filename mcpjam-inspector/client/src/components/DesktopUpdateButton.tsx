@@ -29,6 +29,7 @@ export function DesktopUpdateButton({
     retryUpdate,
     restartAndInstall,
   } = useUpdateNotification();
+  if (!window.isElectron) return null;
 
   const collapsed = layout === "collapsed";
   const busy =
