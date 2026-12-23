@@ -306,6 +306,30 @@ describe("eval launch server preflight", () => {
       });
     });
 
+    it.each([
+      { explicit: true, serverNames: ["stateless"], name: "stateless" },
+      { explicit: true, serverNames: undefined, name: "s1" },
+      { explicit: false, serverNames: ["stateless"], name: "stateless" },
+    ])("sends the $name binding to Convex only for an explicit resume target ($explicit)", async ({ explicit, serverNames, name }) => {
+      mocks.mutation.mockImplementation(async (name: string) =>
+        name === "testSuites:startTestSuiteRun"
+          ? { runId: "run-1", testCases: [], deduped: true, status: "running" }
+          : null,
+      );
+      await launch(manager({ status: "connected", listTools: async () => ({ tools: [] }) }), {
+        resumeFromRunId: "run-stopped",
+        resumeServerOverride: explicit,
+        serverNames,
+      });
+
+      const start = mocks.mutation.mock.calls.find(([name]) => name === "testSuites:startTestSuiteRun");
+      expect(start?.[1].resumeFromRunId).toBe("run-stopped");
+      expect(start?.[1].environmentOverride).toEqual(explicit ? {
+        servers: [name],
+        serverBindings: [{ serverName: name, projectServerId: "s1" }],
+      } : undefined);
+    });
+
     it("counts only the source run's unfinished cases", async () => {
       const failure = await launch(disconnected(), {
         resumeFromRunId: "run-stopped",

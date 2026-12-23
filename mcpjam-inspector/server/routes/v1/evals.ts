@@ -4437,6 +4437,7 @@ async function launchEvalRun(params: {
     matchOptionsOverride?: MatchOptionsInput;
   };
   suiteRerun: boolean;
+  resumeServerOverride?: boolean;
   accountSource?: { runId?: string; caseIds?: string[] };
   environmentId: string | undefined;
   environmentLaunch: ResolvedEnvironmentForLaunch | undefined;
@@ -4598,6 +4599,7 @@ async function launchEvalRun(params: {
   try {
     prepared = await prepareEvalRun(manager, {
       ...(body as any),
+      ...(params.resumeServerOverride ? { resumeServerOverride: true } : {}),
       // Public → internal match-option vocabulary, resolved at the boundary so
       // nothing downstream learns there were ever two.
       ...(body.matchOptionsOverride !== undefined
@@ -4916,6 +4918,11 @@ async function launchSingle(
   // Only a reviewed pair carries a renewing identity past the request.
   const convexAuthToken = await getConvexBearerForRequest(c);
 
+  // Capture caller intent before resumeTargetFor fills in omitted servers.
+  const resumeServerOverride = Boolean(
+    body.resumeFromRunId && body.serverIds?.length && !body.namedHostId,
+  );
+
   // A resume that names no target runs where the stopped run ran. Picked from
   // the source run so this route neither refuses a multi-environment suite nor
   // connects, and sends, an attachment the stopped run never used.
@@ -5078,6 +5085,7 @@ async function launchSingle(
       hostConfig: runHostConfig,
       hostAttachments,
       launchContext: readLaunchContext(c),
+      resumeServerOverride,
       body: reviewed ? { ...body, caseIds: reviewed.caseIds, iterationOverride: reviewed.repetitions } : body,
       suiteRerun,
       environmentId,

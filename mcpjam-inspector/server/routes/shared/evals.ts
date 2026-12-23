@@ -723,6 +723,7 @@ type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
   convexAuthToken: RunBearer;
   sharedSkillBearer?: string;
   manualSkills?: ManualSkills;
+  resumeServerOverride?: boolean;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -3038,8 +3039,15 @@ export async function prepareEvalRun(
     convexClient,
     ...(experiment ? { experiment } : {}),
     ...(request.manualSkills ? { manualSkills: request.manualSkills, manualStartClient } : {}),
-    ...(experiment && !environmentId ? {
-      environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
+    ...((experiment || request.resumeServerOverride) && !environmentId ? {
+      environmentOverride: buildPersistedSuiteEnvironment({
+        resolvedServerIds,
+        persistedServerRefs,
+        // Convex scopes inherited accounts to bindings, even for ID-only calls.
+        serverNames: request.resumeServerOverride && serverNames?.length !== resolvedServerIds.length
+          ? resolvedServerIds
+          : serverNames,
+      }),
     } : {}),
     suiteId: resolvedSuiteId,
     notes,
