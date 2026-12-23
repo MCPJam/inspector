@@ -10,7 +10,6 @@ export type SuiteAccount = {
   access?: OAuthConnection["access"];
   name: string;
   isDefault: boolean;
-  automaticDefault?: boolean;
   needsReauth: boolean;
 };
 

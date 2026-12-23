@@ -1,7 +1,12 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@mcpjam/design-system/badge";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
+import { useProjectMembers, type ProjectMember } from "@/hooks/useProjects";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -87,11 +92,7 @@ function captionOf(
   return (
     [
       serverIdentityOf(connection, name),
-      connection.automaticDefault
-        ? "Selected automatically"
-        : connection.isDefault
-          ? "Default"
-          : null,
+      connection.isDefault ? "Default" : null,
       connection.access && connection.access !== "personal"
         ? connection.localDeliveryAllowed
           ? "Local runs allowed"
@@ -161,10 +162,17 @@ export function ConnectionAccountsSection({
   const sharing = useSignInSharing({ projectId, serverId, enabled });
   const { connections, shared, localDeliveryAllowed, loaded, error, refetch } =
     useHostedOAuthConnections(projectId, serverId, enabled);
+  const { activeMembers } = useProjectMembers({
+    projectId: projectId ?? null,
+    isAuthenticated:
+      enabled &&
+      connections.some((row) => !!row.access && row.access !== "personal"),
+  });
   if (!enabled || !projectId || !serverId) return null;
   return (
     <ConnectionAccountsList
       key={serverId}
+      members={activeMembers.filter((member) => member.hasAccess)}
       connections={connections}
       shared={loaded ? shared : undefined}
       error={error}
@@ -190,8 +198,46 @@ export function ConnectionAccountsSection({
   );
 }
 
+function AccountAudience({
+  members,
+  identity,
+  access,
+}: {
+  members: ProjectMember[];
+  identity: string;
+  access: string;
+}) {
+  const count = `${members.length} ${members.length === 1 ? "member" : "members"}`;
+  return (
+    <Popover>
+      <PopoverTrigger
+        type="button"
+        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`${identity}, ${access}, ${count}. View members`}
+      >
+        <Users aria-hidden className="size-3.5" />
+        {count}
+      </PopoverTrigger>
+      <PopoverContent align="start" aria-label={`Who can use ${identity}`}>
+        <p className="text-sm font-medium">{access}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Everyone in this project can use this account.
+        </p>
+        <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto text-sm">
+          {members.map((member) => (
+            <li key={member._id} className="break-words">
+              {member.user?.name || member.email}
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /** Web clients and older backends still use the list-wide sharing state. */
 export function ConnectionAccountsList({
+  members = [],
   connections,
   shared,
   error,
@@ -206,6 +252,7 @@ export function ConnectionAccountsList({
   terms = SERVER_ACCOUNT_TERMS,
   limit = SERVER_ACCOUNT_LIMIT,
 }: {
+  members?: ProjectMember[];
   connections: OAuthConnection[];
   /** Undefined until the server's list answers. */
   shared: boolean | undefined;
@@ -380,32 +427,33 @@ export function ConnectionAccountsList({
                   />
                 ) : (
                   <>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <p className="truncate text-sm text-foreground">
-                        {identity}
-                      </p>
-                      {access && (
-                        <Badge
-                          variant={
-                            connection.access === "personal"
-                              ? "outline"
-                              : "secondary"
-                          }
-                        >
-                          {access}
-                        </Badge>
-                      )}
-                    </div>
-                    {connection.needsReauth ? (
-                      <p className="truncate text-xs text-destructive">
-                        {terms.needsReauth}
-                      </p>
-                    ) : (
-                      caption && (
-                        <p className="truncate text-xs text-muted-foreground">
-                          {caption}
-                        </p>
-                      )
+                    <p className="truncate text-sm text-foreground">
+                      {identity}
+                    </p>
+                    {(access || caption || connection.needsReauth) && (
+                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        {access &&
+                          (connection.access !== "personal" &&
+                          members.length > 0 ? (
+                            <AccountAudience
+                              members={members}
+                              identity={identity}
+                              access={access}
+                            />
+                          ) : (
+                            <span className="shrink-0">{access}</span>
+                          ))}
+                        {access && (caption || connection.needsReauth) && (
+                          <span aria-hidden>·</span>
+                        )}
+                        {connection.needsReauth ? (
+                          <span className="truncate text-destructive">
+                            {terms.needsReauth}
+                          </span>
+                        ) : (
+                          caption && <span className="truncate">{caption}</span>
+                        )}
+                      </div>
                     )}
                   </>
                 )}

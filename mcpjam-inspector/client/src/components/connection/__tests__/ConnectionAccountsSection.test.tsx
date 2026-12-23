@@ -22,6 +22,15 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: mocks.toast }));
+vi.mock("@/hooks/useProjects", () => ({
+  useProjectMembers: () => ({
+    activeMembers: [
+      { _id: "1", user: { name: "Avery" }, hasAccess: true },
+      { _id: "2", email: "sam@example.com", hasAccess: true },
+      { _id: "3", email: "removed@example.com", hasAccess: false },
+    ],
+  }),
+}));
 vi.mock("@/hooks/use-hosted-oauth-connections", () => ({
   useHostedOAuthConnections: mocks.hook,
 }));
@@ -503,7 +512,15 @@ describe("ConnectionAccountsSection", () => {
       const user = userEvent.setup();
       const onSwitch = show([personal, support]);
       expect(screen.getByText("Personal")).toBeTruthy();
-      expect(screen.getByText("Shared by you")).toBeTruthy();
+      await user.click(
+        screen.getByRole("button", {
+          name: /Support, Shared by you, 2 members/,
+        }),
+      );
+      expect(screen.getByText("Avery")).toBeTruthy();
+      expect(screen.getByText("sam@example.com")).toBeTruthy();
+      expect(screen.queryByText("removed@example.com")).toBeNull();
+      await user.keyboard("{Escape}");
       expect(screen.getByText("Hosted only")).toBeTruthy();
       expect(screen.queryByRole("switch")).toBeNull();
       await user.click(
@@ -554,7 +571,11 @@ describe("ConnectionAccountsSection", () => {
           [personal, { ...support, access: "shared" }],
           isAdmin,
         );
-        expect(screen.getByText("Shared with project")).toBeTruthy();
+        expect(
+          screen.getByRole("button", {
+            name: /Support, Shared with project, 2 members/,
+          }),
+        ).toBeTruthy();
         expect(
           screen.getByRole("button", { name: /Connect another account/ }),
         ).toBeEnabled();
@@ -588,7 +609,7 @@ describe("ConnectionAccountsSection", () => {
       ).toBeNull();
     });
 
-    it("lets a member save an automatic selection without prompting", async () => {
+    it("labels the first share Default and lets a member save it explicitly", async () => {
       const user = userEvent.setup();
       show(
         [
@@ -601,7 +622,8 @@ describe("ConnectionAccountsSection", () => {
         ],
         false,
       );
-      expect(screen.getByText(/Selected automatically/)).toBeTruthy();
+      expect(screen.getByText(/Default/)).toBeTruthy();
+      expect(screen.queryByText(/Selected automatically/)).toBeNull();
       expect(screen.queryByText(/choose Set as default/)).toBeNull();
       expect(mocks.update).not.toHaveBeenCalled();
       await user.click(screen.getByRole("button", { name: /Manage Support/ }));
@@ -617,15 +639,16 @@ describe("ConnectionAccountsSection", () => {
       );
     });
 
-    it("asks for a choice when two shares are available without a default", () => {
+    it("keeps the first share as Default when another share appears first in the list", () => {
       show(
         [
-          { ...support, access: "shared" },
           { ...personal, access: "shared", isDefault: false },
+          { ...support, access: "shared", isDefault: true, automaticDefault: true },
         ],
         false,
       );
-      expect(screen.getByText(/choose Set as default/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: /Manage Support.*Default/ })).toBeTruthy();
+      expect(screen.queryByText(/choose Set as default/)).toBeNull();
       expect(mocks.update).not.toHaveBeenCalled();
     });
 

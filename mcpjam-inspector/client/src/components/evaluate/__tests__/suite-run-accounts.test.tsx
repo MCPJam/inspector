@@ -202,13 +202,13 @@ describe("the Runs as line", () => {
 });
 
 describe("the Set up run account checks", () => {
-  it("allows a run with the only shared account selected automatically", () => {
+  it("allows a run with the first shared account as Default even when listed second", () => {
     state.view = {
       servers: [{
         serverId: "srv-asana",
         mode: "shared",
         managed: true,
-        accounts: [{ ...live, access: "shared", automaticDefault: true }],
+        accounts: [{ ...dummy, access: "shared" }, { ...live, access: "shared" }],
         chosen: null,
       }],
       scheduleOwners: [],
@@ -219,10 +219,10 @@ describe("the Set up run account checks", () => {
     renderSheet({ ...emptyPreflight, ...result.current });
     expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
     expect(screen.getByRole("button", { name: /Asana account: Live/ }))
-      .toHaveTextContent("(automatic)");
+      .toHaveTextContent("(Default)");
   });
 
-  it("waits for a choice between shares without a default", async () => {
+  it("waits for a replacement if the saved default is unavailable", async () => {
     state.view = {
       servers: [{
         serverId: "srv-asana",

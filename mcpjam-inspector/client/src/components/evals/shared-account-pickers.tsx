@@ -43,12 +43,10 @@ function inheritFor(server: SuiteAccountsServer, suiteAccount?: string, editing 
   const fallback = server.accounts.find((account) => account.isDefault);
   return fallback
     ? {
-        label: fallback.automaticDefault
-          ? `Selected automatically · ${fallback.name}`
-          : `Your default · ${fallback.name}`,
+        label: `Default · ${fallback.name}`,
         accountName: fallback.name,
         access: fallback.access,
-        note: fallback.automaticDefault ? "(automatic)" : "(your default)",
+        note: "(Default)",
       }
     : undefined;
 }
