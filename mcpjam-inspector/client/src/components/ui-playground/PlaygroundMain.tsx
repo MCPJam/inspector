@@ -8212,7 +8212,10 @@ export function PlaygroundMain({
                     ) : null
                   }
                   chatInputSlot={
-                    <ChatInput {...sharedChatInputProps} hasMessages={false} />
+                    <>
+                      {topupResendBanner}
+                      <ChatInput {...sharedChatInputProps} hasMessages={false} />
+                    </>
                   }
                 />
               ) : null}
@@ -8237,7 +8240,10 @@ export function PlaygroundMain({
                   }
                   onStarterPrompt={handleStarterPrompt}
                   chatInputSlot={
-                    <ChatInput {...sharedChatInputProps} hasMessages={false} />
+                    <>
+                      {topupResendBanner}
+                      <ChatInput {...sharedChatInputProps} hasMessages={false} />
+                    </>
                   }
                 />
               ) : null}
@@ -8588,6 +8594,7 @@ export function PlaygroundMain({
                   <div className="shrink-0 border-t border-border bg-background/80 backdrop-blur-sm">
                     {!isAuthLoading ? (
                       <div className="w-full p-4">
+                        {topupResendBanner}
                         {repeatPromptTip}
                         <ChatInput
                           {...sharedChatInputProps}
