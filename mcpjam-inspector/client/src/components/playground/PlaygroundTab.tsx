@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/resizable";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import { CollapsedPanelStrip } from "@/components/ui/collapsed-panel-strip";
+import { usePanelFloor } from "@/components/playground/use-panel-floor";
 import { PlaygroundRightRail } from "@/components/playground/PlaygroundRightRail";
 import { ExtensionWorkspaceProvider } from "@/components/host-workspace/ExtensionWorkspaceProvider";
 import {
@@ -369,6 +370,8 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
           localBrowserRunning,
         })));
   const showBrowser = browserOpen && canBrowse;
+  const panelCount = (isLeftRailVisible && !isMobile ? 1 : 0) + (showBrowser ? 3 : 2);
+  const centerFloor = usePanelFloor(browserExpanded && showBrowser ? 0 : showBrowser ? 15 : 40, panelCount);
 
   // The browser takes its room from the Sessions rail, ONCE. Doing it on every
   // reopen would fight a person who deliberately put the rail back — which is
@@ -584,6 +587,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
         <ResizablePanelGroup
           direction="horizontal"
           className="min-h-0 flex-1"
+          onLayout={centerFloor.onLayout}
           // Under the open phone drawer, out of reach of Tab and a screen
           // reader alike.
           inert={leftDrawerOpen}
@@ -631,19 +635,15 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
           <ResizablePanel
             id="playground-center"
             order={2}
-            // The floor drops once a browser is beside it. 40% of
-            // the workspace for chat and 60% for the browser do not
-            // both fit, and the panel group answers an impossible
-            // set of constraints by ignoring the sizes it was
-            // given — so the browser opened at whatever was left
-            // rather than at the size it asked for.
-            // ZERO WHILE EXPANDED, and the reason is arithmetic:
-            // the browser panel asks for 100 and the group enforces
-            // every panel's minimum, so a floor of 15 here left the
-            // browser clamped to 85 — with chat hidden by CSS
-            // rather than unmounted, that 15% was an unusable gap
-            // beside a browser that was supposed to fill the space.
-            minSize={browserExpanded ? 0 : showBrowser ? 15 : 40}
+            // The floor drops once a browser is beside it: 40% for
+            // chat and 60% for the browser don't both fit, and the
+            // group answers impossible constraints by ignoring the
+            // sizes it was given. ZERO WHILE EXPANDED: the browser
+            // asks for 100 and the group enforces every minimum, so
+            // a floor of 15 left an unusable gap beside it (chat is
+            // hidden by CSS, not unmounted). Raised only once the
+            // group's layout drops the closed browser (`usePanelFloor`).
+            minSize={centerFloor.floor}
             inert={coveredBySidePanel}
             className={cn(
               "min-h-0 min-w-0 overflow-hidden",

@@ -324,8 +324,8 @@ export function webError(
     });
   }
   // A hosted 500 INTERNAL_ERROR answers with a generic sentence and the
-  // request id (MJ-020, MJ-021). The message stashed above is what the request
-  // log keeps.
+  // request id (MJ-020, MJ-021). The strict log row drops the message stashed
+  // above, so only the id joins the two (see `hosted-internal-error.ts`).
   const view = internalErrorResponseView(c, status, code, {
     message,
     details,

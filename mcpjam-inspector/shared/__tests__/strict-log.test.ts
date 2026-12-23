@@ -28,6 +28,17 @@ describe("strict log boundary", () => {
       expect(row.setupReason).toBe(setupReason);
     },
   );
+  // A hosted 500's own message reaches neither the response nor this row; only
+  // the request id joins the two (`server/routes/web/hosted-internal-error.ts`).
+  it("keeps a failed request's code but not its message", () => {
+    const row = buildStrictLogRow("http.request.failed", {}, {
+      statusCode: 500,
+      errorCode: "INTERNAL_ERROR",
+      errorMessage: "PRIVATE_SENTINEL",
+    });
+    expect(row).toMatchObject({ errorCode: "INTERNAL_ERROR" });
+    expect(JSON.stringify(row)).not.toContain("PRIVATE_SENTINEL");
+  });
   it("omits arbitrary text from the swarm setup reason", () => {
     const row = buildLegacyLogRow(
       "[swarm.runner] target worker failed; finalizing its attempts",

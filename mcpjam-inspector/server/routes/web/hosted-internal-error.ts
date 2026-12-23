@@ -4,9 +4,12 @@
  * A generic sentence and the request id, and nothing about the failure itself.
  * The id is the same one the response's `x-request-id` header carries and the
  * request log records, so a screenshot of the error is enough to find the row.
- * The original message is not lost: both serializers leave it on
- * `webErrorMeta`, which is what `requestLogContextMiddleware` writes to
- * `http.request.failed` — the detail lives server-side, joined by that id.
+ * The row has the status, code and route, but not the original message: both
+ * serializers leave it on `webErrorMeta` and the middleware passes it on as
+ * `errorMessage`, yet the strict log row (`shared/strict-log.ts`) keeps only
+ * catalog fields, and free text isn't one. So a failure a person can act on
+ * must be a typed `WebRouteError` with a non-500 status: then its own message
+ * is what the response says.
  *
  * Hosted only. A local inspector keeps the message it has always shown; the
  * person reading it is the one running the server.

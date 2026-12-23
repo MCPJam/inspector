@@ -28,6 +28,8 @@ const api = vi.hoisted(() => ({
   /** What `/session` answers, or an error to throw. */
   session: null as unknown,
   sessionError: null as { status: number } | null,
+  /** Thrown as is by `/session`, as the token mint's `ConvexError` is. */
+  sessionThrow: null as unknown,
   lease: { took: true, lease: { state: "held" }, yours: true } as unknown,
   inputs: [] as unknown[],
   leaseCalls: [] as string[],
@@ -117,6 +119,7 @@ vi.mock("@/lib/hosted-browser/client", async () => {
       api.sessionReads += 1;
       api.sessionReadOptions.push(options);
       if (api.sessionGate) await api.sessionGate;
+      if (api.sessionThrow) throw api.sessionThrow;
       if (api.sessionError) {
         throw new actual.HostedBrowserError("nope", api.sessionError.status);
       }
@@ -187,6 +190,7 @@ beforeEach(() => {
   api.pings = 0;
   api.awakeChecks = 0;
   api.sessionError = null;
+  api.sessionThrow = null;
   api.lease = { took: true, lease: { state: "held" }, yours: true };
   api.inputs = [];
   api.leaseCalls = [];
@@ -251,6 +255,34 @@ describe("the hosted pane — finding a browser", () => {
     expect(await screen.findByTestId("hosted-browser-idle")).toBeTruthy();
     // And no socket: there is nothing to watch.
     expect(api.sockets).toHaveLength(0);
+  });
+
+  it("treats a session with no box as no browser yet, and stops asking", async () => {
+    // The mint refuses a logical session that has no box. Showing that as an
+    // unreachable computer offered a "Try again" that could never work, and
+    // the idle poll kept minting against it.
+    vi.useFakeTimers();
+    api.sessionThrow = {
+      data: {
+        kind: "browser_unavailable",
+        message: "No active browser box for this logical session",
+      },
+    };
+    renderBody();
+    await vi.waitFor(() => expect(api.sessionReads).toBe(1));
+    expect(screen.getByTestId("hosted-browser-idle")).toBeTruthy();
+    expect(screen.queryByTestId("hosted-browser-unavailable")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(api.sessionReads).toBe(1);
+  });
+
+  it("shows its owner's idle message in place of the open offer", async () => {
+    api.sessionError = { status: 409 };
+    renderBody({ idlePlaceholder: <p data-testid="owner-idle">Ready</p> });
+    expect(await screen.findByTestId("owner-idle")).toBeTruthy();
+    expect(screen.queryByTestId("hosted-browser-idle")).toBeNull();
   });
 
   it("says so when the computer itself cannot be reached", async () => {
