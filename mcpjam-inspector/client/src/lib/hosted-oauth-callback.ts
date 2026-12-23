@@ -44,7 +44,7 @@ export interface HostedOAuthPendingMarker {
 export interface HostedOAuthCallbackContext extends HostedOAuthPendingMarker {}
 
 export const HOSTED_OAUTH_PENDING_STORAGE_KEY = "mcp-hosted-oauth-pending";
-const HOSTED_OAUTH_PENDING_BY_SERVER_KEY = "mcp-hosted-oauth-pending-by-server";
+const HOSTED_OAUTH_PENDING_SERVER_PREFIX = "mcp-hosted-oauth-pending:";
 
 /**
  * The score surface's "an authorization is in flight" sentinel.
@@ -129,160 +129,126 @@ export function matchesHostedOAuthServerIdentity(
   return !!leftName && !!rightName && leftName === rightName;
 }
 
-function buildHostedOAuthPendingMarker(
-  marker: Omit<HostedOAuthPendingMarker, "startedAt">,
-): HostedOAuthPendingMarker {
-  return {
-    ...marker,
-    organizationId: marker.organizationId ?? null,
-    projectId: marker.projectId ?? null,
-    serverId: marker.serverId ?? null,
-    serverUrl: marker.serverUrl ?? null,
-    sessionId: marker.sessionId ?? null,
-    ...(marker.connectionIntent
-      ? { connectionIntent: marker.connectionIntent }
-      : {}),
-    ...(marker.pluginSignIn ? { pluginSignIn: marker.pluginSignIn } : {}),
-    accessScope: marker.accessScope ?? undefined,
-    scenarioId: marker.scenarioId ?? null,
-    returnPath: normalizeHostedOAuthReturnPath(
-      marker.returnPath,
-      marker.surface,
-    ),
-    startedAt: Date.now(),
-  };
+function hostedOAuthPendingServerKey(serverName: string): string {
+  return `${HOSTED_OAUTH_PENDING_SERVER_PREFIX}${serverName}`;
 }
 
-function parseHostedOAuthPendingMarker(
-  rawValue: unknown,
+function readHostedOAuthPendingMarkerFromKey(
+  storageKey: string,
   now = Date.now(),
 ): HostedOAuthPendingMarker | null {
-  const parsed = rawValue as
-    | (Partial<HostedOAuthPendingMarker> & { returnHash?: unknown })
-    | null;
-  if (
-    !parsed ||
-    typeof parsed !== "object" ||
-    !isHostedOAuthSurface(parsed.surface) ||
-    typeof parsed.serverName !== "string" ||
-    typeof parsed.startedAt !== "number"
-  ) {
-    return null;
-  }
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return null;
 
-  if (now - parsed.startedAt > HOSTED_OAUTH_PENDING_TTL_MS) {
-    return null;
-  }
+    const parsed = JSON.parse(raw) as
+      | (Partial<HostedOAuthPendingMarker> & { returnHash?: unknown })
+      | null;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !isHostedOAuthSurface(parsed.surface) ||
+      typeof parsed.serverName !== "string" ||
+      typeof parsed.startedAt !== "number"
+    ) {
+      localStorage.removeItem(storageKey);
+      return null;
+    }
 
-  return {
-    surface: parsed.surface,
-    ...(parsed.initiatingUserId === null ||
-    typeof parsed.initiatingUserId === "string"
-      ? { initiatingUserId: parsed.initiatingUserId }
-      : {}),
-    ...(parsed.connectionIntent?.kind === "add"
-      ? { connectionIntent: { kind: "add" as const } }
-      : parsed.connectionIntent?.kind === "replace" &&
-          typeof parsed.connectionIntent.credentialId === "string"
+    if (now - parsed.startedAt > HOSTED_OAUTH_PENDING_TTL_MS) {
+      localStorage.removeItem(storageKey);
+      return null;
+    }
+
+    return {
+      surface: parsed.surface,
+      ...(parsed.initiatingUserId === null ||
+      typeof parsed.initiatingUserId === "string"
+        ? { initiatingUserId: parsed.initiatingUserId }
+        : {}),
+      ...(parsed.connectionIntent?.kind === "add"
+        ? { connectionIntent: { kind: "add" as const } }
+        : parsed.connectionIntent?.kind === "replace" &&
+            typeof parsed.connectionIntent.credentialId === "string"
+          ? {
+              connectionIntent: {
+                kind: "replace" as const,
+                credentialId: parsed.connectionIntent.credentialId,
+              },
+            }
+          : {}),
+      ...(isPluginSignInBinding(parsed.pluginSignIn)
         ? {
-            connectionIntent: {
-              kind: "replace" as const,
-              credentialId: parsed.connectionIntent.credentialId,
+            pluginSignIn: {
+              pluginVersionId: parsed.pluginSignIn.pluginVersionId,
+              componentKey: parsed.pluginSignIn.componentKey,
             },
           }
         : {}),
-    ...(isPluginSignInBinding(parsed.pluginSignIn)
-      ? {
-          pluginSignIn: {
-            pluginVersionId: parsed.pluginSignIn.pluginVersionId,
-            componentKey: parsed.pluginSignIn.componentKey,
-          },
-        }
-      : {}),
-    organizationId:
-      typeof parsed.organizationId === "string" ? parsed.organizationId : null,
-    projectId: typeof parsed.projectId === "string" ? parsed.projectId : null,
-    serverId: typeof parsed.serverId === "string" ? parsed.serverId : null,
-    serverName: parsed.serverName,
-    ...(typeof parsed.chatAuthContinuationId === "string"
-      ? { chatAuthContinuationId: parsed.chatAuthContinuationId }
-      : {}),
-    serverUrl: typeof parsed.serverUrl === "string" ? parsed.serverUrl : null,
-    sessionId: typeof parsed.sessionId === "string" ? parsed.sessionId : null,
-    accessScope:
-      parsed.accessScope === "project_member" ||
-      parsed.accessScope === "chat_v2"
-        ? parsed.accessScope
-        : undefined,
-    scenarioId:
-      typeof parsed.scenarioId === "string" ? parsed.scenarioId : null,
-    returnPath: normalizeHostedOAuthReturnPath(
-      typeof parsed.returnPath === "string"
-        ? parsed.returnPath
-        : typeof parsed.returnHash === "string"
-          ? parsed.returnHash
+      organizationId:
+        typeof parsed.organizationId === "string"
+          ? parsed.organizationId
           : null,
-      parsed.surface,
-    ),
-    suppressErrorToast: parsed.suppressErrorToast === true,
-    suppressSuccessToast: parsed.suppressSuccessToast === true,
-    startedAt: parsed.startedAt,
-  };
-}
-
-function readHostedOAuthPendingMarkersByServer(
-  now = Date.now(),
-): Record<string, HostedOAuthPendingMarker> {
-  try {
-    const raw = localStorage.getItem(HOSTED_OAUTH_PENDING_BY_SERVER_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      localStorage.removeItem(HOSTED_OAUTH_PENDING_BY_SERVER_KEY);
-      return {};
-    }
-    const valid: Record<string, HostedOAuthPendingMarker> = {};
-    let changed = false;
-    for (const [key, value] of Object.entries(parsed)) {
-      const marker = parseHostedOAuthPendingMarker(value, now);
-      if (marker) {
-        valid[marker.serverName] = marker;
-        if (key !== marker.serverName) changed = true;
-      } else {
-        changed = true;
-      }
-    }
-    if (changed) {
-      if (Object.keys(valid).length === 0) {
-        localStorage.removeItem(HOSTED_OAUTH_PENDING_BY_SERVER_KEY);
-      } else {
-        localStorage.setItem(
-          HOSTED_OAUTH_PENDING_BY_SERVER_KEY,
-          JSON.stringify(valid),
-        );
-      }
-    }
-    return valid;
-  } catch (error) {
-    console.warn("Could not read per-server hosted OAuth pending markers", error);
-    return {};
+      projectId: typeof parsed.projectId === "string" ? parsed.projectId : null,
+      serverId: typeof parsed.serverId === "string" ? parsed.serverId : null,
+      serverName: parsed.serverName,
+      ...(typeof parsed.chatAuthContinuationId === "string"
+        ? { chatAuthContinuationId: parsed.chatAuthContinuationId }
+        : {}),
+      serverUrl: typeof parsed.serverUrl === "string" ? parsed.serverUrl : null,
+      sessionId: typeof parsed.sessionId === "string" ? parsed.sessionId : null,
+      accessScope:
+        parsed.accessScope === "project_member" ||
+        parsed.accessScope === "chat_v2"
+          ? parsed.accessScope
+          : undefined,
+      scenarioId:
+        typeof parsed.scenarioId === "string" ? parsed.scenarioId : null,
+      returnPath: normalizeHostedOAuthReturnPath(
+        typeof parsed.returnPath === "string"
+          ? parsed.returnPath
+          : typeof parsed.returnHash === "string"
+            ? parsed.returnHash
+            : null,
+        parsed.surface,
+      ),
+      suppressErrorToast: parsed.suppressErrorToast === true,
+      suppressSuccessToast: parsed.suppressSuccessToast === true,
+      startedAt: parsed.startedAt,
+    };
+  } catch {
+    localStorage.removeItem(storageKey);
+    return null;
   }
 }
 
 export function writeHostedOAuthPendingMarker(
-  marker: Omit<HostedOAuthPendingMarker, "startedAt">
+  marker: Omit<HostedOAuthPendingMarker, "startedAt">,
 ): void {
   try {
-    const nextMarker = buildHostedOAuthPendingMarker(marker);
+    const serialized = JSON.stringify({
+      ...marker,
+      organizationId: marker.organizationId ?? null,
+      projectId: marker.projectId ?? null,
+      serverId: marker.serverId ?? null,
+      serverUrl: marker.serverUrl ?? null,
+      sessionId: marker.sessionId ?? null,
+      ...(marker.connectionIntent
+        ? { connectionIntent: marker.connectionIntent }
+        : {}),
+      ...(marker.pluginSignIn ? { pluginSignIn: marker.pluginSignIn } : {}),
+      accessScope: marker.accessScope ?? null,
+      scenarioId: marker.scenarioId ?? null,
+      returnPath: normalizeHostedOAuthReturnPath(
+        marker.returnPath,
+        marker.surface,
+      ),
+      startedAt: Date.now(),
+    });
+    localStorage.setItem(HOSTED_OAUTH_PENDING_STORAGE_KEY, serialized);
     localStorage.setItem(
-      HOSTED_OAUTH_PENDING_STORAGE_KEY,
-      JSON.stringify(nextMarker),
-    );
-    const byServer = readHostedOAuthPendingMarkersByServer();
-    byServer[nextMarker.serverName] = nextMarker;
-    localStorage.setItem(
-      HOSTED_OAUTH_PENDING_BY_SERVER_KEY,
-      JSON.stringify(byServer),
+      hostedOAuthPendingServerKey(marker.serverName),
+      serialized,
     );
   } catch (error) {
     console.warn("Could not write hosted OAuth pending marker", error);
@@ -290,20 +256,7 @@ export function writeHostedOAuthPendingMarker(
 }
 
 export function readHostedOAuthPendingMarker(): HostedOAuthPendingMarker | null {
-  try {
-    const raw = localStorage.getItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
-    if (!raw) return null;
-
-    const marker = parseHostedOAuthPendingMarker(JSON.parse(raw));
-    if (!marker) {
-      localStorage.removeItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
-      return null;
-    }
-    return marker;
-  } catch {
-    localStorage.removeItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
-    return null;
-  }
+  return readHostedOAuthPendingMarkerFromKey(HOSTED_OAUTH_PENDING_STORAGE_KEY);
 }
 
 function isPluginSignInBinding(value: unknown): value is PluginSignInBinding {
@@ -330,21 +283,19 @@ export function onlyStoresCredential(
 export function clearHostedOAuthPendingMarker(serverName?: string): void {
   if (!serverName) {
     localStorage.removeItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
-    localStorage.removeItem(HOSTED_OAUTH_PENDING_BY_SERVER_KEY);
+    const perServerKeys: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(HOSTED_OAUTH_PENDING_SERVER_PREFIX)) {
+        perServerKeys.push(key);
+      }
+    }
+    for (const key of perServerKeys) {
+      localStorage.removeItem(key);
+    }
     return;
   }
-  const byServer = readHostedOAuthPendingMarkersByServer();
-  if (serverName in byServer) {
-    delete byServer[serverName];
-    if (Object.keys(byServer).length === 0) {
-      localStorage.removeItem(HOSTED_OAUTH_PENDING_BY_SERVER_KEY);
-    } else {
-      localStorage.setItem(
-        HOSTED_OAUTH_PENDING_BY_SERVER_KEY,
-        JSON.stringify(byServer),
-      );
-    }
-  }
+  localStorage.removeItem(hostedOAuthPendingServerKey(serverName));
   const current = readHostedOAuthPendingMarker();
   if (!current || current.serverName === serverName) {
     localStorage.removeItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
@@ -410,14 +361,17 @@ export function getHostedOAuthCallbackContext(): HostedOAuthCallbackContext | nu
 
   const callbackState = urlParams.get("state");
   if (callbackState) {
-    const byServer = readHostedOAuthPendingMarkersByServer();
-    for (const marker of Object.values(byServer)) {
-      if (
-        localStorage.getItem(`mcp-oauth-issued-state-${marker.serverName}`) ===
-        callbackState
-      ) {
-        return marker;
-      }
+    const statePrefix = "mcp-oauth-issued-state-";
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(statePrefix)) continue;
+      if (localStorage.getItem(key) !== callbackState) continue;
+      const matchedServerName = key.slice(statePrefix.length);
+      if (!matchedServerName) continue;
+      const matchedMarker = readHostedOAuthPendingMarkerFromKey(
+        hostedOAuthPendingServerKey(matchedServerName),
+      );
+      if (matchedMarker) return matchedMarker;
     }
   }
 
