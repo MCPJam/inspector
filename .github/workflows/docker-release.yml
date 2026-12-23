@@ -199,7 +199,7 @@ jobs:
       needs.prepare.result == 'success' &&
       (needs.build.result == 'success' || (inputs.stage == 'publish' && needs.build.result == 'skipped'))
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Log in to Docker Hub
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
@@ -219,6 +219,7 @@ jobs:
       # back, and a prerelease never becomes `latest`.
       - name: Create the tags
         env:
+          STAGE: ${{ inputs.stage }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           amd64="$(cat "$RUNNER_TEMP/digests/amd64")"
@@ -229,13 +230,39 @@ jobs:
           docker buildx imagetools create --tag "$DOCKER_REPOSITORY:v$VERSION-amd64" "$DOCKER_REPOSITORY@$amd64"
           docker buildx imagetools create --tag "$DOCKER_REPOSITORY:v$VERSION-arm64" "$DOCKER_REPOSITORY@$arm64"
           tags=("$DOCKER_REPOSITORY:v$VERSION")
-          skipped=""
-          npm_latest="$(npm view @mcpjam/inspector dist-tags.latest)"
-          if [ "$npm_latest" = "$VERSION" ]; then
-            tags+=("$DOCKER_REPOSITORY:latest")
-          else
-            skipped="latest not moved: npm latest is $npm_latest, not $VERSION."
-            echo "::notice::$skipped"
+          skipped="latest not moved: v$VERSION is not a stable release."
+          failed=false
+          stable='^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$'
+          if [[ "$VERSION" =~ $stable ]]; then
+            # Only the release caller just published to npm. Allow ten minutes
+            # of polling plus bounded requests; dispatches check once.
+            attempts=1
+            if [[ "$STAGE" == publish ]]; then attempts=41; fi
+            for ((i=1; i<=attempts; i++)); do
+              if ! npm_latest="$(timeout -k 2s 10s npm view @mcpjam/inspector dist-tags.latest --prefer-online --fetch-retries=0)"; then
+                npm_latest=""
+              fi
+              if [[ "$npm_latest" == "$VERSION" ]]; then
+                tags+=("$DOCKER_REPOSITORY:latest")
+                skipped=""
+                break
+              fi
+              if [[ "$npm_latest" =~ $stable ]]; then
+                skipped="latest not moved: npm latest is $npm_latest, not $VERSION."
+                # A newer release wins even if a subsequent read would be stale.
+                if [[ "$STAGE" != publish ]] || printf '%s\n' "$VERSION" "$npm_latest" | sort -V -C; then
+                  break
+                fi
+              else
+                skipped="latest not moved: could not verify a stable npm latest."
+              fi
+              if (( i == attempts )); then
+                failed=true
+                break
+              fi
+              echo "$skipped Retrying in 15s ($i/$attempts)."
+              sleep 15
+            done
           fi
           tag_flags=()
           for tag in "${tags[@]}"; do tag_flags+=(--tag "$tag"); done
@@ -243,3 +270,8 @@ jobs:
             "$DOCKER_REPOSITORY@$amd64" \
             "$DOCKER_REPOSITORY@$arm64"
           echo "Published ${tags[*]} (linux/amd64, linux/arm64). $skipped" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$failed" == true ]]; then
+            echo "::error::$skipped Exhausted npm visibility checks for $VERSION."
+            exit 1
+          fi
+          if [[ -n "$skipped" ]]; then echo "::notice::$skipped"; fi
