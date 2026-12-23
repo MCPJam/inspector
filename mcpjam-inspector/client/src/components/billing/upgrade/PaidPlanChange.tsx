@@ -143,7 +143,7 @@ export function PaidPlanChange(props: {
       {error ? (
         <ErrorCard
           title="Couldn't change plan"
-          error={formatUserError(error, "Try again.")}
+          error={formatUserError(error, "Try changing your plan again.")}
           density="card"
         />
       ) : null}

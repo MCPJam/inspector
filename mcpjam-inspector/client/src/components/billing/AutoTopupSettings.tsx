@@ -316,7 +316,7 @@ export function AutoTopupSettings({
       {error && (
         <ErrorCard
           title="Couldn't update auto-reload"
-          error={formatUserError(error, "Try again.")}
+          error={formatUserError(error, "Try updating auto-reload again.")}
           density="card"
         />
       )}
