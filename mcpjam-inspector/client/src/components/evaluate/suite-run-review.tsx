@@ -15,6 +15,8 @@ import { AiLaunchProblemsList } from "@/components/shared/ai-launch-problems-lis
 import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
+import { FieldError } from "@mcpjam/design-system/field-error";
+import { ErrorCard } from "@/components/ui/error-card";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import { RunIterationControl } from "./run-iteration-control";
 import { canReplayToolCalls } from "./tool-call-replay";
@@ -597,11 +599,11 @@ export function SuiteRunReviewContent({
                 ))}
               </div>
               {!selectionCount && (
-                <p role="alert" className="mt-2 text-xs text-destructive">
+                <FieldError className="mt-2">
                   {modelFree
                     ? "Select at least one run setup."
                     : "Select at least one client and model."}
-                </p>
+                </FieldError>
               )}
             </section>
           )}
@@ -628,14 +630,20 @@ export function SuiteRunReviewContent({
             </section>
           ) : null}
           {unavailableRunAccounts.length ? (
-            <div className="text-sm" role="alert">
-              Some selected accounts are outside the current setup.
-              <Button type="button" variant="link" onClick={() => setRunAccounts((accounts) =>
-                accounts.filter((account) => !unavailableRunAccounts.includes(account)),
-              )}>
-                Clear those choices
-              </Button>
-            </div>
+            <ErrorCard
+              title="Selected accounts unavailable"
+              error="Some selected accounts are outside the current setup."
+              density="row"
+              action={{
+                label: "Clear those choices",
+                onClick: () =>
+                  setRunAccounts((accounts) =>
+                    accounts.filter(
+                      (account) => !unavailableRunAccounts.includes(account),
+                    ),
+                  ),
+              }}
+            />
           ) : null}
           {scopedPreflight && (
             <RunPreflightNotices
@@ -737,7 +745,7 @@ export function SuiteRunReviewContent({
               </div>
             </PreflightNotice>
           ) : !starting && disabledReason && (
-            <p role="alert" className="text-xs text-destructive">{disabledReason}</p>
+            <FieldError>{disabledReason}</FieldError>
           )}
           {scopedPreflight?.orgModelsLoading && (
             <p role="status" className="text-sm text-muted-foreground">
