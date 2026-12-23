@@ -5,6 +5,7 @@ import {
   readHostedOAuthPendingMarker,
 } from "@/lib/hosted-oauth-callback";
 import type { OAuthFlowControl } from "@/lib/oauth/mcp-oauth";
+import { generateRandomString } from "./pkce";
 import { markSignInCanceled } from "./canceled-sign-ins";
 
 /**
@@ -104,13 +105,7 @@ export interface SignInClaim {
 }
 
 function createId(): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return crypto.randomUUID?.() ?? generateRandomString(32);
 }
 
 const tabId = createId();

@@ -269,6 +269,20 @@ function seedOtherTabSignIn(overrides: {
 }
 
 describe("cross-tab sign-in protection", () => {
+  it("uses Web Crypto for distinct claim IDs without randomUUID", async () => {
+    const getRandomValues = vi.fn(crypto.getRandomValues.bind(crypto));
+    vi.stubGlobal("crypto", { getRandomValues });
+    try {
+      await openBrowser("mail", "first");
+      await openBrowser("calendar", "second");
+      const claims = JSON.parse(localStorage.getItem("mcp-active-sign-ins") ?? "[]");
+      expect(getRandomValues).toHaveBeenCalledTimes(2);
+      expect(claims[0].claimId).not.toBe(claims[1].claimId);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the modal with other-tab copy before starting another OAuth request, and Dismiss keeps tab 1 intact", async () => {
     seedOtherTabSignIn({ serverName: "mail", state: "tab1-state" });
     render(createElement(PendingSignInDialog));

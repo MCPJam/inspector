@@ -144,107 +144,95 @@ function readHostedOAuthPendingMarkerFromKey(
     const parsed = JSON.parse(raw) as
       | (Partial<HostedOAuthPendingMarker> & { returnHash?: unknown })
       | null;
-    if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      !isHostedOAuthSurface(parsed.surface) ||
-      typeof parsed.serverName !== "string" ||
-      typeof parsed.startedAt !== "number"
-    ) {
-      localStorage.removeItem(storageKey);
-      return null;
-    }
-
-    if (now - parsed.startedAt > HOSTED_OAUTH_PENDING_TTL_MS) {
-      localStorage.removeItem(storageKey);
-      return null;
-    }
-
-    return {
-      surface: parsed.surface,
-      ...(parsed.initiatingUserId === null ||
-      typeof parsed.initiatingUserId === "string"
-        ? { initiatingUserId: parsed.initiatingUserId }
-        : {}),
-      ...(parsed.connectionIntent?.kind === "add"
-        ? { connectionIntent: { kind: "add" as const } }
-        : parsed.connectionIntent?.kind === "replace" &&
-            typeof parsed.connectionIntent.credentialId === "string"
-          ? {
-              connectionIntent: {
-                kind: "replace" as const,
-                credentialId: parsed.connectionIntent.credentialId,
-              },
-            }
-          : {}),
-      ...(isPluginSignInBinding(parsed.pluginSignIn)
-        ? {
-            pluginSignIn: {
-              pluginVersionId: parsed.pluginSignIn.pluginVersionId,
-              componentKey: parsed.pluginSignIn.componentKey,
-            },
-          }
-        : {}),
-      organizationId:
-        typeof parsed.organizationId === "string"
-          ? parsed.organizationId
-          : null,
-      projectId: typeof parsed.projectId === "string" ? parsed.projectId : null,
-      serverId: typeof parsed.serverId === "string" ? parsed.serverId : null,
-      serverName: parsed.serverName,
-      ...(typeof parsed.chatAuthContinuationId === "string"
-        ? { chatAuthContinuationId: parsed.chatAuthContinuationId }
-        : {}),
-      serverUrl: typeof parsed.serverUrl === "string" ? parsed.serverUrl : null,
-      sessionId: typeof parsed.sessionId === "string" ? parsed.sessionId : null,
-      accessScope:
-        parsed.accessScope === "project_member" ||
-        parsed.accessScope === "chat_v2"
-          ? parsed.accessScope
-          : undefined,
-      scenarioId:
-        typeof parsed.scenarioId === "string" ? parsed.scenarioId : null,
-      returnPath: normalizeHostedOAuthReturnPath(
-        typeof parsed.returnPath === "string"
-          ? parsed.returnPath
-          : typeof parsed.returnHash === "string"
-            ? parsed.returnHash
-            : null,
-        parsed.surface,
-      ),
-      suppressErrorToast: parsed.suppressErrorToast === true,
-      suppressSuccessToast: parsed.suppressSuccessToast === true,
-      startedAt: parsed.startedAt,
-    };
+    const marker =
+      parsed &&
+      typeof parsed.startedAt === "number" &&
+      now - parsed.startedAt <= HOSTED_OAUTH_PENDING_TTL_MS
+        ? pendingMarkerFields(parsed, parsed.startedAt)
+        : null;
+    if (!marker) localStorage.removeItem(storageKey);
+    return marker;
   } catch {
     localStorage.removeItem(storageKey);
     return null;
   }
 }
 
+// Allow only callback metadata across redirects, even if a caller passes
+// extra fields on the marker, connection intent or plugin binding.
+function pendingMarkerFields(
+  parsed: Partial<HostedOAuthPendingMarker> & { returnHash?: unknown },
+  startedAt: number,
+): HostedOAuthPendingMarker | null {
+  if (
+    !isHostedOAuthSurface(parsed.surface) ||
+    typeof parsed.serverName !== "string"
+  ) {
+    return null;
+  }
+  return {
+    surface: parsed.surface,
+    ...(parsed.initiatingUserId === null ||
+    typeof parsed.initiatingUserId === "string"
+      ? { initiatingUserId: parsed.initiatingUserId }
+      : {}),
+    ...(parsed.connectionIntent?.kind === "add"
+      ? { connectionIntent: { kind: "add" as const } }
+      : parsed.connectionIntent?.kind === "replace" &&
+          typeof parsed.connectionIntent.credentialId === "string"
+        ? {
+            connectionIntent: {
+              kind: "replace" as const,
+              credentialId: parsed.connectionIntent.credentialId,
+            },
+          }
+        : {}),
+    ...(isPluginSignInBinding(parsed.pluginSignIn)
+      ? {
+          pluginSignIn: {
+            pluginVersionId: parsed.pluginSignIn.pluginVersionId,
+            componentKey: parsed.pluginSignIn.componentKey,
+          },
+        }
+      : {}),
+    organizationId:
+      typeof parsed.organizationId === "string" ? parsed.organizationId : null,
+    projectId: typeof parsed.projectId === "string" ? parsed.projectId : null,
+    serverId: typeof parsed.serverId === "string" ? parsed.serverId : null,
+    serverName: parsed.serverName,
+    ...(typeof parsed.chatAuthContinuationId === "string"
+      ? { chatAuthContinuationId: parsed.chatAuthContinuationId }
+      : {}),
+    serverUrl: typeof parsed.serverUrl === "string" ? parsed.serverUrl : null,
+    sessionId: typeof parsed.sessionId === "string" ? parsed.sessionId : null,
+    accessScope:
+      parsed.accessScope === "project_member" ||
+      parsed.accessScope === "chat_v2"
+        ? parsed.accessScope
+        : undefined,
+    scenarioId:
+      typeof parsed.scenarioId === "string" ? parsed.scenarioId : null,
+    returnPath: normalizeHostedOAuthReturnPath(
+      typeof parsed.returnPath === "string"
+        ? parsed.returnPath
+        : typeof parsed.returnHash === "string"
+          ? parsed.returnHash
+          : null,
+      parsed.surface,
+    ),
+    suppressErrorToast: parsed.suppressErrorToast === true,
+    suppressSuccessToast: parsed.suppressSuccessToast === true,
+    startedAt,
+  };
+}
+
 export function writeHostedOAuthPendingMarker(
   marker: Omit<HostedOAuthPendingMarker, "startedAt">,
 ): void {
   try {
-    const serialized = JSON.stringify({
-      ...marker,
-      organizationId: marker.organizationId ?? null,
-      projectId: marker.projectId ?? null,
-      serverId: marker.serverId ?? null,
-      serverUrl: marker.serverUrl ?? null,
-      sessionId: marker.sessionId ?? null,
-      ...(marker.connectionIntent
-        ? { connectionIntent: marker.connectionIntent }
-        : {}),
-      ...(marker.pluginSignIn ? { pluginSignIn: marker.pluginSignIn } : {}),
-      accessScope: marker.accessScope ?? null,
-      scenarioId: marker.scenarioId ?? null,
-      returnPath: normalizeHostedOAuthReturnPath(
-        marker.returnPath,
-        marker.surface,
-      ),
-      startedAt: Date.now(),
-    });
+    const fields = pendingMarkerFields(marker, Date.now());
+    if (!fields) return;
+    const serialized = JSON.stringify(fields);
     localStorage.setItem(HOSTED_OAUTH_PENDING_STORAGE_KEY, serialized);
     localStorage.setItem(
       hostedOAuthPendingServerKey(marker.serverName),

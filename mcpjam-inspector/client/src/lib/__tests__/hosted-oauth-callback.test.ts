@@ -116,6 +116,32 @@ describe("a plugin server's sign-in marker", () => {
     expect(onlyStoresCredential(read)).toBe(true);
   });
 
+  it("stores only callback metadata in both pending markers", () => {
+    const input = {
+      ...marker,
+      sessionId: "session-1",
+      clientSecret: "unexpected-secret",
+      connectionIntent: {
+        kind: "replace" as const,
+        credentialId: "row-1",
+        accessToken: "unexpected-token",
+      },
+    };
+    writeHostedOAuthPendingMarker(input);
+    for (const key of [
+      HOSTED_OAUTH_PENDING_STORAGE_KEY,
+      `${HOSTED_OAUTH_PENDING_STORAGE_KEY}:${marker.serverName}`,
+    ]) {
+      const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
+      expect(stored).not.toHaveProperty("clientSecret");
+      expect(stored.sessionId).toBe("session-1");
+      expect(stored.connectionIntent).toEqual({
+        kind: "replace",
+        credentialId: "row-1",
+      });
+    }
+  });
+
   it("drops a malformed binding, leaving an ordinary project callback", () => {
     localStorage.setItem(
       HOSTED_OAUTH_PENDING_STORAGE_KEY,
