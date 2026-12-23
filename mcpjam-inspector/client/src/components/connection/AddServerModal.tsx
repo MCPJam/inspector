@@ -414,6 +414,7 @@ export function AddServerModal({
                 <HostedConnectionTypeControl transportType="http">
                   <Input
                     value={formState.url}
+                    onBlur={formState.resolveUrl}
                     onChange={(e) => {
                       formState.setUrl(e.target.value);
                       if (urlValidationError) setUrlValidationError(null);
@@ -479,6 +480,7 @@ export function AddServerModal({
                 </Select>
                 <Input
                   value={formState.url}
+                  onBlur={formState.resolveUrl}
                   onChange={(e) => {
                     formState.setUrl(e.target.value);
                     if (urlValidationError) setUrlValidationError(null);
