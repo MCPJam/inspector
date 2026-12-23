@@ -8,6 +8,7 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client";
 import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import * as connections from "../../../utils/mcp-connections.js";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -308,7 +309,7 @@ describe("eval launch server preflight", () => {
 
     it.each([
       { explicit: true, serverNames: ["stateless"], name: "stateless" },
-      { explicit: true, serverNames: undefined, name: "s1" },
+      { explicit: true, serverNames: undefined, name: "Mailbox" },
       { explicit: false, serverNames: ["stateless"], name: "stateless" },
     ])("sends the $name binding to Convex only for an explicit resume target ($explicit)", async ({ explicit, serverNames, name }) => {
       mocks.mutation.mockImplementation(async (name: string) =>
@@ -316,7 +317,9 @@ describe("eval launch server preflight", () => {
           ? { runId: "run-1", testCases: [], deduped: true, status: "running" }
           : null,
       );
-      await launch(manager({ status: "connected", listTools: async () => ({ tools: [] }) }), {
+      const connected = manager({ status: "connected", listTools: async () => ({ tools: [] }) });
+      if (!serverNames) vi.spyOn(connections, "managerServerLabel").mockReturnValueOnce("Mailbox");
+      await launch(connected, {
         resumeFromRunId: "run-stopped",
         resumeServerOverride: explicit,
         serverNames,

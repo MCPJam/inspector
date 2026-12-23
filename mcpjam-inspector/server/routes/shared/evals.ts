@@ -25,7 +25,7 @@ import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-
 import { CODE_EVALUATORS_UNAVAILABLE } from "@/shared/local-eval-venue";
 import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemeral-sandbox.js";
 import { hostedBrowserAdvertisable } from "../../utils/computers/runtime-config.js";
-import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connections.js";
+import { listBaseServers, managerAccountsAtRun, managerServerLabel } from "../../utils/mcp-connections.js";
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
@@ -3043,9 +3043,9 @@ export async function prepareEvalRun(
       environmentOverride: buildPersistedSuiteEnvironment({
         resolvedServerIds,
         persistedServerRefs,
-        // Convex scopes inherited accounts to bindings, even for ID-only calls.
+        // Keep name-pinned calls resolvable when only server IDs were supplied.
         serverNames: request.resumeServerOverride && serverNames?.length !== resolvedServerIds.length
-          ? resolvedServerIds
+          ? resolvedServerIds.map((id) => managerServerLabel(clientManager, id) || id)
           : serverNames,
       }),
     } : {}),
