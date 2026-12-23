@@ -6640,19 +6640,11 @@ export function PlaygroundMain({
   ]);
   const [playgroundActionError, setPlaygroundActionError] =
     useState<PlaygroundActionError | null>(null);
-  useEffect(() => {
-    if (sessionActionError) {
-      setPlaygroundActionError(null);
-    }
-  }, [sessionActionError]);
   const activePlaygroundError = sessionActionError ?? playgroundActionError;
   const dismissPlaygroundError = useCallback(() => {
-    if (sessionActionError) {
-      clearSessionActionError?.();
-    } else {
-      setPlaygroundActionError(null);
-    }
-  }, [sessionActionError, clearSessionActionError]);
+    clearSessionActionError?.();
+    setPlaygroundActionError(null);
+  }, [clearSessionActionError]);
   const topupReturnFlow = useCreditTopupReturnFlow({
     chatSessionId,
     sendMessage: useCallback(

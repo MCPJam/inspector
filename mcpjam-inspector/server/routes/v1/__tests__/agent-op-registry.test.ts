@@ -1644,6 +1644,17 @@ describe("agent op registry", () => {
     expect(description).toContain("on mailer");
   });
 
+  it("shows the selected account before approving a tool call", () => {
+    const description = proposalMetaFor(callServerToolOperation.name).description({
+      toolName: "whoami",
+      account: "Support",
+      parameters: { a: "a".repeat(100), b: "b".repeat(100), c: "c".repeat(100) },
+      server: "mailer".repeat(12),
+    });
+    expect(description).toContain("using account Support");
+    expect(description).toContain("whoami");
+  });
+
   it("orders preview arguments so the same call always reads the same way", () => {
     const one = proposalMetaFor(callServerToolOperation.name).description({
       toolName: "t",
