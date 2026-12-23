@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetSignInsForTests } from "@/lib/oauth/sign-in-claims";
 import { errorToastMessage } from "@/test/utils";
 import type { AppState, AppAction, ServerWithName } from "@/state/app-types";
 import { appReducer } from "@/state/app-reducer";
@@ -400,6 +401,8 @@ it("uses hydrated servers when a child requests readiness in its first effect", 
     failedServerNames: [], reauthServerNames: [],
   }));
 });
+
+afterEach(resetSignInsForTests);
 
 describe("ensureHostedServerIdsForNames (hosted harness preflight)", () => {
   beforeEach(() => {

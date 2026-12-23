@@ -1,8 +1,10 @@
 import path from "node:path";
 import {
+  type CreditRecovery,
+  type EvalRunCostSummary,
+  formatCreditRecovery,
   formatEvalRunCostLine,
   formatEvalRunDecisionSummary,
-  type EvalRunCostSummary,
   type FormatEvalRunDecisionSummaryOptions,
   renderStructuredRunHtml,
   renderStructuredRunJson,
@@ -73,6 +75,20 @@ export function writeEvalRunCost(
 ): void {
   if (format !== "human" || !summary) return;
   destination.write(`${formatEvalRunCostLine(summary)}\n`);
+}
+
+/**
+ * Human-only: the step a credit stop named, from the structured field rather
+ * than the run's prose, so the link survives any surface that rewrites prose.
+ * JSON carries the field itself.
+ */
+export function writeCreditRecovery(
+  format: string,
+  recovery: CreditRecovery | undefined,
+  destination: Pick<NodeJS.WriteStream, "write"> = process.stdout,
+): void {
+  if (format !== "human" || !recovery) return;
+  destination.write(`Recovery: ${formatCreditRecovery(recovery)}\n`);
 }
 
 /**

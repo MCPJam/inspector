@@ -2621,6 +2621,15 @@ describe("operation catalog consistency", () => {
     list_reports: {},
     continue_report: { report: "r", step: "coverage", action: "cancel" },
     export_report: { report: "r" },
+    list_held_connectors: { project: "p" },
+    settle_held_send: {
+      project: "p",
+      leaseId: "lease",
+      generation: 1,
+      sendKey: "send",
+      state: "sent",
+      reason: "Checked chat",
+    },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -3277,6 +3286,7 @@ describe("operation catalog consistency", () => {
       "upload_server_account_tokens",
       "update_server_account",
       "delete_server_account",
+      "settle_held_send",
       // Trace-destination writes. `create` and `update` carry vendor
       // credentials in their INPUT and decide whether customer content leaves
       // the platform (risk: exposure); `resume` is exposure too, because it

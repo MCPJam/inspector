@@ -1,4 +1,6 @@
-// Keep this module dependency-free: main captures the callback before loading
+import { isCanceledSignIn } from "./oauth/canceled-sign-ins";
+
+// Keep this module free of app dependencies: main captures the callback before loading
 // the app, analytics, error reporting, or any OAuth modules (the same reason
 // `access-link.ts` is dependency-free).
 
@@ -154,6 +156,13 @@ export function captureOAuthCallbackFromUrl(): boolean {
   const params = new URLSearchParams(search);
   const marked = params.get(OAUTH_PENDING_PARAM) === OAUTH_PENDING_VALUE;
   params.delete(OAUTH_PENDING_PARAM);
+
+  if (isCanceledSignIn(params.get("state"))) {
+    // A newer sign-in replaced this one. Reading the answer here would settle
+    // the newer one with it, so the page opens on Servers instead.
+    history.replaceState(null, "", "/servers");
+    return false;
+  }
 
   if ([...params.keys()].length > 0) {
     inbox = { pathname, params: params.toString(), attempt: nextAttempt() };

@@ -1,3 +1,4 @@
+import { useTaskServerRecovery } from "@/hooks/use-task-server-recovery";
 /**
  * The Conformance page: picks the server, opens the setup steps and a
  * server's Settings, lists servers with runs, and hands each run to
@@ -102,6 +103,7 @@ export function ConformanceTab({
   serverDefaultsLoaded = true,
   onSaveServerDefaults,
   lastRuns,
+  findPendingTask,
   onViewRun,
   projectServerNames,
   projectServersLoading,
@@ -138,6 +140,7 @@ export function ConformanceTab({
   ) => Promise<void>;
   /** Each server's latest saved run, by server name, for the home list. */
   lastRuns?: Record<string, ConformanceRunListItem>;
+  findPendingTask?: () => Promise<string | undefined>;
   /** Opens a saved run's page. */
   onViewRun?: (runId: string) => void;
   /** Every server saved in the project, for the setup's picker. */
@@ -328,17 +331,16 @@ export function ConformanceTab({
   const selectionIsReconnecting = server?.connectionStatus === "connecting";
   useEffect(() => {
     if (!servers || servers.length === 0 || !onSelectServer) return;
-    if (selectionIsOffered || selectionIsReconnecting) return;
+    if (selectionIsOffered && server?.name) return rememberServer(server.name);
+    if (selectionIsReconnecting) return;
     const remembered = readLastServer();
     const next =
       servers.find((offered) => offered.name === remembered) ??
       servers.find((offered) => offered.connectionStatus === "connected") ??
       servers[0]!;
     onSelectServer(next.name);
-  }, [servers, onSelectServer, selectionIsOffered, selectionIsReconnecting]);
-  useEffect(() => {
-    if (selectionIsOffered && server?.name) rememberServer(server.name);
-  }, [selectionIsOffered, server?.name]);
+  }, [servers, onSelectServer, selectionIsOffered, selectionIsReconnecting, server?.name]);
+  useTaskServerRecovery(start || setupTarget ? undefined : findPendingTask, onSelectServer, server?.name);
 
   const beginRun = (
     serverName: string,

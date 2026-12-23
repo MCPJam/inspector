@@ -1,3 +1,4 @@
+import type { HeldConnectorList, HeldSendResult, SettleHeldSendBody } from "./held-connectors.js";
 import type { z } from "zod";
 import { exploreEvalGoalsSchema, reviewEvalGoalsSchema, decideEvalGoalSchema, goalReviewSchema } from "./goal-discovery.js";
 import { evalCoverageQuerySchema, type ProjectCoverageRow } from "./eval-coverage.js";
@@ -960,6 +961,30 @@ export class PlatformApiClient extends ReportClient {
    */
   getMyFeatures(options?: RequestOptions): Promise<PlatformFeatureReport> {
     return this.request("GET", "/me/features", {}, options);
+  }
+
+  listHeldConnectors(
+    { projectId }: { projectId: string },
+    options?: RequestOptions
+  ): Promise<HeldConnectorList> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/held-connectors`,
+      {},
+      options
+    );
+  }
+
+  settleHeldSend(
+    { projectId, body }: { projectId: string; body: SettleHeldSendBody },
+    options?: RequestOptions
+  ): Promise<HeldSendResult> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/held-connectors/settle`,
+      { body },
+      options
+    );
   }
 
   listProjects(

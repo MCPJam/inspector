@@ -42,6 +42,7 @@ import {
   validateImportToolReferences,
   type ImportToolFinding,
 } from "./eval-import-live-validation.js";
+import { refuseTargetProblems } from "./eval-import-targets.js";
 import {
   CASE_WIRE_KEYS,
   caseFromWire,
@@ -296,7 +297,7 @@ function refuseEmptyEnabledSet(loaded: {
   }
 }
 
-function refuseUnsupportedHostedSemantics(loaded: {
+export function refuseUnsupportedHostedSemantics(loaded: {
   authored: {
     defaults: {
       toolPolicy?: unknown;
@@ -317,7 +318,7 @@ function refuseUnsupportedHostedSemantics(loaded: {
   }
 }
 
-function refuseRepetitions(loaded: {
+export function refuseRepetitions(loaded: {
   resolved: {
     defaults: { iterations: number };
     cases: ResolvedEvalSuiteFileCase[];
@@ -345,7 +346,7 @@ function refuseRepetitions(loaded: {
   }
 }
 
-function suiteFileLoadError(label: string, loaded: SuiteFileLoadFailure) {
+export function suiteFileLoadError(label: string, loaded: SuiteFileLoadFailure) {
   const summary =
     loaded.findings.length === 1
       ? `${label}: invalid (1 finding)`
@@ -1134,11 +1135,12 @@ export async function executeEvalRunFromFile(
   // rather than a conversion that lost a name. Placed above the suite write so
   // a refusal costs nothing and leaves nothing half-synced.
   const liveCheck = await validateImportToolReferences(context.client, {
-    projectId: project.id,
+    project,
     resolved: loaded.resolved,
     knobs,
     signal: context.signal,
   });
+  refuseTargetProblems(liveCheck.targetFindings);
   const selection = selectedAuthoredCaseIds(loaded.resolved.cases, knobs.case);
   const outgoingCases = applyUnresolvedReferences({
     cases: loaded.resolved.cases,

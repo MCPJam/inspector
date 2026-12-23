@@ -170,6 +170,22 @@ describe("swarm single-host runner — attempt ordering", () => {
     ]);
   });
 
+  it.each([
+    { webmcp: false, appWebmcp: true },
+    { webmcp: true, appWebmcp: false },
+  ])("pins independent WebMCP switches for journeys: %j", async ({ webmcp, appWebmcp }) => {
+    await startJourneyRun(baseOpts({
+      sessionsPerTarget: 1,
+      hosts: [{
+        ...HOST,
+        mcpProfile: { webmcp, apps: { appTools: { webmcp: appWebmcp } } },
+      }],
+    }));
+    expect(runSyntheticHostSessionMock.mock.calls[0]?.[0]).toMatchObject({
+      runtime: { browserWebmcp: webmcp, enableViewTools: appWebmcp },
+    });
+  });
+
   it("applies the pinned host style under sparse MCP Apps overrides", async () => {
     await startJourneyRun(
       baseOpts({
@@ -992,7 +1008,7 @@ describe("swarm fan-out runner — worker pool + host isolation", () => {
           {
             outcome: "failed",
             errorMessage:
-              "Out of MCPJam credits. Completed results are saved; remaining iterations were skipped. Add credits on an eligible paid plan, upgrade from Free, or retry after your allowance renews.",
+              "Out of MCPJam credits. Completed results are saved; remaining iterations were skipped. Upgrade the plan or add credits to keep going: https://app.mcpjam.com/billing",
           },
           true,
         ],

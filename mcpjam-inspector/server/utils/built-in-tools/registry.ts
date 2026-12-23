@@ -376,6 +376,12 @@ export interface BuiltInToolContext {
    * follow `browserDynamicPageTools`.
    */
   browserRetireInvokeVerb?: boolean;
+  /**
+   * The client's `mcpProfile.webmcp`. `false`: this client has no WebMCP, so
+   * the browser offers no page tools and no `browser_webmcp_*` verbs. Absent
+   * or `true` ⇒ WebMCP as before.
+   */
+  browserWebmcp?: boolean;
   /** Which provider's tool-schema subset page schemas are reported against. */
   browserProvider?: DeclaredToolProvider;
   /**
@@ -982,6 +988,9 @@ export function resolveHostTools(
           ? { retireInvokeVerb: ctx.browserRetireInvokeVerb }
           : {}),
         ...(ctx.browserProvider ? { provider: ctx.browserProvider } : {}),
+        // The builder owns what "off" means: no page tools, no legacy verbs,
+        // and no observation note naming either.
+        ...(ctx.browserWebmcp === false ? { webmcp: false as const } : {}),
       });
       if (browser) {
         Object.assign(out, browser.tools);
