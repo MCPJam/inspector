@@ -383,15 +383,17 @@ export function ServerInfoContent({
   return (
     <div className="space-y-4">
       {server.lastError ? (
-        <ErrorCard
-          title={
-            oauthFailureStep
-              ? `OAuth failed during ${oauthFailureStep.title}`
-              : undefined
-          }
-          error={server.lastNormalizedError ?? server.lastError}
-          defaultOpen
-        />
+        <div className="space-y-1">
+          {oauthFailureStep ? (
+            <p className="text-xs font-medium text-muted-foreground">
+              Failed during {oauthFailureStep.title}
+            </p>
+          ) : null}
+          <ErrorCard
+            error={server.lastNormalizedError ?? server.lastError}
+            defaultOpen
+          />
+        </div>
       ) : null}
 
       {sections !== "auth" && (
