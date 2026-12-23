@@ -534,24 +534,24 @@ export function useServerDetailController({
   };
 
   const toggleConnection = (connected: boolean) => {
-    const runToggle = () => {
-      if (!connected) {
-        handleDisconnect();
-        return;
-      }
-      if (formState.hasChanges) {
-        focusSaveOnConfig.current = true;
-        setSaveHint("Save your changes to connect.");
-        if (activeTab === "configuration") focusSaveAction();
-        else selectTab("configuration");
-        return;
-      }
+    if (!connected) {
+      handleDisconnect();
+      return;
+    }
+    if (formState.hasChanges) {
+      focusSaveOnConfig.current = true;
+      setSaveHint("Save your changes to connect.");
+      if (activeTab === "configuration") focusSaveAction();
+      else selectTab("configuration");
+      return;
+    }
+    const runConnect = () => {
       void handleConnect({
         allowInteractiveOAuthFlow: true,
       });
     };
-    if (!isConnected && showSignInDialog(server.name, runToggle)) return;
-    runToggle();
+    if (!isConnected && showSignInDialog(server.name, runConnect)) return;
+    runConnect();
   };
 
   const handleClose = () => {
