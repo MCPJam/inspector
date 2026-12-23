@@ -2,6 +2,11 @@ import { usePublishEventAgent } from "@/components/playground/events/event-agent
 import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
 import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
 import { TopupResendNotice } from "@/components/billing/TopupResendNotice";
+import {
+  PlaygroundActionErrorBanner,
+  type PlaygroundActionError,
+} from "./PlaygroundActionErrorBanner";
+import { formatUserError } from "@/lib/user-error";
 import { useCreditTopupReturnFlow } from "@/hooks/useCreditTopupReturnFlow";
 import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
 import {
@@ -1658,6 +1663,8 @@ export function PlaygroundMain({
     outOfCreditsReason,
     harnessStartupPhase,
     harnessBoxPreparation,
+    sessionActionError,
+    clearSessionActionError,
   } = useChatSession({
     playgroundFormConsumer,
     claudeRawScope,
@@ -4309,7 +4316,10 @@ export function PlaygroundMain({
         "[PlaygroundMain] Failed to sync chat history before send",
         error,
       );
-      toast.error("Failed to sync chat history. Try again.");
+      setPlaygroundActionError({
+        title: "Couldn't sync chat history",
+        message: formatUserError(error, "Check your connection and try again."),
+      });
       return false;
     }
     if (detail) return true;
@@ -4485,7 +4495,10 @@ export function PlaygroundMain({
           clearOpenedColumn();
         }
         console.error("[PlaygroundMain] Failed to load chat session", err);
-        toast.error("Failed to load chat history.");
+        setPlaygroundActionError({
+          title: "Couldn't load chat history",
+          message: formatUserError(err, "Check your connection and try again."),
+        });
       } finally {
         if (historySelectionRequestIdRef.current === selectionRequestId) {
           setLoadingHistorySessionId(null);
@@ -5248,7 +5261,10 @@ export function PlaygroundMain({
         : result.reauthServerNames.includes(serverName)
           ? `Reauthenticate ${serverName} before sending.`
           : `Couldn't connect to ${serverName}.`;
-      toast.error(errorMessage);
+      setPlaygroundActionError({
+        title: "Couldn't prepare server",
+        message: formatUserError(errorMessage, "Check the server connection and try again."),
+      });
       return false;
     } finally {
       setIsPreparingServerForSend(false);
@@ -5306,11 +5322,13 @@ export function PlaygroundMain({
         try {
           return await ensureLocalAutoApprove();
         } catch (error) {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : `${localHarness.harnessName ?? "Claude Code"} is not ready. Retry setup from the client settings.`,
-          );
+          setPlaygroundActionError({
+            title: "Client isn't ready",
+            message: formatUserError(
+              error,
+              `${localHarness.harnessName ?? "Claude Code"} isn't ready. Retry setup from client settings.`,
+            ),
+          });
           return false;
         }
       }
@@ -5339,11 +5357,13 @@ export function PlaygroundMain({
           refreshLocalHarness();
           return false;
         }
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : `${localHarness.harnessName ?? "Claude Code"} is not ready. Retry setup from the client settings.`,
-        );
+        setPlaygroundActionError({
+          title: "Client isn't ready",
+          message: formatUserError(
+            error,
+            `${localHarness.harnessName ?? "Claude Code"} isn't ready. Retry setup from client settings.`,
+          ),
+        });
         return false;
       } finally {
         localHarnessPreparingRef.current = false;
@@ -5445,9 +5465,11 @@ export function PlaygroundMain({
     preparedForMs: PLUGIN_MESSAGE_PREPARATION_MS - 15_000,
     send: async (intent, isCurrent) => {
       if (sendInColumn) {
-        toast.error(
-          "Apps can't send into a saved column. Open the multi-model session, or send a message to start a new chat.",
-        );
+        setPlaygroundActionError({
+          title: "Couldn't send message",
+          message:
+            "Apps can't send into a saved column. Open the multi-model session, or send a message to start a new chat.",
+        });
         return false;
       }
       return sendMessage({
@@ -6422,7 +6444,10 @@ export function PlaygroundMain({
           "[PlaygroundMain] Failed to prepare the server for an edit",
           error,
         );
-        toast.error("Couldn't prepare the server for that edit. Try again.");
+        setPlaygroundActionError({
+          title: "Couldn't prepare server",
+          message: formatUserError(error, "Try editing and sending again."),
+        });
         return false;
       }
       if (!serverReady) return false;
@@ -6610,6 +6635,13 @@ export function PlaygroundMain({
     handleSendFollowUp,
     composerSend.run,
   ]);
+  const [playgroundActionError, setPlaygroundActionError] =
+    useState<PlaygroundActionError | null>(null);
+  const activePlaygroundError = playgroundActionError ?? sessionActionError;
+  const dismissPlaygroundError = useCallback(() => {
+    setPlaygroundActionError(null);
+    clearSessionActionError();
+  }, [clearSessionActionError]);
   const topupReturnFlow = useCreditTopupReturnFlow({
     chatSessionId,
     sendMessage: useCallback(
@@ -6622,14 +6654,22 @@ export function PlaygroundMain({
       [sendBlocked, handleSendFollowUp],
     ),
   });
-  const topupResendBanner = topupReturnFlow.pendingResend ? (
-    <div className="pb-3">
-      <TopupResendNotice
-        onSendAgain={topupReturnFlow.retryResend}
-        onDismiss={topupReturnFlow.dismissResend}
+  const topupResendBanner = (
+    <>
+      <PlaygroundActionErrorBanner
+        error={activePlaygroundError}
+        onDismiss={dismissPlaygroundError}
       />
-    </div>
-  ) : null;
+      {topupReturnFlow.pendingResend && (
+        <div className="pb-3">
+          <TopupResendNotice
+            onSendAgain={topupReturnFlow.retryResend}
+            onDismiss={topupReturnFlow.dismissResend}
+          />
+        </div>
+      )}
+    </>
+  );
   // The study chat used to retry a gateway error page and a concurrency
   // throttle. Both lift on their own. A spent allowance does not, and the
   // Playground still offers Retry only for a temporary organization-key refusal
