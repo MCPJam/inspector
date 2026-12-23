@@ -5,6 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import { Clock } from "lucide-react";
+import { toast } from "sonner";
 import { Alert } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
@@ -201,6 +202,89 @@ export function HistoryAccessNotice({
   );
 }
 
+/**
+ * Replaces a page whose record is outside the plan's history window.
+ * `HistoryAccessErrorBoundary` shows it for a refusal thrown during render;
+ * render it directly when the refusal arrives as a value.
+ */
+export function HistoryAccessBlocked({
+  surface = "unknown",
+}: {
+  surface?: HistoryAccessSurface;
+}) {
+  const { organizationId } = useFreeHistoryAccess();
+  const tracked = useRef(false);
+
+  const handleMount = (node: HTMLDivElement | null) => {
+    if (!node || tracked.current) return;
+    tracked.current = true;
+    trackHistoryExpiredLinkShown(surface);
+  };
+
+  return (
+    <div
+      ref={handleMount}
+      role="status"
+      data-testid="history-access-blocked"
+      className="flex flex-1 items-center justify-center p-6"
+    >
+      <div className="mx-auto max-w-md space-y-3 rounded-lg border border-border bg-muted/40 p-5 text-center">
+        <Clock className="mx-auto h-6 w-6 text-muted-foreground" />
+        <p className="text-sm text-foreground">
+          {HISTORY_ACCESS_EXPIRED_LINK_COPY}
+        </p>
+        {organizationId ? (
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => openPlansFromExpiredLink(organizationId, surface)}
+          >
+            Upgrade
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** The same notice as a toast, for a surface that stays usable without the record. */
+export function showHistoryAccessBlockedToast(
+  surface: HistoryAccessSurface,
+): void {
+  const { organizationId } = getFreeHistoryAccessState();
+  trackHistoryExpiredLinkShown(surface);
+  toast.error(HISTORY_ACCESS_EXPIRED_LINK_COPY, {
+    action: organizationId
+      ? {
+          label: "Upgrade",
+          onClick: () => openPlansFromExpiredLink(organizationId, surface),
+        }
+      : undefined,
+  });
+}
+
+function trackHistoryExpiredLinkShown(surface: HistoryAccessSurface): void {
+  track("plan_limit_history_expired_link_shown", {
+    location: surface,
+    organization_id: getFreeHistoryAccessState().organizationId,
+    surface,
+  });
+}
+
+function openPlansFromExpiredLink(
+  organizationId: string,
+  surface: HistoryAccessSurface,
+): void {
+  track("plan_limit_history_upgrade_clicked", {
+    location: surface,
+    organization_id: organizationId,
+    surface,
+    variant: "expired_link",
+    context: "expired_link",
+  });
+  navigateApp(buildOrganizationPath(organizationId, "plans"));
+}
+
 interface HistoryAccessErrorBoundaryProps {
   children: ReactNode;
   surface?: HistoryAccessSurface;
@@ -215,7 +299,6 @@ export class HistoryAccessErrorBoundary extends Component<
   HistoryAccessErrorBoundaryState
 > {
   state: HistoryAccessErrorBoundaryState = { limitedError: false };
-  private trackedExpiredLink = false;
 
   static getDerivedStateFromError(
     error: unknown,
@@ -226,55 +309,11 @@ export class HistoryAccessErrorBoundary extends Component<
     throw error;
   }
 
-  componentDidCatch(error: unknown) {
-    if (!isHistoryAccessLimitedError(error) || this.trackedExpiredLink) return;
-    this.trackedExpiredLink = true;
-    const { organizationId } = getFreeHistoryAccessState();
-    const surface = this.props.surface ?? "unknown";
-    track("plan_limit_history_expired_link_shown", {
-      location: surface,
-      organization_id: organizationId,
-      surface,
-    });
-  }
-
   render() {
-    if (this.state.limitedError) {
-      const { organizationId } = getFreeHistoryAccessState();
-      const surface = this.props.surface ?? "unknown";
-      return (
-        <div
-          role="status"
-          data-testid="history-access-blocked"
-          className="flex flex-1 items-center justify-center p-6"
-        >
-          <div className="mx-auto max-w-md space-y-3 rounded-lg border border-border bg-muted/40 p-5 text-center">
-            <Clock className="mx-auto h-6 w-6 text-muted-foreground" />
-            <p className="text-sm text-foreground">
-              {HISTORY_ACCESS_EXPIRED_LINK_COPY}
-            </p>
-            {organizationId ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  track("plan_limit_history_upgrade_clicked", {
-                    location: surface,
-                    organization_id: organizationId,
-                    surface,
-                    variant: "expired_link",
-                    context: "expired_link",
-                  });
-                  navigateApp(buildOrganizationPath(organizationId, "plans"));
-                }}
-              >
-                Upgrade
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      );
-    }
-    return this.props.children;
+    return this.state.limitedError ? (
+      <HistoryAccessBlocked surface={this.props.surface} />
+    ) : (
+      this.props.children
+    );
   }
 }

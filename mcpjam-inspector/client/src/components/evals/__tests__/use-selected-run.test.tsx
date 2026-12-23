@@ -1,4 +1,5 @@
 import { renderHook } from "@testing-library/react";
+import { ConvexError } from "convex/values";
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   answer: undefined as any,
@@ -46,5 +47,24 @@ it("clears the old run when switching suites and shows unavailable results", () 
   expect(result.current.isUnavailable).toBe(true);
   mocks.answer = null;
   rerender({ suite: "second" });
+  expect(result.current.isUnavailable).toBe(true);
+});
+it("flags a run outside the plan's history window", () => {
+  mocks.answer = new ConvexError({ code: "HISTORY_ACCESS_LIMITED" });
+  const { result } = renderHook(() => useSelectedRun("suite", "old"));
+  expect(result.current.isHistoryLimited).toBe(true);
+  expect(result.current.isUnavailable).toBe(true);
+});
+it.each([
+  ["a deleted run", null],
+  ["a server error", new Error("Server Error")],
+  [
+    "a nested history code",
+    new ConvexError({ context: { code: "HISTORY_ACCESS_LIMITED" } }),
+  ],
+])("does not flag %s as a history limit", (_label, answer) => {
+  mocks.answer = answer;
+  const { result } = renderHook(() => useSelectedRun("suite", "run"));
+  expect(result.current.isHistoryLimited).toBe(false);
   expect(result.current.isUnavailable).toBe(true);
 });

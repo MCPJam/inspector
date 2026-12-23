@@ -6,6 +6,7 @@ import { previewResultOrigin } from "../../evaluate/authoring/preview-result-nav
 import userEvent from "@testing-library/user-event";
 import { SuiteIterationsView } from "../suite-iterations-view";
 import type { EvalSuite } from "../types";
+import { ConvexError } from "convex/values";
 import type { CaseStepsPageProps } from "../../evaluate/case-steps/case-steps-page";
 import { OUT_OF_CREDITS_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
 
@@ -1395,6 +1396,73 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
     it("still requests a pair with an older ordinary run outside the page", () => {
       renderOverview({ ...page, route: { ...route, runId: "run-1", compareToRunId: "older" } });
       expect(mocks.diff).toHaveBeenCalledWith(expect.objectContaining({ baseRunId: "older", compareRunId: "run-1" }));
+    });
+  });
+
+  describe("a run outside the Free plan's history window", () => {
+    const refusal = new ConvexError({ code: "HISTORY_ACCESS_LIMITED" });
+    const open = (route: object, suiteDetailOverview = true) =>
+      renderOverview({
+        suiteDetailOverview,
+        runs: [detailRun, otherRun],
+        route: { type: "run-detail", suiteId: "suite-1", runId: "run-1", ...route },
+      });
+
+    afterEach(() => mocks.savedRuns.clear());
+
+    it.each([
+      ["Evaluate", {}, true],
+      ["the legacy tab", {}, false],
+      ["a result page", { resultPage: { caseKey: "case-1" } }, true],
+    ])("shows the upgrade card on %s", (_label, route, overview) => {
+      mocks.savedRuns.set("run-1", refusal);
+      open(route, overview);
+      expect(screen.getByTestId("history-access-blocked")).toBeInTheDocument();
+      expect(screen.queryByText("Run unavailable.")).toBeNull();
+    });
+
+    it("shows the upgrade card when the compared run is refused", () => {
+      mocks.savedRuns.set("older", refusal);
+      open({ compareToRunId: "older" }, false);
+      expect(screen.getByTestId("history-access-blocked")).toBeInTheDocument();
+      expect(screen.queryByText("Run unavailable.")).toBeNull();
+    });
+
+    it.each([
+      ["Evaluate", true],
+      ["the legacy tab", false],
+    ])("keeps other failures as unavailable on %s", (_label, overview) => {
+      mocks.savedRuns.set("run-1", new Error("Server Error"));
+      open({}, overview);
+      expect(screen.getByText("Run unavailable.")).toBeInTheDocument();
+      expect(screen.queryByTestId("history-access-blocked")).toBeNull();
+    });
+
+    it("keeps the open run when only an older run's rows are refused", () => {
+      mocks.useQueries.mockImplementation((queries) =>
+        Object.fromEntries(
+          Object.keys(queries).map((runId) => [
+            runId,
+            runId === "run-1" ? { run: detailRun, iterations: [] } : refusal,
+          ]),
+        ),
+      );
+      try {
+        renderOverview({
+          suiteDetailOverview: true,
+          metricsByRun: new Map(),
+          runs: [detailRun, otherRun],
+          route: { type: "run-detail", suiteId: "suite-1", runId: "run-1" },
+        });
+        expect(
+          mocks.useQueries.mock.calls.flatMap(([queries]) => Object.keys(queries)),
+        ).toContain(otherRun._id);
+        expect(screen.getByTestId("evaluate-run-page")).toBeInTheDocument();
+        expect(screen.queryByTestId("history-access-blocked")).toBeNull();
+      } finally {
+        mocks.useQueries.mockReset();
+        mocks.useQueries.mockImplementation(() => ({}));
+      }
     });
   });
 
