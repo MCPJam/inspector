@@ -1541,7 +1541,7 @@
         "operationId": "callTool",
         "tags": ["Execution"],
         "summary": "Call a tool",
-        "description": "Executes a tool on the server and returns the MCP `CallToolResult` plus an additive `durationMs` (wall-clock time of `executeTool`). Tool-level failures (`isError: true` in the result) are **successful calls**: the server answered; only transport/auth errors use the error envelope.",
+        "description": "Uses the default account. For a selected account, use `tools/call-with-account` instead. Executes a tool on the server and returns the MCP `CallToolResult` plus an additive `durationMs` (wall-clock time of `executeTool`). Tool-level failures (`isError: true` in the result) are **successful calls**: the server answered; only transport/auth errors use the error envelope.",
         "parameters": [
           {
             "$ref": "#/components/parameters/projectId"
@@ -1625,6 +1625,54 @@
           "504": {
             "$ref": "#/components/responses/Timeout"
           }
+        }
+      }
+    },
+    "/projects/{projectId}/servers/{serverId}/tools/call-with-account": {
+      "post": {
+        "operationId": "callToolWithAccount",
+        "tags": ["Execution"],
+        "summary": "Call a tool with an account",
+        "description": "Requires a saved account ID or unique name. Use this endpoint for selected calls so older servers refuse the request instead of silently using the default. Do not retry on the default endpoint.",
+        "parameters": [
+          { "$ref": "#/components/parameters/projectId" },
+          { "$ref": "#/components/parameters/serverId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["toolName", "account"],
+                "properties": {
+                  "toolName": { "type": "string", "minLength": 1 },
+                  "account": { "type": "string", "minLength": 1 },
+                  "parameters": { "type": "object", "additionalProperties": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tool result, including durationMs.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CallToolResult" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/FeatureNotSupported" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "502": { "$ref": "#/components/responses/ServerUnreachable" },
+          "504": { "$ref": "#/components/responses/Timeout" }
         }
       }
     },

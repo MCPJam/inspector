@@ -3373,7 +3373,7 @@ export function registerEvalCommands(program: Command): void {
     )
     .option(
       "--account <server-id=account-id...>",
-      "Choose a project account per MCP server for this run only"
+      "Choose your own account or a shared project account per MCP server for this run only"
     )
     .option("--suite <id-or-name>", "Eval suite name or ID")
     .option(

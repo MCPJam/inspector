@@ -2405,6 +2405,18 @@ describe("list_models on this surface", () => {
   });
 });
 
+it("lists call_server_tool with an optional one-off account", () => {
+  const { registrar, registrations } = fakeRegistrar();
+  registerPlatformCatalogTools(registrar, fakeToolContext());
+  const tool = registrations.find((entry) => entry.name === "call_server_tool");
+  expect(tool?.config.inputSchema).toMatchObject({
+    shape: expect.objectContaining({ account: expect.anything() }),
+  });
+  expect(tool?.config.description).toContain(
+    "omit account to use the server's default",
+  );
+});
+
 describe("swarm run launch tools", () => {
   function registered(name: string): CapturedRegistration {
     const { registrar, registrations } = fakeRegistrar();
