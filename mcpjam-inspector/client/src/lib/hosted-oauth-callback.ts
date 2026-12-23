@@ -296,12 +296,12 @@ export function readHostedOAuthPendingMarker(): HostedOAuthPendingMarker | null 
 
     const marker = parseHostedOAuthPendingMarker(JSON.parse(raw));
     if (!marker) {
-      clearHostedOAuthPendingMarker();
+      localStorage.removeItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
       return null;
     }
     return marker;
   } catch {
-    clearHostedOAuthPendingMarker();
+    localStorage.removeItem(HOSTED_OAUTH_PENDING_STORAGE_KEY);
     return null;
   }
 }
