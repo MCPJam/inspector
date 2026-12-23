@@ -4,7 +4,11 @@ import {
   resolveEffectiveHostCapabilities,
   type HostConfigInputV2,
 } from "@/lib/client-config-v2";
-import { applyJsonToDraft } from "../AppsExtensionTab";
+import {
+  applyJsonToDraft,
+  appsToJson,
+  setCompatRuntimeOnDraft,
+} from "../AppsExtensionTab";
 import {
   focusTabForNodeId,
   SANDBOX_HUB_NODE_ID,
@@ -777,5 +781,33 @@ describe("AppsExtensionTab — widget tool results round-trip", () => {
     expect(
       next?.mcpProfile?.apps?.mcpAppsOverrides?.toolResult
     ).toEqual({ content: { image: false } });
+  });
+});
+
+describe("AppsExtensionTab — settings owned by other tabs", () => {
+  // `webmcp` lives on the Browser tab. A profile holding nothing else is not
+  // empty: an edit on this tab must not collapse it and switch WebMCP back on.
+  const webmcpOff: HostConfigInputV2 = {
+    ...emptyHostConfigInputV2({ hostStyle: "claude" }),
+    mcpProfile: { profileVersion: 1, webmcp: false },
+  };
+
+  it("keeps a lone `webmcp: false` through an Apps JSON edit", () => {
+    const next = applyJsonToDraft(appsToJson(webmcpOff), webmcpOff);
+    expect(next?.mcpProfile).toEqual({ profileVersion: 1, webmcp: false });
+  });
+
+  it("keeps a lone `webmcp: false` through a compat runtime toggle", () => {
+    const on = setCompatRuntimeOnDraft(webmcpOff, { openaiApps: true });
+    expect(on.mcpProfile?.webmcp).toBe(false);
+    expect(on.mcpProfile?.apps?.compatRuntime).toEqual({ openaiApps: true });
+    const off = setCompatRuntimeOnDraft(on, {});
+    expect(off.mcpProfile).toEqual({ profileVersion: 1, webmcp: false });
+  });
+
+  it("still collapses a profile that holds nothing", () => {
+    const fresh = emptyHostConfigInputV2({ hostStyle: "claude" });
+    const on = setCompatRuntimeOnDraft(fresh, { openaiApps: true });
+    expect(setCompatRuntimeOnDraft(on, {}).mcpProfile).toBeUndefined();
   });
 });

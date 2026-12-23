@@ -357,6 +357,7 @@ function RunLiveBridge({
         organizationId,
         code: attempt.errorCode ?? undefined,
         message: attempt.errorMessage,
+        ...(attempt.recovery ? { recovery: attempt.recovery } : {}),
         surface: "swarm",
       });
     }
@@ -1118,8 +1119,9 @@ export function NewSwarmRunningStep({
           !["wallet_locked", "budget_reached", "admission_invalid"].includes(
             info.refusalReason ?? "",
           )
-        )
+        ) {
           exhausted += 1;
+        }
         // The whole-run finalize writes a code and no message; any sibling
         // that stored the backend's sentence says it better.
         if (!message && attempt.errorMessage) message = info.message;

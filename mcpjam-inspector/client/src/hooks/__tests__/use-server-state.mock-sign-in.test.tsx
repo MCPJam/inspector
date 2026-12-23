@@ -6,6 +6,12 @@
  */
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cancelAndRetrySignIn,
+  getPendingSignIn,
+  resetSignInsForTests,
+} from "@/lib/oauth/sign-in-claims";
+import { toast } from "@/lib/toast";
 import { useServerState } from "../use-server-state";
 import type { RemoteServer } from "../useProjects";
 import type { AppState, Project, ServerWithName } from "@/state/app-types";
@@ -70,7 +76,9 @@ vi.mock("@/stores/ui-playground-store", () => ({
     getState: () => ({ setCspMode: vi.fn(), setMcpAppsCspMode: vi.fn() }),
   },
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
 vi.mock("../useProjects", () => ({
   useServerMutations: () => ({
     createServer: vi.fn(),
@@ -78,6 +86,8 @@ vi.mock("../useProjects", () => ({
     deleteServer: vi.fn(),
   }),
 }));
+
+afterEach(resetSignInsForTests);
 
 describe("useServerState connecting a mock that asks for sign-in", () => {
   const HOSTED = "https://app.mcpjam.com/api/web/mock-mcp/mock1";
@@ -232,6 +242,97 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
     });
   });
 
+  describe("one sign-in at a time", () => {
+    const openBrowser = vi.fn();
+    beforeEach(() => {
+      openBrowser.mockReset();
+      mockEnsureAuthorizedForReconnect.mockReset();
+      mockEnsureAuthorizedForReconnect.mockImplementation(
+        async (server, { control }) => {
+          if (!server.useOAuth)
+            return { kind: "ready", serverConfig: mockRow.config };
+          control.onStart(vi.fn());
+          control.onAuthorizationState(`s${openBrowser.mock.calls.length}`);
+          if (openBrowser() === false)
+            return { kind: "error", error: "Could not open the browser." };
+          control.onBrowserOpened();
+          return { kind: "redirect" };
+        },
+      );
+      mockReconnectServer.mockReset();
+      mockReconnectServer.mockResolvedValue({
+        success: false,
+        error: "Sign in to Acme Orders.",
+        oauthRequired: true,
+        oauthServerUrl: HOSTED,
+      });
+    });
+
+    const render = () => {
+      const { result } = renderWithMockRow();
+      return {
+        servers: () => result.current.reconnectServerWithResult(mockRow.name),
+        playground: () =>
+          result.current.ensureServersReady([mockRow.name], {
+            allowInteractiveOAuthFlow: true,
+          }),
+        mock: () => result.current.signInToMock(mockServerRow._id),
+      };
+    };
+
+    it.each([
+      ["Playground", "playground", "Servers", "servers"],
+      ["Servers", "servers", "Playground", "playground"],
+    ] as const)(
+      "started from %s holds the server against %s",
+      async (_from, first, _to, second) => {
+        const surfaces = render();
+        await act(async () => void (await surfaces[first]()));
+        await act(async () => void (await surfaces[second]()));
+        expect(openBrowser).toHaveBeenCalledTimes(1);
+        expect(mockReconnectServer).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("opens exactly one new browser on Cancel and retry", async () => {
+      const { servers } = render();
+      await act(async () => void (await servers()));
+      await act(async () => {
+        cancelAndRetrySignIn(mockRow.name);
+        cancelAndRetrySignIn(mockRow.name);
+      });
+      expect(openBrowser).toHaveBeenCalledTimes(2);
+      expect(getPendingSignIn(mockRow.name)?.phase).toBe("browser");
+    });
+
+    it.each(["servers", "playground", "mock"] as const)(
+      "says why a retry started from %s failed",
+      async (surface) => {
+        const toastError = vi.spyOn(toast, "error").mockReturnValue("");
+        const surfaces = render();
+        await act(async () => void (await surfaces[surface]()));
+        expect(getPendingSignIn(mockRow.name)?.phase).toBe("browser");
+        openBrowser.mockReturnValueOnce(false);
+        await act(async () => cancelAndRetrySignIn(mockRow.name));
+        expect(openBrowser).toHaveBeenCalledTimes(2);
+        expect(toastError).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(toastError.mock.calls[0])).toContain(
+          "Could not open the browser.",
+        );
+        toastError.mockRestore();
+      },
+    );
+
+    it("can be tried again after the browser fails to open", async () => {
+      openBrowser.mockReturnValueOnce(false);
+      const { servers } = render();
+      await act(async () => void (await servers()));
+      expect(getPendingSignIn(mockRow.name)).toBeUndefined();
+      await act(async () => void (await servers()));
+      expect(openBrowser).toHaveBeenCalledTimes(2);
+    });
+  });
+
   /** The hosted sign-in answers `signedIn` instead of redirecting. */
   const signInAnswers = (signedIn: object) => {
     mockEnsureAuthorizedForReconnect.mockReset();
@@ -351,6 +452,7 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
           serverName: mockRow.name,
           serverUrl: HOSTED,
         }),
+        expect.anything(),
       );
       expect(outcome).toEqual({
         status: "reauth",

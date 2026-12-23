@@ -1,5 +1,14 @@
+import { PendingSignInDialog } from "../AutoOAuthAuthorizationDialog";
 import { serverCheckQueue } from "@/lib/server-check-queue";
-import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
+import {
+  afterEach,
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  type Mock,
+} from "vitest";
 import {
   render,
   screen,
@@ -9,6 +18,11 @@ import {
 } from "@testing-library/react";
 import { toast } from "sonner";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import {
+  finishSignIn,
+  resetSignInsForTests,
+  withSignIn,
+} from "@/lib/oauth/sign-in-claims";
 
 // Mock the agent brief generator to avoid @mcpjam/sdk dependency
 vi.mock("@/lib/generate-agent-brief", () => ({
@@ -97,7 +111,26 @@ const mockClipboard = {
 };
 Object.assign(navigator, { clipboard: mockClipboard });
 
+/** Leaves `serverName` waiting for approval in the browser. */
+async function openSignIn(serverName: string, restart = vi.fn()) {
+  await act(() =>
+    withSignIn(
+      { serverName, restart },
+      () => undefined,
+      async ({ control }) => {
+        control.onStart?.(vi.fn());
+        control.onAuthorizationState?.(`state-${serverName}`);
+        control.onBrowserOpened?.();
+        return undefined;
+      },
+    ),
+  );
+  return restart;
+}
+
 describe("ServerConnectionCard", () => {
+  afterEach(resetSignInsForTests);
+
   const createServer = (
     overrides: Partial<ServerWithName> = {}
   ): ServerWithName => ({
@@ -468,6 +501,132 @@ describe("ServerConnectionCard", () => {
       fireEvent.click(toggle);
 
       expect(onDisconnect).toHaveBeenCalledWith("test-server");
+    });
+
+    it("reopens the pending sign-in from the switch and retries it once", async () => {
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      const restart = await openSignIn("test-server");
+      const other = createServer({
+        name: "other-server",
+        connectionStatus: "disconnected",
+      });
+      render(
+        <>
+          <ServerConnectionCard
+            server={createServer({ connectionStatus: "oauth-flow" })}
+            {...defaultProps}
+            onReconnect={onReconnect}
+          />
+          <ServerConnectionCard
+            server={other}
+            {...defaultProps}
+            onReconnect={onReconnect}
+          />
+        </>,
+      );
+
+      const [toggle, otherToggle] = screen.getAllByRole("switch");
+      expect(otherToggle).toBeEnabled();
+
+      render(<PendingSignInDialog />);
+      expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /sign-in|authorizing/i }),
+      ).toBeNull();
+      fireEvent.click(toggle);
+      expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+      expect(toggle).not.toBeChecked();
+      expect(onReconnect).not.toHaveBeenCalled();
+      expect(restart).not.toHaveBeenCalled();
+      const retry = screen.getByRole("button", { name: /Cancel and retry/ });
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(restart).toHaveBeenCalledTimes(1);
+      expect(onReconnect).not.toHaveBeenCalled();
+    });
+
+    it("returns focus to the switch when the dialog is dismissed", async () => {
+      await openSignIn("test-server");
+      render(
+        <ServerConnectionCard
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          {...defaultProps}
+        />,
+      );
+      render(<PendingSignInDialog />);
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      const toggle = screen.getByRole("switch");
+      toggle.focus();
+      fireEvent.click(toggle);
+      expect(screen.getByRole("alertdialog")).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      await waitFor(() => expect(toggle).toHaveFocus());
+    });
+
+    it("reopens a connected server's sign-in from Reconnect", async () => {
+      const onReconnect = vi.fn();
+      const onDisconnect = vi.fn();
+      await openSignIn("test-server");
+      render(
+        <>
+          <ServerConnectionCard
+            server={createServer({ connectionStatus: "connected" })}
+            {...defaultProps}
+            onReconnect={onReconnect}
+            onDisconnect={onDisconnect}
+          />
+          <PendingSignInDialog />
+        </>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      const menu = screen.getByRole("button", {
+        name: "Open actions menu for test-server",
+      });
+      menu.focus();
+      fireEvent.keyDown(menu, { key: "Enter" });
+      fireEvent.click(screen.getByRole("menuitem", { name: "Reconnect" }));
+
+      expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      await waitFor(() => expect(menu).toHaveFocus());
+      expect(onReconnect).not.toHaveBeenCalled();
+      expect(onDisconnect).not.toHaveBeenCalled();
+    });
+
+    it("closes the dialog when the browser answers", async () => {
+      await openSignIn("test-server");
+      render(<PendingSignInDialog />);
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      act(() => { finishSignIn("state-test-server")(); });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("removes retry while the next attempt starts", async () => {
+      const start = () =>
+        void withSignIn(
+          { serverName: "test-server", restart: vi.fn() },
+          () => undefined,
+          () => new Promise<undefined>(() => {}),
+        );
+      await openSignIn("test-server", vi.fn(start));
+      render(
+        <ServerConnectionCard
+          server={createServer({ connectionStatus: "oauth-flow" })}
+          {...defaultProps}
+        />,
+      );
+
+      render(<PendingSignInDialog />);
+      fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getByRole("switch")).toBeDisabled();
     });
 
     it("calls onReconnect when toggling on", () => {
