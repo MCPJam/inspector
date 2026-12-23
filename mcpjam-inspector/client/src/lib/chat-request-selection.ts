@@ -1,4 +1,5 @@
 import { isRuntimeAccountModel } from "@/shared/model-provider";
+import { isClaudeWebModelId } from "@/shared/claude-web-models";
 import {
   isLegacySelection,
   validateModelSelection,
@@ -29,8 +30,13 @@ export function chatRequestSelection(args: {
   effortLevels?: readonly ModelReasoningEffort[];
 }): ChatRequestSelection {
   if (args.intent === "inherit") return { kind: "inherit" };
-  // Only the compatibility/new-pick boundary may derive from a row.
-  const candidate = args.selection ?? compareSelectionForRow(args.model, args.orgConfig);
+  // Only the compatibility/new-pick boundary may derive from a row. A Claude
+  // web client saved before its model was a structured choice names a
+  // claude.ai model by bare id, which hosted refuses as a local key; its row's
+  // own selection is the claude.ai account the server runs it on.
+  const saved = args.selection && isLegacySelection(args.selection) &&
+    isClaudeWebModelId(args.selection.modelId) ? null : args.selection;
+  const candidate = saved ?? compareSelectionForRow(args.model, args.orgConfig);
   const blocked = (reason: string): ChatRequestSelection => ({ kind: "blocked", reason });
   if (!candidate) return blocked("Choose an available model before sending.");
   let selection: RequestedModelSelection;
