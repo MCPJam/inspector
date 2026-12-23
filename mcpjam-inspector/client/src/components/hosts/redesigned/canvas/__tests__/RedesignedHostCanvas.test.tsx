@@ -81,13 +81,15 @@ describe("RedesignedHostCanvas", () => {
   });
 
   it.each([
-    ["Grok Build", "cursor_logo"],
-    ["Grokbot", "grokbot_logo"],
-  ])("shows the right logo for %s", (hostName, logo) => {
+    ["Grok Build", "Cursor", "cursor_logo"],
+    ["Grokbot", "Cursor", "grokbot_logo"],
+    ["Grokbot", "Grok Build", "grokbot_logo"],
+    ["Grok Build", "Grokbot", "cursor_logo"],
+  ])("shows the logo for %s with clientInfo %s", (hostName, name, logo) => {
     const draft = emptyHostConfigInputV2();
     draft.mcpProfile = {
       profileVersion: 1,
-      initialize: { clientInfo: { name: "Cursor", version: "1.0.0" } },
+      initialize: { clientInfo: { name, version: "1.0.0" } },
     };
     const { container } = renderCanvas({ hostName, draft });
     expect(container.querySelector(".hp-glyph-img")?.getAttribute("src")).toContain(
