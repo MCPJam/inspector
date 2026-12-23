@@ -459,6 +459,8 @@ export function showSignInDialog(
   ) {
     return false;
   }
+  const resolvedRestart = restart ?? pendingForeignRestarts.get(foreign.claimId);
+  if (!resolvedRestart) return false;
   foreignDialog = {
     claimId: foreign.claimId,
     identity: {
@@ -466,7 +468,7 @@ export function showSignInDialog(
       serverId: foreign.serverId,
       serverName: foreign.serverName,
     },
-    restart: restart ?? pendingForeignRestarts.get(foreign.claimId),
+    restart: resolvedRestart,
   };
   publish();
   return true;

@@ -375,4 +375,10 @@ describe("cross-tab sign-in protection", () => {
     finishSignIn(null, { serverName: "mail" })();
     expect(getPendingSignIn("mail")).toBeUndefined();
   });
+
+  it("does not open a cross-tab retry dialog when no restart action is available", () => {
+    seedOtherTabSignIn({ serverName: "mail", state: "tab1-state" });
+    expect(showSignInDialog("mail")).toBe(false);
+    expect(getPendingSignIn("mail")?.fromAnotherTab).toBe(true);
+  });
 });
