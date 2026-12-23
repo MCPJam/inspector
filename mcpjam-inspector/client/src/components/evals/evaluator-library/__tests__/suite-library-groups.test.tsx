@@ -124,25 +124,23 @@ describe("library groups in the suite table", () => {
     ]);
   });
 
-  it("hides the library on a deployment that cannot save any of it", () => {
+  it("opens the assertion picker when the deployment cannot save library evaluators", () => {
     // No capabilities means a deployment that predates the kind list, which
     // accepts only the legacy kinds. Every library evaluator needs a newer
     // kind, so there is nothing to offer.
     renderTable([]);
-    expect(
-      screen.queryByRole("button", { name: "Add evaluator" }),
-    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
+    expect(screen.getByTestId("add-step-item-check:noToolErrors")).toBeVisible();
   });
 
-  it("shows no groups or library button with the flag off", () => {
+  it("shows ungrouped checks and the assertion picker with the flag off", () => {
     flag.on = false;
     renderTable(tagged);
     expect(
       screen.queryByRole("region", { name: /^No Wasted Calls in / }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Add evaluator" }),
-    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add evaluator" }));
+    expect(screen.getByTestId("add-step-item-check:noToolErrors")).toBeVisible();
     for (const li of document.querySelectorAll("li[data-scorer-row]")) {
       expect(li.parentElement).not.toHaveClass("border");
     }
