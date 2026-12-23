@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetSignInsForTests } from "@/lib/oauth/sign-in-claims";
 
 const mocks = vi.hoisted(() => ({ initiateOAuth: vi.fn(), toast: vi.fn() }));
 vi.mock("@/lib/oauth/mcp-oauth", () => ({
@@ -77,6 +78,8 @@ beforeEach(() => {
   mocks.initiateOAuth.mockResolvedValue({ success: true });
 });
 
+afterEach(resetSignInsForTests);
+
 describe("plugin scope recovery", () => {
   it("carries a server-bound notice through Sign in to a widened credential-only OAuth flow", async () => {
     persistRequestedScopes("mail (plugin)", "https://auth.mail.example", [
@@ -104,6 +107,7 @@ describe("plugin scope recovery", () => {
         scopes: ["mail.read", "mail.archive", "mail.write"],
         resourceMetadataUrl: scopeChallenge.resourceMetadataUrl,
       }),
+      expect.anything(),
     );
     expect(readHostedOAuthPendingMarker()).toMatchObject({
       projectId: "ws_1",
@@ -145,6 +149,7 @@ describe("plugin scope recovery", () => {
           scopes: ["mail.read", "mail.write"],
           resourceMetadataUrl: undefined,
         }),
+        expect.anything(),
       );
     },
   );
@@ -162,6 +167,7 @@ describe("plugin scope recovery", () => {
         scopes: ["mail.read"],
         resourceMetadataUrl: scopeChallenge.resourceMetadataUrl,
       }),
+      expect.anything(),
     );
   });
 

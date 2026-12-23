@@ -1,7 +1,7 @@
 {
   "name": "@mcpjam/inspector",
   "productName": "MCPJam Inspector",
-  "version": "3.33.0",
+  "version": "3.34.1",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -195,7 +195,7 @@
     "@hookform/resolvers": "^5.9.1",
     "@lezer/highlight": "^1.2.5",
     "@mcp-ui/client": "^5.9.0",
-    "@mcpjam/sdk": "^12.7.0",
+    "@mcpjam/sdk": "^12.9.0",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/core": "2.3.1",
     "@modelcontextprotocol/ext-apps": "^1.7.4",
@@ -224,7 +224,7 @@
     "classnames": "^2.5.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "convex": "^1.46.0",
+    "convex": "^1.48.0",
     "cross-env": "^10.1.0",
     "date-fns": "^4.4.0",
     "denque": "^2.1.0",
@@ -261,7 +261,7 @@
     "react-hook-form": "^7.89.0",
     "react-markdown": "^10.1.0",
     "react-resizable-panels": "^3.0.3",
-    "react-router": "^8.4.0",
+    "react-router": "^8.5.1",
     "react-textarea-autosize": "^8.5.9",
     "recharts": "^2.15.4",
     "remark-gfm": "^4.0.1",

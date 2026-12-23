@@ -23,7 +23,13 @@ import {
   OAUTH_CONNECTIONS_CHANGED,
   listOAuthConnections,
 } from "@/lib/apis/web/oauth-connections";
-import { useCallback, useEffect, useMemo, useRef, type Dispatch } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type Dispatch,
+} from "react";
 import { useConvex } from "convex/react";
 import { toast } from "@/lib/toast";
 import type {
@@ -74,6 +80,20 @@ import {
   readStoredOAuthConfig,
   OAUTH_PENDING_STORAGE_KEY,
 } from "@/lib/oauth/mcp-oauth";
+import {
+  cancelSignIn,
+  findPendingSignInByState,
+  finishSignIn,
+  getPendingSignIn,
+  registerSignInProject,
+  withSignIn,
+  type SignInClaim,
+} from "@/lib/oauth/sign-in-claims";
+import {
+  notifySignInPending,
+  signInPendingMessage,
+} from "@/lib/oauth/sign-in-pending-notice";
+import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
 import { mayExchangeTokensOnBackend } from "@/lib/oauth/token-exchange-route";
 import {
   buildOAuthRequest,
@@ -756,6 +776,33 @@ export interface EnsureServerConnectionResult {
   credentialFailure?: string;
 }
 
+interface ConnectOptions {
+  suppressErrorToast?: boolean;
+  suppressSuccessToast?: boolean;
+  // Exact row to save to, for a rename: the new name is not in the
+  // project-server snapshot yet, and a name lookup would fall through
+  // to create-if-missing, which returns the row without the edit.
+  hostedWriteTarget?: HostedServerWriteTarget;
+  onConfigSaved?: () => void;
+  requestOAuthAuthorization?: (
+    serverName: string,
+  ) => Promise<
+    | boolean
+    | Pick<
+        ServerFormData,
+        | "authMethod"
+        | "oauthProtocolMode"
+        | "registrationMode"
+        | "oauthScopes"
+        | "clientId"
+        | "clientSecret"
+        | "clearClientSecret"
+        | "oauthAllowPathScopedIssuer"
+      >
+  >;
+  signIn?: SignInClaim;
+}
+
 interface ReconnectServerInternalOptions {
   queueSignal?: AbortSignal;
   forceOAuthFlow?: boolean;
@@ -765,6 +812,9 @@ interface ReconnectServerInternalOptions {
   suppressErrors?: boolean;
   suppressSuccessToast?: boolean;
   negotiateUnsupportedHostPin?: boolean;
+  /** Finds the account a forced sign-in replaces, once the server is claimed. */
+  resolveConnectionIntent?: () => Promise<ConnectionIntent | undefined>;
+  signIn?: SignInClaim;
 }
 
 type StatelessProtocolConnectAttempt =
@@ -1052,15 +1102,31 @@ export function useServerState({
     dispatch,
     appStateServersRef,
   );
+  const signInProjectId =
+    effectiveProjects[effectiveActiveProjectId]?.sharedProjectId ??
+    effectiveActiveProjectId;
+  const signInProjectIdRef = useRef(signInProjectId);
+  signInProjectIdRef.current = signInProjectId;
+  const signInServer = useCallback(
+    (serverName: string) => ({
+      serverName,
+      projectId: signInProjectIdRef.current,
+    }),
+    [],
+  );
   // The op token each project's server was removed at. A connect holding that
   // token deletes the row its in-flight save creates, which the removal missed.
   // A later connect for it clears that: both saves land on one row.
   const removedAtOpTokenRef = useRef(new Map<string, number>());
 
   const failPendingOAuthConnection = useCallback(
-    (errorMessage: string, oauthTrace?: OAuthTrace) => {
+    (
+      errorMessage: string,
+      oauthTrace?: OAuthTrace,
+      keepsConnection = false,
+    ) => {
       const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
-      if (pendingServerName) {
+      if (pendingServerName && !keepsConnection) {
         dispatch({
           type: "CONNECT_FAILURE",
           name: pendingServerName,
@@ -1188,7 +1254,7 @@ export function useServerState({
       const returnPath = captureCurrentReturnPath();
       const organizationId =
         effectiveProjects[effectiveActiveProjectId]?.organizationId ?? null;
-      clearHostedOAuthPendingState();
+      clearHostedOAuthPendingState(params.serverName);
       writeHostedOAuthPendingMarker({
         surface: "project",
         ...(params.chatAuthContinuationId
@@ -1316,10 +1382,10 @@ export function useServerState({
   // emulating right now (the same active host chat reads).
   const activeMcpProfileRef = useRef(activeMcpProfile);
   activeMcpProfileRef.current = activeMcpProfile;
-  useEffect(
-    () => registerAuthChallengeHostProfile(() => activeMcpProfileRef.current),
-    [],
-  );
+  useEffect(() => {
+    registerSignInProject(() => signInProjectIdRef.current);
+    return registerAuthChallengeHostProfile(() => activeMcpProfileRef.current);
+  }, []);
 
   const activeProject = useMemo(() => {
     const project = effectiveProjects[effectiveActiveProjectId];
@@ -3288,7 +3354,10 @@ export function useServerState({
       isCancelled: () => boolean = () => false,
     ) => {
       const finishDiagnostic = startDesktopOperation("oauth_callback");
-      const pendingServerName = localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
+      const pendingServerName =
+        hostedCallbackContext?.serverName ??
+        findPendingSignInByState(state)?.serverName ??
+        localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
       const isServerSideProjectCallback =
         isAuthenticated &&
         hostedCallbackContext?.surface === "project" &&
@@ -3385,6 +3454,7 @@ export function useServerState({
               callbackState: state,
               callbackIss: iss,
               assertProjectAccess,
+              serverName: connectingName,
             });
 
         if (isCancelled()) return;
@@ -3413,11 +3483,21 @@ export function useServerState({
             appVersion: __APP_VERSION__,
           });
         localStorage.removeItem("mcp-oauth-return-hash");
+        const completedServerName =
+          result.serverName ??
+          hostedCallbackContext?.serverName ??
+          pendingServerName ??
+          undefined;
         if (hostedCallbackContext) {
           // Local-mode project flows write the marker too; clear it here.
-          clearHostedOAuthPendingState();
+          clearHostedOAuthPendingState(completedServerName);
         }
-        if (result.success) {
+        if (
+          result.success &&
+          (!completedServerName ||
+            localStorage.getItem(OAUTH_PENDING_STORAGE_KEY) ===
+              completedServerName)
+        ) {
           localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
         }
 
@@ -3851,8 +3931,10 @@ export function useServerState({
     const isHostedProjectCallback =
       hostedOAuthCallbackContext?.surface === "project";
     const attempt = `${state}:${code ?? error}`;
+    const pendingSignIn = findPendingSignInByState(state);
     const pendingServer =
       hostedOAuthCallbackContext?.serverName ??
+      pendingSignIn?.serverName ??
       localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
     const issuedState = pendingServer
       ? localStorage.getItem(`mcp-oauth-issued-state-${pendingServer}`)
@@ -3868,6 +3950,7 @@ export function useServerState({
         // A delayed result must not discard a newer authorization attempt.
         if (issuedState && issuedState !== state) return;
         oauthCallbackHandledRef.current.add(attempt);
+        finishSignIn(state)();
         recoverProjectOAuth(hostedOAuthCallbackContext, access, state);
         return;
       }
@@ -3884,9 +3967,10 @@ export function useServerState({
       }
 
       // Prefer the hostedOAuthCallbackContext server name (already validated),
-      // fall back to the legacy localStorage key.
+      // then the state-matched sign-in claim, then the legacy localStorage key.
       const earlyPendingName =
         hostedOAuthCallbackContext?.serverName ??
+        pendingSignIn?.serverName ??
         localStorage.getItem(OAUTH_PENDING_STORAGE_KEY);
 
       // A `?code=` in the URL is NOT proof the callback is ours. This effect
@@ -3961,6 +4045,12 @@ export function useServerState({
       // ending that eagerly killed the pin mid-completion, so the active
       // org/project flipped to the fallback organization while the token
       // exchange was still in flight.
+      const releaseSignIn = finishSignIn(state, {
+        serverName: earlyPendingName,
+        projectId: hostedOAuthCallbackContext?.projectId,
+        serverId: hostedOAuthCallbackContext?.serverId,
+        keepsConnection: onlyStoresCredential(hostedOAuthCallbackContext),
+      });
       void handleOAuthCallbackComplete(
         code,
         state,
@@ -3968,6 +4058,7 @@ export function useServerState({
         isHostedProjectCallback ? hostedOAuthCallbackContext : null,
         () => wasCancelled,
       ).finally(() => {
+        releaseSignIn();
         if (isFirstRunCallback) {
           window.removeEventListener(
             FIRST_RUN_OAUTH_CANCELLED_EVENT,
@@ -3986,6 +4077,16 @@ export function useServerState({
       const savedHash = localStorage.getItem("mcp-oauth-return-hash") || "";
 
       oauthCallbackHandledRef.current.add(attempt);
+      finishSignIn(
+        state,
+        pendingServer
+          ? {
+              serverName: pendingServer,
+              projectId: hostedOAuthCallbackContext?.projectId,
+              serverId: hostedOAuthCallbackContext?.serverId,
+            }
+          : undefined,
+      )();
       // Denied/failed authorizations return the user to where they started
       // too: same org restore + router-aware navigation as the success path.
       const leaveFailedCallback = () => {
@@ -4013,7 +4114,12 @@ export function useServerState({
           if (hostedOAuthCallbackContext?.suppressErrorToast !== true) {
             toast.error(`OAuth authorization failed: ${errorMessage}`);
           }
-          const failedServerName = failPendingOAuthConnection(errorMessage);
+          const failedServerName = failPendingOAuthConnection(
+            errorMessage,
+            undefined,
+            // Denying another account says nothing about the one in use.
+            Boolean(hostedOAuthCallbackContext?.connectionIntent),
+          );
           cancelPendingChatScopeStepUpForCallback(
             failedServerName ?? undefined,
             errorMessage,
@@ -4060,36 +4166,41 @@ export function useServerState({
     logger,
   ]);
 
-  const handleConnect = useCallback(
+  const handleSignInAbandoned = useCallback(
+    (serverName: string, reason: "expired" | "back") => {
+      clearAutoOAuthEscalationRef.current?.(serverName);
+      const server = latestEffectiveServersRef.current[serverName];
+      if (server?.connectionStatus !== "oauth-flow") return;
+      // The hosted Back handler in use-app-state reports its own outcome.
+      if (reason === "back" && HOSTED_MODE) return;
+      dispatch({
+        type: "CONNECT_FAILURE",
+        name: serverName,
+        error:
+          reason === "back"
+            ? OAUTH_AUTHORIZATION_CANCELLED_MESSAGE
+            : "Sign-in wasn't finished in time. Connect again to restart it.",
+      });
+    },
+    [dispatch],
+  );
+
+  const connectServer = useCallback(
     async (
       inputFormData: ServerFormData,
-      options?: {
-        suppressErrorToast?: boolean;
-        suppressSuccessToast?: boolean;
-        // Exact row to save to, for a rename: the new name is not in the
-        // project-server snapshot yet, and a name lookup would fall through
-        // to create-if-missing, which returns the row without the edit.
-        hostedWriteTarget?: HostedServerWriteTarget;
-        onConfigSaved?: () => void;
-        requestOAuthAuthorization?: (
-          serverName: string,
-        ) => Promise<
-          | boolean
-          | Pick<
-              ServerFormData,
-              | "authMethod"
-              | "oauthProtocolMode"
-              | "registrationMode"
-              | "oauthScopes"
-              | "clientId"
-              | "clientSecret"
-              | "clearClientSecret"
-              | "oauthAllowPathScopedIssuer"
-            >
-        >;
-      },
+      options: ConnectOptions | undefined,
+      signIn: SignInClaim,
     ) => {
       let formData: ServerFormData = { ...inputFormData };
+      // Retrying repeats the save with whatever the sign-in dialog added to it.
+      signIn.update({
+        restart: () =>
+          void handleConnectRef.current?.(formData, {
+            ...options,
+            signIn: undefined,
+            onConfigSaved: undefined,
+          }),
+      });
       const showConnectionError = (
         message: string,
         data?: Parameters<typeof toast.error>[1],
@@ -4379,16 +4490,21 @@ export function useServerState({
                   .normalized as any,
               });
             };
-            if (autoOAuthEscalation.hasPendingAttempt(escalationIdentity)) {
+            if (
+              !signIn.restarted &&
+              autoOAuthEscalation.hasPendingAttempt(escalationIdentity)
+            ) {
               autoOAuthEscalation.markFailed(escalationIdentity);
               const errorMessage = `Server "${formData.name}" still returns 401 after OAuth. Check the server's authorization configuration.`;
               failWithoutEscalation(errorMessage);
               showConnectionError(errorMessage);
               return;
             }
-            const proceed = options?.requestOAuthAuthorization
-              ? await options.requestOAuthAuthorization(formData.name)
-              : await requestAutoOAuthAuthorization(formData.name, token);
+            const proceed =
+              signIn.restarted ||
+              (options?.requestOAuthAuthorization
+                ? await options.requestOAuthAuthorization(formData.name)
+                : await requestAutoOAuthAuthorization(formData.name, token));
             if (isStaleOp(formData.name, token)) return;
             if (!proceed) {
               failWithoutEscalation(
@@ -4484,6 +4600,7 @@ export function useServerState({
           });
 
           const oauthInputs = await resolveOAuthInitiationInputs(formData);
+          if (isStaleOp(formData.name, token) || !signIn.isCurrent()) return;
           const existingServer = appState.servers[formData.name];
           const existingOAuthProfile = existingServer?.oauthFlowProfile;
           const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
@@ -4599,7 +4716,9 @@ export function useServerState({
             throw new Error(OAUTH_PROJECT_BINDING_ERROR_MESSAGE);
           }
           const oauthResult = await initiateOAuth(oauthOptions, {
-            shouldContinue: () => !isStaleOp(formData.name, token),
+            ...signIn.control,
+            shouldContinue: () =>
+              signIn.isCurrent() && !isStaleOp(formData.name, token),
           });
           if (oauthResult.success) {
             if (oauthResult.serverConfig) {
@@ -4827,6 +4946,30 @@ export function useServerState({
       requestAutoOAuthAuthorization,
     ],
   );
+
+  const handleConnect = useCallback(
+    async (formData: ServerFormData, options?: ConnectOptions) => {
+      if (options?.signIn)
+        return connectServer(formData, options, options.signIn);
+      return withSignIn(
+        {
+          ...signInServer(formData.name),
+          serverId: options?.hostedWriteTarget?.serverId,
+          replacesConnect: true,
+          restart: () => {},
+          onAbandoned: (reason) => handleSignInAbandoned(formData.name, reason),
+        },
+        () => {
+          if (!options?.suppressErrorToast)
+            notifySignInPending(signInServer(formData.name));
+        },
+        (signIn) => connectServer(formData, options, signIn),
+      );
+    },
+    [connectServer, handleSignInAbandoned, signInServer],
+  );
+  const handleConnectRef = useRef<typeof handleConnect | null>(null);
+  handleConnectRef.current = handleConnect;
 
   const saveServerConfigWithoutConnecting = useCallback(
     async (
@@ -5663,8 +5806,17 @@ export function useServerState({
     [appState.activeProjectId],
   );
 
+  const clearAutoOAuthEscalationRef = useRef<
+    typeof clearAutoOAuthEscalation | null
+  >(null);
+  clearAutoOAuthEscalationRef.current = clearAutoOAuthEscalation;
+
   const handleDisconnect = useCallback(
-    async (serverName: string, options?: { notifyOtherTabs?: boolean }) => {
+    async (
+      serverName: string,
+      options?: { notifyOtherTabs?: boolean; signIn?: SignInClaim },
+    ) => {
+      cancelSignIn(signInServer(serverName), { keep: options?.signIn });
       checkWasConnectedRef.current.delete(serverName);
       const queuedScope = tryResolveProjectServer(serverName);
       if (queuedScope)
@@ -5693,7 +5845,14 @@ export function useServerState({
         });
       }
     },
-    [clearAutoOAuthEscalation, dispatch, logger, nextOpToken, publishDisconnect],
+    [
+      clearAutoOAuthEscalation,
+      dispatch,
+      logger,
+      nextOpToken,
+      publishDisconnect,
+      signInServer,
+    ],
   );
 
   // Runtime-only counterpart to `handleDisconnect`. Just flips the in-memory
@@ -5712,13 +5871,17 @@ export function useServerState({
         serverCheckQueue.cancelServer(queuedScope.projectId, serverName);
       nextOpToken(serverName);
       clearAutoOAuthEscalation(serverName);
-      clearPendingOAuthAttempt(serverName);
-      if (readHostedOAuthPendingMarker()?.serverName === serverName) {
-        clearHostedOAuthPendingState();
+      cancelSignIn(signInServer(serverName));
+      // Adding an account does not depend on the connection, so it goes on.
+      if (!getPendingSignIn(signInServer(serverName))) {
+        clearPendingOAuthAttempt(serverName);
+        if (readHostedOAuthPendingMarker()?.serverName === serverName) {
+          clearHostedOAuthPendingState();
+        }
       }
       dispatch({ type: "DISCONNECT", name: serverName });
     },
-    [clearAutoOAuthEscalation, dispatch, nextOpToken],
+    [clearAutoOAuthEscalation, dispatch, nextOpToken, signInServer],
   );
 
   const cleanupServerLocalArtifacts = useCallback((serverName: string) => {
@@ -5742,6 +5905,9 @@ export function useServerState({
   const handleRemoveServer = useCallback(
     async (serverName: string, options?: { removeFromCloud?: boolean }) => {
       logger.info("Removing server", { serverName });
+      cancelSignIn(signInServer(serverName), {
+        includeCredentials: true,
+      });
       if (options?.removeFromCloud !== false) {
         removedAtOpTokenRef.current.set(
           `${effectiveActiveProjectIdRef.current}:${serverName}`,
@@ -5763,6 +5929,7 @@ export function useServerState({
       cleanupServerLocalArtifacts,
       dispatch,
       removeServerFromStateAndCloud,
+      signInServer,
     ],
   );
   handleRemoveServerRef.current = handleRemoveServer;
@@ -5955,6 +6122,15 @@ export function useServerState({
           select,
         });
       const token = nextOpToken(serverName);
+      const signIn = options?.signIn;
+      const signInControl = {
+        ...signIn?.control,
+        // Adding an account goes on while the server itself reconnects.
+        shouldContinue: () =>
+          (signIn?.isCurrent() ?? true) &&
+          (Boolean(signIn && options?.connectionIntent) ||
+            !isStaleOp(serverName, token)),
+      };
       const redirectTarget = resolveScopeStepUpTarget(serverName);
       const prepareReconnectOAuthRedirect = (
         serverUrl: string,
@@ -6147,11 +6323,11 @@ export function useServerState({
         let oauthResult: Awaited<ReturnType<typeof initiateOAuth>>;
         try {
           if (!options?.connectionIntent) await deleteServer(serverName);
+          if (!signInControl.shouldContinue())
+            return { status: "superseded", error: "Reconnection superseded" };
 
           prepareReconnectOAuthRedirect(serverUrl, options?.connectionIntent);
-          oauthResult = await initiateOAuth(oauthOptions, {
-            shouldContinue: () => !isStaleOp(serverName, token),
-          });
+          oauthResult = await initiateOAuth(oauthOptions, signInControl);
         } catch (error) {
           if (options?.queueSignal?.aborted) throw options.queueSignal.reason;
           if (options?.queueSignal && isServerCheckQueueError(error))
@@ -6298,7 +6474,10 @@ export function useServerState({
           reportError(errorMessage);
           return { status, error: errorMessage };
         };
-        if (autoOAuthEscalation.hasPendingAttempt(escalationIdentity)) {
+        if (
+          !signIn?.restarted &&
+          autoOAuthEscalation.hasPendingAttempt(escalationIdentity)
+        ) {
           // A confirmed flow already ran this session and the server 401'd
           // again — surface the config problem and clear, so a later manual
           // attempt re-prompts instead of being muted all session.
@@ -6317,7 +6496,9 @@ export function useServerState({
             "reauth",
           );
         }
-        const proceed = await requestAutoOAuthAuthorization(serverName, token);
+        const proceed =
+          signIn?.restarted ||
+          (await requestAutoOAuthAuthorization(serverName, token));
         // A newer op superseded this one while the prompt sat open — don't
         // write ITS marker state (that would poison the newer attempt).
         if (isStaleOp(serverName, token)) {
@@ -6467,6 +6648,7 @@ export function useServerState({
       const signInCallbacks: NonNullable<
         Parameters<typeof ensureAuthorizedForReconnect>[1]
       > = {
+        control: signInControl,
         beforeRedirect: (oauthOptions) => {
           prepareReconnectOAuthRedirect(oauthOptions.serverUrl);
         },
@@ -6614,7 +6796,11 @@ export function useServerState({
               buildStatelessTelemetry("authorized_reconnect"),
             );
             if (isStaleOp(serverName, token)) {
-              return { status: "superseded", error: "Reconnection superseded" };
+              return {
+                status: "superseded",
+                error:
+                  "A newer connection replaced this one. Connect again if the server still needs sign-in.",
+              };
             }
           } else signInError = signedIn;
         }
@@ -6709,7 +6895,7 @@ export function useServerState({
     ],
   );
 
-  const reconnectServerInternal = useCallback(
+  const runReconnect = useCallback(
     async (
       serverName: string,
       options?: ReconnectServerInternalOptions,
@@ -6752,6 +6938,73 @@ export function useServerState({
     [executeReconnectServerInternal, dispatch],
   );
 
+  const reconnectServerInternal = useCallback(
+    async (
+      serverName: string,
+      options?: ReconnectServerInternalOptions,
+    ): Promise<EnsureServerConnectionResult> => {
+      const refused = (): EnsureServerConnectionResult => {
+        const server = signInServer(serverName);
+        const connecting = getPendingSignIn(server)?.phase === "connecting";
+        if (!options?.suppressErrors) notifySignInPending(server);
+        return {
+          status: connecting ? "superseded" : "reauth",
+          error: signInPendingMessage(server),
+        };
+      };
+      if (options?.allowInteractiveOAuthFlow === false) {
+        const pending = getPendingSignIn(signInServer(serverName));
+        return pending &&
+          !pending.keepsConnection &&
+          pending.phase !== "connecting"
+          ? refused()
+          : runReconnect(serverName, options);
+      }
+      return withSignIn(
+        {
+          ...signInServer(serverName),
+          keepsConnection: Boolean(options?.connectionIntent),
+          restart: () => {
+            reconnectServerInternalRef
+              // Whoever would have shown the error got its answer already.
+              .current?.(serverName, { ...options, suppressErrors: false })
+              .catch((error: unknown) =>
+                toast.error(
+                  error instanceof Error
+                    ? error.message
+                    : `Could not restart sign-in for ${serverName}. Try again.`,
+                ),
+              );
+          },
+          onAbandoned: (reason) => handleSignInAbandoned(serverName, reason),
+        },
+        refused,
+        async (signIn) => {
+          if (!options?.resolveConnectionIntent)
+            return runReconnect(serverName, { ...options, signIn });
+          const connectionIntent = await options.resolveConnectionIntent();
+          if (!signIn.isCurrent())
+            return {
+              status: "superseded",
+              error:
+                "A newer connection replaced this one. Connect again if the server still needs sign-in.",
+            };
+          signIn.update({ keepsConnection: Boolean(connectionIntent) });
+          return runReconnect(serverName, {
+            ...options,
+            connectionIntent,
+            signIn,
+          });
+        },
+      );
+    },
+    [handleSignInAbandoned, runReconnect, signInServer],
+  );
+  const reconnectServerInternalRef = useRef<
+    typeof reconnectServerInternal | null
+  >(null);
+  reconnectServerInternalRef.current = reconnectServerInternal;
+
   const reconnectServerWithResult = useCallback(
     async (
       serverName: string,
@@ -6772,25 +7025,25 @@ export function useServerState({
       ) {
         connectionIntent = { kind: "add" };
       }
-      if (
-        options?.forceOAuthFlow &&
-        options.replaceExistingOAuthConnection !== false &&
-        !connectionIntent
-      ) {
-        const target = tryResolveProjectServer(serverName);
-        if (target) {
-          const result = await listOAuthConnections(
-            target.projectId,
-            target.serverId,
-          );
-          const current = result.connections.find((c) => c.isDefault);
-          if (current)
-            connectionIntent = {
-              kind: "replace",
-              credentialId: current.connectionId,
-            };
-        }
-      }
+      const replaced =
+        options?.forceOAuthFlow && !connectionIntent
+          ? tryResolveProjectServer(serverName)
+          : null;
+      const resolveConnectionIntent = replaced
+        ? async (): Promise<ConnectionIntent | undefined> => {
+            const { connections } = await listOAuthConnections(
+              replaced.projectId,
+              replaced.serverId,
+            );
+            const current = connections.find((c) => c.isDefault);
+            return (
+              current && {
+                kind: "replace",
+                credentialId: current.connectionId,
+              }
+            );
+          }
+        : undefined;
       // A button's reconnect is manual whatever mark the auto-connect hook
       // left on the check queue; an automatic check never asks for a stdio
       // command approval.
@@ -6800,6 +7053,7 @@ export function useServerState({
       return reconnectServerInternal(serverName, {
         forceOAuthFlow: options?.forceOAuthFlow,
         connectionIntent,
+        resolveConnectionIntent,
         allowInteractiveOAuthFlow: options?.allowInteractiveOAuthFlow ?? true,
         select: true,
         suppressErrors: options?.suppressErrors,
@@ -6850,20 +7104,52 @@ export function useServerState({
           error:
             "This mock isn't in the project anymore. Reload the page, then try again.",
         };
-      return ensureAuthorizedForReconnect(target, {
-        ...MOCK_SIGN_IN_FLOW,
-        beforeRedirect: ({ serverUrl }) => {
-          prepareHostedProjectOAuthRedirect({
-            serverId: mockId,
-            serverName: name,
-            serverUrl,
-          });
+      return withSignIn(
+        {
+          ...signInServer(name),
+          serverId: mockId,
+          keepsConnection: true,
+          restart: () => {
+            const report = (error: string) =>
+              toastServerConnectionFailure(name, error);
+            signInToMockRef.current?.(mockId).then(
+              (retried) => {
+                if (
+                  retried.kind === "error" ||
+                  retried.kind === "reauth_required"
+                )
+                  report(retried.error);
+              },
+              () => report(`Could not restart sign-in for ${name}. Try again.`),
+            );
+          },
         },
-        onTraceUpdate: (trace) => updateServerOAuthTrace(name, trace),
-      });
+        (): OAuthResult => ({
+          kind: "error",
+          error: signInPendingMessage({
+            ...signInServer(name),
+            serverId: mockId,
+          }),
+        }),
+        ({ control }) =>
+          ensureAuthorizedForReconnect(target, {
+            ...MOCK_SIGN_IN_FLOW,
+            control,
+            beforeRedirect: ({ serverUrl }) => {
+              prepareHostedProjectOAuthRedirect({
+                serverId: mockId,
+                serverName: name,
+                serverUrl,
+              });
+            },
+            onTraceUpdate: (trace) => updateServerOAuthTrace(name, trace),
+          }),
+      );
     },
-    [prepareHostedProjectOAuthRedirect, updateServerOAuthTrace],
+    [prepareHostedProjectOAuthRedirect, signInServer, updateServerOAuthTrace],
   );
+  const signInToMockRef = useRef<typeof signInToMock | null>(null);
+  signInToMockRef.current = signInToMock;
 
   const connectServerWithResult = useCallback(
     async (
@@ -7183,11 +7469,12 @@ export function useServerState({
     [appState.selectedMultipleServers, dispatch],
   );
 
-  const handleUpdate = useCallback(
+  const updateServer = useCallback(
     async (
       originalServerName: string,
       formData: ServerFormData,
       skipAutoConnect?: boolean,
+      signIn?: SignInClaim,
     ): Promise<ServerUpdateResult> => {
       const nextServerName = formData.name.trim();
       if (!nextServerName) {
@@ -7403,10 +7690,11 @@ export function useServerState({
       if (isRename && !renameTarget) {
         await handleRemoveServer(originalServerName, { removeFromCloud: false });
       } else {
-        await handleDisconnect(originalServerName);
+        await handleDisconnect(originalServerName, { signIn });
       }
       let configSaved = false;
       await handleConnect(formData, {
+        signIn,
         hostedWriteTarget: editTarget,
         onConfigSaved: () => {
           configSaved = true;
@@ -7451,6 +7739,36 @@ export function useServerState({
       notifyIfProjectNotProvisioned,
       guardedTestConnection,
     ],
+  );
+
+  const handleUpdate = useCallback(
+    async (
+      originalServerName: string,
+      formData: ServerFormData,
+      skipAutoConnect?: boolean,
+    ): Promise<ServerUpdateResult> => {
+      if (skipAutoConnect)
+        return updateServer(originalServerName, formData, true);
+      const refused = (): ServerUpdateResult => {
+        notifySignInPending(signInServer(originalServerName));
+        return { ok: false, serverName: originalServerName };
+      };
+      const pending = getPendingSignIn(signInServer(originalServerName));
+      if (pending && pending.phase !== "connecting") return refused();
+      const serverName = formData.name.trim() || originalServerName;
+      return withSignIn(
+        {
+          ...signInServer(serverName),
+          serverId: tryResolveProjectServer(originalServerName)?.serverId,
+          replacesConnect: true,
+          restart: () => {},
+          onAbandoned: (reason) => handleSignInAbandoned(serverName, reason),
+        },
+        refused,
+        (signIn) => updateServer(originalServerName, formData, false, signIn),
+      );
+    },
+    [handleSignInAbandoned, signInServer, updateServer],
   );
 
   return {

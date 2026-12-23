@@ -63,6 +63,7 @@ import {
   validateImportToolReferences,
   type ImportToolFinding,
 } from "../lib/eval-import-live-validation.js";
+import type { ImportTargetFinding } from "../lib/eval-import-targets.js";
 import {
   runAccountServerNames,
   writeRunAccounts,
@@ -208,9 +209,11 @@ import {
   decisionSummaryFromIterations,
   readEvalRunDecisionSummary,
 } from "../lib/eval-decision-summary.js";
-import type {
-  EvalRunDecisionDiagnostic,
-  EvalRunDecisionSummary,
+import {
+  creditRecoveryOfIterations,
+  readEvalRunCreditRecovery,
+  type EvalRunDecisionDiagnostic,
+  type EvalRunDecisionSummary,
 } from "@mcpjam/sdk";
 import { writeDisclosureNoticeOnce } from "../lib/disclosure-notice.js";
 import {
@@ -221,6 +224,7 @@ import {
 } from "../lib/eval-compare.js";
 import {
   parseReporterFormat,
+  writeCreditRecovery,
   writeEvalDecisionSummary,
   writeReporterArtifact,
   writeReporterResult,
@@ -2752,7 +2756,8 @@ type ValidateResult = {
     /** Every target the file resolved to, so a finding's scope is readable. */
     targets: string[];
     valid: boolean;
-    findings: ImportToolFinding[];
+    /** Target findings (`SERVER_*`, no `caseId`) first, then tool findings. */
+    findings: Array<ImportTargetFinding | ImportToolFinding>;
   };
 };
 
@@ -2843,14 +2848,15 @@ export function parseApprovalFlags(options: {
  * halves of a `--project` validation is reading one format, not two.
  */
 export function formatImportToolFindings(
-  findings: readonly ImportToolFinding[]
+  findings: ReadonlyArray<ImportTargetFinding | ImportToolFinding>
 ): string {
   return findings
-    .map(
-      (entry) =>
-        `  ${entry.pointer}: ${entry.message} ` +
-        `(case ${entry.caseId}${entry.disabled ? ", disabled" : ""}` +
-        `${entry.imported ? ", imported" : ""})`
+    .map((entry) =>
+      "caseId" in entry
+        ? `  ${entry.pointer}: ${entry.message} ` +
+          `(case ${entry.caseId}${entry.disabled ? ", disabled" : ""}` +
+          `${entry.imported ? ", imported" : ""})`
+        : `  ${entry.pointer ?? entry.targetLabel}: ${entry.message}`
     )
     .join("\n");
 }
@@ -2880,15 +2886,16 @@ async function runProjectValidation(
       if (!resolution.ok) throw projectResolutionError(resolution.message);
       const project = resolution.project;
       const outcome = await validateImportToolReferences(client, {
-        projectId: project.id,
+        project,
         resolved,
         signal,
       });
       return {
         project: { id: project.id, name: project.name },
         targets: outcome.targets.map((target) => target.label),
-        valid: outcome.findings.length === 0,
-        findings: outcome.findings,
+        valid:
+          outcome.targetFindings.length === 0 && outcome.findings.length === 0,
+        findings: [...outcome.targetFindings, ...outcome.findings],
       };
     }
   );
@@ -2936,7 +2943,7 @@ async function runEvalValidate(
       );
       if (projectValidation && !projectValidation.valid) {
         process.stdout.write(
-          `${projectValidation.findings.length} unresolved reference(s) ` +
+          `${projectValidation.findings.length} finding(s) ` +
             `against project ${projectValidation.project.name}:\n` +
             formatImportToolFindings(projectValidation.findings) +
             "\n"
@@ -3198,6 +3205,7 @@ function writeExportRefusal(
 export function registerEvalCommands(program: Command): void {
   const evals = program
     .command("eval")
+    .alias("evals")
     .description("Author and run eval suites in your hosted MCPJam projects")
     .addHelpText(
       "after",
@@ -3365,7 +3373,7 @@ export function registerEvalCommands(program: Command): void {
     )
     .option(
       "--account <server-id=account-id...>",
-      "Choose a project account per MCP server for this run only"
+      "Choose your own account or a shared project account per MCP server for this run only"
     )
     .option("--suite <id-or-name>", "Eval suite name or ID")
     .option(
@@ -3977,6 +3985,15 @@ export function registerEvalCommands(program: Command): void {
                       runs[0]!
                     )
                   : undefined;
+              const soloRecovery =
+                result.targets.length === 1 && runs.length === 1
+                  ? await readEvalRunCreditRecovery(
+                      client,
+                      signal,
+                      result.project.id,
+                      runs[0]!
+                    )
+                  : undefined;
               // Deliberately does NOT throw on `waitErrors` here. Throwing from
               // inside the platform command skips the receipt below, and the
               // receipt is the only place the launched run ids are printed: a
@@ -3991,6 +4008,7 @@ export function registerEvalCommands(program: Command): void {
                 reportInputs: [] as StructuredEvalRunInput[],
                 iterationErrorCodes: new Map<string, string>(),
                 ...(soloSummary ? { decisionSummary: soloSummary } : {}),
+                ...(soloRecovery ? { creditRecovery: soloRecovery } : {}),
               };
             }
 
@@ -4048,12 +4066,17 @@ export function registerEvalCommands(program: Command): void {
                     },
                   })
                 : undefined;
+            // From the walk above, like the summary: no extra read.
+            const creditRecovery = solo
+              ? creditRecoveryOfIterations(solo.iterations)
+              : undefined;
             return {
               runs,
               waitErrors,
               reportInputs,
               iterationErrorCodes,
               ...(decisionSummary ? { decisionSummary } : {}),
+              ...(creditRecovery ? { creditRecovery } : {}),
             };
           },
           {
@@ -4142,6 +4165,9 @@ export function registerEvalCommands(program: Command): void {
               ...(completion.decisionSummary
                 ? { decisionSummary: completion.decisionSummary }
                 : {}),
+              ...(globalOptions.format === "json" && completion.creditRecovery
+                ? { creditRecovery: completion.creditRecovery }
+                : {}),
             },
             globalOptions.format
           );
@@ -4178,6 +4204,7 @@ export function registerEvalCommands(program: Command): void {
             completion.runs,
             accountServerNames
           );
+          writeCreditRecovery(globalOptions.format, completion.creditRecovery);
         }
 
         // Everything above has already been written — report file, reporter
@@ -4330,8 +4357,11 @@ export function registerEvalCommands(program: Command): void {
         const resultForOutput =
           globalOptions.format === "human"
             ? (() => {
-                const { decisionSummary: _decisionSummary, ...humanResult } =
-                  result;
+                const {
+                  decisionSummary: _decisionSummary,
+                  creditRecovery: _creditRecovery,
+                  ...humanResult
+                } = result;
                 return humanResult;
               })()
             : result;
@@ -4355,6 +4385,7 @@ export function registerEvalCommands(program: Command): void {
               ),
           }
         );
+        writeCreditRecovery(globalOptions.format, result.creditRecovery);
         writeRunLink(globalOptions.format, webOrigin, {
           projectId: result.project.id,
           suiteId: result.run.suiteId,
