@@ -130,7 +130,7 @@ export async function startCaseReview(
   } catch (error) {
     if (id) {
       finishCaseLaunch(id, true);
-      toast.dismiss(id);
+      toast.dismiss?.(id);
     }
     reportEvalRunError(
       "Couldn't start run",
