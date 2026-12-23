@@ -689,6 +689,7 @@ export function ErrorBox({
     !askAdminToTopUp &&
     !onSignInAndSend &&
     !onChangeProtocolVersion &&
+    !errorDetails &&
     (_statusCode === 500 ||
       /^internal server error$/i.test(message.trim()) ||
       /^failed to fetch$/i.test(message.trim()));
