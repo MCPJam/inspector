@@ -23,6 +23,7 @@ import { CompareLaneWorkspace } from "@/components/host-workspace/CompareLaneWor
 import { OwnedModelAppPortsProvider } from "@/components/host-workspace/OwnedModelApp";
 import { useCompareLaneModelApps } from "@/components/host-workspace/use-compare-lane-model-apps";
 import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
+import { PlaygroundActionErrorBanner } from "./PlaygroundActionErrorBanner";
 import { useCompareElicitationLane } from "./compare-elicitation-queue";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import {
@@ -657,6 +658,8 @@ export function MultiModelPlaygroundCard({
     consumeTurnAborted,
     pendingElicitations,
     respondToElicitation,
+    sessionActionError,
+    clearSessionActionError,
   } = useChatSession({
     playgroundFormConsumer,
     onLocalElicitationEvent,
@@ -1448,6 +1451,14 @@ export function MultiModelPlaygroundCard({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {laneConsent.revoked && localProjectId ? (
           <CompareLaneLocalConsentNotice key={laneConsent.scopeKey} {...laneConsent} projectId={localProjectId} />
+        ) : null}
+        {sessionActionError ? (
+          <div className="px-3 pt-3">
+            <PlaygroundActionErrorBanner
+              error={sessionActionError}
+              onDismiss={clearSessionActionError}
+            />
+          </div>
         ) : null}
         {errorMessage && !(laneConsentRefused && laneConsent.controller.availability) ? (
           <div className="px-3 pt-3">
