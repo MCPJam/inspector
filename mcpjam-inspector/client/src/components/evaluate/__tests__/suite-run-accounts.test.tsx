@@ -88,12 +88,12 @@ const emptyPreflight: RunPreflightState = {
   serverName: (ref) => ref,
 };
 
-function renderSheet(preflight: RunPreflightState) {
+function renderSheet(preflight: RunPreflightState, runCases = cases) {
   // No project: the sheet renders its content with this preflight as given.
   return render(
     <SuiteRunReview
       suite={{ ...suite, projectId: undefined }}
-      cases={cases}
+      cases={runCases}
       hostNamesById={new Map()}
       preflight={preflight}
       onStart={vi.fn()}
@@ -202,6 +202,81 @@ describe("the Runs as line", () => {
 });
 
 describe("the Set up run account checks", () => {
+  it("waits for a choice even with just one share and no personal default", async () => {
+    state.view = {
+      servers: [{
+        serverId: "srv-asana",
+        mode: "shared",
+        managed: true,
+        accounts: [{ ...dummy, access: "shared" }],
+        chosen: null,
+      }],
+      scheduleOwners: [],
+    } satisfies SuiteAccountsView;
+    const { result } = renderHook(() =>
+      useSuiteAccountPreflight({ suite, projectServers }),
+    );
+    const user = userEvent.setup();
+    renderSheet({ ...emptyPreflight, ...result.current });
+    const start = screen.getByRole("button", { name: "Start run" });
+    expect(start).toBeDisabled();
+    const picker = screen.getByRole("button", { name: /Asana account: Choose an account/ });
+    expect(picker).toHaveAccessibleDescription("Choose an account for this run.");
+    await user.click(picker);
+    await user.click(screen.getByRole("menuitemradio", { name: /Dummy Shared with project/ }));
+    expect(picker).toHaveTextContent("Shared with project");
+    expect(start).toBeEnabled();
+  });
+
+  it("offers personal accounts for a run without treating a revoked suite choice as personal", async () => {
+    const user = userEvent.setup();
+    renderSheet({
+      ...emptyPreflight,
+      sharedServerName: () => "Asana",
+      sharedServers: [{
+        serverId: "srv-asana",
+        mode: "shared",
+        managed: true,
+        accounts: [{ ...live, access: "personal" }, { ...dummy, access: "shared" }],
+        chosen: null,
+        suiteConnectionId: live.connectionId,
+      }],
+    });
+    const start = screen.getByRole("button", { name: "Start run" });
+    expect(start).toBeDisabled();
+    const picker = screen.getByRole("button", { name: /Asana account: Suite account unavailable/ });
+    await user.click(picker);
+    expect(screen.getByRole("menuitemradio", { name: /Dummy Shared with project/ })).toBeVisible();
+    await user.click(screen.getByRole("menuitemradio", { name: /Live Personal/ }));
+    expect(picker).toHaveTextContent("Personal");
+    expect(start).toBeEnabled();
+  });
+
+  it("requires the owner to replace a revoked case choice, even when their own default still works", () => {
+    const serverId = "srv-asana";
+    const preflight = {
+      ...emptyPreflight,
+      sharedServerName: () => "Asana",
+      sharedServers: [{
+        serverId,
+        mode: "shared",
+        managed: true,
+        chosen: null,
+        accounts: [{ ...live, access: "personal" }, { ...dummy, access: "shared" }],
+      }],
+    } satisfies RunPreflightState;
+    const pinned = (connectionId: string) => ({
+      ...cases[0],
+      accounts: [{ serverId, connectionId }],
+    });
+    const sheet = renderSheet(preflight, [pinned(live.connectionId)]);
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose another account in that case.");
+    sheet.unmount();
+    renderSheet(preflight, [pinned(dummy.connectionId)]);
+    expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+  });
+
   it("names an account that needs reconnecting and keeps Start run off", async () => {
     renderSheet({
       ...emptyPreflight,

@@ -638,6 +638,7 @@ export type ConvexBatchAuthorizeFailure = {
  * dispatch is a silent regression.
  */
 export type ConvexOAuthUnavailableReason =
+  | "account_choice_required"
   /** The token expired and the authorization server issued no refresh token. */
   | "refresh_token_unavailable"
   /** The authorization server rejected the refresh, so the backend cleared the credential. */
@@ -1999,6 +2000,13 @@ export async function createAuthorizedManager(
   const connectionsByServerId: Record<string, McpToolConnection[]> = {};
   for (const [serverId, auth] of Object.entries(batch.results)) {
     const storedName = auth.ok ? auth.serverConfig.name : auth.serverName;
+    if (auth.ok && auth.oauthUnavailableReason === "account_choice_required") {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `Choose an account for ${storedName || serverId} in Connected accounts and try again.`,
+      );
+    }
     if (!serverNamesById[serverId] && storedName?.trim()) {
       serverNamesById[serverId] = storedName.trim();
     }

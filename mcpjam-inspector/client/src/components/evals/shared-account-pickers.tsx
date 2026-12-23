@@ -1,18 +1,16 @@
 import { Badge } from "@mcpjam/design-system/badge";
 import { useSuiteAccounts } from "@/hooks/use-suite-accounts";
 import { useEvalAccountSelectionEnabled } from "@/hooks/useEvalAccountSelectionEnabled";
-import type {
-  SharedEvalAccountSelection,
-  SuiteAccountsServer,
+import {
+  sharedAccounts,
+  type SharedEvalAccountSelection,
+  type SuiteAccountsServer,
 } from "@/lib/evals/eval-accounts";
 import { AccountPicker, ServerLabel } from "./account-picker";
 import type { EvalCase, EvalSuite } from "./types";
 
-function accountName(server: SuiteAccountsServer, connectionId: string) {
-  return (
-    server.accounts.find((account) => account.connectionId === connectionId)
-      ?.name ?? "Account unavailable"
-  );
+function savedAccount(server: SuiteAccountsServer, connectionId: string) {
+  return sharedAccounts(server).find((account) => account.connectionId === connectionId);
 }
 
 function withSelection(
@@ -27,26 +25,63 @@ function withSelection(
 }
 
 /**
- * What the empty choice falls back to: the suite default when one is set,
- * otherwise the server's default account.
+ * A saved setting follows whoever runs the suite. The run picker can name
+ * the actual member's default.
  */
-function inheritFor(server: SuiteAccountsServer, suiteAccount?: string) {
+function inheritFor(server: SuiteAccountsServer, suiteAccount?: string, editing = false) {
   if (suiteAccount) {
-    const name = accountName(server, suiteAccount);
+    const account = savedAccount(server, suiteAccount);
+    if (!account) return { label: "Suite account unavailable" };
     return {
-      label: `Suite default · ${name}`,
-      accountName: name,
+      label: `Suite default · ${account.name}`,
+      accountName: account.name,
+      access: account.access,
       note: "(suite default)",
     };
   }
+  if (editing) return { label: "Each member's default" };
   const fallback = server.accounts.find((account) => account.isDefault);
   return fallback
     ? {
-        label: `Server default · ${fallback.name}`,
+        label: `Your default · ${fallback.name}`,
         accountName: fallback.name,
-        note: "(server default)",
+        access: fallback.access,
+        note: "(your default)",
       }
-    : { label: "Server default" };
+    : undefined;
+}
+
+type RunAccounts = {
+  selections?: SharedEvalAccountSelection[];
+  suiteDefaults?: SharedEvalAccountSelection[];
+  cases?: readonly EvalCase[];
+};
+
+function selectedId(server: SuiteAccountsServer, choices?: SharedEvalAccountSelection[]) {
+  return choices?.find((entry) => entry.serverId === server.serverId)?.connectionId;
+}
+
+/** Follow case, run, suite, default order. A removed pin can still be personal for its owner. */
+export function runAccountIssue(
+  server: SuiteAccountsServer,
+  { selections, suiteDefaults, cases }: RunAccounts,
+) {
+  const pins = (cases ?? []).map((item) => selectedId(server, item.accounts));
+  if (pins.some((id) => id && savedAccount(server, id)?.needsReauth !== false)) {
+    return "A case uses an unavailable account. Choose another account in that case.";
+  }
+  if (pins.length && pins.every(Boolean)) return;
+  const selected = selectedId(server, selections);
+  const suite = selectedId(server, suiteDefaults) ?? server.suiteConnectionId;
+  const account = selected
+    ? server.accounts.find((row) => row.connectionId === selected)
+    : suite
+      ? savedAccount(server, suite)
+      : server.accounts.find((row) => row.isDefault);
+  if (account && !account.needsReauth) return;
+  return server.accounts.some((row) => !row.needsReauth)
+    ? "Choose an account for this run."
+    : "Open the server and connect an account before running.";
 }
 
 /** "1 case uses its own account (Personal)". */
@@ -55,10 +90,8 @@ export function casePinsNote(
   cases: readonly EvalCase[] | undefined,
 ): string | null {
   const names = (cases ?? []).flatMap((test) => {
-    const pin = test.accounts?.find(
-      (entry) => entry.serverId === server.serverId,
-    );
-    return pin ? [accountName(server, pin.connectionId)] : [];
+    const pin = selectedId(server, test.accounts);
+    return pin ? [savedAccount(server, pin)?.name ?? "Account unavailable"] : [];
   });
   if (!names.length) return null;
   const unique = [...new Set(names)].join(", ");
@@ -80,16 +113,13 @@ export function SharedServerAccountRows({
   suiteDefaults,
   editingSuite,
   cases,
-}: {
+}: RunAccounts & {
   servers: SuiteAccountsServer[];
   serverName: (serverId: string) => string;
-  selections?: SharedEvalAccountSelection[];
   onChange: (value: SharedEvalAccountSelection[]) => void;
   disabled: boolean;
-  suiteDefaults?: SharedEvalAccountSelection[];
   /** Choosing the suite default itself, so there is none to inherit. */
   editingSuite?: boolean;
-  cases?: readonly EvalCase[];
 }) {
   const several = servers.length > 1;
   return (
@@ -97,13 +127,10 @@ export function SharedServerAccountRows({
       {servers.map((server) => {
         const { serverId } = server;
         const name = serverName(serverId);
-        const selected =
-          selections?.find((entry) => entry.serverId === serverId)
-            ?.connectionId ?? "";
+        const selected = selectedId(server, selections) ?? "";
         const suiteAccount = editingSuite
           ? undefined
-          : (suiteDefaults?.find((entry) => entry.serverId === serverId)
-              ?.connectionId ?? server.suiteConnectionId);
+          : (selectedId(server, suiteDefaults) ?? server.suiteConnectionId);
         const note = casePinsNote(server, cases);
         return (
           <div key={serverId} className="space-y-1.5">
@@ -111,10 +138,11 @@ export function SharedServerAccountRows({
             <AccountPicker
               variant="field"
               ariaLabel={`${name} account`}
-              accounts={server.accounts}
+              accounts={editingSuite ? sharedAccounts(server) : server.accounts}
               value={selected}
               disabled={disabled}
-              inherit={inheritFor(server, suiteAccount)}
+              inherit={inheritFor(server, suiteAccount, editingSuite)}
+              error={editingSuite ? undefined : runAccountIssue(server, { selections, suiteDefaults, cases })}
               onChange={(connectionId) =>
                 onChange(withSelection(selections, serverId, connectionId))
               }
@@ -154,12 +182,12 @@ export function CaseAccountPicker({
   );
   const enabled = useEvalAccountSelectionEnabled();
   if (!enabled && !selections?.length) return null;
-  // One account leaves nothing to pin, unless a pin is already saved.
+  // A single share can differ from the member's default.
   const servers = view?.servers.filter(
     (server) =>
       server.mode === "shared" &&
       server.managed &&
-      (server.accounts.length > 1 ||
+      (sharedAccounts(server).length || server.suiteConnectionId ||
         selections?.some((entry) => entry.serverId === server.serverId)),
   );
   if (!servers?.length) return null;
@@ -171,9 +199,7 @@ export function CaseAccountPicker({
       {servers.map((server) => {
         const { serverId } = server;
         const name = serverName(serverId);
-        const pinned =
-          selections?.find((entry) => entry.serverId === serverId)
-            ?.connectionId ?? "";
+        const pinned = selectedId(server, selections) ?? "";
         return (
           <div
             key={serverId}
@@ -182,10 +208,10 @@ export function CaseAccountPicker({
             <span>Runs as</span>
             <AccountPicker
               ariaLabel={`${name} account`}
-              accounts={server.accounts}
+              accounts={sharedAccounts(server)}
               value={pinned}
               disabled={disabled || !enabled}
-              inherit={inheritFor(server, server.suiteConnectionId)}
+              inherit={inheritFor(server, server.suiteConnectionId, true)}
               onChange={(connectionId) =>
                 onChange(withSelection(selections, serverId, connectionId))
               }

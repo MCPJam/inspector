@@ -22,9 +22,14 @@ export function useHostedOAuthConnections(
   const [revision, setRevision] = useState(0);
   const refetch = useCallback(() => setRevision((n) => n + 1), []);
   useEffect(() => {
+    if (!enabled || !projectId || !serverId) return;
     window.addEventListener(OAUTH_CONNECTIONS_CHANGED, refetch);
-    return () => window.removeEventListener(OAUTH_CONNECTIONS_CHANGED, refetch);
-  }, [refetch]);
+    window.addEventListener("focus", refetch);
+    return () => {
+      window.removeEventListener(OAUTH_CONNECTIONS_CHANGED, refetch);
+      window.removeEventListener("focus", refetch);
+    };
+  }, [enabled, projectId, serverId, refetch]);
   useEffect(() => {
     let cancelled = false;
     setError(undefined);

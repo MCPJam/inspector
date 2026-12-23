@@ -12,6 +12,7 @@ import {
 import {
   MAX_ACCOUNT_ROWS_PER_SERVER,
   MAX_LIVE_ACCOUNTS_PER_SERVER,
+  type OAuthConnection,
 } from "@/shared/oauth-connections";
 const mocks = vi.hoisted(() => ({
   hook: vi.fn(),
@@ -80,7 +81,6 @@ describe("ConnectionAccountsSection", () => {
     });
     mocks.sharing.mockReturnValue({
       isAdmin: false,
-      canShare: false,
       setSharing: mocks.setSharing,
     });
   });
@@ -404,21 +404,12 @@ describe("ConnectionAccountsSection", () => {
       ).toBeNull();
     });
 
-    it("lets an admin manage them, reconnect one in place and connect another", async () => {
+    it("retains management on old project lists without changing the entire server", async () => {
       const user = userEvent.setup();
       const auth = vi.fn();
-      mocks.sharing.mockReturnValue({
-        isAdmin: true,
-        canShare: false,
-        setSharing: mocks.setSharing,
-      });
+      mocks.sharing.mockReturnValue({ isAdmin: true });
       mount({ onAuthenticate: auth });
-      // With the eval flag off there is no share switch, but an admin still
-      // gets Allow local runs, which doesn't wait for that flag.
-      expect(
-        screen.getByRole("switch", { name: "Allow local runs" }),
-      ).toBeTruthy();
-      expect(screen.queryByText(/ask a project admin to turn on/)).toBeNull();
+      expect(screen.queryByRole("switch")).toBeNull();
       await user.click(
         screen.getByRole("button", { name: /Connect another account/ }),
       );
@@ -433,21 +424,6 @@ describe("ConnectionAccountsSection", () => {
         kind: "replace",
         credentialId: "p2",
       });
-    });
-
-    it("gives an admin both switches when the eval flag is on", () => {
-      mocks.sharing.mockReturnValue({
-        isAdmin: true,
-        canShare: true,
-        setSharing: mocks.setSharing,
-      });
-      mount();
-      expect(
-        screen.getByRole("switch", { name: "Shared with the project" }),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole("switch", { name: "Allow local runs" }),
-      ).toBeTruthy();
     });
 
     it.each([
@@ -467,7 +443,6 @@ describe("ConnectionAccountsSection", () => {
         });
         mocks.sharing.mockReturnValue({
           isAdmin: false,
-          canShare: false,
           setSharing: mocks.setSharing,
         });
         mount();
@@ -490,7 +465,6 @@ describe("ConnectionAccountsSection", () => {
       });
       mocks.sharing.mockReturnValue({
         isAdmin,
-        canShare: false,
         setSharing: mocks.setSharing,
       });
       mount();
@@ -501,89 +475,167 @@ describe("ConnectionAccountsSection", () => {
     });
   });
 
-  describe("the share control", () => {
-    it.each([
-      ["a member", { isAdmin: false, canShare: false }, true, false],
-      [
-        "an admin who cannot share",
-        { isAdmin: true, canShare: false },
-        true,
-        false,
-      ],
-      [
-        "an admin before the list answers",
-        { isAdmin: true, canShare: true },
-        false,
-        false,
-      ],
-      ["an admin who can share", { isAdmin: true, canShare: true }, true, true],
-    ])("for %s", (_label, role, loaded, shown) => {
-      mocks.hook.mockReturnValue({ connections: rows, shared: false, loaded });
-      mocks.sharing.mockReturnValue({ ...role, setSharing: mocks.setSharing });
-      mount();
-      expect(screen.queryByRole("switch") !== null).toBe(shown);
-    });
+  describe("sharing individual sign-ins", () => {
+    const personal: OAuthConnection = {
+      connectionId: "a",
+      label: "Work",
+      access: "personal",
+      canShare: true,
+      isDefault: true,
+    };
+    const support: OAuthConnection = {
+      connectionId: "b",
+      label: "Support",
+      access: "sharedByYou",
+      isDefault: false,
+    };
 
-    it("says the server is shared once, in the switch, for an admin who has it", () => {
-      mocks.hook.mockReturnValue({
-        connections: rows,
-        shared: true,
-        loaded: true,
-      });
-      mocks.sharing.mockReturnValue({
-        isAdmin: true,
-        canShare: true,
-        setSharing: mocks.setSharing,
-      });
-      mount();
-      expect(
-        screen.getByRole("switch", { name: "Shared with the project" }),
-      ).toBeChecked();
-      expect(screen.queryByText(/Your hosted runs can act/)).toBeNull();
-    });
-
-    it("shares the sign-in, then reconnects the server on its new accounts", async () => {
-      const user = userEvent.setup();
+    function show(connections: OAuthConnection[], isAdmin = true) {
       const onSwitch = vi.fn();
+      mocks.hook.mockReturnValue({ connections, shared: true, loaded: true });
       mocks.setSharing.mockResolvedValue(undefined);
-      mocks.sharing.mockReturnValue({
-        isAdmin: true,
-        canShare: true,
-        setSharing: mocks.setSharing,
-      });
+      mocks.sharing.mockReturnValue({ isAdmin, setSharing: mocks.setSharing });
       mount({ onSwitch });
+      return onSwitch;
+    }
+
+    it("labels each sign-in and only shares the selected one after confirmation", async () => {
+      const user = userEvent.setup();
+      const onSwitch = show([personal, support]);
+      expect(screen.getByText("Personal")).toBeTruthy();
+      expect(screen.getByText("Shared by you")).toBeTruthy();
+      expect(screen.getByText("Hosted only")).toBeTruthy();
+      expect(screen.queryByRole("switch")).toBeNull();
       await user.click(
-        screen.getByRole("switch", { name: "Share sign-in with the project" }),
+        screen.getByRole("button", { name: /Manage Work, Personal/ }),
       );
       await user.click(
-        await screen.findByRole("button", { name: "Share sign-in" }),
+        await screen.findByRole("menuitem", { name: "Share with project" }),
       );
-      expect(mocks.setSharing).toHaveBeenCalledWith("shared");
-      expect(onSwitch).toHaveBeenCalledOnce();
+      expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+        "Share Work with this project?",
+      );
+      expect(mocks.setSharing).not.toHaveBeenCalled();
+      await user.click(
+        screen.getByRole("button", { name: "Share with project" }),
+      );
+      expect(mocks.setSharing).toHaveBeenCalledWith("a", "share");
+      expect(mocks.setSharing).toHaveBeenCalledOnce();
+      expect(onSwitch).not.toHaveBeenCalled();
     });
 
-    it("reports a failed reconnect on its own, not as a failed sharing change", async () => {
+    it.each([
+      ["Stop sharing", false, "unshare"],
+      ["Allow local runs", false, "allowLocal"],
+      ["Stop local runs", true, "denyLocal"],
+    ] as const)(
+      "scopes %s to Support",
+      async (action, localDeliveryAllowed, operation) => {
+        const user = userEvent.setup();
+        show([personal, { ...support, localDeliveryAllowed }]);
+        await user.click(
+          screen.getByRole("button", { name: /Manage Support/ }),
+        );
+        await user.click(await screen.findByRole("menuitem", { name: action }));
+        expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+          "Support",
+        );
+        await user.click(screen.getByRole("button", { name: action }));
+        expect(mocks.setSharing).toHaveBeenCalledWith("b", operation);
+        expect(mocks.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([true, false])(
+      "only lets a recipient set their own default (admin %s)",
+      async (isAdmin) => {
+        const user = userEvent.setup();
+        const onSwitch = show(
+          [personal, { ...support, access: "shared" }],
+          isAdmin,
+        );
+        expect(screen.getByText("Shared with project")).toBeTruthy();
+        expect(
+          screen.getByRole("button", { name: /Connect another account/ }),
+        ).toBeEnabled();
+        await user.click(
+          screen.getByRole("button", { name: /Manage Support/ }),
+        );
+        const items = await screen.findAllByRole("menuitem");
+        expect(items).toHaveLength(1);
+        expect(items[0]).toHaveTextContent("Set as default");
+        await user.click(items[0]);
+        expect(mocks.update).toHaveBeenCalledWith(
+          "p",
+          "s",
+          "b",
+          "default",
+          undefined,
+        );
+        expect(onSwitch).toHaveBeenCalledOnce();
+      },
+    );
+
+    it("keeps personal accounts editable for members alongside shared accounts", async () => {
       const user = userEvent.setup();
-      const onSwitch = vi.fn().mockRejectedValue(new Error("connect failed"));
-      mocks.setSharing.mockResolvedValue(undefined);
-      mocks.sharing.mockReturnValue({
-        isAdmin: true,
-        canShare: true,
-        setSharing: mocks.setSharing,
-      });
-      mount({ onSwitch });
-      await user.click(
-        screen.getByRole("switch", { name: "Share sign-in with the project" }),
+      show([personal, { ...support, access: "shared" }], false);
+      await user.click(screen.getByRole("button", { name: /Manage Work/ }));
+      expect(
+        await screen.findByRole("menuitem", { name: "Rename" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("menuitem", { name: /Share with project/ }),
+      ).toBeNull();
+    });
+
+    it("asks the member to choose even with one available account", async () => {
+      const user = userEvent.setup();
+      show([{ ...support, access: "shared" }], false);
+      expect(screen.getByText(/choose Set as default/)).toBeTruthy();
+      expect(mocks.update).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: /Manage Support/ }));
+      expect(
+        await screen.findByRole("menuitem", { name: "Set as default" }),
+      ).toBeEnabled();
+    });
+
+    it("lets admins revoke a stale share without allowing new local access", async () => {
+      const user = userEvent.setup();
+      show([personal, { ...support, needsReauth: true }]);
+      await user.click(screen.getByRole("button", { name: /Manage Support/ }));
+      expect(
+        await screen.findByRole("menuitem", { name: "Stop sharing" }),
+      ).toBeEnabled();
+      expect(
+        screen.queryByRole("menuitem", { name: "Allow local runs" }),
+      ).toBeNull();
+    });
+
+    it("doesn't count project shares against a member’s personal limit", () => {
+      show(
+        Array.from({ length: MAX_LIVE_ACCOUNTS_PER_SERVER }, (_, i) => ({
+          ...support,
+          access: "shared",
+          connectionId: "shared-" + i,
+        })),
+        false,
       );
-      await user.click(
-        await screen.findByRole("button", { name: "Share sign-in" }),
-      );
-      expect(mocks.toast.error).toHaveBeenCalledWith(
-        "Sharing changed, but the server could not reconnect. Reconnect it to use the new accounts.",
-      );
-      expect(mocks.toast.success).toHaveBeenCalledWith(
-        "Sign-in shared with the project.",
-      );
+      expect(
+        screen.getByRole("button", { name: /Connect another account/ }),
+      ).toBeEnabled();
+    });
+
+    it("retains project account management with independent local consent", async () => {
+      const user = userEvent.setup();
+      show([{ ...support, access: "project" }]);
+      await user.click(screen.getByRole("button", { name: /Manage Support/ }));
+      expect(
+        await screen.findByRole("menuitem", { name: "Allow local runs" }),
+      ).toBeTruthy();
+      expect(screen.getByRole("menuitem", { name: "Remove" })).toBeTruthy();
+      expect(
+        screen.queryByRole("menuitem", { name: "Stop sharing" }),
+      ).toBeNull();
     });
   });
 
