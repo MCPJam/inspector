@@ -75,10 +75,15 @@ describe("resolveHostLogoByName", () => {
     );
   });
 
+  it.each(["Grok Build", "Cursor"])("distinguishes %s from its CLI", (name) => {
+    expect(resolveHostStyleByName(name)).toBe("cursor");
+    expect(resolveHostStyleByName(`${name} Client`)).toBe("cursor");
+    expect(resolveHostStyleByName(`${name} CLI`)).toBe("cursor-cli");
+    expect(resolveHostStyleByName(`${name}-cli (QA)`)).toBe("cursor-cli");
+  });
+
   it("places Grok Build as Cursor, not Grokbot", () => {
-    expect(resolveHostStyleByName("Grok Build")).toBe("cursor");
     expect(resolveHostStyleByName("grok-build")).toBe("cursor");
-    expect(resolveHostStyleByName("Grok Build CLI")).toBe("cursor-cli");
     expect(resolveHostLogoByName("Grok Build")).toBe(getHostLogoSrc("cursor"));
     expect(resolveHostStyleByName("Grokbot")).toBe("grokbot");
   });
