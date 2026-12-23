@@ -5,6 +5,8 @@ import { convexErrorCode } from "@/lib/convex-error";
 import { makeFunctionReference } from "convex/server";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
+import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError } from "@/lib/user-error";
 import type { BillingInterval } from "@/hooks/useOrganizationBilling";
 import {
   confirmCheckoutElements,
@@ -270,12 +272,11 @@ export function NewSubscriptionCheckout(props: {
         <div ref={paymentRef} data-testid="upgrade-payment" />
       </div>
       {error ? (
-        <p
-          role="alert"
-          className="rounded-md bg-destructive/10 p-3 text-sm text-destructive"
-        >
-          {error}
-        </p>
+        <ErrorCard
+          title="Couldn't complete checkout"
+          error={formatUserError(error, "Check your payment details and try again.")}
+          density="card"
+        />
       ) : null}
       <Button
         className="w-full"

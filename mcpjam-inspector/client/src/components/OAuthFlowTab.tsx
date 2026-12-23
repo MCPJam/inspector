@@ -13,6 +13,7 @@ import { OAuthAuthorizationModal } from "@/components/oauth/OAuthAuthorizationMo
 import type { OAuthCallbackMessage } from "@/lib/oauth/popup-handoff";
 import { providerErrorMessage } from "@/lib/oauth/provider-error-message";
 import { httpWarningsForFlow, showHttpWarnings } from "@/lib/oauth/http-url-toast";
+import { formatUserError } from "@/lib/user-error";
 
 function issuerCheckInputs(state: OAuthFlowState) {
   return {
@@ -406,7 +407,12 @@ export const OAuthFlowTab = ({
     }
     if (lastToastedErrorRef.current === error) return;
     lastToastedErrorRef.current = error;
-    toast.error(error);
+    toast.error(
+      formatUserError(
+        error,
+        "The OAuth flow failed. Check the step details and try again.",
+      ),
+    );
   }, [oauthFlowState.error]);
 
   const updateOAuthFlowState = useCallback(
@@ -612,7 +618,12 @@ export const OAuthFlowTab = ({
         source: "oauth_debugger_advance",
         extra: { step: oauthFlowState.currentStep, protocolVersion },
       });
-      toast.error(convexErrMessage(err, "Failed to advance the OAuth flow"));
+      toast.error(
+        formatUserError(
+          convexErrMessage(err, "Couldn't advance the OAuth flow. Try again."),
+          "Couldn't advance the OAuth flow. Try again.",
+        ),
+      );
     } finally {
       setIsAdvancing(false);
     }

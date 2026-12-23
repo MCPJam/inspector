@@ -361,7 +361,9 @@ export function useUpgradeCheckout({
       monthlySupported,
     );
     if (!checkoutInterval) {
-      toast.error("Checkout is not available for this plan right now.");
+      toast.error(
+        "Couldn't open checkout for this plan right now. Try again in a few minutes.",
+      );
       track("plan_limit_upgrade_failed", {
         location: "plan_limit_dialog",
         organization_id: organizationId,

@@ -1302,7 +1302,11 @@ export function OrganizationBillingSection({
         <ErrorBoundary
           name="org_billing_credit_balance"
           fallback={({ error, reset }) => (
-            <ErrorCard error={error} onRetry={reset} />
+            <ErrorCard
+              title="Couldn't load credit balance"
+              error={error}
+              onRetry={reset}
+            />
           )}
         >
           <CreditBalanceCard
@@ -1340,7 +1344,11 @@ export function OrganizationBillingSection({
         <ErrorBoundary
           name="org_billing_payments_history"
           fallback={({ error, reset }) => (
-            <ErrorCard error={error} onRetry={reset} />
+            <ErrorCard
+              title="Couldn't load payment history"
+              error={error}
+              onRetry={reset}
+            />
           )}
         >
           <PaymentsHistorySection

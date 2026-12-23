@@ -19,7 +19,7 @@ import { useSoftQuery } from "@/hooks/use-soft-query";
 import { describeConvexFailure } from "@/lib/convex-error";
 import { reportCaught } from "@/lib/error-reporting";
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL } from "@/lib/legal-links";
-import { toast } from "@/lib/toast";
+import { ErrorCard } from "@/components/ui/error-card";
 
 /** `legalAcceptance:getStatus`; `null` for guests. */
 export type LegalAcceptanceStatus = {
@@ -68,10 +68,12 @@ function LegalAcceptanceDialog({ status }: { status: LegalAcceptanceStatus }) {
   const signOut = useSignOut();
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const ageCheckboxId = useId();
 
   const submit = async () => {
     setSaving(true);
+    setSubmitError(null);
     try {
       // Echo the versions and age on screen: the backend refuses any others,
       // so a tab opened before a change cannot record consent to unseen text.
@@ -84,14 +86,14 @@ function LegalAcceptanceDialog({ status }: { status: LegalAcceptanceStatus }) {
     } catch (error) {
       const failure = describeConvexFailure(
         error,
-        "Could not save your acceptance. Try again.",
+        "Couldn't save your acceptance. Try again.",
       );
       // A refusal is the backend's worded answer (for example a version
       // change), not a fault worth paging on.
       if (!failure.refusal) {
         reportCaught(error, { source: "legal_acceptance_accept" });
       }
-      toast.error(failure.message);
+      setSubmitError(failure.message);
     } finally {
       setSaving(false);
     }
@@ -124,6 +126,13 @@ function LegalAcceptanceDialog({ status }: { status: LegalAcceptanceStatus }) {
             I am at least {status.minimumAge} years old.
           </Label>
         </div>
+        {submitError ? (
+          <ErrorCard
+            title="Couldn't save your acceptance"
+            error={submitError}
+            density="card"
+          />
+        ) : null}
         <DialogFooter>
           <Button variant="outline" disabled={saving} onClick={signOut}>
             Sign out
