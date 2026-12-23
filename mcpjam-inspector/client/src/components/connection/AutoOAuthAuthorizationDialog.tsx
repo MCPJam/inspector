@@ -11,7 +11,6 @@ import {
 } from "@mcpjam/design-system/alert-dialog";
 import { useAutoOAuthAuthorizationStore } from "@/lib/oauth/auto-oauth-escalation";
 import { useSignInDialog } from "@/lib/oauth/sign-in-claims";
-import { CANCEL_AND_RETRY_LABEL } from "@/lib/oauth/sign-in-pending-notice";
 
 export function PendingSignInDialog() {
   const signIn = useSignInDialog();
@@ -43,19 +42,29 @@ export function PendingSignInDialog() {
         <AlertDialogHeader>
           <AlertDialogTitle>Waiting for sign-in…</AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">
-            Finish signing in to <strong>{signIn.serverName}</strong> in your
-            browser.
+            {signIn.fromAnotherTab ? (
+              "Sign-in already in progress in another tab."
+            ) : (
+              <>
+                Finish signing in to <strong>{signIn.serverName}</strong> in
+                your browser.
+              </>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Dismiss</AlertDialogCancel>
+          <AlertDialogCancel>
+            {signIn.fromAnotherTab
+              ? "Finish in other tab"
+              : "Finish in browser"}
+          </AlertDialogCancel>
           <AlertDialogAction
             onClick={(event) => {
               event.preventDefault();
               if (event.detail <= 1) signIn.retry();
             }}
           >
-            {CANCEL_AND_RETRY_LABEL}
+            {signIn.fromAnotherTab ? "Switch to this tab" : "Restart sign-in"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

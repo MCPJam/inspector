@@ -7,8 +7,6 @@ import {
 
 type PendingServer = Parameters<typeof getPendingSignIn>[0];
 
-export const CANCEL_AND_RETRY_LABEL = "Cancel and retry";
-
 /** A plain connect needs no notice until its sign-in opens. */
 export function showsSignInNotice(pending: PendingSignIn): boolean {
   return (
@@ -28,7 +26,11 @@ export function signInProgressLabel(pending: PendingSignIn): string {
 
 export function signInPendingMessage(server: PendingServer): string {
   const name = typeof server === "string" ? server : server.serverName;
-  return getPendingSignIn(server)?.phase === "browser"
+  const pending = getPendingSignIn(server);
+  if (pending?.fromAnotherTab) {
+    return "Sign-in already in progress in another tab.";
+  }
+  return pending?.phase === "browser"
     ? `Sign-in for ${name} is already open. Finish it in your browser.`
     : `${name} is still connecting. Try again when it finishes.`;
 }
