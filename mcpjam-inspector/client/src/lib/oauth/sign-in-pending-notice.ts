@@ -7,8 +7,6 @@ import {
 
 type PendingServer = Parameters<typeof getPendingSignIn>[0];
 
-export const CANCEL_AND_RETRY_LABEL = "Cancel and retry";
-
 /** A plain connect needs no notice until its sign-in opens. */
 export function showsSignInNotice(pending: PendingSignIn): boolean {
   return (

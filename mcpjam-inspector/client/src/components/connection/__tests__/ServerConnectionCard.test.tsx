@@ -530,7 +530,9 @@ describe("ServerConnectionCard", () => {
 
       render(<PendingSignInDialog />);
       expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(
         screen.queryByRole("button", { name: /sign-in|authorizing/i }),
@@ -540,7 +542,7 @@ describe("ServerConnectionCard", () => {
       expect(toggle).not.toBeChecked();
       expect(onReconnect).not.toHaveBeenCalled();
       expect(restart).not.toHaveBeenCalled();
-      const retry = screen.getByRole("button", { name: /Cancel and retry/ });
+      const retry = screen.getByRole("button", { name: /Restart sign-in/ });
       fireEvent.click(retry);
       fireEvent.click(retry);
       expect(restart).toHaveBeenCalledTimes(1);
@@ -556,7 +558,9 @@ describe("ServerConnectionCard", () => {
         />,
       );
       render(<PendingSignInDialog />);
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
 
       const toggle = screen.getByRole("switch");
       toggle.focus();
@@ -564,7 +568,9 @@ describe("ServerConnectionCard", () => {
       expect(screen.getByRole("alertdialog")).toContainElement(
         document.activeElement as HTMLElement,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
 
       await waitFor(() => expect(toggle).toHaveFocus());
     });
@@ -584,7 +590,9 @@ describe("ServerConnectionCard", () => {
           <PendingSignInDialog />
         </>,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
 
       const menu = screen.getByRole("button", {
         name: "Open actions menu for test-server",
@@ -594,7 +602,9 @@ describe("ServerConnectionCard", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: "Reconnect" }));
 
       expect(screen.getByRole("alertdialog")).toHaveTextContent("test-server");
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
       await waitFor(() => expect(menu).toHaveFocus());
       expect(onReconnect).not.toHaveBeenCalled();
       expect(onDisconnect).not.toHaveBeenCalled();
@@ -624,12 +634,12 @@ describe("ServerConnectionCard", () => {
       );
 
       render(<PendingSignInDialog />);
-      fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Restart sign-in/ }));
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(screen.getByRole("switch")).toBeDisabled();
     });
 
-    it("shows the other-tab modal on Connect before starting OAuth, supporting Dismiss and Cancel and retry", () => {
+    it("shows the other-tab modal on Connect before starting OAuth, supporting Finish in other tab and Switch to this tab", () => {
       const now = Date.now();
       localStorage.setItem(
         "mcp-active-sign-ins",
@@ -666,12 +676,16 @@ describe("ServerConnectionCard", () => {
       );
       expect(onReconnect).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in other tab" }),
+      );
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(onReconnect).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole("switch"));
-      fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /Switch to this tab/ }),
+      );
       expect(onReconnect).toHaveBeenCalledTimes(1);
       expect(onReconnect).toHaveBeenCalledWith("test-server", {
         allowInteractiveOAuthFlow: true,

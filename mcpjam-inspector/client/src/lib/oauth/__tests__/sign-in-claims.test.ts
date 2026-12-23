@@ -133,7 +133,9 @@ describe("answering a refused attempt", () => {
     await openBrowser("calendar", "other");
     render(createElement(PendingSignInDialog));
     for (const _ of ["mail", "calendar"])
-      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Finish in browser" }),
+      );
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
     act(() => notifySignInPending("calendar"));
@@ -145,7 +147,7 @@ describe("answering a refused attempt", () => {
   });
 });
 
-describe("Cancel and retry", () => {
+describe("Restart sign-in", () => {
   it("drops the old answer and restarts exactly once on a double click", async () => {
     const restart = vi.fn(() => void openBrowser("mail", "second"));
     await openBrowser("mail", "first", { restart });
@@ -283,7 +285,7 @@ describe("cross-tab sign-in protection", () => {
     }
   });
 
-  it("shows the modal with other-tab copy before starting another OAuth request, and Dismiss keeps tab 1 intact", async () => {
+  it("shows the modal with other-tab copy before starting another OAuth request, and Finish in other tab keeps tab 1 intact", async () => {
     seedOtherTabSignIn({ serverName: "mail", state: "tab1-state" });
     render(createElement(PendingSignInDialog));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -303,7 +305,9 @@ describe("cross-tab sign-in protection", () => {
       "Sign-in already in progress in another tab.",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Finish in other tab" }),
+    );
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(isCanceledSignIn("tab1-state")).toBe(false);
     expect(localStorage.getItem("mcp-oauth-issued-state-mail")).toBe("tab1-state");
@@ -319,7 +323,7 @@ describe("cross-tab sign-in protection", () => {
     expect(getPendingSignIn("mail")).toBeUndefined();
   });
 
-  it("Cancel and retry cancels tab 1, starts one new sign-in in tab 2, and rejects late replies from tab 1", async () => {
+  it("Switch to this tab cancels tab 1, starts one new sign-in in tab 2, and rejects late replies from tab 1", async () => {
     seedOtherTabSignIn({ serverName: "mail", state: "tab1-state" });
     render(createElement(PendingSignInDialog));
 
@@ -331,7 +335,7 @@ describe("cross-tab sign-in protection", () => {
       "Sign-in already in progress in another tab.",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Switch to this tab/ }));
 
     expect(startTab2).toHaveBeenCalledTimes(1);
     expect(isCanceledSignIn("tab1-state")).toBe(true);
