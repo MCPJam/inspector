@@ -4077,7 +4077,16 @@ export function useServerState({
       const savedHash = localStorage.getItem("mcp-oauth-return-hash") || "";
 
       oauthCallbackHandledRef.current.add(attempt);
-      finishSignIn(state)();
+      finishSignIn(
+        state,
+        pendingServer
+          ? {
+              serverName: pendingServer,
+              projectId: hostedOAuthCallbackContext?.projectId,
+              serverId: hostedOAuthCallbackContext?.serverId,
+            }
+          : undefined,
+      )();
       // Denied/failed authorizations return the user to where they started
       // too: same org restore + router-aware navigation as the success path.
       const leaveFailedCallback = () => {

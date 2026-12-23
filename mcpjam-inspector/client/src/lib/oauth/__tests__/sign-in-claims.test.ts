@@ -363,4 +363,16 @@ describe("cross-tab sign-in protection", () => {
     finishSignIn("tab1-state")();
     expect(getPendingSignIn("mail")).toBeUndefined();
   });
+
+  it("releases a reloaded tab's finishing claim when an expired callback arrives without state", () => {
+    seedOtherTabSignIn({
+      serverName: "mail",
+      state: "reloaded-state",
+      phase: "finishing",
+    });
+    expect(getPendingSignIn("mail")?.phase).toBe("finishing");
+
+    finishSignIn(null, { serverName: "mail" })();
+    expect(getPendingSignIn("mail")).toBeUndefined();
+  });
 });
