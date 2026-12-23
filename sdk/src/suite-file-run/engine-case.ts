@@ -34,6 +34,7 @@ import {
 } from "../eval-iteration-payment.js";
 import type { McpjamModelLeaseScope } from "../mcpjam-model-lease.js";
 import type { EvalRunEvents } from "../eval-run-events.js";
+import type { EvalResultInput } from "../eval-reporting-types.js";
 import { redactTelemetryString } from "../telemetry-redaction.js";
 import type {
   SuiteFileCaseEngine,
@@ -73,6 +74,7 @@ export type EngineCaseOutcome = {
   /** The limits the engine reported running the case under. */
   limits?: SuiteFileCaseEngineResult["limits"];
   observations: EvalTrialObservation[];
+  evalResults: EvalResultInput[];
   blocks: SuiteFileToolPolicyBlock[];
   refusals: SuiteFileRefusalAttribution[];
   issues: SuiteFileRunIssue[];
@@ -297,6 +299,54 @@ function observe(
   return { observation, evidence, ...(hash ? { hash } : {}), scorerIds };
 }
 
+function terminalStatusForUpload(
+  status: SuiteFileIterationEvidence["status"]
+): NonNullable<EvalResultInput["status"]> {
+  if (status === "pending" || status === "running") return "skipped";
+  return status;
+}
+
+function engineIterationToEvalResult(args: {
+  planned: PlannedCase;
+  iteration: SuiteFileCaseEngineIteration;
+  evidence: SuiteFileIterationEvidence;
+}): EvalResultInput {
+  const { planned, iteration, evidence } = args;
+  const firstPrompt = planned.testCase.steps.find(
+    (step) => step.kind === "prompt"
+  )?.prompt;
+  const status = terminalStatusForUpload(evidence.status);
+  return {
+    caseId: planned.testCase.id,
+    caseTitle: planned.testCase.title,
+    ...(planned.testCase.intent !== undefined
+      ? { intent: planned.testCase.intent }
+      : {}),
+    ...(firstPrompt !== undefined ? { query: firstPrompt } : {}),
+    passed: status === "completed" ? iteration.passed : false,
+    status,
+    ...(iteration.durationMs > 0 ? { durationMs: iteration.durationMs } : {}),
+    provider: planned.model.provider,
+    model: planned.model.canonicalModel ?? planned.model.effectiveModel,
+    ...(planned.expectedToolCalls
+      ? { expectedToolCalls: planned.expectedToolCalls }
+      : {}),
+    actualToolCalls: iteration.toolCalls,
+    tokens: {
+      input: iteration.usage.inputTokens,
+      output: iteration.usage.outputTokens,
+      total: iteration.usage.totalTokens,
+    },
+    ...(evidence.error !== undefined ? { error: evidence.error } : {}),
+    ...(iteration.trace !== undefined ? { trace: iteration.trace } : {}),
+    ...(planned.testCase.isNegativeTest ? { isNegativeTest: true } : {}),
+    metadata: {
+      ...(iteration.metadata ?? {}),
+      iterationNumber: iteration.iterationNumber,
+    },
+  };
+}
+
 export async function executeCaseOnEngine(
   args: ExecuteCaseOnEngineArgs
 ): Promise<EngineCaseOutcome> {
@@ -351,6 +401,7 @@ export async function executeCaseOnEngine(
 
   const refusal = args.refusalFor();
   const observations: EvalTrialObservation[] = [];
+  const evalResults: EvalResultInput[] = [];
   const evidence: SuiteFileIterationEvidence[] = [];
   const labels: SuiteFileRefusalAttribution[] = [];
   let hash: string | undefined;
@@ -406,6 +457,13 @@ export async function executeCaseOnEngine(
         : { type: "iterationNotStarted", caseId, completed: index + 1, total }
     );
     observations.push(observed.observation);
+    evalResults.push(
+      engineIterationToEvalResult({
+        planned,
+        iteration: withRefusal,
+        evidence: observed.evidence,
+      })
+    );
     evidence.push(observed.evidence);
     hash ??= observed.hash;
     for (const id of observed.scorerIds) scorerIds.add(id);
@@ -462,6 +520,7 @@ export async function executeCaseOnEngine(
     run,
     ...(result.limits ? { limits: result.limits } : {}),
     observations,
+    evalResults,
     blocks: evidence.flatMap((entry) => entry.policyBlocks),
     refusals: labels,
     issues,
