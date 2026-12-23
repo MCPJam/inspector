@@ -33,7 +33,7 @@ const actions = {
   allowLocal: {
     label: "Allow local runs",
     title: (name: string) => `Allow local runs for ${name}?`,
-    body: "Members’ local apps can receive this account’s access token unless your organization blocks it. The token can work until it expires, even if you stop sharing.",
+    body: "Members’ local apps can use this account unless your organization blocks it. If you stop sharing, apps that already have access may keep it until it expires.",
     error: "Couldn't allow local runs for this account. Try again.",
   },
   denyLocal: {
