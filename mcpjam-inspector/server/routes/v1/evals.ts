@@ -4437,6 +4437,7 @@ async function launchEvalRun(params: {
     matchOptionsOverride?: MatchOptionsInput;
   };
   suiteRerun: boolean;
+  resumeServerOverride?: boolean;
   accountSource?: { runId?: string; caseIds?: string[] };
   environmentId: string | undefined;
   environmentLaunch: ResolvedEnvironmentForLaunch | undefined;
@@ -4508,25 +4509,21 @@ async function launchEvalRun(params: {
   if (body.accounts && !body.suiteId) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Save the suite before selecting run accounts.");
   }
-  const runAccounts = body.accounts?.map(({ serverId, accountId }) => ({
-    serverId,
-    connectionId: accountId,
-  }));
   const { convexClient } = createConvexClients(convexAuthToken);
-  // A resume runs only its source's unfinished cases, and the backend checks
-  // the plan against that selection, so the plan covers the same cases.
-  const accountCaseIds =
-    params.accountSource?.caseIds ??
-    body.caseIds ??
-    (body.resumeFromRunId && body.suiteId
-      ? (
-          await readResumeSource(convexClient, {
-            runId: body.resumeFromRunId,
-            suiteId: body.suiteId,
-            idempotencyKey: body.idempotencyKey,
-          })
-        )?.caseIds
-      : undefined);
+  const resume = body.resumeFromRunId && body.suiteId
+    ? await readResumeSource(convexClient, {
+        runId: body.resumeFromRunId,
+        suiteId: body.suiteId,
+        idempotencyKey: body.idempotencyKey,
+      })
+    : undefined;
+  const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds ?? resume?.caseIds;
+  // Only inherited choices follow a changed target. Explicit choices must
+  // reach the planner unchanged so it can reject an out-of-scope server.
+  const inherited = resume?.runAccounts?.filter(({ serverId }) => serverIds.includes(serverId));
+  const runAccounts = body.accounts?.length
+    ? accountSelectionsForStorage(body.accounts) ?? undefined
+    : !params.accountSource?.runId && inherited?.length ? inherited : undefined;
   const plan = body.suiteId
     ? await loadEvalRunAccountPlan(convexClient, {
         suiteId: body.suiteId,
@@ -4602,6 +4599,7 @@ async function launchEvalRun(params: {
   try {
     prepared = await prepareEvalRun(manager, {
       ...(body as any),
+      ...(params.resumeServerOverride ? { resumeServerOverride: true } : {}),
       // Public → internal match-option vocabulary, resolved at the boundary so
       // nothing downstream learns there were ever two.
       ...(body.matchOptionsOverride !== undefined
@@ -4920,6 +4918,11 @@ async function launchSingle(
   // Only a reviewed pair carries a renewing identity past the request.
   const convexAuthToken = await getConvexBearerForRequest(c);
 
+  // Capture caller intent before resumeTargetFor fills in omitted servers.
+  const resumeServerOverride = Boolean(
+    body.resumeFromRunId && body.serverIds?.length && !body.namedHostId,
+  );
+
   // A resume that names no target runs where the stopped run ran. Picked from
   // the source run so this route neither refuses a multi-environment suite nor
   // connects, and sends, an attachment the stopped run never used.
@@ -5082,6 +5085,7 @@ async function launchSingle(
       hostConfig: runHostConfig,
       hostAttachments,
       launchContext: readLaunchContext(c),
+      resumeServerOverride,
       body: reviewed ? { ...body, caseIds: reviewed.caseIds, iterationOverride: reviewed.repetitions } : body,
       suiteRerun,
       environmentId,
