@@ -512,12 +512,12 @@ describe("ConnectionAccountsSection", () => {
       const user = userEvent.setup();
       const onSwitch = show([personal, support]);
       expect(screen.getByText("Personal")).toBeTruthy();
-      await user.click(
-        screen.getByRole("button", {
-          name: /Support, Shared by you, 2 members/,
-        }),
-      );
-      expect(screen.getByText("Avery")).toBeTruthy();
+      const trigger = screen.getByRole("button", {
+        name: /Support, Shared by you, 2 members/,
+      });
+      await user.click(trigger);
+      // Portals outside the dialog are blocked by its scroll lock.
+      expect(trigger.parentElement).toContainElement(screen.getByText("Avery"));
       expect(screen.getByText("sam@example.com")).toBeTruthy();
       expect(screen.queryByText("removed@example.com")).toBeNull();
       await user.keyboard("{Escape}");

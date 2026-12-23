@@ -838,6 +838,31 @@ describe("web auth manager batching", () => {
     ]);
   });
 
+  it("keeps healthy servers when a sibling needs an account choice only in tolerant mode", async () => {
+    const server = (name: string) => ({
+      ok: true,
+      role: "member",
+      accessLevel: "project_member",
+      permissions: { chatOnly: false },
+      serverConfig: { name, transportType: "http", url: "https://example.com/mcp" },
+    });
+    global.fetch = vi.fn(async () => Response.json({
+      results: {
+        a: { ...server("A"), oauthUnavailableReason: "account_choice_required" },
+        b: server("B"),
+      },
+    })) as typeof fetch;
+    const create = (tolerateServerRefusals: boolean) =>
+      createAuthorizedManager(
+        callerContextFromHono(mockContext), "bearer-token", "project-1", ["a", "b"],
+        10_000, undefined, undefined, { tolerateServerRefusals },
+      );
+    const refusal = { status: 400, code: "VALIDATION_ERROR" };
+    await expect(create(false)).rejects.toMatchObject(refusal);
+    expect((await create(true)).refusedServers?.a).toMatchObject(refusal);
+    expect(Object.keys(mcpClientManagerMock.mock.calls[0][0])).toEqual(["b"]);
+  });
+
   it("keeps only the listed servers' refusals when given a list", async () => {
     // A chat turn lists its plugins' servers: the member's own server must
     // still fail the turn, a plugin server waiting on sign-in must not.

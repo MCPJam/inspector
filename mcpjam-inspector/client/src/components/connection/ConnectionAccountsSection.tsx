@@ -179,9 +179,7 @@ export function ConnectionAccountsSection({
       onReload={refetch}
       isAdmin={sharing.isAdmin}
       localDeliveryAllowed={localDeliveryAllowed}
-      onSharingChange={
-        loaded && sharing.isAdmin ? sharing.setSharing : undefined
-      }
+      onSharingChange={loaded ? sharing.setSharing : undefined}
       onAuthenticate={onAuthenticate}
       signInPending={signInPending}
       onUpdate={async (connection, operation, label) => {
@@ -198,11 +196,7 @@ export function ConnectionAccountsSection({
   );
 }
 
-function AccountAudience({
-  members,
-  identity,
-  access,
-}: {
+function AccountAudience({ members, identity, access }: {
   members: ProjectMember[];
   identity: string;
   access: string;
@@ -218,7 +212,7 @@ function AccountAudience({
         <Users aria-hidden className="size-3.5" />
         {count}
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label={`Who can use ${identity}`}>
+      <PopoverContent portalled={false} align="start" aria-label={`Who can use ${identity}`}>
         <p className="text-sm font-medium">{access}</p>
         <p className="mt-1 text-xs text-muted-foreground">
           Everyone in this project can use this account.
@@ -284,8 +278,7 @@ export function ConnectionAccountsList({
     connections.some((row) => !row.needsReauth);
   const canAdd = !projectOnly || isAdmin;
   const owned = connections.filter(
-    (row) =>
-      !row.access || row.access === "personal" || row.access === "sharedByYou",
+    (row) => row.access !== "shared" && row.access !== "project",
   );
   const [pending, setPending] = useState<{
     connectionId: string;

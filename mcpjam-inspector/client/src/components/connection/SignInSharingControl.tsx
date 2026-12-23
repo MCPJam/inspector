@@ -45,19 +45,12 @@ const actions = {
 };
 
 export function sharingOperations(row: OAuthConnection): SharingOperation[] {
-  const local = row.localDeliveryAllowed ? "denyLocal" : "allowLocal";
-  switch (row.access) {
-    case "personal":
-      return row.canShare && !row.needsReauth ? ["share"] : [];
-    case "sharedByYou":
-      return row.needsReauth && !row.localDeliveryAllowed
-        ? ["unshare"]
-        : ["unshare", local];
-    case "project":
-      return row.needsReauth && !row.localDeliveryAllowed ? [] : [local];
-    default:
-      return [];
-  }
+  if (row.access === "personal") return row.canShare && !row.needsReauth ? ["share"] : [];
+  if (row.access !== "sharedByYou" && row.access !== "project") return [];
+  const operations: SharingOperation[] = row.access === "sharedByYou" ? ["unshare"] : [];
+  if (row.localDeliveryAllowed) operations.push("denyLocal");
+  else if (!row.needsReauth) operations.push("allowLocal");
+  return operations;
 }
 
 export function sharingActionLabel(operation: SharingOperation) {

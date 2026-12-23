@@ -789,7 +789,11 @@ export function toMCPServerConfig(
   }
 ): MCPServerConfig {
   if (authResult.oauthUnavailableReason === "account_choice_required") {
-    throw new Error("Choose an account in Connected accounts and try again.");
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Choose an account in Connected accounts and try again."
+    );
   }
   const { serverConfig } = authResult;
   const timeout = options?.timeoutMs ?? serverConfig.timeout;

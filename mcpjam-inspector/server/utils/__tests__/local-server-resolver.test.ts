@@ -163,7 +163,11 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
         ...httpHostedOAuthAuth,
         oauthUnavailableReason: "account_choice_required",
       }),
-    ).toThrow("Choose an account");
+    ).toThrow(expect.objectContaining({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: expect.stringContaining("Choose an account"),
+    }));
   });
 
   it("attaches onUnauthorized for hosted-OAuth HTTP servers when refreshContext is supplied", () => {
