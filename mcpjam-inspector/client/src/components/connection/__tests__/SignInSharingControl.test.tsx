@@ -38,7 +38,7 @@ describe("SignInSharingControl", () => {
   it.each([
     ["share", "Share with project", /save it in evals/],
     ["unshare", "Stop sharing", /You keep your account/],
-    ["allowLocal", "Allow local runs", /can still use existing tokens until they expire/],
+    ["allowLocal", "Allow local runs", /If you stop sharing, existing sign-ins work until they expire/],
     ["denyLocal", "Stop local runs", /Tokens already sent/],
   ] as const)("confirms %s separately", async (operation, label, notice) => {
     const user = userEvent.setup();
