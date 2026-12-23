@@ -70,6 +70,8 @@ function getClientLogo(
   // theme to stay visible: white goose on dark, black goose on light.
   if (haystack.includes("goose"))
     return themeMode === "dark" ? gooseLogoDark : gooseLogoLight;
+  // Cursor was renamed Grok Build, which is not Grokbot.
+  if (/grok[ -]?build/.test(haystack)) return cursorLogo;
   // Grokbot sends Cursor's clientInfo, so its own name is checked first.
   if (haystack.includes("grok")) return grokbotLogo;
   if (haystack.includes("cursor")) return cursorLogo;

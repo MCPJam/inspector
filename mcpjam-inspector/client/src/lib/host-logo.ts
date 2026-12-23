@@ -69,8 +69,9 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   // The two happen to share a logo file today, so this is about the resolved ID
   // being right (theme-keyed lookups and anything else that keys off it), not
   // about the pixels.
-  [/cursor[ -]?cli/i, "cursor-cli"],
-  [/cursor/i, "cursor"],
+  [/(cursor|grok[ -]?build)[ -]?cli/i, "cursor-cli"],
+  // Cursor was renamed Grok Build; it keeps the `cursor` id.
+  [/cursor|grok[ -]?build/i, "cursor"],
   [/vs ?code/i, "vscode"],
   [/goose/i, "goose"],
   [/cline/i, "cline"],
