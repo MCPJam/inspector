@@ -1,5 +1,6 @@
 import { approvalMessages, durableApprovalProxyError, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
 import { apiTurnFormOptions, readApiTurnInput, registerApiTurnInputs, type ApiInputResume } from "./chat-turn-inputs.js";
+import { webmcpPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
@@ -1541,6 +1542,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         chatSessionId: runtimeChatSessionId,
       });
       const context: BuiltInToolContext = {
+        ...(webmcpPolicyFromMcpProfile(target.host?.runtimeConfig?.mcpProfile)
+          ? {}
+          : { browserWebmcp: false }),
         // The harness box is acquired after the browser attaches, so its apps
         // are resolved when the agent first opens a localhost page.
         ...(engine.kind === "harness"
@@ -1958,6 +1962,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           message: string;
           code?: string;
           httpStatus?: number;
+          isRetryable?: boolean;
+          retryAfterMs?: number;
+          refusal?: Record<string, unknown>;
           infra?: InfraFailureEvidence;
         }
       | undefined;
@@ -2124,6 +2131,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         message: string;
         code?: string;
         httpStatus?: number;
+        isRetryable?: boolean;
+        retryAfterMs?: number;
+        refusal?: Record<string, unknown>;
         infra?: InfraFailureEvidence;
       }) => {
         lastEngineError = event;
@@ -2288,15 +2298,44 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // trap is the same: a spend-precheck denial returns 200 with a JSON body,
     // so `onEngineError` fires while `turnTrace` is still populated. Checking
     // only for a missing trace would answer a silent empty-reply 200.
-    const rateLimitCodes = new Set(["user_rate_limit", "org_rate_limit"]);
+    const rateLimitCodes = new Set([
+      "user_rate_limit",
+      "org_rate_limit",
+      "mcpjam_rate_limit",
+      "spending_reservation_busy",
+      "spend_budget_reached",
+      "wallet_locked",
+      "auto_topup_declined",
+      "platform_free_budget_exhausted",
+    ]);
     if (!result.turnTrace || lastEngineError) {
       const message =
         lastEngineError?.message ??
         "The turn failed: the engine returned no trace.";
+      const effectiveCode =
+        lastEngineError?.code ?? lastEngineError?.infra?.code;
+      const infraIsNonRetryableSetup =
+        lastEngineError?.infra?.source === "platform_setup" &&
+        lastEngineError.infra.code !== "harness_broker_unavailable" &&
+        (lastEngineError.infra.code === undefined ||
+          !rateLimitCodes.has(lastEngineError.infra.code));
+      const effectiveStatus =
+        lastEngineError?.httpStatus ??
+        (infraIsNonRetryableSetup
+          ? undefined
+          : lastEngineError?.infra?.httpStatus);
+      const isGatewayCapacity =
+        (effectiveStatus === 502 || effectiveStatus === 504) &&
+        (lastEngineError?.refusal?.category === "platform_capacity" ||
+          (effectiveCode === "provider_error" &&
+            (lastEngineError?.isRetryable === true ||
+              (typeof lastEngineError?.retryAfterMs === "number" &&
+                lastEngineError.retryAfterMs > 0))));
       const rateLimited =
-        lastEngineError?.httpStatus === 429 ||
-        (lastEngineError?.code !== undefined &&
-          rateLimitCodes.has(lastEngineError.code)) ||
+        effectiveStatus === 429 ||
+        effectiveStatus === 503 ||
+        isGatewayCapacity ||
+        (effectiveCode !== undefined && rateLimitCodes.has(effectiveCode)) ||
         runtime.classifyFailure(message) === "rate_limited";
       captureTurnEvent(c, {
         startedAt,
@@ -2330,15 +2369,32 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         if (!executionOwnerToken) modelCallStarted = false;
         throw refusal;
       }
+      const retryAfterHeaders =
+        typeof lastEngineError?.retryAfterMs === "number" &&
+        lastEngineError.retryAfterMs > 0
+          ? {
+              "Retry-After": String(
+                Math.max(1, Math.ceil(lastEngineError.retryAfterMs / 1000)),
+              ),
+            }
+          : undefined;
       return v1Error(
         c,
         rateLimited ? "RATE_LIMITED" : "INTERNAL_ERROR",
         message,
         {
           reason: rateLimited
-            ? (lastEngineError?.code ?? "ORG_RATE_LIMIT")
+            ? (effectiveCode ?? "ORG_RATE_LIMIT")
             : "TURN_FAILED",
+          ...(lastEngineError?.refusal
+            ? { refusal: lastEngineError.refusal }
+            : {}),
+          ...(typeof lastEngineError?.retryAfterMs === "number" &&
+          lastEngineError.retryAfterMs > 0
+            ? { retryAfterMs: lastEngineError.retryAfterMs }
+            : {}),
         },
+        retryAfterHeaders,
       );
     }
 

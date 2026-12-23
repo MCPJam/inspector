@@ -10,6 +10,58 @@ import {
   AlertDialogTitle,
 } from "@mcpjam/design-system/alert-dialog";
 import { useAutoOAuthAuthorizationStore } from "@/lib/oauth/auto-oauth-escalation";
+import { useSignInDialog } from "@/lib/oauth/sign-in-claims";
+import { CANCEL_AND_RETRY_LABEL } from "@/lib/oauth/sign-in-pending-notice";
+
+export function PendingSignInDialog() {
+  const signIn = useSignInDialog();
+  const authorizing = useAutoOAuthAuthorizationStore(
+    (state) => state.queue.length > 0,
+  );
+  const returnFocus = useRef<HTMLElement | null>(null);
+  if (!signIn || authorizing) return null;
+
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) signIn.dismiss();
+      }}
+    >
+      <AlertDialogContent
+        className="sm:max-w-md"
+        onOpenAutoFocus={() => {
+          const activeElement = document.activeElement;
+          returnFocus.current =
+            activeElement instanceof HTMLElement ? activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (returnFocus.current?.isConnected) returnFocus.current.focus();
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>Waiting for sign-in…</AlertDialogTitle>
+          <AlertDialogDescription className="wrap-anywhere">
+            Finish signing in to <strong>{signIn.serverName}</strong> in your
+            browser.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Dismiss</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={(event) => {
+              event.preventDefault();
+              if (event.detail <= 1) signIn.retry();
+            }}
+          >
+            {CANCEL_AND_RETRY_LABEL}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 export function AutoOAuthAuthorizationDialog() {
   const prompt = useAutoOAuthAuthorizationStore((state) => state.queue[0]);
@@ -49,7 +101,8 @@ export function AutoOAuthAuthorizationDialog() {
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (useAutoOAuthAuthorizationStore.getState().queue.length > 0) return;
+          if (useAutoOAuthAuthorizationStore.getState().queue.length > 0)
+            return;
           const target = returnFocus.current;
           returnFocus.current = null;
           if (target?.isConnected) target.focus();

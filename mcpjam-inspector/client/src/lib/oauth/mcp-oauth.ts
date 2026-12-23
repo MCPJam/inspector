@@ -2709,9 +2709,16 @@ function readStoredClientInformation(
   }
 }
 
-/**
- * Initiates OAuth flow for an MCP server
- */
+/** How the caller of a sign-in follows it, and stops it before the browser opens. */
+export interface OAuthFlowControl {
+  shouldContinue?: () => boolean;
+  /** Before the flow's first request, with the way to clear what it stores. */
+  onStart?: (clearStored: (state?: string) => void) => void;
+  /** The `state` the answer will carry, before the browser opens. */
+  onAuthorizationState?: (state: string | undefined) => void;
+  onBrowserOpened?: () => void;
+}
+
 /**
  * Start an interactive OAuth flow.
  *
@@ -2723,7 +2730,7 @@ function readStoredClientInformation(
  */
 export async function initiateOAuth(
   options: BuiltOAuthRequest,
-  control?: { shouldContinue?: () => boolean }
+  control?: OAuthFlowControl
 ): Promise<OAuthResult> {
   const assertCurrent = () => {
     if (control?.shouldContinue && !control.shouldContinue()) {
@@ -2801,6 +2808,10 @@ export async function initiateOAuth(
         useRegistryOAuthProxy: options.useRegistryOAuthProxy,
       },
       undefined
+    );
+    assertCurrent();
+    control?.onStart?.((state) =>
+      clearPendingOAuthAttempt(options.serverName, state)
     );
     const authorizationPlan = await resolveOAuthExecutionPlan(
       provider,
@@ -3033,17 +3044,17 @@ export async function initiateOAuth(
         const preRedirectTrace = emitTraceFromState(getState());
         saveOAuthTraceToSession(options.serverName, preRedirectTrace);
         assertCurrent();
+        const issuedState = getState().state;
+        const authorizationState =
+          typeof issuedState === "string" ? issuedState : undefined;
+        control?.onAuthorizationState?.(authorizationState);
         // A failed flow binding must stop navigation so the call remains recoverable.
-        await options.onAuthorizationRedirect?.({
-            state:
-              typeof getState().state === "string"
-                ? (getState().state as string)
-                : undefined,
-        });
+        await options.onAuthorizationRedirect?.({ state: authorizationState });
         assertCurrent();
         await provider.redirectToAuthorization(
           new URL(redirectedAuthorizationUrl)
         );
+        control?.onBrowserOpened?.();
         return { type: "redirect" };
       },
     });
@@ -3088,6 +3099,13 @@ export async function initiateOAuth(
       oauthTrace: trace,
     };
   } catch (error) {
+    // The trace shown now belongs to whatever replaced this attempt.
+    if (control?.shouldContinue?.() === false) {
+      return {
+        success: false,
+        error: "Sign-in was canceled. Connect again to finish signing in.",
+      };
+    }
     let errorMessage = "Unknown OAuth error";
 
     if (error instanceof Error) {

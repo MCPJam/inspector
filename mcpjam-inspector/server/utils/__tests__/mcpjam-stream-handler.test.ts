@@ -4369,6 +4369,189 @@ describe("mcpjam-stream-handler", () => {
         expect(uiChunks[5].finishReason).toBe("length");
         expect(turnFinish().finishReason).toBe("length");
       });
+
+      it("skips tool execution and emits STEP_LIMIT_NOTE when the final step returns only a tool call (HB-8)", async () => {
+        vi.mocked(executeToolCallsFromMessages).mockClear();
+        vi.mocked(hasUnresolvedToolCalls).mockReturnValue(true);
+        (global.fetch as any).mockResolvedValueOnce(
+          createSseResponse([
+            {
+              type: "tool-input-available",
+              toolCallId: "call-final-1",
+              toolName: "list_products",
+              input: {},
+            },
+            {
+              type: "finish",
+              finishReason: "tool-calls",
+              totalUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+            },
+          ]),
+        );
+
+        const liveTextDeltas: string[] = [];
+        await runAtStep(5, {
+          maxSteps: 6,
+          onLiveTextDelta: (delta) => liveTextDeltas.push(delta),
+          tools: {
+            list_products: {
+              description: "List catalog products",
+              execute: vi.fn(),
+            },
+          } as any,
+        });
+
+        expect(sentBodies()).toHaveLength(1);
+        expect(sentBodies()[0].isFinalStep).toBe(true);
+        expect(executeToolCallsFromMessages).not.toHaveBeenCalled();
+        expect(liveTextDeltas).toEqual([STEP_LIMIT_NOTE]);
+        const uiChunks = writtenChunks.filter(
+          (chunk) => chunk?.type !== "data-trace-event",
+        );
+        expect(
+          uiChunks.some((chunk) => chunk?.type === "tool-input-available"),
+        ).toBe(false);
+        expect(
+          uiChunks.some(
+            (chunk) =>
+              chunk?.type === "text-delta" && chunk.delta === STEP_LIMIT_NOTE,
+          ),
+        ).toBe(true);
+        expect(
+          uiChunks.find((chunk) => chunk?.type === "finish")?.finishReason,
+        ).toBe("length");
+        expect(turnFinish().finishReason).toBe("length");
+      });
+
+      it("skips tool execution without emitting STEP_LIMIT_NOTE when the final step writes text and a tool call (HB-8)", async () => {
+        vi.mocked(executeToolCallsFromMessages).mockClear();
+        vi.mocked(hasUnresolvedToolCalls).mockReturnValue(true);
+        (global.fetch as any).mockResolvedValueOnce(
+          createSseResponse([
+            { type: "text-start", id: "reply" },
+            {
+              type: "text-delta",
+              id: "reply",
+              delta: "Here is the summary so far.",
+            },
+            { type: "text-end", id: "reply" },
+            {
+              type: "tool-input-available",
+              toolCallId: "call-final-2",
+              toolName: "list_products",
+              input: {},
+            },
+            {
+              type: "finish",
+              finishReason: "tool-calls",
+              totalUsage: { inputTokens: 10, outputTokens: 12, totalTokens: 22 },
+            },
+          ]),
+        );
+
+        await runAtStep(5, {
+          maxSteps: 6,
+          tools: {
+            list_products: {
+              description: "List catalog products",
+              execute: vi.fn(),
+            },
+          } as any,
+        });
+
+        expect(sentBodies()).toHaveLength(1);
+        expect(executeToolCallsFromMessages).not.toHaveBeenCalled();
+        const uiChunks = writtenChunks.filter(
+          (chunk) => chunk?.type !== "data-trace-event",
+        );
+        expect(
+          uiChunks.some((chunk) => chunk?.type === "tool-input-available"),
+        ).toBe(false);
+        expect(
+          uiChunks.some(
+            (chunk) =>
+              chunk?.type === "text-delta" &&
+              chunk.delta === "Here is the summary so far.",
+          ),
+        ).toBe(true);
+        expect(
+          uiChunks.some(
+            (chunk) =>
+              chunk?.type === "text-delta" && chunk.delta === STEP_LIMIT_NOTE,
+          ),
+        ).toBe(false);
+        expect(
+          uiChunks.find((chunk) => chunk?.type === "finish")?.finishReason,
+        ).toBe("length");
+        expect(turnFinish().finishReason).toBe("length");
+      });
+
+      it("suppresses tool input and skips execution without emitting STEP_LIMIT_NOTE on a non-final step with explicit toolChoice none (HB-8)", async () => {
+        vi.mocked(executeToolCallsFromMessages).mockClear();
+        vi.mocked(hasUnresolvedToolCalls).mockReturnValue(true);
+        (global.fetch as any).mockResolvedValueOnce(
+          createSseResponse([
+            {
+              type: "tool-input-start",
+              toolCallId: "call-non-final-1",
+              toolName: "list_products",
+            },
+            {
+              type: "tool-input-delta",
+              toolCallId: "call-non-final-1",
+              inputTextDelta: "{}",
+            },
+            {
+              type: "tool-input-available",
+              toolCallId: "call-non-final-1",
+              toolName: "list_products",
+              input: {},
+            },
+            {
+              type: "finish",
+              finishReason: "tool-calls",
+              totalUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+            },
+          ]),
+        );
+
+        await runAtStep(2, {
+          maxSteps: 6,
+          extraBodyFields: { toolChoice: "none" },
+          tools: {
+            list_products: {
+              description: "List catalog products",
+              execute: vi.fn(),
+            },
+          } as any,
+        });
+
+        expect(sentBodies()).toHaveLength(1);
+        expect(sentBodies()[0].toolChoice).toBe("none");
+        expect(sentBodies()[0].isFinalStep).toBeUndefined();
+        expect(executeToolCallsFromMessages).not.toHaveBeenCalled();
+        const uiChunks = writtenChunks.filter(
+          (chunk) => chunk?.type !== "data-trace-event",
+        );
+        expect(
+          uiChunks.some(
+            (chunk) =>
+              chunk?.type === "tool-input-start" ||
+              chunk?.type === "tool-input-delta" ||
+              chunk?.type === "tool-input-available",
+          ),
+        ).toBe(false);
+        expect(
+          uiChunks.some(
+            (chunk) =>
+              chunk?.type === "text-delta" && chunk.delta === STEP_LIMIT_NOTE,
+          ),
+        ).toBe(false);
+        expect(
+          uiChunks.find((chunk) => chunk?.type === "finish")?.finishReason,
+        ).toBe("stop");
+        expect(turnFinish().finishReason).toBe("stop");
+      });
     });
 
 

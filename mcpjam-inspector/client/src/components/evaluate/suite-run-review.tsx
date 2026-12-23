@@ -19,32 +19,17 @@ import { isHostedMode } from "@/lib/apis/mode-client";
 import { RunIterationControl } from "./run-iteration-control";
 import { canReplayToolCalls } from "./tool-call-replay";
 import { rememberIterations, suiteRunIterations } from "./suite-run-iterations";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@mcpjam/design-system/sheet";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@mcpjam/design-system/tooltip";
-import {
-  compactModelIdTail,
-  disambiguateLabels,
-  trimOrUndefined,
-} from "@/lib/environment-label";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@mcpjam/design-system/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mcpjam/design-system/tooltip";
+import { compactModelIdTail, disambiguateLabels, trimOrUndefined } from "@/lib/environment-label";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { ConfiguredSuiteRunReview } from "./suite-run-matrix";
-import {
-  hasBlockingPreflight,
-  scopePreflightToEnvironments,
-  scopePreflightToHosts,
-  type RunPreflightState,
-} from "./suite-run-preflight";
+import { hasBlockingPreflight, scopePreflightToEnvironments, scopePreflightToHosts, type RunPreflightState } from "./suite-run-preflight";
 import { OrgProviderSetupNotice, RunPreflightNotices } from "./run-preflight-notices";
 import { PreflightNotice } from "./preflight-notice";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { buildProactiveCreditsRefusal, extractEvaluateLaunchLimitRefusal } from "@/lib/limit-refusal-adapter";
+import type { LimitRefusal } from "@/shared/limit-refusal";
 import { RunReviewServers } from "./run-review-servers";
 import {
   RunReviewServerConfiguration,
@@ -271,33 +256,35 @@ export function SuiteRunReviewContent({
     useState<ServerConfigurationTarget | null>(null);
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [limitRefusal, setLimitRefusal] = useState<LimitRefusal | null>(null);
   const [connectionError, setConnectionError] =
     useState<EvalServerConnectionError | null>(null);
-  // A refused sign-in to a mock shows as a notice with its fix, not as `error`.
   const [mockSignIn, setMockSignIn] = useState<Omit<
     Parameters<typeof MockSignInPreflightNotice>[0],
     "disabled" | "realServerId"
   > | null>(null);
   const showFailure = (message: string, failure: unknown) => {
     const refusal = launchReasonOf(failure).mockSignIn;
+    const limit = refusal ? null : extractEvaluateLaunchLimitRefusal(failure, message);
     setMockSignIn(refusal ? { refusal, message } : null);
-    setError(refusal ? null : message);
+    setLimitRefusal(limit);
+    setError(refusal || limit ? null : message);
   };
   // The backend's launch refusal under the org's AI key policy lists every
   // dependency that can't run on the organization's providers.
   const [launchProblems, setLaunchProblems] = useState<AiLaunchProblem[]>([]);
   const [cloudOnly, setCloudOnly] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  // A failed start's reason is about that setup; a different one gets a
-  // fresh try.
   useEffect(() => {
     setError(null);
+    setLimitRefusal(null);
     setConnectionError(null);
     setMockSignIn(null);
     setLaunchProblems([]);
     setCloudOnly(false);
   }, [iterations, selected, runAccounts, matrix?.signature]);
   const lock = useRef(false);
+  const lastActionRef = useRef<"run" | "replay">("run");
   const count = Number(iterations);
   const validCount = Number.isInteger(count) && count >= 1 && count <= 10;
   const activeTargets = targets.filter((target) =>
@@ -335,6 +322,11 @@ export function SuiteRunReviewContent({
   );
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
+  const activeLimitRefusal =
+    limitRefusal ??
+    (!blockedReason && scopedPreflight?.outOfCreditsReason
+      ? buildProactiveCreditsRefusal()
+      : null);
   const launchBlocked =
     Boolean(disabledReason) ||
     matrix?.needsModelChoice === true ||
@@ -346,6 +338,10 @@ export function SuiteRunReviewContent({
       ? cases.length
       : cases.reduce((sum, item) => sum + Math.max(1, item.models.length), 0);
   const total = validCount ? variantsPerTarget * count * selectionCount : null;
+  const cooldownBlocked = Boolean(
+    limitRefusal?.recovery.primaryAction === "retry_after_wait" &&
+      (limitRefusal.facts?.retryAfterMs ?? 0) > 0,
+  );
   const startDisabled =
     starting ||
     connecting ||
@@ -362,6 +358,7 @@ export function SuiteRunReviewContent({
     )
       return;
     lock.current = true;
+    lastActionRef.current = action;
     const modeOption: Pick<CaseRunLaunchOptions, "mode"> =
       action === "replay" ? { mode: "frozen" } : {};
     setError(null);
@@ -459,7 +456,7 @@ export function SuiteRunReviewContent({
     <Button
       className="w-full"
       variant="outline"
-      disabled={startDisabled}
+      disabled={startDisabled || cooldownBlocked || Boolean(limitRefusal)}
       onClick={() => void start("replay")}
       {...(nonReplayableCount ? { "aria-describedby": replayWarningId } : {})}
     >
@@ -719,7 +716,13 @@ export function SuiteRunReviewContent({
               onCheckedChange={setWritesChecked}
             />
           ) : null}
-          {footerError ? (
+          {activeLimitRefusal ? (
+            <SurfaceLimitNotice
+              refusal={activeLimitRefusal}
+              activity="evaluate"
+              onRetry={() => { setLimitRefusal(null); void start(lastActionRef.current); }}
+            />
+          ) : footerError ? (
             <PreflightNotice tone="error">
               <div role="alert">
                 <p className="whitespace-pre-line">{footerError}</p>
@@ -750,7 +753,7 @@ export function SuiteRunReviewContent({
             )}
           <Button
             className="w-full"
-            disabled={startDisabled}
+            disabled={startDisabled || cooldownBlocked || Boolean(activeLimitRefusal)}
             onClick={() => void start("run")}
           >
             {startingAction === "run" ? (

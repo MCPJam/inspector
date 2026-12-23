@@ -19,6 +19,8 @@ import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { extractEvaluateMidRunLimitRefusal } from "@/lib/limit-refusal-adapter";
 
 import { copyToClipboard } from "@/lib/clipboard";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
@@ -376,12 +378,25 @@ export function SingleRunContent({
       : null,
   );
 
+  const midRunLimitRefusal = useMemo(
+    () => extractEvaluateMidRunLimitRefusal(iterations),
+    [iterations],
+  );
+
   return (
     <div
       {...scroll}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       data-testid="evaluate-run-content"
     >
+      {midRunLimitRefusal ? (
+        <div className="px-5 pt-4" data-testid="evaluate-mid-run-limit-notice">
+          <SurfaceLimitNotice
+            refusal={midRunLimitRefusal}
+            activity="evaluate"
+          />
+        </div>
+      ) : null}
       <RunVerdictHero
         view={view}
         explanation={

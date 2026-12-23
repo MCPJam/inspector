@@ -26,9 +26,11 @@ export type CloudScope =
   | {
       kind: "project";
       selector?: string;
-      source: "flag" | "input" | "env" | "link" | "automatic";
+      /** `prompt`: `connect` was given no project and asked in the terminal. */
+      source: "flag" | "input" | "env" | "link" | "automatic" | "prompt";
       linkPath?: string;
       linkedName?: string;
+      promptedName?: string;
     };
 
 export type ProjectCloudScope = Extract<CloudScope, { kind: "project" }>;
@@ -137,6 +139,8 @@ export function describeProjectScope(scope: ProjectCloudScope): string {
   switch (scope.source) {
     case "automatic":
       return "automatic (most recently updated)";
+    case "prompt":
+      return `chosen (${scope.promptedName ?? scope.selector})`;
     case "flag":
       return `flag (${scope.selector})`;
     case "input":

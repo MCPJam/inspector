@@ -356,6 +356,8 @@ interface SessionResult {
 
 /** Pinned host runtime a synthetic session executes against. */
 export interface SyntheticHostRuntime {
+  browserWebmcp?: boolean;
+  enableViewTools?: boolean;
   clientWorkspaceHost?: NonNullable<RunAppCatalogHost> & { hostContext?: unknown };
   /** Capabilities resolved from the immutable client snapshot. */
   hostCapabilities?: Record<string, unknown>;
@@ -1080,7 +1082,8 @@ export async function runSyntheticHostSession(
     let advertisedPageTools: MintedDeclaredTool[] = [];
     const browserBox = browserSandboxBinding ?? sandboxBinding;
     const pageToolsSnapshot = pageToolsSnapshotFrom(
-      browserBox?.runtimeKind === "desktop-browser" &&
+      runtime.browserWebmcp !== false &&
+        browserBox?.runtimeKind === "desktop-browser" &&
         browserApprovalDelivery
         ? await peekPageToolsForChatTurn({
             builtInToolIds,
@@ -1151,6 +1154,7 @@ export async function runSyntheticHostSession(
         // snapshot this runtime was built from.
         ...(sandboxBinding ? { sandboxBinding } : {}),
         ...(browserSandboxBinding ? { browserSandboxBinding } : {}),
+        ...(runtime.browserWebmcp === false ? { browserWebmcp: false } : {}),
         ...(pageToolsSnapshot ? { browserPageTools: pageToolsSnapshot } : {}),
         onBrowserPageTools: ({ minted }) => {
           advertisedPageTools = minted;
@@ -1321,7 +1325,7 @@ export async function runSyntheticHostSession(
       // agentic personas drive rendered widgets by screenshots. Evals stay
       // deterministic and never enable it.
       enableComputerUse: true,
-      enableViewTools: true,
+      enableViewTools: runtime.enableViewTools !== false,
       yieldNativeTurnOnAppMessage:
         nativeSwarmAppActions && (harness === "codex" || harness === "copilot-cli"),
       mcpClientManager: manager,
