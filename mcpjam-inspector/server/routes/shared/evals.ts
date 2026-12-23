@@ -1524,6 +1524,20 @@ export function filterAndRemapReplayConfigs(
   });
 }
 
+function resumeServerNames(manager: MCPClientManager, ids: string[]) {
+  const names = ids.map((id) => managerServerLabel(manager, id) || id);
+  // The runner resolves IDs first, then names case-insensitively. Only bind
+  // unambiguous labels so a name-pinned call cannot target the wrong server.
+  const reserved = new Set(ids.map((id) => id.toLowerCase()));
+  const seen = new Set<string>();
+  for (const name of names) {
+    const key = name.toLowerCase();
+    if (seen.has(key)) reserved.add(key);
+    seen.add(key);
+  }
+  return names.map((name, i) => reserved.has(name.toLowerCase()) ? ids[i] : name);
+}
+
 function buildPersistedSuiteEnvironment(args: {
   resolvedServerIds: string[];
   persistedServerRefs: string[];
@@ -3043,9 +3057,8 @@ export async function prepareEvalRun(
       environmentOverride: buildPersistedSuiteEnvironment({
         resolvedServerIds,
         persistedServerRefs,
-        // Keep name-pinned calls resolvable when only server IDs were supplied.
         serverNames: request.resumeServerOverride && serverNames?.length !== resolvedServerIds.length
-          ? resolvedServerIds.map((id) => managerServerLabel(clientManager, id) || id)
+          ? resumeServerNames(clientManager, resolvedServerIds)
           : serverNames,
       }),
     } : {}),

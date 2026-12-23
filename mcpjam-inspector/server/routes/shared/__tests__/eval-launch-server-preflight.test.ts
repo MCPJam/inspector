@@ -333,6 +333,31 @@ describe("eval launch server preflight", () => {
       } : undefined);
     });
 
+    it("keeps both ID-only targets when display names collide ignoring case", async () => {
+      mocks.mutation.mockResolvedValue({
+        runId: "run-1", testCases: [], deduped: true, status: "running",
+      });
+      const connected = manager({ status: "connected", listTools: async () => ({ tools: [] }) });
+      connected.listServers = () => ["s1", "s2"];
+      vi.spyOn(connections, "managerServerLabel")
+        .mockReturnValueOnce("Mailbox")
+        .mockReturnValueOnce("mailbox");
+      await launch(connected, {
+        resumeFromRunId: "run-stopped",
+        resumeServerOverride: true,
+        serverIds: ["s1", "s2"],
+        serverNames: undefined,
+      });
+      const start = mocks.mutation.mock.calls.find(([name]) => name === "testSuites:startTestSuiteRun");
+      expect(start?.[1].environmentOverride).toEqual({
+        servers: ["s1", "s2"],
+        serverBindings: [
+          { serverName: "s1", projectServerId: "s1" },
+          { serverName: "s2", projectServerId: "s2" },
+        ],
+      });
+    });
+
     it("counts only the source run's unfinished cases", async () => {
       const failure = await launch(disconnected(), {
         resumeFromRunId: "run-stopped",
