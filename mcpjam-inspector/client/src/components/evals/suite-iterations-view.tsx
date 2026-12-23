@@ -2196,7 +2196,7 @@ export function SuiteIterationsView({
                 {editingDisabled ? null : draftChanges.length > 0 ? (
                   <SuiteSettingsCommitBar
                     layout="inline"
-                    changeCount={draftChanges.length}
+                    changeLabels={draftChanges.map(({ label }) => label)}
                     conflictCount={draft.conflicts.length}
                     canCommit={draftCanCommit && !deletingThisSuite}
                     isCommitting={isCommitting}

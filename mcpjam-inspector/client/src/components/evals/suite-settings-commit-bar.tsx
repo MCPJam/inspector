@@ -3,7 +3,7 @@ import { Button } from "@mcpjam/design-system/button";
 /** Sticky draft status with direct save and discard actions. */
 export function SuiteSettingsCommitBar({
   layout = "sticky",
-  changeCount,
+  changeLabels,
   conflictCount,
   canCommit,
   isCommitting,
@@ -13,7 +13,7 @@ export function SuiteSettingsCommitBar({
   blockingErrors,
 }: {
   layout?: "sticky" | "inline";
-  changeCount: number;
+  changeLabels: string[];
   conflictCount: number;
   canCommit: boolean;
   isCommitting: boolean;
@@ -22,6 +22,7 @@ export function SuiteSettingsCommitBar({
   revisionNumber?: number;
   blockingErrors?: Array<{ message: string; onFix: () => void }>;
 }) {
+  const changeCount = changeLabels.length;
   if (changeCount === 0) return null;
   const status =
     revisionNumber === undefined
@@ -45,8 +46,9 @@ export function SuiteSettingsCommitBar({
           changes, and interactive controls inside a live region is its own
           anti-pattern. `role="status"` already implies polite. */}
       <div className="min-w-0">
-        <p role="status" className="sr-only">
-          {status}
+        <p role="status" className="max-w-48 text-xs text-muted-foreground">
+          <span className="sr-only">{status}. </span>
+          Unsaved: {changeLabels.join(", ")}
         </p>
         {conflictCount > 0 ? (
           <p className="mt-0.5 text-[11px] text-warning-foreground">
@@ -77,7 +79,7 @@ export function SuiteSettingsCommitBar({
           onClick={onDiscard}
           disabled={isCommitting}
         >
-          Discard
+          Discard unsaved changes
         </Button>
         <Button
           size="sm"
