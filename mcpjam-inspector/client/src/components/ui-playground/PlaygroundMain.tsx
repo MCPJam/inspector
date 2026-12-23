@@ -6175,6 +6175,8 @@ export function PlaygroundMain({
   // through `performComposerSubmit`, one submit at a time.
 
   const submitComposer = useCallback(async (signal?: AbortSignal) => {
+    setPlaygroundActionError(null);
+    clearSessionActionError();
     const { isCurrent, left } = beginThreadSend(undefined, signal);
     if (isCompareMode && !ensureCompareReady()) return false;
     if (!composerHasContent || sendBlocked) {
@@ -6369,6 +6371,7 @@ export function PlaygroundMain({
     computerAttachmentsActive,
     computerAttachmentUpload,
     beginThreadSend,
+    clearSessionActionError,
   ]);
   // An App draft is refused for the whole submit, which captures the composer
   // first and clears it last. One submit at a time: the gates above await the
@@ -6637,11 +6640,19 @@ export function PlaygroundMain({
   ]);
   const [playgroundActionError, setPlaygroundActionError] =
     useState<PlaygroundActionError | null>(null);
-  const activePlaygroundError = playgroundActionError ?? sessionActionError;
+  useEffect(() => {
+    if (sessionActionError) {
+      setPlaygroundActionError(null);
+    }
+  }, [sessionActionError]);
+  const activePlaygroundError = sessionActionError ?? playgroundActionError;
   const dismissPlaygroundError = useCallback(() => {
-    setPlaygroundActionError(null);
-    clearSessionActionError();
-  }, [clearSessionActionError]);
+    if (sessionActionError) {
+      clearSessionActionError();
+    } else {
+      setPlaygroundActionError(null);
+    }
+  }, [sessionActionError, clearSessionActionError]);
   const topupReturnFlow = useCreditTopupReturnFlow({
     chatSessionId,
     sendMessage: useCallback(
