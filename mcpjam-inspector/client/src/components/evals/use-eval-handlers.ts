@@ -7,7 +7,7 @@ import {
   takeFirstRunAfterTour,
 } from "@/components/evaluate/tour/tour-attribution";
 import { toast } from "@/lib/toast";
-import { reportEvalRunError } from "./EvalRunErrorBanner";
+import { clearEvalRunError, reportEvalRunError } from "./EvalRunErrorBanner";
 import { formatUserError } from "@/lib/user-error";
 import { convexErrMessage } from "@/lib/convex-error";
 import {
@@ -661,6 +661,7 @@ export function useEvalHandlers({
           throw new Error("Another suite run is already starting.");
         return;
       }
+      clearEvalRunError();
       const fail = (message: string) => {
         if (options?.throwOnFailure) throw new Error(message);
         reportEvalRunError("Couldn't replay run", message);
@@ -1407,6 +1408,7 @@ export function useEvalHandlers({
         return;
       }
       rerunInFlightRef.current = true;
+      clearEvalRunError();
       try {
         return await runSuiteRerun(...args);
       } finally {
@@ -1437,6 +1439,7 @@ export function useEvalHandlers({
       if (runningTestCaseId || rerunningSuiteId || replayingRunId) {
         return null;
       }
+      clearEvalRunError();
 
       // Widget probes have no single-case quick-run path yet: the
       // run-test-case endpoints only execute model-driven cases, and probes
@@ -2037,6 +2040,7 @@ export function useEvalHandlers({
       if (runIds.length === 0) return;
 
       setCancellingRunId(runIds[0]);
+      clearEvalRunError();
 
       try {
         const outcomes = await Promise.allSettled(
@@ -2291,6 +2295,7 @@ export function useEvalHandlers({
           throw new Error("Generation is already running.");
         return;
       }
+      clearEvalRunError();
 
       const environmentId = postOptions?.environmentId;
       const suiteServers = normalizeSuiteServerRefs(serverIds);

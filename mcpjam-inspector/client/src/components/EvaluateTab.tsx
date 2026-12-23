@@ -16,6 +16,7 @@ import { useConvex, useConvexAuth, useMutation } from "convex/react";
 import { FlaskConical, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
+  clearEvalRunError,
   EvalRunErrorBanner,
   reportEvalRunError,
 } from "./evals/EvalRunErrorBanner";
@@ -699,11 +700,13 @@ function EvaluateTabContent({
     setRunReviewSuiteId,
   );
   const handleSelectSuite = useCallback((suiteId: string) => {
+    clearEvalRunError();
     navigatePlaygroundEvalsRoute({ type: "suite-overview", suiteId });
   }, []);
 
   const handleSelectRunFromAllRuns = useCallback(
     ({ suiteId, runId }: { suiteId: string; runId: string }) => {
+      clearEvalRunError();
       navigatePlaygroundEvalsRoute({ type: "run-detail", suiteId, runId });
     },
     [],
