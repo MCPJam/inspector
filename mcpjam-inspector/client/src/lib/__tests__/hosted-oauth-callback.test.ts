@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   HOSTED_OAUTH_PENDING_STORAGE_KEY,
+  clearHostedOAuthPendingState,
+  getHostedOAuthCallbackContext,
   onlyStoresCredential,
   readHostedOAuthPendingMarker,
   resolveHostedOAuthReturnPath,
@@ -139,5 +141,41 @@ describe("a plugin server's sign-in marker", () => {
       }),
     ).toBe(true);
     expect(onlyStoresCredential(null)).toBe(false);
+  });
+
+  it("keeps another server's pending marker intact when a concurrent server finishes first", () => {
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      organizationId: "org_1",
+      projectId: "proj_1",
+      serverId: "srv_a",
+      serverName: "Server A",
+      serverUrl: "https://a.example.com/mcp",
+      returnPath: "/playground",
+    });
+    localStorage.setItem("mcp-oauth-issued-state-Server A", "state-a");
+
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      organizationId: "org_1",
+      projectId: "proj_1",
+      serverId: "srv_b",
+      serverName: "Server B",
+      serverUrl: "https://b.example.com/mcp",
+      returnPath: "/playground",
+    });
+    localStorage.setItem("mcp-oauth-issued-state-Server B", "state-b");
+
+    clearHostedOAuthPendingState("Server B");
+
+    history.replaceState(null, "", "/oauth/callback?code=code-a&state=state-a");
+    try {
+      const ctx = getHostedOAuthCallbackContext();
+      expect(ctx?.serverName).toBe("Server A");
+      expect(ctx?.serverId).toBe("srv_a");
+      expect(ctx?.returnPath).toBe("/playground");
+    } finally {
+      history.replaceState(null, "", "/");
+    }
   });
 });

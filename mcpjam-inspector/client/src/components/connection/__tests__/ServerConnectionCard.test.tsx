@@ -629,6 +629,55 @@ describe("ServerConnectionCard", () => {
       expect(screen.getByRole("switch")).toBeDisabled();
     });
 
+    it("shows the other-tab modal on Connect before starting OAuth, supporting Dismiss and Cancel and retry", () => {
+      const now = Date.now();
+      localStorage.setItem(
+        "mcp-active-sign-ins",
+        JSON.stringify([
+          {
+            claimId: "tab1-claim",
+            tabId: "other-tab",
+            projectId: null,
+            serverId: null,
+            serverName: "test-server",
+            phase: "browser",
+            keepsConnection: false,
+            state: "tab1-state",
+            startedAt: now,
+            expiresAt: now + 10 * 60 * 1000,
+          },
+        ]),
+      );
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      render(
+        <>
+          <ServerConnectionCard
+            server={createServer({ connectionStatus: "disconnected" })}
+            {...defaultProps}
+            onReconnect={onReconnect}
+          />
+          <PendingSignInDialog />
+        </>,
+      );
+
+      fireEvent.click(screen.getByRole("switch"));
+      expect(screen.getByRole("alertdialog")).toHaveTextContent(
+        "Sign-in already in progress in another tab.",
+      );
+      expect(onReconnect).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(onReconnect).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("switch"));
+      fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+      expect(onReconnect).toHaveBeenCalledTimes(1);
+      expect(onReconnect).toHaveBeenCalledWith("test-server", {
+        allowInteractiveOAuthFlow: true,
+      });
+    });
+
     it("calls onReconnect when toggling on", () => {
       const server = createServer({ connectionStatus: "disconnected" });
       const onReconnect = vi.fn().mockResolvedValue(undefined);

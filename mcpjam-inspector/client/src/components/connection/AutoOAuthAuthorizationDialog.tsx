@@ -43,8 +43,14 @@ export function PendingSignInDialog() {
         <AlertDialogHeader>
           <AlertDialogTitle>Waiting for sign-in…</AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">
-            Finish signing in to <strong>{signIn.serverName}</strong> in your
-            browser.
+            {signIn.fromAnotherTab ? (
+              "Sign-in already in progress in another tab."
+            ) : (
+              <>
+                Finish signing in to <strong>{signIn.serverName}</strong> in your
+                browser.
+              </>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

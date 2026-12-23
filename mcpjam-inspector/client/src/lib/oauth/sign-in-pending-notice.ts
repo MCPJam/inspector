@@ -28,7 +28,11 @@ export function signInProgressLabel(pending: PendingSignIn): string {
 
 export function signInPendingMessage(server: PendingServer): string {
   const name = typeof server === "string" ? server : server.serverName;
-  return getPendingSignIn(server)?.phase === "browser"
+  const pending = getPendingSignIn(server);
+  if (pending?.fromAnotherTab) {
+    return "Sign-in already in progress in another tab.";
+  }
+  return pending?.phase === "browser"
     ? `Sign-in for ${name} is already open. Finish it in your browser.`
     : `${name} is still connecting. Try again when it finishes.`;
 }

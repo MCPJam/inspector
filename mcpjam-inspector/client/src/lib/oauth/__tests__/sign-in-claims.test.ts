@@ -9,6 +9,7 @@ import {
   getPendingSignIn,
   registerSignInProject,
   resetSignInsForTests,
+  showSignInDialog,
   withSignIn,
 } from "../sign-in-claims";
 import { isCanceledSignIn } from "../canceled-sign-ins";
@@ -229,6 +230,137 @@ describe("ending a sign-in", () => {
     cancelSignIn("mail");
     expect(getPendingSignIn("mail")).toBeDefined();
     cancelSignIn("mail", { includeCredentials: true });
+    expect(getPendingSignIn("mail")).toBeUndefined();
+  });
+});
+
+function seedOtherTabSignIn(overrides: {
+  serverName?: string;
+  projectId?: string | null;
+  serverId?: string | null;
+  state?: string;
+  phase?: "opening" | "browser" | "finishing";
+  claimId?: string;
+} = {}) {
+  const serverName = overrides.serverName ?? "mail";
+  const state = overrides.state ?? "tab1-state";
+  const now = Date.now();
+  localStorage.setItem(
+    "mcp-active-sign-ins",
+    JSON.stringify([
+      {
+        claimId: overrides.claimId ?? "other-tab-claim-1",
+        tabId: "other-tab-id",
+        projectId: overrides.projectId === undefined ? "p1" : overrides.projectId,
+        serverId: overrides.serverId ?? null,
+        serverName,
+        phase: overrides.phase ?? "browser",
+        keepsConnection: false,
+        state,
+        startedAt: now,
+        expiresAt: now + 10 * 60 * 1000,
+      },
+    ]),
+  );
+  localStorage.setItem(`mcp-oauth-issued-state-${serverName}`, state);
+  localStorage.setItem(`mcp-verifier-${serverName}`, "tab1-verifier");
+  localStorage.setItem(`mcp-oauth-flow-state-${serverName}`, JSON.stringify({ state }));
+  localStorage.setItem("mcp-oauth-pending", serverName);
+}
+
+describe("cross-tab sign-in protection", () => {
+  it("shows the modal with other-tab copy before starting another OAuth request, and Dismiss keeps tab 1 intact", async () => {
+    seedOtherTabSignIn({ serverName: "mail", state: "tab1-state" });
+    render(createElement(PendingSignInDialog));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    const run = vi.fn();
+    const retry = vi.fn();
+    await expect(
+      withSignIn({ serverName: "mail", restart: retry }, () => {
+        notifySignInPending("mail");
+        return "refused";
+      }, run),
+    ).resolves.toBe("refused");
+
+    expect(run).not.toHaveBeenCalled();
+    expect(retry).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Sign-in already in progress in another tab.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(isCanceledSignIn("tab1-state")).toBe(false);
+    expect(localStorage.getItem("mcp-oauth-issued-state-mail")).toBe("tab1-state");
+    expect(getPendingSignIn("mail")).toMatchObject({
+      phase: "browser",
+      fromAnotherTab: true,
+    });
+
+    // Tab 1 can still finish signing in on its callback page load.
+    const release = finishSignIn("tab1-state", { serverName: "mail" });
+    expect(getPendingSignIn("mail")?.phase).toBe("finishing");
+    release();
+    expect(getPendingSignIn("mail")).toBeUndefined();
+  });
+
+  it("Cancel and retry cancels tab 1, starts one new sign-in in tab 2, and rejects late replies from tab 1", async () => {
+    seedOtherTabSignIn({ serverName: "mail", state: "tab1-state" });
+    render(createElement(PendingSignInDialog));
+
+    const startTab2 = vi.fn(() => void openBrowser("mail", "tab2-state"));
+    act(() => {
+      expect(showSignInDialog("mail", startTab2)).toBe(true);
+    });
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Sign-in already in progress in another tab.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Cancel and retry/ }));
+
+    expect(startTab2).toHaveBeenCalledTimes(1);
+    expect(isCanceledSignIn("tab1-state")).toBe(true);
+    expect(isCanceledSignIn("tab2-state")).toBe(false);
+    expect(localStorage.getItem("mcp-oauth-issued-state-mail")).toBeNull();
+    expect(localStorage.getItem("mcp-verifier-mail")).toBeNull();
+    expect(localStorage.getItem("mcp-oauth-flow-state-mail")).toBeNull();
+    expect(localStorage.getItem("mcp-oauth-pending")).toBeNull();
+    expect(getPendingSignIn("mail")).toMatchObject({
+      phase: "browser",
+      fromAnotherTab: false,
+    });
+  });
+
+  it("leaves other servers and other projects unaffected", async () => {
+    seedOtherTabSignIn({ serverName: "mail", projectId: "p1", state: "tab1-state" });
+    await expect(openBrowser("calendar", "cal-state")).resolves.toBe("opened");
+    await expect(
+      openBrowser("mail", "p2-state", { projectId: "p2" }),
+    ).resolves.toBe("opened");
+    expect(isCanceledSignIn("tab1-state")).toBe(false);
+  });
+
+  it("closes tab 2's open modal when tab 1 finishes in another tab", () => {
+    seedOtherTabSignIn({ serverName: "mail", state: "tab1-state" });
+    render(createElement(PendingSignInDialog));
+    act(() => {
+      expect(showSignInDialog("mail", vi.fn())).toBe(true);
+    });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    act(() => {
+      localStorage.removeItem("mcp-active-sign-ins");
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "mcp-active-sign-ins" }),
+      );
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("clears a stored cross-tab claim on a denied callback with only state", () => {
+    seedOtherTabSignIn({ serverName: "mail", state: "tab1-state" });
+    finishSignIn("tab1-state")();
     expect(getPendingSignIn("mail")).toBeUndefined();
   });
 });
