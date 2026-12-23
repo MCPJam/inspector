@@ -1224,10 +1224,13 @@ export function FirstRunOnboardingOverlay({
                 <DialogTitle className="pb-0 text-[17px] leading-6 font-bold tracking-[-0.02em] text-card-foreground">
                   Set up your server
                 </DialogTitle>
-                <DialogDescription className="mt-1 text-[12.5px] leading-[1.55] text-muted-foreground">
-                  MCPJam couldn&apos;t connect with the default settings. Update
-                  the details and try again.
-                </DialogDescription>
+                {connectionState.status === "failed" &&
+                isNetworkFetchError(connectionState.error) ? null : (
+                  <DialogDescription className="mt-1 text-[12.5px] leading-[1.55] text-muted-foreground">
+                    MCPJam couldn&apos;t connect with the default settings. Update
+                    the details and try again.
+                  </DialogDescription>
+                )}
               </DialogHeader>
 
               {connectionState.status === "failed" ? (

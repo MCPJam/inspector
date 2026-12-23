@@ -33,27 +33,46 @@ export function ChatRateLimitErrorCard({
 interface ChatGenericErrorCardProps {
   message: string;
   onRetry?: () => void;
+  isMCPJamPlatformError?: boolean;
+  statusCode?: number;
 }
 
 export function ChatGenericErrorCard({
   message,
   onRetry,
+  isMCPJamPlatformError,
+  statusCode,
 }: ChatGenericErrorCardProps) {
   const trimmed = message.trim();
+  const isProviderError =
+    isMCPJamPlatformError === false ||
+    /\b(provider|anthropic|openai|google|gemini|openrouter|upstream|bedrock|azure)\b/i.test(
+      trimmed,
+    );
+  const isUserServerError =
+    /\b(mcp server|your server|tool server|econnrefused|server disconnected)\b/i.test(
+      trimmed,
+    );
   let displayError: string;
-  if (/^internal server error$/i.test(trimmed)) {
+  if (/^failed to fetch$/i.test(trimmed)) {
     displayError =
-      "The server ran into an unexpected error. Try sending your message again.";
-  } else if (/^failed to fetch$/i.test(trimmed)) {
+      "Your browser couldn't reach MCPJam. Check your connection and try again.";
+  } else if (isUserServerError) {
     displayError =
-      "MCPJam couldn't be reached. Check your connection and try again.";
+      "Your MCP server ran into an error before a response came back. Check that your server is running and try sending your message again.";
+  } else if (isProviderError) {
+    displayError =
+      "The model provider's server ran into an error. Try sending your message again, or switch to another model.";
+  } else if (/^internal server error$/i.test(trimmed) || statusCode === 500) {
+    displayError =
+      "MCPJam's server ran into an error. Try sending your message again.";
   } else {
     const friendly = formatUserError(
       message,
-      "The request failed before a response came back. Try sending your message again.",
+      "MCPJam's server ran into an error before a response came back. Try sending your message again.",
     );
     displayError = /^couldn't get a response/i.test(friendly)
-      ? "The request failed before a response came back. Try sending your message again."
+      ? "MCPJam's server ran into an error before a response came back. Try sending your message again."
       : friendly;
   }
   return (

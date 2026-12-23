@@ -682,7 +682,6 @@ export function ErrorBox({
 
   const isPlainGenericError =
     !isAuthError &&
-    !isPlatformError &&
     !isMCPJamModelLimit &&
     !canTopUp &&
     !onTopUp &&
@@ -699,6 +698,8 @@ export function ErrorBox({
       <ChatGenericErrorCard
         message={message}
         onRetry={onRetry}
+        isMCPJamPlatformError={isMCPJamPlatformError}
+        statusCode={_statusCode}
       />
     );
   }

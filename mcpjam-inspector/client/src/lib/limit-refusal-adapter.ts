@@ -137,7 +137,7 @@ export function buildFreeTierModelRestrictedRefusal(): LimitRefusal {
     category: "plan_limit",
     title: "Model not included in free allowance",
     summary:
-      "This model isn't included in your free allowance. Upgrade to Pro to use it with MCPJam credits, or add your own API key.",
+      "Upgrade to Pro to use it with MCPJam credits, or use your own API key.",
     recovery: {
       version: 2,
       primaryAction: "upgrade_plan",
