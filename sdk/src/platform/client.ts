@@ -4282,7 +4282,9 @@ export class PlatformApiClient extends ReportClient {
     },
     options?: RequestOptions
   ): Promise<Record<string, unknown>> {
-    return this.serverOp(params, "tools/call", options);
+    // Legacy servers strip unknown fields on tools/call and would use the default.
+    const path = params.body.account === undefined ? "tools/call" : "tools/call-with-account";
+    return this.serverOp(params, path, options);
   }
 
   /**
