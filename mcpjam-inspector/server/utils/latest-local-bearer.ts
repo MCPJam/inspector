@@ -6,12 +6,15 @@
  * sends that token on every request, so it reads the newest one here.
  *
  * The claims are read, not verified: they only pick which of a person's tokens
- * to send, and the hosted app verifies the one it gets. The middleware is
- * mounted behind the local session check, so only the app's own page adds one,
- * and the last one to arrive replaces the one before it.
+ * to send, and the hosted app verifies the one it gets. Only requests that
+ * passed the local session check add one. Webhook deliveries skip that check,
+ * so they are left out.
  */
 import type { MiddlewareHandler } from "hono";
 import { decodeJwt } from "jose";
+
+/** The one part of `/api/mcp` the session check lets through (`session-auth.ts`). */
+const SESSION_EXEMPT_PREFIX = "/api/mcp/events/hooks/";
 
 type Seen = { token: string; expiresAt: number };
 
@@ -32,7 +35,10 @@ function read(token: string): { person: string; expiresAt: number } | undefined 
 
 export function rememberLocalBearer(token: string): void {
   const claims = read(token);
-  if (claims)
+  if (!claims) return;
+  // Requests can arrive out of order, so an older token never replaces a newer.
+  const seen = newest.get(claims.person);
+  if (!seen || claims.expiresAt >= seen.expiresAt)
     newest.set(claims.person, { token, expiresAt: claims.expiresAt });
 }
 
@@ -48,7 +54,8 @@ export const rememberLocalBearerMiddleware: MiddlewareHandler = async (
   next,
 ) => {
   const token = c.req.header("authorization")?.match(/^Bearer\s+(\S+)\s*$/i)?.[1];
-  if (token) rememberLocalBearer(token);
+  if (token && !c.req.path.startsWith(SESSION_EXEMPT_PREFIX))
+    rememberLocalBearer(token);
   await next();
 };
 

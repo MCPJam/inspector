@@ -3,11 +3,13 @@
  * backend answers that an account's token stays in MCPJam.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Hono } from "hono";
 import type { HttpServerConfig } from "@mcpjam/sdk";
 import { SHARED_SIGN_IN_PROXY_HEADER } from "../../../shared/shared-sign-in-proxy.js";
 import {
   latestLocalBearer,
   rememberLocalBearer,
+  rememberLocalBearerMiddleware,
   resetLocalBearers,
 } from "../latest-local-bearer.js";
 import {
@@ -245,13 +247,25 @@ describe("a shared account whose token stays in MCPJam", () => {
 });
 
 describe("latestLocalBearer", () => {
-  it("keeps an opaque token, and the last token that arrived", () => {
+  it("keeps an opaque token, and the newest one whatever order they arrive in", () => {
     expect(latestLocalBearer("sk_opaque")).toBe("sk_opaque");
-    rememberLocalBearer(jwt("member", 9_000));
-    rememberLocalBearer(jwt("member", 2_000));
-    expect(latestLocalBearer(MEMBER)).toBe(jwt("member", 2_000));
     // Older than the one the connection was opened with.
     rememberLocalBearer(jwt("member", 500));
     expect(latestLocalBearer(MEMBER)).toBe(MEMBER);
+    rememberLocalBearer(jwt("member", 9_000));
+    rememberLocalBearer(jwt("member", 2_000));
+    expect(latestLocalBearer(MEMBER)).toBe(jwt("member", 9_000));
+  });
+
+  it("takes no token from a webhook delivery, which skips the session check", async () => {
+    const app = new Hono();
+    app.use("/api/mcp/*", rememberLocalBearerMiddleware);
+    app.all("*", (c) => c.body(null, 204));
+    const later = jwt("member", 9_000);
+    const headers = { authorization: `Bearer ${later}` };
+    await app.request("/api/mcp/events/hooks/slot", { method: "POST", headers });
+    expect(latestLocalBearer(MEMBER)).toBe(MEMBER);
+    await app.request("/api/mcp/servers", { headers });
+    expect(latestLocalBearer(MEMBER)).toBe(later);
   });
 });

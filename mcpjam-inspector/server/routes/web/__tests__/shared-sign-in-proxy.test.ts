@@ -22,6 +22,11 @@ import sharedSignInProxy, {
 const state = vi.hoisted(() => ({
   hosted: true,
   createAuthorizedManager: vi.fn(),
+  report: vi.fn(),
+}));
+vi.mock("../../../utils/route-error-report.js", async (original) => ({
+  ...(await original<typeof import("../../../utils/route-error-report.js")>()),
+  reportRouteFailure: state.report,
 }));
 vi.mock("../../../config.js", async (original) => ({
   ...(await original<typeof import("../../../config.js")>()),
@@ -100,6 +105,7 @@ beforeEach(() => {
   state.hosted = true;
   resetSharedSignInProxy();
   disconnect.mockClear();
+  state.report.mockClear();
   upstream
     .mockReset()
     .mockImplementation(async () =>
@@ -238,6 +244,22 @@ describe("shared sign-in proxy", () => {
     expect(await response.json()).toMatchObject({
       details: { reason: "private_server" },
     });
+  });
+
+  it.each([
+    ["MCPJam's own", "mcpjam_internal"],
+    ["the MCP server's", "user_server_hop"],
+  ])("reports an unexpected failure as %s", async (_, hop) => {
+    const failure = new Error("boom");
+    if (hop === "mcpjam_internal")
+      state.createAuthorizedManager.mockRejectedValue(failure);
+    else upstream.mockRejectedValue(failure);
+    expect((await send()).status).toBeGreaterThanOrEqual(500);
+    expect(state.report).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      failure,
+      expect.objectContaining({ hop }),
+    );
   });
 
   describe("when the server rejects the shared token", () => {

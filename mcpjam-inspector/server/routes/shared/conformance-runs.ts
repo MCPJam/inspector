@@ -191,7 +191,6 @@ async function assertConformanceTarget(
 export async function startHostedConformanceRun(
   input: StartHostedConformanceRunInput,
 ): Promise<HostedConformanceReceipt> {
-  assertCheckable(input.authorized);
   const config = input.authorized.serverConfig;
   if (config.transportType !== "http" || !config.url) {
     throw new WebRouteError(
@@ -232,6 +231,7 @@ export async function startHostedConformanceRun(
       };
     }
   }
+  assertCheckable(input.authorized);
   // A mock's address is a placeholder reached in process as the caller, so
   // there is no target to judge and its transport must not be replaced.
   if (!config.mock) await assertConformanceTarget(config.url, "Server URL");

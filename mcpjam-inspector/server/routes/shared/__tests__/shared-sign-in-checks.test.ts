@@ -3,7 +3,8 @@
  * refuses them for a sign-in that goes through the hosted proxy. The refusal
  * comes before any run is created.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConvexHttpClient } from "convex/browser";
 import { Hono } from "hono";
 import { pointAtSharedProxy } from "../../../utils/shared-sign-in-proxy.js";
 import conformance from "../../mcp/conformance.js";
@@ -12,7 +13,17 @@ import {
   hostedReadinessTarget,
   readinessMcpHeaders,
 } from "../readiness-runs.js";
+import { resumeHostedReadinessRun } from "../readiness-resume.js";
+import { failReadinessRun } from "../../../services/readiness/backend-client.js";
 import { authorizedReviewerAccount } from "../reviewer-attempts.js";
+
+vi.mock("../../../services/readiness/backend-client.js", async (original) => ({
+  ...(await original<
+    typeof import("../../../services/readiness/backend-client.js")
+  >()),
+  confirmReadinessLease: vi.fn(async () => "held"),
+  failReadinessRun: vi.fn(async () => undefined),
+}));
 
 const authorized = {
   serverConfig: {
@@ -27,7 +38,15 @@ const refusal = expect.objectContaining({
   message: expect.stringContaining("shared sign-in"),
 });
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  vi.stubEnv("CONVEX_URL", "https://backend.example.test");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("a check of a server whose shared token stays in MCPJam", () => {
   it("starts no conformance run", async () => {
@@ -42,6 +61,47 @@ describe("a check of a server whose shared token stays in MCPJam", () => {
       } as never),
     ).rejects.toEqual(refusal);
     expect(network).not.toHaveBeenCalled();
+  });
+
+  it("answers a retry with the conformance run it already started", async () => {
+    vi.spyOn(ConvexHttpClient.prototype, "query").mockResolvedValue({
+      _id: "run_9",
+      status: "running",
+    } as never);
+    expect(
+      await startHostedConformanceRun({
+        convexToken: "token",
+        projectId: "p",
+        serverId: "s",
+        externalRunId: "key",
+        authorized,
+      } as never),
+    ).toMatchObject({ runId: "run_9", deduped: true });
+  });
+
+  it("ends a resumed readiness run instead of leaving it held", async () => {
+    await expect(
+      resumeHostedReadinessRun({
+        convex: {
+          mutation: async () => ({
+            runId: "run_1",
+            jobId: "job_1",
+            projectId: "p",
+            serverId: "s",
+            serverUrl: authorized.serverConfig.url,
+            options: {},
+          }),
+        },
+        runId: "run_1",
+        authorize: async () => authorized,
+        translateError: (error: unknown) => error,
+      } as never),
+    ).rejects.toEqual(refusal);
+    expect(failReadinessRun).toHaveBeenCalledExactlyOnceWith(
+      { runId: "run_1", jobId: "job_1" },
+      "server_unauthorized",
+      expect.stringContaining("shared sign-in"),
+    );
   });
 
   it("starts and resumes no readiness run", () => {

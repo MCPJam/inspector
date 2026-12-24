@@ -28,6 +28,10 @@ import {
   readNativeBody,
 } from "../../utils/harness/forwarding/native-wire.js";
 import { BlockedEgressTargetError } from "../../utils/hosted-egress-guard.js";
+import {
+  reportRouteFailure,
+  type RouteFailureHop,
+} from "../../utils/route-error-report.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { callerContextFromHono, createAuthorizedManager } from "./auth.js";
 import { mapWebBoundaryError } from "./boundary-error.js";
@@ -165,7 +169,11 @@ function withoutParamHeaders(headers: Headers): Headers {
   return kept;
 }
 
-async function forward(c: Context, target: Target): Promise<Response> {
+async function forward(
+  c: Context,
+  target: Target,
+  onDial: () => void,
+): Promise<Response> {
   const request = c.req.raw;
   const body =
     request.method === "POST" ? await readNativeBody(request) : undefined;
@@ -197,6 +205,7 @@ async function forward(c: Context, target: Target): Promise<Response> {
       forget();
       return refresh(context);
     });
+  onDial();
   const response = await forwardNativeMcp({
     url: String(config.url),
     serverId: target.serverId,
@@ -241,6 +250,7 @@ const sharedSignInProxy = new Hono();
 sharedSignInProxy.use("*", bearerAuthMiddleware, guestRateLimitMiddleware);
 
 sharedSignInProxy.all("/:projectId/:serverId/:connectionId", async (c) => {
+  let hop: RouteFailureHop = "mcpjam_internal";
   try {
     if (!HOSTED_MODE) {
       throw new WebRouteError(
@@ -256,11 +266,20 @@ sharedSignInProxy.all("/:projectId/:serverId/:connectionId", async (c) => {
         "MCP uses POST, GET and DELETE.",
       ).withHeaders({ Allow: [...METHODS].join(", ") });
     }
-    return await forward(c, c.req.param());
+    return await forward(c, c.req.param(), () => {
+      hop = "user_server_hop";
+    });
   } catch (error) {
     // The local app closed the request, so nobody reads an answer.
     if (c.req.raw.signal.aborted) return new Response(null, { status: 499 });
-    return webErrorFromRoute(c, routeError(error));
+    const answer = routeError(error);
+    if (answer.status >= 500) {
+      reportRouteFailure("Shared sign-in proxy request failed", error, {
+        source: "web.shared-sign-in-proxy",
+        hop,
+      });
+    }
+    return webErrorFromRoute(c, answer);
   }
 });
 
