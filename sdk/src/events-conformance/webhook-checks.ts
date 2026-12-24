@@ -42,6 +42,7 @@ export interface MainWebhookState {
 }
 
 export interface WebhookProbeContext {
+  onHttpAccepted: () => void;
   manager: MCPClientManager;
   serverId: string;
   beta: boolean;
@@ -200,6 +201,7 @@ export async function runWebhookSetupAndStaticProbes(
         60_000
       );
       acceptedHttp = true;
+      ctx.onHttpAccepted();
       ctx.record(
         "events-subscribe-rejects-http-callback",
         "violation",
@@ -269,6 +271,7 @@ export async function runWebhookSetupAndStaticProbes(
     first = await subscribe(ctx, descriptor, args, main.callbackUrl, main.secret, requestedTtl);
     accepted = true;
     if (rx.insecure) {
+      ctx.onHttpAccepted();
       ctx.record(
         "events-subscribe-rejects-http-callback",
         "violation",
