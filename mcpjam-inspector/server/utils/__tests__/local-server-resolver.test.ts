@@ -535,7 +535,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
           extra: {
             oauthUnavailableReason: "credential_export_denied",
             oauthUnavailablePolicy: "hostedOnlyAccount",
-            oauthUnavailableCause: "not_acknowledged",
+            oauthUnavailableCause: "client_upgrade_required",
             oauthUnavailableMessage:
               "Local runs aren't allowed yet for this server's shared sign-in.",
           },
@@ -559,7 +559,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
       details: expect.objectContaining({
         exportDenied: true,
         policy: "hostedOnlyAccount",
-        cause: "not_acknowledged",
+        cause: "client_upgrade_required",
       }),
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -580,7 +580,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
           extra: {
             oauthUnavailableReason: "credential_export_denied",
             oauthUnavailablePolicy: "hostedOnlyAccount",
-            oauthUnavailableCause: "not_acknowledged",
+            oauthUnavailableCause: "client_upgrade_required",
           },
         });
       }
@@ -598,7 +598,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
       )
     ).rejects.toMatchObject({
       status: 403,
-      details: expect.objectContaining({ cause: "not_acknowledged" }),
+      details: expect.objectContaining({ cause: "client_upgrade_required" }),
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

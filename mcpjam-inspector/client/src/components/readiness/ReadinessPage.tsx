@@ -27,6 +27,7 @@ import { useDirectorySubmission } from "@/hooks/use-directory-submission";
 import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
 import { useProjectMembers } from "@/hooks/useProjects";
 import { useDirectoryTestPlan } from "@/hooks/use-directory-test-plan";
+import { useSharedAccountCheckBlock } from "@/hooks/use-shared-account-check-block";
 import { useProjectServers } from "@/hooks/useViews";
 import { routePaths } from "@/lib/app-navigation";
 import { useAppRouteContext } from "@/lib/app-route-context";
@@ -143,6 +144,7 @@ export function ReadinessPage({
   const chosen = linkedSubmissionId
     ? servers.find((entry) => entry.id === linkedView?.serverId)
     : selectedServer;
+  const blocked = useSharedAccountCheckBlock(projectId, chosen?.id);
   useEffect(() => {
     if (linkedSubmissionId && chosen && chosen.server.name !== selected) {
       onSelect(chosen.server.name);
@@ -460,6 +462,7 @@ export function ReadinessPage({
         }
         provenance={runProvenance(run, flow?.version)}
         canRun={!session.pluginSaving && !switching && view?.id === openId && Boolean(view) && (directory !== "openai" || pluginsEnabled) && run.status !== "unavailable" && !needsVersion}
+        blocked={blocked}
         running={run.status === "running"}
         hasRun={Boolean(view?.lastRunId)}
         planRevision={planRevision}

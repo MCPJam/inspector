@@ -1,7 +1,7 @@
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
+  hasDirectAccount,
   isHostedProxied,
-  isSharedProxyConnection,
   pointAtSharedProxy,
   serverAddressOf,
   sharedProxyFailure,
@@ -1439,6 +1439,8 @@ export async function resolveLocalServerForConnect(
   }
 ): Promise<{
   config: MCPServerConfig;
+  /** The server itself, for its other accounts, when `config` is a proxy's. */
+  directConfig?: MCPServerConfig;
   authorizeResult: LocalAuthorizeBatchSuccess;
   /**
    * The resolved dispatch decision, surfaced so the connect executor can
@@ -1518,7 +1520,7 @@ export async function resolveLocalServerForConnect(
     result.serverConfig.transportType === "http"
       ? credentialOrigin(result.serverConfig.url)
       : null;
-  // A token the backend refused to release (policy, local runs not allowed,
+  // A token the backend refused to release (policy, an app too old for it,
   // a moved server) is answered here; a refresh would only be refused again.
   const needsToken = !resolvedOauthAccessToken && !proxied;
   if ((useOAuth || effectiveAuth === "discover") && needsToken) {
@@ -1703,7 +1705,7 @@ export async function resolveLocalServerForConnect(
   }
 
   localCheckScope.getStore()?.throwIfAborted();
-  if (!proxied) {
+  if (!proxied || hasDirectAccount(result)) {
     result = await applyLocalRuntimeResolution(result, {
       bearerToken,
       projectId,
@@ -1777,6 +1779,7 @@ export async function resolveLocalServerForConnect(
         { projectId, serverId, serverName, connectionId },
         bearerToken,
       ),
+      directConfig: config,
       authorizeResult: result,
       effectiveAuth,
     };
@@ -2162,14 +2165,12 @@ async function executeLocalServerConnectAttempt(
   }
 
   signal.throwIfAborted();
-  const moved = isSharedProxyConnection(resolved.config)
-    ? undefined
-    : await refuseMovedDeliveredToken(
-        mcpClientManager,
-        serverDisplayName,
-        resolved,
-        { serverId, serverName: serverDisplayName },
-      );
+  const moved = await refuseMovedDeliveredToken(
+    mcpClientManager,
+    serverDisplayName,
+    resolved,
+    { serverId, serverName: serverDisplayName },
+  );
   if (moved) return respondWithLocalRouteError(c, moved);
   registerLocalConnectionScope(mcpClientManager, serverDisplayName, {
     serverId,
@@ -2328,6 +2329,7 @@ async function executeLocalServerConnectAttempt(
   // See the note in routes/web/auth.ts: labels are unique per group.
   const accountLabels = connectionLabels(accounts);
   const uploads = localUploadedRecoveries(mcpClientManager, bearer, projectId);
+  const accountConfig = withLocalMrtrElicitationCapability(resolved.directConfig ?? resolved.config);
   const connected = [];
   for (const [index, account] of accounts.entries()) {
     signal.throwIfAborted();
@@ -2335,19 +2337,19 @@ async function executeLocalServerConnectAttempt(
     if (
       (!account.accessToken && !proxied) ||
       account.needsReauth ||
-      !("url" in connectConfig)
+      !("url" in accountConfig)
     )
       continue;
     const key = connectionKey(serverDisplayName, account.connectionId, false);
     const headers = new Headers(
-      proxied ? undefined : connectConfig.requestInit?.headers,
+      proxied ? undefined : accountConfig.requestInit?.headers,
     );
     if (!proxied) headers.set("Authorization", `Bearer ${account.accessToken}`);
     registerLocalMrtrCollector(mcpClientManager, key);
     try {
       const delivered = proxied
         ? pointAtSharedProxy(
-            connectConfig as HttpServerConfig,
+            accountConfig as HttpServerConfig,
             {
               projectId,
               serverId,
@@ -2360,7 +2362,7 @@ async function executeLocalServerConnectAttempt(
             manager: mcpClientManager,
             key,
             baseKey: serverDisplayName,
-            url: (connectConfig as HttpServerConfig).url,
+            url: (accountConfig as HttpServerConfig).url,
             account,
             stored: resolved.authorizeResult.credentialBinding,
             target: { serverId, serverName: serverDisplayName },
@@ -2390,8 +2392,8 @@ async function executeLocalServerConnectAttempt(
         signal.throwIfAborted();
         owned.add(key);
         await mcpClientManager.connectToServer(key, {
-          ...(connectConfig as HttpServerConfig),
-          requestInit: { ...connectConfig.requestInit, headers },
+          ...(accountConfig as HttpServerConfig),
+          requestInit: { ...accountConfig.requestInit, headers },
           ...delivered,
           onUnauthorized: proxied ? undefined : registeringDeliveredToken(buildHostedOAuthUnauthorizedHandler({
             bearerToken: bearer,
@@ -2401,7 +2403,7 @@ async function executeLocalServerConnectAttempt(
             connectionId: account.connectionId,
             allowPrivateAuthorizationServerFallback: true,
             targetOrigin: credentialOrigin(
-              (connectConfig as HttpServerConfig).url,
+              (accountConfig as HttpServerConfig).url,
             ),
             uploaded: uploads.for({
               account,

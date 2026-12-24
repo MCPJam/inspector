@@ -13,7 +13,9 @@ import {
 } from "../../utils/mcp-connections.js";
 import { nameServerRefusal } from "../../utils/server-refusal.js";
 import {
+  hasDirectAccount,
   isHostedProxied,
+  isSharedProxyConnection,
   pointAtSharedProxy,
 } from "../../utils/shared-sign-in-proxy.js";
 import {
@@ -2049,8 +2051,10 @@ export async function createAuthorizedManager(
           (c) => (c.accessToken || isHostedProxied(c.delivery)) && !c.needsReauth,
         );
         // A disconnected default must not hide another usable account.
-        auth.oauthAccessToken ||= live[0]?.accessToken;
-        auth.oauthDelivery ??= live[0]?.delivery;
+        if (!auth.oauthAccessToken && !isHostedProxied(auth.oauthDelivery)) {
+          auth.oauthAccessToken = live[0]?.accessToken;
+          auth.oauthDelivery = live[0]?.delivery;
+        }
         // Every row dead (no token, or all needing reauthorization) is NOT a
         // multi-connection server. Recording an empty group here would drop
         // the server from the manager entirely, which contradicts the
@@ -2103,25 +2107,18 @@ export async function createAuthorizedManager(
   // gains an input one pass forgets to thread).
   const effectiveAuthByServerId = new Map<string, EffectiveAuthMethod>();
   const authorizedAccountKinds: AuthorizedManagerResult["authorizedAccountKinds"] = {};
-  // Servers whose shared token stays in MCPJam (local apps only).
+  // Servers whose default account's token stays in MCPJam (local apps only).
   const proxiedServers = new Set<string>();
   const toProxy = (
     config: MCPServerConfig,
     serverId: string,
-    account = connectionsByServerId[serverId]?.[0],
-  ) => {
-    const auth = batch.results[serverId] as ConvexBatchAuthorizeSuccess;
-    const serverName = serverNamesById[serverId] ?? serverId;
-    const connectionId =
-      account?.connectionId ??
-      options?.connectionIds?.[serverId] ??
-      auth.oauthCredentialId;
-    return pointAtSharedProxy(
+    connectionId: string | undefined,
+  ) =>
+    pointAtSharedProxy(
       config as HttpServerConfig,
-      { projectId, serverId, serverName, connectionId },
+      { projectId, serverId, serverName: serverNamesById[serverId] ?? serverId, connectionId },
       options?.refreshBearer ?? bearerToken,
     );
-  };
   // Servers whose authorization server only this machine can reach. Collected
   // in PASS 1, refreshed in PASS 1b, consumed by PASS 2.
   const privateAuthorizationServerRecoveries: Array<{
@@ -2675,7 +2672,7 @@ export async function createAuthorizedManager(
         }
 
         const usesOAuthFlow = effectiveAuth === "oauth";
-        const proxied = proxiedServers.has(serverId);
+        const proxied = proxiedServers.has(serverId) && !hasDirectAccount(auth);
         // "discover" (non-XAA auto) rides the OAuth rails only when a stored
         // token exists; tokenless discover connects unauthenticated instead of
         // failing pre-connect — a live 401 then surfaces from the connect
@@ -2997,7 +2994,7 @@ export async function createAuthorizedManager(
           pluginRuntime,
           mockDialFor(serverId),
         );
-        return [serverId, proxied ? toProxy(config, serverId) : config] as const;
+        return [serverId, config] as const;
       } catch (error) {
         nameServerRefusal(
           error,
@@ -3025,15 +3022,19 @@ export async function createAuthorizedManager(
     .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
     .flatMap<readonly [string, MCPServerConfig]>(([serverId, config]) => {
       const group = connectionsByServerId[serverId];
-      if (!group?.length) return [[serverId, config] as const];
       const auth = batch.results[serverId] as ConvexBatchAuthorizeSuccess;
+      if (!group?.length) {
+        if (!proxiedServers.has(serverId)) return [[serverId, config] as const];
+        const account = options?.connectionIds?.[serverId] ?? auth.oauthCredentialId;
+        return [[serverId, toProxy(config, serverId, account)] as const];
+      }
       return group.map((connection) => {
-        if (proxiedServers.has(serverId)) {
-          return [connection.key, toProxy(config, serverId, connection)] as const;
-        }
         const credential = auth.oauthConnections!.find(
           (c) => c.connectionId === connection.connectionId,
         )!;
+        if (isHostedProxied(credential.delivery)) {
+          return [connection.key, toProxy(config, serverId, connection.connectionId)] as const;
+        }
         const requestHeaders = new Headers(
           (config as HttpServerConfig).requestInit?.headers,
         );
@@ -3153,7 +3154,9 @@ export async function createAuthorizedManager(
       // hop is guarded before the stored headers are (or are not) attached.
       // The observer goes OUTSIDE it: the challenge capture is keyed to the
       // fetch the transport is actually given, and records the final response.
-      const binding = credentialBindings.get(serverId);
+      const binding = isSharedProxyConnection(config)
+        ? undefined
+        : credentialBindings.get(serverId);
       const delivered = HOSTED_MODE ? undefined : deliveredTokens.get(id);
       let fetchFn = binding
         ? bindCredentialHeaders(
@@ -3412,11 +3415,7 @@ export async function createAuthorizedManager(
   return {
     manager,
     ...(options?.lazyConnect
-      ? {
-          authorizedServerConfigs: observedConfigs,
-          authorizedServerIdentities,
-          authorizedAccountKinds,
-        }
+      ? { authorizedServerConfigs: observedConfigs, authorizedServerIdentities, authorizedAccountKinds }
       : {}),
     ...(Object.keys(connectionsByServerId).length
       ? { connectionsByServerId }

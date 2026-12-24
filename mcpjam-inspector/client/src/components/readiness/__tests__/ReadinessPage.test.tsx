@@ -80,6 +80,10 @@ vi.mock("@/hooks/useProjects", () => ({
     members: [{ userId: "user_pm", user: { name: "Sample Person" } }],
   }),
 }));
+const block = vi.hoisted(() => ({ reason: undefined as string | undefined }));
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  useSharedAccountCheckBlock: () => block.reason,
+}));
 vi.mock("@/hooks/use-task-owner-id", () => ({
   useTaskOwnerId: () => "user_1",
 }));

@@ -93,11 +93,6 @@ function captionOf(
     [
       serverIdentityOf(connection, name),
       connection.isDefault ? "Default" : null,
-      connection.access && connection.access !== "personal"
-        ? connection.localDeliveryAllowed
-          ? "Local runs allowed"
-          : "Hosted only"
-        : null,
       expiryOf(connection),
     ]
       .filter(Boolean)
@@ -160,7 +155,7 @@ export function ConnectionAccountsSection({
   signInPending?: boolean;
 }) {
   const sharing = useSignInSharing({ projectId, serverId, enabled });
-  const { connections, shared, localDeliveryAllowed, loaded, error, refetch } =
+  const { connections, shared, loaded, error, refetch } =
     useHostedOAuthConnections(projectId, serverId, enabled);
   const { activeMembers } = useProjectMembers({
     projectId: projectId ?? null,
@@ -178,7 +173,7 @@ export function ConnectionAccountsSection({
       error={error}
       onReload={refetch}
       isAdmin={sharing.isAdmin}
-      localDeliveryAllowed={localDeliveryAllowed}
+      localDeliveryAllowed
       onSharingChange={loaded ? sharing.setSharing : undefined}
       onAuthenticate={onAuthenticate}
       signInPending={signInPending}
@@ -250,7 +245,7 @@ export function ConnectionAccountsList({
   connections: OAuthConnection[];
   /** Undefined until the server's list answers. */
   shared: boolean | undefined;
-  /** On a shared server: whether members' local apps may use its accounts. */
+  /** Whether members' local apps may use these accounts. Web accounts have a switch for it. */
   localDeliveryAllowed?: boolean;
   error?: string;
   /** Loads the list again after it failed to load. */

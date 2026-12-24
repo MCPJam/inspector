@@ -2,4 +2,4 @@
 "@mcpjam/inspector": minor
 ---
 
-Add a hosted proxy for sign-ins shared with a project, so a local Inspector doesn't need to hold the shared access token.
+Accounts shared with a project now work in every member's local Inspector, and their tokens stay in MCPJam. The local app sends its requests through MCPJam, which adds the token.

@@ -399,6 +399,68 @@ describe("createAuthorizedManager with a delivered token", () => {
       });
     });
 
+    // One server can hold the member's own sign-in and a teammate's shared one.
+    it.each(["own", "shared"])(
+      "locally, sends only the shared account through the proxy (default: %s)",
+      async (byDefault) => {
+        const ownDefault = byDefault === "own";
+        Object.assign(
+          (batch.results as Record<string, Record<string, unknown>>).s1!,
+          {
+            ...(ownDefault
+              ? { oauthAccessToken: TOKEN, oauthDelivery: undefined }
+              : {}),
+            oauthCredentialId: byDefault,
+            serverConfig: {
+              transportType: "http",
+              url: SERVER_URL,
+              useOAuth: true,
+              name: "Lab server",
+              headers: { "x-saved": "saved-value" },
+            },
+            oauthConnections: [
+              {
+                connectionId: "shared",
+                label: "Shared",
+                isDefault: !ownDefault,
+                accessToken: null,
+                delivery: "hosted_proxy",
+                accountKind: "shared",
+              },
+              {
+                connectionId: "own",
+                label: "Own",
+                isDefault: ownDefault,
+                accessToken: TOKEN,
+                boundOrigins: ["https://mcp.example.test"],
+              },
+            ],
+          },
+        );
+        await inMode(false, async () => {
+          await createLocal({ multiConnection: true });
+          const configs = Object.values(constructions[0]!);
+          const shared = configs.find(
+            (config) => config.url === proxyUrl("shared"),
+          )!;
+          const own = configs.find((config) => config.url === SERVER_URL)!;
+          expect(configs).toHaveLength(2);
+          expect(JSON.stringify(shared)).not.toContain(TOKEN);
+          expect(JSON.stringify(shared)).not.toContain("saved-value");
+          expect(shared.onUnauthorized).toBeUndefined();
+          const fetchFn = own.baseFetch as typeof fetch;
+          expect(await authorizationSentTo(fetchFn, SERVER_URL)).toBe(
+            `Bearer ${TOKEN}`,
+          );
+          expect(
+            new Headers(
+              (own.requestInit as RequestInit | undefined)?.headers,
+            ).get("x-saved"),
+          ).toBe("saved-value");
+        });
+      },
+    );
+
     it("hosted, never follows it", async () => {
       await inMode(true, async () => {
         await expect(buildManager()).rejects.toMatchObject({ status: 401 });

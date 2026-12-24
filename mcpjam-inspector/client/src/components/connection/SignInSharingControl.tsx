@@ -16,41 +16,24 @@ import type {
 } from "@/hooks/use-sign-in-sharing";
 import type { OAuthConnection } from "@/shared/oauth-connections";
 
-const tokenNotice = "Tokens already sent can still work until they expire.";
 const actions = {
   share: {
     label: "Share with project",
     title: (name: string) => `Share ${name} with this project?`,
-    body: "All project members can use this account in hosted runs and save it in evals. Local runs stay off until you allow them.",
+    body: "All project members can use this account in hosted runs and in their local apps, and save it in evals. Its token stays in MCPJam.",
     error: "Couldn't share this account. Try again.",
   },
   unshare: {
     label: "Stop sharing",
     title: (name: string) => `Stop sharing ${name}?`,
-    body: `You keep your account. Members lose access and evals that use it will need another account. ${tokenNotice}`,
+    body: "You keep your account. Members lose access and evals that use it will need another account.",
     error: "Couldn't stop sharing this account. Try again.",
-  },
-  allowLocal: {
-    label: "Allow local runs",
-    title: (name: string) => `Allow local runs for ${name}?`,
-    body: `Members can use this account in local apps if your organization allows it. ${tokenNotice}`,
-    error: "Couldn't allow local runs for this account. Try again.",
-  },
-  denyLocal: {
-    label: "Stop local runs",
-    title: (name: string) => `Stop local runs for ${name}?`,
-    body: `Members can still use this account in hosted runs. ${tokenNotice}`,
-    error: "Couldn't stop local runs for this account. Try again.",
   },
 };
 
 export function sharingOperations(row: OAuthConnection): SharingOperation[] {
   if (row.access === "personal") return row.canShare && !row.needsReauth ? ["share"] : [];
-  if (row.access !== "sharedByYou" && row.access !== "project") return [];
-  const operations: SharingOperation[] = row.access === "sharedByYou" ? ["unshare"] : [];
-  if (row.localDeliveryAllowed) operations.push("denyLocal");
-  else if (!row.needsReauth) operations.push("allowLocal");
-  return operations;
+  return row.access === "sharedByYou" ? ["unshare"] : [];
 }
 
 export function sharingActionLabel(operation: SharingOperation) {

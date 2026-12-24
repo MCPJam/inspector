@@ -402,7 +402,7 @@ describe("ConnectionAccountsSection", () => {
       mount();
       expect(screen.getByText("Project accounts")).toBeTruthy();
       expect(
-        screen.getByText(/^Shared with the project\. Your hosted runs can act/),
+        screen.getByText(/^Shared with the project\. Your runs, including your local app's/),
       ).toBeTruthy();
       // Named by what the admin called them: they carry no profile.
       expect(screen.getByText("test-automation-1")).toBeTruthy();
@@ -435,30 +435,25 @@ describe("ConnectionAccountsSection", () => {
       });
     });
 
-    it.each([
-      [
-        true,
-        /^Shared with the project\. Your runs, including your local app's/,
-      ],
-      [false, /ask a project admin to turn on Allow local runs\.$/],
-    ])(
-      "shows a member no switch, and whether local runs are allowed (%s)",
-      (localDeliveryAllowed, copy) => {
-        mocks.hook.mockReturnValue({
-          connections: project,
-          shared: true,
-          loaded: true,
-          localDeliveryAllowed,
-        });
-        mocks.sharing.mockReturnValue({
-          isAdmin: false,
-          setSharing: mocks.setSharing,
-        });
-        mount();
-        expect(screen.getByText(copy)).toBeTruthy();
-        expect(screen.queryByRole("switch")).toBeNull();
-      },
-    );
+    it("tells a member that their local app can use the accounts too", () => {
+      mocks.hook.mockReturnValue({
+        connections: project,
+        shared: true,
+        loaded: true,
+      });
+      mocks.sharing.mockReturnValue({
+        isAdmin: false,
+        setSharing: mocks.setSharing,
+      });
+      mount();
+      expect(
+        screen.getByText(
+          /^Shared with the project\. Your runs, including your local app's/,
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/Allow local runs/)).toBeNull();
+      expect(screen.queryByRole("switch")).toBeNull();
+    });
 
     it.each([
       [
@@ -521,7 +516,7 @@ describe("ConnectionAccountsSection", () => {
       expect(screen.getByText("sam@example.com")).toBeTruthy();
       expect(screen.queryByText("removed@example.com")).toBeNull();
       await user.keyboard("{Escape}");
-      expect(screen.getByText("Hosted only")).toBeTruthy();
+      expect(screen.queryByText(/Hosted only|Local runs/)).toBeNull();
       expect(screen.queryByRole("switch")).toBeNull();
       await user.click(
         screen.getByRole("button", { name: /Manage Work, Personal/ }),
@@ -541,27 +536,22 @@ describe("ConnectionAccountsSection", () => {
       expect(onSwitch).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ["Stop sharing", false, "unshare"],
-      ["Allow local runs", false, "allowLocal"],
-      ["Stop local runs", true, "denyLocal"],
-    ] as const)(
-      "scopes %s to Support",
-      async (action, localDeliveryAllowed, operation) => {
-        const user = userEvent.setup();
-        show([personal, { ...support, localDeliveryAllowed }]);
-        await user.click(
-          screen.getByRole("button", { name: /Manage Support/ }),
-        );
-        await user.click(await screen.findByRole("menuitem", { name: action }));
-        expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-          "Support",
-        );
-        await user.click(screen.getByRole("button", { name: action }));
-        expect(mocks.setSharing).toHaveBeenCalledWith("b", operation);
-        expect(mocks.update).not.toHaveBeenCalled();
-      },
-    );
+    it("scopes Stop sharing to Support, and offers no local runs setting", async () => {
+      const user = userEvent.setup();
+      show([personal, support]);
+      await user.click(screen.getByRole("button", { name: /Manage Support/ }));
+      const stop = await screen.findByRole("menuitem", {
+        name: "Stop sharing",
+      });
+      expect(screen.queryByRole("menuitem", { name: /local runs/i })).toBeNull();
+      await user.click(stop);
+      expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+        "Support",
+      );
+      await user.click(screen.getByRole("button", { name: "Stop sharing" }));
+      expect(mocks.setSharing).toHaveBeenCalledWith("b", "unshare");
+      expect(mocks.update).not.toHaveBeenCalled();
+    });
 
     it.each([true, false])(
       "only lets a recipient set their own default (admin %s)",
@@ -688,14 +678,14 @@ describe("ConnectionAccountsSection", () => {
       ).toBeEnabled();
     });
 
-    it("retains project account management with independent local consent", async () => {
+    it("retains project account management without a local runs setting", async () => {
       const user = userEvent.setup();
       show([{ ...support, access: "project" }]);
       await user.click(screen.getByRole("button", { name: /Manage Support/ }));
       expect(
-        await screen.findByRole("menuitem", { name: "Allow local runs" }),
+        await screen.findByRole("menuitem", { name: "Remove" }),
       ).toBeTruthy();
-      expect(screen.getByRole("menuitem", { name: "Remove" })).toBeTruthy();
+      expect(screen.queryByRole("menuitem", { name: /local runs/i })).toBeNull();
       expect(
         screen.queryByRole("menuitem", { name: "Stop sharing" }),
       ).toBeNull();

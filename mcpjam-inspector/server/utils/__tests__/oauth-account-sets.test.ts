@@ -175,9 +175,9 @@ describe("accountSetGroup", () => {
       accessToken: null,
       unavailableReason: "credential_export_denied",
       unavailablePolicy: "hostedOnlyAccount",
-      unavailableCause: "not_acknowledged",
+      unavailableCause: "client_upgrade_required",
       unavailableMessage:
-        "Local runs aren't allowed yet for this server's shared sign-in. Ask a project admin to turn on Allow local runs in the server's sharing settings.",
+        "Update MCPJam to use this account locally.",
     };
     const run = () =>
       group([DUMMY], authorized({ oauthConnections: [withheld] }));
@@ -188,7 +188,7 @@ describe("accountSetGroup", () => {
         details: expect.objectContaining({
           exportDenied: true,
           policy: "hostedOnlyAccount",
-          cause: "not_acknowledged",
+          cause: "client_upgrade_required",
         }),
       }),
     );

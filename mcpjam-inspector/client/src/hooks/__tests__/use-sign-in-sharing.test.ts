@@ -53,7 +53,7 @@ describe("useSignInSharing", () => {
     expect(state.save).not.toHaveBeenCalled();
   });
 
-  it.each(["share", "unshare", "allowLocal", "denyLocal"] as const)(
+  it.each(["share", "unshare"] as const)(
     "only applies %s to the selected account, then reloads the list",
     async (operation) => {
       await sharing().setSharing("account-b", operation);

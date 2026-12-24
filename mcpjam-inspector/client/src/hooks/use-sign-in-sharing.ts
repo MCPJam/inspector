@@ -3,7 +3,7 @@ import { makeFunctionReference } from "convex/server";
 import { useCanManageProjectClients } from "@/hooks/useProjects";
 import { notifyOAuthConnectionsChanged } from "@/lib/apis/web/oauth-connections";
 
-export type SharingOperation = "share" | "unshare" | "allowLocal" | "denyLocal";
+export type SharingOperation = "share" | "unshare";
 export type UpdateSharing = (
   connectionId: string,
   operation: SharingOperation,

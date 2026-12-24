@@ -5,6 +5,7 @@
  * access token, and the hosted app adds the shared one.
  */
 import type { HttpServerConfig } from "@mcpjam/sdk";
+import type { AuthorizedOAuthConnection } from "../../shared/oauth-connections.js";
 import {
   HOSTED_PROXY_DELIVERY,
   SHARED_SIGN_IN_PROXY_HEADER,
@@ -36,6 +37,19 @@ type ProxiedServer = {
 /** Whether the backend kept this account's token and wants the proxy used. */
 export function isHostedProxied(delivery: string | undefined): boolean {
   return !HOSTED_MODE && delivery === HOSTED_PROXY_DELIVERY;
+}
+
+/**
+ * Whether the server also has an account this app connects with directly. One
+ * server can hold a person's own sign-in next to a teammate's shared one, so
+ * its saved headers are still needed when the default account is the shared one.
+ */
+export function hasDirectAccount(authorized: {
+  oauthConnections?: readonly AuthorizedOAuthConnection[];
+}): boolean {
+  return !!authorized.oauthConnections?.some(
+    (account) => account.accessToken && !account.needsReauth,
+  );
 }
 
 /** Each proxy address this process dials, and the MCP server behind it. */
