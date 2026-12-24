@@ -187,16 +187,12 @@ export function EventsConformanceSection({
 
   const triggerGroupCount = useMemo(() => {
     if (triggerKind === "wait" || selectedModes.length === 0) return 0;
-    const keys = new Set(
-      selectedModes.map(
-        (mode) => JSON.stringify([
-          modes[mode].eventName.trim() || null,
-          modes[mode].eventName.trim() ? null : mode,
-          modes[mode].argumentsJson.trim(),
-        ]),
-      ),
-    );
-    return keys.size;
+    const keys = selectedModes.map((mode) => {
+      const { eventName, argumentsJson } = modes[mode];
+      const name = eventName.trim();
+      return name ? JSON.stringify([name, argumentsJson.trim()]) : mode;
+    });
+    return new Set(keys).size;
   }, [modes, selectedModes, triggerKind]);
 
   const updateMode = (mode: DeliveryModeKey, patch: Partial<ModeDraft>) => {
