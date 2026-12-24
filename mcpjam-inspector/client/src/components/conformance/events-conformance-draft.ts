@@ -167,24 +167,16 @@ export function buildSavedEventsInput(draft: {
     draft.triggerToolArgsJson,
     "Tool arguments",
   );
-  const parsedUrlBody = parseJsonObject(
-    draft.triggerUrlBodyJson,
-    "Trigger body",
-  );
   return {
     profile: draft.profile,
     modes: savedModes,
     trigger: {
       kind: draft.triggerKind,
-      ...(draft.triggerToolName.trim()
+      ...(draft.triggerKind === "tool" && draft.triggerToolName.trim()
         ? { toolName: draft.triggerToolName.trim() }
         : {}),
-      ...(parsedToolArgs.ok && parsedToolArgs.value
+      ...(draft.triggerKind === "tool" && parsedToolArgs.ok && parsedToolArgs.value
         ? { toolArguments: parsedToolArgs.value }
-        : {}),
-      ...(draft.triggerUrl.trim() ? { url: draft.triggerUrl.trim() } : {}),
-      ...(parsedUrlBody.ok && parsedUrlBody.value
-        ? { urlBody: parsedUrlBody.value }
         : {}),
     },
     ...(draft.publicOrigin.trim()
