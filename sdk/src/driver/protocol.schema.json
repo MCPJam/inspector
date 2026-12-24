@@ -12186,7 +12186,7 @@
                   "delayMs": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 300000
                   }
                 },
                 "required": [
@@ -12229,7 +12229,7 @@
                   "delayMs": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 300000
                   }
                 },
                 "required": [
