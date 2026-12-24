@@ -346,8 +346,6 @@ export class TaskGroupRunner extends TaskOperations {
             ) {
               createdTaskId = rawCreation.taskId;
             }
-            // Do not delay the immediate readability probe for registry I/O.
-            if (createdTaskId) this.step?.onCreated?.({ taskId: createdTaskId, wire });
           }
 
           // tasks.md:300: the first tasks/get for a new task, sent before

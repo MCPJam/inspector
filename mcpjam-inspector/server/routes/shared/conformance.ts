@@ -324,10 +324,7 @@ export async function runTasksConformance({
   ...serverConfig
 }: MCPTasksConformanceConfig &
   ConformanceDeadlineInput & {
-    taskStep?: {
-      resume?: import("@mcpjam/sdk").TaskPollCursor;
-      onCreated?: Parameters<MCPTasksConformanceTest["runStep"]>[1];
-    };
+    taskStep?: { resume?: import("@mcpjam/sdk").TaskPollCursor };
     protocolVersion?: McpProtocolVersion;
   }): Promise<{ result: MCPTasksConformanceResult }> {
   const deadline = createConformanceDeadline(serverConfig);
@@ -349,11 +346,7 @@ export async function runTasksConformance({
       __suppressTelemetry: true,
     });
     // A stdio task lives in the child process. Keep that connection alive for the group.
-    const result = !taskStep || "command" in serverConfig
-      ? await test.run()
-      : taskStep.onCreated
-        ? await test.runStep(taskStep.resume, taskStep.onCreated)
-        : await test.runStep(taskStep.resume);
+    const result = taskStep && !("command" in serverConfig) ? await test.runStep(taskStep.resume) : await test.run();
     deadline.signal.throwIfAborted();
     return { result };
   } finally {

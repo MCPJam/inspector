@@ -497,7 +497,7 @@ conformanceWeb.post("/tasks", async (c) =>
       });
       if (checkpointStep && claim.state && parsed.taskStep && parsed.checkIds) {
         recovery = hostedTaskRecovery(
-          bearer, identity, authorizedConnectionId, claim.state, parsed.checkIds
+          bearer, identity, claim.state, parsed.checkIds
         );
       }
       // Only a consumed, account-bound HTTP read can continue a task.
@@ -521,9 +521,7 @@ conformanceWeb.post("/tasks", async (c) =>
         protocolVersion: parsed.protocolVersion,
         timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
         ...tasksSdkFields(parsed),
-        taskStep: recovery
-          ? { ...parsed.taskStep, onCreated: recovery.onCreated }
-          : parsed.taskStep,
+        taskStep: parsed.taskStep,
         pollTimeoutMs: bounded ? parsed.pollTimeoutMs :
           Math.min(parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS, HOSTED_TASKS_POLL_TIMEOUT_MS),
       });

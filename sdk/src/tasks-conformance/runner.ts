@@ -37,14 +37,11 @@ export class MCPTasksConformanceTest {
     };
   }
   /** Inspect one group until its next scheduled read, closing this connection. */
-  async runStep(
-    resume?: TaskPollCursor,
-    onCreated?: (task: Pick<TaskPollCursor, "taskId" | "wire">) => void
-  ): Promise<MCPTasksConformanceResult> {
+  async runStep(resume?: TaskPollCursor): Promise<MCPTasksConformanceResult> {
     const groups = planTasksConformance(this.config);
     if (groups.length !== 1) throw new Error("Expected one Tasks check group");
     const runner = new TaskGroupRunner(this.groupConfig(groups[0]));
-    runner.step = { resume, onCreated };
+    runner.step = { resume };
     return runner.run();
   }
   async run(
