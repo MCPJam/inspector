@@ -78,10 +78,10 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
-  "conformanceTaskProgress:*": "Browser checkpoints for resuming a Tasks check after navigation.",
-  "tasks:running": "Local upload status key, not a backend function.",
-  "conformancePosts:*": "Personal hosted trigger settings. Agents provide their own POST input.",
-  "conformancePostsNode:*": "Stores the signed-in user's POST credentials. Agents provide their own POST input.",
+  "conformanceTaskProgress:load":
+    "Only the owner can restore a checkpoint from an active Tasks run started in Inspector.",
+  "conformanceTaskProgress:save":
+    "Only the owner can checkpoint an active Inspector Tasks run for browser recovery.",
   "testSuites:getJourneyPin":
     "Signed-in Preview selection for the Benchmark dialog. Agents read explicit pins.",
   "testSuites:addJourney":
@@ -94,6 +94,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Private member-only Evals Preview authoring save; does not launch or adopt revisions into suites.",
   "testSuites:getTestIterationImportOrigin":
     "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
+  "conformancePosts:*":
+    "Personal hosted trigger settings. Agents provide their own POST input.",
+  "conformancePostsNode:*":
+    "Stores the signed-in user's POST credentials. Agents provide their own POST input.",
   "serverSkills:manualSkillReport":
     "Signed-in Preview run history for manual and Journey skills; this panel does not start a run.",
   "serverSkills:getEvalSkillEvidence":
