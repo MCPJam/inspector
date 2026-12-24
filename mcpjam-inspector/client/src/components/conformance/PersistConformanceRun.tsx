@@ -146,6 +146,10 @@ function requestedSuitesFor(server: ServerWithName, snapshot: RunSnapshot) {
   return suites.length > 0 ? suites : (["protocol", "apps", "tasks"] as const);
 }
 
+function runningUploadKey(kind: string) {
+  return `${kind}:running`;
+}
+
 function isSettled(status: string): boolean {
   return (
     status === "done" ||
@@ -269,7 +273,7 @@ export function PersistConformanceRun({
     if (recovery?.resumeRunId) {
       runIdRef.current=recovery.resumeRunId;
       setRunId(recovery.resumeRunId);
-      uploadedRef.current.add("tasks:running");
+      uploadedRef.current.add(runningUploadKey("tasks"));
       return;
     }
     const suites = [...requestedSuitesFor(server, snapshotRef.current)];
@@ -368,12 +372,10 @@ export function PersistConformanceRun({
       ) {
         return;
       }
-      if (
-        state.status === "running" &&
-        !uploadedRef.current.has(`${kind}:running`)
-      ) {
-        uploadedRef.current.add(`${kind}:running`);
-        queueUpload(`${kind}:running`, {
+      const runningKey = runningUploadKey(kind);
+      if (state.status === "running" && !uploadedRef.current.has(runningKey)) {
+        uploadedRef.current.add(runningKey);
+        queueUpload(runningKey, {
           runId,
           suiteKind: kind,
           status: "running",
