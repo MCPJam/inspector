@@ -55,6 +55,14 @@ export function checkCatalogs(
   };
 }
 
+// Keep hidden picks in saved defaults, but only count checks the picker shows.
+export function useShownCheckCatalogs(versionPin: ProtocolVersionPin) {
+  return {
+    ...checkCatalogs(versionPin),
+    tasks: shownTasksCatalog(useTasksUpdateCheckEnabled()),
+  };
+}
+
 /** Each suite's advice list in the selection. Apps has no advice. */
 const ADVICE_LISTS = {
   protocol: "protocolAdvice",
@@ -261,10 +269,7 @@ export function ConformanceCheckPicker({
    */
   inputsSettling?: boolean;
 }) {
-  const catalogs = {
-    ...checkCatalogs(versionPin),
-    tasks: shownTasksCatalog(useTasksUpdateCheckEnabled()),
-  };
+  const catalogs = useShownCheckCatalogs(versionPin);
   const advice = adviceCatalogs(versionPin);
   const adviceCatalog = (suite: AdviceSuite) =>
     showAdvice ? advice[suite] : [];

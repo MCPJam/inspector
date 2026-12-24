@@ -38,7 +38,7 @@ import {
   RUN_LABEL,
 } from "./ConformancePageChrome";
 import {
-  checkCatalogs,
+  useShownCheckCatalogs,
   pickedCount,
 } from "./ConformanceCheckPicker";
 
@@ -160,7 +160,7 @@ export function ConformanceSetup({
       : undefined;
   const effectiveVersion = resolvedVersion ?? versionPin;
   const hasEvents = eventsEnabled && picked && eventsPicked;
-  const catalogs = checkCatalogs(effectiveVersion);
+  const catalogs = useShownCheckCatalogs(effectiveVersion);
   const otherSuites = (["protocol","apps","tasks","oauth"] as const).filter(kind =>
     kind === "oauth" ? selection.oauth !== false : pickedCount(selection, kind, catalogs[kind]) > 0,
   );
