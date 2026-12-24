@@ -9,6 +9,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("trims only trailing slashes from a mounted webhook origin", () => {
+  const base = "https://example.test/hooks//events";
+  const receiver = createEventsConformanceInbox(base + "/".repeat(100_000));
+  expect(receiver.origin).toBe(base);
+});
+
 it.each([
   { interval: undefined, reads: 22 },
   { interval: 500, reads: 4 },

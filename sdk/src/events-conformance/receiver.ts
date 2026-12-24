@@ -16,6 +16,7 @@
 import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
+import { trimTrailingSlashes } from "../deployment/address.js";
 import { MemoryEventInbox, type ReceiveResult } from "../events/memory-inbox.js";
 
 export interface ReceiverObservation {
@@ -96,7 +97,7 @@ interface MountedEventsInbox extends EventsConformanceReceiver {
 
 /** Mount an isolated test inbox on an existing signed webhook route. */
 export function createEventsConformanceInbox(publicOrigin: string): MountedEventsInbox {
-  const origin = publicOrigin.replace(/\/+$/, "");
+  const origin = trimTrailingSlashes(publicOrigin);
   const inbox = new MemoryEventInbox({ publicOrigin: origin });
   const allocated = new Set<string>();
   const observations: ReceiverObservation[] = [];
