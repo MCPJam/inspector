@@ -302,6 +302,37 @@ describe("events conformance", () => {
     expect(fixture.subscriptions()).toHaveLength(0);
   });
 
+  it("records GET redirects only for a live trap", async () => {
+    const receiver = await startEventsConformanceReceiver();
+    opened.receivers.push(receiver);
+    const slot = await receiver.allocateSlot({ logicalSubscriptionId: "test", idempotencyKey: "test" });
+    const trap = slot.callbackUrl.replace("/s/", "/s/trap");
+    expect((await fetch(trap)).status).toBe(404);
+    await receiver.redirect(slot.slotId);
+    expect((await fetch(slot.callbackUrl)).status).toBe(404);
+    expect((await fetch(trap)).status).toBe(200);
+    expect(receiver.getRedirectHits(slot.slotId)).toEqual([new URL(trap).pathname]);
+    expect(receiver.observations).toHaveLength(0);
+  });
+
+  it("preserves accepted HTTP evidence for per-check runs", async () => {
+    const fixture = await startEventsFixture({ allowInsecureCallbacks: true });
+    opened.fixtures.push(fixture);
+    const receiver = await startEventsConformanceReceiver();
+    opened.receivers.push(receiver);
+    const manager = new MCPClientManager();
+    opened.managers.push(manager);
+    await manager.connectToServer(SERVER_ID, { url: fixture.url });
+    const id = "events-subscribe-result-shape";
+    const result = await runEventsConformance({
+      manager, serverId: SERVER_ID, profile: DRAFT_PROFILE_ID, receiver,
+      checkIds: [id],
+      checkInputs: { [id]: { eventName: "comment.created", arguments: { document_id: "doc_c" } } },
+    });
+    expect(status(result, id)).toBe("passed");
+    expect(result.httpCallbackAccepted).toBe(true);
+  });
+
   it("does not credit a redirect probe when the callback was never contacted", async () => {
     const { result } = await run({
       fixture: { deliveryFetch: async () => { throw new Error("offline"); } },

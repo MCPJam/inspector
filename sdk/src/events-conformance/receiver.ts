@@ -90,6 +90,7 @@ export interface EventsConformanceReceiver extends EventsConformanceReceiverPort
 interface MountedEventsInbox extends EventsConformanceReceiver {
   rejectOversized(slotId: string, bodyBytes: number): void;
   receive(args: {
+    method?: string;
     slotId: string;
     headers: Headers;
     body: Uint8Array;
@@ -106,7 +107,7 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
   const redirecting = new Set<string>();
   const redirectHits: string[] = [];
 
-  const receive: MountedEventsInbox["receive"] = async ({ slotId, body, headers }) => {
+  const receive: MountedEventsInbox["receive"] = async ({ slotId, body, headers, method = "POST" }) => {
     const path = new URL(inbox.callbackUrlFor(slotId)).pathname;
     if (!allocated.has(slotId)) {
       // Keep the redirect on the same tunnel, route and inbox. A trap has
@@ -118,6 +119,7 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
       }
       return { status: 404, body: { error: "not_found" } };
     }
+    if (method !== "POST") return { status: 404, body: { error: "not_found" } };
     const observation: ReceiverObservation = {
       path,
       slotId,
@@ -224,7 +226,7 @@ export async function startEventsConformanceReceiver(options: {
   const handler = (req: http.IncomingMessage, res: http.ServerResponse) => {
     const match = /\/i\/([a-z2-7]+)\/s\/([a-z2-7]+)$/.exec((req.url ?? "").split("?")[0]!);
     const active = receiver;
-    if (!active || req.method !== "POST" || !match || match[1] !== active.inbox.inboxId) {
+    if (!active || (req.method !== "POST" && req.method !== "GET") || !match || match[1] !== active.inbox.inboxId) {
       res.writeHead(404).end();
       return;
     }
@@ -235,7 +237,7 @@ export async function startEventsConformanceReceiver(options: {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
-      active.receive({ slotId: match[2]!, headers, body: Buffer.concat(chunks) })
+      active.receive({ method: req.method, slotId: match[2]!, headers, body: Buffer.concat(chunks) })
         .then((result) => {
           res.writeHead(result.status, { "content-type": "application/json", ...result.headers });
           res.end(result.body === undefined ? "" : JSON.stringify(result.body));
