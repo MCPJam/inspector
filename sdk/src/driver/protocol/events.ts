@@ -297,7 +297,7 @@ const conformanceTrigger = z
         kind: z.literal("tool"),
         toolName: z.string(),
         arguments: record.optional(),
-        delayMs: z.number().int().min(0).optional(),
+        delayMs: z.number().int().min(0).max(300_000).optional(),
       })
       .strict(),
     z
@@ -307,7 +307,7 @@ const conformanceTrigger = z
         headers: z.record(z.string(), z.string()).optional(),
         body: record.optional(),
         timeoutMs: z.number().int().positive().optional(),
-        delayMs: z.number().int().min(0).optional(),
+        delayMs: z.number().int().min(0).max(300_000).optional(),
       })
       .strict(),
   ])
