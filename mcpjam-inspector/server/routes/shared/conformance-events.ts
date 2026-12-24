@@ -74,7 +74,11 @@ function resolveSelectedCheckIds(
   if (body.checkIds) return body.checkIds;
   if (!body.modes) return undefined;
   const enabled = new Set(body.modes);
+  const incompatibleCheck = normalizeEventsProfile(body.profile) === BETA_PROFILE_ID
+    ? "events-webhook-id-equals-event-id"
+    : "events-webhook-message-id";
   return EVENTS_CHECK_IDS.filter((id) => {
+    if (id === incompatibleCheck) return false;
     if (id === "events-push-heartbeat") return false;
     if (POLL_MODE_CHECKS.has(id)) return enabled.has("poll");
     if (PUSH_MODE_CHECKS.has(id)) return enabled.has("push");

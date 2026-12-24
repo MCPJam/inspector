@@ -189,7 +189,11 @@ export function EventsConformanceSection({
     if (triggerKind === "wait" || selectedModes.length === 0) return 0;
     const keys = new Set(
       selectedModes.map(
-        (mode) => `${modes[mode].eventName.trim()}::${modes[mode].argumentsJson.trim()}`,
+        (mode) => JSON.stringify([
+          modes[mode].eventName.trim() || null,
+          modes[mode].eventName.trim() ? null : mode,
+          modes[mode].argumentsJson.trim(),
+        ]),
       ),
     );
     return keys.size;
@@ -702,7 +706,7 @@ export function EventsConformanceSection({
               {selectedModes.length} mode{selectedModes.length === 1 ? "" : "s"} selected
               {triggerKind === "wait"
                 ? ", 0 trigger requests"
-                : `, ${triggerGroupCount} trigger action${triggerGroupCount === 1 ? "" : "s"}`}
+                : `, up to ${triggerGroupCount} trigger action${triggerGroupCount === 1 ? "" : "s"}`}
             </span>
           </div>
 
