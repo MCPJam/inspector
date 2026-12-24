@@ -150,6 +150,7 @@ export function PersistEventsConformanceRun({
                 : undefined,
             serverRef: server.name,
           };
+      let startedRunId: string | null = null;
       try {
         const res = await startRun({
           projectId: persist.projectId,
@@ -159,7 +160,7 @@ export function PersistEventsConformanceRun({
           requestedSuites: ["events"],
           actorLabel: "Inspector UI",
         });
-        const startedRunId = res?.runId ?? null;
+        startedRunId = res?.runId ?? null;
         if (!startedRunId) return null;
         await upsertReport({
           runId: startedRunId,
@@ -168,6 +169,13 @@ export function PersistEventsConformanceRun({
         });
         return startedRunId;
       } catch (err: unknown) {
+        if (startedRunId) {
+          try {
+            await cancelRun({ runId: startedRunId });
+          } catch {
+            toast.error("Couldn’t cancel the queued Events run. Stop it in History.");
+          }
+        }
         toast.error(
           `This Events run won't be saved to History. ${getBillingErrorMessage(
             err,

@@ -297,6 +297,7 @@ const conformanceTrigger = z
         kind: z.literal("tool"),
         toolName: z.string(),
         arguments: record.optional(),
+        delayMs: z.number().int().min(0).max(300_000).optional(),
       })
       .strict(),
     z
@@ -306,6 +307,7 @@ const conformanceTrigger = z
         headers: z.record(z.string(), z.string()).optional(),
         body: record.optional(),
         timeoutMs: z.number().int().positive().optional(),
+        delayMs: z.number().int().min(0).max(300_000).optional(),
       })
       .strict(),
   ])
@@ -316,6 +318,7 @@ const conformanceModeTarget = z
     eventName: z.string(),
     arguments: record.optional(),
     trigger: conformanceTrigger.optional(),
+    waitForEventMs: z.number().int().positive().optional(),
   })
   .strict()
   .meta({ id: "EventsConformanceModeTarget" });

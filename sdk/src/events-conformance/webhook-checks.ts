@@ -209,7 +209,6 @@ export async function runWebhookSetupAndStaticProbes(
   const subscribedAt = Date.now();
   try {
     first = await subscribe(ctx, descriptor, args, main.callbackUrl, main.secret, requestedTtl);
-    await rx.reconcile(main.slotId, first.id);
     ctx.record(
       "events-subscribe-result-shape",
       "passed",
@@ -232,6 +231,19 @@ export async function runWebhookSetupAndStaticProbes(
       }
     );
     ctx.skipAll(mainChecks, "the main subscription could not be created", "could-not-run");
+    return undefined;
+  }
+
+  try {
+    await rx.reconcile(main.slotId, first.id);
+  } catch {
+    const removed = await quietUnsubscribe(ctx, descriptor, args, main.callbackUrl);
+    ctx.skipAll(
+      mainChecks,
+      removed ? "The receiver could not register the subscription." :
+        "The receiver could not register the subscription and cleanup failed.",
+      "could-not-run"
+    );
     return undefined;
   }
 

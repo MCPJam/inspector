@@ -386,6 +386,14 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
       arguments: { ok: true },
     };
 
+    expect(() => previewEventsConformanceActions({
+      poll: { eventName: "a", trigger: { ...sharedTrigger, delayMs: 2 ** 31 } },
+    }, false)).toThrow(/delayMs/);
+    expect(previewEventsConformanceActions({
+      poll: { eventName: "", trigger: sharedTrigger },
+      push: { eventName: "__auto__:poll", trigger: sharedTrigger },
+    }, false).outgoingCallCount).toBe(2);
+
     // Catalog where webhook auto-selects event A and poll auto-selects event B:
     // preview MUST show 2 actions, never 1.
     const distinctCatalog = [
