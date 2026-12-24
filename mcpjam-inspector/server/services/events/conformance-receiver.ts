@@ -201,7 +201,8 @@ export function createHostedEventsConformanceReceiver(
           }
         }
       } catch {
-        // Re-read on a dropped connection or an older Worker, then reconnect.
+        if (signal?.aborted || !remaining()) return;
+        // A dropped stream falls back to the stored evidence after a short wait.
       }
       try {
         await sleep(Math.min(500, remaining()), undefined, { signal });
