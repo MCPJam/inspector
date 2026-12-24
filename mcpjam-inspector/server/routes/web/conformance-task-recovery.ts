@@ -29,7 +29,7 @@ const checkpoint = makeFunctionReference<
 >("conformanceTaskProgress:checkpoint");
 
 export function hostedTaskRecovery(
-  bearer: string,
+  getBearer: () => Promise<string>,
   identity: Identity,
   snapshot: string,
   checkIds: MCPTasksRunGroup["checkIds"]
@@ -42,7 +42,7 @@ export function hostedTaskRecovery(
           throw new Error("Invalid task state");
         applyTaskStep(state, result, checkIds);
         const preview = timeoutSnapshot(state, result.target);
-        const client = createConvexClient(bearer, AbortSignal.timeout(10_000));
+        const client = createConvexClient(await getBearer(), AbortSignal.timeout(10_000));
         await client.mutation(checkpoint, {
           ...identity,
           state: JSON.stringify(state),

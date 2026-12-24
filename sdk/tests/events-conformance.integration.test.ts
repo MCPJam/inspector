@@ -250,6 +250,7 @@ describe("events conformance", () => {
     });
     expect(result.overrides).toEqual(["insecure-local-receiver"]);
     expect(status(result, httpsCheck)).toBe("failed");
+    expect(result.httpCallbackAccepted).toBe(true);
     expect(status(result, signature)).toBe("passed");
     expect(createEventsConformanceReport(result).score).toMatchObject({ score: 50, outcome: "failed" });
     expect(fixture.subscriptions()).toHaveLength(0);
@@ -315,7 +316,7 @@ describe("events conformance", () => {
     expect(receiver.observations).toHaveLength(0);
   });
 
-  it("preserves accepted HTTP evidence for per-check runs", async () => {
+  it.each([true, false])("preserves HTTP acceptance when reconciliation succeeds=%s", async (reconciled) => {
     const fixture = await startEventsFixture({ allowInsecureCallbacks: true });
     opened.fixtures.push(fixture);
     const receiver = await startEventsConformanceReceiver();
@@ -323,6 +324,7 @@ describe("events conformance", () => {
     const manager = new MCPClientManager();
     opened.managers.push(manager);
     await manager.connectToServer(SERVER_ID, { url: fixture.url });
+    if (!reconciled) receiver.reconcile = async () => { throw new Error("offline"); };
     const id = "events-subscribe-result-shape";
     const result = await runEventsConformance({
       manager, serverId: SERVER_ID, profile: DRAFT_PROFILE_ID, receiver,

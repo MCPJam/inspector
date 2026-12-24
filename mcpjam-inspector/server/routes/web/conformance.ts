@@ -61,7 +61,8 @@ import { checkConformanceConnection } from "../shared/conformance-connection.js"
 import { tasksSdkFields } from "../../../shared/conformance-settings.js";
 import { consumeTaskStep, hostedTaskRecovery } from "./conformance-task-recovery.js";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
-import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import { decodeJwt } from "jose";
+import { getBackgroundRunBearerForRequest, getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import {
   awaitRendezvousResult,
@@ -477,6 +478,17 @@ conformanceWeb.post("/tasks", async (c) =>
       };
       const checkpointStep = !("command" in config) &&
         body.accessScope !== "chat_v2" && !body.scenarioId;
+      // Verified guest tokens cannot be renewed. Leave the step unclaimed if
+      // the request and its checkpoint could outlive this token.
+      if (checkpointStep && c.get("guestId") &&
+          (decodeJwt(bearer).exp ?? 0) * 1000 <= Date.now() + 100_000) {
+        throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, "Refresh your guest session and try again.");
+      }
+      const getCheckpointBearer = checkpointStep
+        ? await getBackgroundRunBearerForRequest(c, identity.projectId, {
+            requireFreshSessionOnUse: true,
+          })
+        : undefined;
       const claim = await client.mutation(consumeTaskStep, {
         ...identity, authorizedConnectionId, checkpointStep,
       });
@@ -495,9 +507,9 @@ conformanceWeb.post("/tasks", async (c) =>
         runTimeoutSeconds: parsed.runTimeoutSeconds,
         remainingRunTimeoutMs: remaining,
       });
-      if (checkpointStep && claim.state && parsed.taskStep && parsed.checkIds) {
+      if (getCheckpointBearer && claim.state && parsed.taskStep && parsed.checkIds) {
         recovery = hostedTaskRecovery(
-          bearer, identity, claim.state, parsed.checkIds
+          getCheckpointBearer, identity, claim.state, parsed.checkIds
         );
       }
       // Only a consumed, account-bound HTTP read can continue a task.
