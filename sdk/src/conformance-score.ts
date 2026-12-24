@@ -468,7 +468,7 @@ export function scoreFromOAuthResult(
  *
  * MUST checks map directly into passed / failed / couldNotRun / notApplicable.
  * SHOULD warnings are recorded as advisories (0 points, never failures).
- * Any non-conformant override (such as plain-http callback) prevents a pass.
+ * A missing receiver is a setup gap. Only exercised requirements affect the grade.
  */
 export function scoreFromEventsResult(
   result: EventsConformanceResult,
@@ -500,5 +500,6 @@ export function scoreFromEventsResult(
     advisories,
     result.outcome,
     result.protocolVersion,
+    passed + failed + couldNotRun - result.checks.filter(isMissingInputCheck).length,
   );
 }
