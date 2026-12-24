@@ -81,7 +81,7 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
 
   it("renews a short webhook grant without repeating the delayed tool", async () => {
     const onToolCall = vi.fn(async () => {});
-    const { manager, receiver } = await setup({ maxTtlMs: 1200, onToolCall });
+    const { manager, receiver } = await setup({ maxTtlMs: 400, onToolCall });
     const subscribe = vi.spyOn(manager, "subscribeServerEvents");
     const result = await runEventsConformance({
       manager, serverId: "srv", receiver, profile: DRAFT_PROFILE_ID,
@@ -99,7 +99,7 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     });
     expect(result.outcome).toBe("passed");
     expect(onToolCall).toHaveBeenCalledTimes(1);
-    expect(subscribe.mock.calls.length).toBeGreaterThan(1);
+    expect(subscribe.mock.calls.length).toBeGreaterThan(4);
     for (const [, request] of subscribe.mock.calls) {
       expect(request).toEqual(subscribe.mock.calls[0]![1]);
     }
@@ -118,10 +118,14 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     const signature = "events-delivery-signature";
     const content = "events-delivery-content-type";
     for (const event of ["order.shipped", "comment.created"]) {
+      const progress: string[] = [];
       const checkpoints: number[] = [];
       const result = await runEventsConformance({
         manager, serverId:"srv", receiver, profile:DRAFT_PROFILE_ID,
         checkIds:[signature, content, "events-poll-delivery"],
+        onProgress: event => {
+          if ("groupId" in event) progress.push(event.groupId);
+        },
         onCheckComplete: async partial => {
           checkpoints.push(partial.checks.length);
         },
@@ -129,6 +133,7 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
         waitForEventMs: 1000,
       });
       expect(checkpoints).toEqual([1,2,3]);
+      expect([...new Set(progress)]).toEqual([signature, content]);
       expect(result.byCheck?.[signature]?.delivery?.eventName).toBe("comment.created");
       expect(result.byCheck?.[content]?.delivery?.eventName).toBe(event);
       expect(result.triggers?.map(entry => entry.groupId)).toEqual([signature,content]);

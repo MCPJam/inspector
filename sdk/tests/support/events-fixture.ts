@@ -486,7 +486,7 @@ export async function startEventsFixture(
         if (url.protocol !== "https:" && !options.allowInsecureCallbacks) {
           throw new JsonRpcFailure(
             errors.InvalidParams,
-            "delivery.url must be https"
+            "delivery.url must start with https://"
           );
         }
         const allowedPrivate = options.allowPrivateHosts ?? ["127.0.0.1", "localhost"];
