@@ -288,7 +288,7 @@ export async function runWebhookSetupAndStaticProbes(
     );
     if (accepted) await quietUnsubscribe(ctx, descriptor, args, main.callbackUrl);
     if (!accepted && rx.insecure && errorCode(error) === -32602 &&
-        /\bhttps\b(?!:\/\/)|\bhttp (?:is )?(?:forbidden|not allowed|not supported)/i.test(message)) {
+        /\b(?:must (?:start|begin) with|must (?:use|be)|requires?)\s+https:\/\/|\bhttps\b(?!:\/\/)|\bhttp (?:is )?(?:forbidden|not allowed|not supported)/i.test(message)) {
       if (!acceptedHttp) {
         ctx.record("events-subscribe-rejects-http-callback", "passed", "the server required HTTPS");
       }
@@ -430,8 +430,10 @@ export function keepWebhookActive(ctx: WebhookProbeContext, state: MainWebhookSt
       const expiry = Date.parse(state.subscription.refreshBefore);
       if (!Number.isFinite(expiry) || expiry <= now) return false;
       const due = computeRefreshAt({ now, refreshBefore: expiry, healthCheckIntervalMs: 0 });
-      // A server controls the expiry. Never let a tiny grant create a tight loop.
-      if (!(await sleepWithSignal(Math.max(500, due - now), signal))) break;
+      // Fail an unusably short grant instead of looping or waiting past expiry.
+      if (due - now < 50) return false;
+      if (!(await sleepWithSignal(due - now, signal))) break;
+      if (Date.now() >= expiry) return false;
       const next = await subscribe(
         ctx, state.target.descriptor, state.target.arguments,
         state.callbackUrl, state.secret, REQUESTED_TTL_MS,
