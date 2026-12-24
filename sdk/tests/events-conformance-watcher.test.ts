@@ -37,6 +37,17 @@ it.each([
   expect(getObservations).toHaveBeenCalledTimes(reads);
 });
 
+it("ignores other events on the same webhook slot", async () => {
+  const receiver = createEventsConformanceInbox("https://example.test");
+  const event = { path: "/slot", method: "POST", at: Date.now(), status: 200, bodyBytes: 10, bodyKind: "event", slotId: "slot" };
+  receiver.observations.push({ ...event, eventName: "wrong" }, { ...event, eventName: "expected" });
+  const result = await watchWebhookDelivery({
+    receiver, slotId: "slot", eventName: "expected", baselineObservationCount: 0,
+    baselineRejectionCount: 0, deadlineMs: Date.now() + 100,
+  });
+  expect(result.observation?.eventName).toBe("expected");
+});
+
 it("reconciles by sequence after reconnect and accepts delivery after 85 seconds", async () => {
   vi.useFakeTimers();
   const start = Date.now();

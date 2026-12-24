@@ -137,7 +137,7 @@ export function createEventsConformanceWebRoute(
         throw new WebRouteError(
           403,
           ErrorCode.FORBIDDEN,
-          "Events conformance is not enabled.",
+          "Events conformance is not enabled. Turn on the conformance-events-enabled feature flag to run it in Inspector.",
         );
       }
       const raw = await readJsonBody<Record<string, unknown>>(c);

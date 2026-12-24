@@ -214,6 +214,21 @@ describe("PersistEventsConformanceRun", () => {
     expect(finalizeRun).toHaveBeenCalledWith({ runId: "run_events_1" });
   });
 
+  it("cancels a queued run when the first upload fails", async () => {
+    const persisterRef: { current: EventsRunPersister | null } = { current: null };
+    render(
+      <PersistEventsConformanceRun
+        persist={{ projectId: "proj_1", serverId: "srv_1" }}
+        server={httpServer()}
+        persisterRef={persisterRef}
+      />,
+    );
+
+    upsertReport.mockRejectedValueOnce(new Error("upload failed"));
+    expect(await persisterRef.current!.start()).toBeNull();
+    expect(cancelRun).toHaveBeenCalledWith({ runId: "run_events_1" });
+  });
+
   it("cancels an open run when aborted", async () => {
     const persisterRef: { current: EventsRunPersister | null } = { current: null };
     render(

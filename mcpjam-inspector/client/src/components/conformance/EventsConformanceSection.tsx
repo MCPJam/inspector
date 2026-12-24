@@ -14,6 +14,7 @@ import {
   missingInputMessage,
   planEventsChecks,
   type EventsConformanceModeTarget,
+  type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
 import type { EventsCheckId, EventsConformanceResult } from "@mcpjam/sdk";
 import { Button } from "@mcpjam/design-system/button";
@@ -76,6 +77,7 @@ export interface EventsRunHandle {
 type SectionProps = {
   server: ServerWithName;
   runRef?: React.Ref<EventsRunHandle>;
+  protocolVersion?: McpProtocolVersion;
   initialResult?: EventsConformanceResult;
   onSelectionChange?: (selected: boolean) => void;
   persist?: ConformancePersistConfig;
@@ -99,6 +101,7 @@ function EventsSection({
   posts,
   server,
   runRef,
+  protocolVersion,
   initialResult,
   onSelectionChange,
   persist,
@@ -330,7 +333,7 @@ function EventsSection({
       controller.signal.throwIfAborted();
       if (hosted) {
         // A lost start response can be retried without repeating a tool or POST.
-        const key = JSON.stringify([serverName, profile, checkIds, inputs, otherSuites, timeout]);
+        const key = JSON.stringify([serverName, protocolVersion, profile, checkIds, inputs, otherSuites, timeout]);
         if (pendingLaunch.current?.key !== key) {
           pendingLaunch.current = { key, id: crypto.randomUUID() };
         }
@@ -338,6 +341,7 @@ function EventsSection({
         persistedRunId = (await persisterRef.current?.start()) ?? null;
       }
       const response = await runEventsConformanceApi(serverName, {
+        ...(protocolVersion ? { protocolVersion } : {}),
         profile,
         checkIds,
         checkInputs: inputs,

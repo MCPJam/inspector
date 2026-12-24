@@ -13,6 +13,8 @@ import type { ServerWithName } from "@/hooks/use-app-state";
 // Node-only transitive deps (MCP client SDK uses `node:stream`, etc.) which
 // break the Vite browser bundle.
 import {
+  pooledConformanceScore,
+  scoreFromEventsResult,
   isAuthorizationRequiredCheck,
   isTimedOutCheck,
   type ConformanceScore,
@@ -355,8 +357,13 @@ function ConformanceBody({
   const eventsReport = background?.reports.find(row => row.suiteKind === "events");
   const mixed = !!eventsResult && "runId" in eventsResult;
   const waiting = mixed && (!background || ["queued","running","awaiting_authorization"].includes(background.status));
-  const combinedScore = background?.outcome ? {...background, outcome: background.outcome} : pooledScore;
-  useConformanceRunCompleted(isRunning || waiting, pooledScore);
+  const localScore = useMemo(() => {
+    if (!eventsResult || "runId" in eventsResult) return pooledScore;
+    const events = scoreFromEventsResult(eventsResult);
+    return pooledScore ? pooledConformanceScore([pooledScore, events]) : events;
+  }, [eventsResult, pooledScore]);
+  const combinedScore = background?.outcome ? {...background, outcome: background.outcome} : localScore;
+  useConformanceRunCompleted(isRunning || waiting, localScore);
 
   const protocolChecks = useMemo(
     () => protocolCatalog(snapshot.resolvedProtocolVersion ?? versionPin),
@@ -680,7 +687,7 @@ function ConformanceBody({
                   score={combinedScore}
                   serverName={server.name}
                   version={
-                    pooledScore?.protocolVersion ??
+                    localScore?.protocolVersion ??
                     snapshot.resolvedProtocolVersion ??
                     (versionPin === "auto" ? "Auto" : versionPin)
                   }
@@ -832,6 +839,7 @@ function ConformanceBody({
                       persist={persist}
                       savedInput={probes?.eventsInput}
                       initialResult={eventsResult}
+                      protocolVersion={snapshot.resolvedProtocolVersion ?? (versionPin === "auto" ? undefined : versionPin)}
                       onSaveInput={onSaveEventsInput}
                     />
                   ))}

@@ -276,7 +276,6 @@ export async function runWebhookSetupAndStaticProbes(
         { startedAt: subscribedAt }
       );
     }
-    await rx.reconcile(main.slotId, first.id);
     ctx.record(
       "events-subscribe-result-shape",
       "passed",
@@ -313,6 +312,19 @@ export async function runWebhookSetupAndStaticProbes(
     ctx.skipAll(
       rx.insecure ? receiverChecks : mainChecks,
       "the main subscription could not be created",
+      "could-not-run"
+    );
+    return undefined;
+  }
+
+  try {
+    await rx.reconcile(main.slotId, first.id);
+  } catch {
+    const removed = await quietUnsubscribe(ctx, descriptor, args, main.callbackUrl);
+    ctx.skipAll(
+      mainChecks,
+      removed ? "The receiver could not register the subscription." :
+        "The receiver could not register the subscription and cleanup failed.",
       "could-not-run"
     );
     return undefined;
@@ -444,6 +456,10 @@ export function gradeWebhookDelivery(
   watched: Awaited<ReturnType<typeof watchWebhookDelivery>>,
   triggerDetails: Record<string, unknown>
 ): EventsConformanceDeliveryEvidence | undefined {
+  const oversized = watched.rejections.some((r) => r.reason === "body_too_large");
+  if (oversized && watched.status !== "cancelled") {
+    ctx.record("events-delivery-body-size", "violation", "The webhook exceeded the receiver size limit.");
+  }
   const badSignature = watched.rejections.some(
     (r) => r.reason === "bad_signature" || r.reason === "stale_timestamp"
   );
@@ -521,7 +537,7 @@ export function gradeWebhookDelivery(
     `content-type ${delivery.contentType ?? "(missing)"}`,
     { details: baseDetails }
   );
-  ctx.record(
+  if (!oversized) ctx.record(
     "events-delivery-body-size",
     delivery.bodyBytes <= ctx.profileDef.maxBodyBytes.value.bytes ? "passed" : "violation",
     `${delivery.bodyBytes} bytes`,

@@ -88,6 +88,7 @@ export interface EventsConformanceReceiver extends EventsConformanceReceiverPort
 }
 
 interface MountedEventsInbox extends EventsConformanceReceiver {
+  rejectOversized(slotId: string, bodyBytes: number): void;
   receive(args: {
     slotId: string;
     headers: Headers;
@@ -156,6 +157,11 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
   return {
     inbox,
     receive,
+    rejectOversized(slotId, bodyBytes) {
+      if (!allocated.has(slotId)) return;
+      inbox.rejections.push({ slotId, at: Date.now(), headerNames: [], bodyBytes, reason: "body_too_large" });
+      if (inbox.rejections.length > 200) inbox.rejections.shift();
+    },
     origin,
     insecure: !origin.startsWith("https://"),
     observations,

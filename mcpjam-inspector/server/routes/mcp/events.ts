@@ -41,7 +41,7 @@ import type {
 } from "@/shared/events-api";
 import "../../types/hono";
 import { localEventsCallbackBase } from "../../services/events/receivers.js";
-import { receiveConformanceWebhook } from "../../services/events/local-conformance-receiver.js";
+import { receiveConformanceWebhook, recordOversizedConformanceWebhook } from "../../services/events/local-conformance-receiver.js";
 import {
   LocalEventsError,
   LocalEventsRuntime,
@@ -500,15 +500,20 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
   // --- The development receiver ----------------------------------------------------
 
   router.post(LOCAL_EVENTS_HOOK_ROUTE, async (c) => {
+    const rejectOversized = (bytes: number) => {
+      recordOversizedConformanceWebhook(c.mcpClientManager, c.req.param("serverId"),
+        c.req.param("inboxId"), c.req.param("slotId"), bytes);
+      return c.json({ error: "body_too_large" }, 413);
+    };
     const declared = Number(c.req.header("content-length") ?? "");
     if (Number.isFinite(declared) && declared > MAX_DELIVERY_BODY_BYTES) {
-      return c.json({ error: "body_too_large" }, 413);
+      return rejectOversized(declared);
     }
     // The RAW bytes, before anything parses them: the signature covers
     // exactly what was sent. Read with a ceiling, so a chunked body that lies
     // about (or omits) its length cannot make this process buffer it all.
     const body = await readBoundedBody(c.req.raw, MAX_DELIVERY_BODY_BYTES);
-    if (!body) return c.json({ error: "body_too_large" }, 413);
+    if (!body) return rejectOversized(MAX_DELIVERY_BODY_BYTES + 1);
     const delivery = {
       serverSegment: c.req.param("serverId"),
       inboxId: c.req.param("inboxId"),

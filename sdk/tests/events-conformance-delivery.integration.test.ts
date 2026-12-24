@@ -53,6 +53,32 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     return { fixture, receiver, manager };
   }
 
+  it("does not pass when every check needs setup or is inapplicable", async () => {
+    const { manager } = await setup({
+      extraEventTypes: [{ name: "poll.only", delivery: ["poll"] }],
+    });
+    const result = await runEventsConformance({
+      manager, serverId: "srv", profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-poll-delivery", "events-push-delivery"],
+      checkInputs: { "events-push-delivery": { eventName: "poll.only" } },
+    });
+    expect(result.checks.map(check => check.status)).toEqual(["skipped", "skipped"]);
+    expect(result.outcome).toBe("incomplete");
+  });
+
+  it("cleans up an accepted subscription when the receiver cannot reconcile", async () => {
+    const { manager, receiver } = await setup();
+    vi.spyOn(receiver, "reconcile").mockImplementation(() => { throw new Error("offline"); });
+    const unsubscribe = vi.spyOn(manager, "unsubscribeServerEvents");
+    const result = await runEventsConformance({
+      manager, serverId: "srv", receiver, profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-subscribe-result-shape", "events-delivery-signature"],
+      targets: { webhook: { eventName: "comment.created", arguments: { document_id: "test" } } },
+    });
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(result.checks.map(check => check.status)).toEqual(["passed", "skipped"]);
+  });
+
   it("renews a short webhook grant without repeating the delayed tool", async () => {
     const onToolCall = vi.fn(async () => {});
     const { manager, receiver } = await setup({ maxTtlMs: 1200, onToolCall });
@@ -488,6 +514,14 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
       toolName: "publish_event",
       arguments: { ok: true },
     };
+
+    expect(() => previewEventsConformanceActions({
+      poll: { eventName: "a", trigger: { ...sharedTrigger, delayMs: 2 ** 31 } },
+    }, false)).toThrow(/delayMs/);
+    expect(previewEventsConformanceActions({
+      poll: { eventName: "", trigger: sharedTrigger },
+      push: { eventName: "__auto__:poll", trigger: sharedTrigger },
+    }, false).outgoingCallCount).toBe(2);
 
     // Catalog where webhook auto-selects event A and poll auto-selects event B:
     // preview MUST show 2 actions, never 1.

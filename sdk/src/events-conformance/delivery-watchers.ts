@@ -122,6 +122,7 @@ export async function watchPollDelivery(args: {
   const { manager, serverId, listener, deadlineMs, signal } = args;
   let cursor = listener.cursor;
   let nextPollMs = listener.nextPollMs;
+  const baseline = new Set(listener.nullCursorEvents.map((event) => event.eventId));
   let pollsMade = 0;
 
   while (Date.now() < deadlineMs) {
@@ -142,10 +143,14 @@ export async function watchPollDelivery(args: {
         name: listener.descriptor.name,
         arguments: listener.arguments,
         cursor,
-      });
+      }, { signal, timeout: Math.max(1, deadlineMs - Date.now()) });
+      if (signal?.aborted) return { status: "cancelled", pollsMade };
+      if (Date.now() >= deadlineMs) break;
       if (page.cursor !== undefined) cursor = page.cursor;
       if (page.nextPollMs !== undefined) nextPollMs = page.nextPollMs;
-      const fresh = page.events.find((evt) => evt.name === listener.descriptor.name);
+      const fresh = page.events.find(
+        (evt) => evt.name === listener.descriptor.name && !baseline.has(evt.eventId)
+      );
       if (fresh) {
         return {
           status: "delivered",
@@ -162,6 +167,7 @@ export async function watchPollDelivery(args: {
       }
     } catch (error) {
       if (signal?.aborted) return { status: "cancelled", pollsMade };
+      if (Date.now() >= deadlineMs) break;
       return {
         status: "error",
         pollsMade,
@@ -419,6 +425,7 @@ export interface WebhookDeliveryWatchResult {
 export async function watchWebhookDelivery(args: {
   receiver: EventsConformanceReceiverPort;
   slotId: string;
+  eventName?: string;
   baselineSequence?: number;
   baselineObservationCount: number;
   baselineRejectionCount: number;
@@ -441,7 +448,8 @@ export async function watchWebhookDelivery(args: {
       ? all.slice(baselineObservationCount)
       : all.filter((o) => (o.seq ?? 0) > (after ?? 0));
     after = all.at(-1)?.seq ?? after;
-    return fresh.find((o) => o.bodyKind === "event");
+    return fresh.find((o) => o.bodyKind === "event" &&
+      (args.eventName === undefined || o.eventName === args.eventName));
   };
 
   const intervalMs = receiver.observationPollIntervalMs ?? 50;

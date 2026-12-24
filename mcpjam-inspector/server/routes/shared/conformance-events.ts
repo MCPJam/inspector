@@ -1,3 +1,4 @@
+import { pinSuiteVersion } from "./conformance.js";
 import { z } from "zod";
 import { needsEventsReceiver } from "@/shared/conformance-events-input";
 import { openLocalConformanceReceiver } from "../../services/events/local-conformance-receiver.js";
@@ -6,6 +7,8 @@ import {
   EVENTS_CHECK_IDS,
   eventsCheckInputsSchema,
   MCPClientManager,
+  MCP_PROTOCOL_VERSIONS,
+  withEphemeralClient,
   runEventsConformance,
   type EventsConformanceReceiverPort,
   type EventsConformanceResult,
@@ -122,6 +125,7 @@ const modeTargetSchema = z
   .strict();
 
 export const eventsConformanceBodySchema = z.object({
+  protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   profile: eventsProfileSchema.optional(),
   checkInputs: eventsCheckInputsSchema.optional(),
   modes: z.array(z.enum(["webhook", "poll", "push"])).optional(),
@@ -137,7 +141,7 @@ export const eventsConformanceBodySchema = z.object({
     .record(z.string(), z.record(z.string(), z.unknown()))
     .optional(),
   checkIds: z.array(z.enum(EVENTS_CHECK_IDS)).optional(),
-  waitForEventMs: z.number().int().positive().max(120_000).optional(),
+  waitForEventMs: z.number().int().positive().max(300_000).optional(),
   pushHeartbeatWaitMs: z.number().int().positive().max(120_000).optional(),
   cleanupTimeoutMs: z.number().int().positive().max(30_000).optional(),
   publicOrigin: z.string().url().optional(),
@@ -184,7 +188,10 @@ export async function executeHostedEventsConformance(
       : args.serverConfig;
 
   try {
-    await manager.connectToServer(serverId, guardedServerConfig);
+    await manager.connectToServer(serverId, pinSuiteVersion(guardedServerConfig, args.body.protocolVersion));
+    if (args.body.protocolVersion && manager.getNegotiatedProtocolVersion(serverId) !== args.body.protocolVersion) {
+      throw new Error("The Events connection did not negotiate the selected protocol version.");
+    }
     return await runEventsConformance({
       __suppressTelemetry: true,
       manager,
@@ -257,10 +264,10 @@ export async function executeLocalEventsConformance(
     receiver = openLocalConformanceReceiver(args.manager, args.serverId, resolved.receiver.callbackBase);
   }
   try {
-    return await runEventsConformance({
+    const run = (manager: MCPClientManager, serverId: string) => runEventsConformance({
       __suppressTelemetry: true,
-      manager: args.manager,
-      serverId: args.serverId,
+      manager,
+      serverId,
       profile: normalizeEventsProfile(args.body.profile),
       ...(receiver ? { receiver } : {}),
       ...(args.body.checkInputs ? {checkInputs:args.body.checkInputs} : {}),
@@ -282,6 +289,22 @@ export async function executeLocalEventsConformance(
         : {}),
       ...(args.signal ? { signal: args.signal } : {}),
     });
+    const pin = args.body.protocolVersion;
+    if (!pin || args.manager.getNegotiatedProtocolVersion(args.serverId) === pin) {
+      return await run(args.manager, args.serverId);
+    }
+    const config = args.manager.getServerConfig(args.serverId);
+    if (!config) throw new Error("Reconnect the server before running Events.");
+    return await withEphemeralClient(
+      { ...pinSuiteVersion(config, pin), supportedProtocolVersions: [pin] },
+      async (manager, serverId) => {
+        if (manager.getNegotiatedProtocolVersion(serverId) !== pin) {
+          throw new Error("The Events connection did not negotiate the selected protocol version.");
+        }
+        return run(manager, serverId);
+      },
+      { signal: args.signal },
+    );
   } finally {
     if (receiver) {
       await receiver.close().catch((error) => {

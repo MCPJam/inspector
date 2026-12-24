@@ -125,9 +125,19 @@ export function describeTriggerLabel(
   }
 }
 
+function checkedDelay(trigger: ResolvedConformanceTrigger): number {
+  if (trigger.kind !== "tool" && trigger.kind !== "url") return 0;
+  const delay = trigger.delayMs ?? 0;
+  if (!Number.isSafeInteger(delay) || delay < 0 || delay > 300_000) {
+    throw new RangeError("Trigger delayMs must be an integer from 0 to 300000.");
+  }
+  return delay;
+}
+
 function canonicalTriggerValue(
   trigger: ResolvedConformanceTrigger
 ): Record<string, unknown> {
+  checkedDelay(trigger);
   switch (trigger.kind) {
     case "wait":
       return { kind: "wait" };
@@ -178,11 +188,14 @@ export function planTriggerGroups(
   let index = 0;
   for (const input of inputs) {
     if (!input.trigger) continue;
-    const key = triggerGroupKey(
-      input.groupingEventKey ?? input.eventName,
+    const resolvedKey = triggerGroupKey(
+      input.eventName,
       input.arguments,
       input.trigger
     );
+    const key = input.groupingEventKey === undefined
+      ? resolvedKey
+      : canonicalJson({ unresolved: input.groupingEventKey, resolvedKey });
     const existing = byKey.get(key);
     if (existing) {
       if (!existing.modes.includes(input.mode)) existing.modes.push(input.mode);
@@ -210,7 +223,8 @@ export function planTriggerGroups(
 export function previewEventsConformanceActions(
   targets: EventsConformanceTargets,
   fallbackCallback = false,
-  catalog?: readonly EventsCatalogEntryLike[]
+  catalog?: readonly EventsCatalogEntryLike[],
+  eventArguments?: Record<string, Record<string, unknown>>
 ): { actions: EventsConformanceActionPreview[]; outgoingCallCount: number } {
   const inputs: TriggerGroupInput[] = [];
   const modes: DeliveryMode[] = ["webhook", "poll", "push"];
@@ -222,8 +236,17 @@ export function previewEventsConformanceActions(
     const resolvedEventName =
       trimmedName ||
       (catalog
-        ? resolveAutoEventForMode(catalog, mode, target.arguments)?.name ?? ""
+        ? resolveAutoEventForMode(
+            catalog,
+            mode,
+            target.arguments,
+            eventArguments
+          )?.name ?? ""
         : "");
+    const resolvedArguments =
+      target.arguments ??
+      (resolvedEventName ? eventArguments?.[resolvedEventName] : undefined) ??
+      {};
     const trigger: ResolvedConformanceTrigger | undefined =
       target.trigger ??
       (fallbackCallback
@@ -243,7 +266,7 @@ export function previewEventsConformanceActions(
     inputs.push({
       mode,
       eventName: resolvedEventName,
-      arguments: target.arguments ?? {},
+      arguments: resolvedArguments,
       trigger,
       ...(resolvedEventName ? {} : { groupingEventKey: `__auto__:${mode}` }),
     });
@@ -302,12 +325,7 @@ export async function executeConformanceTrigger(args: {
     entry.status = "cancelled";
     return;
   }
-  const delayMs =
-    (group.trigger.kind === "tool" || group.trigger.kind === "url") &&
-    typeof group.trigger.delayMs === "number" &&
-    group.trigger.delayMs > 0
-      ? group.trigger.delayMs
-      : 0;
+  const delayMs = checkedDelay(group.trigger);
   if (delayMs > 0) {
     await sleepWithSignal(delayMs, signal);
     if (signal?.aborted) {

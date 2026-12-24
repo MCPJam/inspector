@@ -170,6 +170,19 @@ describe("conformance on the local Events listener", () => {
     }
   });
 
+  it.each(["local", "hosted"])("respects a protocol pin in %s Events checks", async runtime => {
+    const current = manager.getNegotiatedProtocolVersion(SERVER_ID);
+    const body = eventsConformanceBodySchema.parse({
+      protocolVersion: "2025-11-25", checkIds: ["events-capability-declared"],
+      waitForEventMs: 150000,
+    });
+    const result = runtime === "local"
+      ? await executeLocalEventsConformance({ manager, serverId: SERVER_ID, body })
+      : await executeHostedEventsConformance({ serverConfig: { url: fixture.url }, body, mcpFetch: fetch, triggerFetch: fetch });
+    expect(result.protocolVersion).toBe("2025-11-25");
+    expect(manager.getNegotiatedProtocolVersion(SERVER_ID)).toBe(current);
+  });
+
   it("requires HTTP consent on the local API", async () => {
     const response = await fetch(`${base}/api/mcp/conformance/events`, {
       method: "POST",
@@ -207,6 +220,10 @@ describe("conformance on the local Events listener", () => {
       const refused = await post(refuse.callbackUrl, '{"type":"verification","challenge":"hello"}');
       expect(await refused.json()).toEqual({ challenge: "not-the-challenge" });
       expect((await post(refuse.callbackUrl, "x".repeat(262145))).status).toBe(413);
+      expect(await rx.getRejections(refuse.slotId)).toContainEqual(
+        expect.objectContaining({ reason: "body_too_large" }),
+      );
+      expect(await rx.getRejections(redirect.slotId)).toHaveLength(0);
       expect((await post(redirect.callbackUrl.replace(SERVER_ID, "other"))).status).toBe(404);
       await rx.removeSlot!(redirect.slotId);
       expect((await post(redirect.callbackUrl)).status).toBe(404);

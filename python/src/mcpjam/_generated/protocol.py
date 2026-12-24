@@ -2680,6 +2680,7 @@ class EventsConformanceTriggerWait(_Model):
 class EventsConformanceTriggerTool(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     kind: Literal["tool"]
+    delay_ms: int | None = Field(default=None, alias="delayMs")
     tool_name: str = Field(alias="toolName")
     arguments: dict[str, Any] | None = Field(default=None)
 
@@ -2687,6 +2688,7 @@ class EventsConformanceTriggerTool(_Model):
 class EventsConformanceTriggerUrl(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     kind: Literal["url"]
+    delay_ms: int | None = Field(default=None, alias="delayMs")
     url: str
     headers: dict[str, str] | None = Field(default=None)
     body: dict[str, Any] | None = Field(default=None)
@@ -2696,6 +2698,7 @@ class EventsConformanceTriggerUrl(_Model):
 class EventsConformanceModeTarget(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     event_name: str = Field(alias="eventName")
+    wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
     arguments: dict[str, Any] | None = Field(default=None)
     trigger: EventsConformanceTrigger | None = Field(default=None)
 
@@ -2714,6 +2717,7 @@ class EventsConformanceConfig(_Model):
     profile: Literal["beta@c77b843", "draft@28ec35e", "chatgpt@2026-11-05", "chatgpt@2026-09-30"]
     receiver: Any | None = Field(default=None)
     targets: EventsConformanceTargets | None = Field(default=None)
+    check_inputs: dict[str, EventsConformanceModeTarget] | None = Field(default=None, alias="checkInputs")
     event_arguments: dict[str, dict[str, Any]] | None = Field(default=None, alias="eventArguments")
     trigger_event: Any | None = Field(default=None, alias="triggerEvent")
     wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")

@@ -350,6 +350,7 @@ export async function runDeliveryGroups(
           const watched = await watchWebhookDelivery({
             receiver,
             slotId: mainWebhookState.slotId,
+            eventName: mainWebhookState.target.descriptor.name,
             ...(baselineSequence !== undefined ? { baselineSequence } : {}),
             baselineObservationCount: webhookBaselineObs,
             baselineRejectionCount: webhookBaselineRej,

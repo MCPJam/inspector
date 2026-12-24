@@ -512,7 +512,7 @@ export async function runEventsConformance(
     if (webhookTarget) selectedTargets.webhook = { eventName: webhookTarget.descriptor.name };
     if (pushTarget) selectedTargets.push = { eventName: pushTarget.descriptor.name };
 
-    if (config.triggerEvent && !config.targets) {
+    if (config.triggerEvent && !config.targets?.webhook && !config.targets?.poll && !config.targets?.push) {
       const legacyTrigger: ResolvedConformanceTrigger = {
         kind: "callback",
         fn: config.triggerEvent,
@@ -692,7 +692,9 @@ export async function runEventsConformance(
     );
     const summary = { passed: 0, failed: 0, warned: 0, skipped: 0 };
     for (const check of checks) summary[check.status] += 1;
-    const { outcome } = decideConformanceOutcome(
+    const { outcome } = checks.every((check) => check.status === "skipped")
+      ? { outcome: "incomplete" as const }
+      : decideConformanceOutcome(
       checks.map((check) => ({
         ...check,
         status: check.status === "warned" ? "passed" : check.status,

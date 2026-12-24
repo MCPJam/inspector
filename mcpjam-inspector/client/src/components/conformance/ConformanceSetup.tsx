@@ -466,6 +466,7 @@ export function ConformanceSetup({
                   <EventsConformanceSection
                     key={picked.name}
                     runRef={eventsRun}
+                    protocolVersion={effectiveVersion === "auto" ? undefined : effectiveVersion}
                     onSelectionChange={setEventsPicked}
                     server={picked}
                     persist={persistFor?.(picked.name)}

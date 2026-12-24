@@ -288,6 +288,7 @@ export type EventsLaunch = HostedEventsReceipt | EventsConformanceResult;
 export type BrowserSuite = "protocol" | "apps" | "tasks" | "oauth";
 
 export interface RunEventsConformanceInput {
+  protocolVersion?: McpProtocolVersion;
   launchId?: string;
   otherSuites?: BrowserSuite[];
   runTimeoutSeconds?: number;
@@ -310,6 +311,7 @@ export async function runEventsConformanceApi(
   options?: RunEventsConformanceInput,
 ): Promise<{ success: boolean; result: EventsConformanceResult } | HostedEventsReceipt> {
   const payload = {
+    ...(options?.protocolVersion ? { protocolVersion: options.protocolVersion } : {}),
     ...(options?.profile ? { profile: options.profile } : {}),
     ...(options?.modes ? { modes: options.modes } : {}),
     ...(options?.checkInputs ? {checkInputs: options.checkInputs} : {}),

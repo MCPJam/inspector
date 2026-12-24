@@ -41,3 +41,14 @@ export function receiveConformanceWebhook(
   if (entry?.serverSegment !== delivery.serverSegment) return undefined;
   return entry.inbox.receive(delivery);
 }
+
+export function recordOversizedConformanceWebhook(
+  manager: MCPClientManager,
+  serverSegment: string,
+  inboxId: string,
+  slotId: string,
+  bytes: number,
+) {
+  const entry = runs.get(manager)?.get(inboxId);
+  if (entry?.serverSegment === serverSegment) entry.inbox.rejectOversized(slotId, bytes);
+}
