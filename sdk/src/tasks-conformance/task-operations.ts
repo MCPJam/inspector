@@ -39,7 +39,11 @@ import {
   InputRequiredLeg,
 } from "./evidence.js";
 export class TaskOperations {
-  step?: { resume?: TaskPollCursor; next?: TaskPollCursor };
+  step?: {
+    resume?: TaskPollCursor;
+    next?: TaskPollCursor;
+    onCreated?: (task: Pick<TaskPollCursor, "taskId" | "wire">) => void;
+  };
   firstObservation?: Record<string,unknown>;
   readonly requestHeaders = new TaskRequestHeaders();
   readonly responseStatuses = new TaskResponseStatuses();

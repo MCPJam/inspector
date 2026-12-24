@@ -59,7 +59,7 @@ import { principalKey } from "../../utils/request-principal.js";
 import { toBrowserOAuthResult } from "../../utils/oauth-conformance-browser-result.js";
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { tasksSdkFields } from "../../../shared/conformance-settings.js";
-import { makeFunctionReference } from "convex/server";
+import { consumeTaskStep, hostedTaskRecovery } from "./conformance-task-recovery.js";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
@@ -464,14 +464,21 @@ conformanceWeb.post("/tasks", async (c) =>
       authorizedConnectionId = id;
     });
     let budgetStartedAt = requestStartedAt;
+    let recovery: ReturnType<typeof hostedTaskRecovery> | undefined;
     let continuation = false;
     let parsed = parseWithSchema(tasksSchema, body);
     if (parsed.taskClaim) {
-      const client = createConvexClient(await getConvexBearerForRequest(c), c.req.raw.signal);
-      const claim = await client.mutation(makeFunctionReference<"mutation",{
-        projectId:string;serverId:string;runId:string;version:number;authorizedConnectionId:string|null;
-      },{request:string;remaining:number}|null>("conformanceTaskProgress:consume"),{
-        projectId:String(body.projectId),serverId:String(body.serverId),...parsed.taskClaim,authorizedConnectionId,
+      const bearer = await getConvexBearerForRequest(c);
+      const client = createConvexClient(bearer, c.req.raw.signal);
+      const identity = {
+        projectId: String(body.projectId),
+        serverId: String(body.serverId),
+        ...parsed.taskClaim,
+      };
+      const checkpointStep = !("command" in config) &&
+        body.accessScope !== "chat_v2" && !body.scenarioId;
+      const claim = await client.mutation(consumeTaskStep, {
+        ...identity, authorizedConnectionId, checkpointStep,
       });
       if (!claim) throw new WebRouteError(409,ErrorCode.VALIDATION_ERROR,"This Tasks step is no longer active.");
       // Convex already deducted authorization time. Compare both budgets
@@ -488,6 +495,11 @@ conformanceWeb.post("/tasks", async (c) =>
         runTimeoutSeconds: parsed.runTimeoutSeconds,
         remainingRunTimeoutMs: remaining,
       });
+      if (checkpointStep && claim.state && parsed.taskStep && parsed.checkIds) {
+        recovery = hostedTaskRecovery(
+          bearer, identity, authorizedConnectionId, claim.state, parsed.checkIds
+        );
+      }
       // Only a consumed, account-bound HTTP read can continue a task.
       // Stdio starts a process and the undeclared creation probe calls a tool.
       continuation = !!parsed.taskStep?.resume && !("command" in config) &&
@@ -509,17 +521,22 @@ conformanceWeb.post("/tasks", async (c) =>
         protocolVersion: parsed.protocolVersion,
         timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
         ...tasksSdkFields(parsed),
-        taskStep: parsed.taskStep,
+        taskStep: recovery
+          ? { ...parsed.taskStep, onCreated: recovery.onCreated }
+          : parsed.taskStep,
         pollTimeoutMs: bounded ? parsed.pollTimeoutMs :
           Math.min(parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS, HOSTED_TASKS_POLL_TIMEOUT_MS),
       });
       // Leave room for cleanup before the proxy closes this request.
       const requestBudget = bounded ? 90_000 : HOSTED_TASKS_DEADLINE_MS;
       const {result} = await withTasksDeadline(
-        signal => run(AbortSignal.any([signal, c.req.raw.signal])),
+        // Finish only the claimed step after disconnect. Future polls still
+        // require the browser to claim the next step.
+        signal => run(recovery ? signal : AbortSignal.any([signal, c.req.raw.signal])),
         Math.max(1, requestBudget - (Date.now() - requestStartedAt)),
         `Tasks conformance exceeded the hosted request budget (${requestBudget}ms)`,
       );
+      await recovery?.save(result);
       return { success: true, result };
     } catch (error) {
       if (error instanceof ConformanceDeadlineError)
