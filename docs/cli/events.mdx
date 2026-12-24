@@ -107,7 +107,18 @@ mcpjam events watch comment.created \
 
 The receiver listens on `--listen` (default `127.0.0.1:0`) and accepts `POST /i/<inbox>/s/<slot>`. Every callback URL is `<public-url>/i/<inbox>/s/<slot>`, so the tunnel must forward that path. If `--public-url` has a path prefix, the tunnel may keep or strip it; the receiver matches the `/i/<inbox>/s/<slot>` ending. Each delivery is verified against its Standard Webhooks signature using the raw request bytes. The receiver answers the server's verification challenge only when it is correctly signed, and rejects bad or stale signatures with `401`.
 
-The webhook secret is generated per run and never printed.
+The webhook secret is generated per run and never printed, unless you pass `--secret-file <path>`. With `--secret-file`, the CLI reads the secret from the file (one line: `whsec_` followed by base64 of 24 to 64 bytes), or generates one and writes it there with mode `0600` when the file is missing or empty. It is still never printed. `--secret-file` works in webhook mode only; with `--mode push` or `--mode poll` the command exits `2`.
+
+Use `--secret-file` when a gateway that verifies deliveries with its own secret sits in front of the receiver. Put the gateway's secret in the file and pass the gateway's source URL as `--public-url`. The gateway must accept the `/i/<inbox>/s/<slot>` sub-path and forward to the receiver:
+
+```bash
+mcpjam events watch comment.created \
+  --url https://your-server.com/mcp \
+  --event-args '{"document_id":"doc_1"}' \
+  --listen 127.0.0.1:8787 \
+  --public-url https://gateway.example.com/sources/abc123 \
+  --secret-file ./gateway.secret
+```
 
 <Warning>
   `--insecure-local-receiver` lets the server call a plain-`http` URL. With no `--public-url` it uses the receiver's own address. This is a **non-conformant development mode**: a conformant server must refuse an `http` callback, and a run in this mode never counts as a conformance pass. The CLI prints a warning to stderr every time.
@@ -168,6 +179,21 @@ mcpjam events conformance \
 
 The example listens on port `8787` on every interface and serves HTTPS. `--public-url` is the address the server calls back: use a host name the certificate covers, and make sure the server can reach it. Without `--public-url`, the CLI advertises the `--listen` host, and `0.0.0.0` is not an address the server can call. Without `--listen`, the receiver binds `127.0.0.1` on a random port, which only processes on this machine can reach.
 
+The delivery checks need the server to publish an event during the run. `--trigger-tool` calls a tool that does it. If your server publishes events from upstream (an order placed, a webhook received) and has no such tool, pass `--trigger-url` instead. The CLI POSTs to that URL once, for the event type the webhook checks use:
+
+```bash
+mcpjam events conformance \
+  --url https://your-server.com/mcp \
+  --event-args 'order.created={}' \
+  --listen 127.0.0.1:8787 \
+  --public-url https://your-tunnel.example.com \
+  --trigger-url http://localhost:3000/demo/orders \
+  --trigger-body '{"total":150,"currency":"USD"}' \
+  --trigger-header "Authorization: Bearer $TRIGGER_TOKEN"
+```
+
+`--trigger-url` and `--trigger-tool` can't be combined. A non-2xx response, a redirect (redirects are not followed), a network error or a 10-second timeout prints a warning to stderr, and the delivery checks report `could-not-run`. Messages show only the URL's origin, never its path, query or credentials.
+
 If the server can't reach this machine, use a tunnel: replace `--listen 0.0.0.0:8787 --public-url https://receiver.example.com:8787 --tls-cert … --tls-key …` with `--listen 127.0.0.1:8787 --public-url https://your-tunnel.example.com`, and point the tunnel at `http://127.0.0.1:8787`. The tunnel terminates TLS, and the receiver serves plain HTTP behind it.
 
 The result JSON goes to stdout, and a table goes to stderr:
@@ -191,7 +217,10 @@ The exit code is `0` when the run passed, `1` when it failed, and `3` when it wa
 | `--public-url <origin>` | An https origin (a tunnel) that forwards to the receiver. Paths are not rewritten. |
 | `--listen <host:port>` | Where the receiver listens (default `127.0.0.1:0`) |
 | `--insecure-local-receiver` | A plain-http receiver. The run reports `overrides: ["insecure-local-receiver"]` and can never pass. |
-| `--trigger-tool <name>` / `--trigger-args <json>` | A tool whose call makes the server emit a matching event. Without it, the delivery checks (signature, `webhook-id`, `X-MCP-Subscription-Id`, content type, body size) report `could-not-run`. |
+| `--trigger-tool <name>` / `--trigger-args <json>` | A tool whose call makes the server emit a matching event. Without it or `--trigger-url`, the delivery checks (signature, `webhook-id`, `X-MCP-Subscription-Id`, content type, body size) report `could-not-run`. |
+| `--trigger-url <url>` | An http or https URL to POST once to make the server emit a matching event, for servers with no tool that does it. Cannot be combined with `--trigger-tool`. A URL with a username or password is rejected; use `--trigger-header` for auth. |
+| `--trigger-body <json>` | JSON object sent as the `--trigger-url` POST body (`content-type: application/json`), as inline JSON, `@file` or `-` for stdin. Default: an empty body. |
+| `--trigger-header "Name: value"` | A header for the `--trigger-url` request, in the same format as `--header`. Repeat it for several. Values are never printed, and a `content-type` header replaces the JSON default. |
 | `--wait-ms <ms>` | How long to wait for that delivery (default `5000`) |
 | `--checks <ids>` | Comma-separated check ids to run. The default is every check except `events-push-heartbeat`. |
 | `--heartbeat-wait-ms <ms>` | The wait window for `events-push-heartbeat` (default `65000`) |

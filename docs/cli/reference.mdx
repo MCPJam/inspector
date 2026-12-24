@@ -285,6 +285,7 @@ Streams journal entries as NDJSON on stdout, one per line: `{seq, kind, origin, 
 | `--listen <host:port>` | Webhook mode: where the local receiver listens (default `127.0.0.1:0`) |
 | `--public-url <url>` | Webhook mode: the `https` origin that forwards to the local receiver, such as a tunnel. Callback URLs are `<url>/i/<inbox>/s/<slot>`. |
 | `--insecure-local-receiver` | Webhook mode: accept a plain-`http` callback origin, defaulting to the receiver's own address. Non-conformant development mode that never counts as a conformance pass. |
+| `--secret-file <path>` | Webhook mode only: read the webhook secret from this file (one line: `whsec_` + base64 of 24 to 64 bytes). If the file is missing or empty, a new secret is generated and written there with mode `0600`. The secret is never printed. Use it with a gateway that verifies deliveries with its own secret, passing the gateway's URL as `--public-url`. |
 
 ### `events subscribe <name>`
 
@@ -321,7 +322,10 @@ Runs the profile-aware conformance checks. The result JSON goes to stdout and a 
 | `--public-url <origin>` | https origin that forwards to the receiver |
 | `--listen <host:port>` | Receiver address (default `127.0.0.1:0`) |
 | `--insecure-local-receiver` | Plain-http receiver. The run is labelled `insecure-local-receiver` and can never pass. |
-| `--trigger-tool <name>` / `--trigger-args <json>` | Tool that makes the server emit an event. Without it the delivery checks are `could-not-run`. |
+| `--trigger-tool <name>` / `--trigger-args <json>` | Tool that makes the server emit an event. Without it or `--trigger-url` the delivery checks are `could-not-run`. |
+| `--trigger-url <url>` | http(s) URL to POST once to make the server emit an event. Cannot be combined with `--trigger-tool`. |
+| `--trigger-body <json>` | JSON object body for the `--trigger-url` POST, as inline JSON, `@file` or `-` (default: empty body) |
+| `--trigger-header "Name: value"` | Header for the `--trigger-url` request (repeatable). Values are never printed. |
 | `--wait-ms <ms>` | Delivery wait after triggering (default `5000`) |
 | `--checks <ids>` | Comma-separated check ids (default: all except `events-push-heartbeat`) |
 | `--heartbeat-wait-ms <ms>` | `events-push-heartbeat` window (default `65000`) |

@@ -198,7 +198,7 @@ mcpjam events conformance \
   --trigger-tool add_comment --trigger-args '{"document_id":"doc_1","text":"hi"}'
 ```
 
-Without a receiver flag, the capability, list, poll and subscribe-refusal checks still run, and the webhook delivery checks report `could-not-run`. Without `--trigger-tool`, nothing causes a delivery, so the signature and header checks cannot run either. The run is then `incomplete` (exit `3`) rather than a pass.
+Without a receiver flag, the capability, list, poll and subscribe-refusal checks still run, and the webhook delivery checks report `could-not-run`. Without `--trigger-tool` (or `--trigger-url`, which POSTs to an endpoint that makes the server publish), nothing causes a delivery, so the signature and header checks cannot run either. The run is then `incomplete` (exit `3`) rather than a pass.
 
 [MCP Events in the CLI](/cli/events) covers every command: `list`, `poll`, `watch` in each delivery mode, `subscribe` and `unsubscribe` for a receiver you run yourself, `conformance`, and the error codes.
 
@@ -215,7 +215,7 @@ The ids in the right column are `mcpjam events conformance` checks. Run one with
 | `events/subscribe` rejects a plain `http` callback and a malformed secret | `events-subscribe-rejects-http-callback`, `events-subscribe-rejects-invalid-secret` |
 | Subscribing again with the same key refreshes instead of duplicating | `events-subscribe-idempotent` |
 | The server verifies the callback before it delivers | **Server reached MCPJam** in the webhook checklist; `events-receiver-consent` |
-| Every delivery is signed and carries `X-MCP-Subscription-Id` | **Subscription mismatch** flags in Occurrences; `events-delivery-signature`, `events-subscription-id-header` (need `--trigger-tool`) |
+| Every delivery is signed and carries `X-MCP-Subscription-Id` | **Subscription mismatch** flags in Occurrences; `events-delivery-signature`, `events-subscription-id-header` (need `--trigger-tool` or `--trigger-url`) |
 | `data` matches `payloadSchema` | **Occurrences**: deliveries that do not match are flagged **Quarantined** and run nothing |
 | Unsubscribing twice is harmless | `mcpjam events unsubscribe`; `events-unsubscribe-twice` |
 
