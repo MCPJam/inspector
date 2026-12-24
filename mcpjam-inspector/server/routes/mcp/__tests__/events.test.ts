@@ -17,7 +17,8 @@ import {
   type EventsFixtureHandle,
 } from "../../../../../sdk/tests/support/events-fixture.js";
 import * as hostedInbox from "../../../services/events/conformance-receiver.js";
-import { eventsConformanceBodySchema, executeHostedEventsConformance, executeLocalEventsConformance } from "../../shared/conformance-events.js";
+import { eventsConformanceBodySchema, executeHostedEventsConformance } from "../../shared/conformance-events.js";
+import { executeLocalEventsConformance } from "../conformance-events.js";
 import { openLocalConformanceReceiver } from "../../../services/events/local-conformance-receiver.js";
 import eventsConformanceLocal from "../conformance-events.js";
 import { createLocalEventsRouter } from "../events.js";
