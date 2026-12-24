@@ -1,3 +1,5 @@
+import { HOSTED_SUITE_DEADLINE_MS } from "../../../shared/conformance-timeout.js";
+import { withHostedDeadline } from "./hosted-deadline.js";
 import { conformanceStartLimitMessage } from "../../middleware/conformance-run-rate-limit.js";
 import { mockDialForRequest } from "./mock-dial.js";
 import { ConformanceDeadlineError, conformanceDeadlineFields } from "../shared/conformance-deadline.js";
@@ -57,7 +59,7 @@ import { principalKey } from "../../utils/request-principal.js";
 import { toBrowserOAuthResult } from "../../utils/oauth-conformance-browser-result.js";
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { tasksSdkFields } from "../../../shared/conformance-settings.js";
-import { makeFunctionReference } from "convex/server";
+import { consumeTaskStep, hostedTaskRecovery } from "./conformance-task-recovery.js";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
@@ -290,34 +292,6 @@ async function resolveHostedServerConfig(
   return httpConfig as MCPServerConfig;
 }
 
-/**
- * Bound a whole conformance run by wall-clock, not just its individual legs.
- * Losing the race rejects with a 504 so the route always answers inside the
- * hosted budget. Cancellable runs abort their active work at the same deadline.
- */
-async function withHostedDeadline<T>(
-  run: Promise<T>,
-  deadlineMs: number,
-  message: string,
-  controller?: AbortController
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const error = new WebRouteError(504, ErrorCode.TIMEOUT, message);
-      reject(error);
-      controller?.abort(error);
-    }, deadlineMs);
-  });
-  // Never leave the losing run as an unhandled rejection.
-  run.catch(() => {});
-  try {
-    return await Promise.race([run, deadline]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 function toWebError(error: unknown): WebRouteError {
   if (error instanceof WebRouteError) return error;
   if (error instanceof UnsupportedTransportError) {
@@ -378,12 +352,6 @@ conformanceWeb.post("/connection-check", async (c) =>
  * answering after two checks.
  */
 const HOSTED_CHECK_TIMEOUT_MS = 15_000;
-/**
- * Wall-clock ceiling for a protocol or apps run, under the proxy's 100 s
- * limit so the route answers with its own message instead of a bare 524.
- */
-const HOSTED_SUITE_DEADLINE_MS = 85_000;
-
 function suiteDeadlineMessage(suite: string): string {
   return `The ${suite} checks took longer than the ${
     HOSTED_SUITE_DEADLINE_MS / 1000
@@ -496,14 +464,21 @@ conformanceWeb.post("/tasks", async (c) =>
       authorizedConnectionId = id;
     });
     let budgetStartedAt = requestStartedAt;
+    let recovery: ReturnType<typeof hostedTaskRecovery> | undefined;
     let continuation = false;
     let parsed = parseWithSchema(tasksSchema, body);
     if (parsed.taskClaim) {
-      const client = createConvexClient(await getConvexBearerForRequest(c), c.req.raw.signal);
-      const claim = await client.mutation(makeFunctionReference<"mutation",{
-        projectId:string;serverId:string;runId:string;version:number;authorizedConnectionId:string|null;
-      },{request:string;remaining:number}|null>("conformanceTaskProgress:consume"),{
-        projectId:String(body.projectId),serverId:String(body.serverId),...parsed.taskClaim,authorizedConnectionId,
+      const bearer = await getConvexBearerForRequest(c);
+      const client = createConvexClient(bearer, c.req.raw.signal);
+      const identity = {
+        projectId: String(body.projectId),
+        serverId: String(body.serverId),
+        ...parsed.taskClaim,
+      };
+      const checkpointStep = !("command" in config) &&
+        body.accessScope !== "chat_v2" && !body.scenarioId;
+      const claim = await client.mutation(consumeTaskStep, {
+        ...identity, authorizedConnectionId, checkpointStep,
       });
       if (!claim) throw new WebRouteError(409,ErrorCode.VALIDATION_ERROR,"This Tasks step is no longer active.");
       // Convex already deducted authorization time. Compare both budgets
@@ -520,6 +495,11 @@ conformanceWeb.post("/tasks", async (c) =>
         runTimeoutSeconds: parsed.runTimeoutSeconds,
         remainingRunTimeoutMs: remaining,
       });
+      if (checkpointStep && claim.state && parsed.taskStep && parsed.checkIds) {
+        recovery = hostedTaskRecovery(
+          bearer, identity, claim.state, parsed.checkIds
+        );
+      }
       // Only a consumed, account-bound HTTP read can continue a task.
       // Stdio starts a process and the undeclared creation probe calls a tool.
       continuation = !!parsed.taskStep?.resume && !("command" in config) &&
@@ -548,10 +528,13 @@ conformanceWeb.post("/tasks", async (c) =>
       // Leave room for cleanup before the proxy closes this request.
       const requestBudget = bounded ? 90_000 : HOSTED_TASKS_DEADLINE_MS;
       const {result} = await withTasksDeadline(
-        signal => run(AbortSignal.any([signal, c.req.raw.signal])),
+        // Finish only the claimed step after disconnect. Future polls still
+        // require the browser to claim the next step.
+        signal => run(recovery ? signal : AbortSignal.any([signal, c.req.raw.signal])),
         Math.max(1, requestBudget - (Date.now() - requestStartedAt)),
         `Tasks conformance exceeded the hosted request budget (${requestBudget}ms)`,
       );
+      await recovery?.save(result);
       return { success: true, result };
     } catch (error) {
       if (error instanceof ConformanceDeadlineError)
@@ -789,7 +772,7 @@ import { createEventsConformanceWebRoute } from "./conformance-events.js";
 
 conformanceWeb.route(
   "/events",
-  createEventsConformanceWebRoute({ resolveHostedServerConfig, toWebError }),
+  createEventsConformanceWebRoute({ resolveHostedServerConfig }),
 );
 
 export default conformanceWeb;

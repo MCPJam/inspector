@@ -142,6 +142,7 @@ web.use("/shared/*", bearerAuthMiddleware, guestRateLimitMiddleware);
 // them would let `/oauth/start` spend the last slot and then 429 the callback,
 // stranding a session that can never finish. One run, one debit.
 for (const startsWork of [
+  "/conformance/events",
   "/conformance/protocol",
   "/conformance/apps",
   "/conformance/oauth/start",

@@ -1,9 +1,15 @@
+import { pinSuiteVersion } from "./conformance.js";
 import { z } from "zod";
+import { needsEventsReceiver } from "@/shared/conformance-events-input";
+import { openLocalConformanceReceiver } from "../../services/events/local-conformance-receiver.js";
+import { localEventsCallbackBase, resolveWebhookReceiver } from "../../services/events/receivers.js";
 import {
   EVENTS_CHECK_IDS,
+  eventsCheckInputsSchema,
   MCPClientManager,
+  MCP_PROTOCOL_VERSIONS,
+  withEphemeralClient,
   runEventsConformance,
-  startEventsConformanceReceiver,
   type EventsConformanceReceiverPort,
   type EventsConformanceResult,
   type EventsConformanceTargets,
@@ -119,7 +125,9 @@ const modeTargetSchema = z
   .strict();
 
 export const eventsConformanceBodySchema = z.object({
+  protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   profile: eventsProfileSchema.optional(),
+  checkInputs: eventsCheckInputsSchema.optional(),
   modes: z.array(z.enum(["webhook", "poll", "push"])).optional(),
   targets: z
     .object({
@@ -137,12 +145,17 @@ export const eventsConformanceBodySchema = z.object({
   pushHeartbeatWaitMs: z.number().int().positive().max(120_000).optional(),
   cleanupTimeoutMs: z.number().int().positive().max(30_000).optional(),
   publicOrigin: z.string().url().optional(),
-  listenHost: z.string().min(1).optional(),
-  listenPort: z.number().int().min(0).max(65535).optional(),
   insecureLocalReceiver: z.boolean().optional(),
+}).refine(body => !body.checkInputs || (!body.targets && !body.eventArguments), {
+  message: "Use either checkInputs or legacy targets and eventArguments.",
 });
 
 export type EventsConformanceBody = z.infer<typeof eventsConformanceBodySchema>;
+
+function requiresInbox(body: EventsConformanceBody, ids = resolveSelectedCheckIds(body)) {
+  return needsEventsReceiver((ids ?? EVENTS_CHECK_IDS).filter(id =>
+    !body.checkInputs || body.checkInputs[id]?.eventName.trim()));
+}
 
 export interface ExecuteHostedEventsConformanceArgs {
   serverConfig: MCPServerConfig;
@@ -150,12 +163,15 @@ export interface ExecuteHostedEventsConformanceArgs {
   signal?: AbortSignal;
   triggerFetch: typeof fetch;
   mcpFetch?: typeof fetch;
+  beforeTrigger?: () => Promise<void>;
+  onCheckComplete?: (partial: EventsConformanceResult) => Promise<void>;
 }
 
 export async function executeHostedEventsConformance(
   args: ExecuteHostedEventsConformanceArgs,
 ): Promise<EventsConformanceResult> {
-  const receiver = isHostedEventsConformanceReceiverConfigured()
+  const resolvedCheckIds = resolveSelectedCheckIds(args.body);
+  const receiver = requiresInbox(args.body, resolvedCheckIds) && isHostedEventsConformanceReceiverConfigured()
     ? createHostedEventsConformanceReceiver()
     : undefined;
   const manager = new MCPClientManager(
@@ -170,16 +186,19 @@ export async function executeHostedEventsConformance(
     args.mcpFetch && "url" in args.serverConfig && !args.serverConfig.baseFetch
       ? { ...args.serverConfig, baseFetch: args.mcpFetch }
       : args.serverConfig;
-  const resolvedCheckIds = resolveSelectedCheckIds(args.body);
 
   try {
-    await manager.connectToServer(serverId, guardedServerConfig);
+    await manager.connectToServer(serverId, pinSuiteVersion(guardedServerConfig, args.body.protocolVersion));
+    if (args.body.protocolVersion && manager.getNegotiatedProtocolVersion(serverId) !== args.body.protocolVersion) {
+      throw new Error("The Events connection did not negotiate the selected protocol version.");
+    }
     return await runEventsConformance({
       __suppressTelemetry: true,
       manager,
       serverId,
       profile: normalizeEventsProfile(args.body.profile),
       ...(receiver ? { receiver } : {}),
+      ...(args.body.checkInputs ? {checkInputs:args.body.checkInputs} : {}),
       ...(args.body.targets
         ? { targets: args.body.targets as EventsConformanceTargets }
         : {}),
@@ -198,6 +217,8 @@ export async function executeHostedEventsConformance(
         : {}),
       ...(args.signal ? { signal: args.signal } : {}),
       triggerFetch: args.triggerFetch,
+      beforeTrigger: args.beforeTrigger,
+      onCheckComplete: args.onCheckComplete,
     });
   } finally {
     await manager.disconnectAllServers().catch((error) => {
@@ -215,6 +236,8 @@ export async function executeHostedEventsConformance(
   }
 }
 
+export class InvalidEventsReceiverError extends Error {}
+
 export interface ExecuteLocalEventsConformanceArgs {
   manager: MCPClientManager;
   serverId: string;
@@ -225,26 +248,29 @@ export interface ExecuteLocalEventsConformanceArgs {
 export async function executeLocalEventsConformance(
   args: ExecuteLocalEventsConformanceArgs,
 ): Promise<EventsConformanceResult> {
-  let receiver:
-    | (EventsConformanceReceiverPort & { close(): Promise<void> })
-    | undefined;
-  try {
-    if (args.body.publicOrigin || args.body.insecureLocalReceiver) {
-      receiver = await startEventsConformanceReceiver({
-        host: args.body.listenHost ?? "127.0.0.1",
-        port: args.body.listenPort ?? 0,
-        ...(args.body.publicOrigin
-          ? { publicOrigin: args.body.publicOrigin }
-          : {}),
-      });
+  const { publicOrigin, insecureLocalReceiver } = args.body;
+  const resolvedCheckIds = resolveSelectedCheckIds(args.body);
+  let receiver: EventsConformanceReceiverPort | undefined;
+  if ((publicOrigin || insecureLocalReceiver) && requiresInbox(args.body, resolvedCheckIds)) {
+    const resolved = resolveWebhookReceiver(
+      publicOrigin ? { kind: "custom", baseUrl: publicOrigin } : { kind: "local" },
+      localEventsCallbackBase(),
+      args.serverId,
+    );
+    if ("reason" in resolved) throw new InvalidEventsReceiverError(resolved.reason);
+    if (resolved.receiver.insecure && !insecureLocalReceiver) {
+      throw new InvalidEventsReceiverError("Allow plain HTTP for this run or use an HTTPS callback.");
     }
-    const resolvedCheckIds = resolveSelectedCheckIds(args.body);
-    return await runEventsConformance({
+    receiver = openLocalConformanceReceiver(args.manager, args.serverId, resolved.receiver.callbackBase);
+  }
+  try {
+    const run = (manager: MCPClientManager, serverId: string) => runEventsConformance({
       __suppressTelemetry: true,
-      manager: args.manager,
-      serverId: args.serverId,
+      manager,
+      serverId,
       profile: normalizeEventsProfile(args.body.profile),
       ...(receiver ? { receiver } : {}),
+      ...(args.body.checkInputs ? {checkInputs:args.body.checkInputs} : {}),
       ...(args.body.targets
         ? { targets: args.body.targets as EventsConformanceTargets }
         : {}),
@@ -263,6 +289,22 @@ export async function executeLocalEventsConformance(
         : {}),
       ...(args.signal ? { signal: args.signal } : {}),
     });
+    const pin = args.body.protocolVersion;
+    if (!pin || args.manager.getNegotiatedProtocolVersion(args.serverId) === pin) {
+      return await run(args.manager, args.serverId);
+    }
+    const config = args.manager.getServerConfig(args.serverId);
+    if (!config) throw new Error("Reconnect the server before running Events.");
+    return await withEphemeralClient(
+      { ...pinSuiteVersion(config, pin), supportedProtocolVersions: [pin] },
+      async (manager, serverId) => {
+        if (manager.getNegotiatedProtocolVersion(serverId) !== pin) {
+          throw new Error("The Events connection did not negotiate the selected protocol version.");
+        }
+        return run(manager, serverId);
+      },
+      { signal: args.signal },
+    );
   } finally {
     if (receiver) {
       await receiver.close().catch((error) => {

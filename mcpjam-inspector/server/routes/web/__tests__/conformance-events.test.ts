@@ -1,0 +1,169 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { createEventsConformanceWebRoute } from "../conformance-events.js";
+import { DRAFT_PROFILE_ID } from "@mcpjam/sdk/events";
+import { getFunctionName } from "convex/server";
+import { executeHostedEventsConformance } from "../../shared/conformance-events.js";
+
+vi.mock("../../../utils/conformance-events-rollout.js", () => ({
+  resolveConformanceEventsRollout: (...args: unknown[]) => enabled(...args),
+}));
+vi.mock("../../shared/conformance-events.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../shared/conformance-events.js")
+  >()),
+  executeHostedEventsConformance: vi.fn(),
+}));
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+const { mutation, action, authorized, enabled } = vi.hoisted(() => ({
+  mutation: vi.fn(),
+  action: vi.fn(),
+  authorized: vi.fn(),
+  enabled: vi.fn(),
+}));
+vi.mock("../../../services/evals/route-helpers.js", () => ({
+  createConvexClient: () => ({ mutation, action }),
+}));
+vi.mock("../../../utils/v1-convex-token.js", async (original) => ({
+  ...(await original<typeof import("../../../utils/v1-convex-token.js")>()),
+  getBackgroundRunBearerForRequest: async () => async () => "renewed",
+}));
+vi.mock("../auth.js", async (original) => ({
+  ...(await original<typeof import("../auth.js")>()),
+  authorizeServerAs: authorized,
+}));
+const execute = vi.mocked(executeHostedEventsConformance);
+const launchId = "0c617d85-9d63-4164-885e-2a0bef3d124d";
+function setup() {
+  vi.useFakeTimers();
+  enabled.mockResolvedValue(true);
+  const url = "https://test.example/mcp";
+  authorized.mockResolvedValue({
+    oauthCredentialId: "account",
+    oauthAccessToken: "renewed",
+    serverConfig: { url },
+  });
+  let started = false;
+  let stopped = false;
+  mutation.mockImplementation(async (ref) => {
+    if (getFunctionName(ref) === "conformanceRuns:startRun") {
+      const reused = started;
+      started = true;
+      return { runId: "shared", reused };
+    }
+    return stopped ? { ok: false, error: "terminal" } : { ok: true };
+  });
+  const route = createEventsConformanceWebRoute({
+    resolveHostedServerConfig: async (_c, _t, _b, setAccount) => {
+      setAccount("account");
+      return { url };
+    },
+  });
+  const request = (signal?: AbortSignal, overrides = {}) =>
+    route.request("/", {
+      method: "POST",
+      signal,
+      headers: {
+        authorization: "Bearer test",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        launchId,
+        projectId: "project",
+        serverId: "server",
+        otherSuites: ["protocol"],
+        checkIds: ["events-poll-delivery"],
+        checkInputs: {},
+        ...overrides,
+      }),
+    });
+  return {
+    request,
+    stop: () => {
+      stopped = true;
+    },
+  };
+}
+
+it("returns a shared receipt, survives disconnect beyond five minutes, and deduplicates replay", async () => {
+  const { request, stop } = setup();
+  execute.mockImplementationOnce(
+    ({ signal }) =>
+      new Promise((_, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      ),
+  );
+  const controller = new AbortController();
+  const response = await request(controller.signal);
+  expect(await response.json()).toMatchObject({
+    runId: "shared",
+    reused: false,
+  });
+  controller.abort();
+  expect(await (await request()).json()).toMatchObject({
+    runId: "shared",
+    reused: true,
+  });
+  await vi.advanceTimersByTimeAsync(321000);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(mutation.mock.calls[0][1]).toMatchObject({
+    requestedSuites: ["protocol", "events"],
+    backgroundEvents: true,
+  });
+  expect(mutation.mock.calls.filter(([, args]) => args.events)).toHaveLength(
+    16,
+  );
+  const job = execute.mock.calls[0][0];
+  expect(job.signal?.aborted).toBe(false);
+  await job.beforeTrigger!();
+  expect(authorized).toHaveBeenCalledWith(
+    expect.anything(),
+    "renewed",
+    "project",
+    "server",
+    expect.objectContaining({ connectionId: "account" }),
+  );
+  stop();
+  await expect(job.beforeTrigger!()).rejects.toThrow();
+  expect(job.signal?.aborted).toBe(true);
+});
+
+it("persists a checkpoint before marking an interrupted job incomplete", async () => {
+  const { request } = setup();
+  execute.mockImplementationOnce(async (job) => {
+    await job.onCheckComplete!({
+      profile: DRAFT_PROFILE_ID,
+      outcome: "passed",
+      passed: true,
+      summary: { passed: 0, failed: 0, warned: 0, skipped: 0 },
+      durationMs: 100,
+      checks: [],
+      target: "server",
+      overrides: [],
+    });
+    throw new Error("interrupted");
+  });
+  await request();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(action.mock.calls.map(([, args]) => args.status)).toEqual([
+    "running",
+    "running",
+  ]);
+  expect(getFunctionName(mutation.mock.calls.at(-1)![0])).toBe(
+    "conformanceRuns:cancelRun",
+  );
+});
+
+it("refuses push and disabled launches before starting a run", async () => {
+  const { request } = setup();
+  expect(
+    (await request(undefined, { checkIds: ["events-push-delivery"] })).status,
+  ).toBe(400);
+  enabled.mockResolvedValue(false);
+  expect((await request()).status).toBe(403);
+  expect(mutation).not.toHaveBeenCalled();
+});

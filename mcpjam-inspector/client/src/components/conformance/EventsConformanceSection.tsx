@@ -230,8 +230,6 @@ export function EventsConformanceSection({
       buildSavedEventsInput({
         profile,
         modes,
-        publicOrigin,
-        parsedPort,
       }),
     );
     setRunning(true);

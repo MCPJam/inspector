@@ -777,8 +777,10 @@ export function probesAfterRun(
     .insufficientScopeProbe;
   const uiToolProbe = (uiToolResultCheckRuns(picked?.apps) ? draft : saved)
     .uiToolResultProbe;
+  const eventsInput = draft.eventsInput ?? saved.eventsInput;
   return {
     ...shared,
+    ...(eventsInput ? { eventsInput } : {}),
     ...(draft.tasksOverrides ? { tasksOverrides: draft.tasksOverrides } : {}),
     ...ownInputProbeFields(ownInputProbes),
     ...(Object.keys(promptOverrides).length > 0

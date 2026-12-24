@@ -28,6 +28,7 @@ export interface ModeDraft {
   triggerKind: TriggerKind;
   triggerToolName: string;
   triggerToolArgsJson: string;
+  replacingPost?: string;
   triggerUrl: string;
   triggerUrlBodyJson: string;
   triggerHeaders: HeaderDraft[];
@@ -134,11 +135,7 @@ export function parseOptionalDelayMs(
   const trimmed = raw.trim();
   if (!trimmed) return { ok: true, value: undefined };
   const parsed = Number(trimmed);
-  if (
-    !Number.isInteger(parsed) ||
-    parsed < 0 ||
-    parsed > 300_000
-  ) {
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 300_000) {
     return {
       ok: false,
       error: `${fieldLabel} must be a whole number from 0 to 300000 ms. Update it before starting.`,
@@ -154,11 +151,7 @@ export function parseOptionalWaitMs(
   const trimmed = raw.trim();
   if (!trimmed) return { ok: true, value: undefined };
   const parsed = Number(trimmed);
-  if (
-    !Number.isInteger(parsed) ||
-    parsed < 100 ||
-    parsed > 300_000
-  ) {
+  if (!Number.isInteger(parsed) || parsed < 100 || parsed > 300_000) {
     return {
       ok: false,
       error: `${fieldLabel} must be a whole number from 100 to 300000 ms. Update it before starting.`,
@@ -167,7 +160,7 @@ export function parseOptionalWaitMs(
   return { ok: true, value: parsed };
 }
 
-function defaultModeDraft(
+export function defaultModeDraft(
   enabled: boolean,
   savedMode: EventsConformanceModeInput | undefined,
   legacyTrigger: EventsConformanceTriggerInput | undefined,
@@ -186,8 +179,8 @@ function defaultModeDraft(
     triggerKind,
     triggerToolName: trigger?.toolName ?? "",
     triggerToolArgsJson: formatOptionalJson(trigger?.toolArguments),
-    triggerUrl: trigger?.url ?? "",
-    triggerUrlBodyJson: formatOptionalJson(trigger?.urlBody),
+    triggerUrl: "",
+    triggerUrlBodyJson: "",
     triggerHeaders: [],
     triggerDelayMs:
       trigger?.delayMs && trigger.delayMs > 0 ? String(trigger.delayMs) : "",
@@ -264,7 +257,7 @@ function buildModeTriggerStrict(
   }
 
   const url = draft.triggerUrl.trim();
-  if (!url) {
+  if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) {
     return {
       ok: false,
       error: `${label} trigger needs an HTTP POST URL. Enter a URL or switch trigger mode.`,
@@ -300,10 +293,12 @@ function buildModeTriggerStrict(
  */
 export function buildEventsModeTargets({
   activeModes,
+  triggerModes = activeModes,
   modes,
   catalog,
 }: {
   activeModes: readonly DeliveryModeKey[];
+  triggerModes?: readonly DeliveryModeKey[];
   modes: Record<DeliveryModeKey, ModeDraft>;
   catalog?: readonly EventsCatalogEntryLike[];
 }):
@@ -315,8 +310,19 @@ export function buildEventsModeTargets({
   for (const mode of activeModes) {
     const draft = modes[mode];
     const label = MODE_LABELS[mode];
-    const parsedArgs = parseJsonObject(draft.argumentsJson, `${label} arguments`);
+    const parsedArgs = parseJsonObject(
+      draft.argumentsJson,
+      `${label} arguments`,
+    );
     if (!parsedArgs.ok) return parsedArgs;
+
+    if (!triggerModes.includes(mode)) {
+      targets[mode] = {
+        eventName: draft.eventName.trim(),
+        ...(parsedArgs.value ? { arguments: parsedArgs.value } : {}),
+      };
+      continue;
+    }
 
     const triggerResult = buildModeTriggerStrict(mode, draft);
     if (!triggerResult.ok) return triggerResult;
@@ -331,7 +337,7 @@ export function buildEventsModeTargets({
     const resolvedName =
       trimmedName ||
       (catalog
-        ? resolveAutoEventForMode(catalog, mode, parsedArgs.value)?.name ?? ""
+        ? (resolveAutoEventForMode(catalog, mode, parsedArgs.value)?.name ?? "")
         : "");
 
     const target: EventsConformanceModeTarget = {
@@ -372,7 +378,9 @@ export function buildPreviewModeTargets({
     const trimmedName = draft.eventName.trim();
     const resolvedName =
       trimmedName ||
-      (catalog ? resolveAutoEventForMode(catalog, mode, args)?.name ?? "" : "");
+      (catalog
+        ? (resolveAutoEventForMode(catalog, mode, args)?.name ?? "")
+        : "");
 
     const parsedDelay = parseOptionalDelayMs(draft.triggerDelayMs, "delay");
     const delayMs = parsedDelay.ok ? parsedDelay.value : undefined;
@@ -419,60 +427,65 @@ export function buildPreviewModeTargets({
 /** Build the non-secret EventsConformanceInput payload (custom headers are never saved). */
 export function buildSavedEventsInput(draft: {
   profile: EventsConformanceProfileInput;
+  selectedModes?: readonly DeliveryModeKey[];
   modes: Record<DeliveryModeKey, ModeDraft>;
-  publicOrigin: string;
-  parsedPort: number | undefined;
 }): EventsConformanceInput {
   const savedModes: NonNullable<EventsConformanceInput["modes"]> = {};
   for (const mode of ALL_MODES) {
     const modeDraft = draft.modes[mode];
-    const parsedArgs = parseJsonObject(
-      modeDraft.argumentsJson,
-      `${MODE_LABELS[mode]} arguments`,
-    );
-    const parsedToolArgs = parseJsonObject(
-      modeDraft.triggerToolArgsJson,
-      `${MODE_LABELS[mode]} tool arguments`,
-    );
-    const parsedDelay = parseOptionalDelayMs(
-      modeDraft.triggerDelayMs,
-      `${MODE_LABELS[mode]} trigger delay`,
-    );
-    const parsedWait = parseOptionalWaitMs(
-      modeDraft.waitForEventMs,
-      `${MODE_LABELS[mode]} event wait timeout`,
-    );
-    savedModes[mode] = {
-      enabled: modeDraft.enabled,
-      ...(modeDraft.eventName.trim()
-        ? { eventName: modeDraft.eventName.trim() }
-        : {}),
-      ...(parsedArgs.ok && parsedArgs.value
-        ? { arguments: parsedArgs.value }
-        : {}),
-      trigger: {
-        kind: modeDraft.triggerKind,
-        ...(modeDraft.triggerKind === "tool" && modeDraft.triggerToolName.trim()
-          ? { toolName: modeDraft.triggerToolName.trim() }
-          : {}),
-        ...(modeDraft.triggerKind === "tool" && parsedToolArgs.ok && parsedToolArgs.value
-          ? { toolArguments: parsedToolArgs.value }
-          : {}),
-        ...(parsedDelay.ok && parsedDelay.value !== undefined
-          ? { delayMs: parsedDelay.value }
-          : {}),
-      },
-      ...(parsedWait.ok && parsedWait.value !== undefined
-        ? { waitForEventMs: parsedWait.value }
-        : {}),
-    };
+    savedModes[mode] = savedCheckDraft(mode, {
+      ...modeDraft,
+      enabled: draft.selectedModes?.includes(mode) ?? modeDraft.enabled,
+    });
   }
   return {
     profile: draft.profile,
     modes: savedModes,
-    ...(draft.publicOrigin.trim()
-      ? { publicOrigin: draft.publicOrigin.trim() }
+  };
+}
+
+export function savedCheckDraft(
+  mode: DeliveryModeKey,
+  modeDraft: ModeDraft,
+): EventsConformanceModeInput {
+  const parsedArgs = parseJsonObject(
+    modeDraft.argumentsJson,
+    `${MODE_LABELS[mode]} arguments`,
+  );
+  const parsedToolArgs = parseJsonObject(
+    modeDraft.triggerToolArgsJson,
+    `${MODE_LABELS[mode]} tool arguments`,
+  );
+  const parsedDelay = parseOptionalDelayMs(
+    modeDraft.triggerDelayMs,
+    `${MODE_LABELS[mode]} trigger delay`,
+  );
+  const parsedWait = parseOptionalWaitMs(
+    modeDraft.waitForEventMs,
+    `${MODE_LABELS[mode]} event wait timeout`,
+  );
+  return {
+    enabled: modeDraft.enabled,
+    ...(modeDraft.eventName.trim()
+      ? { eventName: modeDraft.eventName.trim() }
       : {}),
-    ...(draft.parsedPort !== undefined ? { listenPort: draft.parsedPort } : {}),
+    ...(parsedArgs.ok && parsedArgs.value
+      ? { arguments: parsedArgs.value }
+      : {}),
+    trigger: {
+      kind: modeDraft.triggerKind,
+      ...(modeDraft.triggerKind === "tool" && modeDraft.triggerToolName.trim()
+        ? { toolName: modeDraft.triggerToolName.trim() }
+        : {}),
+      ...(modeDraft.triggerKind === "tool" && parsedToolArgs.ok && parsedToolArgs.value
+        ? { toolArguments: parsedToolArgs.value }
+        : {}),
+      ...(parsedDelay.ok && parsedDelay.value !== undefined
+        ? { delayMs: parsedDelay.value }
+        : {}),
+    },
+    ...(parsedWait.ok && parsedWait.value !== undefined
+      ? { waitForEventMs: parsedWait.value }
+      : {}),
   };
 }
