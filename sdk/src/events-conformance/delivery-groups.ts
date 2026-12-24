@@ -30,6 +30,7 @@ import type {
   EventsConformanceTriggerJournalEntry,
 } from "./types.js";
 import {
+  keepWebhookActive,
   gradeWebhookDelivery,
   type MainWebhookState,
   type WebhookProbeContext,
@@ -266,6 +267,9 @@ export async function runDeliveryGroups(
       }
     }
 
+    const stopRefresh = readyModes.includes("webhook") && mainWebhookState
+      ? keepWebhookActive(webhookCtx, mainWebhookState)
+      : undefined;
     try {
       if (readyModes.length === 0) {
         entry.status = "cancelled";
@@ -352,6 +356,10 @@ export async function runDeliveryGroups(
             deadlineMs: webhookDeadlineMs,
             signal,
           });
+          const refreshed = await stopRefresh?.();
+          if (refreshed === false && watched.status === "timeout") {
+            triggerDetails.refreshFailed = true;
+          }
           const evidence = gradeWebhookDelivery(
             webhookCtx,
             mainWebhookState,
@@ -463,6 +471,7 @@ export async function runDeliveryGroups(
         })(),
       ]);
     } finally {
+      await stopRefresh?.();
       if (pushListener) {
         const listenerToClose = pushListener;
         const errs = await runBoundedCleanup(

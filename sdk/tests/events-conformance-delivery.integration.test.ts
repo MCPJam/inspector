@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 import {
   previewEventsConformanceActions,
@@ -52,6 +52,32 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     });
     return { fixture, receiver, manager };
   }
+
+  it("renews a short webhook grant without repeating the delayed tool", async () => {
+    const onToolCall = vi.fn(async () => {});
+    const { manager, receiver } = await setup({ maxTtlMs: 1200, onToolCall });
+    const subscribe = vi.spyOn(manager, "subscribeServerEvents");
+    const result = await runEventsConformance({
+      manager, serverId: "srv", receiver, profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-delivery-signature"],
+      checkInputs: {
+        "events-delivery-signature": {
+          eventName: "comment.created", arguments: { document_id: "doc-1" },
+          trigger: {
+            kind: "tool", toolName: "publish_event", delayMs: 1550,
+            arguments: { name: "comment.created", data: { document_id: "doc-1" } },
+          },
+        },
+      },
+      waitForEventMs: 1500,
+    });
+    expect(result.outcome).toBe("passed");
+    expect(onToolCall).toHaveBeenCalledTimes(1);
+    expect(subscribe.mock.calls.length).toBeGreaterThan(1);
+    for (const [, request] of subscribe.mock.calls) {
+      expect(request).toEqual(subscribe.mock.calls[0]![1]);
+    }
+  });
 
   it("keeps two webhook checks independent, even for identical actions", async () => {
     let calls = 0;

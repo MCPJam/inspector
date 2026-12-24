@@ -14,7 +14,8 @@ import type {
 import { generateWebhookSecret } from "../mcp-client-manager/events-ext.js";
 import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
 import type { EventsProfile } from "../events/profiles.js";
-import type { watchWebhookDelivery } from "./delivery-watchers.js";
+import { computeRefreshAt } from "../events/coordinator-policy.js";
+import { sleepWithSignal, type watchWebhookDelivery } from "./delivery-watchers.js";
 import type { EventsConformanceReceiverPort, ReceiverObservation } from "./receiver.js";
 import type {
   EventsCheckId,
@@ -75,13 +76,16 @@ function errorCode(error: unknown): number | undefined {
   return typeof code === "number" ? code : undefined;
 }
 
+const REQUESTED_TTL_MS = 60 * 60 * 1000;
+
 async function subscribe(
   ctx: WebhookProbeContext,
   descriptor: EventDescriptorWire,
   args: Record<string, unknown>,
   url: string,
   secret: string,
-  ttlMs: number | null | undefined
+  ttlMs: number | null | undefined,
+  options?: Parameters<MCPClientManager["subscribeServerEvents"]>[2]
 ): Promise<EventsSubscribeResultWire> {
   return ctx.manager.subscribeServerEvents(ctx.serverId, {
     name: descriptor.name,
@@ -89,7 +93,7 @@ async function subscribe(
     delivery: { url, secret },
     cursor: null,
     ...(ttlMs !== undefined ? { ttlMs } : {}),
-  });
+  }, options);
 }
 
 async function allocate(
@@ -257,7 +261,7 @@ export async function runWebhookSetupAndStaticProbes(
   }
 
   const main = await allocate(ctx, rx);
-  const requestedTtl = 60 * 60 * 1000;
+  const requestedTtl = REQUESTED_TTL_MS;
   let first: EventsSubscribeResultWire;
   let accepted = false;
   const subscribedAt = Date.now();
@@ -403,6 +407,37 @@ export async function runWebhookSetupAndStaticProbes(
   };
 }
 
+/** Keep the same slot alive through trigger delays and the delivery wait.
+ * Join any in-flight refresh before cleanup so it cannot undo unsubscribe. */
+export function keepWebhookActive(ctx: WebhookProbeContext, state: MainWebhookState) {
+  const stop = new AbortController();
+  const signal = ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal;
+  const refresh = async () => {
+    while (!signal.aborted && state.subscription.refreshBefore) {
+      const now = Date.now();
+      const expiry = Date.parse(state.subscription.refreshBefore);
+      if (!Number.isFinite(expiry) || expiry <= now) return false;
+      const due = computeRefreshAt({ now, refreshBefore: expiry, healthCheckIntervalMs: 0 });
+      // A server controls the expiry. Never let a tiny grant create a tight loop.
+      if (!(await sleepWithSignal(Math.max(500, due - now), signal))) break;
+      const next = await subscribe(
+        ctx, state.target.descriptor, state.target.arguments,
+        state.callbackUrl, state.secret, REQUESTED_TTL_MS,
+        { timeout: 5_000, signal: ctx.signal }
+      );
+      if (next.id !== state.subscription.id) return false;
+      state.subscription = next;
+    }
+    return true;
+  };
+  // The RPC error can contain the webhook secret. Only report a safe reason.
+  const done = refresh().catch(() => false);
+  return () => {
+    stop.abort();
+    return done;
+  };
+}
+
 export function gradeWebhookDelivery(
   ctx: WebhookProbeContext,
   state: MainWebhookState,
@@ -421,7 +456,9 @@ export function gradeWebhookDelivery(
         ? "run cancelled before webhook delivery arrived"
         : triggerDetails.triggerUncertain
           ? `no event delivery arrived in time (trigger outcome uncertain: ${String(triggerDetails.triggerNote ?? "unknown")})`
-          : "no event delivery arrived in time";
+          : triggerDetails.refreshFailed
+            ? "The webhook subscription could not be renewed before delivery."
+            : "no event delivery arrived in time";
     ctx.skipAll(ctx.webhookDeliveryChecks, reason, "could-not-run", {
       mode: "webhook",
       eventName: state.target.descriptor.name,
