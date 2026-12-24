@@ -425,6 +425,7 @@ export interface WebhookDeliveryWatchResult {
 export async function watchWebhookDelivery(args: {
   receiver: EventsConformanceReceiverPort;
   slotId: string;
+  eventName?: string;
   baselineObservationCount: number;
   baselineRejectionCount: number;
   deadlineMs: number;
@@ -443,7 +444,7 @@ export async function watchWebhookDelivery(args: {
     const all = await receiver.getObservations(slotId);
     return all
       .slice(baselineObservationCount)
-      .find((o) => o.bodyKind === "event");
+      .find((o) => o.bodyKind === "event" && (args.eventName === undefined || o.eventName === args.eventName));
   };
 
   const pollIntervalMs = Math.max(50, receiver.pollIntervalMs ?? 50);
