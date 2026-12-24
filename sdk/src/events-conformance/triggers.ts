@@ -125,7 +125,7 @@ export function describeTriggerLabel(
   }
 }
 
-function checkedDelay(trigger: ResolvedConformanceTrigger): number {
+export function checkedDelay(trigger: ResolvedConformanceTrigger): number {
   if (trigger.kind !== "tool" && trigger.kind !== "url") return 0;
   const delay = trigger.delayMs ?? 0;
   if (!Number.isSafeInteger(delay) || delay < 0 || delay > 300_000) {
@@ -312,6 +312,7 @@ export async function executeConformanceTrigger(args: {
   entry: EventsConformanceTriggerJournalEntry;
   manager: MCPClientManager;
   serverId: string;
+  beforeTrigger?: () => Promise<void>;
   triggerFetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<void> {
@@ -331,6 +332,11 @@ export async function executeConformanceTrigger(args: {
       entry.status = "cancelled";
       return;
     }
+  }
+  await args.beforeTrigger?.();
+  if (signal?.aborted) {
+    entry.status = "cancelled";
+    return;
   }
   entry.startedAt = Date.now();
   entry.status = "started";

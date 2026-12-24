@@ -1444,6 +1444,7 @@ export {
 // Server feature model for the server canvas (KES-886). Browser-safe.
 export * from "./server-features/index.js";
 
+export { EVENTS_CHECK_CATALOG, planEventsChecks } from "./events-conformance/catalog.js";
 // Pure Events conformance action preview & auto-selection (browser-safe).
 export {
   previewEventsConformanceActions,

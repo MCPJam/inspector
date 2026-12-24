@@ -30,6 +30,7 @@ import type {
   EventsConformanceTriggerJournalEntry,
 } from "./types.js";
 import {
+  keepWebhookActive,
   gradeWebhookDelivery,
   type MainWebhookState,
   type WebhookProbeContext,
@@ -56,6 +57,7 @@ export interface RunDeliveryGroupsParams {
   waitForEventMs: number;
   cleanupTimeoutMs: number;
   signal?: AbortSignal;
+  beforeTrigger?: () => Promise<void>;
   triggerFetch?: typeof fetch;
   onProgress?: (event: EventsConformanceProgressEvent) => void;
   triggerJournal: EventsConformanceTriggerJournalEntry[];
@@ -199,12 +201,15 @@ export async function runDeliveryGroups(
 
     let pollListener: PreparedPollListener | undefined;
     let pushListener: PreparedPushListener | undefined;
+    let baselineSequence: number | undefined;
     let webhookBaselineObs = 0;
     let webhookBaselineRej = 0;
     const readyModes: DeliveryMode[] = [];
 
     if (group.modes.includes("webhook") && mainWebhookState && receiver) {
-      webhookBaselineObs = (await receiver.getObservations(mainWebhookState.slotId)).length;
+      const baseline = await receiver.getObservations(mainWebhookState.slotId);
+      webhookBaselineObs = baseline.length;
+      baselineSequence = baseline.at(-1)?.seq ?? (receiver.waitForObservation && !baseline.length ? 0 : undefined);
       webhookBaselineRej = (await receiver.getRejections(mainWebhookState.slotId)).length;
       readyModes.push("webhook");
     }
@@ -262,6 +267,9 @@ export async function runDeliveryGroups(
       }
     }
 
+    const stopRefresh = readyModes.includes("webhook") && mainWebhookState
+      ? keepWebhookActive(webhookCtx, mainWebhookState)
+      : undefined;
     try {
       if (readyModes.length === 0) {
         entry.status = "cancelled";
@@ -301,6 +309,7 @@ export async function runDeliveryGroups(
         entry,
         manager,
         serverId,
+        beforeTrigger: params.beforeTrigger,
         triggerFetch,
         signal,
       });
@@ -342,11 +351,16 @@ export async function runDeliveryGroups(
             receiver,
             slotId: mainWebhookState.slotId,
             eventName: mainWebhookState.target.descriptor.name,
+            ...(baselineSequence !== undefined ? { baselineSequence } : {}),
             baselineObservationCount: webhookBaselineObs,
             baselineRejectionCount: webhookBaselineRej,
             deadlineMs: webhookDeadlineMs,
             signal,
           });
+          const refreshed = await stopRefresh?.();
+          if (refreshed === false && watched.status === "timeout") {
+            triggerDetails.refreshFailed = true;
+          }
           const evidence = gradeWebhookDelivery(
             webhookCtx,
             mainWebhookState,
@@ -458,6 +472,7 @@ export async function runDeliveryGroups(
         })(),
       ]);
     } finally {
+      await stopRefresh?.();
       if (pushListener) {
         const listenerToClose = pushListener;
         const errs = await runBoundedCleanup(

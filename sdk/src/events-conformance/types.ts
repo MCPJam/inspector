@@ -219,18 +219,22 @@ export interface EventsConformanceResult {
   /** The negotiated protocol version the checks ran on. */
   protocolVersion?: string;
   outcome: ConformanceRunOutcome;
-  /** True only when `outcome` is `"passed"` and no override was in effect. */
+  /** True when the selected checks establish a passing result. */
   passed: boolean;
-  /**
-   * Labelled development overrides in effect. Any override makes the run
-   * non-conformant by construction: `passed` is false and the outcome is at
-   * best `incomplete`.
-   */
+  /** Local development settings for context. Only checks affect the grade. */
   overrides: Array<"insecure-local-receiver">;
   checks: EventsCheckResult[];
   summary: { passed: number; failed: number; warned: number; skipped: number };
   target: string;
   durationMs: number;
+  /** Independent per-check evidence. Legacy runs keep their mode-keyed fields. */
+  httpCallbackAccepted?: boolean;
+  byCheck?: Partial<Record<EventsCheckId, {
+    eventName: string;
+    mode: DeliveryMode;
+    trigger?: EventsConformanceTriggerJournalEntry;
+    delivery?: EventsConformanceDeliveryEvidence;
+  }>>;
   /** Selected event per delivery mode for this run. */
   selectedTargets?: Partial<Record<DeliveryMode, { eventName: string }>>;
   /** Trigger attempts journaled during this run (never contains secrets). */

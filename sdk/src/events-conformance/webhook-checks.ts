@@ -4,6 +4,8 @@
  * orchestration and shared-trigger execution.
  */
 
+import { redactWebhookSecretsInText, redactWebhookSecretsDeep } from "../mcp-client-manager/rpc-log-redaction.js";
+import { needsSetupDetails } from "../conformance-input.js";
 import { classifyEventsRpcError } from "../mcp-client-manager/events-ext-guards.js";
 import type {
   EventDescriptorWire,
@@ -12,7 +14,8 @@ import type {
 import { generateWebhookSecret } from "../mcp-client-manager/events-ext.js";
 import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
 import type { EventsProfile } from "../events/profiles.js";
-import type { watchWebhookDelivery } from "./delivery-watchers.js";
+import { computeRefreshAt } from "../events/coordinator-policy.js";
+import { sleepWithSignal, type watchWebhookDelivery } from "./delivery-watchers.js";
 import type { EventsConformanceReceiverPort, ReceiverObservation } from "./receiver.js";
 import type {
   EventsCheckId,
@@ -73,13 +76,16 @@ function errorCode(error: unknown): number | undefined {
   return typeof code === "number" ? code : undefined;
 }
 
+const REQUESTED_TTL_MS = 60 * 60 * 1000;
+
 async function subscribe(
   ctx: WebhookProbeContext,
   descriptor: EventDescriptorWire,
   args: Record<string, unknown>,
   url: string,
   secret: string,
-  ttlMs: number | null | undefined
+  ttlMs: number | null | undefined,
+  options?: Parameters<MCPClientManager["subscribeServerEvents"]>[2]
 ): Promise<EventsSubscribeResultWire> {
   return ctx.manager.subscribeServerEvents(ctx.serverId, {
     name: descriptor.name,
@@ -87,7 +93,7 @@ async function subscribe(
     delivery: { url, secret },
     cursor: null,
     ...(ttlMs !== undefined ? { ttlMs } : {}),
-  });
+  }, options);
 }
 
 async function allocate(
@@ -126,53 +132,17 @@ async function quietUnsubscribe(
   }
 }
 
-export async function runWebhookSetupAndStaticProbes(
+function markReceiverSetup(ctx: WebhookProbeContext, ids: EventsCheckId[]) {
+  const message = "Set up an HTTPS receiver to test delivery.";
+  ctx.skipAll(ids, message, "could-not-run", needsSetupDetails("eventsWebhookReceiver", message));
+}
+
+async function probeInvalidSecret(
   ctx: WebhookProbeContext,
   target: ResolvedWebhookTarget,
   rx: EventsConformanceReceiverPort
-): Promise<MainWebhookState | undefined> {
+) {
   const { descriptor, arguments: args } = target;
-  const mainChecks: EventsCheckId[] = [
-    "events-subscribe-result-shape",
-    "events-receiver-consent",
-    "events-no-expiry-only-when-requested",
-    "events-granted-lifetime",
-    "events-subscribe-idempotent",
-    "events-unsubscribe-twice",
-    ...ctx.webhookDeliveryChecks,
-  ];
-
-  if (ctx.selected.has("events-subscribe-rejects-http-callback") && !ctx.signal?.aborted) {
-    const startedAt = Date.now();
-    try {
-      await subscribe(
-        ctx,
-        descriptor,
-        args,
-        "http://callback.invalid/hooks",
-        generateWebhookSecret(),
-        60_000
-      );
-      ctx.record(
-        "events-subscribe-rejects-http-callback",
-        "violation",
-        "a plain-http callback URL was accepted",
-        { startedAt }
-      );
-      await quietUnsubscribe(ctx, descriptor, args, "http://callback.invalid/hooks");
-    } catch (error) {
-      const code = errorCode(error);
-      ctx.record(
-        "events-subscribe-rejects-http-callback",
-        code === -32602 ? "passed" : "violation",
-        code === -32602
-          ? "rejected with -32602"
-          : `rejected, but with ${code ?? "no code"} instead of -32602`,
-        { startedAt }
-      );
-    }
-  }
-
   if (ctx.selected.has("events-subscribe-rejects-invalid-secret") && !ctx.signal?.aborted) {
     const startedAt = Date.now();
     const slot = await allocate(ctx, rx);
@@ -198,17 +168,114 @@ export async function runWebhookSetupAndStaticProbes(
       );
     }
   }
+}
 
-  if (!mainChecks.some((id) => ctx.selected.has(id)) || ctx.signal?.aborted) {
+export async function runWebhookSetupAndStaticProbes(
+  ctx: WebhookProbeContext,
+  target: ResolvedWebhookTarget,
+  rx?: EventsConformanceReceiverPort
+): Promise<MainWebhookState | undefined> {
+  const { descriptor, arguments: args } = target;
+  const mainChecks: EventsCheckId[] = [
+    "events-subscribe-result-shape",
+    "events-receiver-consent",
+    "events-no-expiry-only-when-requested",
+    "events-granted-lifetime",
+    "events-subscribe-idempotent",
+    "events-unsubscribe-twice",
+    ...ctx.webhookDeliveryChecks,
+  ];
+
+  let acceptedHttp = false;
+  if (ctx.selected.has("events-subscribe-rejects-http-callback") && !ctx.signal?.aborted) {
+    const startedAt = Date.now();
+    const probeUrl = `http://callback.invalid/hooks/${crypto.randomUUID()}`;
+    try {
+      await subscribe(
+        ctx,
+        descriptor,
+        args,
+        probeUrl,
+        generateWebhookSecret(),
+        60_000
+      );
+      acceptedHttp = true;
+      ctx.record(
+        "events-subscribe-rejects-http-callback",
+        "violation",
+        "a plain-http callback URL was accepted",
+        { startedAt }
+      );
+      await quietUnsubscribe(ctx, descriptor, args, probeUrl);
+    } catch (error) {
+      const code = errorCode(error);
+      ctx.record(
+        "events-subscribe-rejects-http-callback",
+        code === -32602 ? "passed" : "skipped",
+        code === -32602
+          ? "rejected with -32602"
+          : "could not confirm whether the server enforces HTTPS",
+        { startedAt, ...(code === -32602 ? {} : { skipReason: "could-not-run" }) }
+      );
+    }
+  }
+
+  if (ctx.selected.has("events-private-callback-rejected") && !ctx.signal?.aborted) {
+    const privateUrl = `https://10.255.255.1/i/private/s/${crypto.randomUUID()}`;
+    try {
+      await subscribe(ctx, descriptor, args, privateUrl, generateWebhookSecret(), 60_000);
+      ctx.record(
+        "events-private-callback-rejected",
+        "violation",
+        "a private (10.0.0.0/8) callback was accepted"
+      );
+      await quietUnsubscribe(ctx, descriptor, args, privateUrl);
+    } catch (error) {
+      const code = errorCode(error);
+      ctx.record(
+        "events-private-callback-rejected",
+        code === -32602 ? "passed" : "skipped",
+        code === -32602 ? "rejected with -32602" : "could not verify private callback rejection",
+        code === -32602 ? {} : { skipReason: "could-not-run" }
+      );
+    }
+  }
+
+  const receiverChecks: EventsCheckId[] = [
+    ...mainChecks,
+    "events-subscribe-rejects-invalid-secret",
+    "events-consent-failure-blocks-delivery",
+    "events-no-redirect-follow",
+  ];
+  if (!receiverChecks.some((id) => ctx.selected.has(id)) || ctx.signal?.aborted) return;
+  if (!rx) {
+    markReceiverSetup(ctx, receiverChecks);
+    return;
+  }
+
+  // A valid control subscription distinguishes rejection of HTTP from
+  // rejection of a bad secret or a failed consent challenge.
+  if (!rx.insecure) await probeInvalidSecret(ctx, target, rx);
+  if ((!rx.insecure && !mainChecks.some((id) => ctx.selected.has(id))) || ctx.signal?.aborted) {
     return undefined;
   }
 
   const main = await allocate(ctx, rx);
-  const requestedTtl = 60 * 60 * 1000;
+  const requestedTtl = REQUESTED_TTL_MS;
   let first: EventsSubscribeResultWire;
+  let accepted = false;
   const subscribedAt = Date.now();
   try {
     first = await subscribe(ctx, descriptor, args, main.callbackUrl, main.secret, requestedTtl);
+    accepted = true;
+    if (rx.insecure) {
+      ctx.record(
+        "events-subscribe-rejects-http-callback",
+        "violation",
+        "the server accepted the local HTTP callback",
+        { startedAt: subscribedAt }
+      );
+    }
     ctx.record(
       "events-subscribe-result-shape",
       "passed",
@@ -216,6 +283,18 @@ export async function runWebhookSetupAndStaticProbes(
       { startedAt: subscribedAt }
     );
   } catch (error) {
+    const message = redactWebhookSecretsInText(
+      error instanceof Error ? error.message : String(error), [main.secret]
+    );
+    if (accepted) await quietUnsubscribe(ctx, descriptor, args, main.callbackUrl);
+    if (!accepted && rx.insecure && errorCode(error) === -32602 &&
+        /\bhttps\b(?!:\/\/)|\bhttp (?:is )?(?:forbidden|not allowed|not supported)/i.test(message)) {
+      if (!acceptedHttp) {
+        ctx.record("events-subscribe-rejects-http-callback", "passed", "the server required HTTPS");
+      }
+      markReceiverSetup(ctx, receiverChecks);
+      return;
+    }
     const classified = classifyEventsRpcError(
       "events/subscribe",
       error,
@@ -224,13 +303,17 @@ export async function runWebhookSetupAndStaticProbes(
     ctx.record(
       "events-subscribe-result-shape",
       "violation",
-      `subscribe failed: ${(error as Error).message}`,
+      `subscribe failed: ${message}`,
       {
         startedAt: subscribedAt,
-        ...(classified ? { details: { kind: classified.kind, data: classified.data } } : {}),
+        ...(classified ? { details: { kind: classified.kind, data: redactWebhookSecretsDeep(classified.data, [main.secret]) } } : {}),
       }
     );
-    ctx.skipAll(mainChecks, "the main subscription could not be created", "could-not-run");
+    ctx.skipAll(
+      rx.insecure ? receiverChecks : mainChecks,
+      "the main subscription could not be created",
+      "could-not-run"
+    );
     return undefined;
   }
 
@@ -247,6 +330,7 @@ export async function runWebhookSetupAndStaticProbes(
     return undefined;
   }
 
+  if (rx.insecure) await probeInvalidSecret(ctx, target, rx);
   if (ctx.selected.has("events-receiver-consent")) {
     const obs = await rx.getObservations(main.slotId);
     const verification = obs.find((o) => o.bodyKind === "verification");
@@ -320,7 +404,7 @@ export async function runWebhookSetupAndStaticProbes(
       ctx.record(
         "events-subscribe-idempotent",
         "violation",
-        `re-subscribe failed: ${(error as Error).message}`
+        `re-subscribe failed: ${redactWebhookSecretsInText((error as Error).message, [main.secret])}`
       );
     }
   }
@@ -335,19 +419,62 @@ export async function runWebhookSetupAndStaticProbes(
   };
 }
 
+/** Keep the same slot alive through trigger delays and the delivery wait.
+ * Join any in-flight refresh before cleanup so it cannot undo unsubscribe. */
+export function keepWebhookActive(ctx: WebhookProbeContext, state: MainWebhookState) {
+  const stop = new AbortController();
+  const signal = ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal;
+  const refresh = async () => {
+    while (!signal.aborted && state.subscription.refreshBefore) {
+      const now = Date.now();
+      const expiry = Date.parse(state.subscription.refreshBefore);
+      if (!Number.isFinite(expiry) || expiry <= now) return false;
+      const due = computeRefreshAt({ now, refreshBefore: expiry, healthCheckIntervalMs: 0 });
+      // A server controls the expiry. Never let a tiny grant create a tight loop.
+      if (!(await sleepWithSignal(Math.max(500, due - now), signal))) break;
+      const next = await subscribe(
+        ctx, state.target.descriptor, state.target.arguments,
+        state.callbackUrl, state.secret, REQUESTED_TTL_MS,
+        { timeout: 5_000, signal: ctx.signal }
+      );
+      if (next.id !== state.subscription.id) return false;
+      state.subscription = next;
+    }
+    return true;
+  };
+  // The RPC error can contain the webhook secret. Only report a safe reason.
+  const done = refresh().catch(() => false);
+  return () => {
+    stop.abort();
+    return done;
+  };
+}
+
 export function gradeWebhookDelivery(
   ctx: WebhookProbeContext,
   state: MainWebhookState,
   watched: Awaited<ReturnType<typeof watchWebhookDelivery>>,
   triggerDetails: Record<string, unknown>
 ): EventsConformanceDeliveryEvidence | undefined {
+  const oversized = watched.rejections.some((r) => r.reason === "body_too_large");
+  if (oversized && watched.status !== "cancelled") {
+    ctx.record("events-delivery-body-size", "violation", "The webhook exceeded the receiver size limit.");
+  }
+  const badSignature = watched.rejections.some(
+    (r) => r.reason === "bad_signature" || r.reason === "stale_timestamp"
+  );
   if (watched.status !== "delivered" || !watched.observation) {
+    if (badSignature && watched.status !== "cancelled") {
+      ctx.record("events-delivery-signature", "violation", "The receiver rejected the delivery signature.");
+    }
     const reason =
       watched.status === "cancelled"
         ? "run cancelled before webhook delivery arrived"
         : triggerDetails.triggerUncertain
           ? `no event delivery arrived in time (trigger outcome uncertain: ${String(triggerDetails.triggerNote ?? "unknown")})`
-          : "no event delivery arrived in time";
+          : triggerDetails.refreshFailed
+            ? "The webhook subscription could not be renewed before delivery."
+            : "no event delivery arrived in time";
     ctx.skipAll(ctx.webhookDeliveryChecks, reason, "could-not-run", {
       mode: "webhook",
       eventName: state.target.descriptor.name,
@@ -369,9 +496,6 @@ export function gradeWebhookDelivery(
   };
   ctx.onProgress?.({ phase: "delivery_observed", mode: "webhook", evidence });
 
-  const badSignature = watched.rejections.some(
-    (r) => r.reason === "bad_signature" || r.reason === "stale_timestamp"
-  );
   const baseDetails = {
     mode: "webhook",
     eventName: evidence.eventName,
@@ -381,9 +505,11 @@ export function gradeWebhookDelivery(
   ctx.record(
     "events-delivery-signature",
     delivery.status === 200 && !badSignature ? "passed" : "violation",
-    delivery.status === 200
-      ? "signature verified over the raw body"
-      : `receiver answered ${delivery.status}`,
+    badSignature
+      ? "The receiver rejected the delivery signature."
+      : delivery.status === 200
+        ? "signature verified over the raw body"
+        : `receiver answered ${delivery.status}`,
     { details: baseDetails }
   );
   ctx.record(
@@ -411,7 +537,7 @@ export function gradeWebhookDelivery(
     `content-type ${delivery.contentType ?? "(missing)"}`,
     { details: baseDetails }
   );
-  ctx.record(
+  if (!oversized) ctx.record(
     "events-delivery-body-size",
     delivery.bodyBytes <= ctx.profileDef.maxBodyBytes.value.bytes ? "passed" : "violation",
     `${delivery.bodyBytes} bytes`,
@@ -471,6 +597,14 @@ export async function runWebhookSecurityProbes(
     }
     const hits = await rx.getRedirectHits(trap.slotId);
     const followed = hits.length > 0;
+    if (!followed && rx.recordsRedirectResponses &&
+        !(await rx.getObservations(trap.slotId)).some((o) => o.status === 307)) {
+      ctx.record(
+        "events-no-redirect-follow", "skipped", "The callback never received the redirect probe.",
+        { skipReason: "could-not-run" }
+      );
+      return;
+    }
     ctx.record(
       "events-no-redirect-follow",
       followed ? "violation" : "passed",
@@ -482,22 +616,4 @@ export async function runWebhookSecurityProbes(
     );
   }
 
-  if (ctx.selected.has("events-private-callback-rejected") && !ctx.signal?.aborted) {
-    const privateUrl = "https://10.255.255.1/i/private/s/private";
-    try {
-      await subscribe(ctx, descriptor, args, privateUrl, generateWebhookSecret(), 60_000);
-      ctx.record(
-        "events-private-callback-rejected",
-        "violation",
-        "a private (10.0.0.0/8) callback was accepted"
-      );
-      await quietUnsubscribe(ctx, descriptor, args, privateUrl);
-    } catch (error) {
-      ctx.record(
-        "events-private-callback-rejected",
-        "passed",
-        `rejected (${errorCode(error) ?? "error"})`
-      );
-    }
-  }
 }

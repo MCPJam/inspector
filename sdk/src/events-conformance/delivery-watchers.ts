@@ -7,6 +7,7 @@
  * within a bounded cleanup window even after cancellation or timeout.
  */
 
+import { withDeadline } from "../conformance-timeout.js";
 import { assertEventOccurrence } from "../mcp-client-manager/events-ext-guards.js";
 import {
   EVENTS_SUBSCRIPTION_ID_META_KEY,
@@ -139,11 +140,18 @@ export async function watchPollDelivery(args: {
     if (Date.now() >= deadlineMs) break;
     pollsMade += 1;
     try {
-      const page = await manager.pollServerEvents(serverId, {
-        name: listener.descriptor.name,
-        arguments: listener.arguments,
-        cursor,
-      }, { signal, timeout: Math.max(1, deadlineMs - Date.now()) });
+      const remaining = Math.max(1, deadlineMs - Date.now());
+      const page = await withDeadline(
+        (pollSignal) => manager.pollServerEvents(serverId, {
+          name: listener.descriptor.name,
+          arguments: listener.arguments,
+          cursor,
+        }, { signal: pollSignal, timeout: remaining }),
+        remaining,
+        () => null,
+        signal
+      );
+      if (!page) break;
       if (signal?.aborted) return { status: "cancelled", pollsMade };
       if (Date.now() >= deadlineMs) break;
       if (page.cursor !== undefined) cursor = page.cursor;
@@ -426,6 +434,7 @@ export async function watchWebhookDelivery(args: {
   receiver: EventsConformanceReceiverPort;
   slotId: string;
   eventName?: string;
+  baselineSequence?: number;
   baselineObservationCount: number;
   baselineRejectionCount: number;
   deadlineMs: number;
@@ -440,22 +449,26 @@ export async function watchWebhookDelivery(args: {
     signal,
   } = args;
 
+  let after = args.baselineSequence;
   const findFresh = async (): Promise<ReceiverObservation | undefined> => {
     const all = await receiver.getObservations(slotId);
-    return all
-      .slice(baselineObservationCount)
-      .find((o) => o.bodyKind === "event" && (args.eventName === undefined || o.eventName === args.eventName));
+    const fresh = after === undefined || all.at(-1)?.seq === undefined
+      ? all.slice(baselineObservationCount)
+      : all.filter((o) => (o.seq ?? 0) > (after ?? 0));
+    after = all.at(-1)?.seq ?? after;
+    return fresh.find((o) => o.bodyKind === "event" &&
+      (args.eventName === undefined || o.eventName === args.eventName));
   };
 
-  const pollIntervalMs = Math.max(50, receiver.pollIntervalMs ?? 50);
-
+  const intervalMs = receiver.observationPollIntervalMs ?? 50;
   let observation = await findFresh();
   while (!observation && Date.now() < deadlineMs) {
-    const ok = await sleepWithSignal(
-      Math.min(pollIntervalMs, Math.max(0, deadlineMs - Date.now())),
-      signal
-    );
-    if (!ok) {
+    if (receiver.waitForObservation && after !== undefined) {
+      await receiver.waitForObservation(slotId, after, deadlineMs, signal);
+    } else {
+      await sleepWithSignal(Math.min(intervalMs, Math.max(0, deadlineMs - Date.now())), signal);
+    }
+    if (signal?.aborted) {
       const rejections = (await receiver.getRejections(slotId)).slice(
         baselineRejectionCount
       );
