@@ -135,7 +135,7 @@ describe("Required", () => {
     );
     expect(goalCompletionRequiredRoleRefusal("enforce")).toBeUndefined();
     expect(goalCompletionRequiredRoleRefusal("off")).toBe(
-      "This suite's grading settings do not let Goal Completion fail an iteration. Choose Report only.",
+      "‘Must pass’ isn’t available for Goal Completion in this suite.",
     );
     expect(
       goalCompletionSavedRequiredNotice("enforce", "required"),
@@ -144,7 +144,7 @@ describe("Required", () => {
       goalCompletionSavedRequiredNotice("off", "advisory"),
     ).toBeUndefined();
     expect(goalCompletionSavedRequiredNotice("off", "required")).toBe(
-      "This suite cannot run with Goal Completion set to Must pass. Choose Report only.",
+      "To start this run, switch Goal Completion from ‘Must pass’ to ‘Report only.’",
     );
   });
 });

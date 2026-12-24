@@ -412,7 +412,7 @@ describe("SuiteScorerTable", () => {
     ).toBeEnabled();
     expect(
       screen.getByText(
-        "This suite's grading settings do not let Goal Completion fail an iteration. Choose Report only.",
+        "‘Must pass’ isn’t available for Goal Completion in this suite.",
       ),
     ).toBeInTheDocument();
   });
@@ -438,7 +438,7 @@ describe("SuiteScorerTable", () => {
       judgeConfig: { goalCompletion: { role: "required" } },
     });
     const note =
-      "This suite cannot run with Goal Completion set to Must pass. Choose Report only.";
+      "To start this run, switch Goal Completion from ‘Must pass’ to ‘Report only.’";
     // Visible immediately on the row before expanding Edit evaluators.
     expect(screen.getByText(note)).toBeInTheDocument();
 
@@ -476,7 +476,7 @@ describe("SuiteScorerTable", () => {
     ).toBeDisabled();
     expect(
       screen.getByText(
-        "This suite's grading settings do not let Goal Completion fail an iteration. Choose Report only.",
+        "‘Must pass’ isn’t available for Goal Completion in this suite.",
       ),
     ).toBeInTheDocument();
     unmount();
@@ -487,7 +487,7 @@ describe("SuiteScorerTable", () => {
     });
     expect(
       screen.getByText(
-        "This suite cannot run with Goal Completion set to Must pass. Choose Report only.",
+        "To start this run, switch Goal Completion from ‘Must pass’ to ‘Report only.’",
       ),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit evaluators" }));

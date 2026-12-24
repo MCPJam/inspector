@@ -148,7 +148,7 @@ export function goalCompletionRequiredRoleRefusal(
 ): string | undefined {
   return mode === "enforce"
     ? undefined
-    : "This suite's grading settings do not let Goal Completion fail an iteration. Choose Report only.";
+    : "‘Must pass’ isn’t available for Goal Completion in this suite.";
 }
 
 /** Notice shown when a suite already saved Goal Completion as Must pass while grading isn't enforcing. */
@@ -157,7 +157,7 @@ export function goalCompletionSavedRequiredNotice(
   role: "required" | "advisory",
 ): string | undefined {
   return mode !== "enforce" && role === "required"
-    ? "This suite cannot run with Goal Completion set to Must pass. Choose Report only."
+    ? "To start this run, switch Goal Completion from ‘Must pass’ to ‘Report only.’"
     : undefined;
 }
 
