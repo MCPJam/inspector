@@ -25,6 +25,8 @@ export interface ComboboxItem {
 }
 
 interface ComboboxProps {
+  "aria-label"?: string;
+  disabled?: boolean;
   items: ComboboxItem[];
   placeholder?: string;
   searchPlaceholder?: string;
@@ -35,6 +37,8 @@ interface ComboboxProps {
 }
 
 export function Combobox({
+  "aria-label": ariaLabel,
+  disabled,
   items,
   placeholder = "Select item...",
   searchPlaceholder = "Search...",
@@ -69,6 +73,8 @@ export function Combobox({
         <Button
           variant="outline"
           role="combobox"
+          aria-label={ariaLabel}
+          disabled={disabled}
           aria-expanded={open}
           className={cn("w-[200px] justify-between bg-background", className)}
         >
