@@ -140,10 +140,17 @@ export function EventsModeTriggerFields({
                   onValueChange={(value) => {
                     if (value === CUSTOM_TOOL_VALUE) {
                       setCustomToolMode(true);
-                      onChange({ triggerToolName: "" });
+                      onChange({
+                        triggerToolName: "",
+                        triggerToolArgsJson: "",
+                      });
                     } else {
                       setCustomToolMode(false);
-                      onChange({ triggerToolName: value });
+                      onChange(
+                        value !== draft.triggerToolName
+                          ? { triggerToolName: value, triggerToolArgsJson: "" }
+                          : { triggerToolName: value },
+                      );
                     }
                   }}
                 >
