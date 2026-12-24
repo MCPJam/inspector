@@ -243,6 +243,7 @@ export async function runEventsConformance(
     return finish();
   }
   const webhookCtx: WebhookProbeContext = {
+    onHttpAccepted: () => { httpCallbackAccepted = true; },
     manager,
     serverId,
     beta,
@@ -544,7 +545,6 @@ export async function runEventsConformance(
         webhookTarget,
         receiver
       );
-      httpCallbackAccepted = Boolean(receiver?.insecure && mainWebhookState);
     }
 
     if (signal?.aborted) {
