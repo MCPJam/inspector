@@ -594,6 +594,7 @@
 .:createDirectoryPluginFileSource	app-internal
 .:createDiscoveryState	app-internal
 .:createEvalRunReporter	python
+.:createEventsConformanceInbox	app-internal
 .:createInProcessXaaExecutor	not-applicable undocumented
 .:createInteractiveAuthorizationSession	app-internal
 .:createModelFromString	deferred PS-1
@@ -707,6 +708,8 @@
 .:evaluatorResultSchema	not-applicable undocumented
 .:evaluatorStatusSchema	not-applicable undocumented
 .:evaluatorsPassed	not-applicable undocumented
+.:eventsCheckInputsSchema	app-internal
+.:eventsModeTargetSchema	app-internal
 .:executeDebugOAuthProxy	app-internal
 .:executeDynamicClientRegistration	app-internal
 .:executeInputRequiredLeg	not-applicable undocumented
@@ -1013,6 +1016,7 @@
 .:placeDirectoryResults	app-internal
 .:planCompletionSafeRedirects	python
 .:planDiscoveryStep	app-internal
+.:planEventsChecks	app-internal
 .:planMCPAppsResourceReads	app-internal
 .:planPlatformSuiteGradingUpdate	app-internal
 .:planTasksConformance	not-applicable undocumented
@@ -1430,6 +1434,7 @@ browser:DIRECTORY_TOOL_TEST_STATUSES	not-applicable JavaScript runtime entry poi
 browser:EMPTY_OAUTH_FLOW_STATE	not-applicable JavaScript runtime entry point
 browser:EMPTY_XAA_FLOW_STATE	not-applicable JavaScript runtime entry point
 browser:ERROR_CATALOG	not-applicable JavaScript runtime entry point
+browser:EVENTS_CHECK_CATALOG	not-applicable JavaScript runtime entry point
 browser:EVENTS_CHECK_INTRUSIVENESS	not-applicable JavaScript runtime entry point
 browser:EVENTS_PROBE_CHECKS	not-applicable JavaScript runtime entry point
 browser:EVENT_DELIVERY_MODES	not-applicable JavaScript runtime entry point
@@ -1874,8 +1879,10 @@ browser:partitionByProfile	not-applicable JavaScript runtime entry point
 browser:partitionByStamp	not-applicable JavaScript runtime entry point
 browser:placeDirectoryResults	not-applicable JavaScript runtime entry point
 browser:planCompletionSafeRedirects	not-applicable JavaScript runtime entry point
+browser:planEventsChecks	app-internal
 browser:planTasksConformance	not-applicable JavaScript runtime entry point
 browser:pooledConformanceScore	not-applicable JavaScript runtime entry point
+browser:previewEventsConformanceActions	not-applicable JavaScript runtime entry point
 browser:priceModelCall	not-applicable JavaScript runtime entry point
 browser:projectOAuthTraceSnapshot	not-applicable JavaScript runtime entry point
 browser:proposedPublishingVersion	app-internal
@@ -1903,6 +1910,7 @@ browser:registerClient	not-applicable JavaScript runtime entry point
 browser:renderDirectoryExportMarkdown	not-applicable JavaScript runtime entry point
 browser:requestContextOf	not-applicable JavaScript runtime entry point
 browser:resolveAuthorizationPlan	not-applicable JavaScript runtime entry point
+browser:resolveAutoEventForMode	not-applicable JavaScript runtime entry point
 browser:resolveDirectoryTestArguments	not-applicable JavaScript runtime entry point
 browser:resolveHostEventDeliveryModes	not-applicable JavaScript runtime entry point
 browser:resolveRegistrationStrategies	not-applicable JavaScript runtime entry point

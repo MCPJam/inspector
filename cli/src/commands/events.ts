@@ -1,3 +1,4 @@
+import { eventsCheckInputsSchema } from "@mcpjam/sdk";
 import { Command } from "commander";
 import {
   generateWebhookSecret,
@@ -32,6 +33,7 @@ import {
   addRetryOptions,
   addSharedServerOptions,
   parseNonNegativeInteger,
+  parseJsonRecord,
 } from "../lib/server-config.js";
 import {
   addEventArgsOption,
@@ -296,6 +298,7 @@ function registerUnsubscribe(events: Command): void {
 // ---------------------------------------------------------------------------
 
 export interface EventsConformanceOptions extends EventsTargetOptions {
+  checkInputs?: string;
   eventArgs?: string[];
   target?: string[];
   triggerWait?: boolean;
@@ -343,6 +346,7 @@ function registerConformance(events: Command): void {
             collect,
             [],
           )
+          .option("--check-inputs <json>", "Explicit event and trigger per check ID (JSON or @file). Each delivery check fires separately.")
           .option(
             "--target <mode=eventName>",
             "Select a specific event per delivery mode (webhook, poll, or push). Repeat for multiple modes.",
@@ -388,7 +392,7 @@ function registerConformance(events: Command): void {
           )
           .option(
             "--insecure-local-receiver",
-            "Use a plain-http receiver. NON-CONFORMANT: the run is labelled and can never pass.",
+            "Allow HTTP for local testing. Accepting HTTP fails the selected HTTPS check.",
           )
           .option(
             "--checks <ids>",
@@ -407,6 +411,16 @@ function registerConformance(events: Command): void {
     const ctx = buildContext(options, command);
     const eventArguments = parseConformanceEventArguments(options.eventArgs);
     const checkIds = parseConformanceCheckIds(options.checks);
+    const perCheck = options.checkInputs !== undefined;
+    if (perCheck && (options.target?.length || options.eventArgs?.length ||
+      options.triggerWait || options.triggerTool !== undefined || options.triggerUrl !== undefined ||
+      options.triggerArgs !== undefined || options.triggerBody !== undefined || options.triggerHeader?.length)) {
+      throw usageError("--check-inputs cannot be combined with --target, --event-args or --trigger-*.");
+    }
+    const parsed = perCheck
+      ? eventsCheckInputsSchema.safeParse(parseJsonRecord(options.checkInputs, "--check-inputs"))
+      : undefined;
+    if (parsed && !parsed.success) throw usageError("Invalid --check-inputs. Supply a map of check IDs to event names, arguments and optional triggers.");
     const receiverPlan = planConformanceReceiver(options);
     const triggerPlan = parseConformanceTrigger(options);
     const sdkTrigger = toSdkConformanceTrigger(triggerPlan);
@@ -440,7 +454,7 @@ function registerConformance(events: Command): void {
         profile: ctx.profile.id,
         ...(receiverPlan ? { receiverPlan } : {}),
         ...(targets ? { targets } : {}),
-        eventArguments,
+        ...(parsed ? { checkInputs: parsed.data } : {eventArguments}),
         ...(triggerEvent ? { triggerEvent } : {}),
         ...(options.waitMs !== undefined ? { waitForEventMs: options.waitMs } : {}),
         ...(checkIds ? { checkIds } : {}),

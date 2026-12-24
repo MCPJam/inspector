@@ -10,14 +10,14 @@
  *     labelled plain-http override), and always closes it;
  *   - renders the human table.
  *
- * A run with no receiver is still useful — the capability, list, poll and
- * subscribe-refusal checks run — and the webhook checks report
- * `could-not-run`, which makes the outcome `incomplete`, never `passed`.
+ * Without a receiver, receiver-dependent checks need setup. The other
+ * checks still run and receive their normal grades.
  */
 
 import { readFileSync } from "node:fs";
 import {
   EVENTS_CHECK_IDS,
+  isMissingInputCheck,
   runEventsConformance,
   startEventsConformanceReceiver,
   type EventsCheckId,
@@ -38,7 +38,7 @@ export interface EventsConformanceReceiverPlan {
   publicOrigin?: string;
   host: string;
   port: number;
-  /** Plain-http callback URLs: the runner labels the run and it cannot pass. */
+  /** Plain HTTP is labelled for local development. */
   insecure: boolean;
 }
 
@@ -202,6 +202,7 @@ export interface RunEventsConformanceForCliArgs {
   serverId: string;
   profile: EventsProfileId;
   receiverPlan?: EventsConformanceReceiverPlan;
+  checkInputs?: import("@mcpjam/sdk").EventsConformanceConfig["checkInputs"];
   targets?: EventsConformanceTargets;
   eventArguments?: Record<string, Record<string, unknown>>;
   triggerEvent?: (eventName: string, args: Record<string, unknown>) => Promise<void>;
@@ -229,7 +230,7 @@ export async function runEventsConformanceForCli(
       args.status?.(`Conformance receiver: callback origin ${receiver.origin}.`);
     } else {
       args.status?.(
-        "No webhook receiver (pass --tls-cert/--tls-key or --public-url): the webhook checks will report could-not-run.",
+        "Checks that need webhook delivery require --tls-cert/--tls-key or --public-url.",
       );
     }
     return await runEventsConformance({
@@ -239,6 +240,7 @@ export async function runEventsConformanceForCli(
       serverId: args.serverId,
       profile: args.profile,
       ...(receiver ? { receiver } : {}),
+      ...(args.checkInputs ? {checkInputs: args.checkInputs} : {}),
       ...(args.targets ? { targets: args.targets } : {}),
       ...(args.eventArguments ? { eventArguments: args.eventArguments } : {}),
       ...(args.triggerEvent ? { triggerEvent: args.triggerEvent } : {}),
@@ -289,6 +291,11 @@ export function renderEventsConformanceTable(result: EventsConformanceResult): s
     }`,
   ];
   for (const check of result.checks) {
+    if (isMissingInputCheck(check)) {
+      const label = check.details?.missingInput === "eventsEvent" ? "NEEDS INPUT" : "NEEDS SETUP";
+      lines.push(`  ${label}  ${check.id.padEnd(idWidth)} — ${check.message}`);
+      continue;
+    }
     const note =
       check.status === "passed"
         ? ""
@@ -301,7 +308,7 @@ export function renderEventsConformanceTable(result: EventsConformanceResult): s
   lines.push(
     `Outcome: ${result.outcome} (${passed} passed, ${failed} failed, ${warned} warned, ${skipped} skipped)${
       result.overrides.length > 0
-        ? `; overrides: ${result.overrides.join(", ")} (NON-CONFORMANT — never a pass)`
+        ? `; overrides: ${result.overrides.join(", ")}`
         : ""
     }`,
   );

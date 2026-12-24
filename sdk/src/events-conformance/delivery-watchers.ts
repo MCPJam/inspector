@@ -419,6 +419,7 @@ export interface WebhookDeliveryWatchResult {
 export async function watchWebhookDelivery(args: {
   receiver: EventsConformanceReceiverPort;
   slotId: string;
+  baselineSequence?: number;
   baselineObservationCount: number;
   baselineRejectionCount: number;
   deadlineMs: number;
@@ -433,20 +434,25 @@ export async function watchWebhookDelivery(args: {
     signal,
   } = args;
 
+  let after = args.baselineSequence;
   const findFresh = async (): Promise<ReceiverObservation | undefined> => {
     const all = await receiver.getObservations(slotId);
-    return all
-      .slice(baselineObservationCount)
-      .find((o) => o.bodyKind === "event");
+    const fresh = after === undefined || all.at(-1)?.seq === undefined
+      ? all.slice(baselineObservationCount)
+      : all.filter((o) => (o.seq ?? 0) > (after ?? 0));
+    after = all.at(-1)?.seq ?? after;
+    return fresh.find((o) => o.bodyKind === "event");
   };
 
+  const intervalMs = receiver.observationPollIntervalMs ?? 50;
   let observation = await findFresh();
   while (!observation && Date.now() < deadlineMs) {
-    const ok = await sleepWithSignal(
-      Math.min(50, Math.max(0, deadlineMs - Date.now())),
-      signal
-    );
-    if (!ok) {
+    if (receiver.waitForObservation && after !== undefined) {
+      await receiver.waitForObservation(slotId, after, deadlineMs, signal);
+    } else {
+      await sleepWithSignal(Math.min(intervalMs, Math.max(0, deadlineMs - Date.now())), signal);
+    }
+    if (signal?.aborted) {
       const rejections = (await receiver.getRejections(slotId)).slice(
         baselineRejectionCount
       );

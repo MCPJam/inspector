@@ -1,13 +1,13 @@
 /**
- * Persist a hosted UI Events conformance run as a durable Convex run.
+ * Persist a local Inspector Events conformance run as a durable Convex run.
  *
  * Mounted only when a project id is available, so ConformancePanel tests
  * (no Convex provider) stay Convex-free. Exposes imperative `start`, `finish`,
  * and `cancel` callbacks to `EventsConformanceSection`'s run handler so persistence
- * executes in step with the run without effect chains or timers.
+ * executes in step with the run.
  */
 
-import type { MutableRefObject } from "react";
+import { useState, type MutableRefObject } from "react";
 import { useAction, useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { EventsConformanceResult } from "@mcpjam/sdk";
@@ -18,6 +18,7 @@ import {
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { toast } from "@/lib/toast";
+import { useConformanceHeartbeat } from "./use-conformance-heartbeat";
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
 
@@ -132,6 +133,8 @@ export function PersistEventsConformanceRun({
   persisterRef: MutableRefObject<EventsRunPersister | null>;
   onSavedRun?: (runId: string | null) => void;
 }) {
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  useConformanceHeartbeat(activeRunId);
   const startRun = useMutation(startRunMutation);
   const finalizeRun = useMutation(finalizeRunMutation);
   const cancelRun = useMutation(cancelRunMutation);
@@ -166,6 +169,7 @@ export function PersistEventsConformanceRun({
           suiteKind: "events",
           status: "running",
         });
+        setActiveRunId(startedRunId);
         return startedRunId;
       } catch (err: unknown) {
         toast.error(
@@ -178,8 +182,8 @@ export function PersistEventsConformanceRun({
       }
     },
     finish: async (runId, status, result, error) => {
-      const report = buildEventsConformanceReport(result, error);
       try {
+        const report = buildEventsConformanceReport(result, error);
         await upsertReport({
           runId,
           suiteKind: "events",
@@ -193,8 +197,10 @@ export function PersistEventsConformanceRun({
           `Couldn't save this Events run to History. ${getBillingErrorMessage(
             err,
             "conformance",
-          )} Run it again to retry.`,
+          )} Check which triggers ran before retrying.`,
         );
+      } finally {
+        setActiveRunId((id) => (id === runId ? null : id));
       }
     },
     cancel: async (runId) => {
@@ -203,6 +209,8 @@ export function PersistEventsConformanceRun({
       } catch (err: unknown) {
         // Cancellation is best-effort; the run already stopped locally.
         void err;
+      } finally {
+        setActiveRunId((id) => (id === runId ? null : id));
       }
     },
   };

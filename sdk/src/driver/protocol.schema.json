@@ -12024,6 +12024,15 @@
               "targets": {
                 "$ref": "#/$defs/EventsConformanceTargets"
               },
+              "checkInputs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/EventsConformanceModeTarget"
+                }
+              },
               "eventArguments": {
                 "type": "object",
                 "propertyNames": {
@@ -12130,6 +12139,11 @@
               "eventName": {
                 "type": "string"
               },
+              "waitForEventMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
               "arguments": {
                 "type": "object",
                 "propertyNames": {
@@ -12168,6 +12182,11 @@
                     "type": "string",
                     "const": "tool"
                   },
+                  "delayMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "toolName": {
                     "type": "string"
                   },
@@ -12191,6 +12210,11 @@
                   "kind": {
                     "type": "string",
                     "const": "url"
+                  },
+                  "delayMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "url": {
                     "type": "string"

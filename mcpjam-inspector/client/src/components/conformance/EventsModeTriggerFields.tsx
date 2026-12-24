@@ -189,6 +189,9 @@ export function EventsModeTriggerFields({
 
       {draft.triggerKind === "url" && (
         <div className="space-y-2 pt-1">
+          <p className="text-xs text-muted-foreground">
+            The URL, body and headers won’t be saved to project settings.
+          </p>
           <Input
             placeholder="https://api.example.com/trigger-event"
             value={draft.triggerUrl}
@@ -205,7 +208,7 @@ export function EventsModeTriggerFields({
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[11px] text-muted-foreground">
-                Custom headers (masked, never saved)
+                Custom headers (masked)
               </span>
               <Button
                 type="button"

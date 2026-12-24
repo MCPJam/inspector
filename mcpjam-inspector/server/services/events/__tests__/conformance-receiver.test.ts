@@ -57,6 +57,7 @@ describe("createHostedEventsConformanceReceiver", () => {
     });
 
     expect(receiver.insecure).toBe(false);
+    expect(receiver.observationPollIntervalMs).toBe(500);
     const slot = await receiver.allocateSlot({
       logicalSubscriptionId: "conf_1",
       idempotencyKey: "key_1",
@@ -81,4 +82,25 @@ describe("createHostedEventsConformanceReceiver", () => {
     await receiver.close();
     expect(calls.some((c) => c.url.endsWith("/remove"))).toBe(true);
   });
+});
+
+it("resumes the isolated admin stream and closes it on the first delivery", async () => {
+  const cancel = vi.fn();
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const part of ["retry: 500\n\n: keepalive\n\nid: 9\nda", 'ta: {"seq":9}\n\n']) {
+        controller.enqueue(new TextEncoder().encode(part));
+      }
+    }, cancel,
+  });
+  const transport = vi.fn().mockResolvedValue(new Response(stream));
+  const receiver = createHostedEventsConformanceReceiver({
+    baseUrl:"https://hooks.example",inboxId:"inbox",adminToken:"admin",fetch:transport,
+  });
+  await receiver.waitForObservation!("slot",7,Date.now()+60_000);
+  expect(transport).toHaveBeenCalledWith(
+    "https://hooks.example/admin/i/inbox/slots/slot/conformance-stream?after=7",
+    expect.objectContaining({redirect:"manual",headers:expect.objectContaining({accept:"text/event-stream"})}),
+  );
+  expect(cancel).toHaveBeenCalledOnce();
 });

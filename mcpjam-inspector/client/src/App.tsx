@@ -1816,6 +1816,7 @@ export function ConformanceRoute() {
         onSelectServer={setSelectedServer}
         onConnectServer={connectServer}
         onEditServer={editServer}
+        serverIdFor={(name) => serversByName.get(name)}
         persist={
           convexProjectId
             ? { projectId: convexProjectId, serverId: savedServerId }

@@ -14,6 +14,11 @@ import {
 } from "@/hooks/use-conformance-run";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import type { ConformanceDefaults } from "@/hooks/use-conformance-server-data";
+import { isHostedMode } from "@/lib/apis/mode-client";
+import type { EventsLaunch } from "@/lib/apis/mcp-conformance-api";
+import { EventsConformanceSection, type EventsRunHandle } from "./EventsConformanceSection";
+import { useEventsConformanceEnabled } from "./conformance-catalogs";
+import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import { ConformanceChecksEditor } from "./ConformanceChecksEditor";
 import { ProgressStepper } from "@/components/shared/progress-stepper";
 import { toast } from "@/lib/toast";
@@ -34,7 +39,7 @@ import {
 } from "./ConformancePageChrome";
 import {
   checkCatalogs,
-  nothingPicked,
+  pickedCount,
 } from "./ConformanceCheckPicker";
 
 const STEPS = [
@@ -55,6 +60,10 @@ export function ConformanceSetup({
   onConnectServer,
   onEditServer,
   probesFor,
+  persistFor,
+  timeoutFor,
+  onViewRun,
+  onSaveEventsDefaults,
   onLoadDefaults,
   onCancel,
   onRun,
@@ -86,6 +95,14 @@ export function ConformanceSetup({
   /** The tools a server's checks may call, as last set for it. */
   probesFor?: (serverName: string) => ConformanceProbes;
   onLoadDefaults?: (serverName: string) => Promise<ConformanceDefaults>;
+  timeoutFor?: (name:string) => number | undefined;
+  onViewRun?: (id:string) => void;
+  persistFor?: (name: string) => ConformancePersistConfig | undefined;
+  onSaveEventsDefaults?: (
+    name: string,
+    selection: ConformanceSelection,
+    inputs: ConformanceProbes,
+  ) => void;
   onCancel: () => void;
   onRun: (
     serverName: string,
@@ -93,10 +110,18 @@ export function ConformanceSetup({
     selection: ConformanceSelection,
     probes: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
+    eventsResult?: EventsLaunch,
   ) => void;
 }) {
   // The tools the checks that must call one may use, set in step 2's list,
   // and whether each one's arguments box (and the Tasks answers) parses.
+  const eventsEnabled = useEventsConformanceEnabled();
+  const eventsRun = useRef<EventsRunHandle>(null);
+  const [eventsPicked, setEventsPicked] = useState(false);
+  const eventsInputRef = useRef<ConformanceProbes["eventsInput"]>(undefined);
+  const [eventsRunning, setEventsRunning] = useState(false);
+  // An Events-only run must leave unsaved edits to the other suites alone.
+  const savedDefaults = useRef(initialDefaults);
   const [probes, setProbes] = useState<ConformanceProbes>(
     initialDefaults?.inputs ?? {},
   );
@@ -134,6 +159,12 @@ export function ConformanceSetup({
       ? protocolConnection.result.protocolVersion
       : undefined;
   const effectiveVersion = resolvedVersion ?? versionPin;
+  const hasEvents = eventsEnabled && picked && eventsPicked;
+  const catalogs = checkCatalogs(effectiveVersion);
+  const otherSuites = (["protocol","apps","tasks","oauth"] as const).filter(kind =>
+    kind === "oauth" ? selection.oauth !== false : pickedCount(selection, kind, catalogs[kind]) > 0,
+  );
+  const hasOtherChecks = otherSuites.length > 0;
   const holdConnectToast = useConformanceConnectToast(
     serverName,
     protocolConnection,
@@ -275,6 +306,8 @@ export function ConformanceSetup({
           : undefined;
       if (currentServerName.current !== targetServerName) return;
       if (targetServerName !== selectionFor) {
+        setEventsPicked(false);
+        savedDefaults.current = loaded;
         setSelection(loaded?.selection ?? startingSelection(targetServerName));
         setSelectionFor(targetServerName);
         setProbes(
@@ -419,7 +452,7 @@ export function ConformanceSetup({
             </p>
 
             {/* The protocol list follows the revision picked in step 1. */}
-            <div className="mt-3">
+            <div className="mt-3" inert={eventsRunning}>
               <ConformanceChecksEditor
                 server={picked}
                 versionPin={effectiveVersion}
@@ -428,32 +461,81 @@ export function ConformanceSetup({
                 probes={probes}
                 onProbesChange={setProbes}
                 onValidChange={setInputsValid}
-              />
+              >
+                {eventsEnabled && picked && (
+                  <EventsConformanceSection
+                    key={picked.name}
+                    runRef={eventsRun}
+                    onSelectionChange={setEventsPicked}
+                    server={picked}
+                    persist={persistFor?.(picked.name)}
+                    savedInput={probes.eventsInput}
+                    onRunningChange={setEventsRunning}
+                    onSaveInput={(eventsInput) => {
+                      eventsInputRef.current = eventsInput;
+                      setProbes((current) => ({ ...current, eventsInput }));
+                      if (hasOtherChecks) return;
+                      const saved = savedDefaults.current;
+                      onSaveEventsDefaults?.(
+                        picked.name,
+                        saved?.selection ?? defaultsFor?.(picked.name) ?? {},
+                        {
+                          ...(saved?.inputs ?? probesFor?.(picked.name)),
+                          eventsInput,
+                        },
+                      );
+                    }}
+                  />
+                )}
+              </ConformanceChecksEditor>
             </div>
 
             <div className="mt-7 flex items-center justify-end gap-2">
-              <Button variant="ghost" onClick={() => setStep(0)}>
-                Back
-              </Button>
-              <Button
-                disabled={
-                  !canContinue ||
-                  nothingPicked(selection, checkCatalogs(effectiveVersion)) ||
-                  !inputsValid
-                }
-                onClick={() => {
-                  if (serverName)
-                    onRun(
-                      serverName,
-                      versionPin,
-                      selection,
-                      probes,
-                      resolvedVersion,
-                    );
-                }}
-              >
-                {RUN_LABEL}
-              </Button>
+              {eventsRunning ? (
+                <Button
+                  variant="outline"
+                  disabled={isHostedMode()}
+                  onClick={() => eventsRun.current?.stop()}
+                >
+                  {isHostedMode() ? "Starting Events…" : "Stop Events run"}
+                </Button>
+              ) : (
+                <>
+                  <Button variant="ghost" onClick={() => setStep(0)}>
+                    Back
+                  </Button>
+                  <Button
+                    disabled={
+                      !canContinue ||
+                      (!hasEvents && !hasOtherChecks) ||
+                      (hasOtherChecks && !inputsValid)
+                    }
+                    onClick={async () => {
+                      if (!serverName) return;
+                      const result = hasEvents
+                        ? await eventsRun.current?.run(otherSuites, timeoutFor?.(serverName))
+                        : undefined;
+                      if (result && "runId" in result && (!hasOtherChecks || result.reused)) {
+                        onViewRun?.(result.runId);
+                        return;
+                      }
+                      if (!hasOtherChecks || (hasEvents && !result)) return;
+                      onRun(
+                        serverName,
+                        versionPin,
+                        selection,
+                        result
+                          ? { ...probes, eventsInput: eventsInputRef.current }
+                          : probes,
+                        resolvedVersion,
+                        result,
+                      );
+                    }}
+                  >
+                    {RUN_LABEL}
+                  </Button>
+                </>
+              )}
             </div>
           </>
         )}

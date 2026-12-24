@@ -198,6 +198,7 @@ export function withOAuthStep(
 }
 
 export function ConformanceCheckPicker({
+  children,
   versionPin,
   selection,
   onChange,
@@ -212,6 +213,7 @@ export function ConformanceCheckPicker({
   allowMissingDeselect,
   inputsSettling = false,
 }: {
+  children?: ReactNode;
   versionPin: ProtocolVersionPin;
   selection: ConformanceSelection;
   onChange: (selection: ConformanceSelection) => void;
@@ -441,6 +443,7 @@ export function ConformanceCheckPicker({
           }
           advice={oauthAdvice.prop}
         />
+        {children}
       </div>
     </ConformanceSourceVersion>
   );
@@ -451,7 +454,10 @@ export function ConformanceCheckPicker({
  * it runs. With `isPicked`, each check shows a checkbox, which the user can
  * change only when `onCheckChange` is set.
  */
-function SuiteChecks({
+export function SuiteChecks({
+  onOpenChange,
+  isDisabled,
+  footer,
   title,
   description,
   catalog,
@@ -471,6 +477,9 @@ function SuiteChecks({
   advice,
   countPending = false,
 }: {
+  onOpenChange?: (open: boolean) => void;
+  isDisabled?: (id: string) => boolean;
+  footer?: ReactNode;
   title: string;
   description: string;
   catalog: CatalogEntry[];
@@ -514,9 +523,8 @@ function SuiteChecks({
     ((id: string) =>
       isRowPicked(id) && (!missing(id) || Boolean(allowMissingDeselect?.(id))));
   const lockedIn = (isRowPicked?: (id: string) => boolean) => (id: string) =>
-    Boolean(isRowPicked?.(id)) &&
-    missing(id) &&
-    !allowMissingDeselect?.(id);
+    Boolean(isDisabled?.(id)) ||
+    (Boolean(isRowPicked?.(id)) && missing(id) && !allowMissingDeselect?.(id));
   const pickedCount = catalog.filter(
     (entry) => picked(entry.id) && !missing(entry.id),
   ).length;
@@ -525,11 +533,13 @@ function SuiteChecks({
   // count says fewer will run; a click on it leaves the suite out. A click on
   // an unchecked box picks every check, and when some of them still need
   // input the needs-input tag shakes as it appears, to say what is left.
-  const allPicked = catalog.every((entry) => picked(entry.id));
+  const allPicked = catalog.every(
+    (entry) => isDisabled?.(entry.id) || picked(entry.id),
+  );
   const checked = pickedCount === catalog.length;
   const boxState: boolean | "indeterminate" = checked
     ? true
-    : allPicked
+    : allPicked || (isDisabled && pickedCount > 0)
       ? "indeterminate"
       : false;
   const onSuiteBox = () => {
@@ -539,6 +549,10 @@ function SuiteChecks({
     }
     if (catalog.some((entry) => missing(entry.id))) {
       setShakes((count) => count + 1);
+    }
+    if (onOpenChange && !open) {
+      setOpen(true);
+      onOpenChange(true);
     }
     onSuiteChange(true);
   };
@@ -555,7 +569,10 @@ function SuiteChecks({
         </label>
         <button
           type="button"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            onOpenChange?.(!open);
+            setOpen(!open);
+          }}
           aria-expanded={open}
           className="flex min-w-0 grow items-start gap-3 text-left"
         >
@@ -629,6 +646,7 @@ function SuiteChecks({
               />
             </div>
           ) : null}
+          {footer}
         </div>
       </Collapse>
     </div>

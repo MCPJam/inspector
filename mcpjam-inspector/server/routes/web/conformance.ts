@@ -1,3 +1,5 @@
+import { HOSTED_SUITE_DEADLINE_MS } from "../../../shared/conformance-timeout.js";
+import { withHostedDeadline } from "./hosted-deadline.js";
 import { conformanceStartLimitMessage } from "../../middleware/conformance-run-rate-limit.js";
 import { mockDialForRequest } from "./mock-dial.js";
 import { ConformanceDeadlineError, conformanceDeadlineFields } from "../shared/conformance-deadline.js";
@@ -290,34 +292,6 @@ async function resolveHostedServerConfig(
   return httpConfig as MCPServerConfig;
 }
 
-/**
- * Bound a whole conformance run by wall-clock, not just its individual legs.
- * Losing the race rejects with a 504 so the route always answers inside the
- * hosted budget. Cancellable runs abort their active work at the same deadline.
- */
-async function withHostedDeadline<T>(
-  run: Promise<T>,
-  deadlineMs: number,
-  message: string,
-  controller?: AbortController
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const error = new WebRouteError(504, ErrorCode.TIMEOUT, message);
-      reject(error);
-      controller?.abort(error);
-    }, deadlineMs);
-  });
-  // Never leave the losing run as an unhandled rejection.
-  run.catch(() => {});
-  try {
-    return await Promise.race([run, deadline]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 function toWebError(error: unknown): WebRouteError {
   if (error instanceof WebRouteError) return error;
   if (error instanceof UnsupportedTransportError) {
@@ -378,12 +352,6 @@ conformanceWeb.post("/connection-check", async (c) =>
  * answering after two checks.
  */
 const HOSTED_CHECK_TIMEOUT_MS = 15_000;
-/**
- * Wall-clock ceiling for a protocol or apps run, under the proxy's 100 s
- * limit so the route answers with its own message instead of a bare 524.
- */
-const HOSTED_SUITE_DEADLINE_MS = 85_000;
-
 function suiteDeadlineMessage(suite: string): string {
   return `The ${suite} checks took longer than the ${
     HOSTED_SUITE_DEADLINE_MS / 1000
@@ -789,7 +757,7 @@ import { createEventsConformanceWebRoute } from "./conformance-events.js";
 
 conformanceWeb.route(
   "/events",
-  createEventsConformanceWebRoute({ resolveHostedServerConfig, toWebError }),
+  createEventsConformanceWebRoute({ resolveHostedServerConfig }),
 );
 
 export default conformanceWeb;

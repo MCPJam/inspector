@@ -289,6 +289,7 @@ export async function executeConformanceTrigger(args: {
   entry: EventsConformanceTriggerJournalEntry;
   manager: MCPClientManager;
   serverId: string;
+  beforeTrigger?: () => Promise<void>;
   triggerFetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<void> {
@@ -313,6 +314,11 @@ export async function executeConformanceTrigger(args: {
       entry.status = "cancelled";
       return;
     }
+  }
+  await args.beforeTrigger?.();
+  if (signal?.aborted) {
+    entry.status = "cancelled";
+    return;
   }
   entry.startedAt = Date.now();
   entry.status = "started";

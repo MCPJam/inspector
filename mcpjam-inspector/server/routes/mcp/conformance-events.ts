@@ -3,11 +3,12 @@ import { z } from "zod";
 import {
   eventsConformanceBodySchema,
   executeLocalEventsConformance,
+  InvalidEventsReceiverError,
 } from "../shared/conformance-events.js";
 import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 
-const localEventsSchema = eventsConformanceBodySchema.extend({
+const localEventsSchema = eventsConformanceBodySchema.safeExtend({
   serverId: z.string().min(1),
 });
 
@@ -47,6 +48,9 @@ eventsConformanceLocal.post("/", async (c) => {
     });
     return c.json({ success: true, result });
   } catch (error) {
+    if (error instanceof InvalidEventsReceiverError) {
+      return c.json({ success: false, error: error.message }, 400);
+    }
     reportRouteFailure("[Conformance Events]", error, {
       source: "mcp.conformance.events",
       hop: "user_server_hop",

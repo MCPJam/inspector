@@ -31,7 +31,7 @@ import type { Context } from "hono";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { describeModeRefusal, isEventDeliveryMode, subscribableModes } from "@mcpjam/sdk";
 import { isEventsProfileId, MAX_DELIVERY_BODY_BYTES } from "@mcpjam/sdk/events";
-import { LOCAL_EVENTS_HOOK_ROUTE, LOCAL_EVENTS_HOOKS_PATH } from "@/shared/local-events-hooks";
+import { LOCAL_EVENTS_HOOK_ROUTE } from "@/shared/local-events-hooks";
 import type {
   EventsCreateSubscriptionRequest,
   EventsHostSelection,
@@ -40,7 +40,8 @@ import type {
   EventsSupportView,
 } from "@/shared/events-api";
 import "../../types/hono";
-import { SERVER_PORT } from "../../config.js";
+import { localEventsCallbackBase } from "../../services/events/receivers.js";
+import { receiveConformanceWebhook } from "../../services/events/local-conformance-receiver.js";
 import {
   LocalEventsError,
   LocalEventsRuntime,
@@ -177,8 +178,7 @@ function respondWithError(c: Context, method: string, error: unknown, source: st
 export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}): Hono {
   const router = new Hono();
   const runtimes = new WeakMap<MCPClientManager, LocalEventsRuntime>();
-  const publicOrigin =
-    options.publicOrigin ?? (() => `http://127.0.0.1:${SERVER_PORT}${LOCAL_EVENTS_HOOKS_PATH}`);
+  const publicOrigin = options.publicOrigin ?? localEventsCallbackBase;
 
   const runtimeFor = (manager: MCPClientManager): LocalEventsRuntime => {
     let runtime = runtimes.get(manager);
@@ -509,13 +509,15 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
     // about (or omits) its length cannot make this process buffer it all.
     const body = await readBoundedBody(c.req.raw, MAX_DELIVERY_BODY_BYTES);
     if (!body) return c.json({ error: "body_too_large" }, 413);
-    const result = await runtimeFor(c.mcpClientManager).receive({
+    const delivery = {
       serverSegment: c.req.param("serverId"),
       inboxId: c.req.param("inboxId"),
       slotId: c.req.param("slotId"),
       headers: c.req.raw.headers,
       body,
-    });
+    };
+    const result = await (receiveConformanceWebhook(c.mcpClientManager, delivery) ??
+      runtimeFor(c.mcpClientManager).receive(delivery));
     return c.json((result.body ?? {}) as Record<string, unknown>, result.status as 200, {
       ...(result.headers ?? {}),
     });

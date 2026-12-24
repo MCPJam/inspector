@@ -11,6 +11,7 @@ import {
   useConformanceInputs,
 } from "@/hooks/use-conformance-inputs";
 import { Button } from "@mcpjam/design-system/button";
+import type { EventsLaunch } from "@/lib/apis/mcp-conformance-api";
 import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type {
@@ -89,6 +90,7 @@ function rememberServer(name: string): void {
 export function ConformanceTab({
   server,
   persist,
+  serverIdFor,
   servers,
   onSelectServer,
   onConnectServer,
@@ -111,6 +113,7 @@ export function ConformanceTab({
 }: {
   server?: ServerWithName | null;
   persist?: ConformancePersistConfig;
+  serverIdFor?: (name: string) => string | undefined;
   /**
    * The project's servers, offered in the page's picker whether or not they
    * are connected: Run connects the selection first. Omit to hide the picker.
@@ -191,6 +194,7 @@ export function ConformanceTab({
     resolvedProtocolVersion?: McpProtocolVersion;
     selection: ConformanceSelection;
     inputs?: ConformanceProbes;
+    eventsResult?: EventsLaunch;
   } | null>(null);
   // Which start already ran: switching servers and back must not run again.
   const startedIdRef = useRef(0);
@@ -348,6 +352,7 @@ export function ConformanceTab({
     selection: ConformanceSelection,
     inputs?: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
+    eventsResult?: EventsLaunch,
   ) => {
     onSelectServer?.(serverName);
     setStart((prev) => ({
@@ -355,6 +360,7 @@ export function ConformanceTab({
       serverName,
       versionPin,
       resolvedProtocolVersion,
+      eventsResult,
       selection,
       inputs,
     }));
@@ -365,6 +371,7 @@ export function ConformanceTab({
     selection: ConformanceSelection,
     inputs?: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
+    eventsResult?: EventsLaunch,
   ) => {
     if (versionPin !== "auto") {
       const target = servers?.find((offered) => offered.name === serverName);
@@ -386,7 +393,7 @@ export function ConformanceTab({
         return;
       }
     }
-    beginRun(serverName, versionPin, selection, inputs, resolvedProtocolVersion);
+    beginRun(serverName, versionPin, selection, inputs, resolvedProtocolVersion, eventsResult);
     changeView("overview");
   };
   const [loadingDefaults, setLoadingDefaults] = useState(false);
@@ -572,6 +579,24 @@ export function ConformanceTab({
         onConnectServer={onConnectServer}
         onEditServer={onEditServer}
         probesFor={probesFor}
+        timeoutFor={timeoutFor}
+        onViewRun={(id) => {
+          setSetupTarget(null);
+          if (onViewRun) onViewRun(id);
+          else changeView("history");
+        }}
+        persistFor={(name) =>
+          persist && {
+            projectId: persist.projectId,
+            serverId: serverIdFor?.(name) ?? (name === server?.name ? persist.serverId : null),
+          }
+        }
+        onSaveEventsDefaults={(name, savedSelection, inputs) => {
+          if (!saveDefaults) return setProbes(name, inputs);
+          saveDefaults(name, savedSelection, inputs).catch(() => {
+            toast.error("Could not save your Events inputs. Try again.");
+          });
+        }}
         onCancel={() => setSetupTarget(null)}
         onRun={(
           serverName,
@@ -579,6 +604,7 @@ export function ConformanceTab({
           selection,
           probes,
           resolvedProtocolVersion,
+          eventsResult,
         ) => {
           const effectiveVersion = resolvedProtocolVersion ?? versionPin;
           setSetupTarget(null);
@@ -590,7 +616,7 @@ export function ConformanceTab({
             effectiveVersion,
           );
           setProbes(serverName, savedInputs);
-          startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion);
+          startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion, eventsResult);
           saveDefaults?.(serverName, selection, savedInputs).catch(() => {
             toast.error(
               "Could not save these checks as the server's defaults. Change them in Settings to try again.",
@@ -662,6 +688,7 @@ export function ConformanceTab({
     <ConformanceContent
       key={`${server.name}#${start?.id ?? 0}#${homeVersion}`}
       server={server}
+      eventsResult={startsHere ? start?.eventsResult : undefined}
       persist={persist}
       view={activeView}
       onViewChange={changeView}

@@ -56,6 +56,7 @@ export interface RunDeliveryGroupsParams {
   waitForEventMs: number;
   cleanupTimeoutMs: number;
   signal?: AbortSignal;
+  beforeTrigger?: () => Promise<void>;
   triggerFetch?: typeof fetch;
   onProgress?: (event: EventsConformanceProgressEvent) => void;
   triggerJournal: EventsConformanceTriggerJournalEntry[];
@@ -199,12 +200,15 @@ export async function runDeliveryGroups(
 
     let pollListener: PreparedPollListener | undefined;
     let pushListener: PreparedPushListener | undefined;
+    let baselineSequence: number | undefined;
     let webhookBaselineObs = 0;
     let webhookBaselineRej = 0;
     const readyModes: DeliveryMode[] = [];
 
     if (group.modes.includes("webhook") && mainWebhookState && receiver) {
-      webhookBaselineObs = (await receiver.getObservations(mainWebhookState.slotId)).length;
+      const baseline = await receiver.getObservations(mainWebhookState.slotId);
+      webhookBaselineObs = baseline.length;
+      baselineSequence = baseline.at(-1)?.seq ?? (receiver.waitForObservation && !baseline.length ? 0 : undefined);
       webhookBaselineRej = (await receiver.getRejections(mainWebhookState.slotId)).length;
       readyModes.push("webhook");
     }
@@ -301,6 +305,7 @@ export async function runDeliveryGroups(
         entry,
         manager,
         serverId,
+        beforeTrigger: params.beforeTrigger,
         triggerFetch,
         signal,
       });
@@ -341,6 +346,7 @@ export async function runDeliveryGroups(
           const watched = await watchWebhookDelivery({
             receiver,
             slotId: mainWebhookState.slotId,
+            ...(baselineSequence !== undefined ? { baselineSequence } : {}),
             baselineObservationCount: webhookBaselineObs,
             baselineRejectionCount: webhookBaselineRej,
             deadlineMs: webhookDeadlineMs,

@@ -295,6 +295,7 @@ const conformanceTrigger = z
     z
       .object({
         kind: z.literal("tool"),
+        delayMs: z.number().int().nonnegative().optional(),
         toolName: z.string(),
         arguments: record.optional(),
       })
@@ -302,6 +303,7 @@ const conformanceTrigger = z
     z
       .object({
         kind: z.literal("url"),
+        delayMs: z.number().int().nonnegative().optional(),
         url: z.string(),
         headers: z.record(z.string(), z.string()).optional(),
         body: record.optional(),
@@ -314,6 +316,7 @@ const conformanceTrigger = z
 const conformanceModeTarget = z
   .object({
     eventName: z.string(),
+    waitForEventMs: z.number().int().positive().optional(),
     arguments: record.optional(),
     trigger: conformanceTrigger.optional(),
   })
@@ -338,6 +341,7 @@ const eventsConformanceConfig = z
     /** A handle from `start_events_conformance_receiver`. */
     receiver: handleRef.optional(),
     targets: conformanceTargets.optional(),
+    checkInputs: z.record(z.string(), conformanceModeTarget).optional(),
     eventArguments: z.record(z.string(), record).optional(),
     /** Causes one matching event; called with the event name and arguments. */
     triggerEvent: callbackRef.optional(),
