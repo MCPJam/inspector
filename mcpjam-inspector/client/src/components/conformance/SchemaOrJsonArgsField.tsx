@@ -59,7 +59,7 @@ function serializeFormFields(
       try {
         JSON.parse(text);
       } catch {
-        return { json: "", invalidField: field.name };
+        return { json: text, invalidField: field.name };
       }
     }
     validFields.push(field);
@@ -107,11 +107,8 @@ export function SchemaOrJsonArgsField({
   const updateFields = (nextFields: FormField[]) => {
     setFormState({ fields: nextFields, extraArgs });
     const serialized = serializeFormFields(nextFields, extraArgs);
-    if (serialized.invalidField) {
-      setInvalidField(serialized.invalidField);
-      return;
-    }
-    setInvalidField(null);
+    // Keep invalid drafts in the run validator too, never the last valid arguments.
+    setInvalidField(serialized.invalidField ?? null);
     setSyncKey({ schema, valueJson: serialized.json });
     onChangeJson(serialized.json);
   };
@@ -125,6 +122,7 @@ export function SchemaOrJsonArgsField({
         {hasSchemaForm && (
           <Button
             type="button"
+            disabled={!!invalidField || (showRaw && !parseJsonObject(valueJson, label).ok)}
             variant="ghost"
             size="sm"
             className="h-5 gap-1 px-1.5 text-[11px] text-muted-foreground"

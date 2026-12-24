@@ -253,6 +253,8 @@ describe("eventsInput persistence encoding", () => {
     });
 
     const encoded = encodeStoredProbes({ eventsInput });
+    expect(JSON.stringify(encoded)).not.toContain("example.com/trigger");
+    expect(encoded.eventsInput?.modes?.poll?.trigger).not.toHaveProperty("urlBody");
     expect(encoded.eventsInput?.modes?.webhook?.arguments).toBe(
       '{"$locale":"en","repo":"mcpjam/inspector"}',
     );

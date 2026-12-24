@@ -434,10 +434,6 @@ export function buildSavedEventsInput(draft: {
       modeDraft.triggerToolArgsJson,
       `${MODE_LABELS[mode]} tool arguments`,
     );
-    const parsedUrlBody = parseJsonObject(
-      modeDraft.triggerUrlBodyJson,
-      `${MODE_LABELS[mode]} POST body`,
-    );
     const parsedDelay = parseOptionalDelayMs(
       modeDraft.triggerDelayMs,
       `${MODE_LABELS[mode]} trigger delay`,
@@ -456,17 +452,11 @@ export function buildSavedEventsInput(draft: {
         : {}),
       trigger: {
         kind: modeDraft.triggerKind,
-        ...(modeDraft.triggerToolName.trim()
+        ...(modeDraft.triggerKind === "tool" && modeDraft.triggerToolName.trim()
           ? { toolName: modeDraft.triggerToolName.trim() }
           : {}),
-        ...(parsedToolArgs.ok && parsedToolArgs.value
+        ...(modeDraft.triggerKind === "tool" && parsedToolArgs.ok && parsedToolArgs.value
           ? { toolArguments: parsedToolArgs.value }
-          : {}),
-        ...(modeDraft.triggerUrl.trim()
-          ? { url: modeDraft.triggerUrl.trim() }
-          : {}),
-        ...(parsedUrlBody.ok && parsedUrlBody.value
-          ? { urlBody: parsedUrlBody.value }
           : {}),
         ...(parsedDelay.ok && parsedDelay.value !== undefined
           ? { delayMs: parsedDelay.value }
