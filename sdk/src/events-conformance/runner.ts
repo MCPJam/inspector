@@ -471,7 +471,7 @@ export async function runEventsConformance(
     if (webhookTarget) selectedTargets.webhook = { eventName: webhookTarget.descriptor.name };
     if (pushTarget) selectedTargets.push = { eventName: pushTarget.descriptor.name };
 
-    if (config.triggerEvent && !config.targets) {
+    if (config.triggerEvent && !config.targets?.webhook && !config.targets?.poll && !config.targets?.push) {
       const legacyTrigger: ResolvedConformanceTrigger = {
         kind: "callback",
         fn: config.triggerEvent,
