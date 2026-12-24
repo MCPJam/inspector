@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useMemo, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { OAuthPopupBlockedDialog } from "@/components/conformance/OAuthPopupBlockedDialog";
 import { ConformanceAdvice, suiteAdviceGroups } from "./ConformanceAdvice";
@@ -473,16 +473,13 @@ function ConformanceBody({
   // mounts twice in development) starts nothing: its unmount would cancel the
   // run and reset the suites, leaving a started page with every suite idle.
   // The latest start, so the effect below keys on `autoStart` alone.
-  const autoStartRun = useRef(() => {});
-  useEffect(() => {
-    autoStartRun.current = () => {
-      onAutoStart?.();
-      handleRun();
-    };
+  const autoStartRun = useEffectEvent(() => {
+    onAutoStart?.();
+    handleRun();
   });
   useEffect(() => {
     if (!autoStart) return;
-    const timer = setTimeout(() => autoStartRun.current());
+    const timer = setTimeout(() => autoStartRun());
     return () => clearTimeout(timer);
   }, [autoStart]);
   const isConnecting =

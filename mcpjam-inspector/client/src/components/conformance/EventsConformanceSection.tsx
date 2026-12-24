@@ -477,7 +477,7 @@ function EventsSection({
                       ...draft, triggerUrl: "", triggerUrlBodyJson: "", replacingPost: undefined,
                     }}));
                   } catch {
-                    setError("Could not delete the POST trigger. Reload and try again.");
+                    setError("Couldn't delete the trigger. Reload and try again.");
                   }
                 },
               }}

@@ -4,7 +4,7 @@
  * its Run starts the run with them.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -205,22 +205,19 @@ export function ConformanceSetup({
   // The page's own pick, when it is not connected: on open, or when it
   // arrives after the steps opened (the server list was still loading). Once
   // per server, through the latest `connect`, so the effect keys on the pick.
-  const connectPagePick = useRef(() => {});
-  useEffect(() => {
-    connectPagePick.current = () => {
-      // Not when the user already chose another server.
-      if (!initialServerName || (picked && picked.name !== initialServerName)) {
-        return;
-      }
-      if (needsConnect(initialServerName)) void connect(initialServerName);
-    };
+  const connectPagePick = useEffectEvent(() => {
+    // Not when the user already chose another server.
+    if (!initialServerName || (picked && picked.name !== initialServerName)) {
+      return;
+    }
+    if (needsConnect(initialServerName)) void connect(initialServerName);
   });
   const pagePickTried = useRef<string | null>(null);
   useEffect(() => {
     if (!onConnectServer || !initialServerName) return;
     if (pagePickTried.current === initialServerName) return;
     pagePickTried.current = initialServerName;
-    connectPagePick.current();
+    connectPagePick();
   }, [onConnectServer, initialServerName]);
   // Opened while the server list was still loading: take the page's pick
   // once it arrives, unless the user already chose one.

@@ -170,7 +170,7 @@ describe("Events receiver setup", () => {
     fireEvent.click(screen.getByText("Events"));
     const title = "Deliveries are signed per Standard Webhooks";
     fireEvent.click(screen.getByText(title));
-    expect(await screen.findByText("Couldn’t load events")).toBeVisible();
+    expect(await screen.findByText("Couldn't load events. Reload to try again.")).toBeVisible();
     fireEvent.click(screen.getByText("Events"));
     fireEvent.click(screen.getByText("Events"));
     if (!screen.queryByRole("combobox", { name: "Event" })) {

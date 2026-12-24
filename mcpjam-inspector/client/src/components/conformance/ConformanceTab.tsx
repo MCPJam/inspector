@@ -5,7 +5,7 @@ import { useTaskServerRecovery } from "@/hooks/use-task-server-recovery";
  * `ConformanceContent`.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   mergeConformanceInputs,
   useConformanceInputs,
@@ -64,28 +64,13 @@ import {
   useConformanceProbeStore,
 } from "@/hooks/use-conformance-probes";
 
-const LAST_SERVER_KEY = "mcpjam.conformance.lastServer.v1";
+import { useConformanceServerSelection } from "./use-conformance-server-selection";
+
 type RunOptions = {
   arriving?: boolean;
   resolvedVersion?: McpProtocolVersion;
   previousVersion?: McpProtocolVersion;
 };
-
-function readLastServer(): string | null {
-  try {
-    return window.localStorage.getItem(LAST_SERVER_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function rememberServer(name: string): void {
-  try {
-    window.localStorage.setItem(LAST_SERVER_KEY, name);
-  } catch {
-    // Unwritable storage: the page still picks the first connected server.
-  }
-}
 
 export function ConformanceTab({
   server,
@@ -322,28 +307,8 @@ export function ConformanceTab({
   // no history is passed. With the tabs hidden there would be no way back.
   const activeView: ConformanceView = showHistory ? view : "overview";
 
-  // The app-wide selection can be empty, or a server this page does not
-  // offer, and the picker then reads "Select a server" while the page still
-  // names another one — two servers left people unsure which one ran. When
-  // the selection is not one this page offers, pick for them: the server
-  // last selected here, otherwise the first connected, otherwise the first.
-  const selectionIsOffered = Boolean(
-    server?.name && servers?.some((offered) => offered.name === server.name),
-  );
-  // A selection that is reconnecting is still the user's choice: switching
-  // away would remount the run view and drop a run in flight on it.
-  const selectionIsReconnecting = server?.connectionStatus === "connecting";
-  useEffect(() => {
-    if (!servers || servers.length === 0 || !onSelectServer) return;
-    if (selectionIsOffered && server?.name) return rememberServer(server.name);
-    if (selectionIsReconnecting) return;
-    const remembered = readLastServer();
-    const next =
-      servers.find((offered) => offered.name === remembered) ??
-      servers.find((offered) => offered.connectionStatus === "connected") ??
-      servers[0]!;
-    onSelectServer(next.name);
-  }, [servers, onSelectServer, selectionIsOffered, selectionIsReconnecting, server?.name]);
+  const { selectionIsOffered, selectionIsReconnecting } =
+    useConformanceServerSelection(server, servers, onSelectServer);
   useTaskServerRecovery(start || setupTarget ? undefined : findPendingTask, onSelectServer, server?.name);
 
   const beginRun = (
@@ -479,27 +444,24 @@ export function ConformanceTab({
     CONFORMANCE_RUN_PARAM,
   );
   const handledRunRequest = useRef<string | null>(null);
-  const startRequestedRun = useRef(() => {});
-  useEffect(() => {
-    startRequestedRun.current = () => {
-      if (!runRequest) return;
-      // One navigation, to the Overview the run shows on, without the key.
-      // `changeView` would rebuild the URL from this render's search and
-      // write the key back, starting the run a second time.
-      const params = new URLSearchParams(location.search);
-      params.delete(CONFORMANCE_RUN_PARAM);
-      params.delete("view");
-      const query = params.toString();
-      navigate(
-        `${location.pathname}${query ? `?${query}` : ""}${location.hash}`,
-        { replace: true },
-      );
-      if (servers?.some((offered) => offered.name === runRequest)) {
-        void requestDefaults(runRequest, "auto", { arriving: true });
-      } else {
-        toast.info(`${runRequest} is not one of this project's servers.`);
-      }
-    };
+  const startRequestedRun = useEffectEvent(() => {
+    if (!runRequest) return;
+    // One navigation, to the Overview the run shows on, without the key.
+    // `changeView` would rebuild the URL from this render's search and
+    // write the key back, starting the run a second time.
+    const params = new URLSearchParams(location.search);
+    params.delete(CONFORMANCE_RUN_PARAM);
+    params.delete("view");
+    const query = params.toString();
+    navigate(
+      `${location.pathname}${query ? `?${query}` : ""}${location.hash}`,
+      { replace: true },
+    );
+    if (servers?.some((offered) => offered.name === runRequest)) {
+      void requestDefaults(runRequest, "auto", { arriving: true });
+    } else {
+      toast.info(`${runRequest} is not one of this project's servers.`);
+    }
   });
   useEffect(() => {
     // Wait for what the run reads: the servers and their default checks.
@@ -507,7 +469,7 @@ export function ConformanceTab({
     if (!serverDefaultsLoaded) return;
     if (handledRunRequest.current === location.search) return;
     handledRunRequest.current = location.search;
-    startRequestedRun.current();
+    startRequestedRun();
   }, [
     runRequest,
     servers,

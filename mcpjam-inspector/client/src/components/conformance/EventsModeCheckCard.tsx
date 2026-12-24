@@ -77,7 +77,7 @@ export function EventsModeCheckCard({
               catalogStatus === "loading"
                 ? "Loading events…"
                 : catalogStatus === "error"
-                  ? "Couldn’t load events"
+                  ? "Couldn't load events. Reload to try again."
                   : !modeEvents.length
                     ? "No compatible events"
                     : "Choose an event"
