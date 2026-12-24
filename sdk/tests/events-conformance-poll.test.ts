@@ -4,7 +4,7 @@ import { watchPollDelivery } from "../src/events-conformance/delivery-watchers.j
 
 afterEach(() => { vi.useRealTimers(); });
 
-it.each(["baseline", "timeout", "cancelled"])("rejects a %s poll result", async (scenario) => {
+it.each(["baseline", "timeout", "cancelled", "stalled"])("rejects a %s poll result", async (scenario) => {
   vi.useFakeTimers();
   const manager = new MCPClientManager();
   const controller = new AbortController();
@@ -13,6 +13,7 @@ it.each(["baseline", "timeout", "cancelled"])("rejects a %s poll result", async 
   };
   const deadlineMs = Date.now() + 10;
   vi.spyOn(manager, "pollServerEvents").mockImplementation(async () => {
+    if (scenario === "stalled") return new Promise<never>(() => {});
     if (scenario === "cancelled") controller.abort();
     if (scenario === "timeout") vi.setSystemTime(deadlineMs + 1);
     return { cursor: null, events: [{ ...event, eventId: scenario === "baseline" ? "old" : "new" }] };

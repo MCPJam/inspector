@@ -12052,7 +12052,7 @@
               "waitForEventMs": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 300000
               },
               "checkIds": {
                 "type": "array",
@@ -12141,8 +12141,8 @@
               },
               "waitForEventMs": {
                 "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
+                "minimum": 100,
+                "maximum": 300000
               },
               "arguments": {
                 "type": "object",

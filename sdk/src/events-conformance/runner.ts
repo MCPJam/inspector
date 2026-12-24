@@ -8,7 +8,7 @@
  * window before returning, including after cancellation or timeout.
  */
 
-import { eventsCheckInputsSchema } from "./check-inputs.js";
+import { eventsCheckInputsSchema, eventsModeTargetSchema } from "./check-inputs.js";
 import { needsSetupDetails } from "../conformance-input.js";
 import { EVENTS_CHECK_TITLES as TITLES, planEventsChecks } from "./catalog.js";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
@@ -38,6 +38,7 @@ import {
 } from "./delivery-watchers.js";
 import type { EventsConformanceReceiverPort } from "./receiver.js";
 import {
+  checkedDelay,
   resolveAutoEventForMode,
   type ResolvedConformanceTrigger,
 } from "./triggers.js";
@@ -129,6 +130,11 @@ export async function runEventsConformance(
 ): Promise<EventsConformanceResult> {
   if (!config.__suppressTelemetry) {
     void captureConformanceRun("sdk", { suite: "events", mode: "single" });
+  }
+  for (const target of Object.values(config.targets ?? {})) {
+    if (!target) continue;
+    eventsModeTargetSchema.shape.waitForEventMs.parse(target.waitForEventMs);
+    if (target.trigger) checkedDelay(target.trigger);
   }
   const started = Date.now();
   const selected = new Set(config.checkIds ?? DEFAULT_CHECKS);

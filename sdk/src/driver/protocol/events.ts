@@ -316,7 +316,7 @@ const conformanceTrigger = z
 const conformanceModeTarget = z
   .object({
     eventName: z.string(),
-    waitForEventMs: z.number().int().positive().optional(),
+    waitForEventMs: z.number().int().min(100).max(300_000).optional(),
     arguments: record.optional(),
     trigger: conformanceTrigger.optional(),
   })
@@ -345,7 +345,7 @@ const eventsConformanceConfig = z
     eventArguments: z.record(z.string(), record).optional(),
     /** Causes one matching event; called with the event name and arguments. */
     triggerEvent: callbackRef.optional(),
-    waitForEventMs: z.number().int().positive().optional(),
+    waitForEventMs: z.number().int().positive().max(300_000).optional(),
     checkIds: z.array(z.enum(EVENTS_CHECK_IDS)).optional(),
     pushHeartbeatWaitMs: z.number().int().positive().optional(),
     cleanupTimeoutMs: z.number().int().positive().optional(),

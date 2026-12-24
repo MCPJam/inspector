@@ -7,6 +7,7 @@
  * within a bounded cleanup window even after cancellation or timeout.
  */
 
+import { withDeadline } from "../conformance-timeout.js";
 import { assertEventOccurrence } from "../mcp-client-manager/events-ext-guards.js";
 import {
   EVENTS_SUBSCRIPTION_ID_META_KEY,
@@ -139,11 +140,18 @@ export async function watchPollDelivery(args: {
     if (Date.now() >= deadlineMs) break;
     pollsMade += 1;
     try {
-      const page = await manager.pollServerEvents(serverId, {
-        name: listener.descriptor.name,
-        arguments: listener.arguments,
-        cursor,
-      }, { signal, timeout: Math.max(1, deadlineMs - Date.now()) });
+      const remaining = Math.max(1, deadlineMs - Date.now());
+      const page = await withDeadline(
+        (pollSignal) => manager.pollServerEvents(serverId, {
+          name: listener.descriptor.name,
+          arguments: listener.arguments,
+          cursor,
+        }, { signal: pollSignal, timeout: remaining }),
+        remaining,
+        () => null,
+        signal
+      );
+      if (!page) break;
       if (signal?.aborted) return { status: "cancelled", pollsMade };
       if (Date.now() >= deadlineMs) break;
       if (page.cursor !== undefined) cursor = page.cursor;
