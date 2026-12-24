@@ -13,6 +13,9 @@ import {
   mintCaseId,
   evalAuthoringDraftSchema,
   authoringDraftCheckReason,
+  parseCreditRecovery,
+  creditRecoveryOfIterations,
+  type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import {
   suiteJudgeSettingsSchema,
@@ -73,6 +76,7 @@ import {
 } from "./eval-run-accounts.js";
 import {
   buildEvalRunDecisionSummaryResponse,
+  DECISION_SUMMARY_MAX_LIMIT,
   decisionSummaryPageIsComplete,
   parseDecisionSummaryLimit,
 } from "./eval-decision-summary-projection.js";
@@ -184,6 +188,16 @@ import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
 import { isAppHarness } from "@mcpjam/sdk/host-config/internal";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
+import { resumeSourceNotFoundError } from "../../services/evals/resume-refusal.js";
+import {
+  readResumeSource,
+  resumeKeyStartedRunId,
+} from "../../services/evals/resume-source.js";
+import {
+  keyedResumeReceipt,
+  readRunResumeFields,
+  resumeTargetFor,
+} from "./eval-resume.js";
 import {
   applyHostConformanceKnobs,
   applyHostParamMirroring,
@@ -1613,8 +1627,52 @@ export async function fetchSuiteRunServerSelection(
 
 // ── DTO mapping ──────────────────────────────────────────────────────
 
-type RunDoc = Record<string, any>;
+export type RunDoc = Record<string, any>;
 type IterationDoc = Record<string, any>;
+
+/** A run in the path's project, read with the caller's token. */
+async function readSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  runId: string,
+): Promise<RunDoc> {
+  let sourceRun: RunDoc | null;
+  try {
+    sourceRun = await createConvexClient(convexAuthToken).query(
+      "testSuites:getTestSuiteRun" as any,
+      { runId },
+    );
+  } catch (error) {
+    throw translateConvexReadError(
+      error,
+      scopedEvalReadOptions("Eval run not found"),
+    );
+  }
+  requireProjectMatch(sourceRun, projectId, "Eval run");
+  return sourceRun!;
+}
+
+/**
+ * The run a resume names, read like any source run but answered with the
+ * backend's non-disclosing `RESUME_SOURCE_NOT_FOUND` when it is missing, not
+ * the caller's, or from another suite.
+ */
+async function readResumeSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  suiteId: string,
+  runId: string,
+): Promise<RunDoc> {
+  const sourceRun = await readSourceRun(convexAuthToken, projectId, runId).catch(
+    (error: unknown) => {
+      throw error instanceof WebRouteError && error.status === 404
+        ? resumeSourceNotFoundError()
+        : error;
+    },
+  );
+  if (String(sourceRun.suiteId) !== suiteId) throw resumeSourceNotFoundError();
+  return sourceRun;
+}
 
 /**
  * Which project environment a run actually executed against, read from the
@@ -1775,6 +1833,12 @@ function toRunJudgesDto(run: RunDoc) {
   };
 }
 
+/** The validated `creditRecovery` field for a run DTO, or nothing. */
+function creditRecoveryProjection(value: unknown) {
+  const recovery = parseCreditRecovery(value);
+  return recovery ? { creditRecovery: recovery } : {};
+}
+
 /**
  * NO RUN-LEVEL `cost` BLOCK HERE, deliberately.
  *
@@ -1866,6 +1930,10 @@ function toRunDto(run: RunDoc) {
     ...(run.rerunScope === "failed_cases"
       ? { rerunScope: run.rerunScope as "failed_cases" }
       : {}),
+    // The recovery a credit stop recorded on the run, so a reader gets the step
+    // without walking iterations. Re-parsed, not forwarded raw: a stored value
+    // that is malformed or carries an off-origin URL is dropped, never emitted.
+    ...creditRecoveryProjection(run.creditRecovery),
     ...(typeof run.effectiveModelId === "string"
       ? { effectiveModelId: run.effectiveModelId }
       : {}),
@@ -2102,7 +2170,7 @@ function toIterationDto(
     // OUR infrastructure failed this trial (a provider outage, a sandbox, an
     // account limit). It measured nothing about the server, and every score
     // excludes it. OMITTED on every trial without one.
-    ...toInfraErrorProjection(iteration.infraError),
+    ...toInfraErrorProjection(iteration.infraError, iteration.metadata),
     ...toScoreProjection(iteration.metadata, vocabulary),
     ...toStageProjection(iteration.metadata),
     // Observable patterns in this trial's tool calls — a report beside the
@@ -2409,7 +2477,7 @@ function toCaseDto(
 
 // ── Suite-detail DTO ─────────────────────────────────────────────────
 
-type SuiteDoc = Record<string, any>;
+export type SuiteDoc = Record<string, any>;
 const suiteForCase = makeFunctionReference<
   "query",
   { suiteId: string },
@@ -4363,10 +4431,13 @@ async function launchEvalRun(params: {
     tests: PublicInlineTest[];
     suiteId?: string;
     caseIds?: string[];
+    resumeFromRunId?: string;
+    idempotencyKey?: string;
     accounts?: z.infer<typeof runAccountsSchema>;
     matchOptionsOverride?: MatchOptionsInput;
   };
   suiteRerun: boolean;
+  resumeServerOverride?: boolean;
   accountSource?: { runId?: string; caseIds?: string[] };
   environmentId: string | undefined;
   environmentLaunch: ResolvedEnvironmentForLaunch | undefined;
@@ -4438,12 +4509,21 @@ async function launchEvalRun(params: {
   if (body.accounts && !body.suiteId) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Save the suite before selecting run accounts.");
   }
-  const runAccounts = body.accounts?.map(({ serverId, accountId }) => ({
-    serverId,
-    connectionId: accountId,
-  }));
   const { convexClient } = createConvexClients(convexAuthToken);
-  const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds;
+  const resume = body.resumeFromRunId && body.suiteId
+    ? await readResumeSource(convexClient, {
+        runId: body.resumeFromRunId,
+        suiteId: body.suiteId,
+        idempotencyKey: body.idempotencyKey,
+      })
+    : undefined;
+  const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds ?? resume?.caseIds;
+  // Only inherited choices follow a changed target. Explicit choices must
+  // reach the planner unchanged so it can reject an out-of-scope server.
+  const inherited = resume?.runAccounts?.filter(({ serverId }) => serverIds.includes(serverId));
+  const runAccounts = body.accounts?.length
+    ? accountSelectionsForStorage(body.accounts) ?? undefined
+    : !params.accountSource?.runId && inherited?.length ? inherited : undefined;
   const plan = body.suiteId
     ? await loadEvalRunAccountPlan(convexClient, {
         suiteId: body.suiteId,
@@ -4519,6 +4599,7 @@ async function launchEvalRun(params: {
   try {
     prepared = await prepareEvalRun(manager, {
       ...(body as any),
+      ...(params.resumeServerOverride ? { resumeServerOverride: true } : {}),
       // Public → internal match-option vocabulary, resolved at the boundary so
       // nothing downstream learns there were ever two.
       ...(body.matchOptionsOverride !== undefined
@@ -4747,11 +4828,23 @@ function describeRunGroupTarget(target: {
 function describeLaunchFailure(error: unknown): {
   code: string;
   message: string;
+  recovery?: CreditRecovery;
+  idempotentReplay?: boolean;
 } {
   if (error instanceof WebRouteError) {
+    // A credit refusal's one next step rides on the entry, re-parsed so only a
+    // well-formed, on-origin recovery is echoed. Without it a fan-out target
+    // refused for credits reads like any other failure, and the caller cannot
+    // tell it apart from a fault.
+    const recovery = parseCreditRecovery(error.details?.recovery);
+    const idempotentReplay = error.details?.idempotentReplay;
     return {
       code: String(error.code ?? ErrorCode.INTERNAL_ERROR),
       message: error.message.slice(0, 500),
+      ...(recovery ? { recovery } : {}),
+      // Whether this target's key was already refused, so the caller can
+      // tell its own replay apart from a first refusal.
+      ...(typeof idempotentReplay === "boolean" ? { idempotentReplay } : {}),
     };
   }
   return {
@@ -4824,6 +4917,59 @@ async function launchSingle(
 
   // Only a reviewed pair carries a renewing identity past the request.
   const convexAuthToken = await getConvexBearerForRequest(c);
+
+  // Capture caller intent before resumeTargetFor fills in omitted servers.
+  const resumeServerOverride = Boolean(
+    body.resumeFromRunId && body.serverIds?.length && !body.namedHostId,
+  );
+
+  // A resume that names no target runs where the stopped run ran. Picked from
+  // the source run so this route neither refuses a multi-environment suite nor
+  // connects, and sends, an attachment the stopped run never used.
+  if (
+    body.resumeFromRunId &&
+    body.suiteId &&
+    !body.environmentId &&
+    !body.namedHostId &&
+    !body.serverIds?.length &&
+    !body.hosts?.length &&
+    body.ephemeralEnvironment !== true
+  ) {
+    const suiteId = body.suiteId;
+    const suite = await readSuiteInProject(
+      convexAuthToken,
+      projectId,
+      suiteId,
+      "preflight",
+    );
+    // A retry whose key already started a run gets that run. Looked up before
+    // the source and its target are checked: either may have changed since,
+    // and a refusal here would hide a run the caller is paying for.
+    const startedRunId = await resumeKeyStartedRunId(
+      createConvexClient(convexAuthToken),
+      body.idempotencyKey,
+      suiteId,
+    );
+    if (startedRunId) {
+      return v1Resource(
+        c,
+        keyedResumeReceipt(
+          await readSourceRun(convexAuthToken, projectId, startedRunId),
+        ),
+        202,
+      );
+    }
+    const sourceRun = await readResumeSourceRun(
+      convexAuthToken,
+      projectId,
+      suiteId,
+      body.resumeFromRunId,
+    );
+    Object.assign(
+      body,
+      resumeTargetFor(suite, sourceRun, suiteEnvironmentIds(suite)),
+    );
+  }
 
   const reviewed = experiment?.reviewed;
   const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
@@ -4939,6 +5085,7 @@ async function launchSingle(
       hostConfig: runHostConfig,
       hostAttachments,
       launchContext: readLaunchContext(c),
+      resumeServerOverride,
       body: reviewed ? { ...body, caseIds: reviewed.caseIds, iterationOverride: reviewed.repetitions } : body,
       suiteRerun,
       environmentId,
@@ -5053,14 +5200,10 @@ const createEvalRunGroupSchema = z
  * target that already started dedupes at the run level instead of launching a
  * second paid run — and the rebuilt receipt names the original run ids.
  *
- * An UNKEYED launch gets a random id, which is the honest answer: a request
- * with no replay identity has no replay semantics to offer.
+ * An unkeyed launch is given a random key first, which the receipt returns,
+ * so its refused targets can be replayed the same way.
  */
-function deriveRunGroupId(
-  suiteId: string,
-  idempotencyKey: string | undefined,
-): string {
-  if (!idempotencyKey) return randomUUID();
+function deriveRunGroupId(suiteId: string, idempotencyKey: string): string {
   return createHash("sha256")
     .update(`eval-run-group:${suiteId}:${idempotencyKey}`)
     .digest("hex")
@@ -5301,7 +5444,10 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     resolved.push({ target, servers, hostConfig });
   }
 
-  const runGroupId = deriveRunGroupId(body.suiteId, body.idempotencyKey);
+  // Keyed even when the caller sent no key, so replaying the launch with the
+  // receipt's key starts only the targets that did not start the first time.
+  const groupKey = body.idempotencyKey ?? randomUUID();
+  const runGroupId = deriveRunGroupId(body.suiteId, groupKey);
   const callerContext = callerContextFromHono(c);
   const xaaIssuer = resolveXaaIssuer(c, HOSTED_MODE);
   // Read ONCE for the whole group: every sibling of a fan-out was launched by
@@ -5359,14 +5505,10 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
           // RUN level against the run the first attempt created, instead of
           // every sibling colliding on one key (which would return target 1's
           // run for every target) or sharing none (which would double-launch).
-          ...(body.idempotencyKey
-            ? {
-                idempotencyKey: deriveItemIdempotencyKey(
-                  `eval-run-group:${runGroupId}`,
-                  target.environmentId ?? target.namedHostId ?? "",
-                ),
-              }
-            : {}),
+          idempotencyKey: deriveItemIdempotencyKey(
+            `eval-run-group:${runGroupId}`,
+            target.environmentId ?? target.namedHostId ?? "",
+          ),
         },
         // A group launches persisted suites only — there are no inline tests to
         // upsert, so every target is a rerun.
@@ -5422,6 +5564,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     {
       runGroupId,
       suiteId: body.suiteId,
+      idempotencyKey: groupKey,
       // DISCRIMINATED, not an optional-field soup: a caller decides severity
       // from one field instead of comparing counts and guessing.
       outcome:
@@ -5724,11 +5867,14 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
   // to load it — including an authorization refusal for a caller who can see
   // the run but not its insights — omits the field rather than failing the
   // read: the run itself is the resource here.
-  const insights = await loadInsightsEnvelope("v1.evals", () =>
-    convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
-      suiteRunId: runId,
-    }),
-  );
+  const [insights, resumeFields] = await Promise.all([
+    loadInsightsEnvelope("v1.evals", () =>
+      convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
+        suiteRunId: runId,
+      }),
+    ),
+    readRunResumeFields(convex, run!),
+  ]);
 
   const tests = run?.configSnapshot?.tests;
   const test = tests?.[0];
@@ -5754,6 +5900,10 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
       },
     }),
     ...(insights ? { insights } : {}),
+    // DETAIL only. The exact cases a resume of this terminal run would launch,
+    // so a preview of "what the resume reruns" is the backend's own selection,
+    // or why that launch would be refused.
+    ...resumeFields,
     // DETAIL only, like `insights` — a suite's run list stays compact. Always
     // present, so a caller can read `judges.goalCompletion.status` without
     // first proving the field exists; `null` there means never requested.
@@ -6195,19 +6345,8 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
   const refusal = rerunPreviewRefusal(preview);
   if (refusal) throw refusal;
 
-  let sourceRun: RunDoc | null;
-  try {
-    sourceRun = await readClient.query("testSuites:getTestSuiteRun" as any, {
-      runId,
-    });
-  } catch (error) {
-    throw translateConvexReadError(
-      error,
-      scopedEvalReadOptions("Eval run not found"),
-    );
-  }
-  requireProjectMatch(sourceRun, projectId, "Eval run");
-  const suiteId = String(sourceRun!.suiteId);
+  const sourceRun = await readSourceRun(token, projectId, runId);
+  const suiteId = String(sourceRun.suiteId);
 
   // The servers the SOURCE run executed against — the same derivation the
   // description-experiment arms use for their snapshot replays.
@@ -6589,18 +6728,48 @@ evals.get(
 
     let run: RunDoc | null;
     let page: { page: IterationDoc[]; isDone: boolean; continueCursor: string };
+    let creditRecovery: CreditRecovery | undefined;
     let scopeVerified = false;
     try {
       run = await convex.query("testSuites:getTestSuiteRun" as any, { runId });
       requireProjectMatch(run, projectId, "Eval run");
       scopeVerified = true;
-      page = await convex.query(
-        "testSuites:listTestSuiteRunIterations" as any,
-        {
+      const readPage = (numItems: number, pageCursor: string | null) =>
+        convex.query("testSuites:listTestSuiteRunIterations" as any, {
           runId,
-          paginationOpts: { numItems: limit, cursor },
-        },
-      );
+          paginationOpts: { numItems, cursor: pageCursor },
+        });
+      page = await readPage(limit, cursor);
+      // A credit stop records its step only on the refused trial, and the run
+      // record has no recovery field. A page of skipped trials without that
+      // trial reads the run's first page for it, as `readEvalRunCreditRecovery`
+      // does, so its next action does not depend on where the page split.
+      const recoveryOf = (docs: IterationDoc[]) =>
+        creditRecoveryOfIterations(
+          docs.map((doc) =>
+            toInfraErrorProjection(doc.infraError, doc.metadata),
+          ),
+        );
+      const pageDocs = page.page ?? [];
+      if (
+        pageDocs.some((doc) => doc.status === "skipped") &&
+        !recoveryOf(pageDocs)
+      ) {
+        // The requested page is already loaded and scoped, so a failed lookup
+        // costs only the credit step; the trial keeps its default next action.
+        try {
+          const firstPage: { page: IterationDoc[] } = await readPage(
+            DECISION_SUMMARY_MAX_LIMIT,
+            null,
+          );
+          creditRecovery = recoveryOf(firstPage.page ?? []);
+        } catch (error) {
+          logger.warn("[v1.evals] credit recovery lookup failed", {
+            scope: "v1.evals",
+            detail: redactForLog(error),
+          });
+        }
+      }
     } catch (error) {
       throw translateConvexReadError(error, {
         ...scopedEvalReadOptions("Eval run not found"),
@@ -6630,6 +6799,7 @@ evals.get(
           complete,
           ...(page.isDone ? {} : { nextCursor: page.continueCursor }),
         },
+        ...(creditRecovery ? { creditRecovery } : {}),
       }),
     );
   },

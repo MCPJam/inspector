@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ErrorBox } from "../error";
+import { FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import { formatErrorMessage } from "../shared/chat-helpers";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import {
@@ -26,6 +27,17 @@ beforeEach(() => {
     organizationId: null,
     pendingInput: null,
   });
+});
+
+it("shows a non-retryable error in ErrorBox after a tool fails without an answer", () => {
+  const formatted = formatErrorMessage(new Error(FAILED_TOOL_EMPTY_STEP));
+  if (!formatted) throw new Error("Expected a formatted chat error");
+  expect(formatted.code).toBe("tool_failed_no_answer");
+  const onRetry = vi.fn();
+  render(<ErrorBox {...formatted} onRetry={onRetry} />);
+  expect(screen.getByText(/The tool call failed and the model returned no answer/)).toBeInTheDocument();
+  expect(screen.queryByText(/Backend step returned/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 describe("ErrorBox hosted ChatGPT refusal", () => {
@@ -569,6 +581,64 @@ describe("ErrorBox declined card", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
+  });
+});
+
+
+describe("ErrorBox spend budget", () => {
+  const budgetUrl = "https://app.mcpjam.com/organizations/org_paid/budget";
+  const memberRefusal = (recovery?: Record<string, unknown>) =>
+    JSON.stringify({
+      ok: false,
+      code: "spend_budget_reached",
+      limitKind: "total",
+      error: "This organization's spend budget is reached.",
+      refusalReason: "budget_reached",
+      ...(recovery ? { recovery } : {}),
+    });
+  const renderFormatted = (error: string) => {
+    const formatted = formatErrorMessage(error)!;
+    render(
+      <ErrorBox
+        message={formatted.message}
+        errorDetails={formatted.details}
+        code={formatted.code}
+        recovery={formatted.recovery}
+        isRetryable={formatted.isRetryable}
+      />,
+    );
+  };
+
+  it("shows a member the refusal's raise-budget step with its link", () => {
+    renderFormatted(
+      memberRefusal({
+        version: 1,
+        reason: "budget_reached",
+        action: "raise_budget",
+        actor: "owner_or_admin",
+        url: budgetUrl,
+      }),
+    );
+    expect(
+      screen.getByText("Organization spend limit reached"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Only an organization owner or admin can raise the spend budget\. Send them this link:/,
+      ),
+    ).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: budgetUrl });
+    expect(link).toHaveAttribute("href", budgetUrl);
+    // Opening in place would navigate away from the conversation.
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows only the refusal's own sentence when it has no recovery", () => {
+    renderFormatted(memberRefusal());
+    expect(
+      screen.getByText("This organization's spend budget is reached."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 });
 

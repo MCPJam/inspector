@@ -199,7 +199,11 @@ function spend(keys: readonly BucketKey[], now: number): number | null {
 function isToolCall(c: Context, family: McpOperationFamily): boolean {
   if (family !== "tools") return false;
   const path = c.req.path;
-  return path.endsWith("/tools/execute") || path.endsWith("/tools/call");
+  return (
+    path.endsWith("/tools/execute") ||
+    path.endsWith("/tools/call") ||
+    path.endsWith("/tools/call-with-account")
+  );
 }
 
 /** A server id short enough to key on. See MAX_SERVER_ID_LENGTH. */

@@ -71,6 +71,7 @@ import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { InviteTeamMembersDialog } from "@/components/organization/InviteTeamMembersDialog";
 import { DesktopUpdateButton } from "./DesktopUpdateButton";
+import { ChristmasTree } from "@/components/christmas-tree";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
   Tooltip,
@@ -731,6 +732,7 @@ export function MCPSidebar({
                   alt="MCP Jam"
                   className="h-4 w-auto"
                 />
+                <ChristmasTree className="ml-1.5" />
               </button>
             ) : state === "expanded" ? (
               <div className="relative isolate w-full">
@@ -756,6 +758,7 @@ export function MCPSidebar({
                     alt="MCP Jam"
                     className="h-4 w-auto"
                   />
+                  <ChristmasTree className="ml-1.5" />
                 </button>
                 <SidebarTrigger
                   className={cn(

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { INVALID_SERVER_URL, normalizeServerUrl } from "@/lib/server-url";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Switch } from "@mcpjam/design-system/switch";
@@ -230,20 +231,23 @@ export function OAuthProfileModal({
     [headerRows],
   );
 
-  const getValidatedProfileValues = () => {
-    const trimmedUrl = draft.serverUrl.trim();
+  const resolveServerUrl = () => {
+    const serverUrl = normalizeServerUrl(draft.serverUrl);
+    if (serverUrl && serverUrl !== draft.serverUrl) {
+      setDraft((prev) => ({ ...prev, serverUrl }));
+    }
+    return serverUrl;
+  };
 
-    if (!trimmedUrl) {
+  const getValidatedProfileValues = () => {
+    if (!draft.serverUrl.trim()) {
       setError("Server URL is required");
       return null;
     }
 
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(trimmedUrl);
-    } catch (err) {
-      console.error("Invalid OAuth target URL", err);
-      setError("Enter a valid MCP base URL (e.g., https://example.com)");
+    const serverUrl = resolveServerUrl();
+    if (!serverUrl) {
+      setError(INVALID_SERVER_URL);
       return null;
     }
 
@@ -272,10 +276,9 @@ export function OAuthProfileModal({
     setError(null);
 
     return {
-      trimmedUrl,
+      serverUrl,
       trimmedClientId,
       trimmedClientSecret,
-      parsedUrl,
     };
   };
 
@@ -317,7 +320,7 @@ export function OAuthProfileModal({
     const formData: ServerFormData = {
       name: trimmedName,
       type: "http",
-      url: validated.trimmedUrl,
+      url: validated.serverUrl,
       headers: Object.keys(headerMap).length ? headerMap : undefined,
       useOAuth: true,
       authMethod: "oauth",
@@ -341,7 +344,7 @@ export function OAuthProfileModal({
       await onSave({
         formData,
         profile: {
-          serverUrl: validated.trimmedUrl,
+          serverUrl: validated.serverUrl,
           clientId: validated.trimmedClientId,
           clientSecret: validated.trimmedClientSecret,
           scopes: draft.scopes.trim(),
@@ -440,6 +443,7 @@ export function OAuthProfileModal({
                 <Input
                   id="oauth-profile-server-url"
                   value={draft.serverUrl}
+                  onBlur={resolveServerUrl}
                   onChange={(event) =>
                     setDraft((prev) => ({
                       ...prev,

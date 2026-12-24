@@ -12,10 +12,12 @@ import { webClientVendorOfHost } from "@/lib/web-accounts/clients";
 import { WebAccountsSettings } from "@/components/web-clients/WebAccountsSettings";
 import { BrowserProfilePicker } from "./BrowserProfilePicker";
 import { FieldRow, FocusBlock } from "./primitives";
+import { WebmcpCard } from "./AppToolsCard";
 
 export function BrowserTab({
   projectId,
   hostId,
+  savedDraft,
   draft,
   onDraftChange,
   readOnly = false,
@@ -25,6 +27,7 @@ export function BrowserTab({
   /** The saved client, for a web client's accounts. */
   hostId?: string;
   draft: HostConfigInputV2;
+  savedDraft?: HostConfigInputV2;
   onDraftChange: (
     updater: (prev: HostConfigInputV2) => HostConfigInputV2,
   ) => void;
@@ -106,6 +109,14 @@ export function BrowserTab({
           />
         )}
       </FocusBlock>
+      <fieldset disabled={readOnly} className="contents">
+        <WebmcpCard
+          savedDraft={savedDraft}
+          key={hostId}
+          draft={draft}
+          onDraftChange={onDraftChange}
+        />
+      </fieldset>
       {showPersonalSettings && projectId && (
         <FocusBlock
           title="Your browser"
