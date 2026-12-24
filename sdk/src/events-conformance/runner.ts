@@ -202,7 +202,6 @@ export async function runEventsConformance(
     }
     const inputs = eventsCheckInputsSchema.parse(config.checkInputs);
     const plan = planEventsChecks([...selected], inputs);
-    let acceptedHttp = false;
     for (const {id, mode, target} of plan) {
       if (signal?.aborted) {
         skipAll([...selected], "run cancelled", "could-not-run");
@@ -217,9 +216,13 @@ export async function runEventsConformance(
       }
       const part = await runEventsConformance({
         ...config, __suppressTelemetry: true, checkInputs: undefined,
+        onProgress: (event) => config.onProgress?.(
+          "groupId" in event ? { ...event, groupId: id } : event
+        ),
         checkIds: [id], targets: mode && target ? { [mode]: target } : undefined,
       });
       protocolVersion ??= part.protocolVersion;
+      httpCallbackAccepted ||= Boolean(part.httpCallbackAccepted);
       cleanupErrors.push(...(part.cleanupErrors ?? []));
       const check = part.checks[0]!;
       if (mode && target) {
@@ -230,12 +233,11 @@ export async function runEventsConformance(
         const evidence = { mode, eventName: target.eventName, ...(trigger && {trigger}), ...(delivery && {delivery}) };
         byCheck[id] = evidence;
         check.details = { ...check.details, ...evidence };
-        if (mode === "webhook" && receiver?.insecure && part.httpCallbackAccepted) acceptedHttp = true;
       }
       results.set(id, check);
       await config.onCheckComplete?.(finish(true));
     }
-    if (acceptedHttp && results.has("events-subscribe-rejects-http-callback")) {
+    if (httpCallbackAccepted && results.has("events-subscribe-rejects-http-callback")) {
       record("events-subscribe-rejects-http-callback", "violation", "the server accepted a local HTTP callback");
     }
     return finish();
