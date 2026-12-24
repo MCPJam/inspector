@@ -102,7 +102,7 @@ for (const op of ["", "/status", "/label", "/default", "/delete", "/profile"]) {
                   reason: "Connection unavailable",
                 } as OpenAIProfileCapture;
               const config = toMCPServerConfig(auth, {
-                oauthAccessToken: auth.oauthAccessToken,
+                oauthAccessToken: auth.oauthAccessToken ?? undefined,
                 timeoutMs: deadline - Date.now(),
               });
               return withEphemeralClient(
@@ -112,7 +112,8 @@ for (const op of ["", "/status", "/label", "/default", "/delete", "/profile"]) {
                       {
                         projectId: body.projectId,
                         serverId: body.serverId,
-                        serverName: auth.serverConfig.name ?? body.serverId,
+                        // This answer has no name for the server.
+                        serverName: body.serverId,
                         connectionId: body.connectionId,
                       },
                       bearer,
