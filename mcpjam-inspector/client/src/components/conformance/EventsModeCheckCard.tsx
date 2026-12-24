@@ -7,12 +7,13 @@ import {
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
-import { EventsModeTriggerFields } from "./EventsModeTriggerFields";
+import { EventsModeTriggerFields, type PostControls } from "./EventsModeTriggerFields";
 import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
 export interface EventsModeCheckCardProps {
   mode: DeliveryModeKey;
   draft: ModeDraft;
+  post?: PostControls;
   showTrigger?: boolean;
   catalogStatus: "loading" | "ready" | "error";
   catalogEvents: readonly EventDescriptorView[];
@@ -23,6 +24,7 @@ export interface EventsModeCheckCardProps {
 export function EventsModeCheckCard({
   mode,
   draft,
+  post,
   showTrigger = true,
   catalogStatus,
   catalogEvents,
@@ -110,6 +112,7 @@ export function EventsModeCheckCard({
         {showTrigger && draft.eventName.trim() && (
           <EventsModeTriggerFields
             mode={mode}
+            post={post}
             draft={draft}
             serverTools={serverTools}
             onChange={onChange}

@@ -62,6 +62,8 @@ import {
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
+import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts";
+import { savedPostUrl, savedPostOrigin } from "@/shared/conformance-events-input";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
 import { eventsCheckSelection } from "./events-check-selection";
@@ -71,16 +73,7 @@ export interface EventsRunHandle {
   stop: () => void;
 }
 
-export function EventsConformanceSection({
-  server,
-  runRef,
-  initialResult,
-  onSelectionChange,
-  persist,
-  savedInput,
-  onSaveInput,
-  onRunningChange,
-}: {
+type SectionProps = {
   server: ServerWithName;
   runRef?: React.Ref<EventsRunHandle>;
   initialResult?: EventsConformanceResult;
@@ -89,7 +82,30 @@ export function EventsConformanceSection({
   savedInput?: EventsConformanceInput;
   onRunningChange?: (running: boolean) => void;
   onSaveInput?: (input: EventsConformanceInput) => void;
-}) {
+};
+
+export function EventsConformanceSection(props: SectionProps) {
+  const { persist } = props;
+  if (!isHostedMode() || !persist?.serverId) return <EventsSection {...props} />;
+  const target = { projectId: persist.projectId, serverId: persist.serverId };
+  return (
+    <SavedEventPosts key={JSON.stringify(target)} target={target}>
+      {posts => <EventsSection {...props} posts={posts} />}
+    </SavedEventPosts>
+  );
+}
+
+function EventsSection({
+  posts,
+  server,
+  runRef,
+  initialResult,
+  onSelectionChange,
+  persist,
+  savedInput,
+  onSaveInput,
+  onRunningChange,
+}: SectionProps & { posts?: PostStore }) {
   const serverName = server.name;
   const hosted = isHostedMode();
 
@@ -113,6 +129,7 @@ export function EventsConformanceSection({
         ? "draft"
         : (savedInput?.profile ?? "draft");
   const [drafts, setDrafts] = useState<Record<string, ModeDraft>>({});
+  const savedFor = (id: string) => posts?.saved?.find(row => row.checkId === id);
   const draftFor = (id: string) =>
     drafts[id] ??
     defaultModeDraft(true, savedInput?.checkInputs?.[id], undefined, undefined);
@@ -252,11 +269,15 @@ export function EventsConformanceSection({
       inputError ??= `${title} needs a compatible event.`;
       continue;
     }
+    const stored = savedFor(id);
+    const masked = stored && !draft.replacingPost && draft.triggerKind === "url"
+      ? { ...draft, triggerUrl: savedPostUrl(id, stored.version), triggerUrlBodyJson: "" }
+      : draft;
     const built = buildEventsModeTargets({
       activeModes: [mode],
       triggerModes:
         requiresDelivery && !(mode === "webhook" && blocked) ? [mode] : [],
-      modes: { ...initialModesFromInput(hosted, undefined), [mode]: draft },
+      modes: { ...initialModesFromInput(hosted, undefined), [mode]: masked },
     });
     if (!built.ok) {
       inputError ??= `${title}. ${built.error}`;
@@ -278,7 +299,7 @@ export function EventsConformanceSection({
 
   const [backgroundId, setBackgroundId] = useState<string>();
   const pendingLaunch = useRef<{ key: string; id: string } | null>(null);
-  const handleRun = useCallback(async (otherSuites: BrowserSuite[] = [], timeout?: number) => {
+  async function handleRun(otherSuites: BrowserSuite[] = [], timeout?: number) {
     setError(null);
     if (!checkIds.length || abortRef.current) return;
 
@@ -298,9 +319,18 @@ export function EventsConformanceSection({
     setResult(null);
     let persistedRunId: string | null = null;
     try {
+      const inputs = posts
+        ? await preparePosts(posts, checkInputs, drafts, (id) => {
+            setDrafts(prev => ({
+              ...prev,
+              [id]: { ...prev[id], triggerUrl: "", triggerUrlBodyJson: "", replacingPost: undefined },
+            }));
+          })
+        : checkInputs;
+      controller.signal.throwIfAborted();
       if (hosted) {
         // A lost start response can be retried without repeating a tool or POST.
-        const key = JSON.stringify([serverName, profile, checkIds, checkInputs, otherSuites, timeout]);
+        const key = JSON.stringify([serverName, profile, checkIds, inputs, otherSuites, timeout]);
         if (pendingLaunch.current?.key !== key) {
           pendingLaunch.current = { key, id: crypto.randomUUID() };
         }
@@ -310,7 +340,7 @@ export function EventsConformanceSection({
       const response = await runEventsConformanceApi(serverName, {
         profile,
         checkIds,
-        checkInputs,
+        checkInputs: inputs,
         ...(hosted ? {
           launchId: pendingLaunch.current?.id,
           otherSuites,
@@ -361,29 +391,9 @@ export function EventsConformanceSection({
       onRunningChange?.(false);
       abortRef.current = null;
     }
-  }, [
-    hosted,
-    runRef,
-    catalogEvents,
-    callback,
-    needsAcknowledgement,
-    receiver,
-    savedHttps,
-    setAcknowledged,
-    checkInputs,
-    savedChecks,
-    inputError,
-    onSaveInput,
-    onRunningChange,
-    profile,
-    checkIds,
-    serverName,
-  ]);
+  }
 
-  useImperativeHandle(runRef, () => ({ run: handleRun, stop: handleStop }), [
-    handleRun,
-    handleStop,
-  ]);
+  useImperativeHandle(runRef, () => ({ run: handleRun, stop: handleStop }));
 
   return (
     <div data-testid="conformance-events-section">
@@ -453,6 +463,20 @@ export function EventsConformanceSection({
             <EventsModeCheckCard
               mode={entry.mode}
               draft={draft}
+              post={posts && {
+                loading: !posts.saved,
+                saved: savedFor(id),
+                remove: async version => {
+                  try {
+                    await posts.remove(id, version);
+                    setDrafts(prev => ({ ...prev, [id]: {
+                      ...draft, triggerUrl: "", triggerUrlBodyJson: "", replacingPost: undefined,
+                    }}));
+                  } catch {
+                    setError("Could not delete the POST trigger. Reload and try again.");
+                  }
+                },
+              }}
               showTrigger={entry.requiresDelivery}
               catalogStatus={catalogStatus}
               catalogEvents={catalogEvents}
@@ -555,7 +579,7 @@ export function EventsConformanceSection({
                       <span className="font-mono text-foreground">
                         {action.eventName}
                       </span>{" "}
-                      — {action.label}
+                      — {action.label.replace(savedPostOrigin, "saved trigger")}
                     </span>
                   ))}
                 </div>

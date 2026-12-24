@@ -78,6 +78,10 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "conformanceTaskProgress:*": "Browser checkpoints for resuming a Tasks check after navigation.",
+  "tasks:running": "Local upload status key, not a backend function.",
+  "conformancePosts:*": "Personal hosted trigger settings. Agents provide their own POST input.",
+  "conformancePostsNode:*": "Stores the signed-in user's POST credentials. Agents provide their own POST input.",
   "testSuites:getJourneyPin":
     "Signed-in Preview selection for the Benchmark dialog. Agents read explicit pins.",
   "testSuites:addJourney":

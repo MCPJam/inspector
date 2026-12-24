@@ -4,6 +4,7 @@ import {
   type EventsConformanceResult,
   type MCPServerConfig,
 } from "@mcpjam/sdk";
+import { hostedPostFetch } from "./conformance-posts.js";
 import { ErrorCode } from "./errors.js";
 import {
   assertBearerToken,
@@ -27,7 +28,7 @@ import { makeFunctionReference } from "convex/server";
 import { getBackgroundRunBearerForRequest } from "../../utils/v1-convex-token.js";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
 import { startConformanceRunLifecycle } from "../../services/conformance-run-lifecycle.js";
-import { logger } from "../../utils/logger.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 
 export interface EventsConformanceWebDeps {
   resolveHostedServerConfig: (
@@ -74,7 +75,9 @@ async function runBackground(
     (await client()).mutation(heartbeat, { runId, events: true });
   const life = startConformanceRunLifecycle({
     heartbeat: pulse,
-    onHeartbeatError: () => logger.warn("Events heartbeat failed", { runId }),
+    onHeartbeatError: (error) => reportRouteFailure("Events heartbeat failed", error, {
+      source: "web.events.heartbeat", hop: "mcpjam_internal", context: { runId },
+    }),
   });
   async function checkActive() {
     life.signal.throwIfAborted();
@@ -112,7 +115,10 @@ async function runBackground(
     await save("completed", result);
   } catch {
     if (!life.cancelled()) {
-      logger.warn("Events run interrupted", { runId });
+      // A transport error may include a trigger credential. Keep only the run ID.
+      reportRouteFailure("Events run interrupted", new Error("Events run interrupted"), {
+        source: "web.events.run", hop: "user_server_hop", context: { runId },
+      });
       await (await client()).mutation(interrupt, { runId, eventsOnly: true });
     }
   } finally {
@@ -243,13 +249,17 @@ export function createEventsConformanceWebRoute(
             serverConfig:
               "url" in config ? { ...config, baseFetch: mcpFetch } : config,
             body,
-            triggerFetch: createConformanceFetch("Events trigger URL"),
+            triggerFetch: hostedPostFetch(
+              createConformanceFetch("Events trigger URL"),
+              { projectId, serverId, getBearer, inputs: body.checkInputs },
+            ),
             mcpFetch,
           },
           refresh,
-        ).catch(() =>
-          logger.warn("Could not record Events interruption", {
-            runId: started.runId,
+        ).catch((error) =>
+          reportRouteFailure("Could not record Events interruption", error, {
+            source: "web.events.interrupt", hop: "mcpjam_internal",
+            context: { runId: started.runId },
           }),
         );
       }

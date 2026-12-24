@@ -28,6 +28,7 @@ export interface ModeDraft {
   triggerKind: TriggerKind;
   triggerToolName: string;
   triggerToolArgsJson: string;
+  replacingPost?: string;
   triggerUrl: string;
   triggerUrlBodyJson: string;
   triggerHeaders: HeaderDraft[];

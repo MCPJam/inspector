@@ -1,9 +1,16 @@
 /**
  * Persisted Events conformance inputs (non-secret fields only).
- * POST URLs, bodies and headers are only used for the current run.
+ * Hosted POST details use the credential store. Headers are run-only.
  */
 
 import { EVENTS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
+
+// The SDK expects a URL. A reserved .invalid host keeps credentials out of
+// action previews and reports. Only the hosted POST transport resolves it.
+export const savedPostOrigin = "https://saved-post.invalid";
+export function savedPostUrl(checkId: string, version: string) {
+  return `${savedPostOrigin}/${checkId}/${version}`;
+}
 
 // These two probes supply their own deliberately invalid destinations.
 export function needsEventsReceiver(checkIds: readonly string[]): boolean {
