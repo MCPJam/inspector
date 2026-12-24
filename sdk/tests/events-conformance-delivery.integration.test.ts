@@ -161,6 +161,23 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     expect(result.checks[1]?.message).toContain("cancelled");
   });
 
+  it("calls the legacy trigger for empty targets and ignores replayed events", async () => {
+    const { manager } = await setup();
+    const poll = vi.spyOn(manager, "pollServerEvents");
+    const replay = { eventId: "old", name: "comment.created", timestamp: new Date().toISOString(), data: {}, cursor: null };
+    poll.mockResolvedValueOnce({ cursor: null, events: [replay] })
+      .mockResolvedValueOnce({ cursor: null, events: [replay] })
+      .mockResolvedValueOnce({ cursor: null, events: [{ ...replay, eventId: "fresh" }] });
+    const triggerEvent = vi.fn(async () => {});
+    const result = await runEventsConformance({
+      manager, serverId: "srv", profile: DRAFT_PROFILE_ID,
+      targets: {}, triggerEvent, eventArguments: { "comment.created": { document_id: "doc" } },
+      checkIds: ["events-poll-delivery"], waitForEventMs: 1500,
+    });
+    expect(triggerEvent).toHaveBeenCalledTimes(1);
+    expect(result.deliveries?.poll?.eventId).toBe("fresh");
+  });
+
   it("never auto-selects or combines legacy and per-check triggers", async () => {
     const { manager, receiver } = await setup();
     const config = {manager, serverId:"srv", profile:DRAFT_PROFILE_ID, receiver, checkInputs:{}};

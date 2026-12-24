@@ -201,7 +201,7 @@ function registerSubscribe(events: Command): void {
         )
         .option(
           "--insecure-callback",
-          "Allow a plain-http --callback-url. NON-CONFORMANT development mode; never a conformance pass.",
+          "Allow a plain-http --callback-url. For local development. Servers that require HTTPS will reject this callback.",
         ),
     ),
   ).action(async (name: string, options: EventsSubscribeOptions, command: Command) => {
