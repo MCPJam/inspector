@@ -19,6 +19,10 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const { query, limit } = vi.hoisted(() => ({ query: vi.fn(), limit: vi.fn() }));
+vi.mock("../../../middleware/conformance-run-rate-limit.js", () => ({
+  conformanceStartLimitMessage: limit,
+}));
 const { mutation, action, authorized, enabled } = vi.hoisted(() => ({
   mutation: vi.fn(),
   action: vi.fn(),
@@ -26,7 +30,7 @@ const { mutation, action, authorized, enabled } = vi.hoisted(() => ({
   enabled: vi.fn(),
 }));
 vi.mock("../../../services/evals/route-helpers.js", () => ({
-  createConvexClient: () => ({ mutation, action }),
+  createConvexClient: () => ({ query, mutation, action }),
 }));
 vi.mock("../../../utils/v1-convex-token.js", async (original) => ({
   ...(await original<typeof import("../../../utils/v1-convex-token.js")>()),
@@ -130,6 +134,19 @@ it("returns a shared receipt, survives disconnect beyond five minutes, and dedup
   stop();
   await expect(job.beforeTrigger!()).rejects.toThrow();
   expect(job.signal?.aborted).toBe(true);
+});
+
+it("returns an authorized replay even when the new-run budget is exhausted", async () => {
+  const { request } = setup();
+  const prior = { _id: "old", serverId: "server", requestedSuites: ["events", "protocol"] };
+  query.mockResolvedValueOnce(prior).mockResolvedValueOnce(prior);
+  limit.mockReturnValueOnce("No more starts");
+  expect(await (await request()).json()).toMatchObject({ runId: "old", reused: true });
+  expect((await request(undefined, { otherSuites: [] })).status).toBe(409);
+  expect(limit).not.toHaveBeenCalled();
+  expect((await request()).status).toBe(429);
+  expect(mutation).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
 });
 
 it("persists a checkpoint before marking an interrupted job incomplete", async () => {

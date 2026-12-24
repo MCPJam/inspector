@@ -251,7 +251,7 @@ export function EventsModeTriggerFields({
             <>
               <p className="text-xs text-muted-foreground">
                 {post
-                  ? "Running this check encrypts and saves the URL and body for you. Headers apply to this run only."
+                  ? "The URL and body are saved encrypted when you run this check. Headers apply to this run only."
                   : "The URL, body and headers apply to this run only."}
               </p>
               {draft.replacingPost && (

@@ -4,6 +4,7 @@ import {
   type EventsConformanceResult,
   type MCPServerConfig,
 } from "@mcpjam/sdk";
+import { conformanceStartLimitMessage } from "../../middleware/conformance-run-rate-limit.js";
 import { hostedPostFetch } from "./conformance-posts.js";
 import { ErrorCode } from "./errors.js";
 import {
@@ -47,6 +48,11 @@ const launchSchema = projectServerSchema.extend({
     .default([]),
   runTimeoutSeconds: z.number().int().positive().max(300).optional(),
 });
+const findLaunch = makeFunctionReference<
+  "query",
+  { projectId: string; externalRunId: string },
+  { _id: string; serverId: string | null; requestedSuites: string[] } | null
+>("conformanceRuns:getRunByExternalRunId");
 const start = makeFunctionReference<
   "mutation",
   Record<string, unknown>,
@@ -178,16 +184,29 @@ export function createEventsConformanceWebRoute(
       const caller = callerContextFromHono(c);
       const client = async () =>
         createConvexClient(await getBearer(), AbortSignal.timeout(30_000));
-      const started = await (
-        await client()
-      ).mutation(start, {
+      const externalRunId = `hosted-events:${serverId}:${launchId}`;
+      const requestedSuites = [...new Set(otherSuites), "events"];
+      const db = await client();
+      const prior = await db.query(findLaunch, { projectId, externalRunId });
+      if (prior) {
+        if (prior.serverId !== serverId ||
+            requestedSuites.length !== prior.requestedSuites.length ||
+            requestedSuites.some(suite => !prior.requestedSuites.includes(suite))) {
+          throw new WebRouteError(409, ErrorCode.VALIDATION_ERROR, "This launch already used different checks.");
+        }
+        return { success: true, runId: prior._id, reused: true };
+      }
+      const limited = conformanceStartLimitMessage(c);
+      if (limited) throw new WebRouteError(429, ErrorCode.RATE_LIMITED, limited);
+      // Concurrent requests can both miss the lookup. Convex deduplicates the write.
+      const started = await db.mutation(start, {
         projectId,
         target: { kind: "server", serverId },
         source: "ui",
         actorLabel: "Inspector UI",
-        externalRunId: `hosted-events:${serverId}:${launchId}`,
+        externalRunId,
         backgroundEvents: true,
-        requestedSuites: [...new Set(otherSuites), "events"],
+        requestedSuites,
         ...(otherSuites.length && runTimeoutSeconds
           ? { runTimeoutSeconds }
           : {}),
