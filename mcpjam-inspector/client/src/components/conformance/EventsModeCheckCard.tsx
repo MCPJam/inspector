@@ -1,0 +1,124 @@
+import { useMemo } from "react";
+import type { Tool } from "@modelcontextprotocol/client";
+import { Combobox } from "@/components/ui/combobox";
+import type { EventDescriptorView } from "@/shared/events-api";
+import {
+  MODE_LABELS,
+  type DeliveryModeKey,
+  type ModeDraft,
+} from "./events-conformance-draft";
+import { EventsModeTriggerFields, type PostControls } from "./EventsModeTriggerFields";
+import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
+
+export interface EventsModeCheckCardProps {
+  mode: DeliveryModeKey;
+  draft: ModeDraft;
+  post?: PostControls;
+  showTrigger?: boolean;
+  catalogStatus: "loading" | "ready" | "error";
+  catalogEvents: readonly EventDescriptorView[];
+  serverTools: readonly Tool[];
+  onChange: (patch: Partial<ModeDraft>) => void;
+}
+
+export function EventsModeCheckCard({
+  mode,
+  draft,
+  post,
+  showTrigger = true,
+  catalogStatus,
+  catalogEvents,
+  serverTools,
+  onChange,
+}: EventsModeCheckCardProps) {
+  const modeEvents = useMemo(
+    () =>
+      catalogEvents.filter(
+        (event) =>
+          Array.isArray(event.delivery) && event.delivery.includes(mode),
+      ),
+    [catalogEvents, mode],
+  );
+  const selectedDescriptor = modeEvents.find(
+    (event) => event.name === draft.eventName,
+  );
+  const required = selectedDescriptor?.inputSchema?.required;
+
+  return (
+    <div
+      className="space-y-2.5 rounded-md border border-border bg-card p-3 text-xs"
+      data-testid={`conformance-events-mode-card-${mode}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span
+          className="font-medium text-card-foreground"
+          data-testid="conformance-events-auto-mode"
+        >
+          {MODE_LABELS[mode]}
+        </span>
+      </div>
+
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Event
+          </span>
+          <Combobox
+            aria-label="Event"
+            className="h-8 w-full text-xs"
+            items={modeEvents.map(({ name, description }) => ({
+              value: name,
+              label: name,
+              description,
+            }))}
+            value={draft.eventName}
+            disabled={!modeEvents.length}
+            placeholder={
+              catalogStatus === "loading"
+                ? "Loading events…"
+                : catalogStatus === "error"
+                  ? "Couldn't load events. Reload to try again."
+                  : !modeEvents.length
+                    ? "No compatible events"
+                    : "Choose an event"
+            }
+            searchPlaceholder="Search events..."
+            emptyMessage="No matching events"
+            onValueChange={(eventName) => {
+              if (eventName !== draft.eventName) {
+                onChange({ eventName, argumentsJson: "" });
+              }
+            }}
+          />
+        </div>
+
+        {Array.isArray(required) && required.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Required arguments include {required.join(", ")}.
+          </p>
+        )}
+        {draft.eventName.trim() && (
+          <SchemaOrJsonArgsField
+            label="Subscription arguments"
+            schema={
+              selectedDescriptor?.inputSchema as
+                Record<string, unknown> | undefined
+            }
+            valueJson={draft.argumentsJson}
+            onChangeJson={(argumentsJson) => onChange({ argumentsJson })}
+          />
+        )}
+
+        {showTrigger && draft.eventName.trim() && (
+          <EventsModeTriggerFields
+            mode={mode}
+            post={post}
+            draft={draft}
+            serverTools={serverTools}
+            onChange={onChange}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

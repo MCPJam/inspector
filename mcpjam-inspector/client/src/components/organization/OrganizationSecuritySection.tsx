@@ -1,3 +1,5 @@
+import { DesktopDomains } from "./DesktopDomains";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useState } from "react";
 import {
   Alert,
@@ -33,6 +35,8 @@ export function OrganizationSecuritySection({
   organizationId: string;
   isAdmin: boolean;
 }) {
+  const showDomains =
+    useFeatureFlagEnabled("desktop-egress-org-policy") === true && isAdmin;
   return (
     <section className="space-y-8">
       <header className="space-y-1">
@@ -40,10 +44,15 @@ export function OrganizationSecuritySection({
           Security
         </h1>
         <SettingsPageDescription>
-          Control where your organization&apos;s saved credentials can be used.
+          {showDomains
+            ? "Manage credential export and desktop network access."
+            : "Control where your organization's saved credentials can be used."}
         </SettingsPageDescription>
       </header>
       <CredentialExportCard organizationId={organizationId} isAdmin={isAdmin} />
+      {showDomains && (
+        <DesktopDomains key={organizationId} organizationId={organizationId} />
+      )}
     </section>
   );
 }

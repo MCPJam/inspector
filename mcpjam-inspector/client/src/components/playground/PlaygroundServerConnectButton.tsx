@@ -13,6 +13,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import { track } from "@/lib/analytics";
 import {
+  canShowSignInDialog,
   getPendingSignIn,
   showSignInDialog,
   usePendingSignIns,
@@ -39,7 +40,7 @@ interface PlaygroundServerConnectButtonProps {
 }
 
 function isInBrowser(name: string): boolean {
-  return getPendingSignIn(name)?.phase === "browser";
+  return canShowSignInDialog(getPendingSignIn(name));
 }
 
 export function PlaygroundServerConnectButton({
@@ -96,7 +97,12 @@ export function PlaygroundServerConnectButton({
   }, [open, catalogKnown, names.length, onAddServer]);
 
   const connect = async (name: string) => {
-    if (!ensureServersReady || showSignInDialog(name)) return;
+    if (
+      !ensureServersReady ||
+      showSignInDialog(name, () => void connect(name))
+    ) {
+      return;
+    }
     if (getPendingSignIn(name)) return;
     if (inFlight.current && !isInBrowser(inFlight.current.name)) return;
     // The picker disables its server buttons during the handshake.
@@ -173,13 +179,13 @@ export function PlaygroundServerConnectButton({
               ? { label: "Connecting…", indicatorClassName: "bg-info" }
               : getConnectionStatusMeta(servers[name].connectionStatus),
         onConnect: ensureServersReady ? () => void connect(name) : undefined,
-        // A sign-in waiting in the browser stays clickable to reopen its dialog.
-        disabled: signIn !== undefined && signIn.phase !== "browser",
+        // A sign-in waiting in the browser or another tab stays clickable to open its dialog.
+        disabled: signIn !== undefined && !canShowSignInDialog(signIn),
       };
     });
   const connecting = names.filter((name) => {
     const signIn = pendingSignIn(name);
-    if (signIn?.phase === "browser") return false;
+    if (canShowSignInDialog(signIn)) return false;
     return name === pendingName || (signIn && showsSignInNotice(signIn));
   });
 

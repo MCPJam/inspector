@@ -693,4 +693,8 @@ conformance.post("/readiness/:publisher", async (c) => {
   }
 });
 
+import eventsConformanceLocal from "./conformance-events.js";
+
+conformance.route("/events", eventsConformanceLocal);
+
 export default conformance;

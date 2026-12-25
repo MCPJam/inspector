@@ -26,12 +26,15 @@
  * Errors answer `{code, message}` with the `EventsRouteErrorCode` set.
  */
 
+import { z } from "zod";
+import { MCP_PROTOCOL_VERSIONS } from "@mcpjam/sdk";
+import { withLocalEventsVersion } from "./events-version.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import { describeModeRefusal, isEventDeliveryMode, subscribableModes } from "@mcpjam/sdk";
 import { isEventsProfileId, MAX_DELIVERY_BODY_BYTES } from "@mcpjam/sdk/events";
-import { LOCAL_EVENTS_HOOK_ROUTE, LOCAL_EVENTS_HOOKS_PATH } from "@/shared/local-events-hooks";
+import { LOCAL_EVENTS_HOOK_ROUTE } from "@/shared/local-events-hooks";
 import type {
   EventsCreateSubscriptionRequest,
   EventsHostSelection,
@@ -40,7 +43,8 @@ import type {
   EventsSupportView,
 } from "@/shared/events-api";
 import "../../types/hono";
-import { SERVER_PORT } from "../../config.js";
+import { localEventsCallbackBase } from "../../services/events/receivers.js";
+import { receiveConformanceWebhook, recordOversizedConformanceWebhook } from "../../services/events/local-conformance-receiver.js";
 import {
   LocalEventsError,
   LocalEventsRuntime,
@@ -177,8 +181,7 @@ function respondWithError(c: Context, method: string, error: unknown, source: st
 export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}): Hono {
   const router = new Hono();
   const runtimes = new WeakMap<MCPClientManager, LocalEventsRuntime>();
-  const publicOrigin =
-    options.publicOrigin ?? (() => `http://127.0.0.1:${SERVER_PORT}${LOCAL_EVENTS_HOOKS_PATH}`);
+  const publicOrigin = options.publicOrigin ?? localEventsCallbackBase;
 
   const runtimeFor = (manager: MCPClientManager): LocalEventsRuntime => {
     let runtime = runtimes.get(manager);
@@ -219,26 +222,33 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
     const serverId = typeof body.serverId === "string" ? body.serverId : "";
     if (!serverId) return eventsError(c, 400, "EVENTS_NOT_FOUND", "serverId is required");
     const cursor = typeof body.cursor === "string" ? body.cursor : undefined;
-    const manager = c.mcpClientManager;
+    const pin = z.enum(MCP_PROTOCOL_VERSIONS).optional().safeParse(body.protocolVersion);
+    if (!pin.success) return eventsError(c, 400, "EVENTS_INVALID_PAYLOAD", "Invalid protocol version");
     try {
-      const support = await manager.ensureEventsSupport(serverId);
-      if (!support.declared) {
-        // Undeclared is an answer, not an error: nothing is sent to the
-        // server, and the tab shows the raw capabilities it DID declare.
-        const undeclared: EventsListResponse = {
-          events: [],
-          ...toSupportView(manager, serverId),
-        };
-        return c.json(undeclared);
-      }
-      const result = await manager.listServerEvents(serverId, cursor ? { cursor } : undefined);
-      const response: EventsListResponse = {
-        events: result.events as EventsListResponse["events"],
-        localCallbackBase: publicOrigin(),
-        ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
-        ...toSupportView(manager, serverId),
-      };
-      return c.json(response);
+      const page = await withLocalEventsVersion(
+        c.mcpClientManager, serverId, pin.data, async (manager, serverId) => {
+          const support = await manager.ensureEventsSupport(serverId);
+          if (!support.declared) {
+            // Undeclared is an answer, not an error: nothing is sent to the
+            // server, and the tab shows the raw capabilities it DID declare.
+            const undeclared: EventsListResponse = {
+              events: [],
+              ...toSupportView(manager, serverId),
+            };
+            return undeclared;
+          }
+          const result = await manager.listServerEvents(serverId, cursor ? { cursor } : undefined);
+          const response: EventsListResponse = {
+            events: result.events as EventsListResponse["events"],
+            localCallbackBase: publicOrigin(),
+            ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+            ...toSupportView(manager, serverId),
+          };
+          return response;
+        },
+        c.req.raw.signal,
+      );
+      return c.json(page);
     } catch (error) {
       return respondWithError(c, "events/list", error, "mcp.events.list");
     }
@@ -500,22 +510,29 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
   // --- The development receiver ----------------------------------------------------
 
   router.post(LOCAL_EVENTS_HOOK_ROUTE, async (c) => {
+    const rejectOversized = (bytes: number) => {
+      recordOversizedConformanceWebhook(c.mcpClientManager, c.req.param("serverId"),
+        c.req.param("inboxId"), c.req.param("slotId"), bytes);
+      return c.json({ error: "body_too_large" }, 413);
+    };
     const declared = Number(c.req.header("content-length") ?? "");
     if (Number.isFinite(declared) && declared > MAX_DELIVERY_BODY_BYTES) {
-      return c.json({ error: "body_too_large" }, 413);
+      return rejectOversized(declared);
     }
     // The RAW bytes, before anything parses them: the signature covers
     // exactly what was sent. Read with a ceiling, so a chunked body that lies
     // about (or omits) its length cannot make this process buffer it all.
     const body = await readBoundedBody(c.req.raw, MAX_DELIVERY_BODY_BYTES);
-    if (!body) return c.json({ error: "body_too_large" }, 413);
-    const result = await runtimeFor(c.mcpClientManager).receive({
+    if (!body) return rejectOversized(MAX_DELIVERY_BODY_BYTES + 1);
+    const delivery = {
       serverSegment: c.req.param("serverId"),
       inboxId: c.req.param("inboxId"),
       slotId: c.req.param("slotId"),
       headers: c.req.raw.headers,
       body,
-    });
+    };
+    const result = await (receiveConformanceWebhook(c.mcpClientManager, delivery) ??
+      runtimeFor(c.mcpClientManager).receive(delivery));
     return c.json((result.body ?? {}) as Record<string, unknown>, result.status as 200, {
       ...(result.headers ?? {}),
     });

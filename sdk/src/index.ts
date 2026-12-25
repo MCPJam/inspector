@@ -177,14 +177,30 @@ export type {
 // MCP Events conformance (profile-aware; Node-only receiver).
 export {
   runEventsConformance,
+  createEventsConformanceInbox,
   startEventsConformanceReceiver,
+  previewEventsConformanceActions,
+  resolveAutoEventForMode,
   EVENTS_CHECK_IDS,
   EVENTS_WEBHOOK_CHECK_IDS,
+  EVENTS_POLL_CHECK_IDS,
+  EVENTS_PUSH_CHECK_IDS,
+  EVENTS_WEBHOOK_DELIVERY_CHECK_IDS,
 } from "./events-conformance/index.js";
 export type {
   EventsConformanceConfig,
   EventsConformanceReceiver,
+  EventsConformanceReceiverPort,
   EventsConformanceResult,
+  EventsConformanceTrigger,
+  EventsConformanceModeTarget,
+  EventsConformanceTargets,
+  EventsConformanceTriggerJournalEntry,
+  EventsConformanceActionPreview,
+  EventsConformanceDeliveryEvidence,
+  EventsConformanceProgressEvent,
+  ReceiverObservation,
+  ReceiverRejection,
   EventsCheckResult,
   EventsCheckId,
 } from "./events-conformance/index.js";
@@ -1002,6 +1018,7 @@ export {
   pooledConformanceScore,
   scorableOAuthIds,
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
@@ -2483,3 +2500,6 @@ export type {
 // Server feature model for the server canvas (KES-886). Browser-safe.
 export * from "./server-features/index.js";
 export * from "./server-card/index.js";
+
+export { eventsCheckInputsSchema, eventsModeTargetSchema } from "./events-conformance/check-inputs.js";
+export { planEventsChecks } from "./events-conformance/catalog.js";

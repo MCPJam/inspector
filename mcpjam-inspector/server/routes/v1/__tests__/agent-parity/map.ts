@@ -96,6 +96,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Private member-only Evals Preview authoring save; does not launch or adopt revisions into suites.",
   "testSuites:getTestIterationImportOrigin":
     "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
+  "conformancePosts:*":
+    "Personal hosted trigger settings. Agents provide their own POST input.",
+  "conformancePostsNode:*":
+    "Stores the signed-in user's POST credentials. Agents provide their own POST input.",
   "serverSkills:manualSkillReport":
     "Signed-in Preview run history for manual and Journey skills; this panel does not start a run.",
   "serverSkills:getEvalSkillEvidence":
@@ -150,6 +154,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Drives the Playground's repeat-prompt tip; agents save a prompt as a test case directly instead of being nudged",
   "serverFeatureEvidence:getForServer":
     "Feeds the server canvas page, behind the server-canvas flag; an agent route follows if agents need the same saved evidence",
+  "organizations:getDesktopDomains":
+    "Preview of an admin-only desktop network setting. Agent access will follow.",
+  "organizations:setDesktopDomains":
+    "Preview of an admin-only desktop network setting. Agent access will follow.",
   "credentials:getCredentialExportPolicy":
     "Organization security setting; agents see its effect when a credential delivery is refused",
   "credentials:setCredentialExportPolicy":

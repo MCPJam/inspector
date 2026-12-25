@@ -70,7 +70,9 @@ function getClientLogo(
   // theme to stay visible: white goose on dark, black goose on light.
   if (haystack.includes("goose"))
     return themeMode === "dark" ? gooseLogoDark : gooseLogoLight;
-  // Grokbot sends Cursor's clientInfo, so its own name is checked first.
+  // Grokbot can report Cursor or Grok Build in clientInfo.
+  if (/grokbot/i.test(hostName ?? "")) return grokbotLogo;
+  if (/grok[ -]?build/.test(haystack)) return cursorLogo;
   if (haystack.includes("grok")) return grokbotLogo;
   if (haystack.includes("cursor")) return cursorLogo;
   // ChatGPT's work mode sends `openai-mcp (Codex)`; its name says ChatGPT.

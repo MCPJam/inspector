@@ -5,6 +5,7 @@ export const EVENTS_CHECK_FEATURES = {
   "events-capability-declared": ["events.capability"],
   "events-list-shape": ["events.list"],
   "events-poll-null-cursor": ["events.poll"],
+  "events-poll-delivery": ["events.poll"],
   "events-subscribe-rejects-http-callback": ["events.webhook-subscribe"],
   "events-subscribe-rejects-invalid-secret": ["events.webhook-subscribe"],
   "events-subscribe-result-shape": ["events.webhook-subscribe"],
@@ -22,6 +23,7 @@ export const EVENTS_CHECK_FEATURES = {
   "events-delivery-content-type": ["events.webhook-subscribe"],
   "events-delivery-body-size": ["events.webhook-subscribe"],
   "events-unsubscribe-twice": ["events.unsubscribe"],
+  "events-push-delivery": ["events.stream"],
   "events-push-heartbeat": ["events.stream"],
   // ChatGPT readiness grades host compatibility (which modes, versions and
   // transports ChatGPT accepts), not a server feature. A server offering

@@ -70,9 +70,16 @@ import {
   type ConformancePromptOverrides,
 } from "./conformance-prompt-overrides";
 import { protocolProbeFields } from "./conformance-protocol-probe-fields";
+import type { EventsConformanceInput } from "./conformance-events-input";
 
 export { promptSelectionInputStatus } from "./conformance-prompt-overrides";
 export type { ConformancePromptOverride } from "./conformance-prompt-overrides";
+export type {
+  EventsConformanceInput,
+  EventsConformanceModeInput,
+  EventsConformanceProfileInput,
+  EventsConformanceTriggerInput,
+} from "./conformance-events-input";
 export { protocolProbeFields };
 
 /** "auto" ⇒ no pin: the run adopts whatever version the server negotiates. */
@@ -162,6 +169,8 @@ export interface ConformanceProbes {
    * with the server.
    */
   uiToolResultProbe?: ConformanceProbe;
+  /** Saved Events conformance inputs (non-secret fields only). */
+  eventsInput?: EventsConformanceInput;
 }
 
 /** A tool, plus the scope to leave out of the token before calling it. */
@@ -280,6 +289,7 @@ export type ConformanceProbeKey = Exclude<
   | "promptOverrides"
   | "insufficientScopeProbe"
   | "uiToolResultProbe"
+  | "eventsInput"
 >;
 
 export const PROBE_KEYS = [
@@ -767,8 +777,10 @@ export function probesAfterRun(
     .insufficientScopeProbe;
   const uiToolProbe = (uiToolResultCheckRuns(picked?.apps) ? draft : saved)
     .uiToolResultProbe;
+  const eventsInput = draft.eventsInput ?? saved.eventsInput;
   return {
     ...shared,
+    ...(eventsInput ? { eventsInput } : {}),
     ...(draft.tasksOverrides ? { tasksOverrides: draft.tasksOverrides } : {}),
     ...ownInputProbeFields(ownInputProbes),
     ...(Object.keys(promptOverrides).length > 0

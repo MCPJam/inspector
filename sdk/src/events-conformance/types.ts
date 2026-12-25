@@ -11,12 +11,13 @@
  */
 
 import type { ConformanceRunOutcome, ConformanceSkipReason } from "../conformance-outcome.js";
-import type { EventsProfileId } from "../events/profiles.js";
+import type { DeliveryMode, EventsProfileId } from "../events/profiles.js";
 
 export const EVENTS_CHECK_IDS = [
   "events-capability-declared",
   "events-list-shape",
   "events-poll-null-cursor",
+  "events-poll-delivery",
   "events-subscribe-rejects-http-callback",
   "events-subscribe-rejects-invalid-secret",
   "events-subscribe-result-shape",
@@ -34,6 +35,7 @@ export const EVENTS_CHECK_IDS = [
   "events-delivery-content-type",
   "events-delivery-body-size",
   "events-unsubscribe-twice",
+  "events-push-delivery",
   "events-push-heartbeat",
   "chatgpt-readiness-webhook-listed",
   "chatgpt-readiness-protocol-version",
@@ -68,6 +70,130 @@ export const EVENTS_WEBHOOK_CHECK_IDS = [
 
 export type EventsWebhookCheckId = (typeof EVENTS_WEBHOOK_CHECK_IDS)[number];
 
+export const EVENTS_POLL_CHECK_IDS = [
+  "events-poll-null-cursor",
+  "events-poll-delivery",
+] as const satisfies readonly EventsCheckId[];
+
+export const EVENTS_PUSH_CHECK_IDS = [
+  "events-push-delivery",
+  "events-push-heartbeat",
+] as const satisfies readonly EventsCheckId[];
+
+export const EVENTS_WEBHOOK_DELIVERY_CHECK_IDS = [
+  "events-delivery-signature",
+  "events-webhook-id-equals-event-id",
+  "events-webhook-message-id",
+  "events-subscription-id-header",
+  "events-delivery-content-type",
+  "events-delivery-body-size",
+] as const satisfies readonly EventsCheckId[];
+
+export type EventsConformanceTrigger =
+  | { kind: "wait" }
+  | {
+      kind: "tool";
+      toolName: string;
+      arguments?: Record<string, unknown>;
+      /** Optional delay in ms after listeners are ready before calling the tool. */
+      delayMs?: number;
+    }
+  | {
+      kind: "url";
+      url: string;
+      headers?: Record<string, string>;
+      body?: Record<string, unknown>;
+      timeoutMs?: number;
+      /** Optional delay in ms after listeners are ready before sending the POST. */
+      delayMs?: number;
+    };
+
+export interface EventsConformanceModeTarget {
+  eventName: string;
+  arguments?: Record<string, unknown>;
+  trigger?: EventsConformanceTrigger;
+  /** Optional per-mode wait timeout in ms after triggering; falls back to config.waitForEventMs. */
+  waitForEventMs?: number;
+}
+
+export type EventsConformanceTargets = Partial<
+  Record<DeliveryMode, EventsConformanceModeTarget>
+>;
+
+export type EventsConformanceTriggerStatus =
+  | "pending"
+  | "started"
+  | "completed"
+  | "uncertain"
+  | "skipped_wait"
+  | "cancelled";
+
+export interface EventsConformanceTriggerJournalEntry {
+  groupId: string;
+  modes: DeliveryMode[];
+  eventName: string;
+  triggerKind: "wait" | "tool" | "url" | "callback";
+  /** Safe display label (tool name or URL origin — never paths, queries, or headers). */
+  label: string;
+  status: EventsConformanceTriggerStatus;
+  startedAt?: number;
+  finishedAt?: number;
+  /** Safe summary when trigger outcome is uncertain or failed. Never contains secrets. */
+  note?: string;
+}
+
+export interface EventsConformanceActionPreview {
+  groupId: string;
+  modes: DeliveryMode[];
+  eventName: string;
+  triggerKind: "wait" | "tool" | "url" | "callback" | "none";
+  /** Safe display label (tool name or URL origin). */
+  label: string;
+  /** True when executing this group sends an outbound tool call or HTTP POST. */
+  sendsRequest: boolean;
+}
+
+export interface EventsConformanceDeliveryEvidence {
+  mode: DeliveryMode;
+  eventName: string;
+  eventId?: string;
+  timestamp?: string;
+  receivedAt: number;
+  data?: Record<string, unknown>;
+  contentType?: string;
+  bodyBytes?: number;
+  webhookId?: string;
+}
+
+export type EventsConformanceProgressEvent =
+  | {
+      phase: "modes_ready";
+      groupId: string;
+      modes: DeliveryMode[];
+      eventName: string;
+      triggerKind: "wait" | "tool" | "url" | "callback";
+      label: string;
+    }
+  | {
+      phase: "trigger_started";
+      groupId: string;
+      modes: DeliveryMode[];
+      eventName: string;
+      triggerKind: "tool" | "url" | "callback";
+      label: string;
+    }
+  | {
+      phase: "trigger_finished";
+      groupId: string;
+      status: "completed" | "uncertain";
+      note?: string;
+    }
+  | {
+      phase: "delivery_observed";
+      mode: DeliveryMode;
+      evidence: EventsConformanceDeliveryEvidence;
+    };
+
 export type EventsCheckStrength = "MUST" | "SHOULD";
 
 /**
@@ -93,16 +219,30 @@ export interface EventsConformanceResult {
   /** The negotiated protocol version the checks ran on. */
   protocolVersion?: string;
   outcome: ConformanceRunOutcome;
-  /** True only when `outcome` is `"passed"` and no override was in effect. */
+  /** True when the selected checks establish a passing result. */
   passed: boolean;
-  /**
-   * Labelled development overrides in effect. Any override makes the run
-   * non-conformant by construction: `passed` is false and the outcome is at
-   * best `incomplete`.
-   */
+  /** Local development settings for context. Only checks affect the grade. */
   overrides: Array<"insecure-local-receiver">;
   checks: EventsCheckResult[];
   summary: { passed: number; failed: number; warned: number; skipped: number };
   target: string;
   durationMs: number;
+  /** Independent per-check evidence. Legacy runs keep their mode-keyed fields. */
+  httpCallbackAccepted?: boolean;
+  byCheck?: Partial<Record<EventsCheckId, {
+    eventName: string;
+    mode: DeliveryMode;
+    trigger?: EventsConformanceTriggerJournalEntry;
+    delivery?: EventsConformanceDeliveryEvidence;
+  }>>;
+  /** Selected event per delivery mode for this run. */
+  selectedTargets?: Partial<Record<DeliveryMode, { eventName: string }>>;
+  /** Trigger attempts journaled during this run (never contains secrets). */
+  triggers?: EventsConformanceTriggerJournalEntry[];
+  /** Observed fresh delivery evidence per mode (never contains secrets). */
+  deliveries?: Partial<Record<DeliveryMode, EventsConformanceDeliveryEvidence>>;
+  /** Any cleanup errors recorded during bounded teardown. */
+  cleanupErrors?: string[];
+  /** True when the run was stopped via its AbortSignal. */
+  cancelled?: boolean;
 }

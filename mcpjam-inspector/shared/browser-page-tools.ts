@@ -49,6 +49,7 @@ export interface BrowserPageTool {
 }
 
 export interface BrowserPageToolsOk {
+  viewOnly?: boolean;
   ok: true;
   /** Where the observed tab is. */
   url: string;

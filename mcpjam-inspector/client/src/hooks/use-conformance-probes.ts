@@ -31,6 +31,11 @@ import {
   isTasksToolCheck,
 } from "@mcpjam/sdk/browser";
 import {
+  decodeStoredEventsInput,
+  encodeStoredEventsInput,
+  type StoredEventsConformanceInput,
+} from "@/shared/conformance-events-input";
+import {
   PROBE_KEYS,
   type ConformanceProbe,
   type ConformanceProbeKey,
@@ -148,6 +153,19 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const loggingCapabilityProbe = isProbe(parsed.loggingCapabilityProbe)
       ? withOwnExtras(parsed.loggingCapabilityProbe, "loggingCapabilityProbe")
       : undefined;
+    const eventsInput = isRecord(parsed.eventsInput)
+      ? decodeStoredEventsInput(
+          parsed.eventsInput as StoredEventsConformanceInput,
+          (text) => {
+            try {
+              const obj: unknown = JSON.parse(text);
+              return isRecord(obj) ? obj : {};
+            } catch {
+              return {};
+            }
+          },
+        )
+      : undefined;
     return {
       ...Object.fromEntries(
         (["tasksProbe"] as const).flatMap((key) => {
@@ -158,6 +176,9 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
       ...(Object.keys(tasksOverrides).length ? { tasksOverrides } : {}),
       ...(logLevelOverride !== undefined ? { logLevelOverride } : {}),
       ...(loggingCapabilityProbe ? { loggingCapabilityProbe } : {}),
+      ...(eventsInput && Object.keys(eventsInput).length > 0
+        ? { eventsInput }
+        : {}),
     } as ConformanceProbes;
   } catch {
     // Unreadable storage or a corrupt entry: as if nothing was chosen.
@@ -194,11 +215,18 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
   try {
     const key = STORAGE_PREFIX + serverName;
     const tasksOverrides = oldStoredTasksOverrides(key);
+    const encodedEventsInput = probes.eventsInput
+      ? encodeStoredEventsInput(probes.eventsInput)
+      : undefined;
+    const hasEventsInput =
+      encodedEventsInput !== undefined &&
+      Object.keys(encodedEventsInput).length > 0;
     if (
       PROBE_KEYS.every((name) => !probes[name]) &&
       tasksOverrides === undefined &&
       !probes.logLevelOverride &&
-      !probes.loggingCapabilityProbe
+      !probes.loggingCapabilityProbe &&
+      !hasEventsInput
     ) {
       window.localStorage.removeItem(key);
     } else {
@@ -209,6 +237,7 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
           tasksOverrides,
           logLevelOverride: probes.logLevelOverride,
           loggingCapabilityProbe: probes.loggingCapabilityProbe,
+          ...(hasEventsInput ? { eventsInput: encodedEventsInput } : {}),
         }),
       );
     }

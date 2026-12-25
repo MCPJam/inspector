@@ -1,13 +1,13 @@
+# Python coverage of every runtime export of @mcpjam/sdk, one line each, sorted:
+# <subpath>:<name><TAB><classification>. The root entry point is ".".
 #
-#
-#   app-internal             exists for MCPJam's own apps
+#   python                   the mcpjam package has it
 #   deferred <task>          Python should have it; holds Python feature releases and GA
 #   not-applicable <reason>  Python won't have it
-#   python                   the mcpjam package has it
-# <subpath>:<name><TAB><classification>. The root entry point is ".".
+#   app-internal             exists for MCPJam's own apps
+#
 # A class classified python also needs a member table in members.ts.
 # Check with `npm run build && npm run exports:check` in sdk/.
-# Python coverage of every runtime export of @mcpjam/sdk, one line each, sorted:
 .:AI_CATALOG_MEDIA_TYPE	not-applicable undocumented
 .:AI_CATALOG_PATH	not-applicable undocumented
 .:AI_CONFIGURATION_REFUSAL_CODES	not-applicable undocumented
@@ -150,8 +150,11 @@
 .:EVENTS_CHECK_INTRUSIVENESS	not-applicable undocumented
 .:EVENTS_ERROR_CODES	not-applicable undocumented
 .:EVENTS_LIST_MAX_PAGES	not-applicable undocumented
+.:EVENTS_POLL_CHECK_IDS	app-internal
 .:EVENTS_PROBE_CHECKS	not-applicable undocumented
+.:EVENTS_PUSH_CHECK_IDS	app-internal
 .:EVENTS_WEBHOOK_CHECK_IDS	not-applicable undocumented
+.:EVENTS_WEBHOOK_DELIVERY_CHECK_IDS	app-internal
 .:EVENT_DELIVERY_MODES	not-applicable undocumented
 .:EVIDENCE_REUSE_REFUSALS	not-applicable undocumented
 .:EXECUTION_BUDGET_CEILINGS	not-applicable undocumented
@@ -597,6 +600,7 @@
 .:createDirectoryPluginFileSource	app-internal
 .:createDiscoveryState	app-internal
 .:createEvalRunReporter	python
+.:createEventsConformanceInbox	app-internal
 .:createInProcessXaaExecutor	not-applicable undocumented
 .:createInteractiveAuthorizationSession	app-internal
 .:createModelFromString	deferred PS-1
@@ -712,6 +716,8 @@
 .:evaluatorResultSchema	not-applicable undocumented
 .:evaluatorStatusSchema	not-applicable undocumented
 .:evaluatorsPassed	not-applicable undocumented
+.:eventsCheckInputsSchema	app-internal
+.:eventsModeTargetSchema	app-internal
 .:executeDebugOAuthProxy	app-internal
 .:executeDynamicClientRegistration	app-internal
 .:executeInputRequiredLeg	not-applicable undocumented
@@ -1024,6 +1030,7 @@
 .:placeDirectoryResults	app-internal
 .:planCompletionSafeRedirects	python
 .:planDiscoveryStep	app-internal
+.:planEventsChecks	app-internal
 .:planMCPAppsResourceReads	app-internal
 .:planPlatformSuiteGradingUpdate	app-internal
 .:planTasksConformance	not-applicable undocumented
@@ -1032,6 +1039,7 @@
 .:platformExecutionBudgetDefaults	app-internal
 .:pooledConformanceScore	not-applicable undocumented
 .:predicateScorer	not-applicable undocumented
+.:previewEventsConformanceActions	app-internal
 .:priceModelCall	app-internal
 .:probeDirectoryClientSignatures	app-internal
 .:probeDynamicRegistration	not-applicable undocumented
@@ -1098,6 +1106,7 @@
 .:resetXaaClientKeyPairForTests	app-internal
 .:resolveActiveToolNames	app-internal
 .:resolveAuthorizationPlan	not-applicable undocumented
+.:resolveAutoEventForMode	app-internal
 .:resolveCaseNames	not-applicable undocumented
 .:resolveClaudeIntrusiveMode	not-applicable undocumented
 .:resolveDirectoryTestArguments	app-internal
@@ -1178,6 +1187,7 @@
 .:scenarioContentHash	not-applicable undocumented
 .:scorableOAuthIds	not-applicable undocumented
 .:scoreFromAppsResult	app-internal
+.:scoreFromEventsResult	app-internal
 .:scoreFromOAuthResult	app-internal
 .:scoreFromProtocolResult	app-internal
 .:scoreFromTasksResult	app-internal
@@ -1444,6 +1454,7 @@ browser:DIRECTORY_TOOL_TEST_STATUSES	not-applicable JavaScript runtime entry poi
 browser:EMPTY_OAUTH_FLOW_STATE	not-applicable JavaScript runtime entry point
 browser:EMPTY_XAA_FLOW_STATE	not-applicable JavaScript runtime entry point
 browser:ERROR_CATALOG	not-applicable JavaScript runtime entry point
+browser:EVENTS_CHECK_CATALOG	not-applicable JavaScript runtime entry point
 browser:EVENTS_CHECK_INTRUSIVENESS	not-applicable JavaScript runtime entry point
 browser:EVENTS_PROBE_CHECKS	not-applicable JavaScript runtime entry point
 browser:EVENT_DELIVERY_MODES	not-applicable JavaScript runtime entry point
@@ -1888,8 +1899,10 @@ browser:partitionByProfile	not-applicable JavaScript runtime entry point
 browser:partitionByStamp	not-applicable JavaScript runtime entry point
 browser:placeDirectoryResults	not-applicable JavaScript runtime entry point
 browser:planCompletionSafeRedirects	not-applicable JavaScript runtime entry point
+browser:planEventsChecks	app-internal
 browser:planTasksConformance	not-applicable JavaScript runtime entry point
 browser:pooledConformanceScore	not-applicable JavaScript runtime entry point
+browser:previewEventsConformanceActions	not-applicable JavaScript runtime entry point
 browser:priceModelCall	not-applicable JavaScript runtime entry point
 browser:projectOAuthTraceSnapshot	not-applicable JavaScript runtime entry point
 browser:proposedPublishingVersion	app-internal
@@ -1917,6 +1930,7 @@ browser:registerClient	not-applicable JavaScript runtime entry point
 browser:renderDirectoryExportMarkdown	not-applicable JavaScript runtime entry point
 browser:requestContextOf	not-applicable JavaScript runtime entry point
 browser:resolveAuthorizationPlan	not-applicable JavaScript runtime entry point
+browser:resolveAutoEventForMode	not-applicable JavaScript runtime entry point
 browser:resolveDirectoryTestArguments	not-applicable JavaScript runtime entry point
 browser:resolveHostEventDeliveryModes	not-applicable JavaScript runtime entry point
 browser:resolveRegistrationStrategies	not-applicable JavaScript runtime entry point
@@ -1940,6 +1954,7 @@ browser:sanitizeTraceErrorMessage	not-applicable JavaScript runtime entry point
 browser:scanXMcpHeaderDeclarations	not-applicable JavaScript runtime entry point
 browser:scorableOAuthIds	not-applicable JavaScript runtime entry point
 browser:scoreFromAppsResult	not-applicable JavaScript runtime entry point
+browser:scoreFromEventsResult	not-applicable JavaScript runtime entry point
 browser:scoreFromOAuthResult	not-applicable JavaScript runtime entry point
 browser:scoreFromProtocolResult	not-applicable JavaScript runtime entry point
 browser:scoreFromTasksResult	not-applicable JavaScript runtime entry point
@@ -3127,6 +3142,10 @@ host-config:supportedReasoningEfforts	not-applicable undocumented
 host-config:surfaceMayDeclareTasks	not-applicable undocumented
 host-config:taskModeForSurface	not-applicable undocumented
 host-config:validateModelSelection	not-applicable undocumented
+internal/ai-sdk-warnings:formatAiSdkWarningLine	app-internal
+internal/ai-sdk-warnings:isUnactionableAiSdkWarning	app-internal
+internal/ai-sdk-warnings:routeAiSdkWarnings	app-internal
+internal/ai-sdk-warnings:withFilteredAiSdkWarnings	app-internal
 internal/context-compaction:CONTEXT_COMPACTION_ENABLED_ENV	app-internal
 internal/context-compaction:CONTEXT_COMPACTION_EVENT_NAME	app-internal
 internal/context-compaction:CONTEXT_COMPACTION_SPAN_NAME	app-internal

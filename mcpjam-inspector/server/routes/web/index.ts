@@ -15,7 +15,7 @@ import { requireVerifiedAuth } from "../../middleware/require-verified-auth.js";
 import { denyGuests } from "../../middleware/deny-guests.js";
 import { guestRateLimitMiddleware } from "../../middleware/guest-rate-limit.js";
 import { audioDailyLimitMiddleware } from "../../middleware/audio-daily-limit.js";
-import { conformanceRunRateLimitMiddleware, taskRequestRateLimitMiddleware } from "../../middleware/conformance-run-rate-limit.js";
+import { conformanceRunRateLimitMiddleware, eventsRequestRateLimitMiddleware, taskRequestRateLimitMiddleware } from "../../middleware/conformance-run-rate-limit.js";
 import {
   mcpEgressRateLimitMiddleware,
   promoteServerCheck,
@@ -149,7 +149,8 @@ for (const startsWork of [
 ]) {
   web.use(startsWork, conformanceRunRateLimitMiddleware);
 }
-// The Tasks handler charges starts after resolving the stored claim.
+// Bound all requests. Charge a start only after checking the launch or claim.
+web.use("/conformance/events", eventsRequestRateLimitMiddleware);
 web.use("/conformance/tasks", taskRequestRateLimitMiddleware);
 web.post("/servers/checks/promote", promoteServerCheck);
 // All hosted checks share ten active slots per verified user across replicas.
