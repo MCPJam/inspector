@@ -6,6 +6,7 @@ export function ClimbRouteDetail(props: {
   projectId: string;
   climbId: string;
   preview?: boolean;
+  suiteId?: string;
 }) {
   const { pathname, search, hash } = useCurrentLocationParts();
   const navigate = useAppNavigate();
