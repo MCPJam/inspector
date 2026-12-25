@@ -49,6 +49,7 @@ import {
 } from "./ConformancePageChrome";
 import { toast } from "@/lib/toast";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
+import type { EventsConformanceInput } from "@/shared/conformance-events-input";
 import {
   useConformanceRun,
   type ConformanceSelection,
@@ -261,6 +262,7 @@ export function ConformanceContent({
   selection,
   runTimeoutSeconds,
   probes,
+  onSaveEventsInput,
 }: {
   server: ServerWithName;
   persist?: ConformancePersistConfig;
@@ -303,6 +305,8 @@ export function ConformanceContent({
   runTimeoutSeconds?: number;
   /** The tools the checks that must call one may use. */
   probes?: ConformanceProbes;
+  /** Persist non-secret Events conformance inputs alongside other probes. */
+  onSaveEventsInput?: (input: EventsConformanceInput) => void;
 }) {
   // The public score page shares this run state and score calculation.
   const snapshot = useConformanceRun({
@@ -794,7 +798,13 @@ export function ConformanceContent({
                     ) : null}
                   </SuiteSection>
 
-                  <EventsConformanceSection serverName={server.name} />
+                  <EventsConformanceSection
+                    key={server.name}
+                    server={server}
+                    persist={persist}
+                    savedInput={probes?.eventsInput}
+                    onSaveInput={onSaveEventsInput}
+                  />
                 </SuiteList>
               </div>
             )}
