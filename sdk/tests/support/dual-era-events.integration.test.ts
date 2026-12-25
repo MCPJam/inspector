@@ -1,6 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { MCPClientManager } from "../../src/mcp-client-manager/index.js";
 import {
@@ -20,7 +20,9 @@ describe("dual-era fixture Events surface", () => {
 
   async function connect(mcpProtocolVersion: "2026-07-28" | "2025-11-25") {
     const httpServer = http.createServer(
-      toNodeHandler(createFixtureHandler({ events: new FixtureEvents() }))
+      toNodeHandler(
+        createFixtureHandler({ events: new FixtureEvents({ heartbeatMs: 50 }) })
+      )
     );
     await new Promise<void>((resolve) =>
       httpServer.listen(0, "127.0.0.1", resolve)
@@ -49,7 +51,7 @@ describe("dual-era fixture Events surface", () => {
     expect((await manager.ensureEventsSupport("fixture")).declared).toBe(true);
     const { events: types } = await manager.listServerEvents("fixture");
     expect(types.map(({ name, delivery }) => ({ name, delivery }))).toEqual([
-      { name: FIXTURE_EVENT_NAME, delivery: ["poll"] },
+      { name: FIXTURE_EVENT_NAME, delivery: ["poll", "push"] },
     ]);
 
     const start = await manager.pollServerEvents("fixture", {
@@ -74,7 +76,9 @@ describe("dual-era fixture Events surface", () => {
       ...subscription,
       cursor: page.cursor,
     });
-    expect(rest.events.map((event) => event.data)).toEqual([{ note: "second" }]);
+    expect(rest.events.map((event) => event.data)).toEqual([
+      { note: "second" },
+    ]);
     expect(rest.hasMore).toBe(false);
 
     // A poll from now replays neither.
@@ -98,6 +102,85 @@ describe("dual-era fixture Events surface", () => {
     await expect(
       manager.pollServerEvents("fixture", { ...subscription, cursor: "fx:99" })
     ).rejects.toMatchObject({ code: -32602 });
+  });
+
+  it("streams a triggered event, then heartbeats while the stream is quiet", async () => {
+    const manager = await connect("2026-07-28");
+    const seen: Array<{ kind: string; params: Record<string, unknown> }> = [];
+    for (const kind of ["active", "event", "heartbeat"]) {
+      manager.addNotificationHandler(
+        "fixture",
+        `notifications/events/${kind}`,
+        (notification) => {
+          seen.push({ kind, params: { ...notification.params } });
+        }
+      );
+    }
+    const of = (kind: string) =>
+      seen.filter((entry) => entry.kind === kind).map((entry) => entry.params);
+
+    const controller = new AbortController();
+    let requestId: string | number | undefined;
+    const stream = manager
+      .openEventsStream(
+        "fixture",
+        { ...subscription, cursor: null },
+        {
+          signal: controller.signal,
+          timeout: 10_000,
+          onRequestId: (id) => {
+            requestId = id;
+          },
+          onRequestStreamEnd: () => {},
+        }
+      )
+      .catch((error: unknown) => error);
+
+    await vi.waitFor(() => expect(of("active")).toHaveLength(1));
+    const meta = { "io.modelcontextprotocol/subscriptionId": requestId };
+    expect(of("active")[0]).toMatchObject({
+      truncated: false,
+      heartbeatMs: 50,
+      _meta: meta,
+    });
+
+    await manager.executeTool("fixture", FIXTURE_EMIT_TOOL, { note: "pushed" });
+    await vi.waitFor(() => expect(of("event")).toHaveLength(1));
+    const [event] = of("event");
+    expect(event).toMatchObject({
+      name: FIXTURE_EVENT_NAME,
+      data: { note: "pushed" },
+      _meta: meta,
+    });
+
+    // Nothing else is sent now, so heartbeats follow, at the event's cursor.
+    const before = of("heartbeat").length;
+    await vi.waitFor(() =>
+      expect(of("heartbeat").length).toBeGreaterThanOrEqual(before + 2)
+    );
+    expect(of("heartbeat").at(-1)).toEqual({
+      cursor: event?.cursor,
+      _meta: meta,
+    });
+
+    controller.abort();
+    await stream;
+  });
+
+  it("opens no stream for an unknown event name", async () => {
+    const manager = await connect("2026-07-28");
+    await expect(
+      manager.openEventsStream(
+        "fixture",
+        { name: "fixture.unknown", arguments: {}, cursor: null },
+        {
+          signal: new AbortController().signal,
+          timeout: 10_000,
+          onRequestId: () => {},
+          onRequestStreamEnd: () => {},
+        }
+      )
+    ).rejects.toMatchObject({ code: -32023 });
   });
 
   it("offers no events on a 2025-era connection", async () => {
