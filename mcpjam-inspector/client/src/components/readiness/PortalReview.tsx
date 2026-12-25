@@ -343,11 +343,17 @@ export function PortalReview({
   );
 }
 
-/** Every answer, step by step in the portal's words, to paste into its form. */
+/** Omit reviewer configuration and credentials from portable answers. */
+export function reviewerOnly(field: DirectoryFlowField) {
+  return field.control === "secret" || field.key === "mcp.verificationToken" ||
+    /^(reviewer|testLaunch)\.(identity|expected|fixtures|username)/.test(field.key);
+}
+
 export function portalText(flow: DirectoryFlow, values: AnswerValues): string {
   return flow.steps
     .flatMap((step) => {
       const lines = step.fields.flatMap((field) => {
+        if (reviewerOnly(field)) return [];
         const shown = answerText(field, values[field.key]);
         return shown === BLANK ? [] : [`${field.label}: ${shown}`];
       });

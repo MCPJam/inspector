@@ -13,6 +13,7 @@ import { useReadinessResource } from "./use-readiness-resource";
 
 const SCAN_LIMIT = 100;
 type RunHistory = {
+  serverOnly?: boolean;
   checkedAt?: number;
   gradedPackage?: { id: string; name: string; version?: string };
   original?: Awaited<ReturnType<typeof getHostedReadinessReport>>["findings"];
@@ -97,7 +98,9 @@ export function useResultHistory(
   const plugin = useProjectPlugin(packageId);
   // The oldest run on a full page is not a confirmed baseline.
   const baselineId = rows?.capped ? undefined : rows?.completed.filter((run) =>
-    !isChatgpt || plugin?.versions.some(({ pluginVersionId }) => pluginVersionId === run.pluginVersionId),
+    !isChatgpt || (versionId
+      ? plugin?.versions.some(({ pluginVersionId }) => pluginVersionId === run.pluginVersionId)
+      : !run.pluginVersionId),
   ).at(-1)?.id;
   const loadReport = useCallback(
     (signal: AbortSignal) => getHostedReadinessReport(baselineId ?? "", signal, projectId),
@@ -112,6 +115,7 @@ export function useResultHistory(
     (needsReport && report.state === "loading")
   ) return undefined;
   const result = {
+    ...(isChatgpt && current && !versionId && { serverOnly: true }),
     checkedAt: current?.updatedAt,
     gradedPackage: plugin && {
       id: plugin.pluginId,

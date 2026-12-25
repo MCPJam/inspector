@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { placeDirectoryResults, type DirectoryFlow } from "@mcpjam/sdk/browser";
-import { Badge } from "@mcpjam/design-system/badge";
+import { Application, PhaseNav, type Phase } from "./SubmissionPhases";
 import { Button } from "@mcpjam/design-system/button";
 import {
   knownDirectoryFieldIssues,
@@ -92,6 +92,18 @@ export function DirectoryChecks({
     submissionId: submissionId ?? null,
     server: server.server,
   });
+  const [phase, setPhase] = useState<Phase>("Check server");
+  const checking = phase === "Check server";
+  const config = server.server.config;
+  async function go(next: Phase) {
+    if (!(await session.saveNow())) return;
+    if (next === "Check server") {
+      setChosenPackage(undefined);
+      setVersion("");
+    }
+    setPhase(next);
+  }
+  const [includePackage, setIncludePackage] = useState(false);
   const [version, setVersion] = useState("");
   const [chosenPackage, setChosenPackage] = useState<string>();
   const [launching, setLaunching] = useState(false);
@@ -197,7 +209,7 @@ export function DirectoryChecks({
       const plan = confirmed?.plan ?? (await getTestPlan(target));
       const selectedPackage = confirmed
         ? confirmed.selectedPackage
-        : packageId && versionId
+        : includePackage && packageId && versionId
           ? { pluginId: packageId, pluginVersionId: versionId }
           : undefined;
       if (plan && !confirmed && !isConfirmed(target, plan.revision)) {
@@ -227,6 +239,7 @@ export function DirectoryChecks({
         `ui-check-run-${crypto.randomUUID()}`,
         selectedPackage?.pluginVersionId,
         plan?.revision,
+        ...(isChatgpt && !selectedPackage ? [true] : []),
       );
       setPendingRun({ id: receipt.runId, previousId: windowRun?.id });
       session.watchRun(receipt.runId);
@@ -241,10 +254,11 @@ export function DirectoryChecks({
   }
 
   const hasResults = Boolean(resultsRunId);
-  const packageName = hasResults ? history?.gradedPackage?.name : plugin?.displayName;
-  const packageVersion = hasResults ? history?.gradedPackage?.version : readyVersion?.declaredVersion;
+  const packageName = hasResults ? history?.gradedPackage?.name : includePackage && plugin?.displayName;
+  const packageVersion = hasResults ? history?.gradedPackage?.version : includePackage && readyVersion?.declaredVersion;
   const changeSetup = async () => {
     if (!(await session.saveNow())) return;
+    setPhase("Check server");
     setShowProgress(false);
     setShowSetup(true);
   };
@@ -252,6 +266,13 @@ export function DirectoryChecks({
   const packageControls = isChatgpt && (
     <>
       {enabled === true && (
+        <Button size="sm" variant="outline" aria-pressed={includePackage}
+          disabled={running || Boolean(consent)}
+          onClick={() => setIncludePackage(!includePackage)}>
+          {includePackage ? "Check server only" : "Include a saved ZIP"}
+        </Button>
+      )}
+      {enabled === true && includePackage && (
         <PackagePicker
           plugins={plugins}
           pluginId={packageId}
@@ -265,12 +286,12 @@ export function DirectoryChecks({
           }}
         />
       )}
-      {enabled === false && (
+      {!includePackage && (
         <p className="text-sm text-muted-foreground">
-          Enable Agent Plugins to run ChatGPT checks.
+          Only the server will be checked.
         </p>
       )}
-      {plugin && versions.length === 0 && (
+      {includePackage && plugin && versions.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Choose a package with a ready version.
         </p>
@@ -292,7 +313,7 @@ export function DirectoryChecks({
           (refreshing && !session.error) ||
           Boolean(consent) ||
           run.status === "unavailable" ||
-          (isChatgpt && (enabled !== true || !versionId))
+          (includePackage && (enabled !== true || !versionId))
         }
       >
         {running
@@ -355,6 +376,20 @@ export function DirectoryChecks({
               Saved submissions
             </Button>
           </div>
+          {view && (
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                disabled={running}
+                onClick={() => {
+                  setPhase("Submit & track");
+                  setShowSetup(false);
+                }}
+              >
+                Resume submission
+              </Button>
+            </div>
+          )}
           {statusStrip}
         </ReadinessCheckStart>
       ) : (
@@ -371,32 +406,41 @@ export function DirectoryChecks({
                 Back to check setup
               </Button>
               <h1 className="text-2xl font-semibold tracking-tight">
-                {directoryName} {hasResults ? "check results" : "readiness"}
+                {directoryName} {!checking ? phase : hasResults ? "check results" : "readiness"}
               </h1>
               <p className="text-sm text-muted-foreground">
                 {server.server.name}
-                {packageName && ` · ${packageName}`}
-                {packageVersion && ` · ${packageVersion}`}
+                {checking && history?.serverOnly && " · Server only"}
+                {checking && packageName && ` · ${packageName}`}
+                {checking && packageVersion && ` · ${packageVersion}`}
               </p>
             </div>
-            {(!running || hasResults) && runAction}
+            {checking && (!running || hasResults) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {isChatgpt && hasResults && (
+                  <span className="text-sm text-muted-foreground">
+                    {includePackage
+                      ? readyVersion
+                        ? "Next check includes " + readyVersion.declaredVersion
+                        : "Choose a version in check setup"
+                      : "Next check covers the server only"}
+                  </span>
+                )}
+                {runAction}
+              </div>
+            )}
           </header>
-          <ol
-            aria-label="Submission phases"
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b py-2 text-xs text-muted-foreground"
-          >
-            <li aria-current="step">
-              <Badge variant="secondary">Check</Badge>
-            </li>
-            {["Prepare", "Submit", "Track"].map((phase) => (
-              <li key={phase}>{phase} (upcoming)</li>
-            ))}
-          </ol>
+          <PhaseNav phase={phase} go={go} disabled={!view || session.pluginSaving || running} />
           <div className="space-y-3 pt-4">
             {runNotice}
             {!hasResults && refreshing && !session.error && (
               <p role="status" className="text-sm text-muted-foreground">
                 Loading check results…
+              </p>
+            )}
+            {view?.steps.some(step => step.findings.some(result => result.staleBecause?.includes("pluginVersionId"))) && (
+              <p role="status" className="text-sm text-muted-foreground">
+                These results cover an older ZIP. Select the replacement ZIP in check setup and run checks again.
               </p>
             )}
             {session.error && (
@@ -429,10 +473,34 @@ export function DirectoryChecks({
               </p>
             )}
           </div>
-          {!hasResults && isChatgpt && !running && (
+          {!hasResults && (running || refreshing) && (
+            <div aria-hidden className="space-y-4 py-5 motion-safe:animate-pulse">
+              <div className="h-20 rounded-lg bg-muted" />
+              {[1, 2, 3].map((row) => (
+                <div key={row} className="h-32 rounded-lg border p-4">
+                  <div className="mb-4 h-4 w-1/3 rounded bg-muted" />
+                  <div className="h-3 w-2/3 rounded bg-muted" />
+                </div>
+              ))}
+            </div>
+          )}
+          {!checking && scope && view && (
+            <Application
+              phase={phase}
+              flow={flow}
+              scope={scope}
+              session={session}
+              go={go}
+              name={server.server.name}
+              url={config && "url" in config ? config.url?.toString() : undefined}
+              pluginsEnabled={canLoadPackages}
+              status={progressStatus}
+            />
+          )}
+          {checking && !hasResults && isChatgpt && !running && (
             <div className="pt-3">{packageControls}</div>
           )}
-          {resultsRunId &&
+          {checking && resultsRunId &&
             (showProgress ? (
               <ReadinessCheckProgress
                 blockers={totals.blockers}
@@ -486,7 +554,18 @@ export function DirectoryChecks({
                 />
               </div>
             ))}
-          {!showProgress && statusStrip}
+          {checking && !showProgress && statusStrip}
+          {checking && hasResults && !running && (
+            <footer className="flex flex-wrap justify-end gap-2 border-t pt-4">
+              <Button
+                variant="outline"
+                onClick={() => void go("Submit & track")}
+              >
+                Go to Submit &amp; track
+              </Button>
+              <Button onClick={() => void go("Prepare")}>Continue to Prepare</Button>
+            </footer>
+          )}
         </div>
       )}
       {consent && (
