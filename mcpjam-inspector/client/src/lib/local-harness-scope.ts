@@ -8,9 +8,6 @@ import { LOCAL_HARNESS_IDS } from "@/shared/harness-descriptors";
  */
 export const LOCAL_HARNESS_SCOPED_HARNESS_IDS: ReadonlySet<string> = new Set(LOCAL_HARNESS_IDS);
 
-/** @deprecated The first local harness; use {@link LOCAL_HARNESS_SCOPED_HARNESS_IDS}. */
-export const LOCAL_HARNESS_SCOPED_HARNESS_ID = "claude-code";
-
 export interface LocalHarnessScopeInput {
   /**
    * The harness the host for THIS send or lane runs, as the client knows it.
