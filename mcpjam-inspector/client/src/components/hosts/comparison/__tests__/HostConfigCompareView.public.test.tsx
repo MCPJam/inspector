@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useLocation } from "react-router";
+import { Link, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostConfigCompareView } from "../HostConfigCompareView";
 
@@ -258,6 +258,7 @@ describe("HostConfigCompareView public mode", () => {
           isAuthenticated={false}
           presetOnly
         />
+        <LocationProbe />
       </MemoryRouter>,
     );
 
@@ -269,9 +270,10 @@ describe("HostConfigCompareView public mode", () => {
         screen.queryByText(/Select at least one client/i),
       ).not.toBeInTheDocument();
     });
+    expect(screen.getByTestId("location")).toHaveTextContent("capability=elicitation");
   });
 
-  it("writes an exact public capability search into the shareable URL", async () => {
+  it("writes a typed capability name into the URL as a text search", async () => {
     const user = userEvent.setup();
 
     render(
@@ -296,9 +298,45 @@ describe("HostConfigCompareView public mode", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("location")).toHaveTextContent(
-        "/embed/host-compare?hosts=preset%3Aclaude%2Cpreset%3Avscode&capability=elicitation",
+        "/embed/host-compare?hosts=preset%3Aclaude%2Cpreset%3Avscode&q=Elicitation",
       );
     });
+  });
+
+  it("keeps a typed lowercase capability name as a typed search", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter
+        initialEntries={["/embed/host-compare?hosts=preset%3Aclaude%2Cpreset%3Avscode"]}
+      >
+        <HostConfigCompareView projectId={null} isAuthenticated={false} presetOnly />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    const search = screen.getByLabelText("Search client config fields");
+    await user.type(search, "elicitation");
+    await waitFor(() => {
+      expect(screen.getByTestId("location")).toHaveTextContent("q=elicitation");
+    });
+    expect(screen.getByTestId("location")).not.toHaveTextContent("capability=");
+    expect(search).toHaveValue("elicitation");
+  });
+
+  it("restores a capability link that shares text with the current search", async () => {
+    const user = userEvent.setup();
+    const hosts = "hosts=preset%3Aclaude%2Cpreset%3Avscode";
+    render(
+      <MemoryRouter initialEntries={[`/embed/host-compare?${hosts}&q=Elicitation`]}>
+        <HostConfigCompareView projectId={null} isAuthenticated={false} presetOnly />
+        <Link to={`/embed/host-compare?${hosts}&capability=elicitation`}>Open link</Link>
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("link", { name: "Open link" }));
+    // The mirror would rewrite an unrestored row back to ?q=Elicitation.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByTestId("location")).toHaveTextContent("capability=elicitation");
+    expect(screen.getByTestId("location")).not.toHaveTextContent("q=");
   });
 
   it("disables the support filter until a search is entered", async () => {

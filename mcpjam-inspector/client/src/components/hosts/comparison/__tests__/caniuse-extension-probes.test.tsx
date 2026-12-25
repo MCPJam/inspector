@@ -5,9 +5,10 @@ import {
   EXTENSION_SUPPORT_LEVELS,
   type ExtensionProbeResult,
 } from "@mcpjam/sdk/host-compat";
-import type {
-  HostComparisonSubject,
-  HostConfigDtoWithCatalogFacts,
+import {
+  fieldDiverges,
+  type HostComparisonSubject,
+  type HostConfigDtoWithCatalogFacts,
 } from "@/lib/host-config-field-schema";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 import {
@@ -20,6 +21,7 @@ import {
   CANIUSE_EXTENSION_FIELDS,
   extensionProbeEvidence,
   extensionSupportLevel,
+  PROBE_CLOCK_SKEW_MS,
   PROBE_RUN_TTL_MS,
   readExtensionProbe,
 } from "../caniuse-extension-probes";
@@ -47,7 +49,7 @@ function result(overrides: Partial<ExtensionProbeResult>): ExtensionProbeResult 
     deviations: [],
     betaFlag: null,
     testedAt: "2026-12-08T12:00:00.000Z",
-    runUrl: "https://prober.mcpjam.com/runs/abc",
+    runUrl: "https://prober.ignaciojimenezrocabado.workers.dev/runs/abc",
     ...overrides,
   };
 }
@@ -127,15 +129,16 @@ describe("extension probe level mapping", () => {
     expect(getCaniuseSupportLabel("untested")).toBe("Not yet tested");
   });
 
-  it("labels every tested level with a support word, not a plain yes/no", () => {
-    for (const level of EXTENSION_SUPPORT_LEVELS) {
-      const label = getCaniuseSupportLabel(
-        extensionSupportLevel(result({ level })),
-        TASKS.id,
-      );
-      expect(["Yes", "No"]).not.toContain(label);
-    }
-    expect(getCaniuseSupportLabel("beta")).toBe("Beta");
+  it.each([
+    ["supported", "Supported"],
+    ["partial", "Partial"],
+    ["beta", "Supported"],
+    ["unsupported", "Not supported"],
+    ["untested", "Not yet tested"],
+  ] as const)("labels a %s extension result %s", (level, label) => {
+    expect(
+      getCaniuseSupportLabel(extensionSupportLevel(result({ level })), TASKS.id),
+    ).toBe(label);
   });
 
   it("uses the newest result when a client has two for one extension", () => {
@@ -144,6 +147,32 @@ describe("extension probe level mapping", () => {
       result({ level: "supported", testedAt: "2026-12-01T00:00:00.000Z" }),
     ]);
     expect(readExtensionProbe(subject.config, "tasks")?.level).toBe("supported");
+  });
+
+  it("ignores a result dated beyond the clock-skew allowance", () => {
+    const now = Date.parse("2026-12-09T00:00:00.000Z");
+    const future = new Date(now + PROBE_CLOCK_SKEW_MS + 1000).toISOString();
+    const skewed = new Date(now + PROBE_CLOCK_SKEW_MS - 1000).toISOString();
+    const subject = withResults(claude, [
+      result({ level: "supported", testedAt: "2026-12-01T00:00:00.000Z" }),
+      result({ level: "unsupported", testedAt: future }),
+    ]);
+    expect(readExtensionProbe(subject.config, "tasks", now)?.level).toBe("supported");
+    const onlyFuture = withResults(claude, [result({ testedAt: future })]);
+    expect(readExtensionProbe(onlyFuture.config, "tasks", now)).toBeUndefined();
+    const withinSkew = withResults(claude, [result({ testedAt: skewed })]);
+    expect(readExtensionProbe(withinSkew.config, "tasks", now)).toBeDefined();
+    expect(extensionProbeEvidence(result({ testedAt: future }), now)?.runUrl).toBeNull();
+  });
+
+  it("compares only the shown level when deciding a row diverges", () => {
+    const early = withResults(claude, [result({ testedAt: "2026-12-01T00:00:00.000Z" })]);
+    const late = withResults(presets.subjects["preset:chatgpt"], [
+      result({ client: { name: "chatgpt", version: "2" }, runUrl: null }),
+    ]);
+    expect(fieldDiverges(TASKS, [early.config, late.config])).toBe(false);
+    const unsupported = withResults(claude, [result({ level: "unsupported" })]);
+    expect(fieldDiverges(TASKS, [early.config, unsupported.config])).toBe(true);
   });
 });
 
@@ -239,6 +268,22 @@ describe("support derivations with probe results", () => {
     ]);
   });
 
+  it("counts a client with an extension result even when its profile is not probed", () => {
+    const copilot = presets.subjects["preset:copilot"];
+    expect((copilot.config as HostConfigDtoWithCatalogFacts).provenance).not.toBe("probe");
+    const without = capabilityCoverage(TASKS, [claude, copilot]);
+    const coverage = capabilityCoverage(TASKS, [
+      claude,
+      withResults(copilot, [result({ level: "supported" })]),
+    ]);
+    expect(coverage.probed).toBe(without.probed + 1);
+    expect(coverage.full).toBe(1);
+    expect(coverage.published).toBe(1);
+    expect(coverage.probedRows.map(({ subject }) => subject.hostId)).toContain(
+      copilot.hostId,
+    );
+  });
+
   it("keeps a result for one extension off the others", () => {
     expect(getCaniuseSupportLevel(SKILLS, configs[0])).toBe("untested");
   });
@@ -288,7 +333,7 @@ describe("ExtensionProbeCell", () => {
     expect(screen.getByText("Partial")).toBeVisible();
     expect(screen.getByRole("link")).toHaveAttribute(
       "href",
-      "https://prober.mcpjam.com/runs/abc",
+      "https://prober.ignaciojimenezrocabado.workers.dev/runs/abc",
     );
     expect(screen.getByRole("link")).toHaveTextContent("v0.1.0 · 2026-12-08");
     expect(
@@ -391,9 +436,18 @@ describe("ExtensionProbeCell", () => {
     const testedAt = Date.parse("2026-12-08T12:00:00.000Z");
     const live = extensionProbeEvidence(result({}), testedAt + PROBE_RUN_TTL_MS - 1);
     const expired = extensionProbeEvidence(result({}), testedAt + PROBE_RUN_TTL_MS);
-    expect(live?.runUrl).toBe("https://prober.mcpjam.com/runs/abc");
+    expect(live?.runUrl).toBe("https://prober.ignaciojimenezrocabado.workers.dev/runs/abc");
     expect(expired?.runUrl).toBeNull();
     expect(expired?.testedOn).toBe(live?.testedOn);
+  });
+
+  it("never links a run that is not on the prober", () => {
+    const subject = withResults(claude, [
+      result({ runUrl: "https://evil.example/runs/abc" }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("v0.1.0 · 2026-12-08")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("shows an expired run's date as text", () => {
