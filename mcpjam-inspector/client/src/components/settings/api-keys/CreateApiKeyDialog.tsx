@@ -1,5 +1,5 @@
 import { useSettingsDraft } from "../SettingsDraftProvider";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Info, Loader2 } from "lucide-react";
 import {
   Alert,
@@ -30,6 +30,7 @@ import {
   formatExpiryOption,
 } from "@/lib/api-key-expiry";
 import { useApiKeyMintEligibility } from "@/hooks/useApiKeyMintEligibility";
+import { ErrorCard } from "@/components/ui/error-card";
 
 export interface CreateApiKeyOrganization {
   _id: string;
@@ -43,6 +44,7 @@ export interface CreateApiKeyDialogProps {
   /** MCPJam orgs the user belongs to. The key is scoped to the selected one. */
   organizations: CreateApiKeyOrganization[];
   orgsLoading: boolean;
+  reviewScope?: { organization: CreateApiKeyOrganization; owner: string };
   onCreate: (args: {
     name: string;
     organizationId: string;
@@ -57,26 +59,40 @@ export function CreateApiKeyDialog({
   isCreating,
   organizations,
   orgsLoading,
+  reviewScope,
   onCreate,
 }: CreateApiKeyDialogProps) {
   const [name, setName] = useState("");
-  const [organizationId, setOrganizationId] = useState("");
+  const [selectedOrgId, setSelectedOrgId] = useState("");
   const [expiresInDays, setExpiresInDays] = useState(
     DEFAULT_API_KEY_EXPIRY_DAYS,
   );
+  const [reviewing, setReviewing] = useState(false);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const fixedOrganization = reviewScope?.organization;
+  const requiresReview = Boolean(reviewScope);
+  const singleOrg = organizations.length === 1;
+  const organizationId =
+    fixedOrganization?._id ??
+    (singleOrg
+      ? organizations[0]._id
+      : organizations.some((org) => org._id === selectedOrgId)
+        ? selectedOrgId
+        : "");
+  const focusStepControl = useCallback(
+    (node: HTMLElement | null) => {
+      if (requiresReview) node?.focus();
+    },
+    [requiresReview],
+  );
 
-  // Reset name and lifetime on open; auto-select the org when there's exactly
-  // one (and clear any stale selection that's no longer in the list).
   useEffect(() => {
     if (!open) return;
     setName("");
     setExpiresInDays(DEFAULT_API_KEY_EXPIRY_DAYS);
-    setOrganizationId((prev) => {
-      if (organizations.length === 1) return organizations[0]._id;
-      if (prev && organizations.some((o) => o._id === prev)) return prev;
-      return "";
-    });
-  }, [open, organizations]);
+    setReviewing(false);
+    setFailure(null);
+  }, [open]);
 
   useSettingsDraft(
     open && !!name,
@@ -86,10 +102,7 @@ export function CreateApiKeyDialog({
     },
     open && isCreating,
   );
-  // Who may create keys is the organization's setting (owners and admins
-  // unless it allows members; MJ-010). Said next to the organization choice,
-  // before the form is filled in; no answer yet leaves creating open, since
-  // the server makes the same check when the key is created.
+  // No eligibility answer leaves creation open; the server enforces the policy.
   const eligibility = useApiKeyMintEligibility(organizationId || null, open);
   const mintRefused = eligibility?.mintAllowed === false;
   const trimmed = name.trim();
@@ -102,14 +115,29 @@ export function CreateApiKeyDialog({
 
   const handleSubmit = async () => {
     if (!canCreate) return;
+    if (fixedOrganization && !reviewing) {
+      setReviewing(true);
+      return;
+    }
+    setFailure(null);
     try {
       await onCreate({ name: trimmed, organizationId, expiresInDays });
-    } catch {
-      /* Error toast handled by caller */
+    } catch (error) {
+      if (fixedOrganization) setFailure({ error });
     }
   };
 
-  const singleOrg = organizations.length === 1;
+  const eligibilityNotice = mintRefused ? (
+    <Alert role="status" data-testid="api-key-create-not-allowed">
+      <Info aria-hidden />
+      <AlertTitle>You can't create keys in this organization</AlertTitle>
+      <AlertDescription>
+        {eligibility?.mintMinimumRole === "admin"
+          ? "Only its owners and admins can create API keys. Ask one of them to create a key for you, or to allow members to create keys."
+          : "Your role in this organization can't create API keys."}
+      </AlertDescription>
+    </Alert>
+  ) : null;
 
   return (
     <Dialog
@@ -124,126 +152,166 @@ export function CreateApiKeyDialog({
         className="gap-4 sm:max-w-md"
       >
         <DialogHeader className="gap-2 text-left">
-          <DialogTitle>Create API key</DialogTitle>
+          <DialogTitle className="break-words">
+            {reviewing
+              ? "Review API key"
+              : fixedOrganization
+                ? `Create an API key for ${fixedOrganization.name}`
+                : "Create API key"}
+          </DialogTitle>
           <DialogDescription>
-            Give this key a name so you can identify it later. The key value
-            will be shown only once after creation.
+            {reviewing
+              ? "Check these details before you create the key."
+              : fixedOrganization
+                ? `This key uses your permissions in ${fixedOrganization.name}. You'll see the key value once, after you create it.`
+                : "Give this key a name so you can identify it later. The key value will be shown only once after creation."}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-2">
-          <Label htmlFor="api-key-name-input">Name</Label>
-          <Input
-            id="api-key-name-input"
-            autoComplete="off"
-            placeholder="e.g. ci-pipeline, local-laptop"
-            value={name}
-            disabled={isCreating}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && canCreate) {
-                e.preventDefault();
-                void handleSubmit();
-              }
-            }}
-          />
-        </div>
+        {!reviewing && (
+          <div className="space-y-2">
+            <Label htmlFor="api-key-name-input">Name</Label>
+            <Input
+              ref={focusStepControl}
+              id="api-key-name-input"
+              autoComplete="off"
+              placeholder="e.g. ci-pipeline, local-laptop"
+              value={name}
+              disabled={isCreating}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canCreate) {
+                  e.preventDefault();
+                  void handleSubmit();
+                }
+              }}
+            />
+          </div>
+        )}
 
-        <div className="space-y-2">
-          <Label htmlFor="api-key-org-select">Organization</Label>
-          {orgsLoading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" aria-hidden />
-              Loading organizations…
-            </div>
-          ) : !hasOrgs ? (
-            <p className="text-sm text-muted-foreground">
-              You don't belong to any organization yet. Create one first to mint
-              an API key.
+        {!fixedOrganization && (
+          <div className="space-y-2">
+            <Label htmlFor="api-key-org-select">Organization</Label>
+            {orgsLoading ? (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+                Loading organizations…
+              </div>
+            ) : !hasOrgs ? (
+              <p className="text-sm text-muted-foreground">
+                You don't belong to any organization yet. Create one first to
+                mint an API key.
+              </p>
+            ) : (
+              <Select
+                value={organizationId}
+                onValueChange={setSelectedOrgId}
+                disabled={isCreating || singleOrg}
+              >
+                <SelectTrigger id="api-key-org-select">
+                  <SelectValue placeholder="Select an organization" />
+                </SelectTrigger>
+                <SelectContent>
+                  {organizations.map((org) => (
+                    <SelectItem key={org._id} value={org._id}>
+                      {org.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            <p className="text-xs text-muted-foreground">
+              The key acts inside this organization. Requests are scoped to its
+              projects and servers.
             </p>
-          ) : (
+            {eligibilityNotice}
+          </div>
+        )}
+
+        {!reviewing && (
+          <div className="space-y-2">
+            <Label htmlFor="api-key-expiry-select">Expires after</Label>
             <Select
-              value={organizationId}
-              onValueChange={setOrganizationId}
-              disabled={isCreating || singleOrg}
+              value={String(expiresInDays)}
+              onValueChange={(value) => setExpiresInDays(Number(value))}
+              disabled={isCreating}
             >
-              <SelectTrigger id="api-key-org-select">
-                <SelectValue placeholder="Select an organization" />
+              <SelectTrigger id="api-key-expiry-select">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {organizations.map((org) => (
-                  <SelectItem key={org._id} value={org._id}>
-                    {org.name}
+                {API_KEY_EXPIRY_OPTIONS.map((days) => (
+                  <SelectItem key={days} value={String(days)}>
+                    {formatExpiryOption(days)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          )}
-          <p className="text-xs text-muted-foreground">
-            The key acts inside this organization. Requests are scoped to its
-            projects and servers.
-          </p>
-          {mintRefused ? (
-            <Alert role="status" data-testid="api-key-create-not-allowed">
-              <Info aria-hidden />
-              <AlertTitle>
-                You can't create keys in this organization
-              </AlertTitle>
-              <AlertDescription>
-                {eligibility?.mintMinimumRole === "admin"
-                  ? "Only its owners and admins can create API keys. Ask one of them to create a key for you, or to allow members to create keys."
-                  : "Your role in this organization can't create API keys."}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-        </div>
+            <p className="text-xs text-muted-foreground">
+              The key stops working after this. Create a new one before then.
+            </p>
+          </div>
+        )}
 
-        <div className="space-y-2">
-          <Label htmlFor="api-key-expiry-select">Expires after</Label>
-          <Select
-            value={String(expiresInDays)}
-            onValueChange={(value) => setExpiresInDays(Number(value))}
-            disabled={isCreating}
-          >
-            <SelectTrigger id="api-key-expiry-select">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {API_KEY_EXPIRY_OPTIONS.map((days) => (
-                <SelectItem key={days} value={String(days)}>
-                  {formatExpiryOption(days)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">
-            The key stops working after this. Create a new one before then.
-          </p>
-        </div>
+        {reviewing && reviewScope && (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-md border border-border bg-muted/20 p-3 text-sm">
+            <dt className="text-muted-foreground">Name</dt>
+            <dd className="break-words font-medium">{trimmed}</dd>
+            <dt className="text-muted-foreground">Organization</dt>
+            <dd className="break-words font-medium">
+              {reviewScope.organization.name}
+            </dd>
+            <dt className="text-muted-foreground">Owner</dt>
+            <dd className="break-words font-medium">{reviewScope.owner}</dd>
+            <dt className="text-muted-foreground">Expires after</dt>
+            <dd className="font-medium">{formatExpiryOption(expiresInDays)}</dd>
+          </dl>
+        )}
+        {fixedOrganization && eligibilityNotice}
+        {failure && (
+          <ErrorCard
+            error={failure.error}
+            onRetry={canCreate ? () => void handleSubmit() : undefined}
+          />
+        )}
 
         <DialogFooter className="gap-2 sm:gap-2">
           <Button
             type="button"
             variant="outline"
             disabled={isCreating}
-            onClick={() => onOpenChange(false)}
+            onClick={() => {
+              if (reviewing) {
+                setFailure(null);
+                setReviewing(false);
+              } else {
+                onOpenChange(false);
+              }
+            }}
           >
-            Cancel
+            {reviewing ? "Back" : "Cancel"}
           </Button>
-          <Button
-            type="button"
-            disabled={!canCreate}
-            onClick={() => void handleSubmit()}
-          >
-            {isCreating ? (
-              <>
-                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden />
-                Creating…
-              </>
-            ) : (
-              "Create key"
-            )}
-          </Button>
+          {!failure && (
+            <Button
+              key={reviewing ? "confirm" : "next"}
+              ref={reviewing ? focusStepControl : undefined}
+              type="button"
+              variant={requiresReview ? "contrast" : "default"}
+              disabled={!canCreate}
+              onClick={() => void handleSubmit()}
+            >
+              {isCreating ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden />
+                  Creating…
+                </>
+              ) : requiresReview && !reviewing ? (
+                "Review key"
+              ) : (
+                "Create key"
+              )}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
