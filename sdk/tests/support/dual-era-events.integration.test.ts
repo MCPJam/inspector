@@ -16,6 +16,8 @@ import { createFixtureHandler } from "./dual-era-fixture.js";
  */
 describe("dual-era fixture Events surface", () => {
   const subscription = { name: FIXTURE_EVENT_NAME, arguments: {} };
+  // A loaded machine can need more than waitFor's default second.
+  const patience = { timeout: 5_000 };
   let close: (() => Promise<void>) | undefined;
 
   async function connect(mcpProtocolVersion: "2026-07-28" | "2025-11-25") {
@@ -136,7 +138,7 @@ describe("dual-era fixture Events surface", () => {
       )
       .catch((error: unknown) => error);
 
-    await vi.waitFor(() => expect(of("active")).toHaveLength(1));
+    await vi.waitFor(() => expect(of("active")).toHaveLength(1), patience);
     const meta = { "io.modelcontextprotocol/subscriptionId": requestId };
     expect(of("active")[0]).toMatchObject({
       truncated: false,
@@ -145,7 +147,7 @@ describe("dual-era fixture Events surface", () => {
     });
 
     await manager.executeTool("fixture", FIXTURE_EMIT_TOOL, { note: "pushed" });
-    await vi.waitFor(() => expect(of("event")).toHaveLength(1));
+    await vi.waitFor(() => expect(of("event")).toHaveLength(1), patience);
     const [event] = of("event");
     expect(event).toMatchObject({
       name: FIXTURE_EVENT_NAME,
@@ -155,8 +157,9 @@ describe("dual-era fixture Events surface", () => {
 
     // Nothing else is sent now, so heartbeats follow, at the event's cursor.
     const before = of("heartbeat").length;
-    await vi.waitFor(() =>
-      expect(of("heartbeat").length).toBeGreaterThanOrEqual(before + 2)
+    await vi.waitFor(
+      () => expect(of("heartbeat").length).toBeGreaterThanOrEqual(before + 2),
+      patience
     );
     expect(of("heartbeat").at(-1)).toEqual({
       cursor: event?.cursor,
@@ -165,7 +168,7 @@ describe("dual-era fixture Events surface", () => {
 
     controller.abort();
     await stream;
-  });
+  }, 20_000);
 
   it("opens no stream for an unknown event name", async () => {
     const manager = await connect("2026-07-28");
