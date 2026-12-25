@@ -51,7 +51,11 @@ describe("NetworkAccessError", () => {
   it("shows the host the user is on and the exact env var to set", () => {
     render(<NetworkAccessError />);
 
-    expect(screen.getByText("192.168.1.50:6274")).toBeInTheDocument();
+    expect(screen.getByText("192.168.1.50")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open localhost:6274" })).toHaveAttribute(
+      "href",
+      "http://localhost:6274",
+    );
     expect(
       screen.getByText("MCPJAM_ALLOWED_HOSTS=192.168.1.50"),
     ).toBeInTheDocument();

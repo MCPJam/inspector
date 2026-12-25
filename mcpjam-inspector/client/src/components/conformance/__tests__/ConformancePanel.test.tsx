@@ -4930,7 +4930,7 @@ describe("ConformanceTab", () => {
 
     // gamma is the one picked, and its failure is still the one shown.
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      `Couldn't connect to "gamma"`,
+      "Couldn't connect to gamma.",
     );
   });
 
@@ -4998,16 +4998,12 @@ describe("ConformanceTab", () => {
     // Opening step 1 connects the page's server in the background.
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(`Couldn't connect to "alpha"`);
-    expect(alert).toHaveTextContent("connect ECONNREFUSED 127.0.0.1:3000");
-    expect(error).toHaveBeenCalledWith(
-      "Couldn't connect to alpha. Retry below, or edit its connection.",
-      expect.objectContaining({ id: expect.anything() }),
-    );
+    expect(alert).toHaveTextContent("Connection refused");
+    expect(error).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
 
     fireEvent.click(
-      within(alert).getByRole("button", { name: "Edit connection" }),
+      within(alert).getByRole("button", { name: "Edit server" }),
     );
     expect(onEditServer).toHaveBeenCalledWith("alpha");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
@@ -5331,7 +5327,7 @@ describe("ConformanceTab", () => {
     expect(within(suiteHeader("protocol")).getByText("ERROR")).toBeDefined();
     expect(screen.getByText("protocol endpoint down")).toBeInTheDocument();
     expect(
-      screen.getByText(/checks in this suite\. Not run yet/),
+      screen.getByText(/Not scored\. \d+ checks couldn't run\./),
     ).toBeInTheDocument();
 
     // The row shows the canonical title; the explanation stays shut until

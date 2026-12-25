@@ -92,7 +92,7 @@ describe("OrgAiConfigBoundary", () => {
     );
 
     expect(screen.getByTestId("org-ai-config-error")).toHaveTextContent(
-      "Couldn't load the AI settings",
+      "Couldn't load the AI keys setting. Try again.",
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(reportBoundaryError).toHaveBeenCalledTimes(1);

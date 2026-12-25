@@ -13,6 +13,8 @@
  * stack trace, and support can go screenshot -> Sentry -> Convex logs.
  */
 
+import { isNetworkFetchError, NETWORK_UNREACHABLE_MESSAGE } from "./user-error";
+
 /**
  * A support reference as it is spliced into a message: `(ref <id>)`.
  *
@@ -209,6 +211,14 @@ export function describeConvexFailure(
   const raw = messageOf(error);
   if (!raw || !raw.trim()) {
     return { message: fallback, requestId, redacted: false, refusal: false };
+  }
+  if (isNetworkFetchError(raw)) {
+    return {
+      message: NETWORK_UNREACHABLE_MESSAGE,
+      requestId,
+      redacted: false,
+      refusal: false,
+    };
   }
 
   const rejection = CONVEX_REJECTION.exec(raw);

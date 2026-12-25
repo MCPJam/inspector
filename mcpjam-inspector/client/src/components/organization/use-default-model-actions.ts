@@ -43,6 +43,11 @@ export function useDefaultModelActions(organizationId: string) {
   const [testingKind, setTestingKind] = useState<OrgAiModelKind | null>(null);
   const [pendingEmbeddingChange, setPendingEmbeddingChange] =
     useState<PendingEmbeddingChange | null>(null);
+  const [lastFailedSave, setLastFailedSave] = useState<{
+    kind: OrgAiModelKind;
+    selection: ModelSelection | null;
+    onSaved?: () => void;
+  } | null>(null);
 
   const aiModels = unsupported ? null : orgAiModelsOf(config);
 
@@ -53,14 +58,26 @@ export function useDefaultModelActions(organizationId: string) {
   ) => {
     try {
       await setAiModel(kind, selection);
+      setLastFailedSave(null);
       onSaved?.();
     } catch {
+      setLastFailedSave({ kind, selection, onSaved });
       // The hook keeps the backend's message for the card's alert.
       console.debug(
         "[organization-ai-models] Save failed; the settings alert contains the error.",
       );
     }
   };
+
+  const retryLastSave = lastFailedSave
+    ? () => {
+        void commit(
+          lastFailedSave.kind,
+          lastFailedSave.selection,
+          lastFailedSave.onSaved,
+        );
+      }
+    : undefined;
 
   /**
    * Save, unless the embedding model changes: vectors from two embedding
@@ -120,6 +137,7 @@ export function useDefaultModelActions(organizationId: string) {
     testingKind,
     pendingEmbeddingChange,
     actionsFor,
+    retryLastSave,
     dismissEmbeddingChange: () => setPendingEmbeddingChange(null),
     confirmEmbeddingChange: (pending: PendingEmbeddingChange) =>
       void commit("embedding", pending.selection, pending.onSaved).finally(() =>

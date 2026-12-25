@@ -6,6 +6,7 @@ import { track } from "@/lib/analytics";
 import { navigateApp, routePaths } from "@/lib/app-navigation";
 import { isProtocolVersionPinFailure } from "@/lib/protocol-version-pin";
 import { splitSupportReference } from "@/lib/convex-error";
+import { sanitizeUserErrorText } from "@/lib/user-error";
 
 /**
  * App-wide toast.
@@ -147,8 +148,14 @@ function withSupportReference(
 }
 
 const error: typeof sonnerToast.error = (message, data) => {
+  const normalizedMessage =
+    typeof message === "string"
+      ? sanitizeUserErrorText(message) || message
+      : message;
   const shaped =
-    typeof message === "string" ? withSupportReference(message, data) : null;
+    typeof normalizedMessage === "string"
+      ? withSupportReference(normalizedMessage, data)
+      : null;
   return sonnerToast.error(
     shaped ? (
       <CopyableErrorMessage

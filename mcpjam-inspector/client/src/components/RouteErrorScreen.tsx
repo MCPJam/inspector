@@ -199,12 +199,12 @@ export function RouteErrorScreen() {
         <h2 className="text-xl font-semibold mb-2">
           {moduleLoadFailed
             ? MODULE_LOAD_ERROR_COPY.title
-            : "Something went wrong"}
+            : "This page couldn't load."}
         </h2>
         <p className="text-sm text-muted-foreground mb-4">
           {moduleLoadFailed
             ? MODULE_LOAD_ERROR_COPY.description
-            : errorMessage(error)}
+            : "This one's on our end. Reload to try again."}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           <DesktopUpdateButton layout="error" />
@@ -215,6 +215,16 @@ export function RouteErrorScreen() {
             Go home
           </Button>
         </div>
+        {!moduleLoadFailed && errorMessage(error) ? (
+          <details className="mt-4 text-left text-xs text-muted-foreground">
+            <summary className="cursor-pointer select-none text-center hover:text-foreground">
+              Technical details
+            </summary>
+            <pre className="mt-2 max-h-40 overflow-auto rounded-md border bg-muted/40 p-2.5 font-mono text-[11px] whitespace-pre-wrap break-words">
+              {errorMessage(error)}
+            </pre>
+          </details>
+        ) : null}
       </div>
       {/* The crashed app also unmounted the toaster used by update failures. */}
       {window.isElectron && <Toaster />}

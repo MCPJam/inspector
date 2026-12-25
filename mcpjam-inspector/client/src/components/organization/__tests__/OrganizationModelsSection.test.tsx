@@ -185,7 +185,7 @@ describe("OrganizationModelsSection", () => {
     mocks.pathname = "/organizations/org_1/models";
     render(<OrganizationModelsSection organizationId="org_1" isAdmin />);
     expect(
-      screen.getByRole("button", { name: "Add Custom Provider" }),
+      screen.getByRole("button", { name: "Add custom provider" }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "See usage" }));
     expect(mocks.navigate).toHaveBeenCalledWith(
@@ -427,7 +427,7 @@ describe("OrganizationModelsSection", () => {
       ).not.toBeInTheDocument();
       expect(screen.getByText("OpenAI")).toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "Add Custom Provider" }),
+        screen.getByRole("button", { name: "Add custom provider" }),
       ).toBeInTheDocument();
     });
   });

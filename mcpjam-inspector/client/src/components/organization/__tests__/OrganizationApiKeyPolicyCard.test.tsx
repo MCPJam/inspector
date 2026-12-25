@@ -78,11 +78,16 @@ describe("OrganizationApiKeyPolicyCard", () => {
     ).toBeInTheDocument();
   });
 
-  it("stays disabled until the current setting has loaded", () => {
+  it("shows loading state until the current setting has loaded", () => {
     hookState = { ...hookState, policy: undefined, isLoading: true };
     render(<OrganizationApiKeyPolicyCard organizationId="org-1" isAdmin />);
 
-    expect(screen.getByTestId("org-api-key-policy-admins-only")).toBeDisabled();
+    expect(
+      screen.getByTestId("org-api-key-policy-loading"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("org-api-key-policy-admins-only"),
+    ).not.toBeInTheDocument();
   });
 
   it("shows why the last save failed", () => {

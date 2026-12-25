@@ -185,7 +185,7 @@ describe("TopupGatedErrorBox", () => {
     // The error copy is still rendered so the user understands what
     // happened, just without the gated Top-up CTA.
     expect(
-      screen.getAllByText(/Provider unavailable/).length
+      screen.getAllByText(/isn't responding right now/i).length
     ).toBeGreaterThanOrEqual(1);
     errorSpy.mockRestore();
   });
