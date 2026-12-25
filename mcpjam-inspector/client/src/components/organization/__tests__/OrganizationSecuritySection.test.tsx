@@ -49,7 +49,7 @@ beforeEach(() => {
 });
 
 describe("OrganizationSecuritySection", () => {
-  const label = "Restrict desktops to these domains";
+  const label = "Restrict browser desktops to these domains";
   it("only reads desktop settings for admins in the preview", () => {
     const view = render(
       <OrganizationSecuritySection organizationId="one" isAdmin />,

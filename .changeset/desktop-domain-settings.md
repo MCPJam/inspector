@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Add a preview setting for organization admins to restrict desktop network access to selected domains.
+Organization admins in the preview can restrict browser desktops to selected domains.

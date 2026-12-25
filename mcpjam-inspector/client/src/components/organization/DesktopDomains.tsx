@@ -97,10 +97,10 @@ function DomainForm({ organizationId, domains }: Scope & { domains: Domains }) {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
-          <Label htmlFor={id}>Restrict desktops to these domains</Label>
+          <Label htmlFor={id}>Restrict browser desktops to these domains</Label>
           <p className="text-xs text-muted-foreground" id={id + "-help"}>
-            Changes apply to all desktops in this organization the next time
-            they start or resume.
+            Changes apply to all browser desktops in this organization the next
+            time they start or resume.
           </p>
         </div>
         <Switch
