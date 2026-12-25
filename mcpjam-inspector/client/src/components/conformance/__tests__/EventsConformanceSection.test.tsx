@@ -230,6 +230,27 @@ describe("Events receiver setup", () => {
     expect(await screen.findByText("Choose an event")).toBeVisible();
   });
 
+  it("restores a legacy local POST without a saved URL as a wait", async () => {
+    const id = "events-poll-delivery";
+    render(
+      <EventsConformanceSection
+        server={{ name: "Shop" } as ServerWithName}
+        savedInput={{
+          checkInputs: {
+            [id]: {
+              enabled: true,
+              eventName: "order",
+              trigger: { kind: "url" },
+            },
+          },
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run A fresh event arrives via events/poll"));
+    expect((await submit()).checkInputs[id].trigger).toEqual({ kind: "wait" });
+  });
+
   it("previews identical check actions separately and removes deselected actions", async () => {
     hosted.mockReturnValue(true);
     const target = {

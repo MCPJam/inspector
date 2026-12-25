@@ -133,9 +133,16 @@ function EventsSection({
         : (savedInput?.profile ?? "draft");
   const [drafts, setDrafts] = useState<Record<string, ModeDraft>>({});
   const savedFor = (id: string) => posts?.saved?.find(row => row.checkId === id);
-  const draftFor = (id: string) =>
-    drafts[id] ??
-    defaultModeDraft(true, savedInput?.checkInputs?.[id], undefined, undefined);
+  const draftFor = (id: string): ModeDraft => {
+    if (drafts[id]) return drafts[id];
+    const saved = savedInput?.checkInputs?.[id];
+    // Local defaults never contain a POST URL. Only hosted runs can
+    // restore it through a separately encrypted reference.
+    const input = !hosted && saved?.trigger?.kind === "url"
+      ? { ...saved, trigger: undefined }
+      : saved;
+    return defaultModeDraft(true, input, undefined, undefined);
+  };
   const [localCallbackBase, setLocalCallbackBase] = useState<string>();
   const receiverSetupId = useId();
 
@@ -264,7 +271,9 @@ function EventsSection({
     const enabled = checkIds.includes(id);
     if (drafts[id] || savedChecks[id] || enabled) {
       savedChecks[id] = savedCheckDraft(mode, { ...draft, enabled });
-      if (!requiresDelivery) delete savedChecks[id].trigger;
+      if (!requiresDelivery || (!hosted && draft.triggerKind === "url")) {
+        delete savedChecks[id].trigger;
+      }
     }
     if (!enabled || !draft.eventName.trim()) continue;
     if (
