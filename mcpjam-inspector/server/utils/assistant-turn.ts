@@ -79,7 +79,7 @@ export type RunAssistantTurnStreamSink = "ui" | "none";
 export type RunAssistantTurnPersistMode = "handler" | "caller";
 
 export interface RunAssistantTurnOptions
-  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext">,
+  extends Pick<MCPJamHandlerOptions, "turnTiming" | "toolTraceContext" | "hostStyle">,
     EvalHarnessTurnOptions,
     WebTurnOptions,
     HostedTurnOptions {
@@ -544,6 +544,7 @@ function buildHandlerOptions(
     onBoxSkillsWritten: opts.onBoxSkillsWritten,
     ...(opts.journeyRunId ? { journeyRunId: opts.journeyRunId } : {}),
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
+    ...(opts.hostStyle ? { hostStyle: opts.hostStyle } : {}),
     ...harnessSkillOptions(opts),
     ...(opts.webClientRun ? { webClientRun: opts.webClientRun } : {}),
     harnessApiApproval: opts.harnessApiApproval,

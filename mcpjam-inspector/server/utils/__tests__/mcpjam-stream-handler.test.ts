@@ -4238,8 +4238,16 @@ describe("mcpjam-stream-handler", () => {
         existingSteps: number,
         opts: {
           maxSteps: number;
+          modelId?: string;
+          provider?: string;
+          hostStyle?: string;
+          sourceType?: string;
+          endpointPath?: string;
+          tools?: Record<string, unknown>;
           extraBodyFields?: Record<string, unknown>;
           reasoningEffort?: "high";
+          onLiveTextDelta?: (delta: string) => void;
+          onConversationComplete?: (fullHistory: any[]) => void;
         },
       ) => {
         const messages = [
@@ -4551,6 +4559,269 @@ describe("mcpjam-stream-handler", () => {
           uiChunks.find((chunk) => chunk?.type === "finish")?.finishReason,
         ).toBe("stop");
         expect(turnFinish().finishReason).toBe("stop");
+      });
+
+      it("appends an ephemeral chat continuation instruction on Claude's automatic final step for hostStyle mcpjam without polluting history (HB-11)", async () => {
+        vi.mocked(executeToolCallsFromMessages).mockClear();
+        vi.mocked(hasUnresolvedToolCalls).mockReturnValue(false);
+        (global.fetch as any).mockResolvedValueOnce(
+          createSseResponse([
+            { type: "text-start", id: "reply" },
+            {
+              type: "text-delta",
+              id: "reply",
+              delta: "Done: listed products. Unfinished: check pricing. Want me to continue?",
+            },
+            { type: "text-end", id: "reply" },
+            {
+              type: "finish",
+              finishReason: "stop",
+              totalUsage: { inputTokens: 20, outputTokens: 15, totalTokens: 35 },
+            },
+          ]),
+        );
+
+        let persistedHistory: any[] = [];
+        await runAtStep(5, {
+          maxSteps: 6,
+          modelId: "anthropic/claude-sonnet-4-6",
+          provider: "anthropic",
+          hostStyle: "mcpjam",
+          sourceType: "direct",
+          onConversationComplete: (history) => {
+            persistedHistory = history;
+          },
+          tools: {
+            list_products: {
+              description: "List catalog products",
+              execute: vi.fn(),
+            },
+          } as any,
+        });
+
+        expect(sentBodies()).toHaveLength(1);
+        const body = sentBodies()[0];
+        expect(body.isFinalStep).toBe(true);
+        expect(body.tools).toEqual([
+          expect.objectContaining({ name: "list_products" }),
+        ]);
+        const sentMessages = JSON.parse(body.messages);
+        const trailing = sentMessages[sentMessages.length - 1];
+        expect(trailing.role).toBe("user");
+        expect(trailing.content).toMatch(/final step/i);
+        expect(trailing.content).toMatch(/do not call/i);
+        expect(trailing.content).toMatch(/continue/i);
+        expect(trailing.content).not.toMatch(/do not ask/i);
+
+        // Ephemeral only: persisted history keeps only the original user message
+        expect(
+          persistedHistory.filter((message) => message.role === "user"),
+        ).toHaveLength(1);
+        expect(
+          writtenChunks.some(
+            (chunk) =>
+              chunk?.type === "text-delta" && chunk.delta === STEP_LIMIT_NOTE,
+          ),
+        ).toBe(false);
+      });
+
+      it("appends a summary-only instruction and uses a Swarm-specific limit note when Claude returns no text on Swarm (HB-11)", async () => {
+        vi.mocked(executeToolCallsFromMessages).mockClear();
+        vi.mocked(hasUnresolvedToolCalls).mockReturnValue(true);
+        (global.fetch as any).mockResolvedValueOnce(
+          createSseResponse([
+            {
+              type: "tool-input-available",
+              toolCallId: "call-swarm-final-1",
+              toolName: "list_products",
+              input: {},
+            },
+            {
+              type: "finish",
+              finishReason: "tool-calls",
+              totalUsage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
+            },
+          ]),
+        );
+
+        const liveTextDeltas: string[] = [];
+        await runAtStep(5, {
+          maxSteps: 6,
+          modelId: "anthropic/claude-sonnet-4-6",
+          provider: "anthropic",
+          hostStyle: "mcpjam",
+          sourceType: "swarm",
+          onLiveTextDelta: (delta) => liveTextDeltas.push(delta),
+          tools: {
+            list_products: {
+              description: "List catalog products",
+              execute: vi.fn(),
+            },
+          } as any,
+        });
+
+        expect(sentBodies()).toHaveLength(1);
+        const sentMessages = JSON.parse(sentBodies()[0].messages);
+        const trailing = sentMessages[sentMessages.length - 1];
+        expect(trailing.role).toBe("user");
+        expect(trailing.content).toMatch(/final step/i);
+        expect(trailing.content).toMatch(/do not ask/i);
+
+        expect(executeToolCallsFromMessages).not.toHaveBeenCalled();
+        expect(liveTextDeltas).toHaveLength(1);
+        expect(liveTextDeltas[0]).not.toBe(STEP_LIMIT_NOTE);
+        expect(liveTextDeltas[0]).not.toMatch(/send a message to continue/i);
+        expect(turnFinish().finishReason).toBe("length");
+      });
+
+      it("appends a summary-only instruction and non-continuation limit note for scenario turns (HB-11)", async () => {
+        vi.mocked(executeToolCallsFromMessages).mockClear();
+        vi.mocked(hasUnresolvedToolCalls).mockReturnValue(true);
+        (global.fetch as any).mockResolvedValueOnce(
+          createSseResponse([
+            {
+              type: "tool-input-available",
+              toolCallId: "call-scenario-final-1",
+              toolName: "list_products",
+              input: {},
+            },
+            {
+              type: "finish",
+              finishReason: "tool-calls",
+              totalUsage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
+            },
+          ]),
+        );
+
+        const liveTextDeltas: string[] = [];
+        await runAtStep(5, {
+          maxSteps: 6,
+          modelId: "anthropic/claude-sonnet-4-6",
+          provider: "anthropic",
+          hostStyle: "mcpjam",
+          sourceType: "scenario",
+          onLiveTextDelta: (delta) => liveTextDeltas.push(delta),
+          tools: {
+            list_products: {
+              description: "List catalog products",
+              execute: vi.fn(),
+            },
+          } as any,
+        });
+
+        expect(sentBodies()).toHaveLength(1);
+        const sentMessages = JSON.parse(sentBodies()[0].messages);
+        const trailing = sentMessages[sentMessages.length - 1];
+        expect(trailing.role).toBe("user");
+        expect(trailing.content).toMatch(/final step/i);
+        expect(trailing.content).toMatch(/do not ask/i);
+
+        expect(executeToolCallsFromMessages).not.toHaveBeenCalled();
+        expect(liveTextDeltas).toHaveLength(1);
+        expect(liveTextDeltas[0]).not.toBe(STEP_LIMIT_NOTE);
+        expect(liveTextDeltas[0]).not.toMatch(/send a message to continue/i);
+        expect(turnFinish().finishReason).toBe("length");
+      });
+
+      it("does not append the final-step instruction for emulated hosts, non-Claude models, /stream/org, earlier steps, or explicit toolChoice (HB-11)", async () => {
+        const cases: Array<{
+          label: string;
+          existingSteps: number;
+          opts: Parameters<typeof runAtStep>[1];
+        }> = [
+          {
+            label: "emulated hostStyle claude",
+            existingSteps: 5,
+            opts: {
+              maxSteps: 6,
+              modelId: "anthropic/claude-sonnet-4-6",
+              provider: "anthropic",
+              hostStyle: "claude",
+              sourceType: "direct",
+            },
+          },
+          {
+            label: "omitted hostStyle",
+            existingSteps: 5,
+            opts: {
+              maxSteps: 6,
+              modelId: "anthropic/claude-sonnet-4-6",
+              provider: "anthropic",
+              sourceType: "direct",
+            },
+          },
+          {
+            label: "non-Claude model",
+            existingSteps: 5,
+            opts: {
+              maxSteps: 6,
+              modelId: "openai/gpt-4.1-mini",
+              provider: "openai",
+              hostStyle: "mcpjam",
+              sourceType: "direct",
+            },
+          },
+          {
+            label: "/stream/org endpoint",
+            existingSteps: 5,
+            opts: {
+              maxSteps: 6,
+              modelId: "anthropic/claude-sonnet-4-6",
+              provider: "anthropic",
+              hostStyle: "mcpjam",
+              sourceType: "direct",
+              endpointPath: "/stream/org",
+            },
+          },
+          {
+            label: "earlier non-final step",
+            existingSteps: 3,
+            opts: {
+              maxSteps: 6,
+              modelId: "anthropic/claude-sonnet-4-6",
+              provider: "anthropic",
+              hostStyle: "mcpjam",
+              sourceType: "direct",
+            },
+          },
+          {
+            label: "explicit caller toolChoice",
+            existingSteps: 5,
+            opts: {
+              maxSteps: 6,
+              modelId: "anthropic/claude-sonnet-4-6",
+              provider: "anthropic",
+              hostStyle: "mcpjam",
+              sourceType: "direct",
+              extraBodyFields: { toolChoice: "required" },
+            },
+          },
+        ];
+
+        for (const testCase of cases) {
+          (global.fetch as any).mockClear();
+          writtenChunks.length = 0;
+          vi.mocked(hasUnresolvedToolCalls).mockReturnValue(false);
+          (global.fetch as any).mockResolvedValueOnce(
+            createSseResponse([
+              { type: "text-start", id: "r" },
+              { type: "text-delta", id: "r", delta: "ok" },
+              { type: "text-end", id: "r" },
+              {
+                type: "finish",
+                finishReason: "stop",
+                totalUsage: { inputTokens: 5, outputTokens: 2, totalTokens: 7 },
+              },
+            ]),
+          );
+
+          await runAtStep(testCase.existingSteps, testCase.opts);
+          const sentMessages = JSON.parse(sentBodies()[0].messages);
+          expect(
+            sentMessages.filter((m: any) => m.role === "user"),
+            testCase.label,
+          ).toHaveLength(1);
+        }
       });
     });
 
