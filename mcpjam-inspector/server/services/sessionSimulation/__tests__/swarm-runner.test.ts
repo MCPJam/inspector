@@ -64,7 +64,7 @@ import {
   shutdownRunningJourneyRuns,
   getRunningJourneyStreamHub,
   classifyRateLimit,
-  MAX_CONCURRENT_HOSTS,
+  MAX_CONCURRENT_TARGETS,
 } from "../swarm-runner.js";
 import { isCreditExhaustion } from "../../../../shared/credit-exhaustion.js";
 import { isAccountLimit } from "../../../../shared/swarm-attempt-error.js";
@@ -597,7 +597,7 @@ describe("swarm fan-out runner — worker pool + host isolation", () => {
     expect(executedForHost("host-2")).toHaveLength(2);
   });
 
-  it(`runs at most ${MAX_CONCURRENT_HOSTS} hosts concurrently (pool bound)`, async () => {
+  it(`runs at most ${MAX_CONCURRENT_TARGETS} targets concurrently (pool bound)`, async () => {
     let active = 0;
     let maxActive = 0;
     runSyntheticHostSessionMock.mockImplementation(async () => {
@@ -616,8 +616,8 @@ describe("swarm fan-out runner — worker pool + host isolation", () => {
     await startJourneyRun(baseOpts({ hosts, sessionsPerTarget: 1 }));
 
     expect(runSyntheticHostSessionMock).toHaveBeenCalledTimes(5);
-    expect(maxActive).toBeLessThanOrEqual(MAX_CONCURRENT_HOSTS);
-    expect(maxActive).toBe(MAX_CONCURRENT_HOSTS);
+    expect(maxActive).toBeLessThanOrEqual(MAX_CONCURRENT_TARGETS);
+    expect(maxActive).toBe(MAX_CONCURRENT_TARGETS);
   });
 
   it("keeps one active session per host (sessions run sequentially within a host)", async () => {
