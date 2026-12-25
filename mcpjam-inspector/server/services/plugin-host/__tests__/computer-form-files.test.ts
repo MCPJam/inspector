@@ -84,7 +84,7 @@ describe("form uploads on the project's Computer", () => {
     expect(uris).toHaveLength(1);
     expect(uris[0]).toMatch(/^mcpjam-form-file:\/\//);
     const delivered = registry.deliver(source(), "opaque", { file: uris[0] });
-    const path = fileURLToPath(delivered.file as string);
+    const path = fileURLToPath(delivered.file as string, { windows: false });
     expect(path.startsWith(`${COMPUTER_FORM_UPLOAD_ROOT}/mcpjam-form-`)).toBe(
       true,
     );
@@ -109,7 +109,7 @@ describe("form uploads on the project's Computer", () => {
     const sourceAbort = new AbortController();
     const result = await upload(registry, fs, () => Date.now(), sourceAbort.signal);
     const delivered = registry.deliver(source(), "opaque", { file: result.uris[0] });
-    const path = fileURLToPath(delivered.file as string);
+    const path = fileURLToPath(delivered.file as string, { windows: false });
     sourceAbort.abort();
     await registry.drain();
     expect(fs.files.has(path)).toBe(true);
@@ -172,6 +172,13 @@ describe("form uploads on the project's Computer", () => {
     await expect(
       store.writeNew("/home/user/.mcpjam/form-uploads/x/y", Buffer.from("q")),
     ).rejects.toMatchObject({ code: "FORM_FILE_UNAVAILABLE" });
+  });
+
+  it("spells the delivered file: URL the POSIX way on any host", () => {
+    const store = createComputerFormFileStore(async () => fakeComputerFiles());
+    expect(
+      store.fileUrl(`${COMPUTER_FORM_UPLOAD_ROOT}/x/files/a&+:@ b#.stl`),
+    ).toBe(`file://${COMPUTER_FORM_UPLOAD_ROOT}/x/files/a&+:@%20b%23.stl`);
   });
 
   it("keeps local placement for local stdio sources", async () => {
