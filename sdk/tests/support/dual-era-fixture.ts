@@ -17,6 +17,11 @@
 
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import {
+  EVENTS_EXTENSION_ID,
+  registerFixtureEvents,
+  type FixtureEvents,
+} from "./dual-era-events.js";
 
 export const FIXTURE_SERVER_INFO = {
   name: "mcpjam-dual-era-fixture",
@@ -43,6 +48,12 @@ export interface BuildFixtureServerOptions {
   apps?: boolean;
   /** Advertise logging for conformance era-gating regressions. Defaults to false. */
   logging?: boolean;
+  /**
+   * When set, the modern era additionally serves the Events extension from
+   * this state (see `dual-era-events.ts`). Create it once per fixture: the
+   * server is rebuilt for every request, the events are not.
+   */
+  events?: FixtureEvents;
 }
 
 /**
@@ -51,15 +62,19 @@ export interface BuildFixtureServerOptions {
  */
 export function buildFixtureServer(
   options: BuildFixtureServerOptions = {},
+  era: "legacy" | "modern" = "modern",
 ): McpServer {
+  const events = era === "modern" ? options.events : undefined;
   const server = new McpServer(FIXTURE_SERVER_INFO, {
     capabilities: {
       tools: {},
       resources: {},
       prompts: {},
       ...(options.logging ? { logging: {} } : {}),
+      ...(events ? { extensions: { [EVENTS_EXTENSION_ID]: {} } } : {}),
     },
   });
+  if (events) registerFixtureEvents(server, events);
 
   server.registerTool(
     "echo",
@@ -160,5 +175,5 @@ export function buildFixtureServer(
  * default, the legacy-stateless era. Drive it with `handler.fetch(request)`.
  */
 export function createFixtureHandler(options: BuildFixtureServerOptions = {}) {
-  return createMcpHandler(() => buildFixtureServer(options));
+  return createMcpHandler(({ era }) => buildFixtureServer(options, era));
 }
