@@ -210,8 +210,6 @@ import { creditRecoveryOfCliError } from "../lib/eval-resume.js";
 import {
   creditBlocksJsonFields,
   detailsWithoutRepeatResume,
-  hasCasesToResume,
-  writeTooLargeToResume,
   launchCreditExitCode,
   readRunCreditStops,
   refusedLaunchCreditBlock,
@@ -4304,8 +4302,7 @@ export function registerEvalCommands(program: Command): void {
             .filter(
               (stop) =>
                 isCreditBlock(stop.recovery) &&
-                !earlierRunIds.has(stop.run.id) &&
-                hasCasesToResume(stop.run)
+                !earlierRunIds.has(stop.run.id)
             )
             .map((stop) =>
               stoppedRunCreditBlock(stop, {
@@ -4322,6 +4319,13 @@ export function registerEvalCommands(program: Command): void {
           }),
           ...(creditBlocks.length > 0 ? [EVAL_RUN_BLOCKED_EXIT_CODE] : []),
         ]);
+
+        if (report) {
+          Object.assign(
+            report.metadata,
+            creditBlocksJsonFields(creditBlocks, resumed, false)
+          );
+        }
 
         // Captured, NOT thrown here: the receipt below (or the reporter
         // stdout) carries the only copy of the launched run ids, and a local
@@ -4343,8 +4347,8 @@ export function registerEvalCommands(program: Command): void {
         }
         if (reporter && report) {
           writeReporterResult(reporter, report);
-          // The report format has no field for a resume, so the step and its
-          // command go to stderr and stdout stays one parseable document.
+          // Human recovery guidance goes to stderr so stdout stays one
+          // parseable report, including when no resume command can be offered.
           writeCreditBlocks("human", creditBlocks, resumed, process.stderr);
         } else if (globalOptions.format === "json") {
           writeResult(
@@ -4405,12 +4409,6 @@ export function registerEvalCommands(program: Command): void {
           } else {
             writeCreditRecovery(globalOptions.format, soloRecovery);
           }
-          writeTooLargeToResume(
-            globalOptions.format,
-            completion.creditStops
-              .filter((stop) => isCreditBlock(stop.recovery))
-              .map((stop) => stop.run)
-          );
         }
 
         // Everything above has already been written — report file, reporter
@@ -4569,7 +4567,7 @@ export function registerEvalCommands(program: Command): void {
           result.project.id
         );
         const statusBlock =
-          isCreditBlock(result.creditRecovery) && hasCasesToResume(result.run)
+          isCreditBlock(result.creditRecovery)
             ? stoppedRunCreditBlock(
                 {
                   run: result.run,
@@ -4602,9 +4600,11 @@ export function registerEvalCommands(program: Command): void {
             : statusBlock
               ? {
                   ...result,
-                  resumeCommand: statusBlock.resumeCommand,
-                  resumeArgv: statusBlock.resumeArgv,
-                  ...(statusResume.file
+                  ...(statusBlock.resumeWithheld || statusResume.file
+                    ? { resume: undefined }
+                    : {}),
+                  ...creditBlocksJsonFields([statusBlock], false, true),
+                  ...(statusResume.file && !statusBlock.resumeWithheld
                     ? { resumeNeedsInput: SUITE_FILE_RESUME_PLACEHOLDERS }
                     : {}),
                 }
@@ -4631,16 +4631,17 @@ export function registerEvalCommands(program: Command): void {
         );
         if (statusBlock) {
           writeCreditBlocks(globalOptions.format, [statusBlock], false);
-          if (globalOptions.format === "human" && statusResume.file) {
+          if (
+            globalOptions.format === "human" &&
+            statusResume.file &&
+            !statusBlock.resumeWithheld
+          ) {
             process.stdout.write(
               `The resume reruns approximated cases this run approved, and a --suite resume can't send approvals. Replace ${SUITE_FILE_PLACEHOLDER} with the suite file the run was launched from, pass --allow-approximated once per approved case, and give your own --approval-reason.\n`
             );
           }
         } else {
           writeCreditRecovery(globalOptions.format, result.creditRecovery);
-          if (isCreditBlock(result.creditRecovery)) {
-            writeTooLargeToResume(globalOptions.format, [result.run]);
-          }
         }
         writeRunLink(globalOptions.format, webOrigin, {
           projectId: result.project.id,

@@ -219,7 +219,7 @@ test("eval status offers no resume when nothing is left to run", async () => {
         telemetry: telemetryDisabled,
       })
     );
-    assert.equal(human.result.exitCode, 0, human.stderr);
+    assert.equal(human.result.exitCode, 6, human.stderr);
     assert.ok(
       human.stdout.includes(`Recovery: ${fixture.expectedRecovery}\n`),
       human.stdout
@@ -230,8 +230,12 @@ test("eval status offers no resume when nothing is left to run", async () => {
         telemetry: telemetryDisabled,
       })
     );
-    assert.equal(json.result.exitCode, 0);
-    assert.equal(JSON.parse(json.stdout.trim()).resumeCommand, undefined);
+    assert.equal(json.result.exitCode, 6);
+    const document = JSON.parse(json.stdout);
+    assert.equal(document.resumeWithheld.reason, "RESUME_NOTHING_TO_RESUME");
+    assert.equal(document.resume, undefined);
+    assert.equal(document.resumeCommand, undefined);
+    assert.equal(document.resumeArgv, undefined);
   } finally {
     await server.close();
   }
@@ -251,7 +255,7 @@ test("eval status offers no resume for a run too large to resume", async () => {
         telemetry: telemetryDisabled,
       })
     );
-    assert.equal(human.result.exitCode, 0, human.stderr);
+    assert.equal(human.result.exitCode, 6, human.stderr);
     assert.ok(
       human.stdout.includes(`Recovery: ${fixture.expectedRecovery}\n`),
       human.stdout
@@ -263,7 +267,7 @@ test("eval status offers no resume for a run too large to resume", async () => {
         telemetry: telemetryDisabled,
       })
     );
-    assert.equal(json.result.exitCode, 0);
+    assert.equal(json.result.exitCode, 6);
     const document = JSON.parse(json.stdout.trim());
     assert.equal(document.resume, undefined);
     assert.equal(document.resumeCommand, undefined);

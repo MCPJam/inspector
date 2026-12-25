@@ -299,6 +299,7 @@ interface EvalFixtureOptions {
   runCaseCreditRecovery?: Record<string, unknown>;
   /** The cases the backend would resume on `run-case`. */
   runCaseResumeSelection?: { caseIds: string[]; totalCaseCount: number };
+  runCaseResumeRefusal?: { reason: string };
   /** The execution record `run-case`'s iteration carries (absent: none). */
   runCaseExecution?: Record<string, unknown>;
   /** Non-terminal keeps `--wait` polling until its deadline. */
@@ -1123,6 +1124,9 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
             : {}),
           ...(options.runCaseResumeSelection
             ? { resumeSelection: options.runCaseResumeSelection }
+            : {}),
+          ...(options.runCaseResumeRefusal
+            ? { resumeRefusal: options.runCaseResumeRefusal }
             : {}),
           ...(policy2
             ? {
@@ -7122,6 +7126,63 @@ test("eval run --wait --reporter prints a credit stop's resume on stderr", async
   }
 });
 
+for (const reporter of ["json-summary", "junit-xml"] as const) {
+  test(`eval run --wait --reporter ${reporter} keeps a non-resumable credit stop`, async () => {
+    const fixture = await startEvalFixture({
+      runCaseStatus: "failed",
+      runCaseResult: "failed",
+      runCaseCreditRecovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+      runCaseResumeRefusal: { reason: "RESUME_SOURCE_TOO_LARGE" },
+    });
+    try {
+      const run = await captureProcessOutput(() =>
+        main(
+          evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--wait",
+            "--reporter",
+            reporter
+          ),
+          { telemetry: telemetryDisabled }
+        )
+      );
+      assert.equal(run.result.exitCode, 6, run.stderr);
+      assert.match(
+        run.stderr,
+        /Recovery: Buy credits to keep going: .*\/billing/
+      );
+      assert.match(run.stderr, /Can't resume run run-case: .*smaller run/);
+      assert.doesNotMatch(run.stderr, /Resume:/);
+      assert.doesNotMatch(run.stdout, /Recovery: Buy credits|Can't resume run/);
+      if (reporter === "json-summary") {
+        const report = JSON.parse(run.stdout);
+        assert.equal(report.kind, "eval-run");
+        const [block] = report.metadata.creditBlocks;
+        assert.equal(block.creditRecovery.action, "buy_credits");
+        assert.equal(block.resumeWithheld.reason, "RESUME_SOURCE_TOO_LARGE");
+        assert.equal(block.resumeCommand, undefined);
+        assert.equal(block.resumeArgv, undefined);
+      } else {
+        assert.match(run.stdout, /^<\?xml[\s\S]*<\/testsuites>\s*$/);
+      }
+    } finally {
+      process.exitCode = 0;
+      await fixture.close();
+    }
+  });
+}
+
 test("eval run --resume refused again drops the per-target resume call too", async () => {
   const fixture = await startEvalFixture({
     suiteDetail: {
@@ -7223,7 +7284,8 @@ test("eval run --wait offers no resume when nothing is left to run", async () =>
         { telemetry: telemetryDisabled }
       )
     );
-    assert.notEqual(run.result.exitCode, 6, run.stderr);
+    assert.equal(run.result.exitCode, 6, run.stderr);
+    assert.match(run.stdout, /No unfinished cases are left to resume/);
     assert.match(
       run.stdout,
       /Recovery: Buy credits to keep going: https:\/\/app\.mcpjam\.com\/billing\n/

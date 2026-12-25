@@ -38,7 +38,7 @@ import { EVAL_RUN_BLOCKED_EXIT_CODE, worstOf } from "./eval-run-exit-code.js";
 /**
  * One target of an `eval run` that MCPJam credits blocked with a step a person
  * must take: refused before its run existed, or stopped partway. Each carries
- * the command that resumes it, so the agent never has to invent one. The
+ * the command that resumes it when possible, or why none can be offered. The
  * refused targets of one fan-out share one command, the replay of that launch.
  */
 export interface CreditBlock {
@@ -47,12 +47,16 @@ export interface CreditBlock {
   /** Set for a run that stopped partway; absent for a refused launch. */
   runId?: string;
   recovery: CreditRecovery;
-  resumeCommand: string;
+  resumeCommand?: string;
   /**
    * The same command as an argv, for a caller that runs it without a shell:
    * no quoting covers every value in bash and PowerShell alike.
    */
-  resumeArgv: string[];
+  resumeArgv?: string[];
+  resumeWithheld?: {
+    reason: typeof RESUME_SOURCE_TOO_LARGE | "RESUME_NOTHING_TO_RESUME";
+    message: string;
+  };
   /** The cases the resume will run, for a stopped run. */
   incompleteCases?: IncompleteEvalCases;
   /** The resume reads the suite file from stdin, which must be piped again. */
@@ -214,41 +218,6 @@ export function detailsWithoutRepeatResume(details: unknown): unknown {
   return rest;
 }
 
-/**
- * False when the backend would refuse any resume of a stopped run, so there is
- * no command to offer: its selection is empty because every unfinished case
- * was deleted, or the run is too large to resume.
- */
-export function hasCasesToResume(run: PlatformEvalRun): boolean {
-  return (
-    !tooLargeToResume(run) &&
-    parseResumeSelection(run.resumeSelection)?.caseIds.length !== 0
-  );
-}
-
-function tooLargeToResume(run: PlatformEvalRun): string | undefined {
-  const withheld = resumeWithheldOf(run);
-  return withheld?.reason === RESUME_SOURCE_TOO_LARGE
-    ? withheld.message
-    : undefined;
-}
-
-/**
- * The human lines for stopped runs too large to resume, which get no command.
- * Without them the reader sees a recovery step and nothing to run after it.
- */
-export function writeTooLargeToResume(
-  format: string,
-  runs: readonly PlatformEvalRun[],
-  destination: Pick<NodeJS.WriteStream, "write"> = process.stdout,
-): void {
-  if (format !== "human") return;
-  for (const run of runs) {
-    const message = tooLargeToResume(run);
-    if (message) destination.write(`Can't resume run ${run.id}: ${message}\n`);
-  }
-}
-
 /** The suite file `eval status` cannot know, in a resume from that file. */
 export const SUITE_FILE_PLACEHOLDER = "<suite-file>";
 const CASE_PLACEHOLDER = "<case-id>";
@@ -305,15 +274,27 @@ export function stoppedRunCreditBlock(
 ): CreditBlock {
   const { run } = stop;
   const name = run.client?.name || run.environment?.name;
+  const withheld = resumeWithheldOf(run);
+  const resumeWithheld: CreditBlock["resumeWithheld"] =
+    withheld?.reason === RESUME_SOURCE_TOO_LARGE
+      ? withheld
+      : parseResumeSelection(run.resumeSelection)?.caseIds.length === 0
+        ? {
+            reason: "RESUME_NOTHING_TO_RESUME",
+            message: "No unfinished cases are left to resume.",
+          }
+        : undefined;
   return {
     target: name ? `${name} (run ${run.id})` : `run ${run.id}`,
     runId: run.id,
     recovery: stop.recovery,
-    ...resumeOf(options, {
-      sourceRunId: run.id,
-      ...(run.suiteId ? { suiteId: run.suiteId } : {}),
-    }),
-    ...(resumeReadsStdin(options, run.suiteId)
+    ...(resumeWithheld
+      ? { resumeWithheld }
+      : resumeOf(options, {
+          sourceRunId: run.id,
+          ...(run.suiteId ? { suiteId: run.suiteId } : {}),
+        })),
+    ...(!resumeWithheld && resumeReadsStdin(options, run.suiteId)
       ? { pipeAgain: true as const }
       : {}),
     ...(stop.incompleteCases ? { incompleteCases: stop.incompleteCases } : {}),
@@ -396,12 +377,21 @@ export function writeCreditBlocks(
   for (const line of lines) destination.write(`${line}\n`);
   const targetsByCommand = new Map<string, string[]>();
   for (const block of blocks) {
+    if (!block.resumeCommand) continue;
     const targets = targetsByCommand.get(block.resumeCommand) ?? [];
     targetsByCommand.set(block.resumeCommand, [...targets, block.target]);
   }
   const printed = new Set<string>();
   for (const block of blocks) {
-    if (!stillBlocked(block, resumed) && !printed.has(block.resumeCommand)) {
+    if (block.resumeWithheld) {
+      destination.write(`Can't resume run ${block.runId}: ${block.resumeWithheld.message}\n`);
+      continue;
+    }
+    if (
+      block.resumeCommand &&
+      !stillBlocked(block, resumed) &&
+      !printed.has(block.resumeCommand)
+    ) {
       printed.add(block.resumeCommand);
       const targets = targetsByCommand.get(block.resumeCommand)!;
       const label = targetsByCommand.size > 1 ? ` ${targets.join(", ")}` : "";
@@ -430,7 +420,9 @@ function creditBlockJson(block: CreditBlock, resumed: boolean) {
   return {
     ...(repeat
       ? { stillBlocked: true as const }
-      : { resumeCommand: block.resumeCommand, resumeArgv: block.resumeArgv }),
+      : block.resumeWithheld
+        ? { resumeWithheld: block.resumeWithheld }
+        : { resumeCommand: block.resumeCommand, resumeArgv: block.resumeArgv }),
     ...(block.pipeAgain && !repeat ? { resumeReadsStdin: true as const } : {}),
     ...(block.incompleteCases
       ? { incompleteCases: block.incompleteCases }

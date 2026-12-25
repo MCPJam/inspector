@@ -9,8 +9,6 @@ import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type { PlatformEvalRun, RunEvalSuiteResult } from "@mcpjam/sdk/platform";
 import {
   creditBlocksJsonFields,
-  hasCasesToResume,
-  writeTooLargeToResume,
   launchCreditExitCode,
   readRunCreditStops,
   receiptWithoutRepeatResumes,
@@ -183,40 +181,35 @@ test("a stopped run too large to resume offers no command and says why", () => {
     ...stoppedRun("run_1", "env_1"),
     resumeRefusal: { reason: "RESUME_SOURCE_TOO_LARGE" },
   };
-  assert.equal(hasCasesToResume(run), false);
-  let text = "";
-  const destination = {
-    write: (chunk: string | Uint8Array) => {
-      text += String(chunk);
-      return true;
-    },
-  };
-  writeTooLargeToResume("json", [run], destination);
-  assert.equal(text, "");
-  writeTooLargeToResume(
-    "human",
-    [run, stoppedRun("run_2", "env_1")],
-    destination,
-  );
-  assert.match(text, /^Can't resume run run_1: .*smaller run.*\n$/);
+  const block = stoppedRunCreditBlock({ run, recovery: RECOVERY }, {});
+  assert.equal(block.resumeCommand, undefined);
+  assert.equal(block.resumeArgv, undefined);
+  assert.equal(block.resumeWithheld?.reason, "RESUME_SOURCE_TOO_LARGE");
+  const out = capture();
+  writeCreditBlocks("json", [block], false, out);
+  assert.equal(out.text(), "");
+  writeCreditBlocks("human", [block], false, out);
+  assert.match(out.text(), /Recovery:/);
+  assert.match(out.text(), /Can't resume run run_1: .*smaller run/);
+  assert.doesNotMatch(out.text(), /Resume:/);
 });
 
 test("a stopped run whose resume selection is empty has nothing to resume", () => {
   const run = stoppedRun("run_1", "env_1");
-  assert.equal(hasCasesToResume(run), true);
-  assert.equal(
-    hasCasesToResume({
-      ...run,
-      resumeSelection: { caseIds: [], totalCaseCount: 3 },
-    }),
-    false,
-  );
-  assert.equal(
-    hasCasesToResume({
+  const blockFor = (run: PlatformEvalRun) =>
+    stoppedRunCreditBlock({ run, recovery: RECOVERY }, {});
+  assert.ok(blockFor(run).resumeCommand);
+  const empty = blockFor({
+    ...run,
+    resumeSelection: { caseIds: [], totalCaseCount: 3 },
+  });
+  assert.equal(empty.resumeCommand, undefined);
+  assert.equal(empty.resumeWithheld?.reason, "RESUME_NOTHING_TO_RESUME");
+  assert.ok(
+    blockFor({
       ...run,
       resumeSelection: { caseIds: ["c1"], totalCaseCount: 3 },
-    }),
-    true,
+    }).resumeCommand
   );
 });
 
