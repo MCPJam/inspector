@@ -370,9 +370,9 @@ export function createComputerBrowserFramesWsHandler(
               session = desktopViewer(info.value);
             if (!session) refusal = { code: CLOSE_UNAUTHORIZED, reason: "invalid token" };
           } else {
-            const options = {
+            const options: { expectedBundleHash: string; expectedContextMode: "any" } = {
               expectedBundleHash: bundleHash(),
-              expectedContextMode: "any" as const,
+              expectedContextMode: "any",
             };
             const lookup = claims.sandboxRowId !== undefined
               ? await lookupSession({ sandboxRowId: claims.sandboxRowId, watched: true, ...options })
