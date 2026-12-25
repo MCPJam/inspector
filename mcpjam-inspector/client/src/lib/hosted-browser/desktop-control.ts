@@ -13,7 +13,9 @@ export class DesktopChannel {
   constructor(private socket: WebSocket) {}
 
   receive(id: number, result: unknown) {
-    this.pending.get(id)?.(result);
+    if (!Number.isSafeInteger(id)) return;
+    const finish = this.pending.get(id);
+    if (typeof finish === "function") finish(result);
   }
 
   close() {
