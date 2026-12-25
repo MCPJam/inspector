@@ -2120,7 +2120,8 @@ var BrowserdRequestHandler = class {
    */
   authorize(req) {
     const presented = req.authorization === void 0 ? req.browserdToken ?? "" : presentedBearer(req.authorization);
-    if (!constantTimeEquals(presented, this.token)) {
+    const valid = typeof this.token === "string" ? constantTimeEquals(presented, this.token) : this.token(presented, req.path);
+    if (!valid) {
       return { status: 401 };
     }
     if (req.origin !== void 0) {
@@ -2217,6 +2218,11 @@ var BrowserdRequestHandler = class {
         return { status: 405, headers: { allow: "POST" } };
       }
       return this.handleCommand(req);
+    }
+    if (req.path === "/v1/vnc" && typeof this.token !== "string") {
+      if (req.method !== "GET") return { status: 405 };
+      const { ok } = await this.driver.health();
+      return { status: ok ? 200 : 503, body: { ok, bootId: this.bootId } };
     }
     if (req.path === "/v1/status") {
       if (req.method !== "GET") {
@@ -12489,6 +12495,71 @@ async function resizeHostedDisplay(deps, next, previous) {
 // server/services/browserd/daemon/config.ts
 import { createHash as createHash3, randomBytes as randomBytes5 } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+
+// server/services/browserd/daemon/desktop-pass.ts
+import { createPublicKey, verify } from "node:crypto";
+function scopeFor(path) {
+  switch (path) {
+    case "/v1/status":
+      return "status";
+    case "/v1/lifecycle":
+      return "lifecycle";
+    case "/v1/vnc":
+      return "vnc";
+    case "/v1/frames":
+      return "stream";
+    case "/v1/commands":
+    case "/v1/lease":
+    case "/v1/policy":
+    case "/v1/record":
+    case "/v1/profile/export":
+    case "/v1/input":
+    case "/v1/trace":
+    case "/v1/artifact":
+    case "/v1/state":
+    case "/v1/pane-command":
+    case "/v1/viewport":
+    case "/v1/preview":
+      return "cdp";
+    default:
+      return null;
+  }
+}
+function desktopVerifier(env) {
+  const pem = env.MCPJAM_BROWSERD_PUBLIC_KEY;
+  if (pem === void 0) return;
+  const name = env.MCPJAM_DESKTOP_NAME?.trim();
+  const uid = env.MCPJAM_DESKTOP_UID?.trim();
+  if (!name || !uid || !pem.trim().startsWith("-----BEGIN PUBLIC KEY-----"))
+    throw new Error("Expected a desktop identity and pinned public key");
+  const key = createPublicKey(pem);
+  if (key.asymmetricKeyType !== "rsa" || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048)
+    throw new Error("Expected an RSA public key of at least 2048 bits");
+  return (pass, path) => {
+    const scope = scopeFor(path);
+    if (!scope || pass.length > 4096 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(pass))
+      return false;
+    const [header, payload, signature] = pass.split(".");
+    try {
+      if (!verify(
+        "RSA-SHA256",
+        Buffer.from(header + "." + payload),
+        key,
+        Buffer.from(signature, "base64url")
+      ))
+        return false;
+      const h = JSON.parse(Buffer.from(header, "base64url").toString());
+      const p = JSON.parse(Buffer.from(payload, "base64url").toString());
+      const now = Math.floor(Date.now() / 1e3);
+      const skew = 5;
+      return h.alg === "RS256" && h.kid === "desktop-access-1" && h.crit === void 0 && p.iss === "mcpjam:desktop-access" && p.aud === name + ":" + uid && p.scope === scope && typeof p.jti === "string" && p.jti.trim().length > 0 && Number.isSafeInteger(p.iat) && Number.isSafeInteger(p.exp) && p.iat <= now + skew && p.exp > now - skew && p.exp > p.iat && p.exp - p.iat <= 300 && (p.nbf === void 0 || Number.isSafeInteger(p.nbf) && p.nbf <= now + skew);
+    } catch {
+      return false;
+    }
+  };
+}
+
+// server/services/browserd/daemon/config.ts
 var DEFAULT_ON_FEATURES = [
   "a11yFrames",
   "scrollableMarkers"
@@ -12516,10 +12587,11 @@ var DEFAULT_BROWSERD_HOST = "0.0.0.0";
 var DEFAULT_BROWSERD_USER_DATA_DIR = "/home/user/.mcpjam-browserd";
 var DEFAULT_BROWSERD_RECORD_MAX_BYTES = 60 * 1024 * 1024;
 function readBrowserdConfig(env = process.env, mintToken = defaultMintToken) {
-  const supplied = env.MCPJAM_BROWSERD_TOKEN ?? "";
-  const tokenFile = env.MCPJAM_BROWSERD_TOKEN_FILE?.trim() || void 0;
+  const verifier = desktopVerifier(env);
+  const supplied = verifier ? "" : env.MCPJAM_BROWSERD_TOKEN ?? "";
+  const tokenFile = verifier ? void 0 : env.MCPJAM_BROWSERD_TOKEN_FILE?.trim() || void 0;
   const token = supplied.length > 0 ? supplied : tokenFile ? mintToken(tokenFile) : "";
-  if (token.length === 0) {
+  if (!verifier && token.length === 0) {
     throw new Error(
       "MCPJAM_BROWSERD_TOKEN is required \u2014 refusing to start an unauthenticated browser daemon on a public host"
     );
@@ -12533,7 +12605,7 @@ function readBrowserdConfig(env = process.env, mintToken = defaultMintToken) {
   }
   const headless = env.MCPJAM_BROWSERD_HEADLESS === "true";
   return {
-    token,
+    token: verifier ?? token,
     port,
     host: env.MCPJAM_BROWSERD_HOST || DEFAULT_BROWSERD_HOST,
     userDataDir: env.MCPJAM_BROWSERD_USER_DATA_DIR || DEFAULT_BROWSERD_USER_DATA_DIR,
@@ -12570,7 +12642,7 @@ function readBrowserdConfig(env = process.env, mintToken = defaultMintToken) {
     // fence a second pod in another network namespace on the same node.
     ...env.MCPJAM_BROWSERD_SINGLE_WRITER === "1" && env.MCPJAM_BROWSERD_EPHEMERAL !== "true" ? { singleWriter: true } : {},
     // Only a daemon that had to mint its own token was started by the box.
-    startedBy: supplied.length === 0 && tokenFile ? "prelaunch" : "inspector"
+    startedBy: verifier || supplied.length === 0 && tokenFile ? "prelaunch" : "inspector"
   };
 }
 function readDeviceScaleFactor(env) {
