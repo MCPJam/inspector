@@ -3,16 +3,22 @@ import { currentSessionBearer } from "@/lib/apis/web/context";
 
 /** The local app's requests to an MCP server it is already connected to. */
 const LOCAL_MCP_PATHS =
-  /^\/api\/mcp\/(?:tools|resources|resource-templates|prompts|tasks)(?:\/|$)/;
+  /^\/api\/mcp\/(?:tools|list-tools|resources|resource-templates|prompts|tasks|log-level|servers\/status|subscriptions|server-skills)(?:\/|$)/;
+
+function usesLocalConnection(path: string): boolean {
+  return (
+    LOCAL_MCP_PATHS.test(path) || path === "/api/apps/mcp-apps/widget-content"
+  );
+}
 
 function isLocalMcpRequest(input: RequestInfo | URL): boolean {
   if (HOSTED_MODE || typeof window === "undefined") return false;
   const { origin } = window.location;
-  const raw = input instanceof Request ? input.url : String(input);
-  if (raw.startsWith("/")) return LOCAL_MCP_PATHS.test(raw.split("?")[0]);
-  return (
-    raw.startsWith(`${origin}/`) && LOCAL_MCP_PATHS.test(new URL(raw).pathname)
+  const url = new URL(
+    input instanceof Request ? input.url : String(input),
+    window.location.href,
   );
+  return url.origin === origin && usesLocalConnection(url.pathname);
 }
 
 /**

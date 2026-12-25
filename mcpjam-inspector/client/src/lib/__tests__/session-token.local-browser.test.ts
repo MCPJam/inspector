@@ -90,6 +90,10 @@ describe("local browser authentication across deployment modes", () => {
   it.each([
     "/api/mcp/computers/local-browser-other/status",
     "/api/mcp/toolsmith/list",
+    "/api/mcp/events/hooks/demo",
+    "/api/apps/mcp-apps/sandbox-proxy",
+    "https://example.com/api/apps/mcp-apps/widget-content",
+    "//example.com/api/mcp/log-level",
     "/api/mcp/servers",
     "https://example.com/api/mcp/tools/list",
     "https://example.com/api/mcp/computers/local-browser/status",
@@ -106,6 +110,12 @@ describe("local browser authentication across deployment modes", () => {
   describe("requests to a connected MCP server", () => {
     it.each([
       "/api/mcp/tools/execute",
+      "/api/mcp/list-tools",
+      "/api/mcp/log-level",
+      "/api/mcp/servers/status/s1",
+      "/api/mcp/subscriptions/desired",
+      "/api/mcp/server-skills/list",
+      "/api/apps/mcp-apps/widget-content",
       "/api/mcp/resources/list?x=1",
       "/api/mcp/resource-templates/list",
       "/api/mcp/prompts/get",

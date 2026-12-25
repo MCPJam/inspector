@@ -3,6 +3,7 @@
  * backend answers that an account's token stays in MCPJam.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ownSignInFacts } from "../../services/mock/sign-in-capture.js";
 import { Hono } from "hono";
 import type { HttpServerConfig } from "@mcpjam/sdk";
 import { SHARED_SIGN_IN_PROXY_HEADER } from "../../../shared/shared-sign-in-proxy.js";
@@ -120,6 +121,11 @@ describe("a shared account whose token stays in MCPJam", () => {
     const config = await resolve();
     expect(isSharedProxyConnection(config)).toBe(true);
     expect(serverAddressOf(config)).toBe(SERVER_URL);
+    const manager = {
+      getServerConfig: () => config,
+      getToolSecuritySchemes: vi.fn(),
+    };
+    expect(ownSignInFacts(manager, "s1", [])?.serverUrl).toBe(SERVER_URL);
     const direct = { url: "https://other.example.test/mcp" };
     expect(isSharedProxyConnection(direct)).toBe(false);
     expect(serverAddressOf(direct)).toBe(direct.url);
@@ -255,6 +261,22 @@ describe("latestLocalBearer", () => {
     rememberLocalBearer(jwt("member", 9_000));
     rememberLocalBearer(jwt("member", 2_000));
     expect(latestLocalBearer(MEMBER)).toBe(jwt("member", 9_000));
+  });
+
+  it("updates the bearer for widget reads but not the sandbox", async () => {
+    const { default: apps } = await import("../../routes/apps/index.js");
+    const app = new Hono();
+    app.route("/api/apps", apps);
+    const later = jwt("member", 9_000);
+    const headers = { authorization: `Bearer ${later}` };
+    await app.request("/api/apps/mcp-apps/sandbox-proxy", { headers });
+    expect(latestLocalBearer(MEMBER)).toBe(MEMBER);
+    await app.request("/api/apps/mcp-apps/widget-content", {
+      method: "POST",
+      headers,
+      body: "{}",
+    });
+    expect(latestLocalBearer(MEMBER)).toBe(later);
   });
 
   it("takes no token from a webhook delivery, which skips the session check", async () => {
