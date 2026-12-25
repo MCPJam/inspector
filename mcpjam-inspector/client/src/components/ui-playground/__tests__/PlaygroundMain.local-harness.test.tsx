@@ -1086,7 +1086,9 @@ describe("PlaygroundMain — local Claude Code", () => {
         );
         await waitFor(() => expect(mockLocalHarness.state.refresh).toHaveBeenCalled());
         if (changed) {
-          expect(errorToast).toHaveBeenCalledWith(conflict);
+          expect(screen.getByTestId("playground-action-error")).toHaveTextContent(
+            conflict,
+          );
           expect(track).not.toHaveBeenCalledWith("local_harness_consent_granted", expect.anything());
           openSetup();
           expect(screen.getByTestId("local-harness-trust-dialog")).toBeInTheDocument();
