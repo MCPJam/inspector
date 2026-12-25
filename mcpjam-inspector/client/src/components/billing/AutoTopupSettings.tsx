@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
+import { ErrorCard } from "@/components/ui/error-card";
+import { formatUserError } from "@/lib/user-error";
 import { messageOf } from "@/hooks/useOrgScopedWrite";
 import type {
   AutoTopupConfiguration,
@@ -312,9 +314,11 @@ export function AutoTopupSettings({
         </p>
       )}
       {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <ErrorCard
+          title="Couldn't update auto-reload"
+          error={formatUserError(error, "Try updating auto-reload again.")}
+          density="card"
+        />
       )}
       <div className="flex flex-wrap gap-3">
         {canManage &&

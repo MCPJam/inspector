@@ -99,7 +99,7 @@ export function useNativeHarnessSwitch(projectId: string | null): {
       toast.error(
         convexErrMessage(
           error,
-          "Could not switch this project's clients to MCPJam Harness. Try again.",
+          "Couldn't switch this project's clients to MCPJam Harness. Try again.",
         ),
       );
       return null;

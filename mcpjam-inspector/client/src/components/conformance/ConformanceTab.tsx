@@ -581,7 +581,7 @@ export function ConformanceTab({
           startRun(serverName, versionPin, selection, probes, resolvedProtocolVersion, eventsResult);
           saveDefaults?.(serverName, selection, savedInputs).catch(() => {
             toast.error(
-              "Could not save these checks as the server's defaults. Change them in Settings to try again.",
+              "Couldn't save these checks as the server's defaults. Change them in Settings to try again.",
             );
           });
         }}

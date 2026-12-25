@@ -68,10 +68,10 @@ describe("shared settings access", () => {
       </SharedSettingsGate>,
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "couldn’t check your access",
+      "Couldn't check settings access",
     );
     expect(
-      screen.getByRole("button", { name: "Try again" }),
+      screen.getByRole("button", { name: "Retry" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Raw internal error")).not.toBeInTheDocument();
     spy.mockRestore();

@@ -7,6 +7,7 @@ import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page"
 import type { OrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { ErrorCard } from "@/components/ui/error-card";
 
 type Access = "allowed" | "loading" | "unavailable" | "upgrade";
 export function sharedSettingsAccess(
@@ -157,16 +158,13 @@ export function SharedSettingsGate(
       name="shared-settings-access"
       key={`${props.projectId}:${props.creatorId}`}
       fallback={({ reset }) => (
-        <section
-          className="space-y-3 rounded-lg border border-border p-4"
-          aria-label="Settings access"
-        >
-          <p role="alert" className="text-sm text-muted-foreground">
-            We couldn’t check your access to these settings. Please try again.
-          </p>
-          <Button variant="outline" size="sm" onClick={reset}>
-            Try again
-          </Button>
+        <section aria-label="Settings access">
+          <ErrorCard
+            title="Couldn't check settings access"
+            error="Try again to load your access to these settings."
+            density="card"
+            onRetry={reset}
+          />
         </section>
       )}
     >

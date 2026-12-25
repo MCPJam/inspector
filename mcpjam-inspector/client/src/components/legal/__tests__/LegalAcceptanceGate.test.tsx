@@ -251,10 +251,11 @@ describe("LegalAcceptanceGate", () => {
     );
 
     await waitFor(() =>
-      expect(state.toastError).toHaveBeenCalledWith(
+      expect(screen.getByRole("alert")).toHaveTextContent(
         "The Terms, Privacy Policy or minimum age changed since this page loaded.",
       ),
     );
+    expect(state.toastError).not.toHaveBeenCalled();
     expect(state.reportCaught).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
@@ -277,6 +278,9 @@ describe("LegalAcceptanceGate", () => {
         source: "legal_acceptance_accept",
       }),
     );
-    expect(state.toastError).toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't save your acceptance",
+    );
+    expect(state.toastError).not.toHaveBeenCalled();
   });
 });
