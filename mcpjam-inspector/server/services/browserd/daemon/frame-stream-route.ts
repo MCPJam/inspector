@@ -28,6 +28,7 @@ import { jpegFrameLimit } from "@/shared/browser-viewport-policy";
  *     also trying to use.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { disconnectAtExpiry } from "./desktop-pass";
 import {
   encodeFrameStreamRecord,
   FRAME_STREAM_KIND,
@@ -167,7 +168,7 @@ export function createFrameStreamHost(
   }): boolean {
     const { req, res, daemonRequest } = args;
 
-    const refusal = handler.authorize(daemonRequest);
+    const refusal = handler.authorize(daemonRequest, disconnectAtExpiry(res));
     if (refusal) {
       writeJson(res, refusal.status, refusal.body);
       return true;

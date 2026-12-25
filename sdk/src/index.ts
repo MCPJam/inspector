@@ -579,6 +579,10 @@ export {
   SUITE_FILE_RUN_DEFAULT_SETUP_TIMEOUT_MS,
   SUITE_FILE_RUN_ERROR_CODES,
   SuiteFileRunError,
+  applyUploadOutcomeToReport,
+  buildEvalIterationsCommand,
+  buildEvalTraceCommand,
+  buildRegisterSuiteCommand,
   createSuiteFileRunner,
   formatLocalEvalRunSummary,
   isLocalEvalRunReport,
@@ -587,10 +591,14 @@ export {
   platformCaseFromSuiteFileCase,
   runSuiteFile,
   suiteFileSourceHash,
+  uploadLocalEvalRun,
 } from "./suite-file-run/index.js";
 export type {
   LocalEvalRunMetadata,
   LocalEvalRunReport,
+  LocalEvalRunReporter,
+  LocalEvalRunUploadContext,
+  LocalEvalRunUploadOutcome,
   McpjamInferenceConnection,
   RunSuiteFileOptions,
   SuiteFileAuthRequired,
@@ -737,6 +745,33 @@ export type {
   EvalRunDecisionSummary,
   EvalRunDecisionVerdict,
 } from "./contract/index.js";
+export {
+  creditRecoveryOfIterations,
+  creditRecoveryOfRefusal,
+  formatCreditRecovery,
+  parseCreditRecovery,
+} from "./contract/index.js";
+export type { CreditRecovery } from "./contract/index.js";
+export { readEvalRunCreditRecovery } from "./eval-credit-recovery.js";
+export {
+  INCOMPLETE_CASES_LIMIT,
+  incompleteCasesOfIterations,
+  incompleteCasesOfRun,
+  isCreditBlock,
+  parseResumeSelection,
+  readEvalRunIncompleteCases,
+  replayLaunchResumeInstruction,
+  RESUME_SOURCE_TOO_LARGE,
+  resumeWithheldOf,
+  stoppedRunResumeInstruction,
+} from "./eval-credit-resume.js";
+export type {
+  EvalResumeInstruction,
+  EvalResumeSelection,
+  EvalResumeWithheld,
+  IncompleteEvalCase,
+  IncompleteEvalCases,
+} from "./eval-credit-resume.js";
 export type {
   EvalDecisionSummary,
   EvalDecisionSummaryCase,

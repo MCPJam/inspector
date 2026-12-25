@@ -429,6 +429,8 @@ export function SuiteDetailOverview({
       result: run.result,
       summary: run.summary ?? null,
       source: run.source ?? null,
+      launcher: run.launcher ?? null,
+      attribution: run.attribution ?? null,
       ciMetadata: run.ciMetadata ?? null,
       createdBy: run.createdBy,
       createdByName: null,

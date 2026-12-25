@@ -51,6 +51,7 @@ export const options: Options = {
     "src/plugin-bundle/index.ts",
     // First-party (@experimental) plugin extension host: capability registry
     // and instance session reducer. Published as `./internal/plugin-host`.
+    "src/internal/ai-sdk-warnings.ts",
     "src/internal/plugin-host.ts",
     "src/internal/telemetry.ts",
     "src/context-compaction/index.ts",

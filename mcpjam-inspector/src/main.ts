@@ -118,12 +118,6 @@ trustSystemCertificates(log);
 // `update-available` event could fire before our listener exists.
 setupAutoUpdaterEvents();
 
-// Poll for updates ourselves rather than through update-electron-app, whose
-// blind `setInterval` cannot be stopped. A poll that lands after a build is
-// staged makes Electron forget that build, and from then on both the Update
-// button and install-on-quit fail — see startUpdatePolling().
-startUpdatePolling();
-
 // Set app user model ID for Windows
 if (process.platform === "win32") {
   app.setAppUserModelId("com.mcpjam.inspector");
@@ -1197,6 +1191,9 @@ async function handleServerStartFailure(
 app.whenReady().then(async () => {
   if (!gotTheLock) return; // A quitting second instance still gets `ready`.
   try {
+    // The first check skips when Electron isn't ready, leaving only the ten-minute timer.
+    startUpdatePolling();
+
     // Best-effort cleanup of GPU/HTTP caches when the app version changes.
     // Stale caches from a previous build can crash the renderer/GPU process
     // on launch after an auto-update.

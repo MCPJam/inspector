@@ -586,7 +586,7 @@ mcpjam conformance run --url https://mcp.example.com/mcp \
 
 ## `test` command
 
-Run a suite file locally; see [Local evals](/cli/local-evals). Results are never uploaded.
+Run a suite file locally; see [Local evals](/cli/local-evals). Results stay local unless you pass `--upload` or confirm at the interactive prompt.
 
 ```bash
 mcpjam test .mcpjam/evals/example.yaml
@@ -608,7 +608,9 @@ mcpjam test .mcpjam/evals/example.yaml --case c_reads_a_note --reporter junit-xm
 | `--max-steps <n>` | ignored | Accepted for compatibility and ignored with a warning in the report; `mcpjam test` runs on the app's eval engine, which allows up to 20 model steps per turn. |
 | `--reporter <format>` | | `json-summary`, `junit-xml` or `html` document on stdout. |
 | `--out <path>` | | Write the report atomically (the `--reporter` format, else JSON). |
-| `--api-key`, `--api-url`, `--api-header`, `--project` | | MCPJam-hosted inference only; resolved only when a case needs it. |
+| `--upload` | `false` | Upload results (including conversation and tool results) to MCPJam, bound strictly to the suite file's `suite.id` in the target project. |
+| `--no-upload` | | Keep results local and skip the interactive upload prompt. |
+| `--api-key`, `--api-url`, `--api-header`, `--project` | | Used for MCPJam identity, hosted inference, and opt-in `--upload`. |
 | `--url`, `--command`, … | | The shared connection flags (see [`server` commands](#server-commands)), for a suite with exactly one target server. Without `--url` or `--command`, the flags that configure that one server (`--header`, `--env`, `--cwd`, `--args`, `--transport`, `--client-capabilities` and the credential flags) are refused rather than ignored: configure a server bound with `--server` or an MCP config file in its config entry. |
 
 Global `--timeout` bounds each setup operation and MCP request, not the whole run. Exit codes: `0` passed, `1` failed, `2` usage/unsupported/import/policy, `3` credentials, `4` setup/billing/artifact, `5` inconclusive or interrupted; see [Exit codes](/cli/local-evals#exit-codes).
@@ -966,7 +968,7 @@ Launch a goal run. **Spends model credits**: fans out into `targets × iteration
 
 ## `cloud projects servers` commands
 
-Manage the MCP servers saved in a project and connect new ones. All `projects servers` commands require an `sk_` API key (via `--api-key` or the `MCPJAM_API_KEY` environment variable) or a prior `mcpjam cloud login`.
+Manage the MCP servers saved in a project and connect new ones. `cloud projects servers` and `cloud projects servers list` both list the saved servers. All `projects servers` commands require an `sk_` API key (via `--api-key` or the `MCPJAM_API_KEY` environment variable) or a prior `mcpjam cloud login`.
 
 ### Shared platform flags
 
@@ -978,7 +980,9 @@ Manage the MCP servers saved in a project and connect new ones. All `projects se
 
 ### `cloud projects servers connect`
 
-Start a connection request for an MCP server URL. Discovery, browser consent, and validation happen asynchronously. When the server requires OAuth, the command prints a private authorization link and (by default) opens it in a browser. The command then polls until the request reaches a terminal status.
+Start a connection request for an MCP server URL. Discovery, browser consent, and validation happen asynchronously. The command polls until the request reaches a terminal status. Once the request waits on a person to authorize the server (`awaiting_authorization`), it prints a private link and, by default, opens it in a browser. A server that connects without anyone's help never prints the link. If no project is given or configured, the command asks which one to use in the terminal. Without a terminal, or with `--format json`, it exits 2 with `PROJECT_REQUIRED` before creating anything, and `error.details.projects` lists each project's `id` and `name`; retry with `--project <id>`.
+
+While it waits, the command exits 0 only when the request ends `ready` with an enabled server. With `--no-wait`, it also exits 0 once a request that is still running is created. It exits 1 when the request ends `failed`, `expired`, or `cancelled`, when it stops waiting before the request settles, and when the server it connected is a saved server that was disabled or can't be confirmed enabled. The command leaves a disabled server disabled; enabling it is up to you. An invalid flag value such as a non-http(s) `--url` exits 2 with `USAGE_ERROR`.
 
 | Flag | Required | Description |
 |------|----------|-------------|
@@ -990,7 +994,7 @@ Start a connection request for an MCP server URL. Discovery, browser consent, an
 | `--no-browser` | No | Print the authorization link instead of opening it |
 | `--no-wait` | No | Return as soon as the request is created |
 
-With `--no-wait`, the command prints the request id and exits immediately. The request continues in the cloud; use `connect-status` to check it and `connect-cancel` to stop it.
+With `--no-wait`, the command prints the request id, and the link in case the server turns out to need sign-in, then exits immediately. The request continues in the cloud; use `connect-status` to check it and `connect-cancel` to stop it.
 
 Each pending request holds one of the account's five concurrent-connection slots for up to an hour. If `connect` reports `ACTIVE_REQUEST_LIMIT`, the error details include the ids of the open requests; cancel the abandoned ones with `connect-cancel` to free slots.
 
@@ -1331,7 +1335,7 @@ Read a finished run's findings, ordered most-consequential-first and capped. `tr
 
 ## `cloud eval` commands
 
-All `eval` commands accept the shared platform flags below.
+`cloud evals` is an alias for `cloud eval`. All `eval` commands accept the shared platform flags below.
 
 ### Shared platform flags
 
@@ -2260,6 +2264,25 @@ live half is additive, under its own key:
   }
 }
 ```
+
+The servers each target names are checked too, including for a suite with no
+`toolCall` steps. A server the project lacks or has disabled is reported once
+per target, with no `caseId`, ahead of the tool findings:
+
+```jsonc
+{
+  "code": "SERVER_UNRESOLVED",                // or SERVER_DISABLED
+  "path": ["target", "servers", 0],           // absent for --server and environment servers
+  "pointer": "target.servers[0]",
+  "server": "ghost",                          // the selector as written; the name when disabled
+  "serverId": "srv_123",                      // SERVER_DISABLED only
+  "targetLabel": "the file's target.servers",
+  "message": "Server \"ghost\" in the file's target.servers is not a server in this project."
+}
+```
+
+`eval run --file` refuses the same targets with `IMPORT_TARGET_UNRESOLVED`
+before it writes anything.
 
 Three properties of the live check are worth knowing before you rely on it:
 
