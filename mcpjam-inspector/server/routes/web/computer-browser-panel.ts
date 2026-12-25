@@ -1059,7 +1059,7 @@ export function createComputerBrowserPanelRoutes(
           status.bootId,
         );
         const mapped = pageToolsFromCommandResponse(outcome);
-        return c.json(mapped.body, mapped.status);
+        return c.json(mapped.body.ok ? { ...mapped.body, viewOnly: true } : mapped.body, mapped.status);
       }
       const session = await currentSession(target, auth.claims.sessionId);
       if (!session) {
