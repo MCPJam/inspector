@@ -244,7 +244,7 @@ describe("SuiteScorerTable", () => {
         revisionNumber: 1,
       },
     });
-    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
     const assertionRole = screen.getByRole("group", { name: "Assertion role" });
     await user.click(
       within(assertionRole).getByRole("button", { name: "Report only" }),
@@ -301,7 +301,7 @@ describe("SuiteScorerTable", () => {
         revisionNumber: 1,
       },
     });
-    await user.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
     const judgeRole = document.querySelector('[aria-label="Judge role"]');
     expect(within(judgeRole as HTMLElement).getByText("Report only")).toBeTruthy();
     await user.click(within(judgeRole as HTMLElement).getByText("Report only"));
@@ -342,7 +342,7 @@ describe("SuiteScorerTable", () => {
         revisionNumber: 1,
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
     const judgeRole = container.querySelector('[aria-label="Judge role"]');
     expect(judgeRole).toBeTruthy();
     // Warn collapsed into Advisory, so there is no third tier for the
@@ -360,7 +360,7 @@ describe("SuiteScorerTable", () => {
     ) as HTMLElement;
     expect(row).toBeTruthy();
     expect(within(row).queryByRole("button")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
     expect(within(row).getByText("Report only")).toBeTruthy();
     expect(within(row).queryByRole("group", { name: "Judge role" })).toBeNull();
   });
@@ -390,7 +390,7 @@ describe("SuiteScorerTable", () => {
         revisionNumber: 1,
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
     // Required is the author's choice: zero reviews hold nothing back.
     const judgeRole = screen.getByRole("group", { name: "Judge role" });
     expect(
@@ -507,7 +507,7 @@ describe("SuiteScorerTable", () => {
   it("lists library categories that have kinds", async () => {
     const user = userEvent.setup();
     renderTable();
-    await user.click(screen.getByRole("button", { name: "Add assertion" }));
+    await user.click(screen.getByRole("button", { name: "Add evaluator" }));
     for (const name of [
       "Assertions · Discovery",
       "Assertions · Selection",
@@ -537,7 +537,7 @@ describe("SuiteScorerTable", () => {
     const row = container.querySelector(
       '[data-scorer-id="predicate:0"]',
     ) as HTMLElement;
-    fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
     expect(within(row).getByText("Must pass")).toBeTruthy();
   });
 
@@ -555,7 +555,7 @@ describe("SuiteScorerTable", () => {
     const row = container.querySelector(
       '[data-scorer-id="predicate:0"]',
     ) as HTMLElement;
-    fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
     expect(within(row).getByText("Report only")).toBeTruthy();
     expect(within(row).queryByText("Must pass")).toBeNull();
   });
@@ -572,7 +572,7 @@ describe("SuiteScorerTable — role colour", () => {
         { type: "noToolErrors", role: "advisory" } as never,
       ],
     });
-    fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
     const withSeverity = within(
       container.querySelector('[data-scorer-id="predicate:0"]') as HTMLElement,
     ).getByText("Report only");
@@ -592,7 +592,7 @@ it("keeps each standard numeric criterion in its own editable field", () => {
       { type: "toolCallCountUnder", count: 4 },
     ],
   });
-  // The number lives in the field Edit evaluators opens. The title is not a control.
+  // The number lives in the field that “Expand all” opens. The title is not a control.
   const cases: [string, string, number][] = [
     ["Description quality", "Minimum description length", 31],
     ["Tool latency", "Max time in ms (strictly under)", 1234],
@@ -602,7 +602,7 @@ it("keeps each standard numeric criterion in its own editable field", () => {
   for (const [title] of cases) {
     expect(screen.queryByRole("button", { name: title })).toBeNull();
   }
-  fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
   for (const [, field, value] of cases) {
     expect(screen.getByRole("spinbutton", { name: field })).toHaveValue(value);
   }
@@ -634,7 +634,7 @@ it("enters edit mode when checking a box, including after the row is saved", () 
   }
   render(<Harness />);
   expect(
-    screen.getByRole("button", { name: "Edit evaluators" }),
+    screen.getByRole("button", { name: "Expand all" }),
   ).toHaveAttribute("aria-expanded", "false");
   expect(
     screen.queryByRole("button", { name: "Description quality" }),
@@ -643,7 +643,7 @@ it("enters edit mode when checking a box, including after the row is saved", () 
     screen.getByRole("checkbox", { name: "Description quality" }),
   );
   expect(
-    screen.getByRole("button", { name: "Close evaluators" }),
+    screen.getByRole("button", { name: "Collapse all" }),
   ).toHaveAttribute("aria-expanded", "true");
   expect(
     screen.getByRole("spinbutton", { name: "Minimum description length" }),
@@ -677,7 +677,7 @@ it("shows short names at rest and allows multiple role editors to stay open", ()
     within(row).getByRole("checkbox", { name: "Tool errors (isError)" }),
   );
   expect(
-    screen.getByRole("button", { name: "Close evaluators" }),
+    screen.getByRole("button", { name: "Collapse all" }),
   ).toHaveAttribute("aria-expanded", "true");
   expect(
     container.querySelectorAll("[data-scorer-editor]").length,
@@ -686,7 +686,7 @@ it("shows short names at rest and allows multiple role editors to stay open", ()
   expect(within(row).getByText("Must pass")).toBeInTheDocument();
 });
 
-it("opens every evaluator's settings from Edit evaluators, then closes them", () => {
+it("expands and collapses all evaluator settings", () => {
   const { container } = renderTable({
     predicates: [
       { type: "noToolErrors" },
@@ -694,7 +694,7 @@ it("opens every evaluator's settings from Edit evaluators, then closes them", ()
     ],
   });
   expect(container.querySelectorAll("[data-scorer-editor]")).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "Edit evaluators" }));
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
   const ids = [...container.querySelectorAll("[data-scorer-editor]")].map(
     (node) => node.getAttribute("data-scorer-editor"),
   );
@@ -723,7 +723,7 @@ it("opens every evaluator's settings from Edit evaluators, then closes them", ()
   expect(container.querySelector('[data-setting-key="judge"]')?.tagName).toBe(
     "SECTION",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Close evaluators" }));
+  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
   expect(container.querySelectorAll("[data-scorer-editor]")).toHaveLength(0);
   expect(
     container.querySelector('[data-setting-key="matchOptions"]'),

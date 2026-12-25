@@ -2192,11 +2192,11 @@ export function SuiteIterationsView({
           <SuiteHeader
             settingsTabStrip={settingsTabs.strip}
             settingsActions={
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
                 {editingDisabled ? null : draftChanges.length > 0 ? (
                   <SuiteSettingsCommitBar
                     layout="inline"
-                    changeCount={draftChanges.length}
+                    changeLabels={draftChanges.map(({ label }) => label)}
                     conflictCount={draft.conflicts.length}
                     canCommit={draftCanCommit && !deletingThisSuite}
                     isCommitting={isCommitting}

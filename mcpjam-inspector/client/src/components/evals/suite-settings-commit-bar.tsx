@@ -3,7 +3,7 @@ import { Button } from "@mcpjam/design-system/button";
 /** Sticky draft status with direct save and discard actions. */
 export function SuiteSettingsCommitBar({
   layout = "sticky",
-  changeCount,
+  changeLabels,
   conflictCount,
   canCommit,
   isCommitting,
@@ -13,7 +13,7 @@ export function SuiteSettingsCommitBar({
   blockingErrors,
 }: {
   layout?: "sticky" | "inline";
-  changeCount: number;
+  changeLabels: string[];
   conflictCount: number;
   canCommit: boolean;
   isCommitting: boolean;
@@ -22,6 +22,7 @@ export function SuiteSettingsCommitBar({
   revisionNumber?: number;
   blockingErrors?: Array<{ message: string; onFix: () => void }>;
 }) {
+  const changeCount = changeLabels.length;
   if (changeCount === 0) return null;
   const status =
     revisionNumber === undefined
@@ -36,7 +37,7 @@ export function SuiteSettingsCommitBar({
       data-testid="suite-settings-commit-bar"
       className={
         layout === "inline"
-          ? "flex items-center justify-between gap-3"
+          ? "flex min-w-0 flex-wrap items-center justify-between gap-3"
           : "sticky bottom-0 z-10 -mx-6 mt-4 flex items-center justify-between gap-3 border-t border-border bg-background px-6 py-3"
       }
     >
@@ -45,8 +46,9 @@ export function SuiteSettingsCommitBar({
           changes, and interactive controls inside a live region is its own
           anti-pattern. `role="status"` already implies polite. */}
       <div className="min-w-0">
-        <p role="status" className="sr-only">
-          {status}
+        <p role="status" className="max-w-48 text-xs text-muted-foreground">
+          <span className="sr-only">{status}. </span>
+          Unsaved: {changeLabels.join(", ")}
         </p>
         {conflictCount > 0 ? (
           <p className="mt-0.5 text-[11px] text-warning-foreground">
@@ -70,14 +72,14 @@ export function SuiteSettingsCommitBar({
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="ghost"
           size="sm"
           onClick={onDiscard}
           disabled={isCommitting}
         >
-          Discard
+          Discard unsaved changes
         </Button>
         <Button
           size="sm"
