@@ -785,4 +785,11 @@ conformanceWeb.post("/oauth/complete", async (c) =>
   })
 );
 
+import { createEventsConformanceWebRoute } from "./conformance-events.js";
+
+conformanceWeb.route(
+  "/events",
+  createEventsConformanceWebRoute({ resolveHostedServerConfig, toWebError }),
+);
+
 export default conformanceWeb;

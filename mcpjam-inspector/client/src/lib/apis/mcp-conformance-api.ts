@@ -1,5 +1,8 @@
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
 import type {
+  EventsCheckId,
+  EventsConformanceResult,
+  EventsConformanceTargets,
   MCPConformanceResult,
   MCPAppsCheckId,
   MCPAppsConformanceResult,
@@ -277,5 +280,67 @@ export async function cancelOAuthConformance(sessionId: string): Promise<{ succe
   return runByMode({
     local: () => localPost("/api/mcp/conformance/oauth/cancel", { sessionId }),
     hosted: () => webPost("/api/web/conformance/oauth/cancel", { sessionId }),
+  });
+}
+
+export interface RunEventsConformanceInput {
+  profile?: "beta" | "draft" | "chatgpt";
+  targets?: EventsConformanceTargets;
+  eventArguments?: Record<string, Record<string, unknown>>;
+  checkIds?: EventsCheckId[];
+  waitForEventMs?: number;
+  pushHeartbeatWaitMs?: number;
+  cleanupTimeoutMs?: number;
+  publicOrigin?: string;
+  modes?: Array<"webhook" | "poll" | "push">;
+  listenPort?: number;
+  insecureLocalReceiver?: boolean;
+  signal?: AbortSignal;
+}
+
+export async function runEventsConformanceApi(
+  serverNameOrId: string,
+  options?: RunEventsConformanceInput,
+): Promise<{ success: boolean; result: EventsConformanceResult }> {
+  const payload = {
+    ...(options?.profile ? { profile: options.profile } : {}),
+    ...(options?.modes ? { modes: options.modes } : {}),
+    ...(options?.targets ? { targets: options.targets } : {}),
+    ...(options?.eventArguments
+      ? { eventArguments: options.eventArguments }
+      : {}),
+    ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
+    ...(options?.waitForEventMs !== undefined
+      ? { waitForEventMs: options.waitForEventMs }
+      : {}),
+    ...(options?.pushHeartbeatWaitMs !== undefined
+      ? { pushHeartbeatWaitMs: options.pushHeartbeatWaitMs }
+      : {}),
+    ...(options?.cleanupTimeoutMs !== undefined
+      ? { cleanupTimeoutMs: options.cleanupTimeoutMs }
+      : {}),
+    ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
+    ...(options?.listenPort !== undefined
+      ? { listenPort: options.listenPort }
+      : {}),
+    ...(options?.insecureLocalReceiver
+      ? { insecureLocalReceiver: options.insecureLocalReceiver }
+      : {}),
+  };
+  return runByMode({
+    local: () =>
+      localPost(
+        "/api/mcp/conformance/events",
+        { serverId: serverNameOrId, ...payload },
+        ...(options?.signal ? [{ signal: options.signal }] : []),
+      ),
+    hosted: () => {
+      const request = buildServerRequest(serverNameOrId);
+      return webPost(
+        "/api/web/conformance/events",
+        { ...request, ...payload },
+        ...(options?.signal ? [{ signal: options.signal }] : []),
+      );
+    },
   });
 }
