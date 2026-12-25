@@ -66,6 +66,7 @@ describe("reviewer emulator checks", () => {
     ).toBe("Known");
     expect(
       visibleReviewerText({
+        content: [{ type: "text", text: "Green" }],
         structuredContent: { reviewer: "Blue" },
         _meta: { secret: "hidden" },
       }),

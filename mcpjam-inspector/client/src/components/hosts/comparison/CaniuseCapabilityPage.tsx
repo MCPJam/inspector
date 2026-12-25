@@ -29,6 +29,10 @@ import { CaniuseSite } from "./CaniuseSite";
 import { ClientMap, capabilityResultLabel } from "./CaniuseClientMap";
 import { CaniuseShareDialog } from "./CaniuseShareDialog";
 import { extensionFieldId } from "./caniuse-extension-probes";
+import {
+  ModelVisibilityResults,
+  modelVisibilitySnapshotRows,
+} from "./caniuse-model-visibility";
 
 const GROUPS = [
   "Base protocol",
@@ -104,6 +108,7 @@ export function CaniuseCapabilityPage({
   const resolved = getCaniuseCapabilityBySlug(capabilitySlug);
   const capability = resolved && capabilities.includes(resolved) ? resolved : null;
   const [params, setParams] = useSearchParams();
+  const kind = capability?.field.kind;
   const [navSearch, setNavSearch] = useState("");
   const navigate = useNavigate();
   const slices = capability ? capabilitySlices(capability.field, clients) : [];
@@ -111,7 +116,7 @@ export function CaniuseCapabilityPage({
   const selected = slices.includes(requested) ? requested : "";
   const coverage = useMemo(
     () =>
-      capability
+      capability && capability.field.kind.kind !== "model-visibility"
         ? capabilityCoverage(capability.field, clients, selected)
         : null,
     [capability, clients, selected],
@@ -134,15 +139,17 @@ export function CaniuseCapabilityPage({
         capabilityLabel: capability ? title : null,
         slice: selected && selected !== "any" ? selected : null,
         rows:
-          coverage?.rows.map(({ subject, status }) => ({
-            hostName: subject.hostName,
-            supportLevel: status,
-            supportLabel: capabilityResultLabel(
-              status,
-              capability?.field.id,
-              coverage,
-            ),
-          })) ?? [],
+          kind?.kind === "model-visibility"
+            ? modelVisibilitySnapshotRows(clients, kind.part, source.piModelVisibility)
+            : coverage?.rows.map(({ subject, status }) => ({
+                hostName: subject.hostName,
+                supportLevel: status,
+                supportLabel: capabilityResultLabel(
+                  status,
+                  capability?.field.id,
+                  coverage,
+                ),
+              })) ?? [],
       }),
   });
 
@@ -311,7 +318,9 @@ export function CaniuseCapabilityPage({
               </div>
             )}
           </div>
-          {capability && coverage ? (
+          {kind?.kind === "model-visibility" ? (
+            <ModelVisibilityResults subjects={clients} part={kind.part} pi={source.piModelVisibility} />
+          ) : capability && coverage ? (
             <>
               {!coverage.isFrameNesting && (
                 <section

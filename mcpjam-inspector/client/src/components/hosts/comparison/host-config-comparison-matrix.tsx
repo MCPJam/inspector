@@ -31,6 +31,7 @@ import { StackedMatrixResults } from "./stacked-matrix-results";
 import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
 import { SupportChip } from "./support-chip";
 import { ExtensionProbeCell } from "./caniuse-extension-cell";
+import { ModelVisibilityCell } from "./caniuse-model-visibility";
 import { PRESET_HOST_ID_PREFIX } from "./host-compare-presets";
 import { buildHostVerifySearch } from "../host-verify-deep-link";
 import {
@@ -658,6 +659,9 @@ function FieldCell({
 }) {
   const value = field.read(subject.config);
   const kind = field.kind;
+  if (kind.kind === "model-visibility") {
+    return <ModelVisibilityCell subject={subject} part={kind.part} />;
+  }
 
   if (field.id.startsWith("appsCap.messageContent.")) {
     const level = value === undefined ? "untested" : value ? "supported" : "unsupported";

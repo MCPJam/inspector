@@ -80,6 +80,7 @@ export function buildPresetCompareEntries(
       styleVariablesByTheme: host.styleVariablesByTheme,
       // MCP extension probe results; absent means every extension is untested.
       extensionProbeResults: host.extensionProbeResults,
+      modelVisibility: host.modelVisibility,
     } as HostConfigDtoWithCatalogFacts;
 
     hosts.push({

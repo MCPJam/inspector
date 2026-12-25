@@ -457,7 +457,8 @@ export const API_VOCABULARY_HEADER = "x-mcpjam-api-vocabulary";
 
 /** Host-config keys this SDK understands, so a `/v1` server can return them. */
 export const HOST_CONFIG_FEATURES_HEADER = "x-mcpjam-host-config-features";
-export const HOST_CONFIG_FEATURES = "model-visible-structured-content";
+export const HOST_CONFIG_FEATURES =
+  "model-visible-structured-content,model-visible-direct-call";
 
 /**
  * `study` → `scenario`, the stored spelling, before a noun VALUE goes on the
