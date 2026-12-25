@@ -21,7 +21,9 @@ import {
   EVENTS_EXTENSION_ID,
   registerFixtureEvents,
   type FixtureEvents,
+  type FixtureEventsHub,
 } from "./dual-era-events.js";
+import { parseFixtureSwitches } from "./dual-era-events-switches.js";
 
 export const FIXTURE_SERVER_INFO = {
   name: "mcpjam-dual-era-fixture",
@@ -50,10 +52,11 @@ export interface BuildFixtureServerOptions {
   logging?: boolean;
   /**
    * When set, the modern era additionally serves the Events extension from
-   * this state (see `dual-era-events.ts`). Create it once per fixture: the
-   * server is rebuilt for every request, the events are not.
+   * this hub (see `dual-era-events.ts`). Create it once per fixture: the
+   * server is rebuilt for every request, the events are not. The request URL's
+   * switches (`dual-era-events-switches.ts`) pick the state inside the hub.
    */
-  events?: FixtureEvents;
+  events?: FixtureEventsHub;
 }
 
 /**
@@ -63,8 +66,10 @@ export interface BuildFixtureServerOptions {
 export function buildFixtureServer(
   options: BuildFixtureServerOptions = {},
   era: "legacy" | "modern" = "modern",
+  /** The Events state of this request's switch URL, when it serves Events. */
+  eventsState?: FixtureEvents,
 ): McpServer {
-  const events = era === "modern" ? options.events : undefined;
+  const events = era === "modern" ? eventsState : undefined;
   const server = new McpServer(FIXTURE_SERVER_INFO, {
     capabilities: {
       tools: {},
@@ -175,5 +180,27 @@ export function buildFixtureServer(
  * default, the legacy-stateless era. Drive it with `handler.fetch(request)`.
  */
 export function createFixtureHandler(options: BuildFixtureServerOptions = {}) {
-  return createMcpHandler(({ era }) => buildFixtureServer(options, era));
+  const hub = options.events;
+  /** The Events state a request's URL selects: none in the legacy era or with `off=events`. */
+  const eventsFor = (era: "legacy" | "modern", url: string | undefined) => {
+    if (!hub || era !== "modern") return undefined;
+    const parsed = parseFixtureSwitches(url ?? "http://fixture.invalid/mcp");
+    if ("error" in parsed || parsed.switches.off === "events") return undefined;
+    return hub.for(parsed.key, parsed.switches);
+  };
+  const handler = createMcpHandler(({ era, requestInfo }) =>
+    buildFixtureServer(options, era, eventsFor(era, requestInfo?.url)),
+  );
+  if (!hub) return handler;
+  return {
+    ...handler,
+    // A mistyped switch must not pass for the conformant server.
+    fetch: async (...args: Parameters<typeof handler.fetch>) => {
+      const parsed = parseFixtureSwitches(args[0].url);
+      if ("error" in parsed) {
+        return Response.json({ error: parsed.error }, { status: 400 });
+      }
+      return handler.fetch(...args);
+    },
+  };
 }

@@ -6,7 +6,8 @@ import { MCPClientManager } from "../../src/mcp-client-manager/index.js";
 import {
   FIXTURE_EMIT_TOOL,
   FIXTURE_EVENT_NAME,
-  FixtureEvents,
+  FixtureEventsHub,
+  type FixtureEventsOptions,
 } from "./dual-era-events.js";
 import { createFixtureHandler } from "./dual-era-fixture.js";
 
@@ -20,11 +21,19 @@ describe("dual-era fixture Events surface", () => {
   const patience = { timeout: 5_000 };
   let close: (() => Promise<void>) | undefined;
 
-  async function connect(mcpProtocolVersion: "2026-07-28" | "2025-11-25") {
+  async function connect(
+    mcpProtocolVersion: "2026-07-28" | "2025-11-25",
+    options: FixtureEventsOptions & { query?: string } = {}
+  ) {
+    const { query = "", ...events } = options;
+    // These tests count events, so the server publishes none by itself.
+    const hub = new FixtureEventsHub({
+      heartbeatMs: 50,
+      autoEmitMs: 0,
+      ...events,
+    });
     const httpServer = http.createServer(
-      toNodeHandler(
-        createFixtureHandler({ events: new FixtureEvents({ heartbeatMs: 50 }) })
-      )
+      toNodeHandler(createFixtureHandler({ events: hub }))
     );
     await new Promise<void>((resolve) =>
       httpServer.listen(0, "127.0.0.1", resolve)
@@ -32,11 +41,12 @@ describe("dual-era fixture Events surface", () => {
     const manager = new MCPClientManager();
     close = async () => {
       await manager.disconnectAllServers().catch(() => {});
+      hub.close();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     };
     const { port } = httpServer.address() as AddressInfo;
     await manager.connectToServer("fixture", {
-      url: `http://127.0.0.1:${port}/mcp`,
+      url: `http://127.0.0.1:${port}/mcp${query}`,
       mcpProtocolVersion,
       timeout: 10_000,
     });
@@ -53,7 +63,7 @@ describe("dual-era fixture Events surface", () => {
     expect((await manager.ensureEventsSupport("fixture")).declared).toBe(true);
     const { events: types } = await manager.listServerEvents("fixture");
     expect(types.map(({ name, delivery }) => ({ name, delivery }))).toEqual([
-      { name: FIXTURE_EVENT_NAME, delivery: ["poll", "push"] },
+      { name: FIXTURE_EVENT_NAME, delivery: ["poll", "push", "webhook"] },
     ]);
 
     const start = await manager.pollServerEvents("fixture", {
@@ -68,7 +78,7 @@ describe("dual-era fixture Events surface", () => {
 
     const page = await manager.pollServerEvents("fixture", {
       ...subscription,
-      cursor: start.cursor,
+      cursor: start.cursor ?? null,
       maxEvents: 1,
     });
     expect(page.events.map((event) => event.data)).toEqual([{ note: "first" }]);
@@ -76,7 +86,7 @@ describe("dual-era fixture Events surface", () => {
 
     const rest = await manager.pollServerEvents("fixture", {
       ...subscription,
-      cursor: page.cursor,
+      cursor: page.cursor ?? null,
     });
     expect(rest.events.map((event) => event.data)).toEqual([
       { note: "second" },
@@ -184,6 +194,81 @@ describe("dual-era fixture Events surface", () => {
         }
       )
     ).rejects.toMatchObject({ code: -32023 });
+  });
+
+  it("publishes test events by itself while a client is around", async () => {
+    const manager = await connect("2026-07-28", { autoEmitMs: 20 });
+    const start = await manager.pollServerEvents("fixture", {
+      ...subscription,
+      cursor: null,
+    });
+    await vi.waitFor(async () => {
+      const page = await manager.pollServerEvents("fixture", {
+        ...subscription,
+        cursor: start.cursor ?? null,
+      });
+      expect(page.events.length).toBeGreaterThanOrEqual(2);
+      expect(page.events[0]?.data).toMatchObject({ note: "auto" });
+    }, patience);
+  });
+
+  it("resets a cursor it can no longer serve and says so with truncated", async () => {
+    const manager = await connect("2026-07-28", { retainedEvents: 2 });
+    const start = await manager.pollServerEvents("fixture", {
+      ...subscription,
+      cursor: null,
+    });
+    for (const note of ["a", "b", "c"]) {
+      await manager.executeTool("fixture", FIXTURE_EMIT_TOOL, { note });
+    }
+    const page = await manager.pollServerEvents("fixture", {
+      ...subscription,
+      cursor: start.cursor ?? null,
+    });
+    expect(page.truncated).toBe(true);
+    expect(page.events.map((event) => event.data)).toEqual([
+      { note: "b" },
+      { note: "c" },
+    ]);
+    // The fresh cursor is servable: nothing was skipped after it.
+    const next = await manager.pollServerEvents("fixture", {
+      ...subscription,
+      cursor: page.cursor ?? null,
+    });
+    expect(next).toMatchObject({ events: [], truncated: false });
+  });
+
+  it("starts no earlier than maxAgeMs allows, and ignores it without a cursor", async () => {
+    const manager = await connect("2026-07-28");
+    const start = await manager.pollServerEvents("fixture", {
+      ...subscription,
+      cursor: null,
+    });
+    await manager.executeTool("fixture", FIXTURE_EMIT_TOOL, { note: "old" });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await manager.executeTool("fixture", FIXTURE_EMIT_TOOL, { note: "new" });
+    const bounded = await manager.pollServerEvents("fixture", {
+      ...subscription,
+      cursor: start.cursor ?? null,
+      maxAgeMs: 150,
+    });
+    expect(bounded.truncated).toBe(true);
+    expect(bounded.events.map((event) => event.data)).toEqual([
+      { note: "new" },
+    ]);
+    const unbounded = await manager.pollServerEvents("fixture", {
+      ...subscription,
+      cursor: start.cursor ?? null,
+      maxAgeMs: 60_000,
+    });
+    expect(unbounded.truncated).toBe(false);
+    expect(unbounded.events).toHaveLength(2);
+    const fromNow = await manager.pollServerEvents("fixture", {
+      ...subscription,
+      cursor: null,
+      maxAgeMs: 1,
+    });
+    expect(fromNow).toMatchObject({ events: [], truncated: false });
   });
 
   it("offers no events on a 2025-era connection", async () => {
