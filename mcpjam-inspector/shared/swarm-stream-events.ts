@@ -98,6 +98,18 @@ export type SwarmStreamSessionNoticeKind = "tool_suppressed";
 
 /** Swarm-only lifecycle events (no eval equivalent). */
 export type SwarmStreamLifecyclePayload =
+  | {
+      type: "qa_native_approval";
+      sequence: number;
+      elapsedMs: number;
+      stage:
+        | "armed" | "request" | "no_driver" | "missing_call" | "unmatched_server"
+        | "driver" | "duplicate_or_missing_id" | "no_turn" | "unsupported"
+        | "persona_requested" | "response" | "late_response" | "invalid"
+        | "presenting" | "unavailable" | "timeout" | "cancelled" | "reused"
+        | "persona_approved" | "persona_denied"
+        | "approved" | "denied" | "unanswered";
+    }
   | { type: "session_start" }
   | {
       type: "session_notice";
@@ -205,6 +217,7 @@ export function swarmEventToEvalPayload(
         message: event.message,
         details: event.details,
       };
+    case "qa_native_approval":
     case "session_start":
     case "session_notice":
     case "session_complete":

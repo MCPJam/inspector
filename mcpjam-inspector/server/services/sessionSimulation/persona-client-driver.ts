@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { ToolSet } from "ai";
 import { isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { personaDeniedCallResult, refusedCallResult } from "@/shared/tool-approval";
+import type { ApprovalTiming } from "../../utils/harness/qa-native-approval.js";
 import { emulatedPersonaApprovalResult } from "../../utils/emulated-approval-trace.js";
 import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 import { SwarmPreferences, type ApprovalRoute, type PreferenceBinding } from "./swarm-preferences.js";
@@ -241,6 +242,7 @@ export function createPersonaClientDriver(options: {
   }
 
   async function decide<T>(args: {
+    timing?: ApprovalTiming;
     request: PersonaClientRequest;
     serverId?: string;
     toolName?: string;
@@ -254,7 +256,10 @@ export function createPersonaClientDriver(options: {
     ) => { value: T; outcome: ClientActionReceipt["outcome"] } | undefined;
   }): Promise<T> {
     const turnSignal = options.turnSignal();
-    if (!turnSignal) return args.fallback;
+    if (!turnSignal) {
+      args.timing?.("no_turn");
+      return args.fallback;
+    }
     const receipt: ClientActionReceipt = {
       id: crypto.randomUUID(),
       order: order++,
@@ -277,12 +282,14 @@ export function createPersonaClientDriver(options: {
     const started = performance.now();
     try {
       if (args.supported === false) {
+        args.timing?.("unsupported");
         receipt.outcome = "unsupported";
         return args.fallback;
       }
+      const timeout = AbortSignal.timeout(replyTimeoutMs);
       const signal = AbortSignal.any([
         turnSignal,
-        AbortSignal.timeout(replyTimeoutMs),
+        timeout,
         ...(args.signal ? [args.signal] : []),
       ]);
       let onAbort: (() => void) | undefined;
@@ -292,18 +299,28 @@ export function createPersonaClientDriver(options: {
           onAbort = () => reject(signal.reason);
           signal.addEventListener("abort", onAbort, { once: true });
         });
-        const response = await Promise.race([
-          options.choose(args.request, signal),
-          cancelled,
-        ]);
+        args.timing?.("persona_requested");
+        const choice = options.choose(args.request, signal);
+        const timing = args.timing;
+        if (timing) {
+          void choice.then(
+            () => timing(signal.aborted ? "late_response" : "response"),
+            () => undefined,
+          );
+        }
+        const response = await Promise.race([choice, cancelled]);
         signal.throwIfAborted();
         receipt.outcome = "invalid";
         const parsed =
           response.length <= 5000
             ? args.parse(JSON.parse(unwrapPersonaJson(response)))
             : undefined;
-        if (!parsed) return args.fallback;
+        if (!parsed) {
+          args.timing?.("invalid");
+          return args.fallback;
+        }
         if (options.present && args.toControl) {
+          args.timing?.("presenting");
           receipt.outcome = "unavailable";
           await Promise.race([
             options.present(args.toControl(parsed.value, receipt.id), signal),
@@ -315,6 +332,9 @@ export function createPersonaClientDriver(options: {
         return parsed.value;
       } catch {
         if (signal.aborted) receipt.outcome = "expired";
+        args.timing?.(signal.aborted
+          ? timeout.aborted && signal.reason === timeout.reason ? "timeout" : "cancelled"
+          : receipt.outcome === "invalid" ? "invalid" : "unavailable");
         return args.fallback;
       } finally {
         if (onAbort) signal.removeEventListener("abort", onAbort);
@@ -422,8 +442,11 @@ export function createPersonaClientDriver(options: {
       signal?: AbortSignal,
       input: unknown = {},
       route?: ApprovalRoute,
+      timing?: ApprovalTiming,
     ): Promise<boolean> {
+      timing?.("driver");
       if (!invocationId || seenApprovals.has(invocationId)) {
+        timing?.("duplicate_or_missing_id");
         return Promise.resolve(false);
       }
       seenApprovals.add(invocationId);
@@ -433,6 +456,7 @@ export function createPersonaClientDriver(options: {
         serialized.length <= 5000 &&
         serialized === JSON.stringify(redactSensitiveValue(input));
       const ask = () => decide<boolean>({
+        timing,
         request: { kind: "approval", tool: toolName, arguments: inspectable ? input : null },
         supported: inspectable,
         serverId,
@@ -454,17 +478,24 @@ export function createPersonaClientDriver(options: {
           const decision = approvalSchema.safeParse(value);
           if (!decision.success) return;
           const approved = decision.data.action === "approve";
+          timing?.(approved ? "persona_approved" : "persona_denied");
           if (!approved) personaDenials.add(invocationId);
           return { value: approved, outcome: approved ? "approved" : "denied" };
         },
       });
       if (!preferences || !inspectable) return ask();
       const turn = options.turnSignal();
-      if (!turn) return Promise.resolve(false);
+      if (!turn) {
+        timing?.("no_turn");
+        return Promise.resolve(false);
+      }
       return preferences.decide({
         ...route, serverId, toolName, input,
         signal: AbortSignal.any([turn, ...(signal ? [signal] : [])]),
-      }, ask, () => reused.add(invocationId));
+      }, ask, () => {
+        timing?.("reused");
+        reused.add(invocationId);
+      });
     },
     recordAppDispatch(invocationId: string, serverId: string, toolName: string, widgetId?: string) {
       if (!reused.delete(invocationId)) return;
