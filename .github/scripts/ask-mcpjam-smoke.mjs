@@ -83,6 +83,7 @@ export async function runAskMcpjamSmoke({ inspectorBin, cwd }) {
 
     inspector = startInspector({
       inspectorBin,
+      port: await freePort(),
       cwd: cwd ?? tmpRoot,
       env: inspectorEnv({ backendUrl: backend.url, workosUrl: workos.url }),
     });
@@ -249,12 +250,29 @@ function inspectorEnv({ backendUrl, workosUrl }) {
 }
 
 /**
+ * A port nothing on this machine is listening on. A random pick from a fixed
+ * range can land on a port the OS already handed out: Linux assigns ports
+ * 32768-60999 to anything that listens on port 0, the fake backend and the
+ * WorkOS emulator above included. Asking the OS for one can't, and both of
+ * those are listening before this runs.
+ */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(String(port)));
+    });
+  });
+}
+
+/**
  * Start the Inspector the way a user does and wait for the local access link
  * it prints once it is serving. `/api/web/*` authenticates on the bearer, not
  * on the link's token, so only the link's origin is used.
  */
-function startInspector({ inspectorBin, cwd, env }) {
-  const port = String(41000 + Math.floor(Math.random() * 2000));
+function startInspector({ inspectorBin, port, cwd, env }) {
   const child = spawn(
     process.execPath,
     [inspectorBin, "--port", port, "--no-open"],
