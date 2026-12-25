@@ -988,7 +988,7 @@ export function createComputerBrowserPanelRoutes(
     try {
       if (auth.viewer) {
         const client = await auth.viewer.client("cdp");
-        return browserProfileArchiveResponse(await client.exportProfile(), undefined);
+        return browserProfileArchiveResponse(await client.exportProfile(), auth.claims.sessionId);
       }
       const session = await currentSession(target, auth.claims.sessionId);
       if (!session) {

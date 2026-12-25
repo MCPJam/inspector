@@ -1145,9 +1145,12 @@ it.each([undefined, "conversation"])("serves a view-only Linux session without c
     for (const path of ["/lease", "/input", "/state", "/viewport", "/pane-command"]) {
       expect((await call(path, {method: path === "/state" ? "GET" : "POST"})).status).toBe(401);
     }
+    const archive = await call("/profile/export", { method: "POST" });
+    expect(archive.status).toBe(200);
+    expect(archive.headers.get("x-browser-session-id")).toBe(sessionId ?? null);
     bound = false;
     expect((await call("/session")).status).toBe(401);
-    expect(fetchStatus).toHaveBeenCalledTimes(1);
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
     expect(lookupSession).not.toHaveBeenCalled();
     expect(leaseAction).not.toHaveBeenCalled();
     expect(sendInput).not.toHaveBeenCalled();
