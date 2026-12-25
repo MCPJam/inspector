@@ -409,7 +409,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "26.13.1"
+          node-version: "26.15.1"
           cache: npm
       - name: Install workspace dependencies
         run: npm ci --ignore-scripts --legacy-peer-deps
