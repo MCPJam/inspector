@@ -11,6 +11,7 @@ import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { authoringApi, type Persona, type Goal } from "./authoring-api";
 import { AuthoringForm, personaLimitErrors } from "./authoring-form";
 import { GoalCoverage, type CoverageData } from "./goal-coverage";
+import { PersonaTestAccounts } from "./persona-test-accounts";
 
 type Props = CoverageData & {
   projectId: string;
@@ -132,6 +133,7 @@ export function PersonaCoverage(props: Props) {
             {newPersona}
           </div>
           <Profile key={profile._id} persona={profile} />
+          <PersonaTestAccounts projectId={projectId} personaId={profile._id} />
         </>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
