@@ -1196,6 +1196,18 @@ describe("the hosted pane — quality tiers", () => {
     fireEvent.click(trigger);
   }
 
+  it("keeps Linux control connected when selecting MJPEG", async () => {
+    api.session = { ...RUNNING, viewOnly: true, desktopControl: true };
+    renderBody();
+    await deliverFrame();
+    const before = socket();
+    act(() => before.onmessage?.({ data: JSON.stringify({ type: "hello", features: ["desktopControl", "input"] }) }));
+    await openMenu();
+    fireEvent.click(await screen.findByTestId("pane-tier-mjpeg"));
+    expect(socket()).toBe(before);
+    expect(screen.getByText("Take control")).toBeInTheDocument();
+  });
+
   it("sends a bitrate change on the socket it already has", async () => {
     renderBody();
     await deliverFrame();

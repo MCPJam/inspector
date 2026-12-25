@@ -1419,7 +1419,7 @@ export function HostedBrowserBody({
     paneFrameStats.noteTier(resolved);
     // Only a change of TRANSPORT needs a new socket. Reconnecting for a
     // bitrate change would drop the picture to buy nothing.
-    if (wasVideo !== isVideo || (desktop && resolved === "vnc"))
+    if (desktop ? resolved === "vnc" : wasVideo !== isVideo)
       setStreamAttempt((n) => n + 1);
     const socket = socketRef.current;
     if (socket?.readyState === WebSocket.OPEN) {
