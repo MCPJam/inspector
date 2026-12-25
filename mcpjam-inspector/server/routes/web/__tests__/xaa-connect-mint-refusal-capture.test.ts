@@ -187,6 +187,7 @@ describe("createAuthorizedManager — Sentry capture of XAA mint failures", () =
     });
     expect(throughSentryBoundary(options)).toMatchObject({
       level: "warning",
+      fingerprint: ["xaa.connect.mint", "authorization_rejected"],
       tags: {
         page_class: "routine",
         xaa_failure: "authorization_rejected",
@@ -215,6 +216,7 @@ describe("createAuthorizedManager — Sentry capture of XAA mint failures", () =
       throughSentryBoundary(captureExceptionMock.mock.calls[0]![1]),
     ).toMatchObject({
       level: "warning",
+      fingerprint: ["xaa.connect.mint", "authorization_server_unknown"],
       tags: {
         page_class: "routine",
         xaa_failure: "authorization_server_unknown",
