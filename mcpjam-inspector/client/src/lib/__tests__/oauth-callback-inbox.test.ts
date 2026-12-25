@@ -3,6 +3,7 @@ import {
   containsCredential,
   isReplayBlockedLocation,
 } from "@/shared/credential-urls";
+import { markSignInCanceled } from "../oauth/canceled-sign-ins";
 import {
   captureOAuthCallbackFromUrl,
   consumeOAuthCallbackParams,
@@ -97,6 +98,31 @@ describe("capturing the callback", () => {
     expect(params?.get("error_uri")).toBe("https://docs");
     expect(window.location.search).toBe("?oauth_pending=1");
   });
+
+  it.each(["code=old", "error=access_denied"])(
+    "drops a canceled sign-in that answers %s and keeps the next one",
+    (answer) => {
+      markSignInCanceled("old");
+      window.history.replaceState(
+        null,
+        "",
+        `/oauth/callback?${answer}&state=old`,
+      );
+      expect(captureOAuthCallbackFromUrl()).toBe(false);
+      expect(window.location.pathname).toBe("/servers");
+      expect(window.location.search).toBe("");
+      expect(readOAuthCallbackParams()).toBeNull();
+
+      window.history.replaceState(
+        null,
+        "",
+        "/oauth/callback?code=new&state=new",
+      );
+      expect(captureOAuthCallbackFromUrl()).toBe(true);
+      expect(readOAuthCallbackParams()?.get("code")).toBe("new");
+      localStorage.clear();
+    },
+  );
 
   it("captures the debugger's callback under /oauth/callback/", () => {
     window.history.replaceState(

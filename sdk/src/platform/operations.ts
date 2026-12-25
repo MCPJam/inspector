@@ -81,6 +81,24 @@ import {
   suiteGatePolicySchema,
 } from "../contract/suite-gate.js";
 import { readEvalRunDecisionSummary } from "../eval-decision-summary.js";
+import { readEvalRunCreditRecovery } from "../eval-credit-recovery.js";
+import {
+  creditStopResumeFields,
+  failedTargetCreditFields,
+  pinnedReplayInput,
+  resumesOnSourceTarget,
+  withRefusalResume,
+} from "./eval-credit-resume-fields.js";
+import { withLaunchKey } from "../eval-credit-resume.js";
+import type {
+  EvalResumeInstruction,
+  EvalResumeWithheld,
+  IncompleteEvalCases,
+} from "../eval-credit-resume.js";
+import {
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "../contract/credit-recovery.js";
 import {
   MODEL_REASONING_EFFORTS,
   MODEL_SELECTION_FALLBACK_PROVIDERS,
@@ -1400,6 +1418,9 @@ export const listServerResourcesOperation: PlatformOperation<
 };
 
 const callServerToolInput = serverScopedInput.extend({
+  account: z.string().trim().min(1).optional().describe(
+    "Saved account ID or name for this call only. Omit to use the server's default account."
+  ),
   toolName: z
     .string()
     .trim()
@@ -1547,7 +1568,7 @@ export const callServerToolOperation: PlatformOperation<
   name: "call_server_tool",
   title: "Call MCPJam server tool",
   description:
-    "Execute a tool on a saved MCP server and return its result. This is how a saved server does work for the caller: searching a documentation server, for example, is a call to that server's search tool. Sends an MCP tools/call request (https://modelcontextprotocol.io/specification/2025-11-25/server/tools) with `toolName` and `parameters` exactly as given; the tool name and its parameter schema come from that server's own listing (list_server_tools). Runs with the caller's own authorization for that server and may have side effects there, including modifying or deleting data. If the server asks for sign-in on this call, the error is AUTH_REQUIRED (HTTP 403) with the parsed challenge in details.authChallenge; a completed result can also carry authChallenge beside it. Nothing signs in automatically: the user must connect the server with OAuth, then call again.",
+    "Execute a tool on a saved MCP server and return its result. Choose an account by ID or name, or omit account to use the server's default. This is how a saved server does work for the caller: searching a documentation server, for example, is a call to that server's search tool. Sends an MCP tools/call request (https://modelcontextprotocol.io/specification/2025-11-25/server/tools) with `toolName` and `parameters` exactly as given; the tool name and its parameter schema come from that server's own listing (list_server_tools). Runs with the caller's own authorization for that server and may have side effects there, including modifying or deleting data. If the server asks for sign-in on this call, the error is AUTH_REQUIRED (HTTP 403) with the parsed challenge in details.authChallenge; a completed result can also carry authChallenge beside it. Nothing signs in automatically: the user must connect the server with OAuth, then call again.",
   readOnly: false,
   mayBeDestructive: true,
   permalink: noPermalink(
@@ -1571,6 +1592,7 @@ export const callServerToolOperation: PlatformOperation<
         projectId: project.id,
         serverId: server.id,
         body: {
+          ...(input.account !== undefined && { account: input.account }),
           toolName: input.toolName,
           parameters: input.parameters ?? {},
           ...(input.operationKey !== undefined && { operationKey: input.operationKey }),
@@ -3081,6 +3103,7 @@ function runKnobBody(
     idempotencyKey?: string;
     sourceHash?: string;
     importApprovals?: Array<{ testCaseId: string; reason: string }>;
+    resumeFromRunId?: string;
     mode?: EvalRunMode;
   },
   caseIds: string[] | undefined
@@ -3100,6 +3123,11 @@ function runKnobBody(
       : {}),
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     ...(input.sourceHash ? { sourceHash: input.sourceHash } : {}),
+    // Resume a credit-stopped run: the backend narrows the new run to the
+    // source run's unfinished cases, or refuses with a `RESUME_*` code.
+    ...(input.resumeFromRunId
+      ? { resumeFromRunId: input.resumeFromRunId }
+      : {}),
     // Forwarded UNCHANGED to every target of a grouped launch. A case's
     // approximation is approximated the same way on each of them, so an
     // approval that covered only the first target would refuse the rest of a
@@ -4328,7 +4356,7 @@ const evalAccountSelectionsSchema = z.array(z.object({
 }).strict()).min(1).max(32);
 
 const evalRunAccountSelectionSchema = evalAccountSelectionsSchema.optional().describe(
-  "Project account IDs to use for this run only, one for each selected MCP server ID. Explicit case selections still apply."
+  "Account IDs for this run only, one per selected MCP server ID. Choose your own account or a project account on a shared server. Explicit case selections still apply."
 );
 
 const runEvalSuiteInput = z
@@ -4395,6 +4423,12 @@ const runEvalSuiteInput = z
       .describe(
         "Run EVERY attached environment (or, when the suite has none, every attached host), one run per target, grouped under a single launch. THIS LAUNCHES MULTIPLE PAID RUNS — one per target, each consuming credits. Cannot be combined with naming targets explicitly: 'all of them' and 'these ones' cannot both be meant."
       ),
+    requireNoAttachments: z
+      .boolean()
+      .optional()
+      .describe(
+        "Run the suite's saved server selection, and refuse if any environment or client is attached to the suite. A credit refusal's resume sets it when the refused launch ran with nothing attached, so the replay cannot start on a target attached since. Cannot be combined with a target selector, allAttached, compose or resumeFromRunId."
+      ),
     cases: z
       .array(z.string().trim().min(1))
       .min(1)
@@ -4409,6 +4443,14 @@ const runEvalSuiteInput = z
         "PERSISTS A NEW HOST-CONFIG SNAPSHOT ON THE SUITE, changing what every future run of it uses — not just this one. Without it a rerun leaves the snapshot frozen, which is what stops newly connected servers from silently contaminating an existing suite. Single-target runs only; rejected with any multi-target launch, where last-writer-wins on a frozen snapshot is never what was meant."
       ),
     compose: composeRunTargetInput.optional(),
+    resumeFromRunId: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        "Resume a run MCPJam credits stopped partway: the new run executes only the source run's cases that did not finish, on the source run's own target, so name no target beside it. The source must be a terminal run of the same suite with unfinished cases, or the launch is refused."
+      ),
     ...RUN_KNOB_FIELDS,
   })
   .superRefine((input, ctx) => {
@@ -4440,7 +4482,12 @@ export type RunEvalTargetResult =
       status: "failed";
       environment?: PlatformEvalRunCreated["environment"];
       host?: { id: string; name: string };
-      error: { code: string; message: string };
+      /** `recovery`: MCPJam credits refused this target; no run was created. */
+      error: { code: string; message: string; recovery?: CreditRecovery };
+      /** A credit refusal a person must clear: the call that re-launches it. */
+      resume?: EvalResumeInstruction;
+      /** This launch replayed a key already refused for credits: no call to offer. */
+      stillBlocked?: true;
     };
 
 export type RunEvalSuiteResult = {
@@ -4525,7 +4572,7 @@ export const runEvalSuiteOperation: PlatformOperation<
   name: "run_eval_suite",
   title: "Run MCPJam eval suite",
   description:
-    "Start an asynchronous rerun of an existing eval suite. Returns immediately with the project and runId; the run status progresses to completed, failed, cancelled, or timed_out. Eval runs execute LLM iterations and CONSUME the organization's credits or configured provider keys.\n\nWHICH TARGET RUNS is explicit, never guessed. A suite with nothing attached runs its saved server selection. A suite with exactly ONE attached environment or host runs against that one automatically. A suite with SEVERAL fails with TARGET_REQUIRED, listing them — name one with environment or host, several with environments or hosts, or every one with allAttached. Each named target is a separate paid run.\n\nA multi-target launch returns a group receipt: outcome (started | partial | failed), startedCount, failedCount, and one entry per target that either started (with its runId) or failed (with its reason). A failed target does not abort its siblings, so read outcome rather than assuming everything started.",
+    "Start an asynchronous rerun of an existing eval suite. Returns immediately with the project and runId; the run status progresses to completed, failed, cancelled, or timed_out. Eval runs execute LLM iterations and CONSUME the organization's credits or configured provider keys.\n\nWHICH TARGET RUNS is explicit, never guessed. A suite with nothing attached runs its saved server selection. A suite with exactly ONE attached environment or host runs against that one automatically. A suite with SEVERAL fails with TARGET_REQUIRED, listing them — name one with environment or host, several with environments or hosts, or every one with allAttached. Each named target is a separate paid run.\n\nA multi-target launch returns a group receipt: outcome (started | partial | failed), startedCount, failedCount, and one entry per target that either started (with its runId) or failed (with its reason). A failed target does not abort its siblings, so read outcome rather than assuming everything started. A target MCPJam credits refused carries error.recovery (the one step a person takes) and resume (the exact run_eval_suite call to make once they have); call it once, never on a timer.",
   readOnly: false,
   risk: "spend",
   permalink: derivePermalinks((result) => {
@@ -4573,6 +4620,46 @@ async function executeSuite(
     // the spelling the caller used; the fold has already erased it.
     assertNoServerOverrideWithEnvironment(input);
     assertRunTargetSelectorsCoherent(input, rawInput);
+    // A resume runs on the source run's own target, and compose writes
+    // environments and suite attachments before the launch that would refuse
+    // the combination, so it is refused here while refusing is still free.
+    if (input.resumeFromRunId !== undefined && input.compose) {
+      throw operationInputError(
+        "Pass resumeFromRunId or compose, not both — a resume runs on the stopped run's own target, so composing a new one would create environments for a launch that cannot use them."
+      );
+    }
+    if (
+      input.requireNoAttachments &&
+      (input.environment ||
+        input.environments ||
+        input.host ||
+        input.hosts ||
+        input.allAttached ||
+        input.compose ||
+        input.resumeFromRunId !== undefined)
+    ) {
+      throw operationInputError(
+        "Pass requireNoAttachments or a target, not both — it runs the suite's saved server selection, so naming an environment, client, allAttached, compose or resumeFromRunId beside it describes a different run."
+      );
+    }
+    // The backend refuses these beside a resume too, but only after the
+    // disclosure has gone out. A resume is one run of the cases it picks.
+    if (input.resumeFromRunId !== undefined) {
+      const conflict = input.allAttached
+        ? "allAttached"
+        : input.cases
+          ? "cases"
+          : (input.environments?.length ?? 0) > 1
+            ? "several environments"
+            : (input.hosts?.length ?? 0) > 1
+              ? `several ${rawInput.clients !== undefined ? "clients" : "hosts"}`
+              : undefined;
+      if (conflict) {
+        throw operationInputError(
+          `Pass resumeFromRunId or ${conflict}, not both — a resume is one run of the stopped run's unfinished cases, which the server picks.`
+        );
+      }
+    }
 
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
@@ -4649,13 +4736,27 @@ async function executeSuite(
     // construction, and a composed stack has already PRODUCED its target — for
     // either of them the attachments are simply not consulted, so fetching
     // them would be a round trip spent on an answer nobody reads.
+    const inheritTarget = resumesOnSourceTarget(input);
     const detail =
-      overrideServers || composed
+      (overrideServers && !input.requireNoAttachments) ||
+      composed ||
+      inheritTarget
         ? undefined
         : await client.getEvalSuite(
             { projectId: project.id, suiteId: suite.id },
             { signal }
           );
+    // The backend runs a sole attachment in place of the saved selection, so
+    // launching anyway would start on a target the refused launch never had.
+    if (
+      input.requireNoAttachments &&
+      ((detail?.environmentIds?.length ?? 0) > 0 ||
+        (detail?.hosts?.length ?? 0) > 0)
+    ) {
+      throw operationInputError(
+        "This suite has an environment or client attached now, and the launch this replays ran its saved server selection with nothing attached. Nothing was started. To run on what is attached, launch again without requireNoAttachments."
+      );
+    }
 
     const selectedEnvironments = await resolveSuiteEnvironmentTargets(
       client,
@@ -4689,7 +4790,7 @@ async function executeSuite(
     // A composed stack IS the target set: one cell → a single launch, N
     // cells → one grouped launch under a single runGroupId. The attachment
     // axes are not consulted; the stack produced the environments.
-    const plan: RunTargetPlan = composed
+    const plannedTargets: RunTargetPlan = composed
       ? composed.environments.length > 1
         ? {
             kind: "group",
@@ -4729,6 +4830,9 @@ async function executeSuite(
             : {}),
         });
 
+    // A resume naming no target launches one run the backend puts on the
+    // source run's own target; see `resumesOnSourceTarget`.
+    const plan: RunTargetPlan = inheritTarget ? { kind: "single" } : plannedTargets;
     if (plan.kind === "target-required") {
       throw operationInputError(targetRequiredMessage(plan));
     }
@@ -4790,6 +4894,13 @@ async function executeSuite(
     if (isMultiTargetHostLaunch) {
       disclosureFailureReason =
         "not derivable for a multi-target launch that includes a host — the disclosure contract answers for one launch plan, and a group spanning hosts has no single engine or model set to disclose";
+    } else if (inheritTarget) {
+      // The backend picks the source run's target, which may be detached or
+      // differ from every current attachment, and the disclosure contract
+      // takes no source run, so a suite-base disclosure would describe a
+      // different model, provider or sandbox than the one that runs.
+      disclosureFailureReason =
+        "not derivable for a resume that names no target — it runs on the stopped run's own target, which the suite's current attachments may not describe";
     } else {
       // BOUNDED INDEPENDENTLY of the caller's own signal/deadline. This
       // request is awaited BEFORE the launch, so sharing the caller's signal
@@ -4847,9 +4958,37 @@ async function executeSuite(
       );
     }
 
-    const knobs = runKnobBody(input, caseIds);
+    // A single launch without a key goes out unkeyed, so the backend's
+    // fingerprint dedup still absorbs a retry after a lost reply. Its refusal
+    // creates no run, so the replay gets a key of its own.
+    const launchInput = plan.kind === "group" ? withLaunchKey(input) : input;
+    const knobs = runKnobBody(launchInput, caseIds);
     const projectInfo = toSelectedProjectInfo(project);
     const suiteInfo = { id: suite.id, name: suite.name };
+    // The replay is built from what the caller sent, not the folded input:
+    // the fold adds `host` beside `client`, and `run_eval_suite` refuses both.
+    const refused = {
+      projectId: project.id,
+      suiteId: suite.id,
+      input: pinnedReplayInput(
+        withLaunchKey({
+          ...rawInput,
+          idempotencyKey: launchInput.idempotencyKey,
+        }),
+        {
+          targets:
+            plan.kind === "group"
+              ? plan.targets
+              : plan.target
+                ? [plan.target]
+                : [],
+          ...(plan.kind === "single" && plan.serverIds
+            ? { serverIds: plan.serverIds }
+            : {}),
+          ...(caseIds ? { caseIds } : {}),
+        }
+      ),
+    };
 
     if (plan.kind === "single") {
       const body = {
@@ -4870,10 +5009,14 @@ async function executeSuite(
               ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
               ...knobs,
       };
+      // A climb round has no resume call: `run_eval_suite` would replay it as
+      // an ordinary run, outside its round.
       const created = await createEvalRunOrReportCompose(composed, () =>
         round
           ? client.launchClimbRound({ projectId: project.id, ...round, launch: body }, { signal })
-          : client.createEvalRun({ projectId: project.id, body }, { signal })
+          : withRefusalResume(refused, () =>
+              client.createEvalRun({ projectId: project.id, body }, { signal })
+            )
       );
       const servers =
         overrideServers?.map((server) => ({
@@ -4895,8 +5038,8 @@ async function executeSuite(
         outcome: "started",
         startedCount: 1,
         failedCount: 0,
-        ...(typeof input.idempotencyKey === "string"
-          ? { idempotencyKey: input.idempotencyKey }
+        ...(typeof launchInput.idempotencyKey === "string"
+          ? { idempotencyKey: launchInput.idempotencyKey }
           : {}),
         ...(disclosure ? { disclosure } : {}),
         ...(composed ? { composed: composed.report } : {}),
@@ -4942,6 +5085,13 @@ async function executeSuite(
     const nameById = new Map(
       plan.targets.map((target) => [target.id, target.name])
     );
+    // A target that returned its existing run, or was refused under its old
+    // key, shows the whole launch was a replay of the group key.
+    const replayed = group.targets.some((entry) =>
+      entry.status === "failed"
+        ? entry.error.idempotentReplay === true
+        : entry.deduped === true
+    );
     const targets: RunEvalTargetResult[] = group.targets.map((entry) => {
       const id = entry.target.namedHostId ?? entry.target.environmentId ?? "";
       const host = entry.target.namedHostId
@@ -4968,7 +5118,7 @@ async function executeSuite(
                 },
               }
             : {}),
-          error: entry.error,
+          ...failedTargetCreditFields(entry.error, refused, replayed),
         };
       }
       return {
@@ -4997,8 +5147,8 @@ async function executeSuite(
       startedCount: group.startedCount,
       failedCount: group.failedCount,
       runGroupId: group.runGroupId,
-      ...(typeof input.idempotencyKey === "string"
-        ? { idempotencyKey: input.idempotencyKey }
+      ...(typeof launchInput.idempotencyKey === "string"
+        ? { idempotencyKey: launchInput.idempotencyKey }
         : {}),
       ...(disclosure ? { disclosure } : {}),
       ...(composed ? { composed: composed.report } : {}),
@@ -7448,6 +7598,18 @@ export type GetEvalRunResult = {
    * not create a second verdict implementation.
    */
   decisionSummary?: PlatformEvalRunDecisionSummary;
+  /**
+   * The next step when MCPJam credits stopped the run: what to do, who does
+   * it, and the link. Render it with `formatCreditRecovery`. ABSENT for every
+   * other run and on deployments that do not record it.
+   */
+  creditRecovery?: CreditRecovery;
+  /** A credit stop a person must clear: the call that resumes the run. */
+  resume?: EvalResumeInstruction;
+  /** Set in place of `resume` when the server would refuse that call: why. */
+  resumeWithheld?: EvalResumeWithheld;
+  /** The cases that resume will run, bounded; see `IncompleteEvalCases`. */
+  incompleteCases?: IncompleteEvalCases;
 };
 
 /** Launches a round through the isolated single-target path. */
@@ -7461,7 +7623,7 @@ export const getEvalRunOperation: PlatformOperation<
   name: "get_eval_run",
   title: "Get MCPJam eval run",
   description:
-    "Get an eval run's status and verdict and, once the run is terminal, its `decisionSummary`: the verdict and where it came from (`verdictSource`); the counts and the population they count (`measurementUnit`: `caseVariant` under per-case grading, `trial` under a suite-wide accuracy threshold); the `decision` with the reasons a per-case-graded run passed, failed, or was withheld as inconclusive; and per-iteration `diagnostics` with the user-value chain, the first failed stage, the failure category, the evidence for that stage, and one suggested next action. `verdict: \"notEstablished\"` means no verdict exists (still running, stopped early, or undecidable); it is not a failure. The chain's stages, in order: connection → discovery → selection → call → response → userValue. Each diagnostic's `chain.status` is `verified` (the stored derivation validated, so `stages`, `firstFailedStage` and `failureCategory` are present), `unverified` (a derivation was stored but did not validate, so those fields are withheld), or `absent` (no derivation was stored). A stage row's `state` is `passed` or `failed` (measured), `notReached` (an earlier stage failed), `notMeasured` (the run captured nothing that could decide it), or `notApplicable` (the stage does not apply to the case); none of the last three says the stage was healthy. `firstFailedStage` is where the chain stopped, not its cause; that stage row's `reason` is the closest thing to a cause. `failureCategory` is a coarse bucket and can be present with no `firstFailedStage` (a setup abort or an evaluator error never reaches a stage). Diagnostics are paginated: pass diagnosticsCursor to continue; `diagnostics.complete: false` means the list is partial. Per-step results come from get_eval_run_steps and full transcripts from get_eval_iteration_trace. The result also carries an `insights` envelope of findings aggregated across iterations, with exemplar evidence. `insights.currentFindings` lists the run's findings, as the run page does (MCP omits it when it repeats `insights.findings` and sets `currentFindingsSameAsFindings`); `insights.unifiedFindings.snapshot.enrichment.status` says whether a model's explanation applies to them (ready) or predates the latest evidence (stale); `insights.status` is the state of the latest analysis. To start, cancel or rebuild an analysis, use request_eval_run_insights, cancel_eval_run_insights and build_eval_run_findings. Each finding's `actionTarget` says what it concerns: only findings with actionTarget mcp_server and actionability ready describe a change to the server under test; the other targets describe agent, test or environment work.",
+    "Get an eval run's status and verdict and, once the run is terminal, its `decisionSummary`: the verdict and where it came from (`verdictSource`); the counts and the population they count (`measurementUnit`: `caseVariant` under per-case grading, `trial` under a suite-wide accuracy threshold); the `decision` with the reasons a per-case-graded run passed, failed, or was withheld as inconclusive; and per-iteration `diagnostics` with the user-value chain, the first failed stage, the failure category, the evidence for that stage, and one suggested next action. `verdict: \"notEstablished\"` means no verdict exists (still running, stopped early, or undecidable); it is not a failure. The chain's stages, in order: connection → discovery → selection → call → response → userValue. Each diagnostic's `chain.status` is `verified` (the stored derivation validated, so `stages`, `firstFailedStage` and `failureCategory` are present), `unverified` (a derivation was stored but did not validate, so those fields are withheld), or `absent` (no derivation was stored). A stage row's `state` is `passed` or `failed` (measured), `notReached` (an earlier stage failed), `notMeasured` (the run captured nothing that could decide it), or `notApplicable` (the stage does not apply to the case); none of the last three says the stage was healthy. `firstFailedStage` is where the chain stopped, not its cause; that stage row's `reason` is the closest thing to a cause. `failureCategory` is a coarse bucket and can be present with no `firstFailedStage` (a setup abort or an evaluator error never reaches a stage). Diagnostics are paginated: pass diagnosticsCursor to continue; `diagnostics.complete: false` means the list is partial. Per-step results come from get_eval_run_steps and full transcripts from get_eval_iteration_trace. The result also carries an `insights` envelope of findings aggregated across iterations, with exemplar evidence. `insights.currentFindings` lists the run's findings, as the run page does (MCP omits it when it repeats `insights.findings` and sets `currentFindingsSameAsFindings`); `insights.unifiedFindings.snapshot.enrichment.status` says whether a model's explanation applies to them (ready) or predates the latest evidence (stale); `insights.status` is the state of the latest analysis. To start, cancel or rebuild an analysis, use request_eval_run_insights, cancel_eval_run_insights and build_eval_run_findings. When MCPJam credits stopped the run, `creditRecovery` is the one step a person takes, `resume` is the exact run_eval_suite call that reruns the unfinished cases once they have, and `incompleteCases` lists those cases. When that call would be refused, `resumeWithheld` replaces `resume` and says why: for `approval_required`, ask the user to approve each case in `testCaseIds` with a reason, and only then call run_eval_suite with `resumeFromRunId` (this run), `idempotencyKey` `resume:<runId>` and `importApprovals`; for `RESUME_SOURCE_TOO_LARGE`, a new run_eval_suite call naming `cases` is the only way to run them. Each finding's `actionTarget` says what it concerns: only findings with actionTarget mcp_server and actionability ready describe a change to the server under test; the other targets describe agent, test or environment work.",
   readOnly: true,
   permalink: derivePermalinks((result) => [
     evalRunRef(result.run.id, result.run.suiteId, result.project?.id),
@@ -7481,23 +7643,48 @@ export const getEvalRunOperation: PlatformOperation<
     if (!isEvalRunTerminalStatus(run.status)) {
       return { project: toSelectedProjectInfo(project), run };
     }
+    // The run record carries the recovery once the backend records it on the
+    // run itself; prefer it and spare the iteration read. Fall back to the
+    // per-iteration walk for a run finalized before the field existed.
+    const recordRecovery = parseCreditRecovery(run.creditRecovery);
+    // That walk and the incomplete-case preview below both read this run's
+    // first iterations page, with the same arguments; send that request once.
+    let firstIterationsPage:
+      | ReturnType<PlatformApiClient["listEvalRunIterations"]>
+      | undefined;
+    const firstPageClient: Pick<PlatformApiClient, "listEvalRunIterations"> = {
+      listEvalRunIterations: (...args) =>
+        (firstIterationsPage ??= client.listEvalRunIterations(...args)),
+    };
     // Endpoint first, then the same shared assembler over the older iteration
     // resource. MCP and CLI must not disagree merely because a deployment has
     // not rolled out the additive endpoint yet.
-    const decisionSummary = await readEvalRunDecisionSummary(
-      client,
-      signal,
-      project.id,
-      run,
-      {
+    const [decisionSummary, creditRecovery] = await Promise.all([
+      readEvalRunDecisionSummary(client, signal, project.id, run, {
         cursor: input.diagnosticsCursor,
         limit: input.diagnosticsLimit ?? DEFAULT_MCP_DIAGNOSTICS_LIMIT,
-      }
-    );
+      }),
+      recordRecovery
+        ? Promise.resolve(recordRecovery)
+        : readEvalRunCreditRecovery(
+            firstPageClient,
+            signal,
+            project.id,
+            run
+          ),
+    ]);
     return {
       project: toSelectedProjectInfo(project),
       run,
       ...(decisionSummary ? { decisionSummary } : {}),
+      ...(creditRecovery ? { creditRecovery } : {}),
+      ...(await creditStopResumeFields(
+        firstPageClient,
+        signal,
+        project.id,
+        run,
+        creditRecovery
+      )),
     };
   },
 };

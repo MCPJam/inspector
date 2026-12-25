@@ -310,6 +310,7 @@ import {
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import {
+  creditRefusalOf,
   describeOperationError,
   errorStructuredContent,
   MCP_RESULT_PROJECTIONS,
@@ -1117,9 +1118,10 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
     }
     return response;
   } catch (error) {
+    const creditRefusal = creditRefusalOf(error, operation.name, input);
     return toolError(
-      describeOperationError(error),
-      errorStructuredContent(error)
+      describeOperationError(error, creditRefusal),
+      errorStructuredContent(error, creditRefusal)
     );
   }
 }

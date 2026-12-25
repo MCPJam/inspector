@@ -114,6 +114,27 @@ function engineIteration(
       : 0;
   const finish = row.finish;
   if (finish) {
+    const messages = finish.messages.map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+    const hasSpans = Array.isArray(finish.spans) && finish.spans.length > 0;
+    const hasPrompts =
+      Array.isArray(finish.prompts) && finish.prompts.length > 0;
+    const hasWidgetSnapshots =
+      Array.isArray(finish.widgetSnapshots) &&
+      finish.widgetSnapshots.length > 0;
+    const trace =
+      messages.length > 0 || hasSpans || hasPrompts || hasWidgetSnapshots
+        ? {
+            messages,
+            ...(hasSpans ? { spans: finish.spans } : {}),
+            ...(hasPrompts ? { prompts: finish.prompts } : {}),
+            ...(hasWidgetSnapshots
+              ? { widgetSnapshots: finish.widgetSnapshots }
+              : {}),
+          }
+        : undefined;
     return {
       iterationNumber: row.iterationNumber,
       status: finish.status,
@@ -129,6 +150,7 @@ function engineIteration(
         totalTokens: finish.usage.totalTokens ?? 0,
       },
       ...(finish.metadata ? { metadata: finish.metadata } : {}),
+      ...(trace ? { trace } : {}),
       durationMs,
     };
   }
