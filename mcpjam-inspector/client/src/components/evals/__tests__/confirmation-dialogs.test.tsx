@@ -52,7 +52,7 @@ describe("ConfirmationDialogs — deleting a CI-owned suite", () => {
   it("says the history goes and the suite returns", () => {
     renderDialogs(makeSuite({ source: "sdk" }));
 
-    expect(screen.getByText(/managed by CI/i)).toBeInTheDocument();
+    expect(screen.getByText(/managed in code/i)).toBeInTheDocument();
     expect(screen.getByText(/run history/i)).toBeInTheDocument();
     expect(screen.getByText(/creates the suite again/i)).toBeInTheDocument();
   });
@@ -60,7 +60,7 @@ describe("ConfirmationDialogs — deleting a CI-owned suite", () => {
   it("reads the same fact from a committed suite file", () => {
     renderDialogs(makeSuite({ declaredSuiteId: "s_from_file" }));
 
-    expect(screen.getByText(/managed by CI/i)).toBeInTheDocument();
+    expect(screen.getByText(/managed in code/i)).toBeInTheDocument();
   });
 
   /*
@@ -73,15 +73,15 @@ describe("ConfirmationDialogs — deleting a CI-owned suite", () => {
     renderDialogs(makeSuite({ lastSdkRunAt: 123 }));
 
     expect(
-      screen.getByText(/reported runs into this suite/i),
+      screen.getByText(/reported into this suite/i),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/managed by CI/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/managed in code/i)).not.toBeInTheDocument();
   });
 
   it("says none of it for an app-authored suite", () => {
     renderDialogs(makeSuite());
 
-    expect(screen.queryByText(/managed by CI/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/managed in code/i)).not.toBeInTheDocument();
     expect(
       screen.getByText(/Are you sure you want to delete the test suite/i),
     ).toBeInTheDocument();

@@ -5107,7 +5107,7 @@ describe("v1 eval-edit — CI-owned suites", () => {
         code: "CI_OWNED_SUITE_READ_ONLY",
         action: "suite.edit",
         message:
-          "This suite is managed by CI. Edit the test file in your repository " +
+          "This suite is managed in code. Edit the test file in your repository " +
           "and run it again, or duplicate the suite to get an editable copy.",
       },
     });
@@ -5206,8 +5206,10 @@ describe("v1 eval-edit — CI-owned suites", () => {
       expect(json.code).toBe("CONFLICT");
       expect(json.details?.reason).toBe("CI_OWNED_SUITE_READ_ONLY");
       // The platform's own copy survives the trip — it names the two remedies
-      // an app user has.
-      expect(json.message).toMatch(/duplicate/i);
+      // an app user has, and matches the backend refusal message verbatim.
+      expect(json.message).toBe(
+        "This suite is managed in code. Edit the test file in your repository and run it again, or duplicate the suite to get an editable copy.",
+      );
       // …and the hint names the third one, which only a suite-file sync has,
       // on the routes that take the marker and nowhere else.
       if (takesMarker) {
