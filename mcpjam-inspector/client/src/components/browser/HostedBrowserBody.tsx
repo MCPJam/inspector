@@ -1,3 +1,4 @@
+import { DesktopChannel } from "@/lib/hosted-browser/desktop-control";
 import type { JpegDeliveryStats } from "@/shared/browser-viewport-policy";
 import {
   releaseBrowserForChat,
@@ -27,6 +28,7 @@ import type { BrowserPaneCommand } from "../../../../shared/browser-pane-command
 import {
   PaneSettingsMenu,
   PaneControlBar,
+  PaneHandoff,
   labelFor,
 } from "@/components/browser/PaneControlBar";
 import { BrowserPanel } from "@/components/computer/BrowserPanel";
@@ -128,6 +130,7 @@ const RETRY_MS = 3_000;
 const MAX_TOKEN_RETRIES = 5;
 
 interface Session {
+  desktopControl?: boolean;
   viewOnly?: boolean;
   bootId: string;
   contextMode: "persistent" | "ephemeral";
@@ -226,6 +229,7 @@ export function HostedBrowserBody({
    * getting POSTs, which is how a new client talks to an old relay for one
    * release.
    */
+  const [desktop, setDesktop] = useState<DesktopChannel | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const socketInputRef = useRef(false);
   /** The seq on screen when a gesture goes, for the input→paint sample. */
@@ -368,18 +372,19 @@ export function HostedBrowserBody({
         setSession((prev) =>
           prev &&
           prev.bootId === next.bootId &&
+          prev.desktopControl === next.desktopControl &&
           prev.viewOnly === next.viewOnly &&
           prev.contextMode === next.contextMode
             ? prev
-            : { bootId: next.bootId, contextMode: next.contextMode, viewOnly: next.viewOnly },
+            : { bootId: next.bootId, contextMode: next.contextMode, viewOnly: next.viewOnly, desktopControl: next.desktopControl },
         );
-        setLease(next.lease);
+        if (!next.desktopControl) setLease(next.lease);
         setIdleMs(next.idleMs);
         // The SERVER says whether the lease is this viewer's. Tracking "I
         // acquired it" here instead would forget across a reload and then lock
         // this pane out of a parked lease it still holds, since only the
         // holder may hand one back.
-        setHolding(next.yours);
+        if (!next.desktopControl) setHolding(next.yours);
         setUnavailable(null);
         setError(null);
         return true;
@@ -491,11 +496,11 @@ export function HostedBrowserBody({
    */
   const setLeaseAction = useCallback(
     async (action: "acquire" | "resume"): Promise<boolean> => {
-      if (!tokens || !session || session.viewOnly) return false;
+      if (!tokens || !session || (session.viewOnly && !desktop)) return false;
       const mine = generation.current;
       setError(null);
       try {
-        const outcome = await actOnHostedBrowserLease(tokens, { action });
+        const outcome = desktop ? await desktop.lease(action) : await actOnHostedBrowserLease(tokens, { action });
         if (generation.current !== mine) return false;
         setLease(outcome.lease);
         setHolding(outcome.yours);
@@ -505,7 +510,7 @@ export function HostedBrowserBody({
         }
         // Taking control revokes every watcher the daemon had, including this
         // pane's own stream: it is reopened here rather than waited out.
-        setStreamAttempt((n) => n + 1);
+        if (!desktop) setStreamAttempt((n) => n + 1);
         return true;
       } catch (cause) {
         if (generation.current !== mine) return false;
@@ -513,7 +518,7 @@ export function HostedBrowserBody({
         return false;
       }
     },
-    [tokens, session],
+    [tokens, session, desktop],
   );
 
   useBrowserChatHandoff({
@@ -522,6 +527,7 @@ export function HostedBrowserBody({
     holding: holding,
     release: async (isCurrent) => {
       if (!tokens || !session) return true;
+      if (desktop) return setLeaseAction("resume");
       const mine = generation.current;
       try {
         const outcome = await actOnHostedBrowserLease(tokens, {
@@ -554,7 +560,7 @@ export function HostedBrowserBody({
       // against a lease the server no longer recognises. Every keystroke then
       // goes nowhere and the person cannot tell why.
       if (!activeRef.current || document.visibilityState !== "visible") return;
-      void actOnHostedBrowserLease(tokens, { action: "heartbeat" })
+      void (desktop ? desktop.lease("heartbeat") : actOnHostedBrowserLease(tokens, { action: "heartbeat" }))
         .then((outcome) => {
           if (generation.current !== mine) return;
           setLease(outcome.lease);
@@ -563,7 +569,7 @@ export function HostedBrowserBody({
         .catch(() => {});
     }, LEASE_HEARTBEAT_MS);
     return () => clearInterval(timer);
-  }, [holding, tokens]);
+  }, [holding, tokens, desktop]);
 
   // One POST in flight, the rest queued and consecutive moves collapsed. One
   // forwarder per HOLD, not per session: whatever it has queued belonged to
@@ -658,6 +664,7 @@ export function HostedBrowserBody({
    * drive somebody else's session.
    */
   const shellTransport = useMemo(() => {
+    if (session?.desktopControl) return desktop?.transport ?? null;
     if (!tokens || !session || session.viewOnly) return null;
     return {
       readState: () => fetchHostedBrowserState(tokens),
@@ -671,7 +678,7 @@ export function HostedBrowserBody({
         await setLeaseAction("resume");
       },
     };
-  }, [tokens, session, setLeaseAction]);
+  }, [tokens, session, setLeaseAction, desktop]);
 
   const shell = useBrowserSession({
     transport: shellTransport,
@@ -701,7 +708,7 @@ export function HostedBrowserBody({
         }
         // One release of fallback: an old relay that did not advertise
         // `input`, or a socket that is between reconnects.
-        return sendHostedBrowserInput(tokens, { events, tabId });
+        if (!session?.desktopControl) return sendHostedBrowserInput(tokens, { events, tabId });
       },
       // Only the POST needs ordering imposed on it; concurrent POSTs arrive in
       // whatever order the network felt like.
@@ -712,7 +719,7 @@ export function HostedBrowserBody({
       // nobody aimed, and an unordered press/release leaves a button held.
       { serialize: () => !socketSendable() },
     );
-  }, [active, tokens, holding, socketSendable, shell.state.activeTabId]);
+  }, [active, tokens, holding, socketSendable, shell.state.activeTabId, session?.desktopControl]);
   useEffect(() => () => forwarder?.cancel(), [forwarder]);
 
   const send = useCallback(
@@ -723,6 +730,7 @@ export function HostedBrowserBody({
     [forwarder, holding],
   );
 
+  const streamTab = session?.desktopControl ? undefined : shell.state.activeTabId;
   const selectionReady =
     session?.viewOnly === true ||
     shell.state.connection === "live" ||
@@ -732,6 +740,15 @@ export function HostedBrowserBody({
     if (!session || !tokens || !selectionReady) return;
     let closed = false;
     let stream: { close(): void } | null = null;
+    let channel: DesktopChannel | undefined;
+    const dropControl = () => {
+      if (!channel) return;
+      channel.close();
+      setDesktop(null);
+      setHolding(false);
+      setLease({ state: "unknown" });
+      channel = undefined;
+    };
     /**
      * This attempt's socket, captured for the cleanup.
      *
@@ -793,7 +810,7 @@ export function HostedBrowserBody({
         tierRef.current !== "mjpeg";
       const opened = openHostedBrowserFrameStream({
         token,
-        tabId: shell.state.activeTabId ?? undefined,
+        tabId: streamTab ?? undefined,
         wire: "binary",
         sharp: true,
         ...(wantsVideo ? { codec: "h264" as const } : {}),
@@ -1009,6 +1026,7 @@ export function HostedBrowserBody({
       socketInputRef.current = false;
       paneFrameStats.noteTransport("jpeg-json");
       opened.socket.onmessage = (event) => {
+        if (closed) return;
         // The pixel path is bytes and the control path is text, on one socket.
         // Branching on the DATA rather than on what `hello` promised keeps a
         // pane correct against a relay that answered `json` and a relay that
@@ -1021,6 +1039,8 @@ export function HostedBrowserBody({
           const raw = String(event.data);
           const parsed = JSON.parse(raw) as {
             type?: string;
+            id?: number;
+            result?: unknown;
             frame?: PaneFrame;
             jpegDelivery?: JpegDeliveryStats;
             t?: number;
@@ -1031,6 +1051,10 @@ export function HostedBrowserBody({
             subscribers?: number;
             daemon?: Record<string, unknown>;
           };
+          if (parsed.type === "desktop" && typeof parsed.id === "number") {
+            channel?.receive(parsed.id, parsed.result);
+            return;
+          }
           if (parsed.type === "hello") {
             const features = Array.isArray(
               (parsed as { features?: unknown }).features,
@@ -1038,6 +1062,14 @@ export function HostedBrowserBody({
               ? ((parsed as { features: unknown[] }).features as unknown[])
               : [];
             socketInputRef.current = features.includes("input");
+            if (
+              session.desktopControl &&
+              features.includes("desktopControl") &&
+              !channel
+            ) {
+              channel = new DesktopChannel(opened.socket);
+              setDesktop(channel);
+            }
             videoAgreed =
               wantsVideo && (parsed as { codec?: string }).codec === "h264";
             return;
@@ -1190,6 +1222,7 @@ export function HostedBrowserBody({
       // let us watch, and the daemon is streaming. Nothing else proves the
       // attempt worked.
       opened.socket.onclose = (event) => {
+        dropControl();
         if (closed) return;
         blankFrame();
         if (event.code === CLOSE_LEASE_HELD) {
@@ -1285,6 +1318,7 @@ export function HostedBrowserBody({
         socketRef.current = null;
         socketInputRef.current = false;
       }
+      dropControl();
       stream?.close();
     };
   }, [
@@ -1296,7 +1330,7 @@ export function HostedBrowserBody({
     showFrame,
     blankFrame,
     streamAttempt,
-    shell.state.activeTabId,
+    streamTab,
     selectionReady,
   ]);
 
@@ -1385,7 +1419,8 @@ export function HostedBrowserBody({
     paneFrameStats.noteTier(resolved);
     // Only a change of TRANSPORT needs a new socket. Reconnecting for a
     // bitrate change would drop the picture to buy nothing.
-    if (wasVideo !== isVideo) setStreamAttempt((n) => n + 1);
+    if (wasVideo !== isVideo || (desktop && resolved === "vnc"))
+      setStreamAttempt((n) => n + 1);
     const socket = socketRef.current;
     if (socket?.readyState === WebSocket.OPEN) {
       // The daemon re-encodes at the new tier, which restarts ffmpeg and
@@ -1422,7 +1457,7 @@ export function HostedBrowserBody({
 
   return (
     <BrowserShell
-      enabled={!session?.viewOnly}
+      enabled={!session?.viewOnly || !!desktop}
       state={shell.state}
       holderId={null}
       // THIS engine's lease, not the shell's polled copy: the hosted body
@@ -1445,7 +1480,7 @@ export function HostedBrowserBody({
       // Not just "is there a browser": an engine too old to answer pane
       // commands has a perfectly real session, and controls that look live
       // and swallow every click read as broken rather than old.
-      ready={!!session && shell.supported}
+      ready={!!session && shell.supported && (!desktop || holding)}
       // `notice` is the socket's lease-handoff message — somebody took the
       // browser, somebody handed it back. That is a STATUS, and the shell
       // renders notices as a polite live region while errors are static
@@ -1456,12 +1491,18 @@ export function HostedBrowserBody({
       {...(placeholder ? { placeholder } : {})}
       trailing={
         <>
+          {desktop && (
+            <PaneHandoff
+              onHandBack={holding ? () => void setLeaseAction("resume") : undefined}
+              onTakeControl={!holding ? () => void setLeaseAction("acquire") : undefined}
+            />
+          )}
           {hostId ? <BrowserSettingsButton hostId={hostId} /> : null}
           {settings}
         </>
       }
     >
-      {session?.viewOnly && (
+      {session?.viewOnly && !desktop && (
         <div className="flex items-center justify-between border-b px-3 py-2 text-sm font-medium">
           View only
           {settings}

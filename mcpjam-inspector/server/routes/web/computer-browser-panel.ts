@@ -392,7 +392,7 @@ export function createComputerBrowserPanelRoutes(
         if (status.kind !== "ok") return c.json({ ok: false, error: "browser_unavailable" }, 503);
         return c.json({
           ok: true, computerId: auth.claims.computerId, bootId: status.bootId,
-          sessionId: status.bootId, contextMode: "persistent", viewOnly: true,
+          sessionId: status.bootId, contextMode: "persistent", viewOnly: true, desktopControl: true,
           lease: { state: "unknown" }, yours: false, asleep: false,
         });
       }

@@ -96,6 +96,40 @@ export class DesktopViewer {
     }
   }
 
+  controlClient(grant: Grant) {
+    if (grant.access.scope !== "cdp") throw new Error("Invalid control pass");
+    return new BrowserdClient({
+      baseUrl: grant.viewerUrl,
+      bearer: "",
+      fetchImpl: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (
+          ![
+            "/v1/lease",
+            "/v1/input",
+            "/v1/state",
+            "/v1/pane-command",
+            "/v1/viewport",
+          ].includes(url.pathname) ||
+          grant.access.expiresAt <= Date.now()
+        )
+          throw new Error("Desktop control unavailable");
+        const headers = new Headers(init?.headers);
+        headers.delete("authorization");
+        headers.set(tokenHeader, grant.access.pass);
+        const response = await fetch(
+          grant.viewerUrl + url.pathname + url.search,
+          { ...init, headers, redirect: "error" },
+        );
+        if (!response.ok && ![409, 423].includes(response.status)) {
+          await response.body?.cancel();
+          throw new Error("Desktop control refused");
+        }
+        return response;
+      },
+    });
+  }
+
   async client(initial: Scope = "status") {
     const { viewerUrl } = await this.grant(initial);
     return new BrowserdClient({

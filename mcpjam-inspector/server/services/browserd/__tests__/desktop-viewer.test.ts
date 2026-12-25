@@ -1,3 +1,4 @@
+import { DesktopControl } from "../desktop-control.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { desktopViewer, DesktopViewer } from "../desktop-viewer.js";
 import { getSandboxConnection } from "../../../utils/computers/control-plane-client.js";
@@ -109,4 +110,55 @@ it("opens only the stream grant for frames and forwards the selected tab", async
   expect(
     new Headers(send.mock.calls[0][1].headers).get("x-mcpjam-browserd-token"),
   ).toBe("stream-1");
+});
+
+it("hands back with the last valid pass when renewal fails", async () => {
+  const { viewer, send } = setup("failed-refresh");
+  const disconnect = vi.fn();
+  const control = new DesktopControl(viewer, disconnect);
+  send.mockResolvedValueOnce(
+    Response.json({
+      bootId: "boot",
+      lease: { state: "held", holder: control.holder },
+    }),
+  );
+  await expect(control.request({ action: "acquire" })).resolves.toMatchObject({
+    yours: true,
+  });
+  connection.mockRejectedValueOnce(new Error("unavailable"));
+  await vi.advanceTimersByTimeAsync(40000);
+  expect(disconnect).toHaveBeenCalledOnce();
+  const [url, init] = send.mock.calls[1];
+  expect(url).toBe("https://viewer.example/v1/lease");
+  expect(JSON.parse(String(init.body))).toEqual({
+    action: "resume",
+    holder: control.holder,
+  });
+  expect(new Headers(init.headers).get("X-MCPJam-Browserd-Token")).toBe(
+    "cdp-1",
+  );
+  expect(await control.input([])).toMatchObject({ status: 423 });
+});
+
+it("does not auto-acquire through a pane command after losing the lease", async () => {
+  const { viewer, send } = setup("lost-lease");
+  const control = new DesktopControl(viewer, vi.fn());
+  send
+    .mockResolvedValueOnce(
+      Response.json({
+        bootId: "boot",
+        lease: { state: "held", holder: control.holder },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ bootId: "boot", lease: { state: "free" } }),
+    );
+  await control.request({ action: "acquire" });
+  await control.request({ action: "command", command: { op: "create_tab" } });
+  await control.close();
+  expect(send.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/v1/lease",
+    "/v1/lease",
+    "/v1/lease",
+  ]);
 });
