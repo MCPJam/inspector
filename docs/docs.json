@@ -185,7 +185,7 @@
               {
                 "group": "Manage your workspace",
                 "icon": "users",
-                "pages": ["inspector/projects", "inspector/home"]
+                "pages": ["inspector/projects", "inspector/home", "inspector/ask-mcpjam"]
               },
               "inspector/protocol-versions",
               {
