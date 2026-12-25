@@ -643,10 +643,14 @@ describe("browser frames socket — input on the socket", () => {
       await vi.waitFor(() => expect(calls).toContain("/v1/input"));
       await request(3, "command");
       expect(calls).toContain("/v1/pane-command");
+      const frame = { jpeg: JPEG_BYTES, deviceWidth: 1024, deviceHeight: 768, scale: 1, ts: 5 };
+      f.upstreamCalls[0].onFrame({ ...frame, seq: 90 });
       await request(7, "state");
       expect(f.upstreamCalls[0].signal.aborted).toBe(true);
       expect(f.upstreamCalls[1]).toMatchObject({ holder, tabId: "second" });
       f.upstreamCalls[0].onEnd("closed");
+      f.upstreamCalls[1].onFrame({ ...frame, seq: 1 });
+      expect(ws.sent.map((raw) => JSON.parse(String(raw)).frame?.seq).filter(Boolean)).toEqual([1, 2]);
       expect(held).toBe(true);
       await request(4, "resume");
       await request(5, "command");

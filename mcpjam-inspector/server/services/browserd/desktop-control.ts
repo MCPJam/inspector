@@ -167,6 +167,8 @@ type Open = NonNullable<BrowserFramesDeps["openUpstream"]>;
 // browserd reports another tab; reconnecting would give up the lease.
 export function desktopFrames(open: Open, upstream: Parameters<Open>[0]) {
   let current = upstream.tabId;
+  // Tab-local sequence numbers restart, but the reader lives for the socket.
+  let seq = 0;
   let subscription: AbortController | undefined;
   const subscribe = async (tabId?: string) => {
     subscription?.abort();
@@ -178,7 +180,7 @@ export function desktopFrames(open: Open, upstream: Parameters<Open>[0]) {
         tabId,
         signal,
         onFrame: (frame) => {
-          if (!signal.aborted) upstream.onFrame(frame);
+          if (!signal.aborted) upstream.onFrame({ ...frame, seq: ++seq });
         },
         onEnd: (reason) => {
           if (!signal.aborted) upstream.onEnd(reason);
