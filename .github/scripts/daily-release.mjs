@@ -54,9 +54,11 @@ export async function releaseInFlight(github, repo, since) {
     const { data } = await github.rest.actions.listWorkflowRuns({ ...repo, workflow_id, per_page: 100 });
     const runs = data.workflow_runs;
     // A person may have taken over while we waited for a fix. Do not start a second release.
-    const url = activeRunUrl(runs) ?? runs.find((run) =>
-      since && (run.created_at >= since || run.updated_at >= since)
-    )?.html_url;
+    const url = activeRunUrl(runs) ?? runs.find((run) => {
+      // A rerun keeps created_at. Metadata edits can move updated_at months later.
+      const attemptStart = run.run_started_at ?? run.updated_at;
+      return since && (run.created_at >= since || attemptStart >= since);
+    })?.html_url;
     if (url) return url;
   }
   return null;
