@@ -595,8 +595,8 @@ function EventsSection({
                       {action.modes.map((m) => MODE_LABELS[m]).join(" + ")}:{" "}
                       <span className="font-mono text-foreground">
                         {action.eventName}
-                      </span>{" "}
-                      — {action.label.replace(savedPostOrigin, "saved trigger")}
+                      </span>
+                      , {action.label.replace(savedPostOrigin, "saved trigger")}
                     </span>
                   ))}
                 </div>
