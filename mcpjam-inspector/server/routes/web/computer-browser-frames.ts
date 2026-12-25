@@ -371,7 +371,7 @@ export function createComputerBrowserFramesWsHandler(
             if (info.value.browserSessionId === claims.sessionId && claims.computerId && claims.computerId === info.value.computerId)
               session = desktopViewer(info.value);
             authorize = async () => {
-              const next = await sandboxInfo({ ...target, browserSessionId: claims.sessionId });
+              const next = await sandboxInfo({ ...target, browserSessionId: claims.sessionId, signal: AbortSignal.timeout(5000) });
               return next.ok && next.value.ownerUserId === claims.userId &&
                 next.value.projectId === claims.projectId &&
                 next.value.browserSessionId === claims.sessionId &&
