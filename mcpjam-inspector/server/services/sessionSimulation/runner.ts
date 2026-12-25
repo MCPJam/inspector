@@ -3065,7 +3065,13 @@ export async function drainAssistantTurn(
       : {}),
     tools: args.tools as ToolSet,
     mcpClientManager: args.mcpClientManager,
-    authContext: { kind: "user_bearer", token: args.authHeader ?? "" },
+    authContext: {
+      kind: "user_bearer",
+      token: args.authHeader ?? "",
+      ...(args.turnAuthorization
+        ? { turnAuthorization: args.turnAuthorization }
+        : {}),
+    },
     sourceType,
     origin: "scenario",
     // Nobody answers a synthetic run: each gated call is denied inside the
