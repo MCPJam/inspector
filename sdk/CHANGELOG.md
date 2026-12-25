@@ -1,5 +1,11 @@
 # `@mcpjam/sdk` changelog
 
+## 12.9.1
+
+### Patch Changes
+
+- [#9617](https://github.com/MCPJam/inspector/pull/9617) [`a3887ea`](https://github.com/MCPJam/inspector/commit/a3887eab90c4af8932d4a9db86ba245ee0ed732f) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Filter unactionable AI SDK warnings and deduplicate remaining warnings during SDK model calls without replacing developer-configured `AI_SDK_LOG_WARNINGS` handlers, and share the warning filter with `@mcpjam/cli`.
+
 ## 12.9.0
 
 ### Minor Changes
