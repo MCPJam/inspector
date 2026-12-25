@@ -52,6 +52,7 @@ import {
   useBrowserWorkspaceStore,
 } from "@/stores/browser-workspace-store";
 import { useWebClientPaneOpening } from "@/components/web-clients/WebClientPane";
+import { useChatPanelFloor } from "./use-chat-panel-floor";
 import { PlaygroundCenter } from "./PlaygroundCenter";
 import { PlaygroundPreviewedClientSync } from "./PlaygroundPreviewedClientSync";
 import { PlaygroundLeftRail } from "./PlaygroundLeftRail";
@@ -369,6 +370,13 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
           localBrowserRunning,
         })));
   const showBrowser = browserOpen && canBrowse;
+  // Left rail, chat, browser and side panel: the panels the group renders.
+  const chatPanelFloor = useChatPanelFloor({
+    showBrowser,
+    browserExpanded,
+    panelCount:
+      (isLeftRailVisible && !isMobile ? 1 : 0) + (showBrowser ? 1 : 0) + 2,
+  });
 
   // The browser takes its room from the Sessions rail, ONCE. Doing it on every
   // reopen would fight a person who deliberately put the rail back — which is
@@ -584,6 +592,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
         <ResizablePanelGroup
           direction="horizontal"
           className="min-h-0 flex-1"
+          onLayout={chatPanelFloor.onLayout}
           // Under the open phone drawer, out of reach of Tab and a screen
           // reader alike.
           inert={leftDrawerOpen}
@@ -631,19 +640,8 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
           <ResizablePanel
             id="playground-center"
             order={2}
-            // The floor drops once a browser is beside it. 40% of
-            // the workspace for chat and 60% for the browser do not
-            // both fit, and the panel group answers an impossible
-            // set of constraints by ignoring the sizes it was
-            // given — so the browser opened at whatever was left
-            // rather than at the size it asked for.
-            // ZERO WHILE EXPANDED, and the reason is arithmetic:
-            // the browser panel asks for 100 and the group enforces
-            // every panel's minimum, so a floor of 15 here left the
-            // browser clamped to 85 — with chat hidden by CSS
-            // rather than unmounted, that 15% was an unusable gap
-            // beside a browser that was supposed to fill the space.
-            minSize={browserExpanded ? 0 : showBrowser ? 15 : 40}
+            // See `useChatPanelFloor` for each floor and when it moves.
+            minSize={chatPanelFloor.minSize}
             inert={coveredBySidePanel}
             className={cn(
               "min-h-0 min-w-0 overflow-hidden",
