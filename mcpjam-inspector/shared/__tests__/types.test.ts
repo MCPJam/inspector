@@ -30,6 +30,9 @@ describe("MCPJam-provided model classification", () => {
     // isMCPJamGuestAllowedModel now mirrors isMCPJamProvidedModel: a formerly
     // guest-gated premium model is guest-allowed too.
     const ids = [
+      "anthropic/claude-sonnet-5.6",
+      "openai/gpt-6.3-astra",
+      "google/gemini-helium",
       "anthropic/claude-haiku-4.5",
       "openai/gpt-oss-120b",
       "mistralai/mistral-small-2603",
@@ -137,6 +140,9 @@ describe("MCPJam-provided model classification", () => {
     ).map((m) => String(m.id));
 
     for (const id of [
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
+      "claude-fable-5-2",
       "claude-opus-5",
       "claude-sonnet-5",
       "claude-opus-4-8",

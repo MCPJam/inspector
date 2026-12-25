@@ -659,6 +659,8 @@ export type RunEvalSuiteOptions = {
    * refusal from blaming an environment selection the reader never made.
    */
   projectEnvironmentUnresolvedReason?: string;
+  /** Only caller-supplied inline cases can infer key intent from a native ID. */
+  inlineTests?: boolean;
   modelApiKeys?: Record<string, string>;
   orgModelConfig?: ResolvedOrgModelConfig;
   orgModelConfigTarget?: ResolveOrgModelConfigTarget;
@@ -2637,7 +2639,11 @@ export const buildModelDefinition = (
   >,
   context?: Pick<
     RunEvalSuiteOptions,
-    "projectEnvironmentId" | "orgModelConfig" | "modelApiKeys"
+    | "projectEnvironmentId"
+    | "orgModelConfig"
+    | "modelApiKeys"
+    | "suiteHostConfig"
+    | "inlineTests"
   >,
 ): ModelDefinition => {
   // Environment projection can only guess a bare id's provider. Use chat's
@@ -2661,6 +2667,19 @@ export const buildModelDefinition = (
   }
   const supportedModel = getModelById(test.model);
   if (supportedModel?.provider.toLowerCase() === test.provider.toLowerCase()) {
+    // Saved suites can carry ambient keys even for hosted cases. Only a
+    // direct inline eval implies key intent from a native ID and matching key.
+    // Harness admission decides the route without request keys. Switching
+    // to a direct provider call here would bypass the admitted runtime.
+    if (
+      context?.inlineTests &&
+      !test.selection &&
+      !test.model.includes("/") &&
+      lookupProviderApiKey(context.modelApiKeys, test.provider) &&
+      !harnessOfHostConfig(context.suiteHostConfig)
+    ) {
+      return { ...supportedModel, hosted: false };
+    }
     return supportedModel;
   }
 
@@ -3386,6 +3405,7 @@ const executeTestCase = async (params: {
   selectedServers: string[];
   mcpClientManager: MCPClientManager;
   recorder: SuiteRunRecorder | null;
+  inlineTests?: boolean;
   modelApiKeys?: Record<string, string>;
   orgModelConfig?: ResolvedOrgModelConfig;
   orgModelConfigTarget?: ResolveOrgModelConfigTarget;
@@ -3473,6 +3493,7 @@ const executeTestCase = async (params: {
     selectedServers,
     mcpClientManager,
     recorder,
+    inlineTests,
     modelApiKeys,
     orgModelConfig,
     orgModelConfigTarget,
@@ -3806,9 +3827,11 @@ const executeTestCase = async (params: {
   // already admitted. A per-case model is normal in evals, so that refusal hit
   // legitimate Cursor suites.
   const caseModel = buildModelDefinition(test, {
+    inlineTests,
     projectEnvironmentId,
     orgModelConfig,
     modelApiKeys,
+    suiteHostConfig,
   });
   // Only an external-account host (Cursor) promotes its model, and its runtime
   // runs the case on the customer's own vendor account: neither MCPJam's spend
@@ -4421,6 +4444,7 @@ export const runEvalSuiteWithAiSdk = async ({
   evalHostConfigId,
   committedQuickRunIterationIds,
   config,
+  inlineTests,
   modelApiKeys,
   orgModelConfig,
   orgModelConfigTarget,
@@ -4848,7 +4872,13 @@ export const runEvalSuiteWithAiSdk = async ({
                 }),
             )
             .map((test) => {
-              const caseModel = buildModelDefinition(test, { projectEnvironmentId, orgModelConfig, modelApiKeys });
+              const caseModel = buildModelDefinition(test, {
+                inlineTests,
+                projectEnvironmentId,
+                orgModelConfig,
+                modelApiKeys,
+                suiteHostConfig,
+              });
               // A caller-built model runs as built, so the attempt names it.
               const { modelDefinition } = createModel
                 ? { modelDefinition: caseModel }
@@ -4902,6 +4932,7 @@ export const runEvalSuiteWithAiSdk = async ({
         selectedServers: serverIds,
         mcpClientManager: manager,
         recorder,
+        inlineTests,
         modelApiKeys,
         orgModelConfig,
         orgModelConfigTarget,
