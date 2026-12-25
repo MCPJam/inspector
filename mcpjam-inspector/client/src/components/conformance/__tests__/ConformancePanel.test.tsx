@@ -26,6 +26,12 @@ vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
 }));
 
+vi.mock("@mcpjam/sdk/browser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mcpjam/sdk/browser")>()),
+  EVENTS_RULE_CHECK_CATALOG: (await import("@/test/mocks/events-rule-checks"))
+    .eventsRuleCatalog,
+}));
+
 // Home cards subscribe to each run for suite scores. These tests render
 // the home without a Convex client, so the suite rows stay empty.
 vi.mock("convex/react", () => ({
@@ -419,7 +425,7 @@ describe("ConformanceTab", () => {
       }
       const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
       vi.mocked(loadEventsCatalog).mockResolvedValueOnce({
-        events: [],
+        events: [{ name: "order", delivery: ["poll"] }],
         support: { declared: true, beta: true, handshakeObserved: true, listChanged: false },
       });
       mockRunEvents.mockRejectedValueOnce(new Error("Events test stopped"));
@@ -427,23 +433,18 @@ describe("ConformanceTab", () => {
       const section = within(screen.getByTestId("conformance-events-section"));
       expect(section.queryByRole("combobox", { name: "Profile" })).toBeNull();
       await waitFor(() =>
-        expect(section.getByLabelText("Run webhook-id equals eventId for events")).toBeDisabled(),
+        expect(section.getByLabelText("Run Waits for a webhook")).toBeDisabled(),
       );
-      expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
-        27,
-      );
-      fireEvent.click(
-        section.getByLabelText(
-          "Run Server declares the selected Events capability",
-        ),
-      );
+      // The suite's own box, and one for each rule check.
+      expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(6);
+      fireEvent.click(section.getByLabelText("Run Polls for an event"));
       fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
       await waitFor(() =>
         expect(mockRunEvents).toHaveBeenCalledWith(
           server.name,
           expect.objectContaining({
             profile: "beta",
-            checkIds: ["events-capability-declared"],
+            checkIds: ["events-3"],
             checkInputs: {},
           }),
         ),
@@ -469,7 +470,7 @@ describe("ConformanceTab", () => {
       }
     }
     fireEvent.click(screen.getByText("Events"));
-    fireEvent.click(screen.getByLabelText("Run events/list returns valid descriptors"));
+    fireEvent.click(screen.getByLabelText("Run Polls for an event"));
     fireEvent.click(screen.getByRole("button",{name:RUN_LABEL}));
     if (alone) {
       await waitFor(()=>expect(view).toHaveBeenCalledWith("shared"));
@@ -496,10 +497,10 @@ describe("ConformanceTab", () => {
           profile: "draft",
           checks: [
             {
-              id: "events-list-shape",
-              title: "List shape",
+              id: "events-3",
+              title: "Polls for an event",
               status: "passed",
-              message: "List verified",
+              message: "Poll verified",
             },
           ],
           summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
@@ -525,18 +526,9 @@ describe("ConformanceTab", () => {
       const section = within(screen.getByTestId("conformance-events-section"));
       const toggle = section.getByLabelText("Run Events");
       fireEvent.click(toggle);
-      expect(
-        section.getByLabelText("Run events/list returns valid descriptors"),
-      ).toBeChecked();
-      expect(
-        section.getByLabelText(
-          "Run webhook-id is a separate, header-safe delivery identifier",
-        ),
-      ).toBeDisabled();
+      expect(section.getByLabelText("Run Polls for an event")).toBeChecked();
       fireEvent.click(toggle);
-      fireEvent.click(
-        section.getByLabelText("Run events/list returns valid descriptors"),
-      );
+      fireEvent.click(section.getByLabelText("Run Polls for an event"));
       fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
       await waitFor(() =>
         expect(save).toHaveBeenCalledWith(
@@ -548,12 +540,10 @@ describe("ConformanceTab", () => {
         ),
       );
       expect(mockRunEvents).toHaveBeenCalledTimes(1);
-      expect(mockRunEvents.mock.calls[0][1].checkIds).toEqual([
-        "events-list-shape",
-      ]);
+      expect(mockRunEvents.mock.calls[0][1].checkIds).toEqual(["events-3"]);
       if (alone) expect(mockRunProtocol).not.toHaveBeenCalled();
       else await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
-      expect(await screen.findByText("List verified")).toBeInTheDocument();
+      expect(await screen.findByText("Poll verified")).toBeInTheDocument();
     },
   );
 

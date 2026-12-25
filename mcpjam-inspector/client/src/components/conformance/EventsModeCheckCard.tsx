@@ -2,16 +2,13 @@ import { useMemo } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import { Combobox } from "@/components/ui/combobox";
 import type { EventDescriptorView } from "@/shared/events-api";
-import {
-  MODE_LABELS,
-  type DeliveryModeKey,
-  type ModeDraft,
-} from "./events-conformance-draft";
+import type { DeliveryModeKey, ModeDraft } from "./events-conformance-draft";
+import { modeLabels } from "./events-check-selection";
 import { EventsModeTriggerFields, type PostControls } from "./EventsModeTriggerFields";
 import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
 export interface EventsModeCheckCardProps {
-  mode: DeliveryModeKey;
+  modes: readonly DeliveryModeKey[];
   draft: ModeDraft;
   post?: PostControls;
   showTrigger?: boolean;
@@ -21,8 +18,11 @@ export interface EventsModeCheckCardProps {
   onChange: (patch: Partial<ModeDraft>) => void;
 }
 
+/** With no event chosen, the check takes one that needs no arguments. */
+const AUTOMATIC_EVENT = "Automatic";
+
 export function EventsModeCheckCard({
-  mode,
+  modes,
   draft,
   post,
   showTrigger = true,
@@ -35,9 +35,10 @@ export function EventsModeCheckCard({
     () =>
       catalogEvents.filter(
         (event) =>
-          Array.isArray(event.delivery) && event.delivery.includes(mode),
+          Array.isArray(event.delivery) &&
+          modes.some((mode) => event.delivery.includes(mode)),
       ),
-    [catalogEvents, mode],
+    [catalogEvents, modes],
   );
   const selectedDescriptor = modeEvents.find(
     (event) => event.name === draft.eventName,
@@ -47,14 +48,14 @@ export function EventsModeCheckCard({
   return (
     <div
       className="space-y-2.5 rounded-md border border-border bg-card p-3 text-xs"
-      data-testid={`conformance-events-mode-card-${mode}`}
+      data-testid={`conformance-events-mode-card-${modes.join("-")}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span
           className="font-medium text-card-foreground"
           data-testid="conformance-events-auto-mode"
         >
-          {MODE_LABELS[mode]}
+          {modeLabels(modes)}
         </span>
       </div>
 
@@ -66,11 +67,14 @@ export function EventsModeCheckCard({
           <Combobox
             aria-label="Event"
             className="h-8 w-full text-xs"
-            items={modeEvents.map(({ name, description }) => ({
-              value: name,
-              label: name,
-              description,
-            }))}
+            items={[
+              { value: "", label: AUTOMATIC_EVENT },
+              ...modeEvents.map(({ name, description }) => ({
+                value: name,
+                label: name,
+                description,
+              })),
+            ]}
             value={draft.eventName}
             disabled={!modeEvents.length}
             placeholder={
@@ -80,7 +84,7 @@ export function EventsModeCheckCard({
                   ? "Couldn't load events. Reload to try again."
                   : !modeEvents.length
                     ? "No compatible events"
-                    : "Choose an event"
+                    : AUTOMATIC_EVENT
             }
             searchPlaceholder="Search events..."
             emptyMessage="No matching events"
@@ -111,7 +115,7 @@ export function EventsModeCheckCard({
 
         {showTrigger && draft.eventName.trim() && (
           <EventsModeTriggerFields
-            mode={mode}
+            label={modeLabels(modes)}
             post={post}
             draft={draft}
             serverTools={serverTools}

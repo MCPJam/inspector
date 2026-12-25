@@ -8,6 +8,11 @@ import { EventsConformanceSection } from "../EventsConformanceSection";
 
 const { run, hosted } = vi.hoisted(() => ({ run: vi.fn(), hosted: vi.fn() }));
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: hosted }));
+vi.mock("@mcpjam/sdk/browser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mcpjam/sdk/browser")>()),
+  EVENTS_RULE_CHECK_CATALOG: (await import("@/test/mocks/events-rule-checks"))
+    .eventsRuleCatalog,
+}));
 vi.mock("@/lib/apis/mcp-conformance-api", () => ({
   runEventsConformanceApi: run,
 }));
@@ -26,7 +31,8 @@ vi.mock("../PersistEventsConformanceRun", () => ({
   PersistEventsConformanceRun: () => null,
 }));
 
-const signature = "Run Deliveries are signed per Standard Webhooks";
+const webhook = "Run Waits for a webhook";
+const poll = "Run Polls for an event";
 const consent = /Allow plain HTTP/;
 const key = (project: string, server: string) =>
   `mcpjam-events-callback:${JSON.stringify([project, server])}`;
@@ -38,12 +44,12 @@ const setup = (projectId = "project", name = "Shop") => (
       publicOrigin: "http://legacy.invalid",
       listenPort: 4321,
       checkInputs: {
-        "events-delivery-signature": {
+        "events-4": {
           enabled: true,
           eventName: "order",
           trigger: { kind: "tool", toolName: "create" },
         },
-        "events-poll-delivery": {
+        "events-3": {
           enabled: true,
           eventName: "order",
           trigger: { kind: "tool", toolName: "create" },
@@ -52,7 +58,7 @@ const setup = (projectId = "project", name = "Shop") => (
     }}
   />
 );
-function open(label = signature) {
+function open(label = webhook) {
   const view = render(setup());
   fireEvent.click(screen.getByText("Events"));
   fireEvent.click(screen.getByLabelText(label));
@@ -77,11 +83,11 @@ beforeEach(() => {
       summary: { passed: 0, failed: 0, warned: 0, skipped: 1 },
       checks: [
         {
-          id: "events-delivery-signature",
-          title: "Signature",
+          id: "events-4",
+          title: "Waits for a webhook",
           status: "skipped",
           skipReason: "could-not-run",
-          details: { missingInput: "eventsWebhookReceiver" },
+          message: "this check needs a webhook receiver",
         },
       ],
     },
@@ -98,7 +104,7 @@ describe("Events run evidence", () => {
     durationMs: 0,
     summary: { passed: 0, failed: 0, warned: 0, skipped: 1 },
     checks: [{
-      id: "events-poll-delivery",
+      id: "events-3",
       title: "Delivery",
       status: "skipped",
       strength: "MUST",
@@ -138,7 +144,7 @@ describe("Events run evidence", () => {
 });
 
 describe("Events receiver setup", () => {
-  it("requires a manual choice even with one available event and ignores old shared triggers", async () => {
+  it("leaves the event to the check until one is chosen and ignores old shared triggers", async () => {
     render(
       <EventsConformanceSection
         server={{ name: "Shop" } as ServerWithName}
@@ -154,14 +160,12 @@ describe("Events receiver setup", () => {
       />,
     );
     fireEvent.click(screen.getByText("Events"));
-    fireEvent.click(screen.getByLabelText(signature));
+    fireEvent.click(screen.getByLabelText(webhook));
     fireEvent.click(
-      screen.getByText("Deliveries are signed per Standard Webhooks"),
+      screen.getByText("Waits for a webhook"),
     );
     const picker = await screen.findByRole("combobox", { name: "Event" });
-    expect(picker).toHaveTextContent("Choose an event");
-    expect(screen.getByText("Needs input")).toBeVisible();
-    expect(screen.queryByLabelText(consent)).toBeNull();
+    expect(picker).toHaveTextContent("Automatic");
     expect(screen.queryByText("Trigger")).toBeNull();
     expect((await submit()).checkInputs).toEqual({});
   });
@@ -180,9 +184,9 @@ describe("Events receiver setup", () => {
     );
     fireEvent.click(screen.getByText("Events"));
     fireEvent.click(
-      screen.getByText("Deliveries are signed per Standard Webhooks"),
+      screen.getByText("Waits for a webhook"),
     );
-    fireEvent.click(await screen.findByText("Choose an event"));
+    fireEvent.click(await screen.findByText("Automatic"));
     expect(screen.queryByText("poll-only")).toBeNull();
     expect(screen.getByText("order")).toBeVisible();
     fireEvent.change(screen.getByPlaceholderText("Search events..."), {
@@ -193,7 +197,7 @@ describe("Events receiver setup", () => {
     expect(screen.getByRole("combobox", { name: "Event" })).toHaveTextContent(
       "paid",
     );
-    expect(screen.getByLabelText(signature)).toBeChecked();
+    expect(screen.getByLabelText(webhook)).toBeChecked();
   });
 
   it("keeps an empty catalog out of free-text mode", async () => {
@@ -206,7 +210,7 @@ describe("Events receiver setup", () => {
     );
     fireEvent.click(screen.getByText("Events"));
     fireEvent.click(
-      screen.getByText("Deliveries are signed per Standard Webhooks"),
+      screen.getByText("Waits for a webhook"),
     );
     expect(await screen.findByText("No compatible events")).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Event" })).toBeDisabled();
@@ -219,7 +223,7 @@ describe("Events receiver setup", () => {
       <EventsConformanceSection server={{ name: "Shop" } as ServerWithName} />,
     );
     fireEvent.click(screen.getByText("Events"));
-    const title = "Deliveries are signed per Standard Webhooks";
+    const title = "Waits for a webhook";
     fireEvent.click(screen.getByText(title));
     expect(await screen.findByText("Couldn't load events. Reload to try again.")).toBeVisible();
     fireEvent.click(screen.getByText("Events"));
@@ -227,11 +231,11 @@ describe("Events receiver setup", () => {
     if (!screen.queryByRole("combobox", { name: "Event" })) {
       fireEvent.click(screen.getByText(title));
     }
-    expect(await screen.findByText("Choose an event")).toBeVisible();
+    expect(await screen.findByText("Automatic")).toBeVisible();
   });
 
   it("restores a legacy local POST without a saved URL as a wait", async () => {
-    const id = "events-poll-delivery";
+    const id = "events-3";
     render(
       <EventsConformanceSection
         server={{ name: "Shop" } as ServerWithName}
@@ -247,7 +251,7 @@ describe("Events receiver setup", () => {
       />,
     );
     fireEvent.click(screen.getByText("Events"));
-    fireEvent.click(screen.getByLabelText("Run A fresh event arrives via events/poll"));
+    fireEvent.click(screen.getByLabelText(poll));
     expect((await submit()).checkInputs[id].trigger).toEqual({ kind: "wait" });
   });
 
@@ -263,24 +267,22 @@ describe("Events receiver setup", () => {
         server={{ name: "Shop" } as ServerWithName}
         savedInput={{
           checkInputs: {
-            "events-delivery-signature": target,
-            "events-delivery-content-type": target,
+            "events-4": target,
+            "events-3": target,
           },
         }}
       />,
     );
     fireEvent.click(screen.getByText("Events"));
-    fireEvent.click(screen.getByLabelText(signature));
-    const content = screen.getByLabelText(
-      "Run Deliveries are application/json",
-    );
+    fireEvent.click(screen.getByLabelText(webhook));
+    const content = screen.getByLabelText(poll);
     fireEvent.click(content);
     const preview = screen.getByTestId("conformance-events-trigger-preview");
-    expect(preview).toHaveTextContent("2 trigger actions");
+    expect(preview).toHaveTextContent("2 will fire their trigger");
     fireEvent.click(content);
-    expect(preview).toHaveTextContent("1 trigger action");
+    expect(preview).toHaveTextContent("1 will fire its trigger");
     expect(Object.keys((await submit()).checkInputs)).toEqual([
-      "events-delivery-signature",
+      "events-4",
     ]);
   });
 
@@ -303,7 +305,7 @@ describe("Events receiver setup", () => {
     expect(screen.getByLabelText(consent)).not.toBeChecked();
   });
 
-  it("requires fresh HTTP consent and links blocked checks to callback setup", async () => {
+  it("requires fresh HTTP consent and warns about a check that had no receiver", async () => {
     localStorage.setItem(key("project", "Shop"), "http://local.example/prefix");
     open();
     const allow = await screen.findByLabelText(consent);
@@ -314,16 +316,16 @@ describe("Events receiver setup", () => {
     fireEvent.click(allow);
     expect(
       screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("1 trigger action");
+    ).toHaveTextContent("1 will fire its trigger");
     expect(await submit()).toMatchObject({
       insecureLocalReceiver: true,
       publicOrigin: "http://local.example/prefix",
     });
     expect(screen.getByLabelText(consent)).not.toBeChecked();
-    expect(screen.getByText("Needs setup")).toBeVisible();
-    fireEvent.click(
-      screen.getByRole("link", { name: /Set up an HTTPS receiver/ }),
-    );
+    expect(
+      screen.getByText("0 passed, 0 failed, 1 warning, 0 skipped"),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "Custom URL" }));
     const field = screen.getByLabelText("Callback URL");
     fireEvent.change(field, {
       target: { value: "https://tunnel.example/events" },
@@ -340,31 +342,31 @@ describe("Events receiver setup", () => {
   it("keeps polling active when no HTTP consent is given", async () => {
     open();
     fireEvent.click(
-      screen.getByLabelText("Run A fresh event arrives via events/poll"),
+      screen.getByLabelText(poll),
     );
     expect(
       screen.getByTestId("conformance-events-trigger-preview"),
-    ).toHaveTextContent("1 trigger action");
+    ).toHaveTextContent("1 will fire its trigger");
     const options = await submit();
     expect(options).not.toHaveProperty("insecureLocalReceiver");
     expect(options).not.toHaveProperty("publicOrigin");
-    expect(options.checkInputs["events-delivery-signature"]).not.toHaveProperty(
+    expect(options.checkInputs["events-4"]).not.toHaveProperty(
       "trigger",
     );
-    expect(options.checkInputs["events-poll-delivery"].trigger).toMatchObject({
+    expect(options.checkInputs["events-3"].trigger).toMatchObject({
       kind: "tool",
       toolName: "create",
     });
   });
 
   it("checks HTTPS rejection without a receiver", async () => {
-    open("Run Non-https callback URLs are rejected");
+    open("Run Sends a bad subscription");
     expect(screen.queryByLabelText(consent)).toBeNull();
     const options = await submit();
     expect(options).not.toHaveProperty("publicOrigin");
     expect(options).not.toHaveProperty("insecureLocalReceiver");
     expect(options.checkIds).toEqual([
-      "events-subscribe-rejects-http-callback",
+      "events-5",
     ]);
   });
 

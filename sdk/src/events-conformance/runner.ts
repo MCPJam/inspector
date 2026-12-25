@@ -90,6 +90,11 @@ export interface EventsConformanceConfig {
    * the `MCPJAM_CONFORMANCE_EVENTS_ENABLED` environment variable.
    */
   ruleChecks?: boolean;
+  /**
+   * The delivery modes a rule check may use. Default: all of them. A host that
+   * cannot hold a push stream open leaves `push` out.
+   */
+  deliveryModes?: readonly DeliveryMode[];
   /** `events-push-heartbeat` wait window. Default 65 s. */
   pushHeartbeatWaitMs?: number;
   /** Single cancellation signal for the entire run. */

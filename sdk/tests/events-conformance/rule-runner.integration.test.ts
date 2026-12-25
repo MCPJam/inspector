@@ -117,6 +117,34 @@ describe("the Events rule check runner", () => {
     expect(crashed.only.message).toBe("the check stopped early: boom");
   });
 
+  it("stays inside the delivery modes the run can use", async () => {
+    const modes = async (
+      wanted: EventsRuleCheck["modes"],
+      deliveryModes: EventsRuleCheck["modes"]
+    ) => {
+      let used: readonly string[] = [];
+      const seen = await statusOf(
+        check(
+          async (ctx) => {
+            used = ctx.modes;
+            return "ok";
+          },
+          { modes: wanted }
+        ),
+        { config: { deliveryModes } }
+      );
+      return { used, status: seen.status, message: seen.only.message };
+    };
+    expect(
+      await modes(["poll", "push", "webhook"], ["poll", "webhook"])
+    ).toMatchObject({ used: ["poll", "webhook"], status: "Pass" });
+    expect(await modes(["push"], ["poll", "webhook"])).toMatchObject({
+      used: [],
+      status: "Warning",
+      message: expect.stringContaining("only poll and webhook delivery"),
+    });
+  });
+
   it("warns when the run names an event the server does not list", async () => {
     const { status, only } = await statusOf(
       check(async () => "ok"),

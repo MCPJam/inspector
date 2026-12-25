@@ -40,6 +40,7 @@ export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
   title: check.title,
   modes: check.modes,
   needsReceiver: check.needsReceiver === true,
+  usesReceiver: check.needsReceiver === true || check.usesReceiver === true,
   usesTrigger: check.usesTrigger === true,
 }));
 

@@ -1463,6 +1463,7 @@ browser:ERROR_CATALOG	not-applicable JavaScript runtime entry point
 browser:EVENTS_CHECK_CATALOG	not-applicable JavaScript runtime entry point
 browser:EVENTS_CHECK_INTRUSIVENESS	not-applicable JavaScript runtime entry point
 browser:EVENTS_PROBE_CHECKS	not-applicable JavaScript runtime entry point
+browser:EVENTS_RULE_CHECK_CATALOG	not-applicable JavaScript runtime entry point
 browser:EVENT_DELIVERY_MODES	not-applicable JavaScript runtime entry point
 browser:EVIDENCE_REUSE_REFUSALS	not-applicable JavaScript runtime entry point
 browser:EXECUTION_DEVIATION_KINDS	not-applicable JavaScript runtime entry point

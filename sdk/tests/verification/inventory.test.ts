@@ -98,13 +98,19 @@ const excerpts = readdirSync(join(ROOT, "fixtures"))
 
 /**
  * Excerpts that quote text with no rule in it, and why that is right. Every
- * other Lean excerpt must overlap at least one inventoried rule.
+ * other Lean excerpt must overlap at least one inventoried rule. A key names a
+ * table and a file, or one excerpt of it when the lines follow: then the
+ * table's other excerpts still have to quote rules.
  */
 const CONTEXT_EXCERPTS: Record<string, string> = {
   "check-eras.json changelog.mdx":
     "Says which revision added or removed a feature; the model is about which checks apply, not a rule.",
   "task-lifecycle.json tasks.md":
     "The 2026-07-28 Tasks diagram, which states no MUST; TaskLifecycle.lean records this gap (TASK-A1).",
+  "events-setup.json events.mdx 21":
+    "Defines the extension for 2026-07-28 and later; the setup gate skips older revisions.",
+  "events-setup.json events.mdx 165":
+    "Defines `delivery`, and that no mode is mandatory; the gate needs a type in a mode the check can use.",
 };
 
 function range(lines: string): [number, number] {
@@ -161,7 +167,10 @@ describe("Lean models quote inventoried text", () => {
           entry.files.some((file) => file.path === excerpt.path)
       );
       const key = `${excerpt.table} ${excerpt.path.split("/").at(-1)}`;
-      if (CONTEXT_EXCERPTS[key]) {
+      if (
+        CONTEXT_EXCERPTS[key] ??
+        CONTEXT_EXCERPTS[`${key} ${excerpt.lines}`]
+      ) {
         expect(
           lock.sources.some(
             (s) => s.repo === excerpt.repo && s.commit === excerpt.commit
