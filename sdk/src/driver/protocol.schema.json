@@ -10063,7 +10063,8 @@
                     "protocol",
                     "apps",
                     "tasks",
-                    "oauth"
+                    "oauth",
+                    "events"
                   ]
                 }
               },
