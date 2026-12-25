@@ -344,6 +344,7 @@ export interface StartAuthorizationInput {
   continuationToken: string;
   clientId: string;
   clientSecret?: string;
+  tokenEndpointAuthMethod?: string;
   /** Goes in, never comes back. The PKCE verifier is the one value that must
    * survive the round trip through the authorization server without existing
    * anywhere the browser can read it. */
