@@ -442,6 +442,9 @@ export function SwarmLiveStreamPane({
         : fallbackTrace;
     return {
       ...transcript,
+      ...(finalized.serverNamesById
+        ? { serverNamesById: finalized.serverNamesById }
+        : {}),
       ...(finalized.recordedContext
         ? { recordedContext: finalized.recordedContext }
         : {}),

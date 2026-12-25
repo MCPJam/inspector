@@ -27,6 +27,12 @@ import {
   traceToolOriginServerId,
 } from "./trace-tool-origin";
 import {
+  buildTraceToolErrorLookup,
+  formatTraceToolErrorLine,
+  resolveTraceToolErrorDetail,
+  type TraceToolErrorLookup,
+} from "./trace-tool-error";
+import {
   readToolResultMeta,
   readToolResultServerId,
 } from "./tool-result-utils";
@@ -710,6 +716,7 @@ function buildToolParts(params: {
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
   toolResultDisplay: ToolResultDisplayPolicy;
+  toolErrorLookup?: TraceToolErrorLookup;
 }): UIMessage["parts"] {
   const toolName = getToolName(params.toolCall);
   const toolInput = getToolInput(params.toolCall);
@@ -819,14 +826,24 @@ function buildToolParts(params: {
     toolPart.traceDisplayText = traceDisplayAttachment.text;
     toolPart.traceDisplayMode = traceDisplayAttachment.mode;
   }
-  Object.assign(toolPart, traceToolOriginMetadata(originServerId));
+  const errorDetail = isError
+    ? resolveTraceToolErrorDetail(
+        toolCallId,
+        originServerId,
+        params.toolErrorLookup,
+      )
+    : undefined;
+  Object.assign(
+    toolPart,
+    traceToolOriginMetadata(originServerId, errorDetail),
+  );
   parts.push(toolPart);
 
   if (isError) {
     if (toolResultDisplay !== "tool-card") {
       parts.push({
         type: "text",
-        text: `Tool error: ${errorText}`,
+        text: formatTraceToolErrorLine(errorText, errorDetail),
       });
     }
     return parts;
@@ -885,6 +902,7 @@ function buildAssistantMessage(params: {
   toolRenderOverrides: Record<string, ToolRenderOverride>;
   toolResultDisplay: ToolResultDisplayPolicy;
   internalScreenshotToolCallIds?: ReadonlySet<string>;
+  toolErrorLookup?: TraceToolErrorLookup;
 }): { message: AdaptedUiMessage; extraMessages: AdaptedUiMessage[] } {
   const assistantParts = normalizeMessageContent(params.message);
   const toolResultEntries = params.toolMessages.flatMap(
@@ -942,6 +960,7 @@ function buildAssistantMessage(params: {
           connectedServerIds: params.connectedServerIds,
           toolRenderOverrides: params.toolRenderOverrides,
           toolResultDisplay: params.toolResultDisplay,
+          toolErrorLookup: params.toolErrorLookup,
         }),
       );
       return;
@@ -999,6 +1018,7 @@ function buildAssistantMessage(params: {
             connectedServerIds: params.connectedServerIds,
             toolRenderOverrides: params.toolRenderOverrides,
             toolResultDisplay: params.toolResultDisplay,
+            toolErrorLookup: params.toolErrorLookup,
           }),
         } satisfies UIMessage,
         sourceRange: {
@@ -1058,6 +1078,7 @@ function buildOrphanToolMessages(params: {
   toolRenderOverrides: Record<string, ToolRenderOverride>;
   toolResultDisplay: ToolResultDisplayPolicy;
   internalScreenshotToolCallIds?: ReadonlySet<string>;
+  toolErrorLookup?: TraceToolErrorLookup;
 }) {
   return params.toolMessages.flatMap((message, messageOffset) =>
     normalizeMessageContent(message).flatMap((part, partIndex) => {
@@ -1103,6 +1124,7 @@ function buildOrphanToolMessages(params: {
               connectedServerIds: params.connectedServerIds,
               toolRenderOverrides: params.toolRenderOverrides,
               toolResultDisplay: params.toolResultDisplay,
+              toolErrorLookup: params.toolErrorLookup,
             }),
           } satisfies UIMessage,
           sourceRange: {
@@ -1134,6 +1156,7 @@ export function adaptTraceToUiMessages(params: {
   const widgetSnapshotMap = new Map(
     widgetSnapshots.map((snapshot) => [snapshot.toolCallId, snapshot]),
   );
+  const toolErrorLookup = buildTraceToolErrorLookup(params.trace);
   const toolRenderOverrides: Record<string, ToolRenderOverride> = {};
   const uiMessages: UIMessage[] = [];
   const uiMessageSourceRanges: Record<
@@ -1190,6 +1213,7 @@ export function adaptTraceToUiMessages(params: {
         toolRenderOverrides,
         toolResultDisplay,
         internalScreenshotToolCallIds,
+        toolErrorLookup,
       });
       if (
         internalScreenshotToolCallIds === undefined ||
@@ -1220,6 +1244,7 @@ export function adaptTraceToUiMessages(params: {
         toolRenderOverrides,
         toolResultDisplay,
         internalScreenshotToolCallIds,
+        toolErrorLookup,
       }).forEach((entry) => recordUiMessage(entry));
       index = nextIndex - 1;
     }

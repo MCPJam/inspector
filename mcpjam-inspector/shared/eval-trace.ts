@@ -639,6 +639,9 @@ export const evalTraceSpanZ = z.object({
   })).optional(),
   // MCP server-contract metadata (tool spans).
   mcpErrorCode: z.number().optional(),
+  mcpServerName: z.string().optional().catch(undefined),
+  errorSource: z.string().optional().catch(undefined),
+  errorType: z.string().optional().catch(undefined),
   // Kept so the timeline can leave out a resumed call's row; a malformed one
   // is dropped and the span kept.
   pause: z
