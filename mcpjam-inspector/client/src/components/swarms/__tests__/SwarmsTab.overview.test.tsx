@@ -592,7 +592,8 @@ describe("Run again — one launch on the server", () => {
     renderTab("sr_wave");
 
     await runAgain();
-    expect(lastToast("error")?.[0]).toBe("network down");
+    expect(screen.getByRole("alert").textContent).toContain("network down");
+    expect(toast.error).not.toHaveBeenCalled();
     await runAgain();
     await runAgain();
 
@@ -612,9 +613,10 @@ describe("Run again — one launch on the server", () => {
     renderTab("sr_wave");
 
     await runAgain();
-    expect(lastToast("error")?.[0]).toBe(
+    expect(screen.getByRole("alert").textContent).toContain(
       "This journey has no pinned hosts to run",
     );
+    expect(toast.error).not.toHaveBeenCalled();
     await runAgain();
     expect(keyOfCall(1)).not.toBe(keyOfCall(0));
   });
@@ -645,7 +647,10 @@ describe("Run again — one launch on the server", () => {
     renderTab("sr_wave");
     await runAgain();
 
-    expect(lastToast("error")?.[0]).toBe("This goal was not found.");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "This goal was not found.",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
   });
 });

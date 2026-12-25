@@ -516,6 +516,10 @@ State the cause once, and only when it is real. The catalog's own rule: never pa
 a known cause out to a list, because it makes the product read as unsure of its
 own state.
 
+**Don't repeat the title in the body.** When a surface has both a title and a
+body (such as `ErrorCard`), the title states what happened, and the body gives
+the cause (if known) and the next step — never a near-verbatim copy of the title.
+
 **E3 — Offers a way out.** A next step in words, or an affordance in reach: a
 Retry button, a link to the exact setting. When the reader genuinely can do
 nothing, say what will happen instead ("Retrying automatically"). Silence is not

@@ -118,6 +118,18 @@ describe("ErrorCard restraint", () => {
     expect(screen.queryByText("Unknown error")).not.toBeInTheDocument();
   });
 
+  it("renders a caller-supplied title instead of defaulting to Connection error", () => {
+    render(
+      <ErrorCard
+        title="Too many requests"
+        error="This model is rate-limiting requests right now."
+      />,
+    );
+
+    expect(screen.getByText("Too many requests")).toBeInTheDocument();
+    expect(screen.queryByText("Connection error")).not.toBeInTheDocument();
+  });
+
   it("still admits to knowing nothing when there is no raw text at all", () => {
     render(<ErrorCard error={describeAsSlug("internal/unknown")} />);
 

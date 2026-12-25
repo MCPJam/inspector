@@ -1,6 +1,8 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
 import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { TopupResendNotice } from "@/components/billing/TopupResendNotice";
+import { useCreditTopupReturnFlow } from "@/hooks/useCreditTopupReturnFlow";
 import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
 import {
   HISTORY_ACCESS_EXPIRED_LINK_COPY,
@@ -6608,6 +6610,26 @@ export function PlaygroundMain({
     handleSendFollowUp,
     composerSend.run,
   ]);
+  const topupReturnFlow = useCreditTopupReturnFlow({
+    chatSessionId,
+    sendMessage: useCallback(
+      ({ text }: { text: string }) => {
+        if (sendBlocked || conversationSendBlockedRef.current) {
+          throw new Error("Send unavailable");
+        }
+        void handleSendFollowUp(text);
+      },
+      [sendBlocked, handleSendFollowUp],
+    ),
+  });
+  const topupResendBanner = topupReturnFlow.pendingResend ? (
+    <div className="pb-3">
+      <TopupResendNotice
+        onSendAgain={topupReturnFlow.retryResend}
+        onDismiss={topupReturnFlow.dismissResend}
+      />
+    </div>
+  ) : null;
   // The study chat used to retry a gateway error page and a concurrency
   // throttle. Both lift on their own. A spent allowance does not, and the
   // Playground still offers Retry only for a temporary organization-key refusal
@@ -6627,6 +6649,13 @@ export function PlaygroundMain({
     (isRetryableOrgKeysRefusal(errorMessage?.code) ||
       errorMessage?.code === CONTINUATION_CHANGED_CODE ||
       errorMessage?.code === "mcpjam_rate_limit" ||
+      errorMessage?.isRetryable ||
+      errorMessage?.statusCode === 500 ||
+      errorMessage?.statusCode === 429 ||
+      errorMessage?.statusCode === 503 ||
+      /^internal server error$|^failed to fetch$/i.test(
+        (errorMessage?.message ?? "").trim(),
+      ) ||
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
@@ -7538,6 +7567,7 @@ export function PlaygroundMain({
                         <MultiModelStarterPromptsBlock
                           onStarterPrompt={handleStarterPrompt}
                         />
+                        {topupResendBanner}
                         {errorMessage && (
                           <div className="w-full">
                             <ErrorBox
@@ -7750,6 +7780,7 @@ export function PlaygroundMain({
                     : threadLayoutEmpty ? "px-4 pb-4" : "p-3",
                 )}
               >
+                {topupResendBanner}
                 {errorMessage && (
                   <div className="pb-3">
                     <ErrorBox
@@ -8588,6 +8619,7 @@ export function PlaygroundMain({
                         />
                         <div className="flex-shrink-0 border-t border-border bg-background/70">
                           <div className="max-w-4xl mx-auto w-full p-3">
+                            {topupResendBanner}
                             {errorMessage && (
                               <div className="pb-3">
                                 <ErrorBox

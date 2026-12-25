@@ -163,7 +163,7 @@ describe("ConformanceTimeoutSetting", () => {
     await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(300));
   });
 
-  it("reports a failed save with a toast and keeps what was typed", async () => {
+  it("reports a failed save inline under the field and keeps what was typed", async () => {
     toastError.mockClear();
     const onSave = vi.fn(async (_value: number | null) => {
       throw new Error("offline");
@@ -171,11 +171,11 @@ describe("ConformanceTimeoutSetting", () => {
     const { input } = setup(30, onSave);
     commit(input, "90");
     await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith(
-        "Could not save the run timeout. Try again.",
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't save the run timeout. Try again.",
       ),
     );
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
     expect(input).toHaveValue(90);
   });
 });

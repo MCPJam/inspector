@@ -596,8 +596,29 @@ export function resolveLimitPresentation(
   const hasSwitchHarness = refusal.recovery.secondaryAction === "switch_harness";
 
   if (!manager) {
+    if (
+      refusal.code === "free_tier_model_restricted" ||
+      refusal.code === "model_not_in_free_allowance"
+    ) {
+      const askLabel = defaultLabelForAction("ask_owner", refusal, ctx);
+      const primaryMove = buildMove("ask_owner", refusal, ctx, askLabel);
+      const secondaryMove = byok
+        ? buildMove("use_byok", refusal, ctx)
+        : buildMove("copy_message", refusal, ctx);
+      return {
+        tone: "warning",
+        title: refusal.title,
+        whatHappened: byok
+          ? "Use your own API key, or request an upgrade. We'll email whoever manages billing."
+          : "Request an upgrade to use this model. We'll email whoever manages billing.",
+        primaryMove,
+        secondaryMove,
+        tertiaryLink: null,
+        suppressDialog: false,
+      };
+    }
     return resolveMemberPresentation(refusal, ctx, {
-      byok: false,
+      byok: byok && refusal.recovery.secondaryAction === "use_byok",
       suppressDialog: false,
       retryAfterMs,
       preferSwitchHarness: hasSwitchHarness,

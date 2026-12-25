@@ -221,7 +221,7 @@ describe("useCreditTopupReturnFlow", () => {
       throw new Error("send failed");
     });
 
-    renderHook(() =>
+    const { result } = renderHook(() =>
       useCreditTopupReturnFlow({
         chatSessionId: "chat-1",
         sendMessage,
@@ -229,9 +229,10 @@ describe("useCreditTopupReturnFlow", () => {
     );
 
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(toastErrorMock).toHaveBeenCalledTimes(1);
+    expect(toastErrorMock).not.toHaveBeenCalled();
     expect(toastSuccessMock).not.toHaveBeenCalled();
-    // Stash preserved so the user can retry.
+    expect(result.current.pendingResend).toEqual({ message: "retry me" });
+    // Stash preserved so the user can retry inline in the chat thread.
     expect(window.sessionStorage.getItem(STASH_KEY)).not.toBeNull();
     // Telemetry: success, stash present, matched, but resend FAILED.
     expect(posthogCaptureMock).toHaveBeenCalledWith(

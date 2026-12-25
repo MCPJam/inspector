@@ -3,8 +3,8 @@ import { useCreditTopupPricing } from "@/hooks/useCreditTopupPricing";
 import { useCanManageOrganizationBilling } from "@/hooks/useOrganizationBilling";
 import { useEffect, useRef, useState } from "react";
 import { CreditAmountOption } from "./CreditAmountOption";
-import { toast } from "@/lib/toast";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
+import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Dialog,
@@ -54,12 +54,14 @@ export function CreditTopupDialog({
   const [selectedPackageId, setSelectedPackageId] = useState<string | null>(
     null,
   );
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const impressionTrackedRef = useRef(false);
   const dismissalTrackedRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
       setSelectedPackageId(null);
+      setCheckoutError(null);
       impressionTrackedRef.current = false;
       dismissalTrackedRef.current = false;
     }
@@ -119,6 +121,7 @@ export function CreditTopupDialog({
     packageIndex: number,
   ) => {
     setSelectedPackageId(preset.packageId);
+    setCheckoutError(null);
     track("credit_topup_package_selected", {
       location: "credit_topup",
       organization_id: organizationId,
@@ -130,6 +133,7 @@ export function CreditTopupDialog({
 
   const handleConfirm = async () => {
     if (!selectedPreset || !organizationId || !quotePreset.canPurchase) return;
+    setCheckoutError(null);
     try {
       const result = await startCheckout({
         organizationId,
@@ -146,12 +150,15 @@ export function CreditTopupDialog({
         onOpenChange(false);
       }
     } catch (err) {
-      toast.error(
-        getBillingErrorMessage(
-          err,
-          "Could not start checkout. Please try again.",
-          canManageBilling,
-        ),
+      const rawMessage = getBillingErrorMessage(
+        err,
+        "Couldn't open checkout. Try again in a few minutes.",
+        canManageBilling,
+      );
+      setCheckoutError(
+        /\bstripe\b|checkout\s+unavailable/i.test(rawMessage)
+          ? "Couldn't open checkout. Try again in a few minutes."
+          : rawMessage,
       );
     }
   };
@@ -179,10 +186,12 @@ export function CreditTopupDialog({
         </DialogHeader>
         <div className="flex flex-col gap-4">
           {quotePreset.error ? (
-            <div role="alert" className="text-sm text-muted-foreground">
-              Credit pricing is unavailable right now. Close this dialog and try
-              again later.
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>
+                Couldn&apos;t load credit pricing. Close this dialog and try
+                again.
+              </AlertDescription>
+            </Alert>
           ) : quotePreset.isLoading ? (
             <div role="status" className="text-sm text-muted-foreground">
               Loading credit options…
@@ -223,6 +232,11 @@ export function CreditTopupDialog({
             </div>
           )}
         </div>
+        {checkoutError ? (
+          <Alert variant="destructive">
+            <AlertDescription>{checkoutError}</AlertDescription>
+          </Alert>
+        ) : null}
         <DialogFooter>
           <Button
             type="button"

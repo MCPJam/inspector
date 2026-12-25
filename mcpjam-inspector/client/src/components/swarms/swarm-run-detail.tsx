@@ -15,6 +15,7 @@ import { useQuery } from "convex/react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { DetailPageHeader } from "@/components/shared/detail-page-header";
+import { ErrorCard } from "@/components/ui/error-card";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -284,9 +285,12 @@ export function SwarmRunDetail({
 
   const launchableJourneyIds = useMemo(() => scope?.goalIds ?? [], [scope]);
 
+  const [runAgainError, setRunAgainError] = useState<string | null>(null);
+
   const handleRunAgain = useCallback(async () => {
     if (launchableJourneyIds.length === 0) return;
     setRunAgainBusy(true);
+    setRunAgainError(null);
     try {
       const started = await onRunAgain({
         swarmRunId: waveGroupId ?? null,
@@ -312,7 +316,9 @@ export function SwarmRunDetail({
           : undefined,
       );
     } catch (err) {
-      toast.error(backendErrorMessage(err) ?? "Could not start swarm run");
+      setRunAgainError(
+        backendErrorMessage(err) ?? "Couldn't start the swarm run. Try again.",
+      );
     } finally {
       setRunAgainBusy(false);
     }
@@ -574,6 +580,17 @@ export function SwarmRunDetail({
               Back to the live run
             </Button>
           ) : null}
+        </div>
+      ) : null}
+
+      {runAgainError ? (
+        <div className="mx-3 mt-4 sm:mx-8">
+          <ErrorCard
+            title="Couldn't start run"
+            error={runAgainError}
+            density="card"
+            onRetry={() => void handleRunAgain()}
+          />
         </div>
       ) : null}
 
