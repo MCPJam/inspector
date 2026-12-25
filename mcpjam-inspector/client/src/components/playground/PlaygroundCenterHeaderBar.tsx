@@ -91,6 +91,10 @@ export function PlaygroundCenterHeaderBar({
         <div className="px-3 py-1.5" data-testid="playground-trace-view-tabs">
           <TraceViewModeTabs
             layout="fullWidth"
+            viewHints={{
+              timeline: "See each step of the user → agent → server timeline, including tool calls, latency, and token usage.",
+              raw: "See what gets sent to the model.",
+            }}
             mode={mode}
             onModeChange={(next) => {
               if (next === "tools") return;

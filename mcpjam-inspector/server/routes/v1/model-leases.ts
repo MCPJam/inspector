@@ -43,10 +43,12 @@ const PROXY_TIMEOUT_MS = 15_000;
 const BROKER_STATUS_TO_V1: Record<number, V1ErrorCode> = {
   400: "VALIDATION_ERROR",
   401: "UNAUTHORIZED",
+  402: "FORBIDDEN",
   403: "FORBIDDEN",
   404: "NOT_FOUND",
   409: "CONFLICT",
   429: "RATE_LIMITED",
+  503: "RATE_LIMITED",
 };
 
 function isAbortError(error: unknown): boolean {
@@ -127,19 +129,50 @@ async function callBroker(
     const code =
       BROKER_STATUS_TO_V1[response.status] ??
       (response.status >= 500 ? "SERVER_UNREACHABLE" : "INTERNAL_ERROR");
-    const message = backendFailureText({
-      source: "model-leases",
-      status: response.status,
-      detail: body.error,
-      fallback: "Could not complete the model lease operation",
-    });
-    // `retryAfter` is seconds, and the spec documents `Retry-After` on every
-    // 429 — pass it through rather than promising a header we never send.
-    const retryAfter =
-      typeof body.retryAfter === "number" && Number.isFinite(body.retryAfter)
-        ? { "Retry-After": String(Math.max(0, Math.ceil(body.retryAfter))) }
+    const structuredRefusal =
+      body.refusal &&
+      typeof body.refusal === "object" &&
+      !Array.isArray(body.refusal) &&
+      (body.refusal as { version?: unknown }).version === 2
+        ? (body.refusal as { facts?: { retryAfterMs?: unknown } })
         : undefined;
-    return v1Error(c, code, message, undefined, retryAfter);
+    const message =
+      structuredRefusal && typeof body.error === "string" && body.error.trim()
+        ? body.error
+        : backendFailureText({
+            source: "model-leases",
+            status: response.status,
+            detail: body.error,
+            fallback: "Could not complete the model lease operation",
+          });
+    const upstreamRetryAfter = response.headers.get("retry-after");
+    const refusalRetryAfterMs = structuredRefusal?.facts?.retryAfterMs;
+    const retryAfter = upstreamRetryAfter
+      ? { "Retry-After": upstreamRetryAfter }
+      : typeof refusalRetryAfterMs === "number" &&
+          Number.isFinite(refusalRetryAfterMs) &&
+          refusalRetryAfterMs > 0
+        ? {
+            "Retry-After": String(
+              Math.max(1, Math.ceil(refusalRetryAfterMs / 1000)),
+            ),
+          }
+        : typeof body.retryAfter === "number" &&
+            Number.isFinite(body.retryAfter) &&
+            body.retryAfter > 0
+          ? { "Retry-After": String(Math.max(0, Math.ceil(body.retryAfter))) }
+          : undefined;
+    const details: Record<string, unknown> = {
+      ...(typeof body.code === "string" ? { reason: body.code } : {}),
+      ...(structuredRefusal ? { refusal: structuredRefusal } : {}),
+    };
+    return v1Error(
+      c,
+      code,
+      message,
+      Object.keys(details).length > 0 ? details : undefined,
+      retryAfter,
+    );
   } catch (error) {
     if (isAbortError(error)) {
       return v1Error(c, "TIMEOUT", "Model lease operation timed out");

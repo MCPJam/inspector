@@ -297,6 +297,7 @@ function billingDetails(
     // the input the 429 below turns into `Retry-After`, so dropping it cost
     // the header as well as the field.
     "resetsAt",
+    "refusal",
   ]) {
     if (data[key] !== undefined) details[key] = data[key];
   }
@@ -726,6 +727,14 @@ export function translateConvexWriteError(
       403,
       ErrorCode.FORBIDDEN,
       structuredMessage ?? "This feature is not included in your plan.",
+      billingDetails(data as Record<string, unknown> | null)
+    );
+  }
+  if (code === "ORGANIZATION_SPEND_BUDGET_REACHED") {
+    return new WebRouteError(
+      429,
+      ErrorCode.RATE_LIMITED,
+      structuredMessage ?? "This organization's spend budget is reached.",
       billingDetails(data as Record<string, unknown> | null)
     );
   }

@@ -272,6 +272,16 @@ describe("ConnectionAccountsSection", () => {
     expect(auth).toHaveBeenCalledWith({ kind: "add" });
   });
 
+  it("keeps the accounts and holds a second add while one is signing in", async () => {
+    const auth = vi.fn();
+    mount({ onAuthenticate: auth, signInPending: true });
+    expect(screen.getAllByText("same@example.com").length).toBeGreaterThan(0);
+    const add = screen.getByRole("button", { name: /Connect another account/ });
+    expect(add).toBeDisabled();
+    await userEvent.setup().click(add);
+    expect(auth).not.toHaveBeenCalled();
+  });
+
   describe("the account limit", () => {
     const accounts = (count: number, needsReauth = false) =>
       Array.from({ length: count }, (_, i) => ({

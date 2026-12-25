@@ -71,6 +71,7 @@ import {
 
 const STATUS_LABEL: Record<(typeof STATUS_ORDER)[number], string> = {
   failed: "Failures",
+  stopped: "Stopped",
   passed: "Passed",
   running: "Running",
   queued: "Queued",
@@ -78,6 +79,7 @@ const STATUS_LABEL: Record<(typeof STATUS_ORDER)[number], string> = {
 };
 const STATUS_ORDER = [
   "failed",
+  "stopped",
   "passed",
   "running",
   "queued",
