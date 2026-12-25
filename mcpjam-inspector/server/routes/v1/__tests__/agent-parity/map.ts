@@ -152,6 +152,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Drives the Playground's repeat-prompt tip; agents save a prompt as a test case directly instead of being nudged",
   "serverFeatureEvidence:getForServer":
     "Feeds the server canvas page, behind the server-canvas flag; an agent route follows if agents need the same saved evidence",
+  "organizations:getDesktopDomains":
+    "Preview of an admin-only desktop network setting. Agent access will follow.",
+  "organizations:setDesktopDomains":
+    "Preview of an admin-only desktop network setting. Agent access will follow.",
   "credentials:getCredentialExportPolicy":
     "Organization security setting; agents see its effect when a credential delivery is refused",
   "credentials:setCredentialExportPolicy":
