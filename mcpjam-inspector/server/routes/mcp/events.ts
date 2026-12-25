@@ -26,6 +26,9 @@
  * Errors answer `{code, message}` with the `EventsRouteErrorCode` set.
  */
 
+import { z } from "zod";
+import { MCP_PROTOCOL_VERSIONS } from "@mcpjam/sdk";
+import { withLocalEventsVersion } from "./events-version.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { MCPClientManager } from "@mcpjam/sdk";
@@ -219,26 +222,33 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
     const serverId = typeof body.serverId === "string" ? body.serverId : "";
     if (!serverId) return eventsError(c, 400, "EVENTS_NOT_FOUND", "serverId is required");
     const cursor = typeof body.cursor === "string" ? body.cursor : undefined;
-    const manager = c.mcpClientManager;
+    const pin = z.enum(MCP_PROTOCOL_VERSIONS).optional().safeParse(body.protocolVersion);
+    if (!pin.success) return eventsError(c, 400, "EVENTS_INVALID_PAYLOAD", "Invalid protocol version");
     try {
-      const support = await manager.ensureEventsSupport(serverId);
-      if (!support.declared) {
-        // Undeclared is an answer, not an error: nothing is sent to the
-        // server, and the tab shows the raw capabilities it DID declare.
-        const undeclared: EventsListResponse = {
-          events: [],
-          ...toSupportView(manager, serverId),
-        };
-        return c.json(undeclared);
-      }
-      const result = await manager.listServerEvents(serverId, cursor ? { cursor } : undefined);
-      const response: EventsListResponse = {
-        events: result.events as EventsListResponse["events"],
-        localCallbackBase: publicOrigin(),
-        ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
-        ...toSupportView(manager, serverId),
-      };
-      return c.json(response);
+      const page = await withLocalEventsVersion(
+        c.mcpClientManager, serverId, pin.data, async (manager, serverId) => {
+          const support = await manager.ensureEventsSupport(serverId);
+          if (!support.declared) {
+            // Undeclared is an answer, not an error: nothing is sent to the
+            // server, and the tab shows the raw capabilities it DID declare.
+            const undeclared: EventsListResponse = {
+              events: [],
+              ...toSupportView(manager, serverId),
+            };
+            return undeclared;
+          }
+          const result = await manager.listServerEvents(serverId, cursor ? { cursor } : undefined);
+          const response: EventsListResponse = {
+            events: result.events as EventsListResponse["events"],
+            localCallbackBase: publicOrigin(),
+            ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+            ...toSupportView(manager, serverId),
+          };
+          return response;
+        },
+        c.req.raw.signal,
+      );
+      return c.json(page);
     } catch (error) {
       return respondWithError(c, "events/list", error, "mcp.events.list");
     }

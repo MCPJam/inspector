@@ -171,6 +171,17 @@ describe("conformance on the local Events listener", () => {
     }
   });
 
+  it("lists events at the selected revision without changing the active session", async () => {
+    const current = manager.getNegotiatedProtocolVersion(SERVER_ID);
+    const result = await call("POST", "/list", {
+      serverId: SERVER_ID,
+      protocolVersion: "2025-11-25",
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.protocolVersion).toBe("2025-11-25");
+    expect(manager.getNegotiatedProtocolVersion(SERVER_ID)).toBe(current);
+  });
+
   it.each(["local", "hosted"])("respects a protocol pin in %s Events checks", async runtime => {
     const current = manager.getNegotiatedProtocolVersion(SERVER_ID);
     const body = eventsConformanceBodySchema.parse({

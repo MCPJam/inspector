@@ -147,10 +147,14 @@ function EventsSection({
   const abortRef = useRef<AbortController | null>(null);
   const persisterRef = useRef<EventsRunPersister | null>(null);
   const catalogLoadedForRef = useRef<string | null>(null);
+  const catalogKey = JSON.stringify([serverName, protocolVersion]);
   const handleOpen = useCallback((next: boolean) => {
-    if (next && catalogLoadedForRef.current !== serverName) {
-      catalogLoadedForRef.current = serverName;
+    if (next && catalogLoadedForRef.current !== catalogKey) {
+      catalogLoadedForRef.current = catalogKey;
       setCatalogStatus("loading");
+      setServerModes(null);
+      setServerBeta(undefined);
+      setLocalCallbackBase(undefined);
       setCatalogEvents([]);
       void (async () => {
         const allEvents: EventDescriptorView[] = [];
@@ -158,8 +162,8 @@ function EventsSection({
         let cursor: string | undefined;
         const seenCursors = new Set<string>();
         for (let page = 0; page < 20; page += 1) {
-          const catalog = await loadEventsCatalog(serverName, cursor);
-          if (catalogLoadedForRef.current !== serverName) return;
+          const catalog = await loadEventsCatalog(serverName, cursor, protocolVersion);
+          if (catalogLoadedForRef.current !== catalogKey) return;
           if (!support) {
             support = catalog.support;
             setLocalCallbackBase(catalog.localCallbackBase);
@@ -185,7 +189,7 @@ function EventsSection({
       })().catch((err: unknown) => {
         // Fall back to runtime/profile modes if catalog discovery fails.
         void err;
-        if (catalogLoadedForRef.current === serverName) {
+        if (catalogLoadedForRef.current === catalogKey) {
           setCatalogStatus("error");
           setCatalogEvents([]);
           setServerModes(null);
@@ -194,22 +198,22 @@ function EventsSection({
 
       void listTools({ serverId: serverName })
         .then((res) => {
-          if (catalogLoadedForRef.current === serverName) {
+          if (catalogLoadedForRef.current === catalogKey) {
             setServerTools(Array.isArray(res.tools) ? res.tools : []);
           }
         })
         .catch((err: unknown) => {
           // Tool picker falls back to a free-text input if tools/list fails.
           void err;
-          if (catalogLoadedForRef.current === serverName) {
+          if (catalogLoadedForRef.current === catalogKey) {
             setServerTools([]);
           }
         });
     }
-  }, [serverName]);
+  }, [catalogKey, protocolVersion, serverName]);
 
   useEffect(() => {
-    if (initialResult) handleOpen(true);
+    if (initialResult || catalogLoadedForRef.current) handleOpen(true);
   }, [initialResult, handleOpen]);
 
   const compatibleModes = useMemo(
@@ -532,7 +536,7 @@ function EventsSection({
           <div className="space-y-4 py-3 pl-7">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                {!runRef &&
+                {!runRef && !initialResult &&
                   (running ? (
                     <Button
                       type="button"

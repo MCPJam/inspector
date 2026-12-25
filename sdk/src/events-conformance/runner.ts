@@ -235,10 +235,11 @@ export async function runEventsConformance(
         check.details = { ...check.details, ...evidence };
       }
       results.set(id, check);
+      const https = "events-subscribe-rejects-http-callback";
+      if (httpCallbackAccepted && results.has(https) && results.get(https)?.status !== "failed") {
+        record(https, "violation", "the server accepted a local HTTP callback");
+      }
       await config.onCheckComplete?.(finish(true));
-    }
-    if (httpCallbackAccepted && results.has("events-subscribe-rejects-http-callback")) {
-      record("events-subscribe-rejects-http-callback", "violation", "the server accepted a local HTTP callback");
     }
     return finish();
   }
@@ -660,19 +661,6 @@ export async function runEventsConformance(
     }
     }
   } finally {
-    if (mainWebhookState && !mainWebhookState.unsubscribed) {
-      const state = mainWebhookState;
-      cleanupTasks.push({
-        label: `unsubscribe ${state.target.descriptor.name}`,
-        run: async () => {
-          await manager.unsubscribeServerEvents(serverId, {
-            name: state.target.descriptor.name,
-            arguments: state.target.arguments,
-            delivery: { url: state.callbackUrl },
-          });
-        },
-      });
-    }
     const errs = await runBoundedCleanup(
       cleanupTasks,
       config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS

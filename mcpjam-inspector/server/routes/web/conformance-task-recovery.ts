@@ -1,4 +1,4 @@
-import type { MCPTasksConformanceResult } from "@mcpjam/sdk";
+import { describeError, type MCPTasksConformanceResult } from "@mcpjam/sdk";
 import { type MCPTasksRunGroup, toConformanceReport } from "@mcpjam/sdk/browser";
 import { makeFunctionReference } from "convex/server";
 import {
@@ -48,9 +48,12 @@ export function hostedTaskRecovery(
           state: JSON.stringify(state),
           report: JSON.stringify(toConformanceReport(preview)),
         });
-      } catch {
+      } catch (error) {
         // The original tab can still save the response through its usual path.
         reportRouteFailure("Tasks checkpoint failed", new Error("Checkpoint unavailable"), {
+          // Classify the real error without logging raw task state from a
+          // JSON parser or a rejected checkpoint mutation.
+          normalized: describeError(error),
           source: "web.conformance.tasks.checkpoint",
           hop: "mcpjam_internal",
         });

@@ -11,13 +11,12 @@ import { resolveConformanceEventsRollout } from "../../utils/conformance-events-
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import {
   runEventsConformance,
-  withEphemeralClient,
   type EventsConformanceReceiverPort,
   type EventsConformanceResult,
   type EventsConformanceTargets,
   type MCPClientManager,
 } from "@mcpjam/sdk";
-import { pinSuiteVersion } from "../shared/conformance.js";
+import { withLocalEventsVersion } from "./events-version.js";
 import { logger } from "../../utils/logger.js";
 import { openLocalConformanceReceiver } from "../../services/events/local-conformance-receiver.js";
 import {
@@ -93,26 +92,8 @@ export async function executeLocalEventsConformance(
           : {}),
         ...(args.signal ? { signal: args.signal } : {}),
       });
-    const pin = args.body.protocolVersion;
-    if (
-      !pin ||
-      args.manager.getNegotiatedProtocolVersion(args.serverId) === pin
-    ) {
-      return await run(args.manager, args.serverId);
-    }
-    const config = args.manager.getServerConfig(args.serverId);
-    if (!config) throw new Error("Reconnect the server before running Events.");
-    return await withEphemeralClient(
-      { ...pinSuiteVersion(config, pin), supportedProtocolVersions: [pin] },
-      async (manager, serverId) => {
-        if (manager.getNegotiatedProtocolVersion(serverId) !== pin) {
-          throw new Error(
-            "The Events connection did not negotiate the selected protocol version.",
-          );
-        }
-        return run(manager, serverId);
-      },
-      { signal: args.signal },
+    return await withLocalEventsVersion(
+      args.manager, args.serverId, args.body.protocolVersion, run, args.signal,
     );
   } finally {
     if (receiver) {
