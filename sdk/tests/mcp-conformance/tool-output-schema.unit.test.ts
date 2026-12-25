@@ -30,15 +30,15 @@ function outputSchema($schema?: unknown) {
 
 interface ScriptedTool {
   name: string;
-  outputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
   /** What the tool returns as `structuredContent`. */
-  returns: Record<string, unknown>;
+  returns: Record<string, unknown> | Error | "input_required";
 }
 
 const BROKEN = { value: 7 };
 const CONFORMING = { value: "ok" };
 
-function scriptedFetch(tools: ScriptedTool[]): typeof fetch {
+function scriptedFetch(tools: ScriptedTool[], partial: boolean): typeof fetch {
   return async (_input, init) => {
     const body = JSON.parse(String(init?.body));
     const ok = (result: Record<string, unknown>) =>
@@ -59,7 +59,8 @@ function scriptedFetch(tools: ScriptedTool[]): typeof fetch {
         });
       case "tools/list":
         return ok({
-          tools: tools.map((tool) => ({
+          ...(partial ? { nextCursor: "repeated" } : {}),
+          tools: (partial ? tools.slice(0, 1) : tools).map((tool) => ({
             name: tool.name,
             inputSchema: { type: "object", properties: {} },
             outputSchema: tool.outputSchema,
@@ -67,6 +68,10 @@ function scriptedFetch(tools: ScriptedTool[]): typeof fetch {
         });
       case "tools/call": {
         const called = tools.find((tool) => tool.name === body.params?.name);
+        if (called?.returns instanceof Error) throw called.returns;
+        if (called?.returns === "input_required") {
+          return ok({ resultType: "input_required" });
+        }
         return ok({
           content: [{ type: "text", text: "done" }],
           structuredContent: called?.returns,
@@ -85,12 +90,12 @@ function scriptedFetch(tools: ScriptedTool[]): typeof fetch {
   };
 }
 
-async function runCheck(tools: ScriptedTool[]) {
+async function runCheck(tools: ScriptedTool[], partial = false) {
   const config = normalizeMCPConformanceConfig({
     serverUrl: "https://schemas.example.test/mcp",
     protocolVersion: "2026-07-28",
     fixtures: { toolCalls: tools.map((tool) => ({ toolName: tool.name })) },
-    fetchFn: scriptedFetch(tools),
+    fetchFn: scriptedFetch(tools, partial),
   });
   const results = await runModernChecks(
     { config, serverUrl: config.serverUrl, fetchFn: config.fetchFn },
@@ -98,6 +103,61 @@ async function runCheck(tools: ScriptedTool[]) {
   );
   return results[0];
 }
+
+describe("transport loss during output validation", () => {
+  const lost = {
+    name: "lost",
+    outputSchema: outputSchema(),
+    returns: new Error("transport loss"),
+  };
+
+  it("cannot establish a schema violation without a result", async () => {
+    const check = await runCheck([lost]);
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(check.error?.message).toContain("transport loss");
+  });
+
+  it.each([
+    { partial: true, reason: "could-not-run" },
+    { partial: false, reason: "not-applicable" },
+  ])(
+    "only ignores a lost call known to have no schema (partial: $partial)",
+    async ({ partial, reason }) => {
+      const check = await runCheck(
+        [
+          {
+            name: "waiting",
+            outputSchema: outputSchema(),
+            returns: "input_required",
+          },
+          { name: lost.name, returns: lost.returns },
+        ],
+        partial
+      );
+      expect(check.skipReason).toBe(reason);
+      if (partial) expect(check.error?.message).toContain("transport loss");
+    }
+  );
+
+  it.each(["before", "after"])(
+    "reports a violation %s the loss",
+    async (order) => {
+      const bad = {
+        name: "broken",
+        outputSchema: outputSchema(),
+        returns: BROKEN,
+      };
+      const check = await runCheck(
+        order === "before" ? [bad, lost] : [lost, bad]
+      );
+      expect(check.status).toBe("failed");
+      expect(check.error?.message).toContain("broken structuredContent");
+    }
+  );
+});
 
 describe("an output schema in a dialect the check cannot read", () => {
   it("is not checked, costs no point, and is named in the message", async () => {
