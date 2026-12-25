@@ -8,7 +8,7 @@ import type { LocalHarnessRolloutFlag } from "../../shared/harness-descriptors.j
 import {
   rolloutActorId,
   rolloutPersonProperties,
-} from "../../shared/strict-server-analytics.js";
+} from "./strict-server-analytics.js";
 import type { ClientFeatureFlagValues } from "../../shared/client-feature-flags.js";
 import type { RequestLogContext } from "./log-events.js";
 import { resolveEnvironment } from "./log-events.js";
