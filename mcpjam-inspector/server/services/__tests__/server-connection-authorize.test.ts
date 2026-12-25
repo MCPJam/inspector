@@ -224,6 +224,98 @@ describe("prepareAuthorization", () => {
 });
 
 /**
+ * A registration the server REFUSED is permanent and says why; one that merely
+ * failed may clear. The status and the RFC 7591 `error` decide it together.
+ */
+describe("a refused registration versus a failed one", () => {
+  // What https://www.dropbox.com/oauth2/register answers for any redirect URI
+  // that is not loopback, such as the hosted handoff callback.
+  const DROPBOX_REFUSAL = {
+    error: "registration_not_supported",
+    error_description:
+      "Dynamic client registration is not supported. Only pre-registered MCP trusted partners are allowed.",
+  };
+
+  it("treats Dropbox's 403 as a permanent refusal and quotes its reason", async () => {
+    const refused = fakeFetch({
+      register: () => jsonResponse(DROPBOX_REFUSAL, 403),
+    });
+
+    const failure = await prepare(refused).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      name: "AuthorizationPrepareError",
+      code: "REGISTRATION_REFUSED",
+      refusal: {
+        error: "registration_not_supported",
+        description: DROPBOX_REFUSAL.error_description,
+        status: 403,
+      },
+    });
+    const message = (failure as Error).message;
+    expect(message).toContain(DROPBOX_REFUSAL.error_description);
+    expect(message).toContain("registration_not_supported");
+    expect(message).toContain("client ID and secret");
+    expect(message).toContain("mcpjam cloud server-accounts set");
+  });
+
+  it("refuses on a bare RFC 7591 error with no description", async () => {
+    const refused = fakeFetch({
+      register: () => jsonResponse({ error: "invalid_redirect_uri" }, 400),
+    });
+
+    await expect(prepare(refused)).rejects.toMatchObject({
+      code: "REGISTRATION_REFUSED",
+      refusal: { error: "invalid_redirect_uri", status: 400 },
+    });
+  });
+
+  it("flattens C0, DEL and C1 control characters in the server's text", async () => {
+    // U+009B is the one-byte CSI: a terminal that honours C1 would run what
+    // follows it as an escape sequence.
+    const refused = fakeFetch({
+      register: () =>
+        jsonResponse(
+          {
+            error: "registration_not_supported",
+            error_description: "Not here.\n\u001b[2J\u007f\u009b31mForged line",
+          },
+          403
+        ),
+    });
+
+    await expect(prepare(refused)).rejects.toMatchObject({
+      refusal: { description: "Not here. [2J 31mForged line" },
+    });
+  });
+
+  it.each([
+    ["a 5xx", 503, { error: "server_error", error_description: "down" }],
+    ["a 429", 429, { error: "rate_limited" }],
+    ["a 408", 408, { error: "timeout" }],
+  ])("keeps %s temporary even with an error code", async (_, status, body) => {
+    const failing = fakeFetch({ register: () => jsonResponse(body, status) });
+
+    await expect(prepare(failing)).rejects.toMatchObject({
+      code: "REGISTRATION_FAILED",
+      refusal: undefined,
+    });
+  });
+
+  it("keeps a dropped connection temporary", async () => {
+    const base = fakeFetch();
+    const dropping: typeof fetch = async (input, init) => {
+      if (init?.method === "POST") throw new TypeError("fetch failed");
+      return await base(input, init);
+    };
+
+    await expect(prepare(dropping)).rejects.toMatchObject({
+      code: "REGISTRATION_FAILED",
+    });
+  });
+});
+
+/**
  * Metadata is a document fetched from a host the user named, and three fields
  * in it decide something security-relevant. Each is checked rather than
  * believed, and each check is here because believing it produces a flow that
