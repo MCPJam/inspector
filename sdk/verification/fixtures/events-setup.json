@@ -1,0 +1,151 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "Events rule check setup",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "21",
+      "excerptSha256": "0aa8e6a4f8213ad5a90922bda34e11aa5cdffeaa4d80e1c9a5fe5c172477b91c"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "78",
+      "excerptSha256": "814714f5ffc19833b8fcbddb78f85991ec3c9a64a1e5830cd3e2700d8b124a74"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "165",
+      "excerptSha256": "577cd290655d65727c97636359b9db9bd32621d9e78b69638d27d5af85519c69"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "ready",
+      "setup": {
+        "protocolVersion": "2026-07-28",
+        "declared": true,
+        "list": {
+          "kind": "ok"
+        },
+        "modeOffered": true
+      },
+      "expected": null
+    },
+    {
+      "id": "revision-2025-11-25",
+      "setup": {
+        "protocolVersion": "2025-11-25",
+        "declared": false,
+        "list": {
+          "kind": "not-called"
+        },
+        "modeOffered": false
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "revision-2025-11-25-declaring-events",
+      "setup": {
+        "protocolVersion": "2025-11-25",
+        "declared": true,
+        "list": {
+          "kind": "ok"
+        },
+        "modeOffered": true
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "revision-2025-06-18",
+      "setup": {
+        "protocolVersion": "2025-06-18",
+        "declared": true,
+        "list": {
+          "kind": "ok"
+        },
+        "modeOffered": true
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "revision-2025-03-26",
+      "setup": {
+        "protocolVersion": "2025-03-26",
+        "declared": true,
+        "list": {
+          "kind": "ok"
+        },
+        "modeOffered": true
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "no-negotiated-revision",
+      "setup": {
+        "protocolVersion": null,
+        "declared": true,
+        "list": {
+          "kind": "ok"
+        },
+        "modeOffered": true
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "events-not-declared",
+      "setup": {
+        "protocolVersion": "2026-07-28",
+        "declared": false,
+        "list": {
+          "kind": "not-called"
+        },
+        "modeOffered": false
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "list-fails-with-internal-error",
+      "setup": {
+        "protocolVersion": "2026-07-28",
+        "declared": true,
+        "list": {
+          "kind": "error",
+          "code": -32603
+        },
+        "modeOffered": false
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "list-fails-with-no-code",
+      "setup": {
+        "protocolVersion": "2026-07-28",
+        "declared": true,
+        "list": {
+          "kind": "error",
+          "code": null
+        },
+        "modeOffered": false
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-event-type-for-the-check",
+      "setup": {
+        "protocolVersion": "2026-07-28",
+        "declared": true,
+        "list": {
+          "kind": "ok"
+        },
+        "modeOffered": false
+      },
+      "expected": "not-applicable"
+    }
+  ]
+}

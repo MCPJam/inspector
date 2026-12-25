@@ -17,6 +17,8 @@
 import { readFileSync } from "node:fs";
 import {
   CONFORMANCE_EVENTS_ENV,
+  conformanceEventsEnabled,
+  EVENTS_RULE_CHECK_CATALOG,
   eventsConformanceCheckIds,
   isMissingInputCheck,
   runEventsConformance,
@@ -219,6 +221,18 @@ export interface RunEventsConformanceForCliArgs {
   status?: (message: string) => void;
 }
 
+/** Whether a run without a receiver leaves a check it was asked for unjudged. */
+export function missesReceiver(
+  checkIds: readonly string[] | undefined,
+  ruleChecks: boolean = conformanceEventsEnabled(),
+  catalog: ReadonlyArray<{ id: string; needsReceiver: boolean }> = EVENTS_RULE_CHECK_CATALOG,
+): boolean {
+  if (!ruleChecks) return true;
+  return catalog.some(
+    ({ id, needsReceiver }) => needsReceiver && (checkIds?.includes(id) ?? true),
+  );
+}
+
 /** Start the receiver the plan asks for, run the SDK runner, close the receiver. */
 export async function runEventsConformanceForCli(
   args: RunEventsConformanceForCliArgs,
@@ -235,7 +249,7 @@ export async function runEventsConformanceForCli(
           : {}),
       });
       args.status?.(`Conformance receiver: callback origin ${receiver.origin}.`);
-    } else {
+    } else if (missesReceiver(args.checkIds)) {
       args.status?.(
         "Checks that need webhook delivery require --tls-cert/--tls-key or --public-url.",
       );
@@ -289,6 +303,14 @@ const STATUS_LABEL: Record<EventsCheckResult["status"], string> = {
   skipped: "SKIP",
 };
 
+/**
+ * A rule check (`events-1` …) that could not run is a warning: the rule applies
+ * and nothing was learned about it. One that does not apply is a skip.
+ */
+function isRuleWarning(check: EventsCheckResult): boolean {
+  return /^events-\d+$/.test(check.id) && check.skipReason === "could-not-run";
+}
+
 /** The human table for stderr. Never contains secrets. */
 export function renderEventsConformanceTable(result: EventsConformanceResult): string {
   const idWidth = Math.max(...result.checks.map((check) => check.id.length), 10);
@@ -308,10 +330,13 @@ export function renderEventsConformanceTable(result: EventsConformanceResult): s
         ? ""
         : ` — ${check.skipReason ? `${check.skipReason}: ` : ""}${check.message}`;
     lines.push(
-      `  ${STATUS_LABEL[check.status]}  ${check.strength.padEnd(6)}  ${check.id.padEnd(idWidth)}  ${check.title}${note}`,
+      `  ${isRuleWarning(check) ? "WARN" : STATUS_LABEL[check.status]}  ${check.strength.padEnd(6)}  ${check.id.padEnd(idWidth)}  ${check.title}${note}`,
     );
   }
-  const { passed, failed, warned, skipped } = result.summary;
+  const { passed, failed } = result.summary;
+  const ruleWarnings = result.checks.filter(isRuleWarning).length;
+  const warned = result.summary.warned + ruleWarnings;
+  const skipped = result.summary.skipped - ruleWarnings;
   lines.push(
     `Outcome: ${result.outcome} (${passed} passed, ${failed} failed, ${warned} warned, ${skipped} skipped)${
       result.overrides.length > 0

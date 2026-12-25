@@ -7,7 +7,7 @@ import type { EventsCoordinatorOptions } from "../../events/coordinator-policy.j
 import type { EventsPushRuntimeOptions } from "../../events/push.js";
 import type { SubscriptionRecord } from "../../events/types.js";
 import type { EventsConformanceConfig } from "../../events-conformance/runner.js";
-import { EVENTS_CHECK_IDS } from "../../events-conformance/types.js";
+import { eventsCheckIdSchema } from "../../events-conformance/check-inputs.js";
 import type {
   EventsPollParams,
   EventsSubscribeParams,
@@ -346,7 +346,7 @@ const eventsConformanceConfig = z
     /** Causes one matching event; called with the event name and arguments. */
     triggerEvent: callbackRef.optional(),
     waitForEventMs: z.number().int().positive().max(300_000).optional(),
-    checkIds: z.array(z.enum(EVENTS_CHECK_IDS)).optional(),
+    checkIds: z.array(eventsCheckIdSchema).optional(),
     pushHeartbeatWaitMs: z.number().int().positive().optional(),
     cleanupTimeoutMs: z.number().int().positive().optional(),
   })

@@ -1,4 +1,4 @@
-import { eventsCheckInputsSchema } from "@mcpjam/sdk";
+import { conformanceEventsEnabled, eventsCheckInputsSchema } from "@mcpjam/sdk";
 import { Command } from "commander";
 import {
   generateWebhookSecret,
@@ -441,6 +441,12 @@ function registerConformance(events: Command): void {
           "--insecure-local-receiver",
           receiverPlan.publicOrigin ?? `http://${receiverPlan.host}`,
         ),
+      );
+    }
+
+    if (options.heartbeatWaitMs !== undefined && conformanceEventsEnabled()) {
+      ctx.warn(
+        "--heartbeat-wait-ms has no effect on the rule checks: they wait as long as the server's own heartbeat interval asks.",
       );
     }
 

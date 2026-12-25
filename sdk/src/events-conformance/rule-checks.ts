@@ -28,8 +28,9 @@ export const EVENTS_RULE_CHECK_TITLES: Readonly<
 export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
   id: check.id,
   title: check.title,
-  mode: check.mode,
+  modes: check.modes,
   needsReceiver: check.needsReceiver === true,
+  usesTrigger: check.usesTrigger === true,
 }));
 
 /** Every id a run may name: the original checks, or the rule checks when the flag is on. */

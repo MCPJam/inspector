@@ -34,7 +34,7 @@ export function gateRuleSetup(setup: RuleSetup): RuleGrade | undefined {
   if (!setup.modeOffered) {
     return {
       verdict: "not-applicable",
-      message: "no event type offers the delivery mode this rule is about",
+      message: "no event type offers a delivery mode this check can use",
     };
   }
   return undefined;

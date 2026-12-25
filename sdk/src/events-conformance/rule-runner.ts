@@ -23,7 +23,17 @@ import {
   type RuleSetup,
 } from "./rules/types.js";
 import type { EventsConformanceConfig } from "./runner.js";
-import type { EventsCheckResult, EventsConformanceResult } from "./types.js";
+import {
+  executeConformanceTrigger,
+  planTriggerGroups,
+  type ResolvedConformanceTrigger,
+} from "./triggers.js";
+import type {
+  EventsCheckResult,
+  EventsConformanceModeTarget,
+  EventsConformanceResult,
+  EventsConformanceTriggerJournalEntry,
+} from "./types.js";
 
 const DEFAULT_EVENT_WAIT_MS = 5_000;
 const DEFAULT_CLEANUP_TIMEOUT_MS = 5_000;
@@ -92,6 +102,72 @@ function needsNoArguments(type: RuleEventType): boolean {
   return !Array.isArray(required) || required.length === 0;
 }
 
+/** The event, arguments and trigger the run names for this check, if any. */
+function inputFor(
+  config: EventsConformanceConfig,
+  check: EventsRuleCheck
+): EventsConformanceModeTarget | undefined {
+  const own = config.checkInputs?.[check.id];
+  if (own) return own;
+  return check.modes
+    .map((mode) => config.targets?.[mode])
+    .find((target) => target !== undefined);
+}
+
+/**
+ * The event type a check probes: the one the run names, or else the one that
+ * offers the most of the check's modes. A type with no required argument wins
+ * a tie, because the run did not say what to pass.
+ */
+function chooseEventType(
+  offering: readonly RuleEventType[],
+  check: EventsRuleCheck,
+  named: string | undefined
+): RuleEventType | undefined {
+  if (named) return offering.find((type) => type.name === named);
+  const score = (type: RuleEventType) =>
+    (needsNoArguments(type) ? 10 : 0) +
+    check.modes.filter((mode) => type.delivery.includes(mode)).length;
+  return [...offering].sort((a, b) => score(b) - score(a))[0];
+}
+
+/** Fire one trigger and note it in the run's journal. */
+async function fireTrigger(
+  config: EventsConformanceConfig,
+  check: EventsRuleCheck,
+  target: RuleContext["target"],
+  trigger: ResolvedConformanceTrigger | undefined,
+  journal: EventsConformanceTriggerJournalEntry[]
+): Promise<void> {
+  const [group] = planTriggerGroups([
+    {
+      mode: check.modes[0] ?? "push",
+      eventName: target.name,
+      arguments: target.arguments,
+      ...(trigger ? { trigger } : {}),
+    },
+  ]);
+  if (!group || group.trigger.kind === "wait") return;
+  const entry: EventsConformanceTriggerJournalEntry = {
+    groupId: `${check.id}_${journal.length + 1}`,
+    modes: [...check.modes],
+    eventName: group.eventName,
+    triggerKind: group.trigger.kind,
+    label: group.label,
+    status: "pending",
+  };
+  journal.push(entry);
+  await executeConformanceTrigger({
+    group,
+    entry,
+    manager: config.manager,
+    serverId: config.serverId,
+    ...(config.beforeTrigger ? { beforeTrigger: config.beforeTrigger } : {}),
+    ...(config.triggerFetch ? { triggerFetch: config.triggerFetch } : {}),
+    ...(config.signal ? { signal: config.signal } : {}),
+  });
+}
+
 function toResult(
   check: EventsRuleCheck,
   grade: RuleGrade,
@@ -121,6 +197,7 @@ export async function runEventsRuleConformance(
   const signal = config.signal ?? new AbortController().signal;
   const checks: EventsCheckResult[] = [];
   const cleanupErrors: string[] = [];
+  const triggers: EventsConformanceTriggerJournalEntry[] = [];
   let protocolVersion: string | undefined;
 
   const finish = (): EventsConformanceResult => {
@@ -142,6 +219,7 @@ export async function runEventsRuleConformance(
       summary,
       target: serverId,
       durationMs: Date.now() - started,
+      ...(triggers.length > 0 ? { triggers: [...triggers] } : {}),
       ...(cleanupErrors.length > 0 ? { cleanupErrors } : {}),
       ...(signal.aborted ? { cancelled: true } : {}),
     };
@@ -163,23 +241,26 @@ export async function runEventsRuleConformance(
 
   for (const check of selected) {
     const startedAt = Date.now();
-    const input =
-      config.checkInputs?.[check.id] ??
-      (check.mode ? config.targets?.[check.mode] : undefined);
-    const offering = catalog.eventTypes.filter(
-      (type) => check.mode === undefined || type.delivery.includes(check.mode)
+    const input = inputFor(config, check);
+    const named = input?.eventName.trim();
+    const offering = catalog.eventTypes.filter((type) =>
+      check.modes.some((mode) => type.delivery.includes(mode))
     );
-    const chosen = input
-      ? offering.find((type) => type.name === input.eventName.trim())
-      : (offering.find(needsNoArguments) ?? offering[0]);
+    const chosen = chooseEventType(offering, check, named);
     const setup: RuleSetup = {
       ...base,
       list: catalog.list,
-      modeOffered: chosen !== undefined,
+      modeOffered: offering.length > 0,
     };
     let grade = signal.aborted
       ? ({ verdict: "could-not-run", message: "run cancelled" } as const)
       : gateRuleSetup(setup);
+    if (!grade && !chosen) {
+      grade = {
+        verdict: "could-not-run",
+        message: `events/list has no ${named} event that offers ${check.modes.join(" or ")}`,
+      };
+    }
     if (!grade && check.needsReceiver && !config.receiver) {
       grade = {
         verdict: "could-not-run",
@@ -188,12 +269,19 @@ export async function runEventsRuleConformance(
     }
     if (!grade && chosen) {
       const cleanups: Array<{ label: string; run: () => Promise<void> }> = [];
+      const target = {
+        name: chosen.name,
+        arguments:
+          input?.arguments ?? config.eventArguments?.[chosen.name] ?? {},
+      };
+      const trigger =
+        input?.trigger ??
+        (config.triggerEvent
+          ? { kind: "callback" as const, fn: config.triggerEvent }
+          : undefined);
       const ctx: RuleContext = {
-        target: {
-          name: chosen.name,
-          arguments:
-            input?.arguments ?? config.eventArguments?.[chosen.name] ?? {},
-        },
+        target,
+        modes: check.modes.filter((mode) => chosen.delivery.includes(mode)),
         eventTypes: catalog.eventTypes,
         ...(input ? { input } : {}),
         ...(config.receiver ? { receiver: config.receiver } : {}),
@@ -209,16 +297,7 @@ export async function runEventsRuleConformance(
           cleanups.push({ label: `${check.id} stream`, run: stream.close });
           return stream;
         },
-        trigger: async () => {
-          const trigger = input?.trigger;
-          if (trigger?.kind !== "tool") return;
-          await config.beforeTrigger?.();
-          await manager.executeTool(
-            serverId,
-            trigger.toolName,
-            trigger.arguments ?? {}
-          );
-        },
+        trigger: () => fireTrigger(config, check, target, trigger, triggers),
         sleep: async (ms) => {
           await sleepWithSignal(ms, signal);
         },

@@ -35,7 +35,7 @@ export interface RuleSetup {
   /** The server declared `io.modelcontextprotocol/events`. */
   declared: boolean;
   list: RuleListOutcome;
-  /** An event type offers the delivery mode the check needs. */
+  /** An event type offers a delivery mode the check can use. */
   modeOffered: boolean;
 }
 
@@ -51,10 +51,11 @@ export interface RuleEventType {
   descriptor: Record<string, unknown>;
 }
 
-export interface RuleTarget {
+/** A type alias, not an interface, so it spreads and passes as request params. */
+export type RuleTarget = {
   name: string;
   arguments: Record<string, unknown>;
-}
+};
 
 export interface RuleStreamMessage {
   /** `notifications/events/…` */
@@ -87,8 +88,10 @@ export interface RuleStream {
 }
 
 export interface RuleContext {
-  /** The event type this check probes, chosen for the mode it needs. */
+  /** The event type this check probes, chosen for the modes it can use. */
   target: RuleTarget;
+  /** The check's delivery modes that this event type offers. Never empty. */
+  modes: readonly DeliveryMode[];
   eventTypes: readonly RuleEventType[];
   /** This check's own event and trigger, when the run names them. */
   input?: EventsConformanceModeTarget;
@@ -104,7 +107,7 @@ export interface RuleContext {
   ): Promise<RuleReply>;
   /** Open `events/stream` with exactly `params` and record what arrives. */
   openStream(params: Record<string, unknown>): RuleStream;
-  /** Run the trigger the run names for this check. Does nothing without one. */
+  /** Run the trigger the run names, if any, to make the server publish an event. */
   trigger(): Promise<void>;
   /** Wait `ms`, or less when the run is cancelled. */
   sleep(ms: number): Promise<void>;
@@ -117,10 +120,12 @@ export interface EventsRuleCheck<Observation = unknown> {
   title: string;
   /** Lines of `specification/beta/events/events.mdx` that state the rule. */
   specLines: string;
-  /** The delivery mode an event type must offer for the check to run. */
-  mode?: DeliveryMode;
-  /** The check subscribes a webhook and reads what the receiver got. */
+  /** The delivery modes the check can use. It runs when an event type offers one. */
+  modes: readonly DeliveryMode[];
+  /** The check cannot judge anything without a webhook receiver. */
   needsReceiver?: boolean;
+  /** The check waits for a fresh event, so the run's trigger helps it. */
+  usesTrigger?: boolean;
   observe(ctx: RuleContext): Promise<Observation>;
   grade(observation: Observation): RuleGrade;
 }

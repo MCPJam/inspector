@@ -154,6 +154,7 @@
 .:EVENTS_POLL_CHECK_IDS	app-internal
 .:EVENTS_PROBE_CHECKS	not-applicable undocumented
 .:EVENTS_PUSH_CHECK_IDS	app-internal
+.:EVENTS_RULE_CHECK_CATALOG	app-internal
 .:EVENTS_RULE_CHECK_IDS	app-internal
 .:EVENTS_RULE_CHECK_TITLES	app-internal
 .:EVENTS_WEBHOOK_CHECK_IDS	not-applicable undocumented

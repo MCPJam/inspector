@@ -2,6 +2,10 @@
  * The two ways a rule check talks to the server: one request with exactly the
  * params it names, and one open `events/stream` whose messages it reads.
  */
+import {
+  isJSONRPCErrorResponse,
+  SdkHttpError,
+} from "@modelcontextprotocol/client";
 import type { MCPClientManager } from "../../mcp-client-manager/index.js";
 import {
   EventsActiveNotificationMethod,
@@ -36,8 +40,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A server may send its JSON-RPC error with an HTTP error status. */
+function httpReply(error: unknown): (RuleReply & { ok: false }) | undefined {
+  if (!(error instanceof SdkHttpError)) return undefined;
+  const { text } = error.data;
+  if (typeof text !== "string" || !text.trimStart().startsWith("{"))
+    return undefined;
+  try {
+    const reply: unknown = JSON.parse(text);
+    return isJSONRPCErrorResponse(reply)
+      ? { ok: false, ...reply.error }
+      : undefined;
+  } catch {
+    // Not JSON after all: a gateway's page, reported as an answer with no code.
+    return undefined;
+  }
+}
+
 /** The JSON-RPC error inside whatever the client threw, when there is one. */
 function failedReply(error: unknown): RuleReply & { ok: false } {
+  const overHttp = httpReply(error);
+  if (overHttp) return overHttp;
   const direct = isRecord(error) ? error : {};
   const nested = isRecord(direct.error) ? direct.error : {};
   const source = typeof direct.code === "number" ? direct : nested;
