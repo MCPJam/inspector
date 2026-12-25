@@ -74,6 +74,11 @@ function describe(change: Change, screenshotCount?: number) {
           : `Widget ${index} tool result`,
         "Result shortened to fit the judge’s limit.",
       ];
+    default:
+      return [
+        change.item,
+        change.action === "shortened" ? "Shortened." : "Left out.",
+      ];
   }
 }
 
@@ -85,30 +90,36 @@ function ExactText({
   revision: string;
 }) {
   const read = useAction(readText);
-  const [details, setDetails] = useState<Details | null>();
-  const [loading, setLoading] = useState(false);
+  const [details, setDetails] = useState<
+    Details | null | "idle" | "loading" | "error"
+  >("idle");
   async function open() {
-    setLoading(true);
+    setDetails("loading");
     try {
       setDetails(await read({ source, revision }));
     } catch {
-      setDetails(null);
-    } finally {
-      setLoading(false);
+      setDetails("error");
     }
   }
-  if (details === undefined)
+  if (typeof details === "string")
     return (
-      <Button
-        variant="outline"
-        size="sm"
-        type="button"
-        className="mt-3"
-        disabled={loading}
-        onClick={open}
-      >
-        {loading ? "Loading exact text…" : "Show exact text"}
-      </Button>
+      <>
+        {details === "error" && (
+          <p role="alert" className="mt-3 text-destructive">
+            Couldn’t load the exact text.
+          </p>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          className="mt-3"
+          disabled={details === "loading"}
+          onClick={open}
+        >
+          {details === "loading" ? "Loading exact text…" : "Show exact text"}
+        </Button>
+      </>
     );
   const { goal, judgeNote, criteria, verified } = details ?? {};
   return (
