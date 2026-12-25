@@ -39,6 +39,7 @@ import { PortalFrame } from "./PortalFrame";
 import { ChatGptPackageTitle, RehearsalBar } from "./RehearsalBar";
 import { isConfirmed, recordConfirmed } from "./test-plan-consent";
 import { TestPlanConsentDialog } from "./TestPlanConsentDialog";
+import { ReadinessChecks } from "./ReadinessChecks";
 
 const NO_SERVER = { name: "" };
 
@@ -519,13 +520,14 @@ export function ReadinessPage({
 export function ReadinessRoute() {
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedSubmissionId = searchParams.get("submission");
+  const showSubmissions = searchParams.get("view") === "submissions";
   const onSubmissionChange = (id: string | null, pack = false) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (id) next.set("submission", id);
       else next.delete("submission");
       if (id && pack) next.set("view", "pack");
-      else next.delete("view");
+      else next.set("view", "submissions");
       return next;
     });
   };
@@ -555,18 +557,45 @@ export function ReadinessRoute() {
     const id = serversByName.get(server.name);
     return id ? [{ id, server }] : [];
   });
+  if (!linkedSubmissionId && !showSubmissions) {
+    return (
+      <ReadinessChecks
+        projectId={convexProjectId ?? null}
+        servers={servers}
+        loading={isLoading}
+        selected={selectedServerEntry?.name ?? null}
+        onSelect={setSelectedServer}
+        onSubmissions={() => setSearchParams((current) => {
+          const next = new URLSearchParams(current);
+          next.set("view", "submissions");
+          return next;
+        })}
+      />
+    );
+  }
   return (
-    <ReadinessPage
-      projectId={convexProjectId ?? null}
-      servers={servers}
-      loading={isLoading}
-      selected={selectedServerEntry?.name ?? null}
-      people={people}
-      linkedSubmissionId={linkedSubmissionId}
-      linkedPack={searchParams.get("view") === "pack"}
-      onAddServer={(form, onSaved) => void handleConnect(form, { onConfigSaved: onSaved })}
-      onSubmissionChange={onSubmissionChange}
-      onSelect={setSelectedServer}
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      {!linkedSubmissionId && (
+        <Button className="m-3 self-start" size="sm" variant="ghost" onClick={() => setSearchParams((current) => {
+          const next = new URLSearchParams(current);
+          next.delete("view");
+          return next;
+        })}>Back to readiness checks</Button>
+      )}
+      <div className="min-h-0 flex-1">
+        <ReadinessPage
+          projectId={convexProjectId ?? null}
+          servers={servers}
+          loading={isLoading}
+          selected={selectedServerEntry?.name ?? null}
+          people={people}
+          linkedSubmissionId={linkedSubmissionId}
+          linkedPack={searchParams.get("view") === "pack"}
+          onAddServer={(form, onSaved) => void handleConnect(form, { onConfigSaved: onSaved })}
+          onSubmissionChange={onSubmissionChange}
+          onSelect={setSelectedServer}
+        />
+      </div>
+    </div>
   );
 }

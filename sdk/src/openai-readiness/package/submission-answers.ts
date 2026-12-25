@@ -12,11 +12,11 @@ export function openAIPackageSubmissionAnswers(
   evidence: OpenAIPluginPackageEvidence | undefined,
   savedAnswers: readonly DirectoryAnswer[] = []
 ): DirectoryAnswer[] {
-  const manifest = evidence?.manifest?.raw;
+  const packageManifest = evidence?.manifest;
+  const manifest = packageManifest?.resolvedManifest ?? packageManifest?.raw;
   if (!manifest) return [];
   const extension = record(record(manifest.extensions)?.["com.openai"]);
-  const presentation =
-    record(extension?.interface) ?? record(manifest.interface);
+  const presentation = record(extension?.interface) ?? record(manifest.interface);
   const review = record(extension?.review);
   const publication = record(extension?.publication);
   const tests = record(review?.test_cases);
@@ -25,8 +25,10 @@ export function openAIPackageSubmissionAnswers(
     ["listing.shortDescription", presentation?.shortDescription],
     ["listing.description", presentation?.longDescription],
     ["listing.category", presentation?.category],
+    ["listing.website", presentation?.websiteURL],
     ["listing.privacyPolicy", presentation?.privacyPolicyURL],
     ["listing.support", presentation?.supportURL],
+    ["listing.terms", presentation?.termsOfServiceURL],
     ["reviewer.demoRecordingUrl", review?.demo_recording_url],
     ["reviewer.releaseNotes", publication?.release_notes],
   ];
@@ -41,7 +43,7 @@ export function openAIPackageSubmissionAnswers(
           : "",
     origin: "imported",
   }));
-  if (evidence.manifest?.mcpServerNames.length === 1) {
+  if (packageManifest?.mcpServerNames.length === 1) {
     for (const [key, value] of [
       ["reviewer.testCases", tests?.positive],
       ["reviewer.negativeTestCases", tests?.negative],
