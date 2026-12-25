@@ -64,6 +64,7 @@ const TITLES: Record<EventsCheckId, string> = {
   "events-capability-declared": "Server declares the selected Events capability",
   "events-list-shape": "events/list returns valid descriptors",
   "events-poll-null-cursor": "A null-cursor poll starts from now",
+  "events-poll-delivery": "A triggered event is delivered over polling",
   "events-subscribe-rejects-http-callback": "Non-https callback URLs are rejected",
   "events-subscribe-rejects-invalid-secret": "Invalid whsec_ secrets are rejected",
   "events-subscribe-result-shape": "events/subscribe returns id and refreshBefore",
@@ -81,6 +82,7 @@ const TITLES: Record<EventsCheckId, string> = {
   "events-delivery-content-type": "Deliveries are application/json",
   "events-delivery-body-size": "Delivery bodies are at most 256 KiB",
   "events-unsubscribe-twice": "A second unsubscribe returns an empty result or NotFound",
+  "events-push-delivery": "A triggered event is delivered over push",
   "events-push-heartbeat": "Push streams send heartbeats (30 s cadence)",
   "chatgpt-readiness-webhook-listed": "At least one event lists webhook delivery",
   "chatgpt-readiness-protocol-version": "ChatGPT accepts the negotiated protocol version",
@@ -99,7 +101,12 @@ function strengthFor(id: EventsCheckId, profile: EventsProfileId): EventsCheckSt
   }
 }
 
-const DEFAULT_CHECKS = EVENTS_CHECK_IDS.filter((id) => id !== "events-push-heartbeat");
+const DEFAULT_CHECKS = EVENTS_CHECK_IDS.filter(
+  (id) =>
+    id !== "events-push-heartbeat" &&
+    id !== "events-poll-delivery" &&
+    id !== "events-push-delivery"
+);
 
 function requiredMissing(
   descriptor: EventDescriptorWire,

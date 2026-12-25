@@ -1,0 +1,329 @@
+/**
+ * Trigger grouping, action preview, and trigger-safety execution for Events
+ * conformance.
+ *
+ * Modes that target the same event name, subscription arguments, and trigger
+ * configuration share one trigger group and fire at most once per run.
+ * Following the Events tool journal pattern, every trigger attempt is recorded
+ * before sending; if the response is lost or an error is thrown, the attempt is
+ * marked `"uncertain"` and NEVER repeated automatically. Credentials (URL
+ * paths/queries, custom headers) are never placed into previews, journals, or
+ * error messages.
+ */
+
+import { canonicalJson } from "../contract/canonical.js";
+import type { DeliveryMode } from "../events/profiles.js";
+import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
+import type {
+  EventsConformanceActionPreview,
+  EventsConformanceTargets,
+  EventsConformanceTrigger,
+  EventsConformanceTriggerJournalEntry,
+} from "./types.js";
+
+const DEFAULT_TRIGGER_URL_TIMEOUT_MS = 10_000;
+
+export type ResolvedConformanceTrigger =
+  | EventsConformanceTrigger
+  | {
+      kind: "callback";
+      fn: (eventName: string, args: Record<string, unknown>) => Promise<void>;
+    };
+
+export interface TriggerGroupInput {
+  mode: DeliveryMode;
+  eventName: string;
+  arguments: Record<string, unknown>;
+  trigger?: ResolvedConformanceTrigger;
+}
+
+export interface PlannedTriggerGroup {
+  groupId: string;
+  canonicalKey: string;
+  modes: DeliveryMode[];
+  eventName: string;
+  arguments: Record<string, unknown>;
+  trigger: ResolvedConformanceTrigger;
+  label: string;
+}
+
+/** Origin only: paths and query strings may carry webhook/deploy tokens. */
+export function describeTriggerUrl(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).origin;
+  } catch {
+    return "(invalid URL)";
+  }
+}
+
+export function describeTriggerLabel(
+  trigger: ResolvedConformanceTrigger | undefined
+): string {
+  if (!trigger) return "No trigger";
+  switch (trigger.kind) {
+    case "wait":
+      return "Wait for real event";
+    case "tool":
+      return `Tool ${trigger.toolName}`;
+    case "url":
+      return `POST ${describeTriggerUrl(trigger.url)}`;
+    case "callback":
+      return "Custom trigger callback";
+  }
+}
+
+function canonicalTriggerValue(
+  trigger: ResolvedConformanceTrigger
+): Record<string, unknown> {
+  switch (trigger.kind) {
+    case "wait":
+      return { kind: "wait" };
+    case "tool":
+      return {
+        kind: "tool",
+        toolName: trigger.toolName,
+        arguments: trigger.arguments ?? {},
+      };
+    case "url": {
+      const normalizedHeaders: Record<string, string> = {};
+      for (const [key, value] of Object.entries(trigger.headers ?? {})) {
+        normalizedHeaders[key.toLowerCase()] = value;
+      }
+      return {
+        kind: "url",
+        url: trigger.url,
+        headers: normalizedHeaders,
+        body: trigger.body ?? null,
+      };
+    }
+    case "callback":
+      // Callbacks are compared by identity within one run; since `EventsConformanceConfig`
+      // carries a single `triggerEvent` callback, all modes using it share the same key.
+      return { kind: "callback" };
+  }
+}
+
+export function triggerGroupKey(
+  eventName: string,
+  args: Record<string, unknown>,
+  trigger: ResolvedConformanceTrigger
+): string {
+  return canonicalJson({
+    eventName,
+    arguments: args,
+    trigger: canonicalTriggerValue(trigger),
+  });
+}
+
+/** Group modes that have a trigger by canonical `(eventName, arguments, trigger)`. */
+export function planTriggerGroups(
+  inputs: readonly TriggerGroupInput[]
+): PlannedTriggerGroup[] {
+  const byKey = new Map<string, PlannedTriggerGroup>();
+  let index = 0;
+  for (const input of inputs) {
+    if (!input.trigger) continue;
+    const key = triggerGroupKey(input.eventName, input.arguments, input.trigger);
+    const existing = byKey.get(key);
+    if (existing) {
+      if (!existing.modes.includes(input.mode)) existing.modes.push(input.mode);
+      continue;
+    }
+    index += 1;
+    byKey.set(key, {
+      groupId: `trigger_${index}`,
+      canonicalKey: key,
+      modes: [input.mode],
+      eventName: input.eventName,
+      arguments: input.arguments,
+      trigger: input.trigger,
+      label: describeTriggerLabel(input.trigger),
+    });
+  }
+  return [...byKey.values()];
+}
+
+/**
+ * Pure preview of outgoing actions for UI and CLI before a run starts:
+ * shows which modes share an action and how many requests the run will send.
+ */
+export function previewEventsConformanceActions(
+  targets: EventsConformanceTargets,
+  fallbackCallback = false
+): { actions: EventsConformanceActionPreview[]; outgoingCallCount: number } {
+  const inputs: TriggerGroupInput[] = [];
+  const modes: DeliveryMode[] = ["webhook", "poll", "push"];
+  const untriggered: EventsConformanceActionPreview[] = [];
+  for (const mode of modes) {
+    const target = targets[mode];
+    if (!target) continue;
+    const trigger: ResolvedConformanceTrigger | undefined =
+      target.trigger ??
+      (fallbackCallback
+        ? { kind: "callback", fn: async () => undefined }
+        : undefined);
+    if (!trigger) {
+      untriggered.push({
+        groupId: `none_${mode}`,
+        modes: [mode],
+        eventName: target.eventName,
+        triggerKind: "none",
+        label: "No trigger configured",
+        sendsRequest: false,
+      });
+      continue;
+    }
+    inputs.push({
+      mode,
+      eventName: target.eventName,
+      arguments: target.arguments ?? {},
+      trigger,
+    });
+  }
+  const planned = planTriggerGroups(inputs);
+  const actions: EventsConformanceActionPreview[] = [
+    ...planned.map((group) => ({
+      groupId: group.groupId,
+      modes: group.modes,
+      eventName: group.eventName,
+      triggerKind: group.trigger.kind,
+      label: group.label,
+      sendsRequest: group.trigger.kind !== "wait",
+    })),
+    ...untriggered,
+  ];
+  const outgoingCallCount = actions.filter((a) => a.sendsRequest).length;
+  return { actions, outgoingCallCount };
+}
+
+function describeFetchError(error: unknown, timeoutMs: number): string {
+  if (error instanceof Error && error.name === "AbortError") {
+    return "cancelled";
+  }
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return `timed out after ${timeoutMs}ms`;
+  }
+  const name = error instanceof Error ? error.name : "Error";
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code =
+    cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+      ? cause.code
+      : undefined;
+  return code ? `${name} (${code})` : name;
+}
+
+/**
+ * Execute one trigger group at most once, updating its journal entry before
+ * and after sending. Never retries on error or lost response.
+ */
+export async function executeConformanceTrigger(args: {
+  group: PlannedTriggerGroup;
+  entry: EventsConformanceTriggerJournalEntry;
+  manager: MCPClientManager;
+  serverId: string;
+  triggerFetch?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const { group, entry, manager, serverId, signal } = args;
+  if (group.trigger.kind === "wait") {
+    entry.status = "skipped_wait";
+    return;
+  }
+  if (signal?.aborted) {
+    entry.status = "cancelled";
+    return;
+  }
+  entry.startedAt = Date.now();
+  entry.status = "started";
+
+  try {
+    if (group.trigger.kind === "callback") {
+      await group.trigger.fn(group.eventName, group.arguments);
+      entry.status = "completed";
+      entry.finishedAt = Date.now();
+      return;
+    }
+    if (group.trigger.kind === "tool") {
+      const result = (await manager.executeTool(
+        serverId,
+        group.trigger.toolName,
+        (group.trigger.arguments ?? {}) as never
+      )) as { isError?: unknown };
+      entry.finishedAt = Date.now();
+      if (result?.isError === true) {
+        entry.status = "uncertain";
+        entry.note = `tool "${group.trigger.toolName}" returned isError: true`;
+        return;
+      }
+      entry.status = "completed";
+      return;
+    }
+    // kind === "url"
+    const parsedUrl = new URL(group.trigger.url);
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      entry.status = "uncertain";
+      entry.finishedAt = Date.now();
+      entry.note = `unsupported trigger URL protocol (${parsedUrl.protocol})`;
+      return;
+    }
+    if (parsedUrl.username || parsedUrl.password) {
+      entry.status = "uncertain";
+      entry.finishedAt = Date.now();
+      entry.note = "trigger URL must not contain credentials";
+      return;
+    }
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(group.trigger.headers ?? {})) {
+      headers.set(name, value);
+    }
+    const body =
+      group.trigger.body !== undefined
+        ? JSON.stringify(group.trigger.body)
+        : undefined;
+    if (body !== undefined && !headers.has("content-type")) {
+      headers.set("content-type", "application/json");
+    }
+    const timeoutMs = group.trigger.timeoutMs ?? DEFAULT_TRIGGER_URL_TIMEOUT_MS;
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const requestSignal = signal
+      ? AbortSignal.any([signal, timeoutSignal])
+      : timeoutSignal;
+    const doFetch = args.triggerFetch ?? fetch;
+    const response = await doFetch(parsedUrl.toString(), {
+      method: "POST",
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      redirect: "manual",
+      signal: requestSignal,
+    });
+    entry.finishedAt = Date.now();
+    await response.body?.cancel().then(
+      () => undefined,
+      () => undefined
+    );
+    if (response.status >= 300 && response.status < 400) {
+      entry.status = "uncertain";
+      entry.note = `POST ${parsedUrl.origin} returned HTTP ${response.status} (redirects are not followed)`;
+    } else if (!response.ok) {
+      entry.status = "uncertain";
+      entry.note = `POST ${parsedUrl.origin} returned HTTP ${response.status}`;
+    } else {
+      entry.status = "completed";
+    }
+  } catch (error) {
+    entry.finishedAt = Date.now();
+    if (signal?.aborted) {
+      entry.status = "cancelled";
+      entry.note = "cancelled while trigger was in flight; outcome unknown";
+      return;
+    }
+    entry.status = "uncertain";
+    entry.note =
+      group.trigger.kind === "url"
+        ? `POST ${describeTriggerUrl(group.trigger.url)} outcome unknown: ${describeFetchError(
+            error,
+            group.trigger.timeoutMs ?? DEFAULT_TRIGGER_URL_TIMEOUT_MS
+          )}`
+        : `trigger outcome unknown: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
