@@ -20,27 +20,35 @@ import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
 const CUSTOM_TOOL_VALUE = "__custom_tool__";
 
+export type PostControls = {
+  saved?: { version: string; hasBody: boolean };
+  loading: boolean;
+  remove: (version: string) => Promise<void>;
+};
+
 export function EventsModeTriggerFields({
+  post,
   mode,
   draft,
   serverTools,
   onChange,
 }: {
+  post?: PostControls;
   mode: DeliveryModeKey;
   draft: ModeDraft;
   serverTools: readonly Tool[];
   onChange: (patch: Partial<ModeDraft>) => void;
 }) {
   const selectedTool = useMemo(
-    () => serverTools.find((tool) => tool.name === draft.triggerToolName.trim()),
+    () =>
+      serverTools.find((tool) => tool.name === draft.triggerToolName.trim()),
     [serverTools, draft.triggerToolName],
   );
-  const [customToolMode, setCustomToolMode] = useState(
-    () =>
-      Boolean(
-        draft.triggerToolName.trim() &&
-          !serverTools.some((t) => t.name === draft.triggerToolName.trim()),
-      ),
+  const [customToolMode, setCustomToolMode] = useState(() =>
+    Boolean(
+      draft.triggerToolName.trim() &&
+      !serverTools.some((t) => t.name === draft.triggerToolName.trim()),
+    ),
   );
   const toolSelectValue = customToolMode
     ? CUSTOM_TOOL_VALUE
@@ -196,23 +204,91 @@ export function EventsModeTriggerFields({
 
       {draft.triggerKind === "url" && (
         <div className="space-y-2 pt-1">
-          <Input
-            placeholder="https://api.example.com/trigger-event"
-            value={draft.triggerUrl}
-            onChange={(e) => onChange({ triggerUrl: e.target.value })}
-            className="h-7 text-xs"
-          />
-          <SchemaOrJsonArgsField
-            label="POST JSON body"
-            valueJson={draft.triggerUrlBodyJson}
-            onChangeJson={(triggerUrlBodyJson) =>
-              onChange({ triggerUrlBodyJson })
-            }
-          />
+          {post?.loading ? (
+            <p className="text-xs">Loading saved trigger…</p>
+          ) : post?.saved && !draft.replacingPost ? (
+            <div className="space-y-1 text-xs">
+              <div>
+                POST URL <span aria-label="Saved URL">••••••••</span>
+              </div>
+              {post.saved.hasBody && (
+                <div>
+                  JSON body <span aria-label="Saved body">••••••••</span>
+                </div>
+              )}
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    onChange({
+                      replacingPost: post.saved?.version,
+                      triggerUrl: "",
+                      triggerUrlBodyJson: "",
+                    })
+                  }
+                >
+                  Replace
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    if (post.saved) void post.remove(post.saved.version);
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
+              <p className="text-muted-foreground">
+                Only you can use this saved trigger. Headers apply to this run
+                only.
+              </p>
+            </div>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">
+                {post
+                  ? "The URL and body are saved encrypted when you run this check. Headers apply to this run only."
+                  : "The URL, body and headers apply to this run only."}
+              </p>
+              {draft.replacingPost && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    onChange({
+                      replacingPost: undefined,
+                      triggerUrl: "",
+                      triggerUrlBodyJson: "",
+                    })
+                  }
+                >
+                  Cancel replacement
+                </Button>
+              )}
+              <Input
+                placeholder="https://api.example.com/trigger-event"
+                value={draft.triggerUrl}
+                onChange={(e) => onChange({ triggerUrl: e.target.value })}
+                className="h-7 text-xs"
+              />
+              <SchemaOrJsonArgsField
+                label="POST JSON body"
+                valueJson={draft.triggerUrlBodyJson}
+                onChangeJson={(triggerUrlBodyJson) =>
+                  onChange({ triggerUrlBodyJson })
+                }
+              />
+            </>
+          )}
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[11px] text-muted-foreground">
-                Custom headers (masked, never saved)
+                Custom headers (masked)
               </span>
               <Button
                 type="button"

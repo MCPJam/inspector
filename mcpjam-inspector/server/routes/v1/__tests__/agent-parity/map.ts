@@ -94,6 +94,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Private member-only Evals Preview authoring save; does not launch or adopt revisions into suites.",
   "testSuites:getTestIterationImportOrigin":
     "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
+  "conformancePosts:*":
+    "Personal hosted trigger settings. Agents provide their own POST input.",
+  "conformancePostsNode:*":
+    "Stores the signed-in user's POST credentials. Agents provide their own POST input.",
   "serverSkills:manualSkillReport":
     "Signed-in Preview run history for manual and Journey skills; this panel does not start a run.",
   "serverSkills:getEvalSkillEvidence":

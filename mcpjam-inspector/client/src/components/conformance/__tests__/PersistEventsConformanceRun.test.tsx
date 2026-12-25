@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import type { EventsConformanceResult } from "@mcpjam/sdk";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -21,8 +21,9 @@ import {
 } from "../events-conformance-draft";
 import { previewEventsConformanceActions } from "@mcpjam/sdk/browser";
 
-const { startRun, finalizeRun, cancelRun, upsertReport, toastError } =
+const { startRun, heartbeat, finalizeRun, cancelRun, upsertReport, toastError } =
   vi.hoisted(() => ({
+    heartbeat: vi.fn().mockResolvedValue({ ok: true }),
     startRun: vi.fn().mockResolvedValue({ runId: "run_events_1" }),
     finalizeRun: vi.fn().mockResolvedValue(undefined),
     cancelRun: vi.fn().mockResolvedValue({ cancelled: true, status: "cancelled" }),
@@ -35,6 +36,7 @@ vi.mock("@/lib/toast", () => ({ toast: { error: toastError } }));
 vi.mock("convex/react", () => ({
   useMutation: (ref: unknown) => {
     const name = typeof ref === "string" ? ref : getFunctionName(ref as never);
+    if (name === "conformanceRuns:heartbeat") return heartbeat;
     if (name === "conformanceRuns:startRun") return startRun;
     if (name === "conformanceRuns:finalizeRun") return finalizeRun;
     if (name === "conformanceRuns:cancelRun") return cancelRun;
@@ -92,6 +94,40 @@ describe("PersistEventsConformanceRun", () => {
     upsertReport.mockResolvedValue(undefined);
     finalizeRun.mockResolvedValue(undefined);
   });
+
+  it.each(["complete", "cancel", "unmount"])(
+    "heartbeats during an Events run and stops on %s",
+    async (end) => {
+      vi.useFakeTimers();
+      try {
+        const persisterRef: { current: EventsRunPersister | null } = { current: null };
+        const view = render(
+          <PersistEventsConformanceRun
+            persist={{ projectId: "proj_1" }}
+            server={httpServer()}
+            persisterRef={persisterRef}
+          />,
+        );
+        await act(async () => { await persisterRef.current!.start(); });
+        await vi.advanceTimersByTimeAsync(320_000);
+        expect(heartbeat).toHaveBeenCalledTimes(16);
+        expect(heartbeat).toHaveBeenCalledWith({ runId: "run_events_1" });
+        await act(async () => {
+          if (end === "complete") {
+            await persisterRef.current!.finish("run_events_1", "completed", passingEventsResult(), null);
+          } else if (end === "cancel") {
+            await persisterRef.current!.cancel("run_events_1");
+          } else {
+            view.unmount();
+          }
+        });
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(heartbeat).toHaveBeenCalledTimes(16);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("starts a durable events run, uploads running and completed reports, and finalizes", async () => {
     const onSavedRun = vi.fn();
@@ -211,6 +247,23 @@ describe("PersistEventsConformanceRun", () => {
 });
 
 describe("eventsInput persistence encoding", () => {
+  it("round trips separate inputs without headers or local consent", () => {
+    const trigger = {kind:"url" as const,url:"https://example.org/emit",urlBody:{token:"private-body"},headers:{Authorization:"secret-value"}};
+    const checkInputs = {
+      "events-delivery-signature":{ enabled:true, eventName:"order.created",trigger },
+      "events-delivery-content-type":{ enabled:true,eventName:"order.shipped",arguments:{id:1} },
+    };
+    const stored = encodeStoredProbes({eventsInput:{checkInputs}});
+    expect(JSON.stringify(stored)).not.toMatch(/secret-value|example.org|private-body/);
+    expect(decodeStoredProbes({ eventsInput: {
+      trigger: { kind: "url", url: "https://example.org/emit", urlBody: '{"token":"private-body"}' },
+    }})).toEqual({ eventsInput: { trigger: { kind: "url" } } });
+    expect(decodeStoredProbes(stored)).toMatchObject({eventsInput:{checkInputs:{
+      "events-delivery-signature": {eventName:"order.created",trigger:{kind:"url"}},
+      "events-delivery-content-type": {eventName:"order.shipped",arguments:{id:1}},
+    }}});
+  });
+
   it("round-trips per-mode triggers, delayMs, and waitForEventMs without custom headers", () => {
     const base = initialModesFromInput(false, undefined);
     const eventsInput = buildSavedEventsInput({
@@ -248,13 +301,20 @@ describe("eventsInput persistence encoding", () => {
           waitForEventMs: "60000",
         },
       },
-      publicOrigin: "https://example.ngrok.io",
-      parsedPort: 4321,
     });
 
-    const encoded = encodeStoredProbes({ eventsInput });
-    expect(JSON.stringify(encoded)).not.toContain("example.com/trigger");
-    expect(encoded.eventsInput?.modes?.poll?.trigger).not.toHaveProperty("urlBody");
+    expect(eventsInput.modes?.poll?.trigger).toEqual({ kind: "url", delayMs: 500 });
+    const encoded = encodeStoredProbes({
+      eventsInput: { ...eventsInput, publicOrigin: "https://old.example", listenPort: 4321 },
+    });
+    expect(encoded.eventsInput).not.toHaveProperty("publicOrigin");
+    expect(encoded.eventsInput).not.toHaveProperty("listenPort");
+    const legacy = decodeStoredProbes({
+      eventsInput: { publicOrigin: "https://old.example", listenPort: 4321 },
+    });
+    expect(legacy).toMatchObject({
+      eventsInput: { publicOrigin: "https://old.example", listenPort: 4321 },
+    });
     expect(encoded.eventsInput?.modes?.webhook?.arguments).toBe(
       '{"$locale":"en","repo":"mcpjam/inspector"}',
     );

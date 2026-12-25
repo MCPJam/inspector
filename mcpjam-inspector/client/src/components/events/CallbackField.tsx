@@ -7,7 +7,7 @@ import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { cn } from "@mcpjam/design-system/cn";
 import { copyToClipboard } from "@/lib/clipboard";
-import type { SubscribeForm } from "./use-subscribe-form";
+import type { CallbackForm } from "./use-callback-preference";
 
 const choices = [
   { kind: "local", label: "This machine", detail: "For servers that can reach this machine over HTTP." },
@@ -17,8 +17,10 @@ const choices = [
 export function CallbackField({
   form,
   localCallbackBase,
+  showWatchFlags = true,
 }: {
-  form: SubscribeForm;
+  form: CallbackForm;
+  showWatchFlags?: boolean;
   localCallbackBase?: string;
 }) {
   const id = useId();
@@ -121,7 +123,7 @@ export function CallbackField({
           </FieldError>
         </div>
       ) : null}
-      {!custom || base ? (
+      {showWatchFlags && (!custom || base) ? (
         <div className="space-y-0.5 text-[11px] text-muted-foreground">
           <p>CLI flags</p>
           <code className="break-all text-foreground">{cliFlags}</code>
