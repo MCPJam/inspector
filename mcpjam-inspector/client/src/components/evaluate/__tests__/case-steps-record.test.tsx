@@ -8,6 +8,7 @@ import {
   userEvent,
   waitFor,
 } from "@/test";
+import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import type { EvalCase, EvalSuite } from "@/components/evals/types";
 import type { EvalLiveChatPanelProps } from "@/components/evals/eval-live-chat-panel";
 import { renderUserContextText } from "@/shared/user-context-message";
@@ -211,6 +212,19 @@ describe("Record in the steps editor", () => {
     expect(props.onRunCase).not.toHaveBeenCalled();
     expect(state.update).not.toHaveBeenCalled();
     expect(state.create).not.toHaveBeenCalled();
+  });
+
+  it("locks the case while recording, without the managed-suite reason", async () => {
+    renderCase();
+    expect(
+      await screen.findByRole("button", { name: "Book the cheapest flight" }),
+    ).toBeInTheDocument();
+    await recordATurn();
+    expect(
+      screen.queryByRole("button", { name: "Book the cheapest flight" }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.queryByText(CI_OWNED_REASON_COPY)).toBeNull();
   });
 
   it("starts a Text visible check with the text of the element you clicked", async () => {

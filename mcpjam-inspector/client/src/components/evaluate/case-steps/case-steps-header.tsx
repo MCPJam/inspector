@@ -78,6 +78,7 @@ export function CaseHeader({
   dirty,
   saving,
   readOnly,
+  lockedReason,
   runDisabledReason,
   onDelete,
   onSave,
@@ -90,6 +91,8 @@ export function CaseHeader({
   dirty: boolean;
   saving: boolean;
   readOnly: boolean;
+  /** Why this case can't be edited here, shown under the title; null when it can. */
+  lockedReason: string | null;
   runDisabledReason: string | null;
   onDelete?: () => void;
   onSave: () => void;
@@ -198,6 +201,9 @@ export function CaseHeader({
           ) : null}
         </div>
       </div>
+      {lockedReason ? (
+        <p className="mt-0.5 text-xs text-muted-foreground">{lockedReason}</p>
+      ) : null}
     </div>
   );
 }
