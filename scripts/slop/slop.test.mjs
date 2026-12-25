@@ -247,6 +247,132 @@ describe("rules", () => {
     );
   });
 
+  it("counts direct runtime sonner imports in client files outside lib/toast.tsx", () => {
+    const runtimeImports = [
+      'import { toast } from "sonner";',
+      'import * as sonner from "sonner";',
+      'import "sonner";',
+      'export { toast } from "sonner";',
+      'const mod = await import("sonner");',
+      'const req = require("sonner");',
+      '// import { toast } from "sonner";',
+      'const hint = \'import { toast } from "sonner"\';',
+    ].join("\n");
+    assert.equal(
+      count(runtimeImports, "mcpjam-inspector/client/src/a.tsx")[
+        "client-sonner-import"
+      ],
+      6,
+    );
+    assert.equal(
+      count(runtimeImports, "mcpjam-inspector/client/src/lib/toast.tsx")[
+        "client-sonner-import"
+      ],
+      0,
+    );
+    assert.equal(
+      count(runtimeImports, "design-system/src/sonner.tsx")[
+        "client-sonner-import"
+      ],
+      0,
+    );
+
+    const typeOnlyAndWrapper = [
+      'import type { ExternalToast } from "sonner";',
+      'import { type ExternalToast } from "sonner";',
+      'export type { ExternalToast } from "sonner";',
+      'export { type ExternalToast } from "sonner";',
+      'import { toast } from "@/lib/toast";',
+    ].join("\n");
+    assert.equal(
+      count(typeOnlyAndWrapper, "mcpjam-inspector/client/src/a.tsx")[
+        "client-sonner-import"
+      ],
+      0,
+    );
+  });
+
+  it("counts raw error.message display in client UI outside central error modules", () => {
+    const sample = [
+      'toast.error(err.message);',
+      'toast.error(error instanceof Error ? error.message : "Fallback");',
+      'toast.error(`Failed: ${e.message}`);',
+      'const view = <p>{error.message}</p>;',
+      'toast.error("Couldn\'t save the key. Try again.");',
+      'const clean = <p>{item.message}</p>;',
+    ].join("\n");
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/Foo.tsx")[
+        "client-raw-error-display"
+      ],
+      4,
+    );
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/ui/error-card.tsx")[
+        "client-raw-error-display"
+      ],
+      0,
+    );
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/lib/toast.tsx")[
+        "client-raw-error-display"
+      ],
+      0,
+    );
+  });
+
+  it("counts validation messages in toasts", () => {
+    const sample = [
+      'toast.error("Please enter a valid email address");',
+      'toast.error("Server URL is required");',
+      'toast.error("Client ID is required for pre-registered clients.");',
+      'toast.warning("Name must be at least 3 characters");',
+      'toast.error("Invalid URL format");',
+      'toast.error("Keep at least one check selected.");',
+      'toast.error("Authorization is required to continue.");',
+      'toast.error("Couldn\'t save the changes. Try again.");',
+    ].join("\n");
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/Foo.tsx")[
+        "client-validation-toast"
+      ],
+      6,
+    );
+  });
+
+  it("counts hand-built error boxes outside shared error components", () => {
+    const sample = [
+      'const a = <div role="alert">Bad</div>;',
+      'const a2 = <div role={"alert"}>Bad braced</div>;',
+      'const b = <div className="rounded border border-destructive/40 bg-destructive/10 p-3">Oops</div>;',
+      'const b2 = <div className={"bg-destructive/10 p-3"}>Oops braced</div>;',
+      'const c = <p className="bg-red-50 border-red-200">Oops</p>;',
+      'const dangerZone = <div className="rounded border border-destructive/40 p-4">Delete project</div>;',
+      'const d = <ErrorCard error={err} />;',
+      'const e = <FieldError>Enter a URL.</FieldError>;',
+      'const f = <Alert variant="destructive">Notice</Alert>;',
+      'const g = <div className="p-3">Normal</div>;',
+    ].join("\n");
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/Foo.tsx")[
+        "client-handbuilt-error-box"
+      ],
+      5,
+    );
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/ui/error-card.tsx")[
+        "client-handbuilt-error-box"
+      ],
+      0,
+    );
+    assert.equal(
+      count(sample, "mcpjam-inspector/client/src/components/ui/alert.tsx")[
+        "client-handbuilt-error-box"
+      ],
+      0,
+    );
+  });
+
   it("counts effects and timers only in executable code", () => {
     const path = "mcpjam-inspector/client/src/a.tsx";
     const commented = [

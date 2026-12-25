@@ -12,6 +12,13 @@
 
 import { parse, typescript, walk } from "./parse.mjs";
 import { extractUiStrings, isUiFile } from "./ui-strings.mjs";
+import {
+  countHandBuiltErrorBoxes,
+  countRawErrorMessageDisplay,
+  countValidationToasts,
+  isClientNonCentralErrorFile,
+  isClientNonCentralErrorTsx,
+} from "./error-rules.mjs";
 
 const SOURCE_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$/;
 
@@ -384,6 +391,75 @@ function countPaletteClasses(path, text) {
   return count;
 }
 
+const TOAST_WRAPPER_PATH = /^mcpjam-inspector\/client\/src\/lib\/toast\.tsx$/;
+
+const isClientNonToastWrapper = (path) =>
+  CLIENT_PATH.test(path) && !TOAST_WRAPPER_PATH.test(path);
+
+/**
+ * Runtime imports or re-exports of `"sonner"` outside `lib/toast.tsx`.
+ * Type-only imports (`import type { ExternalToast } from "sonner"`) are
+ * allowed because they emit no runtime call that bypasses `lib/toast.tsx`.
+ */
+function countDirectSonnerImports(path, text) {
+  const ts = typescript();
+  let count = 0;
+  walk(parse(path, text), (node) => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === "sonner"
+    ) {
+      const clause = node.importClause;
+      if (!clause) {
+        count += 1;
+        return;
+      }
+      if (clause.isTypeOnly) return;
+      if (
+        !clause.name &&
+        clause.namedBindings &&
+        ts.isNamedImports(clause.namedBindings) &&
+        clause.namedBindings.elements.length > 0 &&
+        clause.namedBindings.elements.every((el) => el.isTypeOnly)
+      ) {
+        return;
+      }
+      count += 1;
+      return;
+    }
+    if (
+      ts.isExportDeclaration(node) &&
+      !node.isTypeOnly &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === "sonner"
+    ) {
+      if (
+        node.exportClause &&
+        ts.isNamedExports(node.exportClause) &&
+        node.exportClause.elements.length > 0 &&
+        node.exportClause.elements.every((el) => el.isTypeOnly)
+      ) {
+        return;
+      }
+      count += 1;
+      return;
+    }
+    if (
+      ts.isCallExpression(node) &&
+      node.arguments.length === 1 &&
+      ts.isStringLiteral(node.arguments[0]) &&
+      node.arguments[0].text === "sonner" &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+    ) {
+      count += 1;
+    }
+  });
+  return count;
+}
+
 /** `<pre>` elements in a TSX file that print `JSON.stringify(...)` output. */
 function countJsonInPre(path, text) {
   const ts = typescript();
@@ -497,6 +573,34 @@ export const RULES = [
     appliesTo: (path) => CLIENT_PATH.test(path) && path.endsWith(".tsx"),
     fix: "Show JSON with `JsonEditor` from `@/components/ui/json-editor` (`viewOnly`, `collapsible`): it highlights, folds and truncates long values. See DESIGN.md, Showing JSON.",
     count: (text, path) => countJsonInPre(path, text),
+  },
+  {
+    id: "client-sonner-import",
+    label: 'direct `"sonner"` imports in the inspector client',
+    appliesTo: isClientNonToastWrapper,
+    fix: 'Import `toast` from `@/lib/toast` instead of `"sonner"` directly so error toasts keep copy support, support references, and consistent duration. Type-only imports (`import type { ExternalToast } from "sonner"`) are allowed.',
+    count: (text, path) => countDirectSonnerImports(path, text),
+  },
+  {
+    id: "client-raw-error-display",
+    label: "raw `error.message` displayed in inspector client UI",
+    appliesTo: isClientNonCentralErrorFile,
+    fix: "Never show raw `error.message` in the UI (DESIGN.md E1). Pass errors through `ErrorCard`, `describeError`, or the central error presentation module instead.",
+    count: (text, path) => countRawErrorMessageDisplay(path, text),
+  },
+  {
+    id: "client-validation-toast",
+    label: "input validation messages shown in `toast.error` / `toast.warning`",
+    appliesTo: isClientNonCentralErrorFile,
+    fix: "Validation never goes in a toast (DESIGN.md, Where the message goes). Render a `FieldError` adjacent to the control instead.",
+    count: (text, path) => countValidationToasts(path, text),
+  },
+  {
+    id: "client-handbuilt-error-box",
+    label: "hand-built error boxes or banners outside shared error components",
+    appliesTo: isClientNonCentralErrorTsx,
+    fix: "Use shared error components (`ErrorCard`, `FieldError`, `AppBanner`, `LimitNotice`, `PreflightNotice`) instead of hand-built `role=\"alert\"` or destructive-tinted native containers (DESIGN.md, Where the message goes).",
+    count: (text, path) => countHandBuiltErrorBoxes(path, text),
   },
   {
     id: "eslint-disable",
