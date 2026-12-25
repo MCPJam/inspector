@@ -165,20 +165,31 @@ type Open = NonNullable<BrowserFramesDeps["openUpstream"]>;
 
 // A stream watches one viewport. Switch only that subscription when
 // browserd reports another tab; reconnecting would give up the lease.
-export function desktopFrames(open: Open, upstream: Parameters<Open>[0]) {
+export function desktopFrames(
+  open: Open,
+  upstream: Parameters<Open>[0],
+  authorize: () => Promise<boolean>,
+) {
   let current = upstream.tabId;
   // Tab-local sequence numbers restart, but the reader lives for the socket.
   let seq = 0;
   let subscription: AbortController | undefined;
   const subscribe = async (tabId?: string) => {
+    const reconnect = !!subscription;
     subscription?.abort();
     subscription = new AbortController();
     const signal = AbortSignal.any([upstream.signal, subscription.signal]);
     try {
+      if (reconnect && !(await authorize()))
+        throw new Error("Desktop unavailable");
+      if (signal.aborted) return { ok: true as const };
       const result = await open({
         ...upstream,
         tabId,
         signal,
+        onRefresh: () => {
+          if (!signal.aborted) restart();
+        },
         onFrame: (frame) => {
           if (!signal.aborted) upstream.onFrame({ ...frame, seq: ++seq });
         },
@@ -192,17 +203,20 @@ export function desktopFrames(open: Open, upstream: Parameters<Open>[0]) {
       throw error;
     }
   };
+  function restart() {
+    void subscribe(current).then(
+      (result) => {
+        if (!result.ok) upstream.onEnd("unavailable");
+      },
+      () => upstream.onEnd("unavailable"),
+    );
+  }
   return {
     start: () => subscribe(current),
     follow: (id: string) => {
       if (upstream.signal.aborted || id === current) return;
       current = id;
-      void subscribe(id).then(
-        (result) => {
-          if (!result.ok) upstream.onEnd("unavailable");
-        },
-        () => upstream.onEnd("unavailable"),
-      );
+      restart();
     },
   };
 }

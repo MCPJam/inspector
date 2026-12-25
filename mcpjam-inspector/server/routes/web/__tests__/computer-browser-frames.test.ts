@@ -652,6 +652,10 @@ describe("browser frames socket — input on the socket", () => {
       f.upstreamCalls[1].onFrame({ ...frame, seq: 1 });
       expect(ws.sent.map((raw) => JSON.parse(String(raw)).frame?.seq).filter(Boolean)).toEqual([1, 2]);
       expect(held).toBe(true);
+      f.upstreamCalls[1].onRefresh?.();
+      f.upstreamCalls[1].onEnd("closed");
+      await vi.waitFor(() => expect(f.upstreamCalls[2]).toMatchObject({ holder, tabId: "second" }));
+      expect(held).toBe(true);
       await request(4, "resume");
       await request(5, "command");
       expect(calls.filter((path) => path === "/v1/pane-command")).toHaveLength(

@@ -130,7 +130,7 @@ export class DesktopViewer {
     });
   }
 
-  async client(initial: Scope = "status") {
+  async client(initial: Scope = "status", onRefresh?: () => void) {
     const { viewerUrl } = await this.grant(initial);
     return new BrowserdClient({
       baseUrl: viewerUrl,
@@ -150,20 +150,19 @@ export class DesktopViewer {
           const headers = new Headers(init?.headers);
           headers.delete("authorization");
           headers.set(tokenHeader, grant.access.pass);
+          const renewal = scope === "stream"
+            ? AbortSignal.timeout(Math.max(0, grant.access.refreshAt - Date.now()))
+            : undefined;
+          if (onRefresh) renewal?.addEventListener("abort", onRefresh, {
+            once: true,
+            signal: init?.signal ?? undefined,
+          });
           return fetch(grant.viewerUrl + url.pathname + url.search, {
             ...init,
             headers,
-            // End long reads at refresh so the relay reconnects through
-            // ownership validation and gets a fresh pass before expiry.
-            signal:
-              scope === "stream"
-                ? AbortSignal.any([
-                    ...(init?.signal ? [init.signal] : []),
-                    AbortSignal.timeout(
-                      Math.max(0, grant.access.refreshAt - Date.now()),
-                    ),
-                  ])
-                : init?.signal,
+            signal: renewal && init?.signal
+              ? AbortSignal.any([init.signal, renewal])
+              : renewal ?? init?.signal,
             redirect: "error",
           });
         };

@@ -141,6 +141,7 @@ export interface BrowserFramesDeps {
     codec?: "jpeg" | "h264";
     sharp?: boolean;
     signal: AbortSignal;
+    onRefresh?: () => void;
     /**
      * One frame, as the DAEMON produced it — raw JPEG bytes, not base64.
      *
@@ -238,7 +239,7 @@ export function createComputerBrowserFramesWsHandler(
     deps.openUpstream ??
     (async (args) =>
       (args.session instanceof DesktopViewer
-        ? await args.session.client("stream")
+        ? await args.session.client("stream", args.onRefresh)
         : new BrowserdClient({
             baseUrl: args.session.publicOrigin,
             bearer: args.session.browserdToken,
@@ -331,6 +332,7 @@ export function createComputerBrowserFramesWsHandler(
     let refusal: { code: number; reason: string } | null = null;
     let session: BrowserSessionRecord | DesktopViewer | null = null;
     let viewerId = "";
+    let authorize: (() => Promise<boolean>) | undefined;
     /** Did the DAEMON say it can encode? Resolved before the socket opens. */
     let videoAgreed = false;
     const openedAt = killGeneration;
@@ -368,6 +370,15 @@ export function createComputerBrowserFramesWsHandler(
           if (info.value.provider === "agent-sandbox") {
             if (info.value.browserSessionId === claims.sessionId && claims.computerId && claims.computerId === info.value.computerId)
               session = desktopViewer(info.value);
+            authorize = async () => {
+              const next = await sandboxInfo({ ...target, browserSessionId: claims.sessionId });
+              return next.ok && next.value.ownerUserId === claims.userId &&
+                next.value.projectId === claims.projectId &&
+                next.value.browserSessionId === claims.sessionId &&
+                next.value.computerId === info.value.computerId &&
+                next.value.providerComputerId === info.value.providerComputerId &&
+                next.value.pool === info.value.pool && !!desktopViewer(next.value);
+            };
             if (!session) refusal = { code: CLOSE_UNAUTHORIZED, reason: "invalid token" };
           } else {
             const options: { expectedBundleHash: string; expectedContextMode: "any" } = {
@@ -478,14 +489,10 @@ export function createComputerBrowserFramesWsHandler(
 
         let followTab: ((id: string) => void) | undefined;
         if (live instanceof DesktopViewer) {
-          control = new DesktopControl(
-            live,
-            () => {
-              detach();
-              ws.close(CLOSE_UNAVAILABLE, "control unavailable");
-            },
-            (id) => followTab?.(id),
-          );
+          control = new DesktopControl(live, () => {
+            detach();
+            ws.close(CLOSE_UNAVAILABLE, "control unavailable");
+          }, (id) => followTab?.(id));
         }
         input = createRelayInputForwarder({
           dispatch: async ({ tabId: messageTab, events }) => {
@@ -733,11 +740,9 @@ export function createComputerBrowserFramesWsHandler(
             }
           },
         };
-        const frames = control ? desktopFrames(openUpstream, upstream) : null;
+        const frames = authorize ? desktopFrames(openUpstream, upstream, authorize) : null;
         followTab = frames?.follow;
-        const started = await (
-          frames ? frames.start() : openUpstream(upstream)
-        ).catch((error: unknown) => ({
+        const started = await (frames ? frames.start() : openUpstream(upstream)).catch((error: unknown) => ({
           ok: false as const,
           status: 0,
           error: error instanceof Error ? error.message : String(error),
