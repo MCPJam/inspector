@@ -142,6 +142,7 @@ export const events3: EventsRuleCheck<Events3Observation> = {
   title: "A missing cursor means start from now",
   specLines: "680",
   modes: ["poll", "push", "webhook"],
+  usesReceiver: true,
   usesTrigger: true,
 
   async observe(ctx) {

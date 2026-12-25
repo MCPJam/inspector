@@ -107,6 +107,10 @@ const CONTEXT_EXCERPTS: Record<string, string> = {
     "Says which revision added or removed a feature; the model is about which checks apply, not a rule.",
   "task-lifecycle.json tasks.md":
     "The 2026-07-28 Tasks diagram, which states no MUST; TaskLifecycle.lean records this gap (TASK-A1).",
+  "events-1.json events.mdx 358":
+    "Says that only `notifications/events/terminated` ends a push subscription, which is what the check looks for.",
+  "events-3.json events.mdx 678":
+    "Defines `cursor: null` as start from now, which line 680 makes a missing cursor mean too.",
   "events-setup.json events.mdx 21":
     "Defines the extension for 2026-07-28 and later; the setup gate skips older revisions.",
   "events-setup.json events.mdx 165":

@@ -50,6 +50,7 @@ export const events4: EventsRuleCheck<Events4Observation> = {
   title: "A request with no cursor is accepted",
   specLines: "680",
   modes: ["poll", "push", "webhook"],
+  usesReceiver: true,
 
   async observe(ctx) {
     const legs: Events4Observation["legs"] = [];
