@@ -410,6 +410,8 @@ export function ProjectRunsTable({
             result: row.result,
             summary: row.summary ?? undefined,
             source: row.source ?? undefined,
+            launcher: row.launcher ?? undefined,
+            attribution: row.attribution ?? undefined,
             client: row.client ?? undefined,
             namedHostId: row.namedHostId ?? undefined,
             runGroupId: row.runGroupId ?? undefined,
@@ -1134,7 +1136,7 @@ export function ProjectRunsTable({
             <RunHistoryStat
               value={
                 new Set(
-                  filtered.map((row) => row.source ?? row.suiteSource ?? "ui"),
+                  filtered.map((row) => resolveRunOrigin(row) ?? "ui"),
                 ).size
               }
               label="platforms"

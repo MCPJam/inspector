@@ -49,6 +49,15 @@ const ALL_IDS: HostTemplateId[] = [
 ];
 
 describe("seedHostTemplate", () => {
+  it.each(["claude-ios", "claude-android"] as const)(
+    "keeps the %s template emulated",
+    (id) => {
+      const template = seedHostTemplate(id);
+      expect(template.hostStyle).toBe(id);
+      expect(template.harness).toBeUndefined();
+    }
+  );
+
   it.each([
     ["chatgpt-work", "chatgpt"],
     ["chatgpt-work-desktop", "chatgpt-desktop"],

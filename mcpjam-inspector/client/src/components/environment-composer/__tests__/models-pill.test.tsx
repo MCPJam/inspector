@@ -617,7 +617,7 @@ describe("ModelsPill on the one picker", () => {
     expect(screen.getByPlaceholderText("Search models")).toBeInTheDocument();
   });
 
-  it("applies the eval target workload: a tool-less model cannot be added", async () => {
+  it("only offers a model without tool support for removal from a saved selection", async () => {
     mockModels.availableModels = [
       ...DEFAULT_MODELS,
       {
@@ -632,15 +632,24 @@ describe("ModelsPill on the one picker", () => {
       },
     ];
     const user = userEvent.setup();
-    const onChange = renderPill({
+    const onChange = vi.fn();
+    const pill = (value: ModelSelection) => (
+      <ModelsPill projectId="proj-1" value={value} onChange={onChange} />
+    );
+    const { rerender } = render(
+      pill({
+        includeClientDefaults: true,
+        explicitTargets: [{ modelId: "openai/gpt-5.6-luna" }],
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Models" }));
+    await user.click(option("GPT-5.6 Luna"));
+    expect(onChange).toHaveBeenCalledWith({
       includeClientDefaults: true,
       explicitTargets: [],
     });
-    await user.click(screen.getByRole("button", { name: "Models" }));
-    const luna = option("GPT-5.6 Luna");
-    expect(luna).toHaveAttribute("aria-disabled", "true");
-    await user.click(luna);
-    expect(onChange).not.toHaveBeenCalled();
+    rerender(pill({ includeClientDefaults: true, explicitTargets: [] }));
+    expect(screen.queryByRole("option", { name: /Luna/ })).toBeNull();
   });
 });
 

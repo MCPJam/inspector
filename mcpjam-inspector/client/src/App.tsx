@@ -2,6 +2,7 @@ import {
   consumeCallbackProjectReturn,
   useCallbackProjectReturnRecovery,
 } from "./lib/callback-project-return";
+import { usePlanCheckoutReturn } from "@/hooks/usePlanCheckoutReturn";
 import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
@@ -47,7 +48,7 @@ import { TrialDecisionDialog } from "./components/billing/TrialDecisionDialog";
 import { ReturningGuestDialog } from "./components/auth/returning-guest-prompt";
 import { AnnouncementQueueProvider } from "./components/announcement-slot";
 import { StdioCommandApprovalDialog } from "./components/connection/StdioCommandApprovalDialog";
-import { AutoOAuthAuthorizationDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
+import { AutoOAuthAuthorizationDialog, PendingSignInDialog } from "./components/connection/AutoOAuthAuthorizationDialog";
 import { LauncherProjectChoiceDialog } from "./components/connection/LauncherProjectChoiceDialog";
 import { useLauncherAttach } from "./hooks/use-launcher-attach";
 import { isSignOutInProgress } from "./lib/auth/sign-out-latch";
@@ -3044,6 +3045,7 @@ export function HomeRoute() {
 export default function App() {
   const activeTab = useActiveTab();
   const currentOrgRoute = useCurrentOrgRoute();
+  usePlanCheckoutReturn(currentOrgRoute?.orgId ?? null);
   const billingLocation = useCurrentLocationParts();
   const navigate = useAppNavigate();
   const [hostsTabSelectedHostId, setHostsTabSelectedHostId] = useState<
@@ -7099,6 +7101,7 @@ export default function App() {
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
             <AutoOAuthAuthorizationDialog />
+            <PendingSignInDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
               isAuthenticated={isMemberAuthenticated}

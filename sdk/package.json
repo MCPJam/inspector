@@ -1,6 +1,6 @@
 {
   "name": "@mcpjam/sdk",
-  "version": "12.7.0",
+  "version": "12.9.1",
   "description": "MCP server unit testing, end to end (e2e) testing, and server evals",
   "type": "module",
   "main": "dist/index.js",
@@ -11,6 +11,11 @@
       "types": "./dist/platform-auth.d.ts",
       "import": "./dist/platform-auth.js",
       "default": "./dist/platform-auth.js"
+    },
+    "./internal/ai-sdk-warnings": {
+      "types": "./dist/internal/ai-sdk-warnings.d.ts",
+      "import": "./dist/internal/ai-sdk-warnings.js",
+      "default": "./dist/internal/ai-sdk-warnings.js"
     },
     "./internal/telemetry": {
       "types": "./dist/internal/telemetry.d.ts",

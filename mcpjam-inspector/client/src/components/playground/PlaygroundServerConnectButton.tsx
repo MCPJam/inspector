@@ -12,6 +12,16 @@ import { getConnectionStatusMeta } from "@/components/connection/server-card-uti
 import { SearchInput } from "@/components/ui/search-input";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import { track } from "@/lib/analytics";
+import {
+  canShowSignInDialog,
+  getPendingSignIn,
+  showSignInDialog,
+  usePendingSignIns,
+} from "@/lib/oauth/sign-in-claims";
+import {
+  showsSignInNotice,
+  signInProgressLabel,
+} from "@/lib/oauth/sign-in-pending-notice";
 import type { ServerFormData } from "@/shared/types";
 import type { ServerWithName } from "@/state/app-types";
 
@@ -29,6 +39,10 @@ interface PlaygroundServerConnectButtonProps {
   onPendingChange?: (pending: boolean) => void;
 }
 
+function isInBrowser(name: string): boolean {
+  return canShowSignInDialog(getPendingSignIn(name));
+}
+
 export function PlaygroundServerConnectButton({
   servers,
   catalogKnown,
@@ -44,7 +58,7 @@ export function PlaygroundServerConnectButton({
   const [pendingName, setPendingName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const inFlight = useRef(false);
+  const inFlight = useRef<{ name: string } | null>(null);
   const mounted = useRef(true);
   // The shared selection and pane overrides can change during the handshake.
   const latestOnConnected = useRef(onConnected);
@@ -59,10 +73,12 @@ export function PlaygroundServerConnectButton({
     };
   }, [onPendingChange]);
 
+  const pendingSignIn = usePendingSignIns();
   const names = Object.keys(servers).filter(
     (name) =>
       onAddServer ||
       name === pendingName ||
+      pendingSignIn(name) ||
       (servers[name].connectionStatus !== "connecting" &&
         servers[name].connectionStatus !== "oauth-flow"),
   );
@@ -81,10 +97,18 @@ export function PlaygroundServerConnectButton({
   }, [open, catalogKnown, names.length, onAddServer]);
 
   const connect = async (name: string) => {
-    if (inFlight.current || !ensureServersReady) return;
+    if (
+      !ensureServersReady ||
+      showSignInDialog(name, () => void connect(name))
+    ) {
+      return;
+    }
+    if (getPendingSignIn(name)) return;
+    if (inFlight.current && !isInBrowser(inFlight.current.name)) return;
     // The picker disables its server buttons during the handshake.
     searchRef.current?.focus();
-    inFlight.current = true;
+    const attempt = { name };
+    inFlight.current = attempt;
     setPendingName(name);
     setError(null);
     onPendingChange?.(true);
@@ -100,11 +124,15 @@ export function PlaygroundServerConnectButton({
       const reauth = result.reauthServerNames.includes(name);
       if (!ready && !reauth) undoChoice?.();
       if (!mounted.current) return;
+      if (ready) latestOnConnected.current?.(name);
+      // Another server was picked while this one waited in the browser.
+      if (inFlight.current !== attempt) return;
       if (ready) {
-        latestOnConnected.current?.(name);
         setOpen(false);
       } else if (reauth) {
-        setError(`${name} needs authorization. Click Connect to sign in.`);
+        // A sign-in that opened shows its own progress.
+        if (!getPendingSignIn(name))
+          setError(`${name} needs authorization. Click Connect to sign in.`);
       } else if (result.missingServerNames.includes(name)) {
         setError(
           onAddServer
@@ -118,31 +146,51 @@ export function PlaygroundServerConnectButton({
       }
     } catch {
       undoChoice?.();
-      if (mounted.current) {
+      if (mounted.current && inFlight.current === attempt) {
         setError(
           `Could not connect to ${name}. Check that the server is running and try again.`,
         );
       }
     } finally {
-      inFlight.current = false;
-      if (mounted.current) {
-        setPendingName(null);
-        onPendingChange?.(false);
+      if (inFlight.current === attempt) {
+        inFlight.current = null;
+        if (mounted.current) {
+          setPendingName(null);
+          onPendingChange?.(false);
+        }
       }
     }
   };
 
   const rows = names
     .filter((name) => name.toLowerCase().includes(query.trim().toLowerCase()))
-    .map((name) => ({
-      id: name,
-      name,
-      status:
-        pendingName === name
-          ? { label: "Connecting…", indicatorClassName: "bg-info" }
-          : getConnectionStatusMeta(servers[name].connectionStatus),
-      onConnect: ensureServersReady ? () => void connect(name) : undefined,
-    }));
+    .map((name) => {
+      const signIn = pendingSignIn(name);
+      return {
+        id: name,
+        name,
+        status:
+          signIn && signIn.phase !== "connecting"
+            ? {
+                label: signInProgressLabel(signIn),
+                indicatorClassName: "bg-pending",
+              }
+            : pendingName === name
+              ? { label: "Connecting…", indicatorClassName: "bg-info" }
+              : getConnectionStatusMeta(servers[name].connectionStatus),
+        onConnect: ensureServersReady ? () => void connect(name) : undefined,
+        // A sign-in waiting in the browser or another tab stays clickable to open its dialog.
+        disabled: signIn !== undefined && !canShowSignInDialog(signIn),
+      };
+    });
+  const connecting = names.filter((name) => {
+    const signIn = pendingSignIn(name);
+    if (canShowSignInDialog(signIn)) return false;
+    return name === pendingName || (signIn && showsSignInNotice(signIn));
+  });
+
+  // A sign-in waiting in the browser holds up only its own server.
+  const busy = pendingName !== null && !isInBrowser(pendingName);
 
   // A reconnect-only picker can stay open while its own attempt is pending.
   if (!onAddServer && !open && names.length === 0) return null;
@@ -198,7 +246,7 @@ export function PlaygroundServerConnectButton({
               <ServerPickerServerList
                 servers={rows}
                 catalogKnown={catalogKnown}
-                busy={pendingName !== null || !catalogKnown}
+                busy={busy || !catalogKnown}
                 onSelectServer={(name) => void connect(name)}
               />
             )}
@@ -210,21 +258,22 @@ export function PlaygroundServerConnectButton({
                 size="sm"
                 className="w-full justify-start"
                 onClick={addServer}
-                disabled={pendingName !== null || !catalogKnown}
+                disabled={busy || !catalogKnown}
               >
                 <Plus className="size-3.5" />
                 Add server
               </Button>
             </div>
           ) : null}
-          {pendingName && (
+          {connecting.map((name) => (
             <p
+              key={name}
               role="status"
               className="border-t border-border p-3 text-xs text-muted-foreground"
             >
-              Connecting to {pendingName}…
+              Connecting to {name}…
             </p>
-          )}
+          ))}
           {error && (
             <p
               role="alert"
