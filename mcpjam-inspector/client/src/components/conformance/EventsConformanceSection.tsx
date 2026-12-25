@@ -1,46 +1,43 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import type { Tool } from "@modelcontextprotocol/client";
+import { previewEventsConformanceActions } from "@mcpjam/sdk/browser";
+import type { EventsConformanceResult } from "@mcpjam/sdk";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   Play,
-  Plus,
   Square,
-  Trash2,
-  AlertTriangle,
   XCircle,
 } from "lucide-react";
-import type {
-  EventsConformanceResult,
-  EventsConformanceTargets,
-  EventsConformanceTrigger,
-} from "@mcpjam/sdk";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
+import { listTools } from "@/lib/apis/mcp-tools-api";
 import { runEventsConformanceApi } from "@/lib/apis/mcp-conformance-api";
 import type { EventsConformanceInput } from "@/shared/conformance-events-input";
+import type { EventDescriptorView } from "@/shared/events-api";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import {
   PersistEventsConformanceRun,
   type EventsRunPersister,
 } from "./PersistEventsConformanceRun";
 import {
+  buildEventsModeTargets,
+  buildPreviewModeTargets,
   buildSavedEventsInput,
   extractServerDeliveryModes,
-  formatOptionalJson,
   initialModesFromInput,
   MODE_LABELS,
-  parseJsonObject,
   resolveCompatibleDeliveryModes,
   type DeliveryModeKey,
-  type HeaderDraft,
   type ModeDraft,
-  type TriggerKind,
 } from "./events-conformance-draft";
+import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { VerdictBadge } from "./conformance-ui";
 
 export function EventsConformanceSection({
@@ -61,36 +58,19 @@ export function EventsConformanceSection({
   const [serverModes, setServerModes] = useState<DeliveryModeKey[] | null>(
     null,
   );
+  const [catalogEvents, setCatalogEvents] = useState<EventDescriptorView[]>([]);
+  const [serverTools, setServerTools] = useState<Tool[]>([]);
   const [profile, setProfile] = useState<"draft" | "beta" | "chatgpt">(
     savedInput?.profile ?? "draft",
   );
   const [modes, setModes] = useState<Record<DeliveryModeKey, ModeDraft>>(() =>
     initialModesFromInput(hosted, savedInput),
   );
-  const [triggerKind, setTriggerKind] = useState<TriggerKind>(
-    savedInput?.trigger?.kind ?? "wait",
-  );
-  const [triggerToolName, setTriggerToolName] = useState(
-    savedInput?.trigger?.toolName ?? "",
-  );
-  const [triggerToolArgsJson, setTriggerToolArgsJson] = useState(
-    formatOptionalJson(savedInput?.trigger?.toolArguments),
-  );
-  const [triggerUrl, setTriggerUrl] = useState(savedInput?.trigger?.url ?? "");
-  const [triggerUrlBodyJson, setTriggerUrlBodyJson] = useState(
-    formatOptionalJson(savedInput?.trigger?.urlBody),
-  );
-  const [triggerHeaders, setTriggerHeaders] = useState<HeaderDraft[]>([]);
   const [publicOrigin, setPublicOrigin] = useState(
     savedInput?.publicOrigin ?? "",
   );
   const [listenPort, setListenPort] = useState(
     savedInput?.listenPort !== undefined ? String(savedInput.listenPort) : "",
-  );
-  const [waitForEventMs, setWaitForEventMs] = useState(
-    savedInput?.waitForEventMs !== undefined
-      ? String(savedInput.waitForEventMs)
-      : "10000",
   );
 
   const [running, setRunning] = useState(false);
@@ -107,19 +87,9 @@ export function EventsConformanceSection({
     hydratedFromRef.current = savedInput;
     setProfile(savedInput.profile ?? "draft");
     setModes(initialModesFromInput(hosted, savedInput));
-    setTriggerKind(savedInput.trigger?.kind ?? "wait");
-    setTriggerToolName(savedInput.trigger?.toolName ?? "");
-    setTriggerToolArgsJson(formatOptionalJson(savedInput.trigger?.toolArguments));
-    setTriggerUrl(savedInput.trigger?.url ?? "");
-    setTriggerUrlBodyJson(formatOptionalJson(savedInput.trigger?.urlBody));
     setPublicOrigin(savedInput.publicOrigin ?? "");
     setListenPort(
       savedInput.listenPort !== undefined ? String(savedInput.listenPort) : "",
-    );
-    setWaitForEventMs(
-      savedInput.waitForEventMs !== undefined
-        ? String(savedInput.waitForEventMs)
-        : "10000",
     );
   }
 
@@ -133,7 +103,7 @@ export function EventsConformanceSection({
     if (next && catalogLoadedForRef.current !== serverName) {
       catalogLoadedForRef.current = serverName;
       void (async () => {
-        const allEvents: Array<{ delivery?: string[] }> = [];
+        const allEvents: EventDescriptorView[] = [];
         let support: { capability?: Record<string, unknown> } | undefined;
         let cursor: string | undefined;
         const seenCursors = new Set<string>();
@@ -150,6 +120,7 @@ export function EventsConformanceSection({
           seenCursors.add(catalog.nextCursor);
           cursor = catalog.nextCursor;
         }
+        setCatalogEvents(allEvents);
         const advertised = extractServerDeliveryModes({
           events: allEvents,
           support,
@@ -159,9 +130,24 @@ export function EventsConformanceSection({
         // Fall back to runtime/profile modes if catalog discovery fails.
         void err;
         if (catalogLoadedForRef.current === serverName) {
+          setCatalogEvents([]);
           setServerModes(null);
         }
       });
+
+      void listTools({ serverId: serverName })
+        .then((res) => {
+          if (catalogLoadedForRef.current === serverName) {
+            setServerTools(Array.isArray(res.tools) ? res.tools : []);
+          }
+        })
+        .catch((err: unknown) => {
+          // Tool picker falls back to a free-text input if tools/list fails.
+          void err;
+          if (catalogLoadedForRef.current === serverName) {
+            setServerTools([]);
+          }
+        });
     }
   };
 
@@ -185,15 +171,18 @@ export function EventsConformanceSection({
     [compatibleModes, modes],
   );
 
-  const triggerGroupCount = useMemo(() => {
-    if (triggerKind === "wait" || selectedModes.length === 0) return 0;
-    const keys = selectedModes.map((mode) => {
-      const { eventName, argumentsJson } = modes[mode];
-      const name = eventName.trim();
-      return name ? JSON.stringify([name, argumentsJson.trim()]) : mode;
+  const actionPreview = useMemo(() => {
+    const targets = buildPreviewModeTargets({
+      activeModes: selectedModes,
+      modes,
+      catalog: catalogEvents.length > 0 ? catalogEvents : undefined,
     });
-    return new Set(keys).size;
-  }, [modes, selectedModes, triggerKind]);
+    return previewEventsConformanceActions(
+      targets,
+      false,
+      catalogEvents.length > 0 ? catalogEvents : undefined,
+    );
+  }, [catalogEvents, modes, selectedModes]);
 
   const updateMode = (mode: DeliveryModeKey, patch: Partial<ModeDraft>) => {
     markDirty();
@@ -206,101 +195,55 @@ export function EventsConformanceSection({
 
   const handleRun = useCallback(async () => {
     setError(null);
-    let trigger: EventsConformanceTrigger;
-    if (triggerKind === "wait") {
-      trigger = { kind: "wait" };
-    } else if (triggerKind === "tool") {
-      if (!triggerToolName.trim()) {
-        setError("Enter an MCP tool name to call.");
-        return;
-      }
-      const parsedArgs = parseJsonObject(triggerToolArgsJson, "Tool arguments");
-      if (!parsedArgs.ok) {
-        setError(parsedArgs.error);
-        return;
-      }
-      trigger = {
-        kind: "tool",
-        toolName: triggerToolName.trim(),
-        ...(parsedArgs.value ? { arguments: parsedArgs.value } : {}),
-      };
-    } else {
-      if (!triggerUrl.trim()) {
-        setError("Enter an HTTP or HTTPS trigger URL.");
-        return;
-      }
-      const parsedBody = parseJsonObject(triggerUrlBodyJson, "Trigger body");
-      if (!parsedBody.ok) {
-        setError(parsedBody.error);
-        return;
-      }
-      const headers: Record<string, string> = {};
-      for (const h of triggerHeaders) {
-        if (h.key.trim()) headers[h.key.trim()] = h.value;
-      }
-      trigger = {
-        kind: "url",
-        url: triggerUrl.trim(),
-        ...(Object.keys(headers).length > 0 ? { headers } : {}),
-        ...(parsedBody.value ? { body: parsedBody.value } : {}),
-      };
-    }
-
-    const targets: EventsConformanceTargets = {};
-    for (const mode of selectedModes) {
-      const draft = modes[mode];
-      const parsedArgs = parseJsonObject(
-        draft.argumentsJson,
-        `${MODE_LABELS[mode]} arguments`,
+    if (selectedModes.length === 0) {
+      setError(
+        "Select at least one delivery mode before starting Events conformance.",
       );
-      if (!parsedArgs.ok) {
-        setError(parsedArgs.error);
-        return;
-      }
-      targets[mode] = {
-        eventName: draft.eventName.trim(),
-        ...(parsedArgs.value ? { arguments: parsedArgs.value } : {}),
-        trigger,
-      };
+      return;
     }
 
-    const waitMs = Number(waitForEventMs);
+    const built = buildEventsModeTargets({
+      activeModes: selectedModes,
+      modes,
+      catalog: catalogEvents.length > 0 ? catalogEvents : undefined,
+    });
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+
     const parsedPort = listenPort.trim() ? Number(listenPort.trim()) : undefined;
     if (
       !hosted &&
       parsedPort !== undefined &&
       (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535)
     ) {
-      setError("Local receiver port must be a whole number between 0 and 65535.");
+      setError(
+        "Local receiver port must be a whole number between 0 and 65535. Update it before starting.",
+      );
       return;
     }
+
     const controller = new AbortController();
     abortRef.current = controller;
     onSaveInput?.(
       buildSavedEventsInput({
         profile,
         modes,
-        triggerKind,
-        triggerToolName,
-        triggerToolArgsJson,
-        triggerUrl,
-        triggerUrlBodyJson,
         publicOrigin,
         parsedPort,
-        waitMs,
       }),
     );
     setRunning(true);
     setResult(null);
-    const persistedRunId = await (persisterRef.current?.start() ?? Promise.resolve(null));
+    const persistedRunId = await (persisterRef.current?.start() ??
+      Promise.resolve(null));
     try {
       const response = await runEventsConformanceApi(serverName, {
         profile,
         modes: selectedModes,
-        ...(Object.keys(targets).length > 0 ? { targets } : {}),
-        ...(Number.isFinite(waitMs) && waitMs > 0
-          ? { waitForEventMs: Math.round(waitMs) }
-          : {}),
+        targets: built.targets,
+        waitForEventMs: built.maxWaitMs,
         ...(!hosted && publicOrigin.trim()
           ? { publicOrigin: publicOrigin.trim() }
           : {}),
@@ -338,6 +281,7 @@ export function EventsConformanceSection({
       abortRef.current = null;
     }
   }, [
+    catalogEvents,
     hosted,
     listenPort,
     modes,
@@ -346,13 +290,6 @@ export function EventsConformanceSection({
     publicOrigin,
     selectedModes,
     serverName,
-    triggerHeaders,
-    triggerKind,
-    triggerToolArgsJson,
-    triggerToolName,
-    triggerUrl,
-    triggerUrlBodyJson,
-    waitForEventMs,
   ]);
 
   const badge = running ? (
@@ -389,7 +326,7 @@ export function EventsConformanceSection({
         onClick={handleToggleExpanded}
         className="flex w-full items-center justify-between gap-3 text-left"
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex min-w-0 items-center gap-2">
           {expanded ? (
             <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
           ) : (
@@ -407,7 +344,7 @@ export function EventsConformanceSection({
 
       {expanded && (
         <div className="mt-3 space-y-4 pl-6">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-xs">
               <span className="font-medium text-foreground">Profile</span>
               <select
@@ -422,18 +359,6 @@ export function EventsConformanceSection({
                 <option value="beta">Beta</option>
                 <option value="chatgpt">ChatGPT (webhook only)</option>
               </select>
-            </label>
-
-            <label className="space-y-1 text-xs">
-              <span className="font-medium text-foreground">Delivery timeout (ms)</span>
-              <Input
-                value={waitForEventMs}
-                onChange={(e) => {
-                  markDirty();
-                  setWaitForEventMs(e.target.value);
-                }}
-                className="h-8 text-xs"
-              />
             </label>
 
             <div className="space-y-1 text-xs">
@@ -470,8 +395,8 @@ export function EventsConformanceSection({
           <div className="space-y-2">
             <div className="text-xs font-medium text-foreground">
               {showModePicker
-                ? "Delivery modes and event targets"
-                : "Event target"}
+                ? "Delivery checks, event targets, and triggers"
+                : "Delivery check, event target, and trigger"}
             </div>
             {compatibleModes.length === 0 ? (
               <p className="text-xs text-muted-foreground">
@@ -479,231 +404,75 @@ export function EventsConformanceSection({
                 profiles or enable a mode the server supports.
               </p>
             ) : (
-              <div className="grid grid-cols-1 gap-2">
-                {compatibleModes.map((mode) => {
-                  const draft = modes[mode];
-                  const active = !showModePicker || draft.enabled;
-                  return (
-                    <div
-                      key={mode}
-                      className="rounded-md border border-border bg-card p-2.5 text-xs"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        {showModePicker ? (
-                          <label className="flex items-center gap-1.5 font-medium text-card-foreground">
-                            <input
-                              type="checkbox"
-                              checked={draft.enabled}
-                              onChange={(e) =>
-                                updateMode(mode, { enabled: e.target.checked })
-                              }
-                            />
-                            {MODE_LABELS[mode]}
-                          </label>
-                        ) : (
-                          <span
-                            className="font-medium text-card-foreground"
-                            data-testid="conformance-events-auto-mode"
-                          >
-                            {MODE_LABELS[mode]}
-                          </span>
-                        )}
-                        {active && (
-                          <>
-                            <Input
-                              placeholder="Event name (optional; auto-selects from catalog)"
-                              value={draft.eventName}
-                              onChange={(e) =>
-                                updateMode(mode, { eventName: e.target.value })
-                              }
-                              className="h-7 flex-1 min-w-[180px] text-xs"
-                            />
-                            <Input
-                              placeholder='Args JSON e.g. {"document_id":"doc-1"}'
-                              value={draft.argumentsJson}
-                              onChange={(e) =>
-                                updateMode(mode, {
-                                  argumentsJson: e.target.value,
-                                })
-                              }
-                              className="h-7 flex-1 min-w-[180px] font-mono text-xs"
-                            />
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2 rounded-md border border-border bg-card p-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium text-card-foreground">Trigger mode</span>
-              <div className="flex gap-1">
-                {(["wait", "tool", "url"] as const).map((kind) => (
-                  <Button
-                    key={kind}
-                    type="button"
-                    size="sm"
-                    variant={triggerKind === kind ? "default" : "outline"}
-                    className="h-7 px-2 text-xs"
-                    onClick={() => {
-                      markDirty();
-                      setTriggerKind(kind);
-                    }}
-                  >
-                    {kind === "wait"
-                      ? "Wait for external event"
-                      : kind === "tool"
-                        ? "Call MCP tool"
-                        : "HTTP POST"}
-                  </Button>
+              <div className="grid grid-cols-1 gap-2.5">
+                {compatibleModes.map((mode) => (
+                  <EventsModeCheckCard
+                    key={mode}
+                    mode={mode}
+                    draft={modes[mode]}
+                    showModePicker={showModePicker}
+                    catalogEvents={catalogEvents}
+                    serverTools={serverTools}
+                    onChange={(patch) => updateMode(mode, patch)}
+                  />
                 ))}
               </div>
-            </div>
-
-            {triggerKind === "wait" && (
-              <p className="text-muted-foreground">
-                No request is sent. Trigger the event externally while the run watches each selected mode.
-              </p>
-            )}
-
-            {triggerKind === "tool" && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <Input
-                  placeholder="MCP tool name"
-                  value={triggerToolName}
-                  onChange={(e) => {
-                    markDirty();
-                    setTriggerToolName(e.target.value);
-                  }}
-                  className="h-8 text-xs"
-                />
-                <Input
-                  placeholder='Tool arguments JSON e.g. {"name":"comment.created"}'
-                  value={triggerToolArgsJson}
-                  onChange={(e) => {
-                    markDirty();
-                    setTriggerToolArgsJson(e.target.value);
-                  }}
-                  className="h-8 font-mono text-xs"
-                />
-              </div>
-            )}
-
-            {triggerKind === "url" && (
-              <div className="space-y-2">
-                <Input
-                  placeholder="https://example.com/trigger"
-                  value={triggerUrl}
-                  onChange={(e) => {
-                    markDirty();
-                    setTriggerUrl(e.target.value);
-                  }}
-                  className="h-8 text-xs"
-                />
-                <Input
-                  placeholder='Optional JSON body e.g. {"event":"comment.created"}'
-                  value={triggerUrlBodyJson}
-                  onChange={(e) => {
-                    markDirty();
-                    setTriggerUrlBodyJson(e.target.value);
-                  }}
-                  className="h-8 font-mono text-xs"
-                />
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">
-                      Custom headers (masked, never saved)
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-6 px-2 text-xs"
-                      onClick={() =>
-                        setTriggerHeaders((prev) => [
-                          ...prev,
-                          { id: String(Date.now()), key: "", value: "" },
-                        ])
-                      }
-                    >
-                      <Plus className="mr-1 h-3 w-3" />
-                      Add header
-                    </Button>
-                  </div>
-                  {triggerHeaders.map((header) => (
-                    <div key={header.id} className="flex items-center gap-1.5">
-                      <Input
-                        placeholder="Header name"
-                        value={header.key}
-                        onChange={(e) =>
-                          setTriggerHeaders((prev) =>
-                            prev.map((h) =>
-                              h.id === header.id ? { ...h, key: e.target.value } : h,
-                            ),
-                          )
-                        }
-                        className="h-7 flex-1 text-xs"
-                      />
-                      <Input
-                        type="password"
-                        placeholder="Value"
-                        value={header.value}
-                        onChange={(e) =>
-                          setTriggerHeaders((prev) =>
-                            prev.map((h) =>
-                              h.id === header.id ? { ...h, value: e.target.value } : h,
-                            ),
-                          )
-                        }
-                        className="h-7 flex-1 text-xs"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 w-7 p-0"
-                        onClick={() =>
-                          setTriggerHeaders((prev) =>
-                            prev.filter((h) => h.id !== header.id),
-                          )
-                        }
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            {running ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleStop}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {running ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleStop}
+                >
+                  <Square className="mr-1.5 h-3.5 w-3.5" />
+                  Stop Events run
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleRun}
+                  disabled={selectedModes.length === 0}
+                >
+                  <Play className="mr-1.5 h-3.5 w-3.5" />
+                  Run Events conformance
+                </Button>
+              )}
+              <span
+                className="text-xs text-muted-foreground"
+                data-testid="conformance-events-trigger-preview"
               >
-                <Square className="mr-1.5 h-3.5 w-3.5" />
-                Stop Events run
-              </Button>
-            ) : (
-              <Button type="button" size="sm" onClick={handleRun}>
-                <Play className="mr-1.5 h-3.5 w-3.5" />
-                Run Events conformance
-              </Button>
+                {selectedModes.length} mode{selectedModes.length === 1 ? "" : "s"} selected
+                {actionPreview.outgoingCallCount === 0
+                  ? ", 0 trigger requests"
+                  : `, ${actionPreview.outgoingCallCount} trigger action${actionPreview.outgoingCallCount === 1 ? "" : "s"}`}
+              </span>
+            </div>
+
+            {actionPreview.actions.length > 0 && (
+              <div
+                className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
+                data-testid="conformance-events-action-list"
+              >
+                {actionPreview.actions.map((action) => (
+                  <span
+                    key={action.groupId}
+                    className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
+                  >
+                    {action.modes.map((m) => MODE_LABELS[m]).join(" + ")}:{" "}
+                    <span className="font-mono text-foreground">
+                      {action.eventName || "auto"}
+                    </span>{" "}
+                    — {action.label}
+                  </span>
+                ))}
+              </div>
             )}
-            <span className="text-xs text-muted-foreground">
-              {selectedModes.length} mode{selectedModes.length === 1 ? "" : "s"} selected
-              {triggerKind === "wait"
-                ? ", 0 trigger requests"
-                : `, up to ${triggerGroupCount} trigger action${triggerGroupCount === 1 ? "" : "s"}`}
-            </span>
           </div>
 
           {error && (
@@ -716,12 +485,15 @@ export function EventsConformanceSection({
             <div className="space-y-2" data-testid="conformance-events-results">
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span>
-                  Profile: <strong className="text-foreground">{result.profile}</strong>
+                  Profile:{" "}
+                  <strong className="text-foreground">{result.profile}</strong>
                 </span>
                 {result.protocolVersion && (
                   <span>
                     Protocol:{" "}
-                    <strong className="text-foreground">{result.protocolVersion}</strong>
+                    <strong className="text-foreground">
+                      {result.protocolVersion}
+                    </strong>
                   </span>
                 )}
                 <span>
