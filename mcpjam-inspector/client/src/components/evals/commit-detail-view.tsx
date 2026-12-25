@@ -1,3 +1,4 @@
+import { HistoryAccessBlocked } from "@/components/billing/HistoryAccessNotice";
 import { useSelectedRun } from "./use-selected-run";
 import { useState, useMemo } from "react";
 import { GitBranch, GitCommit, Clock, Loader2 } from "lucide-react";
@@ -235,6 +236,9 @@ function CommitSuiteRunDetail({
       </div>
     );
   }
+
+  if (selectedRun.isHistoryLimited)
+    return <HistoryAccessBlocked surface="evals" />;
 
   if (!run)
     return (

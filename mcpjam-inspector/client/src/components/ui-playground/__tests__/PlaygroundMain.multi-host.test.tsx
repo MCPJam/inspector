@@ -208,7 +208,8 @@ vi.mock("@/hooks/use-playground-hidden-environment", () => ({
   }),
 }));
 
-vi.mock("convex/react", () => ({
+vi.mock("convex/react", async () =>
+  (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   // useChatSession resolves the Convex client to submit elicitation answers
   // straight to the rendezvous table (the blocked replica isn't addressable).
   useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }) }),

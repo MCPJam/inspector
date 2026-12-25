@@ -268,6 +268,20 @@ describe("traced watches", () => {
     expect(reportCaught).toHaveBeenCalledOnce();
     expect(signOut).not.toHaveBeenCalled();
   });
+  it("does not report a read outside the Free plan's history window", () => {
+    const f = fixture();
+    f.client.watchQuery(query).onUpdate(() => {});
+    f.set(undefined, new ConvexError({ code: "HISTORY_ACCESS_LIMITED" }));
+    f.update();
+    expect(reportCaught).not.toHaveBeenCalled();
+    f.set(
+      undefined,
+      new ConvexError({ context: { code: "HISTORY_ACCESS_LIMITED" } }),
+    );
+    f.update();
+    expect(reportCaught).toHaveBeenCalledTimes(1);
+  });
+
   it("does not report a run or suite the user deleted", () => {
     const f = fixture();
     const deleted = new ConvexError({

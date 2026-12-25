@@ -2,7 +2,7 @@ import { useEffect, type Dispatch, type SetStateAction } from "react";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
 import { useMrtrElicitationStore } from "@/stores/mrtr-elicitation-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import {
   render,
   screen,
@@ -13,7 +13,10 @@ import {
 } from "@testing-library/react";
 import { PlaygroundMain } from "../PlaygroundMain";
 import { toast } from "sonner";
+import { ConvexError } from "convex/values";
 import { WebApiError } from "@/lib/apis/web/base";
+import { setFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { HISTORY_ACCESS_EXPIRED_LINK_COPY } from "@/lib/billing-entitlements";
 import { track } from "@/lib/analytics";
 import { DEFAULT_CHAT_COMPOSER_PLACEHOLDER } from "@/components/chat-v2/shared/chat-helpers";
 import { OUT_OF_CREDITS_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
@@ -2331,6 +2334,101 @@ describe("PlaygroundMain", () => {
       expect(mockGetChatHistoryState).toHaveBeenCalledTimes(1);
       expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(2);
       invalidateChatHistoryPrefetch();
+    });
+
+    describe("a chat outside the Free plan's history window", () => {
+      const session = {
+        _id: "history-old",
+        chatSessionId: "chat-session-old",
+        firstMessagePreview: "Hello",
+        status: "active" as const,
+        directVisibility: "private" as const,
+        messageCount: 2,
+        version: 4,
+        startedAt: 1,
+        lastActivityAt: 1,
+        isPinned: false,
+        manualUnread: false,
+        isUnread: false,
+        messagesBlobUrl: "https://storage.test/blob",
+        resumeConfig: {},
+      };
+      const refusal = new ConvexError({ code: "HISTORY_ACCESS_LIMITED" });
+      const limited = new WebApiError(403, "HISTORY_ACCESS_LIMITED", "Limited");
+      const bridge = () =>
+        usePlaygroundChatHistoryBridgeStore.getState().bridge;
+      const openThread = async () => {
+        const view = render(<PlaygroundMain {...defaultProps} />);
+        await waitFor(() => expect(bridge()).not.toBe(null));
+        await act(async () => {
+          await Promise.resolve(bridge()?.onSelectThread(session));
+        });
+        return view;
+      };
+
+      let toastError: MockInstance<typeof toast.error>;
+
+      beforeEach(() => {
+        toastError = vi.spyOn(toast, "error");
+        mockConvexAuthState.isAuthenticated = true;
+        invalidateChatHistoryPrefetch();
+        setFreeHistoryAccessState({
+          organizationId: "org_free",
+          isLimited: true,
+        });
+      });
+      afterEach(() => {
+        toastError.mockRestore();
+        setFreeHistoryAccessState({ organizationId: null, isLimited: false });
+        invalidateChatHistoryPrefetch();
+      });
+
+      it("shows one upgrade notice when both the load and the subscription are refused", async () => {
+        mockReactiveHistoryState.session = refusal;
+        mockReactiveHistoryState.widgetSnapshots = refusal;
+        mockReadHistory.mockRejectedValueOnce(limited);
+        await openThread();
+
+        expect(toastError).toHaveBeenCalledTimes(1);
+        expect(toastError).toHaveBeenCalledWith(
+          HISTORY_ACCESS_EXPIRED_LINK_COPY,
+          { action: expect.objectContaining({ label: "Upgrade" }) },
+        );
+        expect(bridge()?.activeSessionId).toBeNull();
+      });
+
+      it("shows the upgrade notice when an open chat ages out", async () => {
+        mockReactiveHistoryState.session = { ...session };
+        mockReactiveHistoryState.widgetSnapshots = [];
+        mockReadHistory.mockResolvedValueOnce({
+          ok: true,
+          session,
+          widgetSnapshots: [],
+        });
+        const view = await openThread();
+        expect(bridge()?.activeSessionId).toBe("history-old");
+
+        mockReactiveHistoryState.session = refusal;
+        mockReactiveHistoryState.widgetSnapshots = refusal;
+        await act(async () => {
+          view.rerender(<PlaygroundMain {...defaultProps} />);
+        });
+
+        expect(toastError).toHaveBeenCalledTimes(1);
+        expect(toastError).toHaveBeenCalledWith(
+          HISTORY_ACCESS_EXPIRED_LINK_COPY,
+          { action: expect.objectContaining({ label: "Upgrade" }) },
+        );
+        expect(bridge()?.activeSessionId).toBeNull();
+      });
+
+      it("keeps the generic message for any other failed load", async () => {
+        mockReadHistory.mockRejectedValueOnce(new WebApiError(500, null, "x"));
+        await openThread();
+        expect(toastError).toHaveBeenCalledExactlyOnceWith(
+          "Failed to load chat history.",
+        );
+      });
     });
 
     it("keeps active playground thread visibility in sync after sharing", async () => {

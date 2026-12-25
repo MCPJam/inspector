@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { ConvexError } from "convex/values";
 import type { CommitGroup, EvalSuiteRun } from "../types";
+
+const runRead = vi.hoisted(() => ({ error: null as Error | null }));
 
 vi.mock("convex/react", () => ({
   useQuery: vi.fn(() => ({
@@ -11,7 +14,10 @@ vi.mock("convex/react", () => ({
   // commit group's summary row.
   useQueries: (queries: { selectedRun?: { args: { runId: string } } }) =>
     queries.selectedRun
-      ? { selectedRun: makeRun({ _id: queries.selectedRun.args.runId }) }
+      ? {
+          selectedRun:
+            runRead.error ?? makeRun({ _id: queries.selectedRun.args.runId }),
+        }
       : {},
 }));
 
@@ -76,6 +82,36 @@ function makeCommitGroup(): CommitGroup {
 }
 
 describe("CommitDetailView", () => {
+  it.each([
+    [
+      "the upgrade card for a run outside the history window",
+      new ConvexError({ code: "HISTORY_ACCESS_LIMITED" }),
+      true,
+    ],
+    ["run unavailable for any other failure", new Error("Server Error"), false],
+  ])("shows %s", (_label, error, limited) => {
+    runRead.error = error;
+    try {
+      render(
+        <CommitDetailView
+          commitGroup={makeCommitGroup()}
+          route={{
+            type: "commit-detail",
+            commitSha: "abc1234567",
+            suite: "suite-1",
+            iteration: null,
+          }}
+        />,
+      );
+      expect(Boolean(screen.queryByTestId("history-access-blocked"))).toBe(
+        limited,
+      );
+      expect(Boolean(screen.queryByText("Run unavailable"))).toBe(!limited);
+    } finally {
+      runRead.error = null;
+    }
+  });
+
   it("does not auto-navigate when no suite is selected; prompts for sidebar selection", () => {
     render(
       <CommitDetailView
