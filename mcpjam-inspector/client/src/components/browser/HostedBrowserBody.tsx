@@ -10,7 +10,7 @@ import {
   noteWebmcpStats,
   useBrowserPageToolsStore,
 } from "@/stores/browser-page-tools-store";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { PaneMessage } from "@/components/computer/PaneMessage";
@@ -69,6 +69,7 @@ import {
   type MintBrowserToken,
 } from "@/lib/hosted-browser/client";
 import { PausablePane } from "@/components/browser/PausedPaneOverlay";
+import { browserUnavailableMessage } from "@/lib/hosted-browser/browser-unavailable";
 import { usePaneFrame } from "@/components/browser/usePaneFrame";
 import {
   usePausedPane,
@@ -152,6 +153,7 @@ export function HostedBrowserBody({
   hostId = null,
   active = true,
   allowProfileSave = true,
+  idlePlaceholder,
 }: {
   projectId: string | null;
   /** Durable logical browser session, when this pane belongs to a chat. */
@@ -178,6 +180,8 @@ export function HostedBrowserBody({
    * become a profile that acts as the person in their other chats.
    */
   allowProfileSave?: boolean;
+  /** Shown instead of the "Open the browser" offer while none is running. */
+  idlePlaceholder?: ReactNode;
 }) {
   const workspaceEnabled = useBrowserWorkspaceEnabled();
   const [session, setSession] = useState<Session | null>(null);
@@ -204,6 +208,12 @@ export function HostedBrowserBody({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState<string | null>(null);
+  /**
+   * The mint said this session has no box (`browser_unavailable`). Nothing
+   * starts one by being asked again, so the idle poll stops until the pane is
+   * opened or remounted.
+   */
+  const noBoxRef = useRef(false);
   /** Bumped to re-open the frame socket after it was refused. */
   const [streamAttempt, setStreamAttempt] = useState(0);
   /** The desktop's idle window, for the paused overlay's copy. */
@@ -313,6 +323,7 @@ export function HostedBrowserBody({
     setError(null);
     setNotice(null);
     setUnavailable(null);
+    noBoxRef.current = false;
     tokenRetriesRef.current = 0;
     // Detaching ends this viewer, never the human's control. Expiry parks.
     return () => {
@@ -387,11 +398,17 @@ export function HostedBrowserBody({
         if (!next.desktopControl) setHolding(next.yours);
         setUnavailable(null);
         setError(null);
+        noBoxRef.current = false;
         return true;
       } catch (cause) {
         if (generation.current !== mine || readSerial.current !== serial)
           return false;
-        if (cause instanceof HostedBrowserError && cause.status === 409) {
+        const noBox = browserUnavailableMessage(cause) !== null;
+        if (noBox) noBoxRef.current = true;
+        if (
+          noBox ||
+          (cause instanceof HostedBrowserError && cause.status === 409)
+        ) {
           // No browser on this computer yet — an offer, not a failure.
           setHolding(false);
           setLease({ state: "free" });
@@ -443,7 +460,7 @@ export function HostedBrowserBody({
     let retryMs = 2_000;
     const poll = async () => {
       if (document.visibilityState === "visible") await refresh();
-      if (!cancelled && !session) {
+      if (!cancelled && !session && !noBoxRef.current) {
         timer = setTimeout(() => void poll(), retryMs);
         retryMs = Math.min(retryMs * 2, 30_000);
       }
@@ -629,6 +646,7 @@ export function HostedBrowserBody({
         </PaneMessage>
       );
     }
+    if (!session && idlePlaceholder) return idlePlaceholder;
     if (!session) {
       return (
         <PaneMessage dashed>
