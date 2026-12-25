@@ -1455,6 +1455,7 @@ function MCPAppsRendererSurfaceAttempt({
   }, [effectiveDisplayMode, requestedDisplayMode, setDisplayMode, fullscreenDismissal.collapsed]);
 
   const [isReady, setIsReady] = useState(false);
+  const [recoveryGeneration, setRecoveryGeneration] = useState(0);
   const [reinitCount, setReinitCount] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   useInitialRenderOutcome(isReady, loadError !== null, onInitialRenderOutcome);
@@ -4141,6 +4142,9 @@ function MCPAppsRendererSurfaceAttempt({
   useEffect(() => {
     const bridge = bridgeRef.current;
     if (!bridge || !isReady) return;
+    // AppBridge sends the notification without awaiting the transport.
+    // Keep the previous context until admission resumes on the live frame.
+    if (!sandboxRef.current || sandboxRef.current.blocked?.()) return;
     // `bridge.setHostContext` updates the AppBridge's cached
     // `_hostContext` AND emits `ui/notifications/host-context-changed`
     // to the View. Matrix gate: Microsoft 365 Copilot does not
@@ -4164,7 +4168,16 @@ function MCPAppsRendererSurfaceAttempt({
       )
     );
     bridgeHostContextRef.current = hostContext;
-  }, [hostContext, isReady]);
+  }, [hostContext, isReady, recoveryGeneration]);
+
+  const reportHostRecovery = host.services.reportRecovery;
+  const handleReportRecovery = useCallback<NonNullable<typeof reportHostRecovery>>(
+    (outcome) => {
+      if (outcome === "approved") setRecoveryGeneration((n) => n + 1);
+      reportHostRecovery?.(outcome);
+    },
+    [reportHostRecovery],
+  );
 
   const handleCspViolation = useCallback(
     (event: MessageEvent) => {
@@ -4703,7 +4716,7 @@ function MCPAppsRendererSurfaceAttempt({
       onRetryAdmission={retryAdmission}
       viewAdmission={host.services.prepareSandboxView ? {
         retrying,
-        reportRecovery: host.services.reportRecovery,
+        reportRecovery: handleReportRecovery,
         services: host.services,
         request: {
           source: sandboxSource, sourceReceipt,
