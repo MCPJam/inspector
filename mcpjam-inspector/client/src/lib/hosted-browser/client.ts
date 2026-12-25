@@ -58,6 +58,7 @@ export interface HostedBrowserLease {
 }
 
 export interface HostedBrowserSession {
+  viewOnly?: boolean;
   bootId: string;
   contextMode: "persistent" | "ephemeral";
   lease: HostedBrowserLease;

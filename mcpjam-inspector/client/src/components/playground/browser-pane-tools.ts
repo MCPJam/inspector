@@ -98,6 +98,7 @@ export function catalogBrowserPaneTools(args: {
 
   if (!args.page?.ok) return browser;
 
+  const viewOnly = args.page.viewOnly;
   const page = mintPageToolsForPane(args.page.tools).map((tool): BrowserPaneTool => {
     const blocking = tool.diagnostics.find((d) => d.blocking);
     const note = tool.diagnostics.find((d) => !d.blocking);
@@ -112,8 +113,8 @@ export function catalogBrowserPaneTools(args: {
       frameId: tool.frameId,
       readOnlyClaim: tool.annotations?.readOnly === true,
       isMainFrame: tool.isMainFrame,
-      blocking: Boolean(blocking),
-      blockingMessage: blocking?.message,
+      blocking: viewOnly || Boolean(blocking),
+      blockingMessage: viewOnly ? "This desktop is view only." : blocking?.message,
       note: note?.message,
     };
   });
