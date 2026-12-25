@@ -814,4 +814,38 @@ describe("a run cancelled during a write", () => {
       within(screen.getByRole("dialog")).getByText("Running again can repeat create_item."),
     ).toBeVisible();
   });
+
+  it("shows commit SHA and branch as plain text in run detail for a laptop run with no repository URL", () => {
+    render(
+      <EvaluateRunPage
+        run={makeRun({
+          _id: "laptop-detail",
+          source: "cli",
+          ciMetadata: {
+            commitSha: "feef84af500322d5c79e9591c1fd6ee106dbbe2a",
+            branch: "qa/laptop",
+          },
+        })}
+        hostNamesById={new Map([["host-1", "Claude"]])}
+        otherRuns={[]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+        suiteName="Echo"
+      >
+        <div />
+      </EvaluateRunPage>,
+    );
+    const gitBadge = within(screen.getByTestId("evaluate-run-git"));
+    expect(gitBadge.getByText("feef84a")).toBeVisible();
+    expect(gitBadge.getByText("feef84a")).toHaveAttribute(
+      "title",
+      "feef84af500322d5c79e9591c1fd6ee106dbbe2a",
+    );
+    expect(gitBadge.getByText("qa/laptop")).toBeVisible();
+    expect(gitBadge.getByText("qa/laptop")).toHaveAttribute(
+      "title",
+      "qa/laptop",
+    );
+    expect(gitBadge.queryByRole("link")).toBeNull();
+  });
 });

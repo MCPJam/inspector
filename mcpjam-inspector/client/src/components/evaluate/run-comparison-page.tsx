@@ -21,6 +21,7 @@ import type { RunMetricsByRun } from "../evals/run-metrics";
 import type { EvalSuiteRun, EvalSuiteRunListItem } from "../evals/types";
 import { RunContextChip } from "../evals/run-context-chip";
 import {
+  RunBranchCell,
   RunCommitCell,
   RunPlatformBadge,
   readRunGitMetadata,
@@ -131,6 +132,7 @@ function LaneRow({
         <div className="flex items-center gap-2">
           <RunPlatformBadge run={row.run} neutral />
           {git?.commitSha ? <RunCommitCell git={git} /> : null}
+          {git?.branch ? <RunBranchCell git={git} /> : null}
         </div>
       </td>
       <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
