@@ -392,7 +392,7 @@ describe("PlanLimitDialog", () => {
     const href = decodeURIComponent(mail.getAttribute("href") ?? "");
     expect(href).toContain("mailto:dana@acme.test");
     expect(href).toContain("Acme Robotics");
-    expect(href).toContain("Organizations, then Billing");
+    expect(href).toContain("then select Plans");
     // Says what it does. It opens a draft; it does not send anything.
     expect(mail).toHaveTextContent(/Request upgrade/);
     expect(screen.getByText(/Opens a draft to Dana Ruiz/)).toBeInTheDocument();

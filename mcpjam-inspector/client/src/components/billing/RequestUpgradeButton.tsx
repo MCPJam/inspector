@@ -13,8 +13,11 @@ export interface UpgradeRequestRecipient {
  */
 export type UpgradeRequestAction = "upgrade" | "buyCredits" | "arrangeCredits";
 
+/** A limit wall, or the Plans page where a non-owner asks without one. */
+export type UpgradeRequestOrigin = UpgradeOrigin | "plans";
+
 /** What stopped the requester, in the upgrade request, by the wall they hit. */
-const UPGRADE_REQUEST_REASON: Record<UpgradeOrigin, string> = {
+const UPGRADE_REQUEST_REASON: Record<UpgradeRequestOrigin, string> = {
   credits:
     "Our organization has run out of MCPJam credits, so we can't continue testing until credits reset or we upgrade.",
   evals:
@@ -23,6 +26,8 @@ const UPGRADE_REQUEST_REASON: Record<UpgradeOrigin, string> = {
     "Our organization has used its free native harness turns on MCPJam, so our clients can't run on their native harnesses until we upgrade.",
   sidebar:
     "I'd like our organization on a paid MCPJam plan, so our credits roll over and we can top up when we run low.",
+  plans:
+    "I'd like our organization on a higher MCPJam plan, and only owners can change it.",
 };
 
 /** Ends "…with the steps to", under the request button. */
@@ -40,7 +45,7 @@ export function buildUpgradeRequestMail(params: {
   recipients: UpgradeRequestRecipient[];
   organizationName: string;
   teamName: string;
-  origin: UpgradeOrigin;
+  origin: UpgradeRequestOrigin;
   requestAction?: UpgradeRequestAction;
   /** The refusal's own recovery link, handed on so the owner can open it. */
   link?: string;
@@ -87,12 +92,12 @@ export function buildUpgradeRequestMail(params: {
   }[requestAction];
   const steps = {
     upgrade: [
-      "1. Open MCPJam, go to Organizations, then Billing.",
+      "1. Open MCPJam, go to your organization's settings, then select Plans.",
       `2. Under the ${teamName} plan, pick Annual or Monthly.`,
       "3. Click Upgrade and finish checkout with Stripe.",
     ],
     buyCredits: [
-      "1. Open MCPJam, go to Organizations, then Billing.",
+      "1. Open MCPJam, go to your organization's settings, then select Usage & billing.",
       "2. Under Credits, click Buy credits.",
       "3. Choose an amount and finish checkout with Stripe.",
     ],
@@ -130,12 +135,13 @@ interface RequestUpgradeButtonProps {
   recipients: UpgradeRequestRecipient[];
   organizationName: string;
   teamName: string;
-  origin: UpgradeOrigin;
+  origin: UpgradeRequestOrigin;
   limitKind: string;
   requestAction?: UpgradeRequestAction;
   link?: string;
   organizationId?: string | null;
   engagementContext?: CreditEngagementContext;
+  location?: string;
   /** The person asked an owner; the limit dialog records it as their next step. */
   onRequested?: () => void;
 }
@@ -164,6 +170,7 @@ export function RequestUpgradeButton({
   link,
   organizationId,
   engagementContext,
+  location = "plan_limit_dialog",
   onRequested,
 }: RequestUpgradeButtonProps) {
   const href = buildUpgradeRequestMail({
@@ -192,7 +199,7 @@ export function RequestUpgradeButton({
             track("plan_limit_upgrade_requested", {
               ...engagementContext,
               outcome: "email_draft_requested",
-              location: "plan_limit_dialog",
+              location,
               limit_kind: limitKind,
               origin,
               organization_id: organizationId,
