@@ -104,7 +104,7 @@ A hosted run started from the CLI uses the same models and credits as one starte
 
     - **Inside `EvalSuite` / `EvalTest`:** The runner's `mcpjam/` inference resolves credentials in order: explicit `mcpjamAuth` or `apiKey` on the runner, then an explicit `mcpjam.apiKey` or `mcpjamAuth` on the run, then `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`. An `mcpjam/` judge does not receive the run's credential or saved login; it uses its own `apiKey`, then `MCPJAM_API_KEY`.
     - **Standalone `HostRunner`:** Calls outside a suite or test never read the saved CLI login and require an explicit `mcpjamAuth` or `apiKey`, or `MCPJAM_API_KEY`.
-    - **Billing vs. server auth:** `mcpjam/` inference spends the run organization's MCPJam credits, not a server credential. Server credentials come from what you pass to `MCPClientManager`.
+    - **Billing vs. server auth:** `mcpjam/` inference spends the run organization's MCPJam credits, except when the runner has its own `apiKey` or `mcpjamAuth`. Then that credential's organization pays. Server credentials come from what you pass to `MCPClientManager`.
 
     See [LLM providers](/sdk/reference/llm-providers) and [eval identity](/cli/local-evals#eval-identity-and-local-data).
   </Tab>
