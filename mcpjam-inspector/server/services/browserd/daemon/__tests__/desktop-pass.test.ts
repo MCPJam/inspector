@@ -71,7 +71,10 @@ it("binds the pass to the local desktop and route", async () => {
   }
   expect(
     (await a.handle(request(pass({ scope: "vnc" }), "/v1/vnc"))).body,
-  ).toEqual({ ok: true, bootId: "boot" });
+  ).toEqual({ ok: true, bootId: "boot", expiresAt: (now + 300) * 1000 });
+  const expiry = vi.fn();
+  a.authorize(request(pass({ scope: "stream" }), "/v1/frames"), expiry);
+  expect(expiry).toHaveBeenCalledWith((now + 300) * 1000);
 });
 it("rejects invalid signatures, claims, validity windows and static tokens", () => {
   const a = handler();

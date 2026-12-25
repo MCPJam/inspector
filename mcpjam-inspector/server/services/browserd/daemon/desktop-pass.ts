@@ -1,6 +1,16 @@
 import { createPublicKey, verify } from "node:crypto";
+import type { ServerResponse } from "node:http";
 
-export type Credential = string | ((pass: string, path: string) => boolean);
+export function disconnectAtExpiry(res: ServerResponse) {
+  return (expiresAt: number) => {
+    const timer = setTimeout(() => res.destroy(), Math.max(0, expiresAt - Date.now()));
+    res.once("close", () => clearTimeout(timer));
+  };
+}
+
+export type Credential =
+  | string
+  | ((pass: string, path: string) => number | false);
 
 function scopeFor(path: string) {
   switch (path) {
@@ -44,7 +54,7 @@ export function desktopVerifier(env: NodeJS.ProcessEnv) {
   )
     throw new Error("Expected an RSA public key of at least 2048 bits");
 
-  return (pass: string, path: string): boolean => {
+  return (pass: string, path: string): number | false => {
     const scope = scopeFor(path);
     if (!scope || pass.length > 4096 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(pass))
       return false;
@@ -63,7 +73,7 @@ export function desktopVerifier(env: NodeJS.ProcessEnv) {
       const p = JSON.parse(Buffer.from(payload, "base64url").toString());
       const now = Math.floor(Date.now() / 1000);
       const skew = 5;
-      return (
+      const valid =
         h.alg === "RS256" &&
         h.kid === "desktop-access-1" &&
         h.crit === undefined &&
@@ -79,8 +89,8 @@ export function desktopVerifier(env: NodeJS.ProcessEnv) {
         p.exp > p.iat &&
         p.exp - p.iat <= 300 &&
         (p.nbf === undefined ||
-          (Number.isSafeInteger(p.nbf) && p.nbf <= now + skew))
-      );
+          (Number.isSafeInteger(p.nbf) && p.nbf <= now + skew));
+      return valid ? p.exp * 1000 : false;
     } catch {
       return false;
     }
