@@ -18,6 +18,7 @@ export function OrgProviderSetupNotice({
   disabled: boolean;
 }) {
   const manageModels = preflight.manageModels;
+  const needsCompatibleModel = preflight.hasIncompatibleOrgModels;
   return (
     <PreflightNotice
       tone="error"
@@ -35,9 +36,15 @@ export function OrgProviderSetupNotice({
       }
     >
       {manageModels ? (
-        <p className="font-semibold">{ORG_PROVIDER_SETUP_REQUIRED}</p>
+        <p className="font-semibold">
+          {needsCompatibleModel ? "Add an organization model with tool calling to run this suite." : ORG_PROVIDER_SETUP_REQUIRED}
+        </p>
       ) : (
-        <p>This suite needs an organization AI provider. Ask an organization admin to add one.</p>
+        <p>
+          {needsCompatibleModel
+            ? "None of the organization’s models can run this suite. Ask an organization admin to add a model with tool calling."
+            : "This suite needs an organization AI provider. Ask an organization admin to add one."}
+        </p>
       )}
     </PreflightNotice>
   );
