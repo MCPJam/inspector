@@ -378,4 +378,114 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     expect(preview.actions[1]?.modes).toEqual(["push"]);
     expect(preview.actions[1]?.sendsRequest).toBe(false);
   });
+
+  it("resolves auto-selected events before grouping in previewEventsConformanceActions and never merges unresolved modes", () => {
+    const sharedTrigger = {
+      kind: "tool" as const,
+      toolName: "publish_event",
+      arguments: { ok: true },
+    };
+
+    expect(() => previewEventsConformanceActions({
+      poll: { eventName: "a", trigger: { ...sharedTrigger, delayMs: 2 ** 31 } },
+    }, false)).toThrow(/delayMs/);
+    expect(previewEventsConformanceActions({
+      poll: { eventName: "", trigger: sharedTrigger },
+      push: { eventName: "__auto__:poll", trigger: sharedTrigger },
+    }, false).outgoingCallCount).toBe(2);
+
+    // Catalog where webhook auto-selects event A and poll auto-selects event B:
+    // preview MUST show 2 actions, never 1.
+    const distinctCatalog = [
+      { name: "webhook.only", delivery: ["webhook"] },
+      { name: "poll.only", delivery: ["poll"] },
+    ];
+    const distinctPreview = previewEventsConformanceActions(
+      {
+        webhook: { eventName: "", trigger: sharedTrigger },
+        poll: { eventName: "", trigger: sharedTrigger },
+      },
+      false,
+      distinctCatalog
+    );
+    expect(distinctPreview.outgoingCallCount).toBe(2);
+    expect(distinctPreview.actions).toHaveLength(2);
+    expect(distinctPreview.actions.map((a) => a.eventName).sort()).toEqual([
+      "poll.only",
+      "webhook.only",
+    ]);
+
+    // Catalog where both auto-select the SAME event: groups into 1 shared action.
+    const sharedCatalog = [
+      { name: "comment.created", delivery: ["webhook", "poll"] },
+    ];
+    const sharedPreview = previewEventsConformanceActions(
+      {
+        webhook: { eventName: "", trigger: sharedTrigger },
+        poll: { eventName: "", trigger: sharedTrigger },
+      },
+      false,
+      sharedCatalog
+    );
+    expect(sharedPreview.outgoingCallCount).toBe(1);
+    expect(sharedPreview.actions).toHaveLength(1);
+    expect(sharedPreview.actions[0]?.eventName).toBe("comment.created");
+
+    // Without catalog, unresolved auto-selected modes NEVER collapse into 1 action.
+    const unresolvedPreview = previewEventsConformanceActions({
+      webhook: { eventName: "", trigger: sharedTrigger },
+      poll: { eventName: "", trigger: sharedTrigger },
+    });
+    expect(unresolvedPreview.outgoingCallCount).toBe(2);
+    expect(unresolvedPreview.actions).toHaveLength(2);
+
+    // Differing pre-trigger delayMs splits into separate trigger groups.
+    const delayedPreview = previewEventsConformanceActions({
+      webhook: {
+        eventName: "comment.created",
+        trigger: { ...sharedTrigger, delayMs: 250 },
+      },
+      poll: {
+        eventName: "comment.created",
+        trigger: { ...sharedTrigger, delayMs: 1000 },
+      },
+    });
+    expect(delayedPreview.outgoingCallCount).toBe(2);
+    expect(delayedPreview.actions[0]?.label).toContain("after 250ms");
+    expect(delayedPreview.actions[1]?.label).toContain("after 1000ms");
+  });
+
+  it("delays tool trigger execution by delayMs and supports per-mode waitForEventMs", async () => {
+    const { manager } = await setup();
+    const start = Date.now();
+    const result = await runEventsConformance({
+      manager,
+      serverId: "srv",
+      profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-poll-delivery"],
+      waitForEventMs: 500,
+      targets: {
+        poll: {
+          eventName: "comment.created",
+          arguments: { document_id: "doc-1" },
+          trigger: {
+            kind: "tool",
+            toolName: "publish_event",
+            arguments: {
+              name: "comment.created",
+              data: { document_id: "doc-1", id: "delayed-1" },
+            },
+            delayMs: 120,
+          },
+          waitForEventMs: 4_000,
+        },
+      },
+    });
+
+    expect(Date.now() - start).toBeGreaterThanOrEqual(100);
+    expect(result.deliveries?.poll?.eventName).toBe("comment.created");
+    expect(
+      result.checks.find((c) => c.id === "events-poll-delivery")?.status
+    ).toBe("passed");
+  });
 });

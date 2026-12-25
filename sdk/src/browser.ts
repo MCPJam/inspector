@@ -1443,3 +1443,16 @@ export {
 
 // Server feature model for the server canvas (KES-886). Browser-safe.
 export * from "./server-features/index.js";
+
+// Pure Events conformance action preview & auto-selection (browser-safe).
+export {
+  previewEventsConformanceActions,
+  resolveAutoEventForMode,
+  type EventsCatalogEntryLike,
+} from "./events-conformance/triggers.js";
+export type {
+  EventsConformanceActionPreview,
+  EventsConformanceModeTarget,
+  EventsConformanceTargets,
+  EventsConformanceTrigger,
+} from "./events-conformance/types.js";

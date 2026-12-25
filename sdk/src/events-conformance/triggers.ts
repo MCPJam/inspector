@@ -14,6 +14,7 @@
 import { canonicalJson } from "../contract/canonical.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
+import { sleepWithSignal } from "./delivery-watchers.js";
 import type {
   EventsConformanceActionPreview,
   EventsConformanceTargets,
@@ -35,6 +36,8 @@ export interface TriggerGroupInput {
   eventName: string;
   arguments: Record<string, unknown>;
   trigger?: ResolvedConformanceTrigger;
+  /** Optional grouping key override so unresolved auto-selected modes never collapse into one group. */
+  groupingEventKey?: string;
 }
 
 export interface PlannedTriggerGroup {
@@ -56,6 +59,46 @@ export function describeTriggerUrl(rawUrl: string): string {
   }
 }
 
+export interface EventsCatalogEntryLike {
+  name: string;
+  delivery?: readonly string[];
+  inputSchema?: { required?: unknown };
+}
+
+function missingRequiredArgs(
+  descriptor: EventsCatalogEntryLike,
+  args: Record<string, unknown> | undefined
+): string[] {
+  const required = descriptor.inputSchema?.required;
+  if (!Array.isArray(required)) return [];
+  return required.filter(
+    (key): key is string =>
+      typeof key === "string" && (args === undefined || !(key in args))
+  );
+}
+
+/**
+ * Shared auto-selection rule used by both preview and execution so they always
+ * pick the exact same event descriptor for a mode when no event name is set.
+ */
+export function resolveAutoEventForMode<T extends EventsCatalogEntryLike>(
+  descriptors: readonly T[],
+  mode: DeliveryMode,
+  explicitArgs?: Record<string, unknown>,
+  eventArguments?: Record<string, Record<string, unknown>>
+): T | undefined {
+  const offersMode = (d: T) =>
+    Array.isArray(d.delivery) && d.delivery.includes(mode);
+  return (
+    descriptors.find(
+      (d) =>
+        offersMode(d) &&
+        missingRequiredArgs(d, explicitArgs ?? eventArguments?.[d.name])
+          .length === 0
+    ) ?? descriptors.find(offersMode)
+  );
+}
+
 export function describeTriggerLabel(
   trigger: ResolvedConformanceTrigger | undefined
 ): string {
@@ -63,18 +106,38 @@ export function describeTriggerLabel(
   switch (trigger.kind) {
     case "wait":
       return "Wait for real event";
-    case "tool":
-      return `Tool ${trigger.toolName}`;
-    case "url":
-      return `POST ${describeTriggerUrl(trigger.url)}`;
+    case "tool": {
+      const delay =
+        trigger.delayMs && trigger.delayMs > 0
+          ? ` (after ${trigger.delayMs}ms)`
+          : "";
+      return `Tool ${trigger.toolName}${delay}`;
+    }
+    case "url": {
+      const delay =
+        trigger.delayMs && trigger.delayMs > 0
+          ? ` (after ${trigger.delayMs}ms)`
+          : "";
+      return `POST ${describeTriggerUrl(trigger.url)}${delay}`;
+    }
     case "callback":
       return "Custom trigger callback";
   }
 }
 
+function checkedDelay(trigger: ResolvedConformanceTrigger): number {
+  if (trigger.kind !== "tool" && trigger.kind !== "url") return 0;
+  const delay = trigger.delayMs ?? 0;
+  if (!Number.isSafeInteger(delay) || delay < 0 || delay > 300_000) {
+    throw new RangeError("Trigger delayMs must be an integer from 0 to 300000.");
+  }
+  return delay;
+}
+
 function canonicalTriggerValue(
   trigger: ResolvedConformanceTrigger
 ): Record<string, unknown> {
+  checkedDelay(trigger);
   switch (trigger.kind) {
     case "wait":
       return { kind: "wait" };
@@ -83,6 +146,7 @@ function canonicalTriggerValue(
         kind: "tool",
         toolName: trigger.toolName,
         arguments: trigger.arguments ?? {},
+        delayMs: trigger.delayMs ?? 0,
       };
     case "url": {
       const normalizedHeaders: Record<string, string> = {};
@@ -94,6 +158,7 @@ function canonicalTriggerValue(
         url: trigger.url,
         headers: normalizedHeaders,
         body: trigger.body ?? null,
+        delayMs: trigger.delayMs ?? 0,
       };
     }
     case "callback":
@@ -123,7 +188,14 @@ export function planTriggerGroups(
   let index = 0;
   for (const input of inputs) {
     if (!input.trigger) continue;
-    const key = triggerGroupKey(input.eventName, input.arguments, input.trigger);
+    const resolvedKey = triggerGroupKey(
+      input.eventName,
+      input.arguments,
+      input.trigger
+    );
+    const key = input.groupingEventKey === undefined
+      ? resolvedKey
+      : canonicalJson({ unresolved: input.groupingEventKey, resolvedKey });
     const existing = byKey.get(key);
     if (existing) {
       if (!existing.modes.includes(input.mode)) existing.modes.push(input.mode);
@@ -145,11 +217,14 @@ export function planTriggerGroups(
 
 /**
  * Pure preview of outgoing actions for UI and CLI before a run starts:
- * shows which modes share an action and how many requests the run will send.
+ * resolves auto-selected events first using the same rule as execution, and
+ * never merges unresolved auto-selected modes into one action.
  */
 export function previewEventsConformanceActions(
   targets: EventsConformanceTargets,
-  fallbackCallback = false
+  fallbackCallback = false,
+  catalog?: readonly EventsCatalogEntryLike[],
+  eventArguments?: Record<string, Record<string, unknown>>
 ): { actions: EventsConformanceActionPreview[]; outgoingCallCount: number } {
   const inputs: TriggerGroupInput[] = [];
   const modes: DeliveryMode[] = ["webhook", "poll", "push"];
@@ -157,6 +232,21 @@ export function previewEventsConformanceActions(
   for (const mode of modes) {
     const target = targets[mode];
     if (!target) continue;
+    const trimmedName = target.eventName.trim();
+    const resolvedEventName =
+      trimmedName ||
+      (catalog
+        ? resolveAutoEventForMode(
+            catalog,
+            mode,
+            target.arguments,
+            eventArguments
+          )?.name ?? ""
+        : "");
+    const resolvedArguments =
+      target.arguments ??
+      (resolvedEventName ? eventArguments?.[resolvedEventName] : undefined) ??
+      {};
     const trigger: ResolvedConformanceTrigger | undefined =
       target.trigger ??
       (fallbackCallback
@@ -166,7 +256,7 @@ export function previewEventsConformanceActions(
       untriggered.push({
         groupId: `none_${mode}`,
         modes: [mode],
-        eventName: target.eventName,
+        eventName: resolvedEventName,
         triggerKind: "none",
         label: "No trigger configured",
         sendsRequest: false,
@@ -175,9 +265,10 @@ export function previewEventsConformanceActions(
     }
     inputs.push({
       mode,
-      eventName: target.eventName,
-      arguments: target.arguments ?? {},
+      eventName: resolvedEventName,
+      arguments: resolvedArguments,
       trigger,
+      ...(resolvedEventName ? {} : { groupingEventKey: `__auto__:${mode}` }),
     });
   }
   const planned = planTriggerGroups(inputs);
@@ -232,6 +323,14 @@ export async function executeConformanceTrigger(args: {
   if (signal?.aborted) {
     entry.status = "cancelled";
     return;
+  }
+  const delayMs = checkedDelay(group.trigger);
+  if (delayMs > 0) {
+    await sleepWithSignal(delayMs, signal);
+    if (signal?.aborted) {
+      entry.status = "cancelled";
+      return;
+    }
   }
   entry.startedAt = Date.now();
   entry.status = "started";

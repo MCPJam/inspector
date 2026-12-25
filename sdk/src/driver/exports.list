@@ -1102,6 +1102,7 @@
 .:resetXaaClientKeyPairForTests	app-internal
 .:resolveActiveToolNames	app-internal
 .:resolveAuthorizationPlan	not-applicable undocumented
+.:resolveAutoEventForMode	app-internal
 .:resolveCaseNames	not-applicable undocumented
 .:resolveClaudeIntrusiveMode	not-applicable undocumented
 .:resolveDirectoryTestArguments	app-internal
@@ -1895,6 +1896,7 @@ browser:placeDirectoryResults	not-applicable JavaScript runtime entry point
 browser:planCompletionSafeRedirects	not-applicable JavaScript runtime entry point
 browser:planTasksConformance	not-applicable JavaScript runtime entry point
 browser:pooledConformanceScore	not-applicable JavaScript runtime entry point
+browser:previewEventsConformanceActions	not-applicable JavaScript runtime entry point
 browser:priceModelCall	not-applicable JavaScript runtime entry point
 browser:projectOAuthTraceSnapshot	not-applicable JavaScript runtime entry point
 browser:proposedPublishingVersion	app-internal
@@ -1922,6 +1924,7 @@ browser:registerClient	not-applicable JavaScript runtime entry point
 browser:renderDirectoryExportMarkdown	not-applicable JavaScript runtime entry point
 browser:requestContextOf	not-applicable JavaScript runtime entry point
 browser:resolveAuthorizationPlan	not-applicable JavaScript runtime entry point
+browser:resolveAutoEventForMode	not-applicable JavaScript runtime entry point
 browser:resolveDirectoryTestArguments	not-applicable JavaScript runtime entry point
 browser:resolveHostEventDeliveryModes	not-applicable JavaScript runtime entry point
 browser:resolveRegistrationStrategies	not-applicable JavaScript runtime entry point

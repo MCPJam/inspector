@@ -2682,6 +2682,7 @@ class EventsConformanceTriggerTool(_Model):
     kind: Literal["tool"]
     tool_name: str = Field(alias="toolName")
     arguments: dict[str, Any] | None = Field(default=None)
+    delay_ms: int | None = Field(default=None, alias="delayMs")
 
 
 class EventsConformanceTriggerUrl(_Model):
@@ -2691,6 +2692,7 @@ class EventsConformanceTriggerUrl(_Model):
     headers: dict[str, str] | None = Field(default=None)
     body: dict[str, Any] | None = Field(default=None)
     timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+    delay_ms: int | None = Field(default=None, alias="delayMs")
 
 
 class EventsConformanceModeTarget(_Model):
@@ -2698,6 +2700,7 @@ class EventsConformanceModeTarget(_Model):
     event_name: str = Field(alias="eventName")
     arguments: dict[str, Any] | None = Field(default=None)
     trigger: EventsConformanceTrigger | None = Field(default=None)
+    wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
 
 
 class EventsConformanceTargets(_Model):
