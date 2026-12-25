@@ -96,6 +96,7 @@ import {
 } from "./managed-form-capabilities.js";
 import { optionalAutomaticPluginServers } from "../../utils/optional-plugin-servers.js";
 import { pendingStdioCommandApproval } from "../../utils/stdio-command-approvals.js";
+import { webmcpPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 
 type ManagedSetup = Extract<
   Awaited<ReturnType<typeof resolveManagedTurnSetup>>,
@@ -734,9 +735,12 @@ export async function prepareManagedConnections(args: {
   // call one and the client would have no session to fulfil it with.
   let validatedPageTools: PageToolEntry[];
   try {
-    validatedPageTools = WEBMCP_INSPECTOR_ENABLED
-      ? validatePageToolEntries(body.pageTools)
-      : [];
+    // A client with WebMCP off gets none, whatever the body carries.
+    validatedPageTools =
+      WEBMCP_INSPECTOR_ENABLED &&
+      webmcpPolicyFromMcpProfile(hostRuntimeConfig?.mcpProfile)
+        ? validatePageToolEntries(body.pageTools)
+        : [];
   } catch (error) {
     if (error instanceof PageToolValidationError) {
       throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, error.message);

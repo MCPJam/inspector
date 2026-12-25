@@ -2176,4 +2176,25 @@ describe("ProjectRunsTable — who ran it, and with what", () => {
     expect(inTable().getByText("Ada")).toBeTruthy();
     expect(inTable().getByText("API")).toBeTruthy();
   });
+
+  it("counts a CLI run and a direct API run as distinct platforms", () => {
+    setRows([
+      makeRow({
+        _id: "run_cli",
+        runNumber: 2,
+        source: "api",
+        launcher: { kind: "cli", client: "mcpjam-cli", version: "6.4.1" },
+      }),
+      makeRow({
+        _id: "run_api",
+        runNumber: 1,
+        source: "api",
+      }),
+    ]);
+    render(<ProjectRunsTable projectId="proj_1" onSelectRun={vi.fn()} />);
+
+    const summary = screen.getByLabelText("Filtered run summary");
+    const platformsStat = within(summary).getByText("platforms").parentElement;
+    expect(platformsStat?.textContent).toContain("2");
+  });
 });

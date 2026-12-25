@@ -119,6 +119,25 @@ describe("upstreamRefusalFromResponse", () => {
     expect((error as WebRouteError).headers).toEqual({ "Retry-After": "900" });
   });
 
+  it.each([
+    ["the body alone", {}],
+    ["the body and the header", { "Retry-After": "0" }],
+  ])(
+    "forwards no Retry-After for a zero wait in %s on a legacy credit refusal",
+    async (_label, headers) => {
+      const error = await upstreamRefusalFromResponse(
+        refusal(
+          { ok: false, code: "user_rate_limit", retryAfterMs: 0 },
+          429,
+          headers,
+        ),
+        "Failed to generate test cases",
+      );
+      expect((error as WebRouteError).status).toBe(429);
+      expect((error as WebRouteError).headers).toBeUndefined();
+    },
+  );
+
   it("leaves a 5xx as a plain Error carrying the flattened body", async () => {
     const error = await upstreamRefusalFromResponse(
       refusal({ ok: false, code: "provider_error" }, 503),

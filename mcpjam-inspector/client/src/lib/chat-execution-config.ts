@@ -21,6 +21,8 @@ export type ExecutionConfig = {
   /** See HostConfigInputV2.respectToolVisibility. */
   respectToolVisibility?: boolean;
   runUnloadedToolCalls?: boolean;
+  /** A study may disable page tools. Unset allows them on a live browser. */
+  webmcp?: boolean;
   /** Host-level policy for MCP tool-result content/resource model visibility. */
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   /** Host-level human-facing MCP tool-result image rendering mode. */
