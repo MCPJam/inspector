@@ -295,19 +295,19 @@ const conformanceTrigger = z
     z
       .object({
         kind: z.literal("tool"),
+        delayMs: z.number().int().min(0).max(300_000).optional(),
         toolName: z.string(),
         arguments: record.optional(),
-        delayMs: z.number().int().min(0).max(300_000).optional(),
       })
       .strict(),
     z
       .object({
         kind: z.literal("url"),
+        delayMs: z.number().int().min(0).max(300_000).optional(),
         url: z.string(),
         headers: z.record(z.string(), z.string()).optional(),
         body: record.optional(),
         timeoutMs: z.number().int().positive().optional(),
-        delayMs: z.number().int().min(0).max(300_000).optional(),
       })
       .strict(),
   ])
@@ -316,9 +316,9 @@ const conformanceTrigger = z
 const conformanceModeTarget = z
   .object({
     eventName: z.string(),
+    waitForEventMs: z.number().int().min(100).max(300_000).optional(),
     arguments: record.optional(),
     trigger: conformanceTrigger.optional(),
-    waitForEventMs: z.number().int().positive().optional(),
   })
   .strict()
   .meta({ id: "EventsConformanceModeTarget" });
@@ -341,10 +341,11 @@ const eventsConformanceConfig = z
     /** A handle from `start_events_conformance_receiver`. */
     receiver: handleRef.optional(),
     targets: conformanceTargets.optional(),
+    checkInputs: z.record(z.string(), conformanceModeTarget).optional(),
     eventArguments: z.record(z.string(), record).optional(),
     /** Causes one matching event; called with the event name and arguments. */
     triggerEvent: callbackRef.optional(),
-    waitForEventMs: z.number().int().positive().optional(),
+    waitForEventMs: z.number().int().positive().max(300_000).optional(),
     checkIds: z.array(z.enum(EVENTS_CHECK_IDS)).optional(),
     pushHeartbeatWaitMs: z.number().int().positive().optional(),
     cleanupTimeoutMs: z.number().int().positive().optional(),
@@ -357,7 +358,7 @@ type _ConformanceKeys = Expect<
   KeysCovered<
     z.infer<typeof eventsConformanceConfig>,
     EventsConformanceConfig,
-    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress"
+    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckComplete" | "beforeTrigger"
   >
 >;
 

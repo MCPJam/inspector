@@ -3,6 +3,7 @@ import type {
   ConformanceReportAdvisory,
   ConformanceReportCase,
 } from "./conformance-reporting.js";
+import { isMissingInputCheck, missingInputMessage } from "./conformance-input.js";
 import { scoreFromEventsResult } from "./conformance-score.js";
 import type { EventsConformanceResult } from "./events-conformance/types.js";
 
@@ -66,6 +67,7 @@ export function createEventsConformanceReport(
     `${result.summary.failed} failed`,
     `${result.summary.warned} warned`,
     `${result.summary.skipped} skipped`,
+    ...(result.overrides.includes("insecure-local-receiver") ? ["local HTTP receiver"] : []),
   ];
 
   return {
@@ -77,8 +79,10 @@ export function createEventsConformanceReport(
     ...(result.outcome === "incomplete"
       ? {
           incompleteReason:
-            result.overrides.length > 0
-              ? `Non-conformant override active: ${result.overrides.join(", ")}`
+            result.checks.length > 0 && result.checks.every(isMissingInputCheck)
+              ? new Set(result.checks.map(missingInputMessage)).size === 1
+                ? missingInputMessage(result.checks[0]!)!
+                : "Choose missing events and set up the webhook receiver."
               : "One or more Events checks could not run.",
         }
       : {}),

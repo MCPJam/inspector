@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 import {
   previewEventsConformanceActions,
@@ -32,7 +32,7 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     const deliver = trustingFetch(certificate);
     const fixture = await startEventsFixture({
       deliveryFetch: async (input, init) => {
-        if (input === "http://callback.invalid/hooks" && typeof init?.body === "string") {
+        if (String(input).startsWith("http://callback.invalid/hooks/") && typeof init?.body === "string") {
           const { challenge } = JSON.parse(init.body);
           return Response.json({ challenge });
         }
@@ -52,6 +52,146 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     });
     return { fixture, receiver, manager };
   }
+
+  it("does not pass when every check needs setup or is inapplicable", async () => {
+    const { manager } = await setup({
+      extraEventTypes: [{ name: "poll.only", delivery: ["poll"] }],
+    });
+    const result = await runEventsConformance({
+      manager, serverId: "srv", profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-poll-delivery", "events-push-delivery"],
+      checkInputs: { "events-push-delivery": { eventName: "poll.only" } },
+    });
+    expect(result.checks.map(check => check.status)).toEqual(["skipped", "skipped"]);
+    expect(result.outcome).toBe("incomplete");
+  });
+
+  it("cleans up an accepted subscription when the receiver cannot reconcile", async () => {
+    const { manager, receiver } = await setup();
+    vi.spyOn(receiver, "reconcile").mockImplementation(() => { throw new Error("offline"); });
+    const unsubscribe = vi.spyOn(manager, "unsubscribeServerEvents");
+    const result = await runEventsConformance({
+      manager, serverId: "srv", receiver, profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-subscribe-result-shape", "events-delivery-signature"],
+      targets: { webhook: { eventName: "comment.created", arguments: { document_id: "test" } } },
+    });
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(result.checks.map(check => check.status)).toEqual(["passed", "skipped"]);
+  });
+
+  it("renews a short webhook grant without repeating the delayed tool", async () => {
+    const onToolCall = vi.fn(async () => {});
+    const { manager, receiver } = await setup({ maxTtlMs: 400, onToolCall });
+    const subscribe = vi.spyOn(manager, "subscribeServerEvents");
+    const result = await runEventsConformance({
+      manager, serverId: "srv", receiver, profile: DRAFT_PROFILE_ID,
+      checkIds: ["events-delivery-signature"],
+      checkInputs: {
+        "events-delivery-signature": {
+          eventName: "comment.created", arguments: { document_id: "doc-1" },
+          trigger: {
+            kind: "tool", toolName: "publish_event", delayMs: 1550,
+            arguments: { name: "comment.created", data: { document_id: "doc-1" } },
+          },
+        },
+      },
+      waitForEventMs: 1500,
+    });
+    expect(result.outcome).toBe("passed");
+    expect(onToolCall).toHaveBeenCalledTimes(1);
+    expect(subscribe.mock.calls.length).toBeGreaterThan(4);
+    for (const [, request] of subscribe.mock.calls) {
+      expect(request).toEqual(subscribe.mock.calls[0]![1]);
+    }
+  });
+
+  it("keeps two webhook checks independent, even for identical actions", async () => {
+    let calls = 0;
+    const { fixture, manager, receiver } = await setup({
+      onToolCall: async () => { calls++; },
+      extraEventTypes: [{name: "order.shipped", delivery: ["webhook"], inputSchema: { type: "object", properties: {} }}],
+    });
+    const target = (eventName: string) => ({
+      eventName, arguments: {document_id:"doc-1"},
+      trigger: { kind: "tool" as const, toolName: "publish_event", arguments: {name:eventName, data:{document_id:"doc-1"}} },
+    });
+    const signature = "events-delivery-signature";
+    const content = "events-delivery-content-type";
+    for (const event of ["order.shipped", "comment.created"]) {
+      const progress: string[] = [];
+      const checkpoints: number[] = [];
+      const result = await runEventsConformance({
+        manager, serverId:"srv", receiver, profile:DRAFT_PROFILE_ID,
+        checkIds:[signature, content, "events-poll-delivery"],
+        onProgress: event => {
+          if ("groupId" in event) progress.push(event.groupId);
+        },
+        onCheckComplete: async partial => {
+          checkpoints.push(partial.checks.length);
+        },
+        checkInputs: { [signature]: target("comment.created"), [content]: target(event) },
+        waitForEventMs: 1000,
+      });
+      expect(checkpoints).toEqual([1,2,3]);
+      expect([...new Set(progress)]).toEqual([signature, content]);
+      expect(result.byCheck?.[signature]?.delivery?.eventName).toBe("comment.created");
+      expect(result.byCheck?.[content]?.delivery?.eventName).toBe(event);
+      expect(result.triggers?.map(entry => entry.groupId)).toEqual([signature,content]);
+      expect(result.checks[0]?.details?.missingInput).toBe("eventsEvent");
+      expect(result.outcome).toBe("passed");
+      expect(fixture.subscriptions()).toHaveLength(0);
+    }
+    expect(calls).toBe(4);
+    expect(new Set(receiver.observations.map(o=>o.slotId)).size).toBe(4);
+  });
+
+  it("cancels remaining actions and retires the current callback", async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const { fixture, manager, receiver } = await setup({
+      onToolCall: async () => { calls++; controller.abort(); },
+    });
+    const target = {
+      eventName:"comment.created",arguments:{document_id:"cancel"},
+      trigger:{kind:"tool" as const,toolName:"publish_event",arguments:{name:"comment.created",data:{document_id:"cancel"}}},
+    };
+    const result = await runEventsConformance({
+      manager,serverId:"srv",profile:DRAFT_PROFILE_ID,receiver,signal:controller.signal,
+      checkIds:["events-delivery-signature","events-delivery-content-type"],
+      checkInputs:{"events-delivery-signature":target,"events-delivery-content-type":target},
+    });
+    expect(result.cancelled).toBe(true);
+    expect(calls).toBe(1);
+    expect(fixture.subscriptions()).toHaveLength(0);
+    expect(result.checks[1]?.message).toContain("cancelled");
+  });
+
+  it("calls the legacy trigger for empty targets and ignores replayed events", async () => {
+    const { manager } = await setup();
+    const poll = vi.spyOn(manager, "pollServerEvents");
+    const replay = { eventId: "old", name: "comment.created", timestamp: new Date().toISOString(), data: {}, cursor: null };
+    poll.mockResolvedValueOnce({ cursor: null, events: [replay] })
+      .mockResolvedValueOnce({ cursor: null, events: [replay] })
+      .mockResolvedValueOnce({ cursor: null, events: [{ ...replay, eventId: "fresh" }] });
+    const triggerEvent = vi.fn(async () => {});
+    const result = await runEventsConformance({
+      manager, serverId: "srv", profile: DRAFT_PROFILE_ID,
+      targets: {}, triggerEvent, eventArguments: { "comment.created": { document_id: "doc" } },
+      checkIds: ["events-poll-delivery"], waitForEventMs: 1500,
+    });
+    expect(triggerEvent).toHaveBeenCalledTimes(1);
+    expect(result.deliveries?.poll?.eventId).toBe("fresh");
+  });
+
+  it("never auto-selects or combines legacy and per-check triggers", async () => {
+    const { manager, receiver } = await setup();
+    const config = {manager, serverId:"srv", profile:DRAFT_PROFILE_ID, receiver, checkInputs:{}};
+    const result = await runEventsConformance({...config, checkIds:["events-poll-delivery"]});
+    expect(result.outcome).toBe("incomplete");
+    expect(result.checks[0]?.details?.missingInput).toBe("eventsEvent");
+    expect(result.triggers).toBeUndefined();
+    await expect(runEventsConformance({...config, targets:{}})).rejects.toThrow(/checkInputs/);
+  });
 
   it("shares one tool trigger across webhook, poll, and push and verifies all 3 independently", async () => {
     const { receiver, manager } = await setup();
@@ -260,6 +400,17 @@ describe("events conformance: shared triggers & 3-mode delivery", () => {
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain("super-secret-header");
     expect(serialized).not.toContain("super-secret-query");
+    const target = {eventName:"comment.created",arguments:{document_id:"doc-1"},trigger:urlTrigger};
+    const independent = await runEventsConformance({
+      manager, serverId:"srv", profile:DRAFT_PROFILE_ID, receiver,
+      checkIds:["events-delivery-signature","events-delivery-content-type"],
+      checkInputs:{"events-delivery-signature":target,"events-delivery-content-type":target},
+      waitForEventMs:1500,
+    });
+    expect(postCount).toBe(3);
+    expect(independent.triggers).toHaveLength(2);
+    expect(JSON.stringify(independent)).not.toContain("super-secret");
+
   });
 
   it("preserves uncertainty without retrying when a trigger response is lost, and still accepts arrived delivery", async () => {

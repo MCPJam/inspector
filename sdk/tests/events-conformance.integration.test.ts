@@ -1,15 +1,17 @@
 /**
  * Events conformance against the official-SDK fixture: the conformant server
  * passes both profiles (MUST vs SHOULD kept apart), and each switchable fault
- * turns exactly the check that owns it red. A plain-http receiver is a
- * labelled override that can never produce a pass.
+ * turns exactly the check that owns it red. A plain-http receiver is labelled
+ * without overriding the individual check results.
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import { createEventsConformanceReport } from "../src/conformance-report-events.js";
 import { MCPClientManager } from "../src/mcp-client-manager/index.js";
 import {
   runEventsConformance,
   startEventsConformanceReceiver,
+  type EventsCheckId,
   type EventsConformanceReceiver,
   type EventsConformanceResult,
 } from "../src/events-conformance/index.js";
@@ -46,6 +48,10 @@ async function run(options: {
     | typeof CHATGPT_PROFILE_ID
     | typeof CHATGPT_2026_09_30_PROFILE_ID;
   insecureReceiver?: boolean;
+  omitReceiver?: boolean;
+  corruptEventSignature?: boolean;
+  noDelivery?: boolean;
+  checkIds?: EventsCheckId[];
   protocolVersion?: "2025-11-25" | "2026-07-28";
   baseFetch?: typeof fetch;
 }): Promise<{ result: EventsConformanceResult; fixture: EventsFixtureHandle }> {
@@ -53,9 +59,15 @@ async function run(options: {
   const deliver = trustingFetch(certificate);
   const fixture = await startEventsFixture({
     deliveryFetch: async (input, init) => {
-      if (input === "http://callback.invalid/hooks" && typeof init?.body === "string") {
+      if (String(input).startsWith("http://callback.invalid/hooks/") && typeof init?.body === "string") {
         const { challenge } = JSON.parse(init.body);
         return Response.json({ challenge });
+      }
+      if (options.corruptEventSignature && typeof init?.body === "string" &&
+          JSON.parse(init.body).type !== "verification") {
+        const headers = new Headers(init.headers);
+        headers.set("webhook-signature", "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        return deliver(input, { ...init, headers });
       }
       return deliver(input, init);
     },
@@ -79,9 +91,12 @@ async function run(options: {
     manager,
     serverId: SERVER_ID,
     profile: options.profile ?? DRAFT_PROFILE_ID,
-    receiver,
+    receiver: options.omitReceiver ? undefined : receiver,
+    checkIds: options.checkIds,
     eventArguments: { "comment.created": { document_id: "doc_c" } },
+    waitForEventMs: options.noDelivery ? 100 : 5000,
     triggerEvent: async (name, args) => {
+      if (options.noDelivery) return;
       await fixture.emit(name, { ...args, comment_id: "c1", text: "conformance" });
     },
   });
@@ -224,9 +239,137 @@ describe("events conformance", () => {
     ]);
   });
 
-  it("labels a plain-http receiver as an override that can never pass", async () => {
-    const { result } = await run({ insecureReceiver: true, fixture: { allowInsecureCallbacks: true } });
+  const httpsCheck = "events-subscribe-rejects-http-callback";
+  const signature = "events-delivery-signature";
+
+  it("scores HTTP acceptance and signed delivery separately", async () => {
+    const { result, fixture } = await run({
+      insecureReceiver: true,
+      fixture: { allowInsecureCallbacks: true },
+      checkIds: [httpsCheck, signature],
+    });
     expect(result.overrides).toEqual(["insecure-local-receiver"]);
-    expect(result.passed).toBe(false);
+    expect(status(result, httpsCheck)).toBe("failed");
+    expect(result.httpCallbackAccepted).toBe(true);
+    expect(status(result, signature)).toBe("passed");
+    expect(createEventsConformanceReport(result).score).toMatchObject({ score: 50, outcome: "failed" });
+    expect(fixture.subscriptions()).toHaveLength(0);
+  });
+
+  it("can pass a signed HTTP delivery when HTTPS is unselected", async () => {
+    const { result } = await run({
+      insecureReceiver: true,
+      fixture: { allowInsecureCallbacks: true },
+      checkIds: [signature],
+    });
+    expect(result.passed).toBe(true);
+    expect(status(result, httpsCheck)).toBeUndefined();
+  });
+
+  it("runs the HTTPS requirement independently of receiver setup", async () => {
+    const { result } = await run({ omitReceiver: true, checkIds: [httpsCheck] });
+    expect(status(result, httpsCheck)).toBe("passed");
+  });
+
+  it("excludes blocked HTTP probes without crediting untested behavior or triggering", async () => {
+    const { result } = await run({
+      insecureReceiver: true,
+      checkIds: [httpsCheck, signature, "events-subscribe-rejects-invalid-secret",
+        "events-subscribe-result-shape", "events-consent-failure-blocks-delivery", "events-no-redirect-follow"],
+    });
+    expect(status(result, httpsCheck)).toBe("passed");
+    for (const check of result.checks.filter((c) => c.id !== httpsCheck)) {
+      expect(check).toMatchObject({
+        status: "skipped", skipReason: "could-not-run", details: { missingInput: "eventsWebhookReceiver" },
+      });
+    }
+    expect(result.triggers ?? []).toHaveLength(0);
+    expect(createEventsConformanceReport(result).score).toMatchObject({
+      applicable: 1, score: 100, outcome: "passed", couldNotRun: 5,
+    });
+  });
+
+  it("fails a bad signature after a successful HTTPS challenge", async () => {
+    const { result } = await run({ corruptEventSignature: true, checkIds: [httpsCheck, signature] });
+    expect(status(result, httpsCheck)).toBe("passed");
+    expect(status(result, signature)).toBe("failed");
+    expect(createEventsConformanceReport(result).score).toMatchObject({ score: 50, outcome: "failed" });
+  });
+
+  it("keeps a delivery timeout in the denominator and removes its subscription", async () => {
+    const { result, fixture } = await run({ noDelivery: true, checkIds: [httpsCheck, signature] });
+    expect(result.outcome).toBe("incomplete");
+    expect(createEventsConformanceReport(result).score).toMatchObject({ score: 50, applicable: 2 });
+    expect(fixture.subscriptions()).toHaveLength(0);
+  });
+
+  it("records GET redirects only for a live trap", async () => {
+    const receiver = await startEventsConformanceReceiver();
+    opened.receivers.push(receiver);
+    const slot = await receiver.allocateSlot({ logicalSubscriptionId: "test", idempotencyKey: "test" });
+    const trap = slot.callbackUrl.replace("/s/", "/s/trap");
+    expect((await fetch(trap)).status).toBe(404);
+    await receiver.redirect(slot.slotId);
+    expect((await fetch(slot.callbackUrl)).status).toBe(404);
+    expect((await fetch(trap)).status).toBe(200);
+    expect(receiver.getRedirectHits(slot.slotId)).toEqual([new URL(trap).pathname]);
+    expect(receiver.observations).toHaveLength(0);
+  });
+
+  it.each([true, false])("preserves HTTP acceptance when reconciliation succeeds=%s", async (reconciled) => {
+    const fixture = await startEventsFixture({ allowInsecureCallbacks: true });
+    opened.fixtures.push(fixture);
+    const receiver = await startEventsConformanceReceiver();
+    opened.receivers.push(receiver);
+    const manager = new MCPClientManager();
+    opened.managers.push(manager);
+    await manager.connectToServer(SERVER_ID, { url: fixture.url });
+    if (!reconciled) receiver.reconcile = async () => { throw new Error("offline"); };
+    const id = "events-subscribe-result-shape";
+    const result = await runEventsConformance({
+      manager, serverId: SERVER_ID, profile: DRAFT_PROFILE_ID, receiver,
+      checkIds: [id],
+      checkInputs: { [id]: { eventName: "comment.created", arguments: { document_id: "doc_c" } } },
+    });
+    expect(status(result, id)).toBe("passed");
+    expect(result.httpCallbackAccepted).toBe(true);
+  });
+
+  it("does not credit a redirect probe when the callback was never contacted", async () => {
+    const { result } = await run({
+      fixture: { deliveryFetch: async () => { throw new Error("offline"); } },
+      checkIds: ["events-no-redirect-follow"],
+    });
+    expect(result.checks[0]).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+    expect(result.checks[0]?.details).toBeUndefined();
+  });
+
+  it("keeps unrelated HTTP errors out of setup and redacts echoed secrets", async () => {
+    const { result } = await run({
+      insecureReceiver: true,
+      fixture: { misbehavior: { echoSecretInError: true } },
+      checkIds: ["events-subscribe-result-shape", signature],
+    });
+    expect(result.outcome).toBe("failed");
+    expect(createEventsConformanceReport(result).score.applicable).toBe(2);
+    expect(JSON.stringify(result)).not.toMatch(/whsec_[A-Za-z0-9+/=]{10}/);
+  });
+
+  it("fires the shared trigger only for polling when HTTP is blocked", async () => {
+    const { result } = await run({
+      insecureReceiver: true,
+      checkIds: ["events-poll-delivery", signature],
+    });
+    expect(result.triggers).toHaveLength(1);
+    expect(result.triggers?.[0]?.modes).toEqual(["poll"]);
+    expect(status(result, "events-poll-delivery")).toBe("passed");
+    expect(createEventsConformanceReport(result).score).toMatchObject({ applicable: 1, score: 100 });
+  });
+
+  it("keeps a run with only blocked checks incomplete and unscored", async () => {
+    const { result } = await run({ insecureReceiver: true, checkIds: [signature] });
+    expect(createEventsConformanceReport(result)).toMatchObject({
+      score: { applicable: 0, score: null }, outcome: "incomplete",
+    });
   });
 });

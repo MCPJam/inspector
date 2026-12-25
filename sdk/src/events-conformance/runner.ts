@@ -8,6 +8,10 @@
  * window before returning, including after cancellation or timeout.
  */
 
+import { eventsCheckInputsSchema, eventsModeTargetSchema } from "./check-inputs.js";
+import { needsSetupDetails } from "../conformance-input.js";
+import { EVENTS_CHECK_TITLES as TITLES, planEventsChecks } from "./catalog.js";
+import { decideConformanceOutcome } from "../conformance-outcome.js";
 import { canonicalJson } from "../contract/canonical.js";
 import type { EventDescriptorWire } from "../mcp-client-manager/events-ext-schemas.js";
 import { EVENT_DELIVERY_MODES } from "../mcp-client-manager/events-ext-schemas.js";
@@ -34,6 +38,7 @@ import {
 } from "./delivery-watchers.js";
 import type { EventsConformanceReceiverPort } from "./receiver.js";
 import {
+  checkedDelay,
   resolveAutoEventForMode,
   type ResolvedConformanceTrigger,
 } from "./triggers.js";
@@ -63,10 +68,12 @@ export interface EventsConformanceConfig {
   manager: MCPClientManager;
   serverId: string;
   profile: EventsProfileId;
-  /** Where webhook checks deliver. Absent ⇒ webhook checks cannot run. */
+  /** Where webhook checks deliver. Static URL probes also run without a receiver. */
   receiver?: EventsConformanceReceiverPort;
   /** Explicit per-mode event selection, subscription arguments, and triggers. */
   targets?: EventsConformanceTargets;
+  /** Opt in to explicit, independent events and actions per check. */
+  checkInputs?: Partial<Record<EventsCheckId, import("./types.js").EventsConformanceModeTarget>>;
   /** Legacy subscription arguments per event name (used when `targets` omits a mode). */
   eventArguments?: Record<string, Record<string, unknown>>;
   /** Legacy trigger callback (used when `targets` omits a mode's trigger). */
@@ -83,40 +90,14 @@ export interface EventsConformanceConfig {
   cleanupTimeoutMs?: number;
   /** Injectable fetch for URL triggers (hosted Inspector injects SSRF-guarded fetch). */
   triggerFetch?: typeof fetch;
+  /** @internal Persist the check before the next side effect and recheck ownership after delays. */
+  onCheckComplete?: (partial: EventsConformanceResult) => Promise<void>;
+  beforeTrigger?: () => Promise<void>;
   /** Optional progress listener for UI/CLI readiness and live delivery updates. */
   onProgress?: (event: EventsConformanceProgressEvent) => void;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
 }
-
-const TITLES: Record<EventsCheckId, string> = {
-  "events-capability-declared": "Server declares the selected Events capability",
-  "events-list-shape": "events/list returns valid descriptors",
-  "events-poll-null-cursor": "A null-cursor poll starts from now",
-  "events-poll-delivery": "A fresh event arrives via events/poll",
-  "events-subscribe-rejects-http-callback": "Non-https callback URLs are rejected",
-  "events-subscribe-rejects-invalid-secret": "Invalid whsec_ secrets are rejected",
-  "events-subscribe-result-shape": "events/subscribe returns id and refreshBefore",
-  "events-subscribe-idempotent": "Re-subscribing with the same key is an update",
-  "events-granted-lifetime": "refreshBefore is within the requested ttlMs",
-  "events-no-expiry-only-when-requested": "refreshBefore is null only when ttlMs:null was requested",
-  "events-receiver-consent": "Receiver consent precedes any delivery",
-  "events-consent-failure-blocks-delivery": "A failed challenge blocks the subscription",
-  "events-no-redirect-follow": "Deliveries do not follow redirects",
-  "events-private-callback-rejected": "Private callback destinations are rejected by default",
-  "events-delivery-signature": "Deliveries are signed per Standard Webhooks",
-  "events-webhook-id-equals-event-id": "webhook-id equals eventId for events",
-  "events-webhook-message-id": "webhook-id is a separate, header-safe delivery identifier",
-  "events-subscription-id-header": "X-MCP-Subscription-Id matches the subscription id",
-  "events-delivery-content-type": "Deliveries are application/json",
-  "events-delivery-body-size": "Delivery bodies are at most 256 KiB",
-  "events-unsubscribe-twice": "A second unsubscribe returns an empty result or NotFound",
-  "events-push-delivery": "A fresh event arrives on an open events/stream",
-  "events-push-heartbeat": "Push streams send heartbeats (30 s cadence)",
-  "chatgpt-readiness-webhook-listed": "At least one event lists webhook delivery",
-  "chatgpt-readiness-protocol-version": "ChatGPT accepts the negotiated protocol version",
-  "chatgpt-readiness-transport": "ChatGPT can connect over the server's transport",
-};
 
 const DEFAULT_CHECKS = EVENTS_CHECK_IDS.filter((id) => id !== "events-push-heartbeat");
 const DEFAULT_CLEANUP_TIMEOUT_MS = 5_000;
@@ -149,6 +130,11 @@ export async function runEventsConformance(
 ): Promise<EventsConformanceResult> {
   if (!config.__suppressTelemetry) {
     void captureConformanceRun("sdk", { suite: "events", mode: "single" });
+  }
+  for (const target of Object.values(config.targets ?? {})) {
+    if (!target) continue;
+    eventsModeTargetSchema.shape.waitForEventMs.parse(target.waitForEventMs);
+    if (target.trigger) checkedDelay(target.trigger);
   }
   const started = Date.now();
   const selected = new Set(config.checkIds ?? DEFAULT_CHECKS);
@@ -207,7 +193,57 @@ export async function runEventsConformance(
   const webhookDeliveryChecks: EventsCheckId[] = EVENTS_WEBHOOK_DELIVERY_CHECK_IDS.filter(
     (id) => id !== otherDeliveryCheck
   );
+  let protocolVersion: string | undefined;
+  let httpCallbackAccepted = false;
+  const byCheck: NonNullable<EventsConformanceResult["byCheck"]> = {};
+  if (config.checkInputs !== undefined) {
+    if (config.targets || config.triggerEvent || config.eventArguments) {
+      throw new Error("checkInputs cannot be combined with targets, eventArguments or triggerEvent");
+    }
+    const inputs = eventsCheckInputsSchema.parse(config.checkInputs);
+    const plan = planEventsChecks([...selected], inputs);
+    for (const {id, mode, target} of plan) {
+      if (signal?.aborted) {
+        skipAll([...selected], "run cancelled", "could-not-run");
+        break;
+      }
+      if (mode && !target) {
+        record(id, "skipped", "Choose an event for this check.", {
+          skipReason: "could-not-run", details: needsSetupDetails("eventsEvent"),
+        });
+        await config.onCheckComplete?.(finish(true));
+        continue;
+      }
+      const part = await runEventsConformance({
+        ...config, __suppressTelemetry: true, checkInputs: undefined,
+        onProgress: (event) => config.onProgress?.(
+          "groupId" in event ? { ...event, groupId: id } : event
+        ),
+        checkIds: [id], targets: mode && target ? { [mode]: target } : undefined,
+      });
+      protocolVersion ??= part.protocolVersion;
+      httpCallbackAccepted ||= Boolean(part.httpCallbackAccepted);
+      cleanupErrors.push(...(part.cleanupErrors ?? []));
+      const check = part.checks[0]!;
+      if (mode && target) {
+        const attempt = part.triggers?.[0];
+        const trigger = attempt && { ...attempt, groupId: id };
+        if (trigger) triggerJournal.push(trigger);
+        const delivery = part.deliveries?.[mode];
+        const evidence = { mode, eventName: target.eventName, ...(trigger && {trigger}), ...(delivery && {delivery}) };
+        byCheck[id] = evidence;
+        check.details = { ...check.details, ...evidence };
+      }
+      results.set(id, check);
+      await config.onCheckComplete?.(finish(true));
+    }
+    if (httpCallbackAccepted && results.has("events-subscribe-rejects-http-callback")) {
+      record("events-subscribe-rejects-http-callback", "violation", "the server accepted a local HTTP callback");
+    }
+    return finish();
+  }
   const webhookCtx: WebhookProbeContext = {
+    onHttpAccepted: () => { httpCallbackAccepted = true; },
     manager,
     serverId,
     beta,
@@ -236,7 +272,7 @@ export async function runEventsConformance(
     );
   };
 
-  let protocolVersion: string | undefined;
+
   let mainWebhookState: MainWebhookState | undefined;
 
   try {
@@ -504,19 +540,11 @@ export async function runEventsConformance(
 
     // ---- 3. Webhook setup & static probes ------------------------------------
     if (webhookTarget) {
-      if (!receiver) {
-        skipAll(
-          EVENTS_WEBHOOK_CHECK_IDS,
-          "no webhook receiver was provided for this run",
-          "could-not-run"
-        );
-      } else {
-        mainWebhookState = await runWebhookSetupAndStaticProbes(
-          webhookCtx,
-          webhookTarget,
-          receiver
-        );
-      }
+      mainWebhookState = await runWebhookSetupAndStaticProbes(
+        webhookCtx,
+        webhookTarget,
+        receiver
+      );
     }
 
     if (signal?.aborted) {
@@ -538,6 +566,7 @@ export async function runEventsConformance(
       waitForEventMs: config.waitForEventMs ?? 5_000,
       cleanupTimeoutMs: config.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS,
       signal,
+      beforeTrigger: config.beforeTrigger,
       triggerFetch: config.triggerFetch,
       onProgress: config.onProgress,
       triggerJournal,
@@ -607,7 +636,7 @@ export async function runEventsConformance(
       }
     }
 
-    if (webhookTarget && receiver && !signal?.aborted) {
+    if (webhookTarget && receiver && (!receiver.insecure || mainWebhookState) && !signal?.aborted) {
       await runWebhookSecurityProbes(webhookCtx, webhookTarget, receiver);
     }
 
@@ -653,8 +682,11 @@ export async function runEventsConformance(
 
   return finish();
 
-  function finish(): EventsConformanceResult {
-    const checks = EVENTS_CHECK_IDS.filter((id) => selected.has(id)).map(
+  function finish(checkpoint = false): EventsConformanceResult {
+    // Unfinished checks are still waiting, so they have no verdict to save.
+    const checks = EVENTS_CHECK_IDS.filter(
+      (id) => selected.has(id) && (!checkpoint || results.has(id))
+    ).map(
       (id) =>
         results.get(id) ?? {
           id,
@@ -668,17 +700,22 @@ export async function runEventsConformance(
     );
     const summary = { passed: 0, failed: 0, warned: 0, skipped: 0 };
     for (const check of checks) summary[check.status] += 1;
-    const unrun = checks.some(
-      (c) => c.status === "skipped" && c.skipReason === "could-not-run"
+    const { outcome } = checks.every((check) => check.status === "skipped")
+      ? { outcome: "incomplete" as const }
+      : decideConformanceOutcome(
+      checks.map((check) => ({
+        ...check,
+        status: check.status === "warned" ? "passed" : check.status,
+      }))
     );
-    const outcome =
-      summary.failed > 0 ? "failed" : unrun || overrides.length > 0 ? "incomplete" : "passed";
     return {
       profile,
       ...(protocolVersion !== undefined ? { protocolVersion } : {}),
       outcome,
       passed: outcome === "passed",
       overrides,
+      ...(config.checkInputs !== undefined ? {byCheck} : {}),
+      ...(httpCallbackAccepted ? {httpCallbackAccepted} : {}),
       checks,
       summary,
       target: serverId,
