@@ -107,6 +107,7 @@ jobs:
             .github/scripts/python-release-bots.test.mjs \
             .github/scripts/release-commit.test.mjs \
             .github/scripts/release-trigger.test.mjs \
+            .github/scripts/docker-release.test.mjs \
             .github/scripts/ci-scope.test.mjs \
             .github/scripts/release-evidence.test.mjs \
             .github/scripts/github-rate-limit.test.mjs \
