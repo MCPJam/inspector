@@ -21,6 +21,7 @@
  */
 
 import { z } from "zod";
+import { formatEvalRunCostLine } from "../eval-run-cost.js";
 import {
   EVAL_VERDICT_DECISION_REASON_LABELS,
   TOOL_POLICY_DECISION_REASONS,
@@ -807,6 +808,10 @@ export function formatLocalEvalRunSummary(report: LocalEvalRunReport): string {
   for (const warning of meta.warnings) {
     lines.push(`  warning: ${warning}`);
   }
+  const costIterations = meta.cases.flatMap((entry) =>
+    entry.iterations.map(() => ({ billingRail: entry.rail }))
+  );
+  lines.push(`  ${formatEvalRunCostLine(costIterations)}`);
   if (meta.upload.status === "uploaded" && meta.upload.runId) {
     lines.push(`  Upload: uploaded (run ${meta.upload.runId})`);
     if (meta.upload.url) lines.push(`  View run: ${meta.upload.url}`);

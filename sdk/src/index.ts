@@ -2389,6 +2389,17 @@ export { evalTestVariants } from "./eval-variants.js";
 export type { EvalVariantEntry } from "./eval-variants.js";
 export type { EvalSelectionManifest } from "./eval-selection.js";
 export { formatRunSummaryTable } from "./eval-summary.js";
+export {
+  formatEvalCostUsd,
+  formatEvalRunCostLine,
+  summarizeEvalRunCost,
+} from "./eval-run-cost.js";
+export type {
+  EvalRunCostBasisInput,
+  EvalRunCostIterationInput,
+  EvalRunCostSummary,
+  SummarizeEvalRunCostOptions,
+} from "./eval-run-cost.js";
 export { buildRunUrl } from "./report-eval-results.js";
 
 // MCPJam-hosted inference for `mcpjam/…` models — the eval that needs no

@@ -6134,9 +6134,10 @@ test("eval status summarizes the judges that graded, and stays silent about the 
     assert.equal(run.result.exitCode, 0);
     const lines = run.stdout.trimEnd().split("\n");
     assert.equal(
-      lines.at(-2),
+      lines.at(-3),
       "Judge goal completion: 1/2 passed at threshold 0.7 — openai/gpt-5.4-mini"
     );
+    assert.equal(lines.at(-2), "Cost: not priced");
     // groundedness was never requested, so it gets no SUMMARY line — listing
     // it would turn a status read into a catalog of judges the platform could
     // have run. (It is still in the JSON payload above, which is the point:
@@ -6192,12 +6193,13 @@ test("eval status names the account each server used", async () => {
 
     assert.equal(run.result.exitCode, 0);
     const lines = run.stdout.trimEnd().split("\n");
-    // After the payload, before the judge summary and the closing View link.
-    assert.deepEqual(lines.slice(-4, -2), [
+    // After the payload, before the judge summary, cost line, and closing View link.
+    assert.deepEqual(lines.slice(-5, -3), [
       "Account on Ready Server: test-automation-1 (personal, test-automation-1@example.com)",
       "Account on srv-gone: QA bot (project)",
     ]);
-    assert.match(lines.at(-2) ?? "", /^Judge goal completion: /);
+    assert.match(lines.at(-3) ?? "", /^Judge goal completion: /);
+    assert.equal(lines.at(-2), "Cost: not priced");
     assert.ok(fixture.requests.includes("/api/v1/projects/proj-alpha/servers"));
   } finally {
     await fixture.close();
