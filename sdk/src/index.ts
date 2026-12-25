@@ -178,13 +178,27 @@ export type {
 export {
   runEventsConformance,
   startEventsConformanceReceiver,
+  previewEventsConformanceActions,
   EVENTS_CHECK_IDS,
   EVENTS_WEBHOOK_CHECK_IDS,
+  EVENTS_POLL_CHECK_IDS,
+  EVENTS_PUSH_CHECK_IDS,
+  EVENTS_WEBHOOK_DELIVERY_CHECK_IDS,
 } from "./events-conformance/index.js";
 export type {
   EventsConformanceConfig,
   EventsConformanceReceiver,
+  EventsConformanceReceiverPort,
   EventsConformanceResult,
+  EventsConformanceTrigger,
+  EventsConformanceModeTarget,
+  EventsConformanceTargets,
+  EventsConformanceTriggerJournalEntry,
+  EventsConformanceActionPreview,
+  EventsConformanceDeliveryEvidence,
+  EventsConformanceProgressEvent,
+  ReceiverObservation,
+  ReceiverRejection,
   EventsCheckResult,
   EventsCheckId,
 } from "./events-conformance/index.js";
