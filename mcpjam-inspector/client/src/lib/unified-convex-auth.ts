@@ -28,6 +28,7 @@ import { shouldSkipGuestSession } from "@/lib/vanity-landing-hosts";
 import {
   guestSessionFailureCode,
   sanitizeGuestSessionFailureDetails,
+  sanitizeGuestSessionRefusalSource,
 } from "@/shared/guest-session-failure";
 import { useGuestSessionRecovery } from "./use-guest-session-recovery";
 
@@ -204,13 +205,16 @@ function thrownName(error: unknown): string {
 // said. Read by shape so this module does not depend on the error class. Each
 // key is absent, not undefined, when unknown.
 function guestFailureExtra(error: unknown): Record<string, string | number> {
-  const { status, upstreamFailure } = (error ?? {}) as {
+  const { status, upstreamFailure, refusalSource } = (error ?? {}) as {
     status?: unknown;
     upstreamFailure?: unknown;
+    refusalSource?: unknown;
   };
   const extra: Record<string, string | number> = {};
   if (typeof status === "number") extra.httpStatus = status;
   const failure = sanitizeGuestSessionFailureDetails(upstreamFailure);
+  const sanitizedRefusalSource =
+    sanitizeGuestSessionRefusalSource(refusalSource);
   // The only part of this report the strict Sentry boundary keeps as text: it
   // becomes the issue title, so each cause groups and alerts on its own.
   extra.code = guestSessionFailureCode(
@@ -219,6 +223,7 @@ function guestFailureExtra(error: unknown): Record<string, string | number> {
       : {
           httpStatus: typeof status === "number" ? status : undefined,
           details: failure,
+          refusalSource: sanitizedRefusalSource,
         },
   );
   if (failure) {

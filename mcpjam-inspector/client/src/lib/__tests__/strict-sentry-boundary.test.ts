@@ -199,11 +199,17 @@ it("titles and groups a guest-session or stalled-load report by its listed code"
     });
   await report("GuestSessionRequestError", "guest_session/network/SELF_SIGNED_CERT_IN_CHAIN");
   await report("AppLoadStalledError", "app_load/guest_session_failed");
+  await report("GuestSessionRequestError", "guest_session/host_not_allowed");
+  await report("GuestSessionRequestError", "guest_session/origin_not_allowed");
+  await report("GuestSessionRequestError", "guest_session/revoked");
+  await report("GuestSessionRequestError", "guest_session/http_401");
+  await report("GuestSessionRequestError", "guest_session/http_403");
   await report("GuestSessionRequestError", "guest_session/SENTINEL");
-  const [tls, stall, unlisted] = send.mock.calls.map((call) => call[0][1][0][1] as {
-    exception: { values: { type: string; value: string }[] };
-    fingerprint: string[];
-  });
+  const [tls, stall, hostDenied, originDenied, revoked, http401, http403, unlisted] =
+    send.mock.calls.map((call) => call[0][1][0][1] as {
+      exception: { values: { type: string; value: string }[] };
+      fingerprint: string[];
+    });
   expect(tls.exception.values[0]).toMatchObject({
     type: "GuestSessionRequestError",
     value: "guest_session/network/SELF_SIGNED_CERT_IN_CHAIN",
@@ -213,6 +219,19 @@ it("titles and groups a guest-session or stalled-load report by its listed code"
     type: "AppLoadStalledError",
     value: "app_load/guest_session_failed",
   });
+  for (const [payload, code] of [
+    [hostDenied, "guest_session/host_not_allowed"],
+    [originDenied, "guest_session/origin_not_allowed"],
+    [revoked, "guest_session/revoked"],
+    [http401, "guest_session/http_401"],
+    [http403, "guest_session/http_403"],
+  ] as const) {
+    expect(payload.exception.values[0]).toMatchObject({
+      type: "GuestSessionRequestError",
+      value: code,
+    });
+    expect(payload.fingerprint).toContain(code);
+  }
   // An unlisted code never leaves, so it cannot split or name an issue.
   expect(unlisted.fingerprint).not.toContain("guest_session/SENTINEL");
   expect(JSON.stringify(send.mock.calls)).not.toContain("SENTINEL");

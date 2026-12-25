@@ -169,6 +169,7 @@ describe("originValidationMiddleware", () => {
       expect(res.status).toBe(403);
       const data = await res.json();
       expect(data.error).toBe("Forbidden");
+      expect(data.code).toBe("ORIGIN_NOT_ALLOWED");
       // Names what was refused, so a client-side report carries it.
       expect(data.message).toBe("Request origin not allowed: http://evil.com.");
     });

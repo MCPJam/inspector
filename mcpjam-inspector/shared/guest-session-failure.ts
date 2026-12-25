@@ -47,6 +47,29 @@ export const GUEST_SESSION_REFUSAL_HEADER = "x-mcpjam-guest-refusal";
  */
 export const GUEST_SESSION_REVOKED_CODE = "GUEST_SESSION_REVOKED";
 
+/**
+ * Closed set of recognized 403 refusal layers on `POST /api/web/guest-session`
+ * so Sentry can separate Inspector's own pre-route gates and revoked-guest
+ * answers from an external proxy/WAF in front of a self-hosted install.
+ */
+export const GUEST_SESSION_REFUSAL_SOURCES = [
+  "host_not_allowed",
+  "origin_not_allowed",
+  "revoked",
+] as const;
+
+export type GuestSessionRefusalSource =
+  (typeof GUEST_SESSION_REFUSAL_SOURCES)[number];
+
+export function sanitizeGuestSessionRefusalSource(
+  raw: unknown,
+): GuestSessionRefusalSource | undefined {
+  return typeof raw === "string" &&
+    (GUEST_SESSION_REFUSAL_SOURCES as readonly string[]).includes(raw)
+    ? (raw as GuestSessionRefusalSource)
+    : undefined;
+}
+
 export type GuestSessionFailureDetails = {
   reason: GuestSessionFailureReason;
   /** The upstream's HTTP status, when it answered with a non-ok response. */
@@ -69,6 +92,11 @@ export const GUEST_SESSION_FAILURE_CODES = [
   "guest_session/unreachable",
   // The server answered, but not with a usable session.
   "guest_session/bad_response",
+  "guest_session/host_not_allowed",
+  "guest_session/origin_not_allowed",
+  "guest_session/revoked",
+  "guest_session/http_401",
+  "guest_session/http_403",
   "guest_session/http_4xx",
   "guest_session/http_5xx",
   // The server's own request to the guest authority failed, by reason...
@@ -111,19 +139,26 @@ function isFailureCode(value: string): value is GuestSessionFailureCode {
  */
 export function guestSessionFailureCode(
   failure:
-    | { httpStatus?: number; details?: GuestSessionFailureDetails }
+    | {
+        httpStatus?: number;
+        details?: GuestSessionFailureDetails;
+        refusalSource?: GuestSessionRefusalSource;
+      }
     | undefined,
 ): GuestSessionFailureCode {
   if (!failure) return "guest_session/exhausted";
-  const { httpStatus, details } = failure;
+  const { httpStatus, details, refusalSource } = failure;
   if (details) {
     const specific = `guest_session/network/${details.networkCode}`;
     if (details.reason === "network" && isFailureCode(specific))
       return specific;
     return `guest_session/${details.reason}`;
   }
+  if (refusalSource) return `guest_session/${refusalSource}`;
   if (httpStatus === undefined) return "guest_session/unreachable";
   if (httpStatus < 400) return "guest_session/bad_response";
+  if (httpStatus === 401) return "guest_session/http_401";
+  if (httpStatus === 403) return "guest_session/http_403";
   return httpStatus < 500 ? "guest_session/http_4xx" : "guest_session/http_5xx";
 }
 
