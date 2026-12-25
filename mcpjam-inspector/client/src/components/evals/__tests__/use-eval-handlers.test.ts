@@ -22,6 +22,7 @@ import { createFetchResponse, createDeferred } from "@/test";
 import { setApiContext } from "@/lib/apis/web/context";
 import { launchReasonOf } from "@/lib/eval-launch-reason";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
+import { useEvalRunErrorStore } from "../EvalRunErrorBanner";
 import {
   beginCaseLaunch,
   useCaseLaunches,
@@ -231,6 +232,7 @@ describe("useEvalHandlers", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useEvalRunErrorStore.setState({ error: null });
     mockIsHostedMode.mockReturnValue(false);
     mockProviderGetToken.mockReturnValue("mock-api-key");
     mockProviderHasToken.mockReturnValue(true);
@@ -374,7 +376,7 @@ describe("useEvalHandlers", () => {
       });
       expect(mockNavigateApp).toHaveBeenCalledTimes(1);
       expect(result.current.rerunningSuiteId).toBeNull();
-      if (failSibling) expect(toast.error).toHaveBeenCalled();
+      if (failSibling) expect(useEvalRunErrorStore.getState().error).not.toBeNull();
     });
 
     it.each([false, true])("forwards temporary-environment launch intent (%s) without server overrides", async (ephemeralEnvironment) => {
@@ -448,7 +450,7 @@ describe("useEvalHandlers", () => {
         await act(async () => {
           await result.current.handleRerun(envSuite);
         });
-        expect(toast.error).toHaveBeenCalled();
+        expect(useEvalRunErrorStore.getState().error).not.toBeNull();
         expect(
           mockAuthFetch.mock.calls.find(([url]) => url === "/api/mcp/evals/run"),
         ).toBeUndefined();
@@ -509,7 +511,9 @@ describe("useEvalHandlers", () => {
           defaultConfig: { modelId: "claude-sonnet-4-5" },
         } as any);
       });
-      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Suite default model claude-sonnet-4-5 is not available"));
+      expect(useEvalRunErrorStore.getState().error?.message).toContain(
+        "Suite default model claude-sonnet-4-5 is not available",
+      );
       expect(mockAuthFetch.mock.calls.some(([url]) => url === "/api/mcp/evals/run")).toBe(false);
     });
 
@@ -1237,7 +1241,7 @@ describe("useEvalHandlers", () => {
         expect(ids).toBeUndefined();
       });
       expect(mockAuthFetch).not.toHaveBeenCalled();
-      expect(toast.error).toHaveBeenCalled();
+      expect(useEvalRunErrorStore.getState().error).not.toBeNull();
     });
 
     it("returns only accepted run ids after a partial case fanout", async () => {
@@ -1311,10 +1315,10 @@ describe("useEvalHandlers", () => {
           (row) => row.hostId === "host-a" && row.suiteRunId === "new-a",
         ),
       ).toBe(true);
-      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      expect(useEvalRunErrorStore.getState().error?.message).toBe(
         "1 of 2 client runs failed: host-b",
-        { id: launchId },
       );
+      expect(toast.dismiss).toHaveBeenCalledWith(launchId);
     });
 
     it("uses the normal rerun path when live servers are connected", async () => {
@@ -1575,12 +1579,9 @@ describe("useEvalHandlers", () => {
         } as any);
       });
 
-      const errorToasts = vi
-        .mocked(toast.error)
-        .mock.calls.map((call) => String(call[0]))
-        .join(" | ");
-      expect(errorToasts).toContain("The environment changed. Retry the run.");
-      expect(errorToasts).not.toContain("Upstream exploded");
+      const errorMessage = useEvalRunErrorStore.getState().error?.message ?? "";
+      expect(errorMessage).toContain("The environment changed. Retry the run.");
+      expect(errorMessage).not.toContain("Upstream exploded");
     });
 
     it("opens the upgrade wall and clears the optimistic toast when the server rejects the launch on the eval-iteration cap", async () => {
@@ -1721,11 +1722,9 @@ describe("useEvalHandlers", () => {
       });
       // The count toast survives: it says how many DID launch, which the wall
       // does not.
-      const errorToasts = vi
-        .mocked(toast.error)
-        .mock.calls.map((call) => String(call[0]))
-        .join(" | ");
-      expect(errorToasts).toContain("1 of 2");
+      expect(useEvalRunErrorStore.getState().error?.message ?? "").toContain(
+        "1 of 2",
+      );
       // "Starting 2 runs…" fired before anything was accepted, so it can't
       // stay up next to a wall saying one was refused.
       expect(toast.dismiss).toHaveBeenCalledWith("toast-id");
@@ -1798,8 +1797,8 @@ describe("useEvalHandlers", () => {
       });
 
       expect(usePlanLimitDialogStore.getState().isOpen).toBe(false);
-      expect(toast.error).toHaveBeenCalled();
-      expect(toast.dismiss).not.toHaveBeenCalled();
+      expect(useEvalRunErrorStore.getState().error).not.toBeNull();
+      expect(toast.dismiss).toHaveBeenCalled();
     });
 
     const legacySuite = {
@@ -1819,9 +1818,10 @@ describe("useEvalHandlers", () => {
       });
       expect(toast.loading).toHaveBeenCalled();
       expect(toast.success).not.toHaveBeenCalled();
-      expect(toast.error).toHaveBeenCalledWith(expect.any(String), {
-        id: "toast-id",
-      });
+      expect(toast.dismiss).toHaveBeenCalledWith("toast-id");
+      expect(useEvalRunErrorStore.getState().error?.message).toEqual(
+        expect.any(String),
+      );
     });
 
     it("turns the starting toast into the success once the run is accepted", async () => {
@@ -2049,9 +2049,9 @@ describe("useEvalHandlers", () => {
         expect(runUrls()).toHaveLength(0);
         // The connect attempt runs under the launch's own toast, which then
         // becomes the failure.
-        expect(toast.error).toHaveBeenCalledWith(
+        expect(toast.dismiss).toHaveBeenCalledWith("toast-id");
+        expect(useEvalRunErrorStore.getState().error?.message).toBe(
           "We couldn't connect to crm. Try again to run this suite.",
-          { id: "toast-id" },
         );
       });
 
@@ -2089,7 +2089,7 @@ describe("useEvalHandlers", () => {
           await result.current.handleRerun(envSuite);
         });
         expect(ensureServersReady).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith(
+        expect(useEvalRunErrorStore.getState().error?.message).toBe(
           "No test cases found in this suite",
         );
       });
@@ -2126,12 +2126,14 @@ describe("useEvalHandlers", () => {
             else await launch;
           });
           expect(runUrls()).toHaveLength(0);
-          if (throwOnFailure) expect(toast.error).not.toHaveBeenCalled();
-          else
-            expect(toast.error).toHaveBeenCalledWith(
+          if (throwOnFailure)
+            expect(useEvalRunErrorStore.getState().error).toBeNull();
+          else {
+            expect(toast.dismiss).toHaveBeenCalledWith("toast-id");
+            expect(useEvalRunErrorStore.getState().error?.message).toBe(
               "Connection pool unavailable",
-              { id: "toast-id" },
             );
+          }
         },
       );
 
@@ -2361,10 +2363,8 @@ describe("useEvalHandlers", () => {
           await result.current.handleRunTestCase(envSuite, envCase);
         });
         expect(mockAuthFetch).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith(
-          expect.stringMatching(
-            /can't run a single case of an environment suite/,
-          ),
+        expect(useEvalRunErrorStore.getState().error?.message).toMatch(
+          /can't run a single case of an environment suite/,
         );
       });
 
@@ -2385,7 +2385,7 @@ describe("useEvalHandlers", () => {
         });
         expect(runResult).toBeNull();
         expect(mockAuthFetch).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith(
+        expect(useEvalRunErrorStore.getState().error?.message).toBe(
           "We couldn't connect to crm. Try again to run this test case.",
         );
       });
@@ -2459,7 +2459,9 @@ describe("useEvalHandlers", () => {
           response = await result.current.handleRunTestCase(envSuite, envCase);
         });
         expect(toast.success).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith("1/2 models completed successfully.");
+        expect(useEvalRunErrorStore.getState().error?.message).toBe(
+          "1/2 models completed successfully.",
+        );
         expect(response).toMatchObject({ iteration: graded.iteration, runs: [failed, graded] });
       });
 
@@ -2839,7 +2841,7 @@ describe("useEvalHandlers", () => {
         await result.current.handleRunTestCase(quickRunSuite, quickRunCase);
       });
 
-      expect(toast.error).toHaveBeenCalledWith(
+      expect(useEvalRunErrorStore.getState().error?.message).toBe(
         "1 completed, 1 in progress, 1 failed.",
       );
       const completionEvents = mockTrack.mock.calls.filter(
@@ -3321,7 +3323,7 @@ describe("useEvalHandlers", () => {
       });
 
       expect(usePlanLimitDialogStore.getState().isOpen).toBe(false);
-      expect(toast.error).toHaveBeenCalled();
+      expect(useEvalRunErrorStore.getState().error).not.toBeNull();
     });
 
     it("keeps the partial-failure count toast when only some models hit the cap", async () => {
@@ -3360,7 +3362,7 @@ describe("useEvalHandlers", () => {
 
       expect(usePlanLimitDialogStore.getState().isOpen).toBe(true);
       // The wall doesn't say how many models did land; that toast still does.
-      expect(toast.error).toHaveBeenCalledWith(
+      expect(useEvalRunErrorStore.getState().error?.message).toBe(
         "1/2 models completed successfully.",
       );
     });
@@ -3643,7 +3645,7 @@ describe("useEvalHandlers", () => {
           });
         });
         expect(mockAuthFetch).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith(
+        expect(useEvalRunErrorStore.getState().error?.message).toBe(
           "We couldn't connect to crm. Try again to generate test cases.",
         );
         // Review-first authoring surfaces the same refusal as a throw.
@@ -4200,7 +4202,7 @@ describe("useEvalHandlers", () => {
       });
 
       expect(toast.success).not.toHaveBeenCalled();
-      expect(toast.error).toHaveBeenCalled();
+      expect(useEvalRunErrorStore.getState().error).not.toBeNull();
     });
 
     it("keeps the Convex mutation for a guest, who the route refuses outright", async () => {

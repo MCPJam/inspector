@@ -227,9 +227,11 @@ export function ClimbPage({
             />
           ))}
           {signIn.failure ? (
-            <Alert variant="destructive">
-              <AlertDescription>{signIn.failure}</AlertDescription>
-            </Alert>
+            <ErrorCard
+              title="Couldn't complete sign-in"
+              error={signIn.failure}
+              density="card"
+            />
           ) : null}
         </div>
       ) : null}

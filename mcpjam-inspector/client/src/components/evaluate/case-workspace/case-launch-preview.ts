@@ -1,4 +1,8 @@
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
+import {
+  clearEvalRunError,
+  reportEvalRunError,
+} from "@/components/evals/EvalRunErrorBanner";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { modelTarget, modelTargetKey } from "@/lib/model-target";
@@ -100,6 +104,7 @@ export async function startCaseReview(
 ) {
   let id: string | undefined;
   try {
+    clearEvalRunError();
     id = beginCaseLaunch(
       {
         projectId: props.projectId ?? props.suite.projectId ?? "",
@@ -123,11 +128,14 @@ export async function startCaseReview(
     });
     finishCaseLaunch(id);
   } catch (error) {
-    if (id) finishCaseLaunch(id, true);
-    toast.error(
+    if (id) {
+      finishCaseLaunch(id, true);
+      toast.dismiss?.(id);
+    }
+    reportEvalRunError(
+      "Couldn't start run",
       aiLaunchRefusalSentence(error) ??
-        getBillingErrorMessage(error, "Could not start this run. Try again."),
-      { id },
+        getBillingErrorMessage(error, "Try starting the run again."),
     );
   }
 }

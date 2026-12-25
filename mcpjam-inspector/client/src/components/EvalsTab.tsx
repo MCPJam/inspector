@@ -5,6 +5,11 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { useConvex, useConvexAuth, useMutation } from "convex/react";
 import { FlaskConical, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import {
+  clearEvalRunError,
+  EvalRunErrorBanner,
+  reportEvalRunError,
+} from "./evals/EvalRunErrorBanner";
 import { Button } from "@mcpjam/design-system/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -308,7 +313,7 @@ function EvalsTabContent({
       });
       return false;
     }
-    toast.error(evalRunsDisabledReason);
+    reportEvalRunError("Eval iteration limit reached", evalRunsDisabledReason);
     return false;
   }, [evalIterationQuota, evalRunsDisabledReason, organizationId]);
 
@@ -454,7 +459,10 @@ function EvalsTabContent({
   const handleExcalidrawQuickstart = useCallback(async () => {
     if (!handleConnect || isQuickstartRunning) return;
     if (!projectId) {
-      toast.error("Select or create a project before running the quickstart.");
+      reportEvalRunError(
+        "Project required",
+        "Select or create a project before running the quickstart.",
+      );
       return;
     }
     setIsQuickstartRunning(true);
@@ -522,7 +530,9 @@ function EvalsTabContent({
           suiteId: createdSuite._id,
         });
       } catch (error) {
-        toast.error(getBillingErrorMessage(error, "Failed to create suite"));
+        toast.error(
+          getBillingErrorMessage(error, "Couldn't create the suite. Try again."),
+        );
         throw error;
       }
     },
@@ -537,6 +547,7 @@ function EvalsTabContent({
   );
 
   const handleSelectSuite = useCallback((suiteId: string) => {
+    clearEvalRunError();
     navigatePlaygroundEvalsRoute({ type: "suite-overview", suiteId });
   }, []);
 
@@ -573,12 +584,13 @@ function EvalsTabContent({
         environmentId ?? generateConfig.environmentId,
       );
       if (environmentTarget.kind === "none") {
-        toast.error(environmentTarget.reason);
+        reportEvalRunError("Couldn't generate cases", environmentTarget.reason);
         return;
       }
       if (environmentTarget.kind === "choose") {
-        toast.error(
-          "This suite’s environments connect different servers. Choose the one to generate from with the arrow next to Generate.",
+        reportEvalRunError(
+          "Choose an environment",
+          "This suite's environments connect different servers. Choose the one to generate from with the arrow next to Generate.",
         );
         return;
       }
@@ -1345,7 +1357,12 @@ function EvalsTabContent({
     );
   };
 
-  const renderPlaygroundBody = () => renderSuitesBrowsePanel();
+  const renderPlaygroundBody = () => (
+    <>
+      <EvalRunErrorBanner />
+      {renderSuitesBrowsePanel()}
+    </>
+  );
 
   return (
     <EvalTabGate
