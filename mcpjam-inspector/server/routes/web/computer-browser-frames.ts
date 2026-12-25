@@ -1,3 +1,4 @@
+import { DesktopControl, desktopFrames } from "../../services/browserd/desktop-control.js";
 import { desktopViewer, viewerInfo, DesktopViewer } from "../../services/browserd/desktop-viewer.js";
 import {
   jpegFrameLimit,
@@ -17,12 +18,11 @@ import {
  * 1024×768 observation viewport, which is what belongs in a rail beside the
  * local and Electron panes.
  *
- * THE HOLDER IS THE VERIFIED USER, NEVER THE CLIENT. The daemon's
+ * THE SERVER CHOOSES THE HOLDER, NEVER THE CLIENT. The daemon's
  * `watcherRefusal` lets a subscriber through when `holder === lease.holder`, so
  * a holder taken from the query string would let anyone who echoed the right id
  * watch somebody else's HELD session — a password field mid-typing. It comes
- * from the token's claims, exactly as `computer-browser-stream.ts` derives its
- * `viewerId`.
+ * from the token for E2B and is unique per authenticated Linux socket.
  *
  * WHY THE TWO HOPS SPEAK DIFFERENT LANGUAGES. Daemon → replica is the packed
  * binary format, because it crosses the sandbox boundary and carries every
@@ -141,6 +141,7 @@ export interface BrowserFramesDeps {
     codec?: "jpeg" | "h264";
     sharp?: boolean;
     signal: AbortSignal;
+    onRefresh?: () => void;
     /**
      * One frame, as the DAEMON produced it — raw JPEG bytes, not base64.
      *
@@ -238,7 +239,7 @@ export function createComputerBrowserFramesWsHandler(
     deps.openUpstream ??
     (async (args) =>
       (args.session instanceof DesktopViewer
-        ? await args.session.client("stream")
+        ? await args.session.client("stream", args.onRefresh)
         : new BrowserdClient({
             baseUrl: args.session.publicOrigin,
             bearer: args.session.browserdToken,
@@ -331,6 +332,7 @@ export function createComputerBrowserFramesWsHandler(
     let refusal: { code: number; reason: string } | null = null;
     let session: BrowserSessionRecord | DesktopViewer | null = null;
     let viewerId = "";
+    let authorize: (() => Promise<boolean>) | undefined;
     /** Did the DAEMON say it can encode? Resolved before the socket opens. */
     let videoAgreed = false;
     const openedAt = killGeneration;
@@ -368,6 +370,15 @@ export function createComputerBrowserFramesWsHandler(
           if (info.value.provider === "agent-sandbox") {
             if (info.value.browserSessionId === claims.sessionId && claims.computerId && claims.computerId === info.value.computerId)
               session = desktopViewer(info.value);
+            authorize = async () => {
+              const next = await sandboxInfo({ ...target, browserSessionId: claims.sessionId, signal: AbortSignal.timeout(5000) });
+              return next.ok && next.value.ownerUserId === claims.userId &&
+                next.value.projectId === claims.projectId &&
+                next.value.browserSessionId === claims.sessionId &&
+                next.value.computerId === info.value.computerId &&
+                next.value.providerComputerId === info.value.providerComputerId &&
+                next.value.pool === info.value.pool && !!desktopViewer(next.value);
+            };
             if (!session) refusal = { code: CLOSE_UNAUTHORIZED, reason: "invalid token" };
           } else {
             const options: { expectedBundleHash: string; expectedContextMode: "any" } = {
@@ -428,11 +439,13 @@ export function createComputerBrowserFramesWsHandler(
      * Reset by each touch and set by each ping, so a pane that goes quiet stops
      * deferring the idle sweep within one interval.
      */
+    let control: DesktopControl | undefined;
     let watched = false;
     let closed = false;
     const detach = () => {
       if (closed) return;
       closed = true;
+      void control?.close();
       // Hangs up the daemon stream, which unsubscribes its viewport and lets
       // the screencast stop.
       abort.abort();
@@ -474,7 +487,14 @@ export function createComputerBrowserFramesWsHandler(
         stats.setSubscribers(1);
         stats.start();
 
-        if (!(live instanceof DesktopViewer)) input = createRelayInputForwarder({
+        let followTab: ((id: string) => void) | undefined;
+        if (live instanceof DesktopViewer) {
+          control = new DesktopControl(live, () => {
+            detach();
+            ws.close(CLOSE_UNAVAILABLE, "control unavailable");
+          }, (id) => followTab?.(id));
+        }
+        input = createRelayInputForwarder({
           dispatch: async ({ tabId: messageTab, events }) => {
             // THIS SOCKET'S tab when the message did not name one. The frame
             // stream is pinned to `?tabId=`, and input with no tab resolves to
@@ -482,16 +502,19 @@ export function createComputerBrowserFramesWsHandler(
             // clicking into the first one, at coordinates measured against a
             // picture of the second.
             const tabId = messageTab ?? tabIdParam;
-            const outcome = await sendInput({
-              session: live,
-              // NEVER from the client, exactly as `POST /input` derives it: the
-              // daemon admits input when `holder === lease.holder`, so a holder
-              // read off the wire would let anyone who echoed the right id type
-              // into somebody else's held session — a password field, mid-login.
-              holder: viewerId,
-              ...(tabId ? { tabId } : {}),
-              events: events as readonly ViewportInputEvent[],
-            });
+            const outcome =
+              live instanceof DesktopViewer
+                ? await control!.input(events, tabId)
+                : await sendInput({
+                    session: live,
+                    // NEVER from the client, exactly as `POST /input` derives it: the
+                    // daemon admits input when `holder === lease.holder`, so a holder
+                    // read off the wire would let anyone who echoed the right id type
+                    // into somebody else's held session — a password field, mid-login.
+                    holder: viewerId,
+                    ...(tabId ? { tabId } : {}),
+                    events: events as readonly ViewportInputEvent[],
+                  });
             if (outcome.ok) return { ok: true };
             return { ok: false, refused: refusalFor(outcome.status) };
           },
@@ -520,14 +543,19 @@ export function createComputerBrowserFramesWsHandler(
             // leading-edge, so the first input after a pause writes at once and
             // nothing is slept out from under somebody who just came back.
             if (closed) return;
-            if (shouldTouchSessionCommand(live.sessionId)) {
+            if (
+              !(live instanceof DesktopViewer) &&
+              shouldTouchSessionCommand(live.sessionId)
+            ) {
               void touchSession({
                 sessionId: live.sessionId,
                 kind: "command",
               }).catch(() => {});
             }
             const computerId =
-              live.target === "sandbox" ? undefined : live.computerId;
+              live instanceof DesktopViewer || live.target !== "sandbox"
+                ? live.computerId
+                : undefined;
             if (computerId && shouldTouchActivity(computerId)) {
               void touchActivity({ computerId }).catch(() => {});
             }
@@ -542,7 +570,8 @@ export function createComputerBrowserFramesWsHandler(
             JSON.stringify({
               type: "hello",
               features: [
-                ...(live instanceof DesktopViewer ? [] : ["input"]),
+                "input",
+                ...(control ? ["desktopControl"] : []),
                 ...(sharpAgreed ? [SHARP_STREAM_FEATURE] : []),
               ],
               // What this stream will actually carry. `"h264"` appears only
@@ -610,10 +639,10 @@ export function createComputerBrowserFramesWsHandler(
           touch();
         }, ACTIVITY_TOUCH_MS);
 
-        const started = await openUpstream({
+        const upstream: Parameters<typeof openUpstream>[0] = {
           session: live,
           // NEVER from the client: see the module docstring.
-          holder: viewerId,
+          holder: control?.holder ?? viewerId,
           ...(tabId ? { tabId } : {}),
           ...(videoAgreed ? { codec: "h264" as const } : {}),
           ...(sharpAgreed ? { sharp: true } : {}),
@@ -710,7 +739,10 @@ export function createComputerBrowserFramesWsHandler(
               /* already gone */
             }
           },
-        }).catch((error: unknown) => ({
+        };
+        const frames = authorize ? desktopFrames(openUpstream, upstream, authorize) : null;
+        followTab = frames?.follow;
+        const started = await (frames ? frames.start() : openUpstream(upstream)).catch((error: unknown) => ({
           ok: false as const,
           status: 0,
           error: error instanceof Error ? error.message : String(error),
@@ -736,16 +768,33 @@ export function createComputerBrowserFramesWsHandler(
         }
       },
       onMessage(event: MessageEvent, ws: WSContext) {
-        // The only inbound message is the pane's heartbeat. Unlike the local
-        // socket's, it does not need to re-ask the lease — the DAEMON does that
-        // on its own tick now, because a one-way stream has no ping to borrow.
-        // It still says somebody is watching.
         try {
           const parsed = JSON.parse(String(event.data)) as {
             type?: unknown;
             t?: unknown;
           };
           if (closed) return;
+          if (
+            parsed?.type === "desktop" &&
+            control &&
+            "id" in parsed &&
+            typeof parsed.id === "number"
+          ) {
+            const id = parsed.id;
+            void control
+              .request(parsed)
+              .then((result) => {
+                if (!closed)
+                  ws.send(JSON.stringify({ type: "desktop", id, result }));
+              })
+              .catch(() => {
+                if (!closed) {
+                  detach();
+                  ws.close(CLOSE_UNAVAILABLE, "control unavailable");
+                }
+              });
+            return;
+          }
           if (parsed?.type === "input") {
             const message = parseBrowserPaneInputMessage(parsed);
             if (!message.ok) {
