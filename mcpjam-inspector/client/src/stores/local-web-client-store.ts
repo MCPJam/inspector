@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { delay } from "@/lib/delay";
 import {
+  installLocalBrowser,
   readLocalWebClientStatus,
   signInLocalWebClient,
   type LocalWebClientStatus,
@@ -115,6 +116,17 @@ export function watchLocalWebClient(vendor: WebClientVendor): () => void {
     if (left > 0) watchers.set(vendor, left);
     else watchers.delete(vendor);
   };
+}
+
+/**
+ * Starts the Chromium install, then reads the status again while it runs, so
+ * the pane shows its progress.
+ */
+export async function installLocalWebClientBrowser(
+  vendor: WebClientVendor,
+): Promise<void> {
+  await installLocalBrowser();
+  if (!polling.has(vendor)) void pollWhileWatched(vendor);
 }
 
 async function pollWhileWatched(vendor: WebClientVendor): Promise<void> {

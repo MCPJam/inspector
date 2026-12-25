@@ -39,8 +39,11 @@ internal tests only. Every connector answers `404` unless
 A local Inspector (`npx @mcpjam/inspector`, or `npm run dev:worktree -w
 @mcpjam/inspector -- <N> --no-worker`) runs Claude web and ChatGPT web turns
 itself (`local-web-client-environment.ts`) for a signed-in member who has the
-PostHog flag `web-clients-enabled`. There is no flag file, tunnel or setting
-to prepare:
+PostHog flag `web-clients-enabled`. The desktop app also needs
+`web-clients-desktop`, which only the Inspector reads; the backend forwards
+only `email` to PostHog, so a `platform` condition on `web-clients-enabled`
+would turn it off everywhere. There is no flag file, tunnel or setting to
+prepare:
 
 - **The flag is per member.** Each turn, and each request the forwarding
   endpoint answers, asks PostHog about the member who started it (for a

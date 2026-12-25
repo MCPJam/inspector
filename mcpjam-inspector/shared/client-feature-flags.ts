@@ -78,6 +78,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "unified-sessions-enabled",
   "unified-share-evals",
   "upgrade-page-enabled",
+  "web-clients-desktop",
   "web-clients-enabled",
 ] as const;
 

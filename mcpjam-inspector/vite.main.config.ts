@@ -234,10 +234,10 @@ export default defineConfig((env) => {
           // `require("fsevents")` that the commonjs plugin resolves to a native
           // `.node` binary — which Rollup then tries to parse as JS and dies on
           // ("Unexpected character"), breaking every macOS release build. Keep
-          // it external: as with node-pty the packaged app has no node_modules,
-          // so the import rejects and the browser-backed paths degrade off,
-          // exactly as they already did (a rolled-up playwright-core could never
-          // have found its wasm/registry assets at runtime anyway).
+          // it external: forge.config.ts copies both packages, unpacked, into
+          // the packaged app's node_modules, so the import resolves there (a
+          // rolled-up playwright-core could never have found its wasm/registry
+          // assets at runtime anyway).
           "playwright",
           "playwright-core",
           // `ws`'s optional native accelerators. Vite resolves an absent optional

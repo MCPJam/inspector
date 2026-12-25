@@ -114,3 +114,21 @@ npm run bundle:browserd -w @mcpjam/inspector
 
 and commit both files in `server/services/browserd/dist/`. `pretest` runs
 `node scripts/bundle-browserd.mjs --check`, which fails if you forget.
+
+## 6. The desktop app's Chromium install
+
+The desktop app installs Chromium with Playwright's own install code, and
+`server/utils/electron-chromium-install.ts` runs its download step in an
+Electron utility process. That depends on how Playwright forks its downloader
+(`lib/entry/oopBrowserDownload.js` and its `progress` messages), which isn't a
+public API. After a Playwright bump, package the app and run its smoke mode:
+
+```
+npm run build -w @mcpjam/inspector
+npm run electron:package -w @mcpjam/inspector
+MCPJAM_PACKAGED_SMOKE=chromium "out/MCPJam Inspector-darwin-arm64/MCPJam Inspector.app/Contents/MacOS/MCPJam Inspector"
+```
+
+It prints `{"smoke":"chromium","installed":true}` and exits 0 when the install
+works. Desktop Package Smoke runs the same check on pull requests that change
+the installer or packaging.
