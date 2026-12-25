@@ -55,6 +55,7 @@
     "predev:app": "node scripts/check-dev-env.mjs --task=dev && npm run sdk:build && npm run bundle:all",
     "dev:app": "node scripts/dev-session-token.mjs dev:app:processes",
     "dev:worktree": "node scripts/dev-worktree.mjs",
+    "driver": "node scripts/inspector-driver.mjs",
     "dev:setup-guest-auth": "node scripts/dev-setup-guest-auth.mjs",
     "worktree": "node scripts/worktree.mjs",
     "feature-map": "node scripts/feature-map.mjs",
