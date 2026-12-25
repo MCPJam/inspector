@@ -884,6 +884,145 @@ describe("private authorization server fallback", () => {
     ).resolves.toBe("locally-refreshed");
   });
 
+  it("retries once against the current credential when import-tokens returns 409 CONFLICT", async () => {
+    localRefreshMock
+      .mockResolvedValueOnce({
+        access_token: "stale-access",
+        refresh_token: "stale-refresh",
+      })
+      .mockResolvedValueOnce({
+        access_token: "fresh-access",
+        refresh_token: "fresh-refresh",
+      });
+    let forceRefreshCalls = 0;
+    let importCalls = 0;
+    const fetchMock = vi.fn(async (input: any) => {
+      if (String(input).endsWith("/web/oauth/force-refresh")) {
+        forceRefreshCalls += 1;
+        return privateAuthServer409({
+          refresh:
+            forceRefreshCalls === 1
+              ? {
+                  ...REFRESH_MATERIAL,
+                  connectionId: "cred-1",
+                  expectedVaultObjectId: "vault-1",
+                }
+              : {
+                  ...REFRESH_MATERIAL,
+                  connectionId: "cred-1",
+                  expectedVaultObjectId: "vault-2",
+                  refreshToken: "winner-refresh",
+                },
+        });
+      }
+      importCalls += 1;
+      if (importCalls === 1) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            code: "CONFLICT",
+            error: "Credential generation changed",
+          }),
+          { status: 409, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ success: true, vaultObjectId: "vault-3" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      refreshHostedOAuthAccessTokenWithLocalFallback(
+        "bearer-token",
+        "project-1",
+        "server-1"
+      )
+    ).resolves.toBe("fresh-access");
+
+    expect(localRefreshMock).toHaveBeenCalledTimes(2);
+    expect(localRefreshMock.mock.calls[1][0]).toMatchObject({
+      expectedVaultObjectId: "vault-2",
+      refreshToken: "winner-refresh",
+    });
+    const importBodies = fetchMock.mock.calls
+      .filter(([input]) => String(input).endsWith("/web/oauth/import-tokens"))
+      .map(([, init]) => JSON.parse((init as any).body));
+    expect(importBodies).toHaveLength(2);
+    expect(importBodies[0].expectedVaultObjectId).toBe("vault-1");
+    expect(importBodies[1].expectedVaultObjectId).toBe("vault-2");
+  });
+
+  it("fails instead of looping when import-tokens returns 409 CONFLICT twice", async () => {
+    localRefreshMock.mockResolvedValue({
+      access_token: "stale-access",
+      refresh_token: "stale-refresh",
+    });
+    const fetchMock = vi.fn(async (input: any) =>
+      String(input).endsWith("/web/oauth/force-refresh")
+        ? privateAuthServer409({
+            refresh: {
+              ...REFRESH_MATERIAL,
+              connectionId: "cred-1",
+              expectedVaultObjectId: "vault-1",
+            },
+          })
+        : new Response(
+            JSON.stringify({
+              success: false,
+              code: "CONFLICT",
+              error: "Credential generation changed",
+            }),
+            { status: 409, headers: { "Content-Type": "application/json" } }
+          )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      refreshHostedOAuthAccessTokenWithLocalFallback(
+        "bearer-token",
+        "project-1",
+        "server-1"
+      )
+    ).rejects.toThrow("import-tokens responded 409");
+    expect(localRefreshMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry non-409 import-tokens failures when expectedVaultObjectId is set", async () => {
+    localRefreshMock.mockResolvedValue({
+      access_token: "locally-refreshed",
+      refresh_token: "rotated-refresh",
+    });
+    const fetchMock = vi.fn(async (input: any) =>
+      String(input).endsWith("/web/oauth/force-refresh")
+        ? privateAuthServer409({
+            refresh: {
+              ...REFRESH_MATERIAL,
+              connectionId: "cred-1",
+              expectedVaultObjectId: "vault-1",
+            },
+          })
+        : new Response(
+            JSON.stringify({
+              success: false,
+              error: "Internal server error",
+            }),
+            { status: 500, headers: { "Content-Type": "application/json" } }
+          )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      refreshHostedOAuthAccessTokenWithLocalFallback(
+        "bearer-token",
+        "project-1",
+        "server-1"
+      )
+    ).rejects.toThrow("import-tokens responded 500");
+    expect(localRefreshMock).toHaveBeenCalledTimes(1);
+  });
+
   it("maps an invalid_grant from the authorization server onto the reconnect prompt", async () => {
     localRefreshMock.mockRejectedValue(new Error("invalid_grant"));
     vi.stubGlobal(
