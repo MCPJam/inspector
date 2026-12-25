@@ -326,13 +326,43 @@ describe("events conformance", () => {
     await manager.connectToServer(SERVER_ID, { url: fixture.url });
     if (!reconciled) receiver.reconcile = async () => { throw new Error("offline"); };
     const id = "events-subscribe-result-shape";
+    const checkpoints: EventsConformanceResult[] = [];
     const result = await runEventsConformance({
       manager, serverId: SERVER_ID, profile: DRAFT_PROFILE_ID, receiver,
-      checkIds: [id],
-      checkInputs: { [id]: { eventName: "comment.created", arguments: { document_id: "doc_c" } } },
+      checkIds: [httpsCheck, id],
+      onCheckComplete: async (partial) => { checkpoints.push(partial); },
+      checkInputs: {
+        [httpsCheck]: { eventName: "comment.created", arguments: { document_id: "doc_c" } },
+        [id]: { eventName: "comment.created", arguments: { document_id: "doc_c" } },
+      },
     });
     expect(status(result, id)).toBe("passed");
     expect(result.httpCallbackAccepted).toBe(true);
+    expect(checkpoints).toHaveLength(2);
+    expect(status(checkpoints[1]!, httpsCheck)).toBe("failed");
+    expect(checkpoints[1]?.checks).toEqual(result.checks);
+  });
+
+  it("unsubscribes if allocating the invalid-secret probe fails", async () => {
+    const fixture = await startEventsFixture({ allowInsecureCallbacks: true });
+    opened.fixtures.push(fixture);
+    const receiver = await startEventsConformanceReceiver();
+    opened.receivers.push(receiver);
+    const manager = new MCPClientManager();
+    opened.managers.push(manager);
+    await manager.connectToServer(SERVER_ID, { url: fixture.url });
+    const allocate = receiver.allocateSlot.bind(receiver);
+    let calls = 0;
+    receiver.allocateSlot = async (request) => {
+      if (++calls === 2) throw new Error("No second slot");
+      return allocate(request);
+    };
+    await expect(runEventsConformance({
+      manager, serverId: SERVER_ID, profile: DRAFT_PROFILE_ID, receiver,
+      checkIds: ["events-subscribe-result-shape", "events-subscribe-rejects-invalid-secret"],
+      eventArguments: { "comment.created": { document_id: "doc_c" } },
+    })).rejects.toThrow("No second slot");
+    expect(fixture.subscriptions()).toHaveLength(0);
   });
 
   it("does not credit a redirect probe when the callback was never contacted", async () => {

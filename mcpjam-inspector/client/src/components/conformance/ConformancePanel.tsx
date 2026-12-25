@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, useMemo, type ReactNode } 
 import { Button } from "@mcpjam/design-system/button";
 import { OAuthPopupBlockedDialog } from "@/components/conformance/OAuthPopupBlockedDialog";
 import { ConformanceAdvice, suiteAdviceGroups } from "./ConformanceAdvice";
+import { scoreWithEvents } from "./score-with-events";
 import { EventsConformanceSection } from "./EventsConformanceSection";
 import { ConformanceVersionNotice } from "./ConformanceVersionNotice";
 import { liveConformanceVersionRefusal } from "./conformance-version-refusal";
@@ -13,8 +14,6 @@ import type { ServerWithName } from "@/hooks/use-app-state";
 // Node-only transitive deps (MCP client SDK uses `node:stream`, etc.) which
 // break the Vite browser bundle.
 import {
-  pooledConformanceScore,
-  scoreFromEventsResult,
   isAuthorizationRequiredCheck,
   isTimedOutCheck,
   type ConformanceScore,
@@ -359,8 +358,7 @@ function ConformanceBody({
   const waiting = mixed && (!background || ["queued","running","awaiting_authorization"].includes(background.status));
   const localScore = useMemo(() => {
     if (!eventsResult || "runId" in eventsResult) return pooledScore;
-    const events = scoreFromEventsResult(eventsResult);
-    return pooledScore ? pooledConformanceScore([pooledScore, events]) : events;
+    return scoreWithEvents(pooledScore, eventsResult);
   }, [eventsResult, pooledScore]);
   const combinedScore = background?.outcome ? {...background, outcome: background.outcome} : localScore;
   useConformanceRunCompleted(isRunning || waiting, localScore);

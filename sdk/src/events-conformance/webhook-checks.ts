@@ -333,6 +333,25 @@ export async function runWebhookSetupAndStaticProbes(
     return undefined;
   }
 
+  const state: MainWebhookState = {
+    target,
+    slotId: main.slotId,
+    callbackUrl: main.callbackUrl,
+    secret: main.secret,
+    subscription: first,
+    unsubscribed: false,
+  };
+  // A later probe can fail before the caller receives the subscription.
+  ctx.addCleanup(`unsubscribe ${descriptor.name}`, async () => {
+    if (!state.unsubscribed) {
+      await ctx.manager.unsubscribeServerEvents(ctx.serverId, {
+        name: descriptor.name,
+        arguments: args,
+        delivery: { url: state.callbackUrl },
+      });
+    }
+  });
+
   if (rx.insecure) await probeInvalidSecret(ctx, target, rx);
   if (ctx.selected.has("events-receiver-consent")) {
     const obs = await rx.getObservations(main.slotId);
@@ -412,14 +431,7 @@ export async function runWebhookSetupAndStaticProbes(
     }
   }
 
-  return {
-    target,
-    slotId: main.slotId,
-    callbackUrl: main.callbackUrl,
-    secret: main.secret,
-    subscription: first,
-    unsubscribed: false,
-  };
+  return state;
 }
 
 /** Keep the same slot alive through trigger delays and the delivery wait.

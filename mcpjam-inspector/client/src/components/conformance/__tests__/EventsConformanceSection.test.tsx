@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { EventsConformanceResult } from "@mcpjam/sdk";
+import { scoreWithEvents } from "../score-with-events";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
 import { EventsConformanceSection } from "../EventsConformanceSection";
@@ -83,6 +85,55 @@ beforeEach(() => {
         },
       ],
     },
+  });
+});
+
+describe("Events run evidence", () => {
+  const result: EventsConformanceResult = {
+    profile: "draft@28ec35e",
+    target: "Shop",
+    outcome: "incomplete",
+    passed: false,
+    overrides: [],
+    durationMs: 0,
+    summary: { passed: 0, failed: 0, warned: 0, skipped: 1 },
+    checks: [{
+      id: "events-poll-delivery",
+      title: "Delivery",
+      status: "skipped",
+      strength: "MUST",
+      skipReason: "could-not-run",
+      message: "Choose an event.",
+      details: { missingInput: "eventsEvent" },
+      durationMs: 0,
+    }],
+  };
+
+  it("keeps a mixed run intact and refreshes discovery when its pin changes", async () => {
+    const server = { name: "Shop" } as ServerWithName;
+    const props = { server, initialResult: result };
+    const view = render(<EventsConformanceSection {...props} protocolVersion="2025-11-25" />);
+    await screen.findByTestId("conformance-events-results");
+    expect(loadEventsCatalog).toHaveBeenCalledWith("Shop", undefined, "2025-11-25");
+    expect(screen.queryByRole("button", { name: "Run Events conformance" })).toBeNull();
+    view.rerender(<EventsConformanceSection {...props} protocolVersion="2026-07-28" />);
+    await waitFor(() => expect(loadEventsCatalog).toHaveBeenLastCalledWith("Shop", undefined, "2026-07-28"));
+  });
+
+  it("excludes optional setup only when other checks establish a verdict", () => {
+    const other = scoreWithEvents(undefined, {
+      ...result,
+      outcome: "passed",
+      passed: true,
+      checks: [{ ...result.checks[0]!, status: "passed", skipReason: undefined, details: undefined }],
+    });
+    expect(scoreWithEvents(undefined, result).outcome).toBe("incomplete");
+    expect(scoreWithEvents(other, result)).toMatchObject({
+      outcome: "passed", applicable: 1, score: 100, couldNotRun: 1,
+    });
+    expect(scoreWithEvents(other, {
+      ...result, checks: [{ ...result.checks[0]!, details: undefined }],
+    }).outcome).toBe("incomplete");
   });
 });
 
@@ -177,6 +228,27 @@ describe("Events receiver setup", () => {
       fireEvent.click(screen.getByText(title));
     }
     expect(await screen.findByText("Choose an event")).toBeVisible();
+  });
+
+  it("restores a legacy local POST without a saved URL as a wait", async () => {
+    const id = "events-poll-delivery";
+    render(
+      <EventsConformanceSection
+        server={{ name: "Shop" } as ServerWithName}
+        savedInput={{
+          checkInputs: {
+            [id]: {
+              enabled: true,
+              eventName: "order",
+              trigger: { kind: "url" },
+            },
+          },
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run A fresh event arrives via events/poll"));
+    expect((await submit()).checkInputs[id].trigger).toEqual({ kind: "wait" });
   });
 
   it("previews identical check actions separately and removes deselected actions", async () => {
