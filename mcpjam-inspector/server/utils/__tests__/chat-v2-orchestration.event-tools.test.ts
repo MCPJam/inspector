@@ -1,11 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("../skill-tools.js", () => ({
-  getSkillToolsAndPrompt: vi.fn(),
-}));
+import { describe, expect, it, vi } from "vitest";
 
 import { prepareChatV2 } from "../chat-v2-orchestration";
-import { getSkillToolsAndPrompt } from "../skill-tools";
 import { eventToolsFromBody } from "../../services/chat-turn/event-tools-body";
 import { WebRouteError } from "../../routes/web/errors";
 import { EVENT_AGENT_TOOL_NAMES } from "@/shared/event-agent-tools";
@@ -33,13 +28,6 @@ const eventTools = {
   servers: [{ name: "flights", events: ["flight.status_changed"] }],
 };
 const allNames: string[] = Object.values(EVENT_AGENT_TOOL_NAMES).sort();
-
-beforeEach(() => {
-  vi.mocked(getSkillToolsAndPrompt).mockResolvedValue({
-    tools: {},
-    systemPromptSection: "",
-  });
-});
 
 describe("prepareChatV2 — MCP Events agent tools", () => {
   it("advertises them as no-execute tools scoped to the snapshot's servers, with no approval by default", async () => {
