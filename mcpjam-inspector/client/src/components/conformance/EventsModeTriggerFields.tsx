@@ -10,12 +10,7 @@ import {
   SelectValue,
 } from "@mcpjam/design-system/select";
 import { Plus, Trash2 } from "lucide-react";
-import {
-  MODE_LABELS,
-  type DeliveryModeKey,
-  type ModeDraft,
-  type TriggerKind,
-} from "./events-conformance-draft";
+import { type ModeDraft, type TriggerKind } from "./events-conformance-draft";
 import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
 
 const CUSTOM_TOOL_VALUE = "__custom_tool__";
@@ -28,13 +23,14 @@ export type PostControls = {
 
 export function EventsModeTriggerFields({
   post,
-  mode,
+  label,
   draft,
   serverTools,
   onChange,
 }: {
   post?: PostControls;
-  mode: DeliveryModeKey;
+  /** The delivery modes, for the field names a screen reader says. */
+  label: string;
   draft: ModeDraft;
   serverTools: readonly Tool[];
   onChange: (patch: Partial<ModeDraft>) => void;
@@ -81,7 +77,7 @@ export function EventsModeTriggerFields({
           >
             <SelectTrigger
               className="h-7 text-xs"
-              aria-label={`${MODE_LABELS[mode]} trigger`}
+              aria-label={`${label} trigger`}
             >
               <SelectValue />
             </SelectTrigger>
@@ -103,7 +99,7 @@ export function EventsModeTriggerFields({
               min={0}
               max={300000}
               placeholder="0"
-              aria-label={`${MODE_LABELS[mode]} trigger delay (ms)`}
+              aria-label={`${label} trigger delay (ms)`}
               value={draft.triggerDelayMs}
               onChange={(e) => onChange({ triggerDelayMs: e.target.value })}
               className="h-7 text-xs"
@@ -119,7 +115,7 @@ export function EventsModeTriggerFields({
             type="number"
             min={100}
             max={300000}
-            aria-label={`${MODE_LABELS[mode]} wait for event (ms)`}
+            aria-label={`${label} wait for event (ms)`}
             value={draft.waitForEventMs}
             onChange={(e) => onChange({ waitForEventMs: e.target.value })}
             className="h-7 text-xs"

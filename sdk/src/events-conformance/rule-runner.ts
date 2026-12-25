@@ -8,6 +8,7 @@
  * reason. The Inspector and the CLI show `could-not-run` as a warning.
  */
 import { decideConformanceOutcome } from "../conformance-outcome.js";
+import type { DeliveryMode } from "../events/profiles.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
 import { CONFORMANCE_EVENTS_ENV } from "./flag.js";
 import { EVENTS_RULE_CHECKS } from "./rule-checks.js";
@@ -116,18 +117,18 @@ function inputFor(
 
 /**
  * The event type a check probes: the one the run names, or else the one that
- * offers the most of the check's modes. A type with no required argument wins
+ * offers the most of the modes the check can use here. A type with no required argument wins
  * a tie, because the run did not say what to pass.
  */
 function chooseEventType(
   offering: readonly RuleEventType[],
-  check: EventsRuleCheck,
+  modes: readonly DeliveryMode[],
   named: string | undefined
 ): RuleEventType | undefined {
   if (named) return offering.find((type) => type.name === named);
   const score = (type: RuleEventType) =>
     (needsNoArguments(type) ? 10 : 0) +
-    check.modes.filter((mode) => type.delivery.includes(mode)).length;
+    modes.filter((mode) => type.delivery.includes(mode)).length;
   return [...offering].sort((a, b) => score(b) - score(a))[0];
 }
 
@@ -246,7 +247,16 @@ export async function runEventsRuleConformance(
     const offering = catalog.eventTypes.filter((type) =>
       check.modes.some((mode) => type.delivery.includes(mode))
     );
-    const chosen = chooseEventType(offering, check, named);
+    const usable = check.modes.filter(
+      (mode) => config.deliveryModes?.includes(mode) ?? true
+    );
+    const chosen = chooseEventType(
+      offering.filter((type) =>
+        usable.some((mode) => type.delivery.includes(mode))
+      ),
+      usable,
+      named
+    );
     const setup: RuleSetup = {
       ...base,
       list: catalog.list,
@@ -258,7 +268,10 @@ export async function runEventsRuleConformance(
     if (!grade && !chosen) {
       grade = {
         verdict: "could-not-run",
-        message: `events/list has no ${named} event that offers ${check.modes.join(" or ")}`,
+        message:
+          named && usable.length > 0
+            ? `events/list has no ${named} event that offers ${usable.join(" or ")}`
+            : `the server offers no event type this run can subscribe to: it supports only ${config.deliveryModes?.join(" and ")} delivery`,
       };
     }
     if (!grade && check.needsReceiver && !config.receiver) {
@@ -281,7 +294,7 @@ export async function runEventsRuleConformance(
           : undefined);
       const ctx: RuleContext = {
         target,
-        modes: check.modes.filter((mode) => chosen.delivery.includes(mode)),
+        modes: usable.filter((mode) => chosen.delivery.includes(mode)),
         eventTypes: catalog.eventTypes,
         ...(input ? { input } : {}),
         ...(config.receiver ? { receiver: config.receiver } : {}),

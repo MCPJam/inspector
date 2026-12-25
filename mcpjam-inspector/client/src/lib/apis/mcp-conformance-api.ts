@@ -1,6 +1,5 @@
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
 import type {
-  EventsCheckId,
   EventsConformanceResult,
   EventsConformanceTargets,
   MCPConformanceResult,
@@ -296,7 +295,7 @@ export interface RunEventsConformanceInput {
   checkInputs?: import("@mcpjam/sdk").EventsConformanceConfig["checkInputs"];
   targets?: EventsConformanceTargets;
   eventArguments?: Record<string, Record<string, unknown>>;
-  checkIds?: EventsCheckId[];
+  checkIds?: import("@mcpjam/sdk").EventsConformanceConfig["checkIds"];
   waitForEventMs?: number;
   pushHeartbeatWaitMs?: number;
   cleanupTimeoutMs?: number;

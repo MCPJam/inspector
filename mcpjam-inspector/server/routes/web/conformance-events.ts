@@ -21,6 +21,7 @@ import { createConformanceFetch } from "../shared/conformance.js";
 import {
   eventsConformanceBodySchema,
   executeHostedEventsConformance,
+  pushOnlyChecks,
 } from "../shared/conformance-events.js";
 import { resolveConformanceEventsRollout } from "../../utils/conformance-events-rollout.js";
 
@@ -149,7 +150,7 @@ export function createEventsConformanceWebRoute(
       const raw = await readJsonBody<Record<string, unknown>>(c);
       const body = parseWithSchema(eventsConformanceBodySchema, raw);
       if (
-        body.checkIds?.some((id) => id.startsWith("events-push-")) ||
+        pushOnlyChecks(body.checkIds).length > 0 ||
         body.modes?.includes("push") ||
         body.targets?.push
       ) {

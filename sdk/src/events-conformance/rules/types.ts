@@ -124,6 +124,8 @@ export interface EventsRuleCheck<Observation = unknown> {
   modes: readonly DeliveryMode[];
   /** The check cannot judge anything without a webhook receiver. */
   needsReceiver?: boolean;
+  /** The check judges webhook delivery too when the run has a receiver. */
+  usesReceiver?: boolean;
   /** The check waits for a fresh event, so the run's trigger helps it. */
   usesTrigger?: boolean;
   observe(ctx: RuleContext): Promise<Observation>;
