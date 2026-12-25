@@ -16,7 +16,8 @@
 
 import { readFileSync } from "node:fs";
 import {
-  EVENTS_CHECK_IDS,
+  CONFORMANCE_EVENTS_ENV,
+  eventsConformanceCheckIds,
   isMissingInputCheck,
   runEventsConformance,
   startEventsConformanceReceiver,
@@ -109,21 +110,27 @@ export function parseConformanceTargets(
   return targets;
 }
 
-/** `--checks id,id` (comma-separated, repeatable), validated against the runner's ids. */
+/**
+ * `--checks id,id` (comma-separated, repeatable), validated against the ids
+ * the runner will accept: the original checks, or only the rule checks when
+ * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` is on.
+ */
 export function parseConformanceCheckIds(
   values: string[] | undefined,
+  known: readonly string[] = eventsConformanceCheckIds(),
 ): EventsCheckId[] | undefined {
   const ids = (values ?? [])
     .flatMap((value) => value.split(","))
     .map((value) => value.trim())
     .filter(Boolean);
   if (ids.length === 0) return undefined;
-  const unknown = ids.filter(
-    (id) => !(EVENTS_CHECK_IDS as readonly string[]).includes(id),
-  );
+  const unknown = ids.filter((id) => !known.includes(id));
   if (unknown.length > 0) {
     throw usageError(
-      `Unknown check id${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. Known: ${EVENTS_CHECK_IDS.join(", ")}`,
+      `Unknown check id${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. ` +
+        (known.length > 0
+          ? `Known: ${known.join(", ")}`
+          : `No rule checks exist yet. Unset ${CONFORMANCE_EVENTS_ENV} to run the original checks.`),
     );
   }
   return [...new Set(ids)] as EventsCheckId[];

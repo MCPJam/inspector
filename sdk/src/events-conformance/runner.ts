@@ -11,6 +11,9 @@
 import { eventsCheckInputsSchema, eventsModeTargetSchema } from "./check-inputs.js";
 import { needsSetupDetails } from "../conformance-input.js";
 import { EVENTS_CHECK_TITLES as TITLES, planEventsChecks } from "./catalog.js";
+import { conformanceEventsEnabled } from "./flag.js";
+import type { EventsRuleCheckId } from "./rule-checks.js";
+import { runEventsRuleConformance } from "./rule-runner.js";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
 import { canonicalJson } from "../contract/canonical.js";
 import type { EventDescriptorWire } from "../mcp-client-manager/events-ext-schemas.js";
@@ -81,7 +84,12 @@ export interface EventsConformanceConfig {
   /** How long to wait for deliveries after triggering. Default 5 s. */
   waitForEventMs?: number;
   /** Selected checks; default = all except `events-push-heartbeat`. */
-  checkIds?: EventsCheckId[];
+  checkIds?: (EventsCheckId | EventsRuleCheckId)[];
+  /**
+   * Run the rule checks (`events-1` …) in place of the original ones. Default:
+   * the `MCPJAM_CONFORMANCE_EVENTS_ENABLED` environment variable.
+   */
+  ruleChecks?: boolean;
   /** `events-push-heartbeat` wait window. Default 65 s. */
   pushHeartbeatWaitMs?: number;
   /** Single cancellation signal for the entire run. */
@@ -130,6 +138,9 @@ export async function runEventsConformance(
 ): Promise<EventsConformanceResult> {
   if (!config.__suppressTelemetry) {
     void captureConformanceRun("sdk", { suite: "events", mode: "single" });
+  }
+  if (config.ruleChecks ?? conformanceEventsEnabled()) {
+    return runEventsRuleConformance(config);
   }
   for (const target of Object.values(config.targets ?? {})) {
     if (!target) continue;
