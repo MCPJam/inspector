@@ -36,7 +36,10 @@ vi.mock("../../../config.js", async (original) => ({
 }));
 vi.mock("../../../middleware/bearer-auth.js", () => ({
   bearerAuthMiddleware: async (
-    c: { req: { header: (name: string) => string | undefined }; json: Function },
+    c: {
+      req: { header: (name: string) => string | undefined };
+      json: Function;
+    },
     next: () => Promise<void>,
   ) =>
     c.req.header("authorization")
@@ -47,7 +50,10 @@ vi.mock("../../../utils/v1-convex-token.js", () => ({
   getConvexBearerForRequest: async () => "convex-bearer",
 }));
 vi.mock("../auth.js", () => ({
-  callerContextFromHono: () => ({ authMethod: "jwt" }),
+  callerContextFromHono: () => ({
+    authMethod: "authkit_jwt",
+    workosUserId: "member",
+  }),
   createAuthorizedManager: state.createAuthorizedManager,
 }));
 
@@ -242,6 +248,7 @@ describe("shared sign-in proxy", () => {
     const response = await send();
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({
+      message: expect.stringContaining("Sign in with your own account"),
       details: { reason: "private_server" },
     });
   });
@@ -281,7 +288,9 @@ describe("shared sign-in proxy", () => {
 
     it("answers 424, not 401, when the new one is rejected too", async () => {
       state.createAuthorizedManager.mockResolvedValue(
-        authorized({ onUnauthorized: async () => ({ accessToken: "renewed" }) }),
+        authorized({
+          onUnauthorized: async () => ({ accessToken: "renewed" }),
+        }),
       );
       upstream.mockImplementation(async () => rejected());
       const response = await send();
@@ -327,6 +336,17 @@ describe("shared sign-in proxy", () => {
     expect((await send()).status).toBe(200);
   });
 
+  it("limits refused authorizations across token changes before calling the backend", async () => {
+    state.createAuthorizedManager.mockResolvedValue(authorized({}, "personal"));
+    for (let i = 0; i < 120; i += 1) expect((await send()).status).toBe(403);
+    const response = await send({
+      headers: { authorization: "Bearer refreshed" },
+    });
+    expect(response.status).toBe(429);
+    expect(state.createAuthorizedManager).toHaveBeenCalledTimes(120);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it("limits one person's requests to one server", async () => {
     for (let i = 0; i < 600; i += 1) await send();
     const response = await send();
@@ -352,12 +372,17 @@ describe("a local MCP client through the proxy", () => {
     );
     vi.stubEnv("MCPJAM_HOSTED_API_URL", "https://hosted.example.test");
     const sentByLocalApp: Array<string | null> = [];
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      expect(url.origin).toBe("https://hosted.example.test");
-      sentByLocalApp.push(new Headers(init?.headers).get("authorization"));
-      return app.request(url.pathname, init);
-    });
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        expect(url.origin).toBe("https://hosted.example.test");
+        sentByLocalApp.push(new Headers(init?.headers).get("authorization"));
+        return app.request(url.pathname, init);
+      },
+    );
 
     state.hosted = false;
     const config = pointAtSharedProxy(
@@ -376,7 +401,9 @@ describe("a local MCP client through the proxy", () => {
       });
       expect(JSON.stringify(result)).toContain("open");
       expect(new Set(sentByLocalApp)).toEqual(new Set([MEMBER]));
-      expect(new Set(seenByServer)).toEqual(new Set([`Bearer ${SHARED_TOKEN}`]));
+      expect(new Set(seenByServer)).toEqual(
+        new Set([`Bearer ${SHARED_TOKEN}`]),
+      );
       expect(JSON.stringify(manager.getServerConfig("tickets"))).not.toContain(
         SHARED_TOKEN,
       );

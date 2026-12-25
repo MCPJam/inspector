@@ -6,6 +6,7 @@ import {
   type MockMCPClientManager,
 } from "./helpers/index.js";
 import { WebRouteError, ErrorCode } from "../../web/errors.js";
+import { SHARED_SIGN_IN_PROXY_HEADER } from "../../../../shared/shared-sign-in-proxy.js";
 import { tunnelRefusal } from "../../../utils/delivered-oauth-credential.js";
 
 const TOKEN = "tok_EFTW41_SECRET_member_token";
@@ -55,12 +56,12 @@ describe("connecting with a backend-delivered OAuth token", () => {
     else process.env.CONVEX_HTTP_URL = originalConvexUrl;
   });
 
-  const reconnect = () =>
+  const reconnect = (member = "member-bearer") =>
     app.request("/api/mcp/servers/reconnect", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: "Bearer member-bearer",
+        Authorization: `Bearer ${member}`,
       },
       body: JSON.stringify({
         projectId: "proj",
@@ -286,6 +287,43 @@ describe("connecting with a backend-delivered OAuth token", () => {
       expect(String(base.url)).toBe(ownDefault ? String(own.url) : proxyUrl);
     },
   );
+
+  it("rebuilds a named shared connection for the next member", async () => {
+    vi.stubEnv("MCPJAM_HOSTED_API_URL", "https://hosted.example.test");
+    try {
+      authorizeReturns({
+        oauthCredentialId: "own",
+        oauthConnections: [
+          { connectionId: "own", isDefault: true, accessToken: TOKEN },
+          { connectionId: "shared", isDefault: false, accessToken: null,
+            delivery: "hosted_proxy", accountKind: "shared" },
+        ],
+      });
+      manager.removeServer.mockResolvedValue(undefined);
+      manager.getConnectionStatus.mockReturnValue("connected");
+      const named = () => manager.connectToServer.mock.calls.filter(
+        ([key]) => String(key).endsWith("#shared"),
+      );
+      expect((await reconnect()).status).toBe(200);
+      const previous = named()[0];
+      expect(previous).toBeDefined();
+      manager.getServerConfig.mockImplementation((key: string) =>
+        key === previous[0] ? previous[1] : undefined,
+      );
+      expect((await reconnect("next-member")).status).toBe(200);
+      expect(named()).toHaveLength(2);
+      const config = named()[1][1];
+      const sent: (string | null)[] = [];
+      vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+        sent.push(new Headers(init?.headers).get("authorization"));
+        return new Response(null, { headers: { [SHARED_SIGN_IN_PROXY_HEADER]: "1" } });
+      });
+      await config.baseFetch(config.url);
+      expect(sent).toEqual(["Bearer next-member"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("keeps each shared account out of tunnels under its own key", async () => {
     authorizeReturns({

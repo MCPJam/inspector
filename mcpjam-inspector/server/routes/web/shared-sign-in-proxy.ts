@@ -18,6 +18,7 @@ import { Hono, type Context } from "hono";
 import type { HttpServerConfig, UnauthorizedRefreshHandler } from "@mcpjam/sdk";
 import { HOSTED_MODE } from "../../config.js";
 import { bearerAuthMiddleware } from "../../middleware/bearer-auth.js";
+import { passthroughRateLimitMiddleware } from "../../middleware/passthrough-rate-limit.js";
 import { guestRateLimitMiddleware } from "../../middleware/guest-rate-limit.js";
 import { SHARED_SIGN_IN_PROXY_HEADER } from "../../../shared/shared-sign-in-proxy.js";
 import { createFixedWindowRateLimit } from "../../utils/fixed-window-rate-limit.js";
@@ -44,6 +45,10 @@ const MCP_TIMEOUT_MS = 300_000;
 const RATE_WINDOW_MS = 60_000;
 const METHODS = new Set(["GET", "POST", "DELETE"]);
 
+const authorizationLimit = createFixedWindowRateLimit({
+  windowMs: RATE_WINDOW_MS,
+  max: 120,
+});
 const rateLimit = createFixedWindowRateLimit({
   windowMs: RATE_WINDOW_MS,
   max: 600,
@@ -124,6 +129,17 @@ function authorizedUpstream(c: Context, target: Target) {
   const now = Date.now();
   let entry = upstreams.get(key);
   if (!entry || now >= entry.expiresAt) {
+    // Charge cache misses across all targets, including refused authorizations.
+    if (
+      caller.workosUserId &&
+      authorizationLimit.limited(caller.workosUserId)
+    ) {
+      throw new WebRouteError(
+        429,
+        ErrorCode.RATE_LIMITED,
+        "Too many shared sign-in attempts. Wait a minute, then try again.",
+      ).withHeaders({ "Retry-After": String(RATE_WINDOW_MS / 1_000) });
+    }
     for (const [other, { expiresAt }] of upstreams) {
       if (now < expiresAt && upstreams.size < MAX_ENTRIES) break;
       upstreams.delete(other);
@@ -235,7 +251,7 @@ function routeError(error: unknown): WebRouteError {
     return new WebRouteError(
       403,
       ErrorCode.FORBIDDEN,
-      "This server is on a private network, which MCPJam can't reach, so its shared sign-in doesn't work in a local app.",
+      "This server is on a private network, which MCPJam can't reach, so its shared sign-in doesn't work in a local app. Sign in with your own account instead.",
       { reason: "private_server" },
     );
   }
@@ -247,7 +263,17 @@ const sharedSignInProxy = new Hono();
 // Mounted here and not beside the other families in `index.ts`: every MCP
 // message is a request, so this route is metered by its own limit rather than
 // by the one that covers everything a signed-in caller does.
-sharedSignInProxy.use("*", bearerAuthMiddleware, guestRateLimitMiddleware);
+sharedSignInProxy.use(
+  "*",
+  bearerAuthMiddleware,
+  guestRateLimitMiddleware,
+  // Unverified callers have no trusted user ID. Apply the token and IP
+  // budgets after bearer auth has classified the request.
+  (c, next) =>
+    c.get("authMethod") === "unverified_passthrough"
+      ? passthroughRateLimitMiddleware(c, next)
+      : next(),
+);
 
 sharedSignInProxy.all("/:projectId/:serverId/:connectionId", async (c) => {
   let hop: RouteFailureHop = "mcpjam_internal";
@@ -286,6 +312,7 @@ sharedSignInProxy.all("/:projectId/:serverId/:connectionId", async (c) => {
 /** Test seam: forget every held authorization and count. */
 export function resetSharedSignInProxy(): void {
   upstreams.clear();
+  authorizationLimit.reset();
   rateLimit.reset();
 }
 

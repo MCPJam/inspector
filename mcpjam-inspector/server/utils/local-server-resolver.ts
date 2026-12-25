@@ -2379,7 +2379,9 @@ async function executeLocalServerConnectAttempt(
         account.boundOrigins,
         resolved.authorizeResult.credentialBinding,
       ]);
+      // Proxy headers are empty. Its fetch closes over the connecting member.
       const unchanged =
+        !proxied &&
         existing &&
         binding.unchanged &&
         new Headers(existing.requestInit?.headers).get("Authorization") ===

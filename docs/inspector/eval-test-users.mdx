@@ -121,7 +121,7 @@ MCPJam asks the profile tool when a shared or uploaded account connects, in the 
 ## Security controls
 
 - **No browser reveals.** The token of a shared or uploaded account can't be revealed in the browser or sent to a sandbox.
-- **Stop sharing.** Choose this from the account’s menu to end teammates' access, in hosted runs and in local apps. Their local apps never held the token.
+- **Stop sharing.** Choose this from the account’s menu to end teammates' access, in hosted runs and in local apps. If you previously enabled **Allow local runs**, tokens already sent to local apps may still work until they expire or you revoke them with the provider.
 - **Allow credential export.** Organization owners and admins can turn it off under **Organization settings → Security**. MCPJam-hosted connections keep working, and local apps, the CLI, sandboxes and browser reveals are refused. It covers every saved credential in the organization, not only test accounts. Shared accounts keep working in local apps, because their tokens stay in MCPJam. Members can view the setting but can't change it.
 
 Turning it off stops new deliveries only. A token already delivered keeps working until it expires, and API keys or secrets already sent keep working until you rotate them.
