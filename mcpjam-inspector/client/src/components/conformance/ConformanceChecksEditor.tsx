@@ -44,6 +44,7 @@ const OAUTH_CHECK_TITLE = oauthCatalog().find(
 
 /** One editor for setup drafts and server defaults. */
 export function ConformanceChecksEditor({
+  children,
   server,
   versionPin,
   selection,
@@ -53,6 +54,7 @@ export function ConformanceChecksEditor({
   onValidChange,
   defaultsMode = false,
 }: {
+  children?: React.ReactNode;
   server?: ServerWithName | null;
   versionPin: ProtocolVersionPin;
   selection: ConformanceSelection;
@@ -387,6 +389,8 @@ export function ConformanceChecksEditor({
       }}
       inputsSettling={inputsSettling}
       checkNotApplicable={checkNotApplicable}
-    />
+    >
+      {children}
+    </ConformanceCheckPicker>
   );
 }

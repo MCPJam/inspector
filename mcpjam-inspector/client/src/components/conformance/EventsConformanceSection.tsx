@@ -1,26 +1,52 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Tool } from "@modelcontextprotocol/client";
-import { previewEventsConformanceActions } from "@mcpjam/sdk/browser";
-import type { EventsConformanceResult } from "@mcpjam/sdk";
+import {
+  EVENTS_CHECK_CATALOG,
+  isMissingInputCheck,
+  missingInputMessage,
+  planEventsChecks,
+  type EventsConformanceModeTarget,
+  type McpProtocolVersion,
+} from "@mcpjam/sdk/browser";
+import type { EventsCheckId, EventsConformanceResult } from "@mcpjam/sdk";
 import { Button } from "@mcpjam/design-system/button";
-import { Input } from "@mcpjam/design-system/input";
+import { CallbackField } from "../events/CallbackField";
+import {
+  httpsReceiverOf,
+  useCallbackForm,
+} from "../events/use-callback-preference";
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Clock,
   Play,
   Square,
   XCircle,
 } from "lucide-react";
 import type { ServerWithName } from "@/hooks/use-app-state";
+import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
+import { BackgroundDetailProvider, BackgroundEvents } from "./BackgroundEvents";
+import type { BrowserSuite, EventsLaunch } from "@/lib/apis/mcp-conformance-api";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import { runEventsConformanceApi } from "@/lib/apis/mcp-conformance-api";
-import type { EventsConformanceInput } from "@/shared/conformance-events-input";
-import type { EventDescriptorView } from "@/shared/events-api";
+import {
+  needsEventsReceiver,
+  type EventsConformanceInput,
+} from "@/shared/conformance-events-input";
+import type {
+  EventDescriptorView,
+  EventsSupportView,
+} from "@/shared/events-api";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import {
   PersistEventsConformanceRun,
@@ -28,8 +54,8 @@ import {
 } from "./PersistEventsConformanceRun";
 import {
   buildEventsModeTargets,
-  buildPreviewModeTargets,
-  buildSavedEventsInput,
+  defaultModeDraft,
+  savedCheckDraft,
   extractServerDeliveryModes,
   initialModesFromInput,
   MODE_LABELS,
@@ -37,80 +63,109 @@ import {
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
+import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts";
+import { savedPostUrl, savedPostOrigin } from "@/shared/conformance-events-input";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
-import { VerdictBadge } from "./conformance-ui";
+import { SuiteChecks } from "./ConformanceCheckPicker";
+import { eventsCheckSelection } from "./events-check-selection";
 
-export function EventsConformanceSection({
+export interface EventsRunHandle {
+  run: (otherSuites?: BrowserSuite[], timeout?: number) => Promise<EventsLaunch | undefined>;
+  stop: () => void;
+}
+
+type SectionProps = {
+  server: ServerWithName;
+  runRef?: React.Ref<EventsRunHandle>;
+  protocolVersion?: McpProtocolVersion;
+  initialResult?: EventsConformanceResult;
+  onSelectionChange?: (selected: boolean) => void;
+  persist?: ConformancePersistConfig;
+  savedInput?: EventsConformanceInput;
+  onRunningChange?: (running: boolean) => void;
+  onSaveInput?: (input: EventsConformanceInput) => void;
+};
+
+export function EventsConformanceSection(props: SectionProps) {
+  const { persist } = props;
+  if (!isHostedMode() || !persist?.serverId) return <EventsSection {...props} />;
+  const target = { projectId: persist.projectId, serverId: persist.serverId };
+  return (
+    <SavedEventPosts key={JSON.stringify(target)} target={target}>
+      {posts => <EventsSection {...props} posts={posts} />}
+    </SavedEventPosts>
+  );
+}
+
+function EventsSection({
+  posts,
   server,
+  runRef,
+  protocolVersion,
+  initialResult,
+  onSelectionChange,
   persist,
   savedInput,
   onSaveInput,
-}: {
-  server: ServerWithName;
-  persist?: ConformancePersistConfig;
-  savedInput?: EventsConformanceInput;
-  onSaveInput?: (input: EventsConformanceInput) => void;
-}) {
+  onRunningChange,
+}: SectionProps & { posts?: PostStore }) {
   const serverName = server.name;
   const hosted = isHostedMode();
 
-  const [expanded, setExpanded] = useState(false);
+  const [picked, setPicked] = useState<Set<EventsCheckId>>(
+    () => new Set(initialResult?.checks.map((check) => check.id) ?? []),
+  );
   const [serverModes, setServerModes] = useState<DeliveryModeKey[] | null>(
     null,
   );
+  const [catalogStatus, setCatalogStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
   const [catalogEvents, setCatalogEvents] = useState<EventDescriptorView[]>([]);
   const [serverTools, setServerTools] = useState<Tool[]>([]);
-  const [profile, setProfile] = useState<"draft" | "beta" | "chatgpt">(
-    savedInput?.profile ?? "draft",
-  );
-  const [modes, setModes] = useState<Record<DeliveryModeKey, ModeDraft>>(() =>
-    initialModesFromInput(hosted, savedInput),
-  );
-  const [publicOrigin, setPublicOrigin] = useState(
-    savedInput?.publicOrigin ?? "",
-  );
-  const [listenPort, setListenPort] = useState(
-    savedInput?.listenPort !== undefined ? String(savedInput.listenPort) : "",
-  );
+  const [serverBeta, setServerBeta] = useState<boolean>();
+  const profile = serverBeta
+    ? "beta"
+    : savedInput?.profile === "chatgpt"
+      ? "chatgpt"
+      : serverBeta === false
+        ? "draft"
+        : (savedInput?.profile ?? "draft");
+  const [drafts, setDrafts] = useState<Record<string, ModeDraft>>({});
+  const savedFor = (id: string) => posts?.saved?.find(row => row.checkId === id);
+  const draftFor = (id: string) =>
+    drafts[id] ??
+    defaultModeDraft(true, savedInput?.checkInputs?.[id], undefined, undefined);
+  const [localCallbackBase, setLocalCallbackBase] = useState<string>();
+  const receiverSetupId = useId();
 
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<EventsConformanceResult | null>(null);
+  const [result, setResult] = useState<EventsConformanceResult | null>(
+    initialResult ?? null,
+  );
   const abortRef = useRef<AbortController | null>(null);
   const persisterRef = useRef<EventsRunPersister | null>(null);
   const catalogLoadedForRef = useRef<string | null>(null);
-  const hydratedFromRef = useRef<EventsConformanceInput | undefined>(savedInput);
-  const dirtyRef = useRef(false);
-
-  // If saved defaults arrive asynchronously before the user edits, hydrate once.
-  if (!dirtyRef.current && savedInput && hydratedFromRef.current !== savedInput) {
-    hydratedFromRef.current = savedInput;
-    setProfile(savedInput.profile ?? "draft");
-    setModes(initialModesFromInput(hosted, savedInput));
-    setPublicOrigin(savedInput.publicOrigin ?? "");
-    setListenPort(
-      savedInput.listenPort !== undefined ? String(savedInput.listenPort) : "",
-    );
-  }
-
-  const markDirty = () => {
-    dirtyRef.current = true;
-  };
-
-  const handleToggleExpanded = () => {
-    const next = !expanded;
-    setExpanded(next);
+  const handleOpen = useCallback((next: boolean) => {
     if (next && catalogLoadedForRef.current !== serverName) {
       catalogLoadedForRef.current = serverName;
+      setCatalogStatus("loading");
+      setCatalogEvents([]);
       void (async () => {
         const allEvents: EventDescriptorView[] = [];
-        let support: { capability?: Record<string, unknown> } | undefined;
+        let support: EventsSupportView | undefined;
         let cursor: string | undefined;
         const seenCursors = new Set<string>();
         for (let page = 0; page < 20; page += 1) {
           const catalog = await loadEventsCatalog(serverName, cursor);
           if (catalogLoadedForRef.current !== serverName) return;
-          if (!support) support = catalog.support;
+          if (!support) {
+            support = catalog.support;
+            setLocalCallbackBase(catalog.localCallbackBase);
+            if (support?.declared || support?.beta)
+              setServerBeta(Boolean(support.beta));
+          }
           if (Array.isArray(catalog.events)) {
             allEvents.push(...catalog.events);
           }
@@ -121,6 +176,7 @@ export function EventsConformanceSection({
           cursor = catalog.nextCursor;
         }
         setCatalogEvents(allEvents);
+        setCatalogStatus("ready");
         const advertised = extractServerDeliveryModes({
           events: allEvents,
           support,
@@ -130,6 +186,7 @@ export function EventsConformanceSection({
         // Fall back to runtime/profile modes if catalog discovery fails.
         void err;
         if (catalogLoadedForRef.current === serverName) {
+          setCatalogStatus("error");
           setCatalogEvents([]);
           setServerModes(null);
         }
@@ -149,7 +206,11 @@ export function EventsConformanceSection({
           }
         });
     }
-  };
+  }, [serverName]);
+
+  useEffect(() => {
+    if (initialResult) handleOpen(true);
+  }, [initialResult, handleOpen]);
 
   const compatibleModes = useMemo(
     () =>
@@ -161,95 +222,147 @@ export function EventsConformanceSection({
     [hosted, profile, serverModes],
   );
 
-  const showModePicker = compatibleModes.length > 1;
-
-  const selectedModes = useMemo(
-    () =>
-      compatibleModes.length === 1
-        ? compatibleModes
-        : compatibleModes.filter((mode) => modes[mode].enabled),
-    [compatibleModes, modes],
+  const { catalog, disabled, checkIds } = useMemo(
+    () => eventsCheckSelection(profile, hosted, compatibleModes, picked),
+    [profile, hosted, compatibleModes, picked],
   );
+  const configured = checkIds.filter((id) => draftFor(id).eventName.trim());
+  const needsReceiver = needsEventsReceiver(configured);
+  const localReceiver = !hosted && needsReceiver;
+  const callback = useCallbackForm(
+    persist?.projectId,
+    localReceiver ? serverName : undefined,
+    false,
+  );
+  const savedHttps = httpsReceiverOf(callback.saved);
+  const { needsAcknowledgement, acknowledged, setAcknowledged } =
+    callback.fields;
+  const receiver =
+    localReceiver && (!needsAcknowledgement || acknowledged)
+      ? callback.receiver
+      : undefined;
+  const blocked = localReceiver && !receiver;
+  const hasChecks = checkIds.length > 0;
+  useEffect(() => {
+    onSelectionChange?.(hasChecks);
+  }, [hasChecks, onSelectionChange]);
 
-  const actionPreview = useMemo(() => {
-    const targets = buildPreviewModeTargets({
-      activeModes: selectedModes,
-      modes,
-      catalog: catalogEvents.length > 0 ? catalogEvents : undefined,
-    });
-    return previewEventsConformanceActions(
-      targets,
-      false,
-      catalogEvents.length > 0 ? catalogEvents : undefined,
-    );
-  }, [catalogEvents, modes, selectedModes]);
-
-  const updateMode = (mode: DeliveryModeKey, patch: Partial<ModeDraft>) => {
-    markDirty();
-    setModes((prev) => ({ ...prev, [mode]: { ...prev[mode], ...patch } }));
+  const checkInputs: Partial<
+    Record<EventsCheckId, EventsConformanceModeTarget>
+  > = {};
+  const savedChecks: NonNullable<EventsConformanceInput["checkInputs"]> = {
+    ...savedInput?.checkInputs,
   };
-
+  let inputError: string | undefined;
+  for (const { id, mode, title, requiresDelivery } of EVENTS_CHECK_CATALOG) {
+    if (!mode) continue;
+    const draft = draftFor(id);
+    const enabled = checkIds.includes(id);
+    if (drafts[id] || savedChecks[id] || enabled) {
+      savedChecks[id] = savedCheckDraft(mode, { ...draft, enabled });
+      if (!requiresDelivery) delete savedChecks[id].trigger;
+    }
+    if (!enabled || !draft.eventName.trim()) continue;
+    if (
+      catalogEvents.length &&
+      !catalogEvents.some(
+        (e) => e.name === draft.eventName && e.delivery.includes(mode),
+      )
+    ) {
+      inputError ??= `${title} needs a compatible event.`;
+      continue;
+    }
+    const stored = savedFor(id);
+    const masked = stored && !draft.replacingPost && draft.triggerKind === "url"
+      ? { ...draft, triggerUrl: savedPostUrl(id, stored.version), triggerUrlBodyJson: "" }
+      : draft;
+    const built = buildEventsModeTargets({
+      activeModes: [mode],
+      triggerModes:
+        requiresDelivery && !(mode === "webhook" && blocked) ? [mode] : [],
+      modes: { ...initialModesFromInput(hosted, undefined), [mode]: masked },
+    });
+    if (!built.ok) {
+      inputError ??= `${title}. ${built.error}`;
+      continue;
+    }
+    checkInputs[id] = built.targets[mode];
+  }
+  const actions = planEventsChecks(checkIds, checkInputs).flatMap(
+    ({ mode, action }) =>
+      action && !(blocked && mode === "webhook") ? [action] : [],
+  );
+  const actionPreview = {
+    actions,
+    outgoingCallCount: actions.filter((a) => a.sendsRequest).length,
+  };
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
   }, []);
 
-  const handleRun = useCallback(async () => {
+  const [backgroundId, setBackgroundId] = useState<string>();
+  const pendingLaunch = useRef<{ key: string; id: string } | null>(null);
+  async function handleRun(otherSuites: BrowserSuite[] = [], timeout?: number) {
     setError(null);
-    if (selectedModes.length === 0) {
-      setError(
-        "Select at least one delivery mode before starting Events conformance.",
-      );
+    if (!checkIds.length || abortRef.current) return;
+
+    if (inputError) {
+      setError(inputError);
       return;
     }
 
-    const built = buildEventsModeTargets({
-      activeModes: selectedModes,
-      modes,
-      catalog: catalogEvents.length > 0 ? catalogEvents : undefined,
-    });
-    if (!built.ok) {
-      setError(built.error);
-      return;
+    if (receiver?.kind === "custom" && !needsAcknowledgement && !savedHttps) {
+      callback.remember(receiver);
     }
-
-    const parsedPort = listenPort.trim() ? Number(listenPort.trim()) : undefined;
-    if (
-      !hosted &&
-      parsedPort !== undefined &&
-      (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535)
-    ) {
-      setError(
-        "Local receiver port must be a whole number between 0 and 65535. Update it before starting.",
-      );
-      return;
-    }
-
     const controller = new AbortController();
     abortRef.current = controller;
-    onSaveInput?.(
-      buildSavedEventsInput({
-        profile,
-        modes,
-      }),
-    );
+    onSaveInput?.({ profile, checkInputs: savedChecks });
     setRunning(true);
+    onRunningChange?.(true);
     setResult(null);
-    const persistedRunId = await (persisterRef.current?.start() ??
-      Promise.resolve(null));
+    let persistedRunId: string | null = null;
     try {
+      const inputs = posts
+        ? await preparePosts(posts, checkInputs, drafts, (id) => {
+            setDrafts(prev => ({
+              ...prev,
+              [id]: { ...prev[id], triggerUrl: "", triggerUrlBodyJson: "", replacingPost: undefined },
+            }));
+          })
+        : checkInputs;
+      controller.signal.throwIfAborted();
+      if (hosted) {
+        // A lost start response can be retried without repeating a tool or POST.
+        const key = JSON.stringify([serverName, protocolVersion, profile, checkIds, inputs, otherSuites, timeout]);
+        if (pendingLaunch.current?.key !== key) {
+          pendingLaunch.current = { key, id: crypto.randomUUID() };
+        }
+      } else {
+        persistedRunId = (await persisterRef.current?.start()) ?? null;
+      }
       const response = await runEventsConformanceApi(serverName, {
+        ...(protocolVersion ? { protocolVersion } : {}),
         profile,
-        modes: selectedModes,
-        targets: built.targets,
-        waitForEventMs: built.maxWaitMs,
-        ...(!hosted && publicOrigin.trim()
-          ? { publicOrigin: publicOrigin.trim() }
+        checkIds,
+        checkInputs: inputs,
+        ...(hosted ? {
+          launchId: pendingLaunch.current?.id,
+          otherSuites,
+          runTimeoutSeconds: timeout ?? DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS,
+        } : {}),
+        ...(receiver?.kind === "custom"
+          ? { publicOrigin: receiver.baseUrl }
           : {}),
-        ...(!hosted && parsedPort !== undefined
-          ? { listenPort: parsedPort }
+        ...(receiver && needsAcknowledgement
+          ? { insecureLocalReceiver: true }
           : {}),
         signal: controller.signal,
       });
+      if ("runId" in response) {
+        pendingLaunch.current = null;
+        if (!runRef) setBackgroundId(response.runId);
+        return response;
+      }
       setResult(response.result);
       if (persistedRunId) {
         await persisterRef.current?.finish(
@@ -259,6 +372,7 @@ export function EventsConformanceSection({
           null,
         );
       }
+      return controller.signal.aborted ? undefined : response.result;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message);
@@ -275,293 +389,343 @@ export function EventsConformanceSection({
         }
       }
     } finally {
+      // Keep the trigger preview stable until the run finishes.
+      setAcknowledged(false);
       setRunning(false);
+      onRunningChange?.(false);
       abortRef.current = null;
     }
-  }, [
-    catalogEvents,
-    hosted,
-    listenPort,
-    modes,
-    onSaveInput,
-    profile,
-    publicOrigin,
-    selectedModes,
-    serverName,
-  ]);
+  }
 
-  const badge = running ? (
-    <VerdictBadge label="RUNNING" tone="neutral" spinning />
-  ) : result ? (
-    <VerdictBadge
-      label={result.outcome.toUpperCase()}
-      tone={
-        result.outcome === "passed"
-          ? "success"
-          : result.outcome === "failed"
-            ? "danger"
-            : "warning"
-      }
-    />
-  ) : (
-    <VerdictBadge label="OPT-IN" tone="neutral" />
-  );
+  useImperativeHandle(runRef, () => ({ run: handleRun, stop: handleStop }));
 
   return (
-    <div
-      className="border-t border-border/60 py-3"
-      data-testid="conformance-events-section"
-    >
-      {persist ? (
+    <div data-testid="conformance-events-section">
+      {backgroundId && <BackgroundDetailProvider runId={backgroundId}>
+        {detail => <BackgroundEvents runId={backgroundId} detail={detail} />}
+      </BackgroundDetailProvider>}
+      {persist && !hosted ? (
         <PersistEventsConformanceRun
           persist={persist}
           server={server}
           persisterRef={persisterRef}
         />
       ) : null}
-      <button
-        type="button"
-        onClick={handleToggleExpanded}
-        className="flex w-full items-center justify-between gap-3 text-left"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {expanded ? (
-            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-          ) : (
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-          )}
-          <div className="min-w-0">
-            <div className="text-sm font-medium text-foreground">Events</div>
-            <div className="text-xs text-muted-foreground">
-              Verify real webhook, polling, and push event delivery with an isolated receiver.
-            </div>
-          </div>
-        </div>
-        {badge}
-      </button>
-
-      {expanded && (
-        <div className="mt-3 space-y-4 pl-6">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-xs">
-              <span className="font-medium text-foreground">Profile</span>
-              <select
-                value={profile}
-                onChange={(e) => {
-                  markDirty();
-                  setProfile(e.target.value as "draft" | "beta" | "chatgpt");
-                }}
-                className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
-              >
-                <option value="draft">Draft (2026-07-28)</option>
-                <option value="beta">Beta</option>
-                <option value="chatgpt">ChatGPT (webhook only)</option>
-              </select>
-            </label>
-
-            <div className="space-y-1 text-xs">
-              <span className="font-medium text-foreground">Webhook receiver</span>
+      <SuiteChecks
+        title="Events"
+        description={
+          running
+            ? "Running Events checks…"
+            : result
+              ? `Last Events run ${result.outcome}`
+              : "Event discovery, subscriptions, and delivery."
+        }
+        catalog={catalog}
+        countLabel={(count, total) => `${count}/${total} checks selected`}
+        defaultOpen={Boolean(initialResult)}
+        onOpenChange={(open) => {
+          if (!open && !catalogEvents.length && catalogStatus !== "loading") {
+            catalogLoadedForRef.current = null;
+          }
+          handleOpen(open);
+        }}
+        onSuiteChange={(enabled) => {
+          // Discovery may still change which webhook ID check applies.
+          // Selection filters unavailable IDs before preview and execution.
+          setPicked(new Set(enabled ? catalog.map(({ id }) => id) : []));
+        }}
+        isPicked={(id) => checkIds.some((check) => check === id)}
+        isDisabled={(id) => disabled.has(id)}
+        notApplicableReason={({ id }) => disabled.get(id)}
+        onCheckChange={(id, value) => {
+          const check = EVENTS_CHECK_CATALOG.find((entry) => entry.id === id);
+          if (!check || disabled.has(id)) return;
+          setPicked((current) => {
+            const next = new Set(current);
+            if (value) next.add(check.id);
+            else next.delete(check.id);
+            return next;
+          });
+        }}
+        renderTag={({ id }) => {
+          const entry = EVENTS_CHECK_CATALOG.find((check) => check.id === id);
+          if (!entry?.mode || disabled.has(id)) return null;
+          const event = draftFor(id).eventName.trim();
+          return (
+            <span className="text-xs text-muted-foreground">
+              {event || (picked.has(entry.id) ? "Needs input" : "")}
+            </span>
+          );
+        }}
+        renderExtra={({ id }, opened) => {
+          const entry = EVENTS_CHECK_CATALOG.find((check) => check.id === id);
+          if (!entry?.mode || disabled.has(id)) return null;
+          // Keep the row expandable without mounting a hidden copy of every form.
+          if (!opened) return <></>;
+          const draft = draftFor(id);
+          return (
+            <EventsModeCheckCard
+              mode={entry.mode}
+              draft={draft}
+              post={posts && {
+                loading: !posts.saved,
+                saved: savedFor(id),
+                remove: async version => {
+                  try {
+                    await posts.remove(id, version);
+                    setDrafts(prev => ({ ...prev, [id]: {
+                      ...draft, triggerUrl: "", triggerUrlBodyJson: "", replacingPost: undefined,
+                    }}));
+                  } catch {
+                    setError("Couldn't delete the trigger. Reload and try again.");
+                  }
+                },
+              }}
+              showTrigger={entry.requiresDelivery}
+              catalogStatus={catalogStatus}
+              catalogEvents={catalogEvents}
+              serverTools={serverTools}
+              onChange={(patch) => {
+                setDrafts((prev) => ({
+                  ...prev,
+                  [id]: { ...draft, ...patch },
+                }));
+                setPicked((prev) => new Set(prev).add(entry.id));
+              }}
+            />
+          );
+        }}
+        suiteExtra={
+          needsReceiver && (
+            <div
+              className="space-y-2 py-3 pl-7 text-xs"
+              id={receiverSetupId}
+              tabIndex={-1}
+            >
               {hosted ? (
-                <div className="flex h-8 items-center rounded-md border border-border bg-muted/40 px-2 text-xs text-muted-foreground">
+                <p className="text-muted-foreground">
                   Automatic isolated HTTPS inbox
-                </div>
+                </p>
+              ) : savedHttps ? (
+                <p className="text-muted-foreground">
+                  Using Playground’s saved HTTPS receiver.
+                </p>
               ) : (
-                <div className="flex gap-1.5">
-                  <Input
-                    placeholder="https://your-tunnel.example"
-                    value={publicOrigin}
-                    onChange={(e) => {
-                      markDirty();
-                      setPublicOrigin(e.target.value);
-                    }}
-                    className="h-8 flex-1 text-xs"
+                <>
+                  <CallbackField
+                    form={callback.fields}
+                    localCallbackBase={localCallbackBase}
+                    showWatchFlags={false}
                   />
-                  <Input
-                    placeholder="Port"
-                    value={listenPort}
-                    onChange={(e) => {
-                      markDirty();
-                      setListenPort(e.target.value);
-                    }}
-                    className="h-8 w-20 text-xs"
-                  />
-                </div>
+                  {blocked && !running && (
+                    <p className="text-muted-foreground">
+                      Checks that need a receiver will show “Needs setup” and
+                      won’t affect your score. Other checks can still run.
+                    </p>
+                  )}
+                </>
               )}
             </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="text-xs font-medium text-foreground">
-              {showModePicker
-                ? "Delivery checks, event targets, and triggers"
-                : "Delivery check, event target, and trigger"}
-            </div>
-            {compatibleModes.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                This profile and the server share no delivery modes. Switch
-                profiles or enable a mode the server supports.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 gap-2.5">
-                {compatibleModes.map((mode) => (
-                  <EventsModeCheckCard
-                    key={mode}
-                    mode={mode}
-                    draft={modes[mode]}
-                    showModePicker={showModePicker}
-                    catalogEvents={catalogEvents}
-                    serverTools={serverTools}
-                    onChange={(patch) => updateMode(mode, patch)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {running ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={handleStop}
+          )
+        }
+        footer={
+          <div className="space-y-4 py-3 pl-7">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {!runRef &&
+                  (running ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={hosted}
+                      onClick={handleStop}
+                    >
+                      <Square className="mr-1.5 h-3.5 w-3.5" />
+                      {hosted ? "Starting Events…" : "Stop Events run"}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void handleRun()}
+                      disabled={!hasChecks}
+                    >
+                      <Play className="mr-1.5 h-3.5 w-3.5" />
+                      Run Events conformance
+                    </Button>
+                  ))}
+                <span
+                  className="text-xs text-muted-foreground"
+                  data-testid="conformance-events-trigger-preview"
                 >
-                  <Square className="mr-1.5 h-3.5 w-3.5" />
-                  Stop Events run
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleRun}
-                  disabled={selectedModes.length === 0}
-                >
-                  <Play className="mr-1.5 h-3.5 w-3.5" />
-                  Run Events conformance
-                </Button>
-              )}
-              <span
-                className="text-xs text-muted-foreground"
-                data-testid="conformance-events-trigger-preview"
-              >
-                {selectedModes.length} mode{selectedModes.length === 1 ? "" : "s"} selected
-                {actionPreview.outgoingCallCount === 0
-                  ? ", 0 trigger requests"
-                  : `, ${actionPreview.outgoingCallCount} trigger action${actionPreview.outgoingCallCount === 1 ? "" : "s"}`}
-              </span>
-            </div>
-
-            {actionPreview.actions.length > 0 && (
-              <div
-                className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
-                data-testid="conformance-events-action-list"
-              >
-                {actionPreview.actions.map((action) => (
-                  <span
-                    key={action.groupId}
-                    className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
-                  >
-                    {action.modes.map((m) => MODE_LABELS[m]).join(" + ")}:{" "}
-                    <span className="font-mono text-foreground">
-                      {action.eventName || "auto"}
-                    </span>{" "}
-                    — {action.label}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {error && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground">
-              {error}
-            </div>
-          )}
-
-          {result && (
-            <div className="space-y-2" data-testid="conformance-events-results">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span>
-                  Profile:{" "}
-                  <strong className="text-foreground">{result.profile}</strong>
+                  {hosted && "Runs in the background · "}
+                  {checkIds.length} check
+                  {checkIds.length === 1 ? "" : "s"} selected
+                  {actionPreview.outgoingCallCount === 0
+                    ? ", 0 trigger requests"
+                    : `, ${actionPreview.outgoingCallCount} trigger action${actionPreview.outgoingCallCount === 1 ? "" : "s"}`}
                 </span>
-                {result.protocolVersion && (
+              </div>
+
+              {actionPreview.actions.length > 0 && (
+                <div
+                  className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
+                  data-testid="conformance-events-action-list"
+                >
+                  {actionPreview.actions.map((action) => (
+                    <span
+                      key={action.groupId}
+                      className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
+                    >
+                      {action.groupId} ·{" "}
+                      {action.modes.map((m) => MODE_LABELS[m]).join(" + ")}:{" "}
+                      <span className="font-mono text-foreground">
+                        {action.eventName}
+                      </span>{" "}
+                      — {action.label.replace(savedPostOrigin, "saved trigger")}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {error && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground">
+                {error}
+              </div>
+            )}
+
+            {result && (
+              <div
+                className="space-y-2"
+                data-testid="conformance-events-results"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span>
-                    Protocol:{" "}
+                    Profile:{" "}
                     <strong className="text-foreground">
-                      {result.protocolVersion}
+                      {result.profile}
                     </strong>
                   </span>
-                )}
-                <span>
-                  {result.summary.passed} passed, {result.summary.failed} failed,{" "}
-                  {result.summary.warned} warned, {result.summary.skipped} skipped
-                </span>
-              </div>
-
-              {result.deliveries && Object.keys(result.deliveries).length > 0 && (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
-                  {Object.values(result.deliveries).map((d) =>
-                    d ? (
-                      <div
-                        key={`${d.mode}-${d.eventName}`}
-                        className="rounded-md border border-border bg-card px-2.5 py-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium text-card-foreground">
-                            {MODE_LABELS[d.mode]}
-                          </span>
-                          <span className="text-[11px] font-medium text-success">
-                            Delivered
-                          </span>
-                        </div>
-                        <div className="mt-0.5 truncate text-muted-foreground">
-                          {d.eventName}
-                          {d.eventId ? ` (${d.eventId})` : ""}
-                        </div>
-                      </div>
-                    ) : null,
+                  {result.overrides?.includes("insecure-local-receiver") && (
+                    <span>Local HTTP receiver</span>
                   )}
+                  {result.protocolVersion && (
+                    <span>
+                      Protocol:{" "}
+                      <strong className="text-foreground">
+                        {result.protocolVersion}
+                      </strong>
+                    </span>
+                  )}
+                  <span>
+                    {result.summary.passed} passed, {result.summary.failed}{" "}
+                    failed, {result.summary.warned} warned,{" "}
+                    {result.summary.skipped} skipped
+                  </span>
                 </div>
-              )}
 
-              <div className="divide-y divide-border/60 rounded-md border border-border">
-                {result.checks.map((check) => (
-                  <div
-                    key={check.id}
-                    className="flex items-start gap-2 px-3 py-2 text-xs"
-                  >
-                    {check.status === "passed" ? (
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
-                    ) : check.status === "failed" ? (
-                      <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
-                    ) : check.status === "warned" ? (
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-                    ) : (
-                      <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-foreground">
-                          {check.title}
-                        </span>
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {check.id}
-                        </span>
-                      </div>
-                      <p className="text-muted-foreground">
-                        {check.skipReason ? `${check.skipReason}: ` : ""}
-                        {check.message}
-                      </p>
+                {result.deliveries &&
+                  Object.keys(result.deliveries).length > 0 && (
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                      {Object.values(result.deliveries).map((d) =>
+                        d ? (
+                          <div
+                            key={`${d.mode}-${d.eventName}`}
+                            className="rounded-md border border-border bg-card px-2.5 py-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-medium text-card-foreground">
+                                {MODE_LABELS[d.mode]}
+                              </span>
+                              <span className="text-[11px] font-medium text-success">
+                                Delivered
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-muted-foreground">
+                              {d.eventName}
+                              {d.eventId ? ` (${d.eventId})` : ""}
+                            </div>
+                          </div>
+                        ) : null,
+                      )}
                     </div>
-                  </div>
-                ))}
+                  )}
+
+                <div className="divide-y divide-border/60 rounded-md border border-border">
+                  {result.checks.map((check) => (
+                    <div
+                      key={check.id}
+                      className="flex items-start gap-2 px-3 py-2 text-xs"
+                    >
+                      {check.status === "passed" ? (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
+                      ) : check.status === "failed" ? (
+                        <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
+                      ) : check.status === "warned" ? (
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+                      ) : (
+                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-foreground">
+                            {check.title}
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {check.id}
+                          </span>
+                        </div>
+                        {result.byCheck?.[check.id] && (
+                          <p className="text-muted-foreground">
+                            {result.byCheck[check.id]?.eventName}{" "}
+                            {result.byCheck[check.id]?.trigger?.status}{" "}
+                            {result.byCheck[check.id]?.delivery?.eventId}
+                          </p>
+                        )}
+                        {isMissingInputCheck(check) ? (
+                          <p className="text-muted-foreground">
+                            <span className="font-medium text-foreground">
+                              {check.details?.missingInput === "eventsEvent"
+                                ? "Needs input"
+                                : "Needs setup"}
+                            </span>{" "}
+                            {check.details?.missingInput ===
+                              "eventsWebhookReceiver" &&
+                            localReceiver &&
+                            !savedHttps ? (
+                              <a
+                                className="underline underline-offset-2"
+                                href={`#${receiverSetupId}`}
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  callback.fields.setReceiverKind("custom");
+                                  document
+                                    .getElementById(receiverSetupId)
+                                    ?.focus();
+                                }}
+                              >
+                                {missingInputMessage(check)}
+                              </a>
+                            ) : (
+                              missingInputMessage(check)
+                            )}
+                          </p>
+                        ) : (
+                          <p className="text-muted-foreground">
+                            {check.skipReason ? `${check.skipReason}: ` : ""}
+                            {check.message}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        }
+      />
     </div>
   );
 }

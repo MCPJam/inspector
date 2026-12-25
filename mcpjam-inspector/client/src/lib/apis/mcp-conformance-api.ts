@@ -283,8 +283,17 @@ export async function cancelOAuthConformance(sessionId: string): Promise<{ succe
   });
 }
 
+export type HostedEventsReceipt = { success: true; runId: string; reused: boolean };
+export type EventsLaunch = HostedEventsReceipt | EventsConformanceResult;
+export type BrowserSuite = "protocol" | "apps" | "tasks" | "oauth";
+
 export interface RunEventsConformanceInput {
+  protocolVersion?: McpProtocolVersion;
+  launchId?: string;
+  otherSuites?: BrowserSuite[];
+  runTimeoutSeconds?: number;
   profile?: "beta" | "draft" | "chatgpt";
+  checkInputs?: import("@mcpjam/sdk").EventsConformanceConfig["checkInputs"];
   targets?: EventsConformanceTargets;
   eventArguments?: Record<string, Record<string, unknown>>;
   checkIds?: EventsCheckId[];
@@ -293,7 +302,6 @@ export interface RunEventsConformanceInput {
   cleanupTimeoutMs?: number;
   publicOrigin?: string;
   modes?: Array<"webhook" | "poll" | "push">;
-  listenPort?: number;
   insecureLocalReceiver?: boolean;
   signal?: AbortSignal;
 }
@@ -301,10 +309,12 @@ export interface RunEventsConformanceInput {
 export async function runEventsConformanceApi(
   serverNameOrId: string,
   options?: RunEventsConformanceInput,
-): Promise<{ success: boolean; result: EventsConformanceResult }> {
+): Promise<{ success: boolean; result: EventsConformanceResult } | HostedEventsReceipt> {
   const payload = {
+    ...(options?.protocolVersion ? { protocolVersion: options.protocolVersion } : {}),
     ...(options?.profile ? { profile: options.profile } : {}),
     ...(options?.modes ? { modes: options.modes } : {}),
+    ...(options?.checkInputs ? {checkInputs: options.checkInputs} : {}),
     ...(options?.targets ? { targets: options.targets } : {}),
     ...(options?.eventArguments
       ? { eventArguments: options.eventArguments }
@@ -319,26 +329,29 @@ export async function runEventsConformanceApi(
     ...(options?.cleanupTimeoutMs !== undefined
       ? { cleanupTimeoutMs: options.cleanupTimeoutMs }
       : {}),
-    ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
-    ...(options?.listenPort !== undefined
-      ? { listenPort: options.listenPort }
-      : {}),
-    ...(options?.insecureLocalReceiver
-      ? { insecureLocalReceiver: options.insecureLocalReceiver }
-      : {}),
   };
   return runByMode({
     local: () =>
       localPost(
         "/api/mcp/conformance/events",
-        { serverId: serverNameOrId, ...payload },
+        {
+          serverId: serverNameOrId,
+          ...payload,
+          ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
+          ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
+        },
         ...(options?.signal ? [{ signal: options.signal }] : []),
       ),
     hosted: () => {
       const request = buildServerRequest(serverNameOrId);
       return webPost(
         "/api/web/conformance/events",
-        { ...request, ...payload },
+        {
+          ...request, ...payload,
+          launchId: options?.launchId ?? crypto.randomUUID(),
+          otherSuites: options?.otherSuites ?? [],
+          runTimeoutSeconds: options?.runTimeoutSeconds,
+        },
         ...(options?.signal ? [{ signal: options.signal }] : []),
       );
     },

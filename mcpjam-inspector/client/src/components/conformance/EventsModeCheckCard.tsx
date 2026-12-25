@@ -1,30 +1,21 @@
 import { useMemo } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
-import { resolveAutoEventForMode } from "@mcpjam/sdk/browser";
-import { Input } from "@mcpjam/design-system/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@mcpjam/design-system/select";
+import { Combobox } from "@/components/ui/combobox";
 import type { EventDescriptorView } from "@/shared/events-api";
 import {
   MODE_LABELS,
-  parseJsonObject,
   type DeliveryModeKey,
   type ModeDraft,
 } from "./events-conformance-draft";
-import { EventsModeTriggerFields } from "./EventsModeTriggerFields";
+import { EventsModeTriggerFields, type PostControls } from "./EventsModeTriggerFields";
 import { SchemaOrJsonArgsField } from "./SchemaOrJsonArgsField";
-
-const AUTO_EVENT_VALUE = "__auto__";
 
 export interface EventsModeCheckCardProps {
   mode: DeliveryModeKey;
   draft: ModeDraft;
-  showModePicker: boolean;
+  post?: PostControls;
+  showTrigger?: boolean;
+  catalogStatus: "loading" | "ready" | "error";
   catalogEvents: readonly EventDescriptorView[];
   serverTools: readonly Tool[];
   onChange: (patch: Partial<ModeDraft>) => void;
@@ -33,37 +24,25 @@ export interface EventsModeCheckCardProps {
 export function EventsModeCheckCard({
   mode,
   draft,
-  showModePicker,
+  post,
+  showTrigger = true,
+  catalogStatus,
   catalogEvents,
   serverTools,
   onChange,
 }: EventsModeCheckCardProps) {
-  const active = !showModePicker || draft.enabled;
   const modeEvents = useMemo(
     () =>
       catalogEvents.filter(
-        (event) => Array.isArray(event.delivery) && event.delivery.includes(mode),
+        (event) =>
+          Array.isArray(event.delivery) && event.delivery.includes(mode),
       ),
     [catalogEvents, mode],
   );
-  const parsedArgs = useMemo(
-    () => parseJsonObject(draft.argumentsJson, "args"),
-    [draft.argumentsJson],
+  const selectedDescriptor = modeEvents.find(
+    (event) => event.name === draft.eventName,
   );
-  const autoEvent = useMemo(
-    () =>
-      resolveAutoEventForMode(
-        catalogEvents,
-        mode,
-        parsedArgs.ok ? parsedArgs.value : undefined,
-      ),
-    [catalogEvents, mode, parsedArgs],
-  );
-  const selectedDescriptor = useMemo(() => {
-    const trimmed = draft.eventName.trim();
-    if (!trimmed) return autoEvent;
-    return catalogEvents.find((event) => event.name === trimmed);
-  }, [catalogEvents, draft.eventName, autoEvent]);
+  const required = selectedDescriptor?.inputSchema?.required;
 
   return (
     <div
@@ -71,92 +50,75 @@ export function EventsModeCheckCard({
       data-testid={`conformance-events-mode-card-${mode}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {showModePicker ? (
-          <label className="flex items-center gap-1.5 font-medium text-card-foreground">
-            <input
-              type="checkbox"
-              checked={draft.enabled}
-              onChange={(e) => onChange({ enabled: e.target.checked })}
-            />
-            {MODE_LABELS[mode]}
-          </label>
-        ) : (
-          <span
-            className="font-medium text-card-foreground"
-            data-testid="conformance-events-auto-mode"
-          >
-            {MODE_LABELS[mode]}
-          </span>
-        )}
+        <span
+          className="font-medium text-card-foreground"
+          data-testid="conformance-events-auto-mode"
+        >
+          {MODE_LABELS[mode]}
+        </span>
       </div>
 
-      {active && (
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              Event
-            </span>
-            {modeEvents.length > 0 ? (
-              <Select
-                value={draft.eventName.trim() || AUTO_EVENT_VALUE}
-                onValueChange={(value) => {
-                  const nextEventName =
-                    value === AUTO_EVENT_VALUE ? "" : value;
-                  const currentResolved =
-                    draft.eventName.trim() || autoEvent?.name || "";
-                  const nextResolved = nextEventName || autoEvent?.name || "";
-                  onChange(
-                    nextResolved !== currentResolved
-                      ? { eventName: nextEventName, argumentsJson: "" }
-                      : { eventName: nextEventName },
-                  );
-                }}
-              >
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={AUTO_EVENT_VALUE}>
-                    {autoEvent
-                      ? `Auto-select (${autoEvent.name})`
-                      : "Auto-select from catalog"}
-                  </SelectItem>
-                  {modeEvents.map((event) => (
-                    <SelectItem key={event.name} value={event.name}>
-                      {event.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                placeholder="Event name (optional; auto-selects from catalog)"
-                value={draft.eventName}
-                onChange={(e) => onChange({ eventName: e.target.value })}
-                className="h-8 text-xs"
-              />
-            )}
-          </div>
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Event
+          </span>
+          <Combobox
+            aria-label="Event"
+            className="h-8 w-full text-xs"
+            items={modeEvents.map(({ name, description }) => ({
+              value: name,
+              label: name,
+              description,
+            }))}
+            value={draft.eventName}
+            disabled={!modeEvents.length}
+            placeholder={
+              catalogStatus === "loading"
+                ? "Loading events…"
+                : catalogStatus === "error"
+                  ? "Couldn't load events. Reload to try again."
+                  : !modeEvents.length
+                    ? "No compatible events"
+                    : "Choose an event"
+            }
+            searchPlaceholder="Search events..."
+            emptyMessage="No matching events"
+            onValueChange={(eventName) => {
+              if (eventName !== draft.eventName) {
+                onChange({ eventName, argumentsJson: "" });
+              }
+            }}
+          />
+        </div>
 
+        {Array.isArray(required) && required.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Required arguments include {required.join(", ")}.
+          </p>
+        )}
+        {draft.eventName.trim() && (
           <SchemaOrJsonArgsField
             label="Subscription arguments"
             schema={
               selectedDescriptor?.inputSchema as
-                | Record<string, unknown>
-                | undefined
+                Record<string, unknown> | undefined
             }
             valueJson={draft.argumentsJson}
             onChangeJson={(argumentsJson) => onChange({ argumentsJson })}
           />
+        )}
 
+        {showTrigger && draft.eventName.trim() && (
           <EventsModeTriggerFields
             mode={mode}
+            post={post}
             draft={draft}
             serverTools={serverTools}
             onChange={onChange}
           />
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

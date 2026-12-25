@@ -38,6 +38,10 @@ vi.mock("../PersistEventsConformanceRun", () => ({
   PersistEventsConformanceRun: () => null,
 }));
 
+const mockRunEvents = vi.fn();
+vi.mock("@/lib/apis/mcp-events-api", () => ({
+  loadEventsCatalog: vi.fn(async () => ({ events: [] })),
+}));
 const mockRunProtocol = vi.fn();
 const mockRunApps = vi.fn();
 const mockRunTasks = vi.fn();
@@ -56,6 +60,7 @@ vi.mock("@/lib/apis/conformance-connection-api", () => ({
 
 vi.mock("@/lib/apis/mcp-conformance-api", () => ({
   cancelOAuthConformance: vi.fn(async () => ({ success: true })),
+  runEventsConformanceApi: (...args: unknown[]) => mockRunEvents(...args),
   runProtocolConformance: (...args: unknown[]) => mockRunProtocol(...args),
   runAppsConformance: (...args: unknown[]) => mockRunApps(...args),
   runTasksConformance: (...args: unknown[]) => mockRunTasks(...args),
@@ -394,6 +399,177 @@ beforeEach(() => {
 });
 
 describe("ConformanceTab", () => {
+  it.each([false, true])(
+    "gates Events in setup when the flag is %s",
+    async (enabled) => {
+      if (enabled) enabledFlags.add("conformance-events-enabled");
+      const server = createHttpServer();
+      render(
+        <ConformanceTab
+          server={server}
+          servers={[server]}
+          onSelectServer={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+      await continueSetup();
+      if (!enabled) {
+        expect(screen.queryByTestId("conformance-events-section")).toBeNull();
+        return;
+      }
+      const { loadEventsCatalog } = await import("@/lib/apis/mcp-events-api");
+      vi.mocked(loadEventsCatalog).mockResolvedValueOnce({
+        events: [],
+        support: { declared: true, beta: true, handshakeObserved: true, listChanged: false },
+      });
+      mockRunEvents.mockRejectedValueOnce(new Error("Events test stopped"));
+      fireEvent.click(screen.getByText("Events"));
+      const section = within(screen.getByTestId("conformance-events-section"));
+      expect(section.queryByRole("combobox", { name: "Profile" })).toBeNull();
+      await waitFor(() =>
+        expect(section.getByLabelText("Run webhook-id equals eventId for events")).toBeDisabled(),
+      );
+      expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
+        27,
+      );
+      fireEvent.click(
+        section.getByLabelText(
+          "Run Server declares the selected Events capability",
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() =>
+        expect(mockRunEvents).toHaveBeenCalledWith(
+          server.name,
+          expect.objectContaining({
+            profile: "beta",
+            checkIds: ["events-capability-declared"],
+            checkInputs: {},
+          }),
+        ),
+      );
+      expect(await screen.findByText("Events test stopped")).toBeVisible();
+      expect(mockRunEvents).toHaveBeenCalledTimes(1);
+      expect(mockRunProtocol).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])("uses the Events receipt immediately (alone=%s)", async alone => {
+    enabledFlags.add("conformance-events-enabled");
+    setupSuccessfulRunMocks();
+    const server = createHttpServer();
+    const view = vi.fn();
+    mockRunEvents.mockResolvedValueOnce({success:true, runId:"shared", reused:false});
+    render(<ConformanceTab server={server} servers={[server]} onSelectServer={vi.fn()} onViewRun={view} />);
+    fireEvent.click(screen.getAllByRole("button", {name:RUN_LABEL})[0]);
+    await continueSetup();
+    if (alone) {
+      for (const suite of ["Protocol","Apps","Tasks","OAuth"]) {
+        fireEvent.click(screen.getByLabelText("Run " + suite));
+      }
+    }
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run events/list returns valid descriptors"));
+    fireEvent.click(screen.getByRole("button",{name:RUN_LABEL}));
+    if (alone) {
+      await waitFor(()=>expect(view).toHaveBeenCalledWith("shared"));
+      expect(mockRunProtocol).not.toHaveBeenCalled();
+    } else {
+      await waitFor(()=>expect(mockRunProtocol).toHaveBeenCalledOnce());
+      expect(view).not.toHaveBeenCalled();
+      expect(await screen.findByText("Loading Events checks…")).toBeInTheDocument();
+    }
+    expect(mockRunEvents).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])(
+    "runs Events alone or with other suites (alone=%s)",
+    async (alone) => {
+      enabledFlags.add("conformance-events-enabled");
+      setupSuccessfulRunMocks();
+      const server = createHttpServer();
+      const save = vi.fn().mockResolvedValue(undefined);
+      mockRunEvents.mockResolvedValueOnce({
+        success: true,
+        result: {
+          outcome: "passed",
+          profile: "draft",
+          checks: [
+            {
+              id: "events-list-shape",
+              title: "List shape",
+              status: "passed",
+              message: "List verified",
+            },
+          ],
+          summary: { passed: 1, failed: 0, warned: 0, skipped: 0 },
+        },
+      });
+      render(
+        <ConformanceTab
+          server={server}
+          servers={[server]}
+          onSelectServer={vi.fn()}
+          onSaveServerDefaults={save}
+        />,
+      );
+      fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+      await continueSetup();
+      if (alone) {
+        for (const suite of ["Protocol", "Apps", "Tasks", "OAuth"]) {
+          fireEvent.click(screen.getByLabelText("Run " + suite));
+        }
+        expect(screen.getByRole("button", { name: RUN_LABEL })).toBeDisabled();
+      }
+      fireEvent.click(screen.getByText("Events"));
+      const section = within(screen.getByTestId("conformance-events-section"));
+      const toggle = section.getByLabelText("Run Events");
+      fireEvent.click(toggle);
+      expect(
+        section.getByLabelText("Run events/list returns valid descriptors"),
+      ).toBeChecked();
+      expect(
+        section.getByLabelText(
+          "Run webhook-id is a separate, header-safe delivery identifier",
+        ),
+      ).toBeDisabled();
+      fireEvent.click(toggle);
+      fireEvent.click(
+        section.getByLabelText("Run events/list returns valid descriptors"),
+      );
+      fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith(
+          server.name,
+          expect.anything(),
+          expect.objectContaining({
+            eventsInput: expect.objectContaining({ profile: "draft" }),
+          }),
+        ),
+      );
+      expect(mockRunEvents).toHaveBeenCalledTimes(1);
+      expect(mockRunEvents.mock.calls[0][1].checkIds).toEqual([
+        "events-list-shape",
+      ]);
+      if (alone) expect(mockRunProtocol).not.toHaveBeenCalled();
+      else await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
+      expect(await screen.findByText("List verified")).toBeInTheDocument();
+    },
+  );
+
+  it.each([false, true])(
+    "gates the Events section when the flag is %s",
+    async (enabled) => {
+      if (enabled) enabledFlags.add("conformance-events-enabled");
+      setupSuccessfulRunMocks();
+      render(<ConformanceTab server={createHttpServer()} />);
+      await runToCompletion();
+      const section = screen.queryByTestId("conformance-events-section");
+      if (enabled) expect(section).toBeVisible();
+      else expect(section).not.toBeInTheDocument();
+    },
+  );
+
   it("explains an unsupported version above the live score without changing results", async () => {
     setupSuccessfulRunMocks({ protocol: createProtocolResult({
       passed: false,
