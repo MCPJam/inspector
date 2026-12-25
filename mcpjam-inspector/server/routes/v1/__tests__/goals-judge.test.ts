@@ -92,6 +92,7 @@ describe("goal judge", () => {
       body: JSON.stringify({
         personaId: "persona_1",
         goal: "Test",
+        environmentIds: ["env_1"],
         maxTurns: 6,
         ...body,
       }),

@@ -32,6 +32,17 @@
  * so the preflight is a real read plus a comparison — not the list-and-scan
  * `./personas.ts` is stuck with.
  */
+import {
+  MAX_SWARM_ENVIRONMENTS,
+  MAX_SWARM_ITERATIONS,
+  MAX_SWARM_MAX_TURNS,
+  MIN_SWARM_ENVIRONMENTS,
+  MIN_SWARM_ITERATIONS,
+  MIN_SWARM_MAX_TURNS,
+  SWARM_ENVIRONMENTS_RANGE_ERROR,
+  SWARM_MAX_TURNS_RANGE_ERROR,
+  swarmIterationsRangeError,
+} from "@mcpjam/sdk/contract";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { ConvexHttpClient } from "convex/browser";
@@ -90,9 +101,28 @@ function toSwarmDto(row: SwarmRow) {
   };
 }
 
+function iterationsFieldFor(field: "iterations" | "sessionsPerTarget") {
+  const message = swarmIterationsRangeError(field);
+  return z
+    .number()
+    .int(message)
+    .min(MIN_SWARM_ITERATIONS, message)
+    .max(MAX_SWARM_ITERATIONS, message);
+}
+
+const environmentIdsField = z
+  .array(z.string().min(1))
+  .min(MIN_SWARM_ENVIRONMENTS, SWARM_ENVIRONMENTS_RANGE_ERROR)
+  .max(MAX_SWARM_ENVIRONMENTS, SWARM_ENVIRONMENTS_RANGE_ERROR);
+
 const swarmConfigFields = {
-  iterations: z.number().int().min(1).max(100),
-  maxTurns: z.number().int().min(1).max(200),
+  iterations: iterationsFieldFor("iterations"),
+  sessionsPerTarget: iterationsFieldFor("sessionsPerTarget"),
+  maxTurns: z
+    .number()
+    .int(SWARM_MAX_TURNS_RANGE_ERROR)
+    .min(MIN_SWARM_MAX_TURNS, SWARM_MAX_TURNS_RANGE_ERROR)
+    .max(MAX_SWARM_MAX_TURNS, SWARM_MAX_TURNS_RANGE_ERROR),
   setupWrites: z.boolean().optional(),
 };
 
@@ -128,9 +158,9 @@ const createSwarmSchema = z
   .strictObject({
     name: swarmNameField,
     description: z.string().max(SWARM_DESCRIPTION_MAX_CHARS).optional(),
-    environmentIds: z.array(z.string().min(1)).min(1).optional(),
+    environmentIds: environmentIdsField.optional(),
     iterations: swarmConfigFields.iterations.optional(),
-    sessionsPerTarget: swarmConfigFields.iterations.optional(),
+    sessionsPerTarget: swarmConfigFields.sessionsPerTarget.optional(),
     maxTurns: swarmConfigFields.maxTurns,
     setupWrites: swarmConfigFields.setupWrites,
   })
@@ -150,11 +180,9 @@ const updateSwarmSchema = z
     description: z
       .union([z.string().max(SWARM_DESCRIPTION_MAX_CHARS), z.null()])
       .optional(),
-    environmentIds: z
-      .union([z.array(z.string().min(1)).min(1), z.null()])
-      .optional(),
+    environmentIds: environmentIdsField.nullable().optional(),
     iterations: swarmConfigFields.iterations.optional(),
-    sessionsPerTarget: swarmConfigFields.iterations.optional(),
+    sessionsPerTarget: swarmConfigFields.sessionsPerTarget.optional(),
     maxTurns: swarmConfigFields.maxTurns.optional(),
     setupWrites: swarmConfigFields.setupWrites,
   })

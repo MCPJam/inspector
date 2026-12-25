@@ -27043,6 +27043,7 @@
               "type": "string"
             },
             "minItems": 1,
+            "maxItems": 10,
             "description": "The environments to fan out across. NON-EMPTY when present: `[]` reads as \"these, naming none\", and would silently fall back to something else."
           },
           "serverAttachmentId": {
@@ -27058,12 +27059,12 @@
           "iterations": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100
+            "maximum": 5
           },
           "maxTurns": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 200
+            "maximum": 20
           },
           "judge": {
             "allOf": [
@@ -27135,7 +27136,8 @@
                 "items": {
                   "type": "string"
                 },
-                "minItems": 1
+                "minItems": 1,
+                "maxItems": 10
               },
               {
                 "type": "null"
@@ -27155,12 +27157,12 @@
           "iterations": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100
+            "maximum": 5
           },
           "maxTurns": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 200
+            "maximum": 20
           },
           "judge": {
             "description": "Only the judge fields named change, merged onto the stored judge; `null` clears the judge back to the managed defaults.",
@@ -27292,24 +27294,25 @@
             "items": {
               "type": "string"
             },
-            "minItems": 1
+            "minItems": 1,
+            "maxItems": 10
           },
           "iterations": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100
+            "maximum": 5
           },
           "sessionsPerTarget": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 5,
             "deprecated": true,
             "description": "Pre-rename spelling of `iterations`. Accepted until general availability; never alongside it."
           },
           "maxTurns": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 200
+            "maximum": 20
           }
         }
       },
@@ -27335,7 +27338,8 @@
                 "items": {
                   "type": "string"
                 },
-                "minItems": 1
+                "minItems": 1,
+                "maxItems": 10
               },
               {
                 "type": "null"
@@ -27345,19 +27349,19 @@
           "iterations": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100
+            "maximum": 5
           },
           "sessionsPerTarget": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 5,
             "deprecated": true,
             "description": "Pre-rename spelling of `iterations`. Accepted until general availability; never alongside it."
           },
           "maxTurns": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 200
+            "maximum": 20
           }
         }
       },

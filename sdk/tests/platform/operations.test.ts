@@ -2931,6 +2931,7 @@ describe("operation catalog consistency", () => {
     create_goal: {
       goal: "buy a thing",
       persona: "pe",
+      environmentIds: ["env_1"],
       iterations: 1,
       maxTurns: 8,
     },
@@ -4035,6 +4036,7 @@ describe("goal, journey, and swarm text limits", () => {
         goal: "g".repeat(1000),
         name: "n".repeat(120),
         persona: "p1",
+        environmentIds: ["env_1"],
         iterations: 1,
         maxTurns: 6,
       }).success
@@ -4157,6 +4159,226 @@ describe("goal, journey, and swarm text limits", () => {
       expect(badSwarmUpdate.error.issues[0]?.message).toBe(
         "name: must be at most 120 characters"
       );
+    }
+  });
+
+  it("enforces 1-5 iterations, 1-20 maxTurns, 1-10 environmentIds, and target selection", () => {
+    const tenEnvs = Array.from({ length: 10 }, (_, i) => `env_${i + 1}`);
+    const elevenEnvs = [...tenEnvs, "env_11"];
+
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "buy",
+        persona: "p1",
+        environmentIds: tenEnvs,
+        iterations: 5,
+        maxTurns: 20,
+      }).success
+    ).toBe(true);
+
+    const noTarget = createGoalOperation.inputSchema.safeParse({
+      goal: "buy",
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 8,
+    });
+    expect(noTarget.success).toBe(false);
+    if (!noTarget.success) {
+      expect(noTarget.error.issues[0]?.message).toBe(
+        "Provide environmentIds (at least one environment ID) or compose."
+      );
+    }
+
+    const goalCases = [
+      [
+        {
+          goal: "buy",
+          persona: "p1",
+          environmentIds: ["env_1"],
+          iterations: 6,
+          maxTurns: 20,
+        },
+        "iterations: must be an integer between 1 and 5",
+      ],
+      [
+        {
+          goal: "buy",
+          persona: "p1",
+          environmentIds: ["env_1"],
+          iterations: 5,
+          maxTurns: 21,
+        },
+        "maxTurns: must be an integer between 1 and 20",
+      ],
+      [
+        {
+          goal: "buy",
+          persona: "p1",
+          environmentIds: elevenEnvs,
+          iterations: 5,
+          maxTurns: 20,
+        },
+        "environmentIds: must contain between 1 and 10 environment IDs",
+      ],
+    ] as const;
+    for (const [input, msg] of goalCases) {
+      const res = createGoalOperation.inputSchema.safeParse(input);
+      expect(res.success).toBe(false);
+      if (!res.success) {
+        expect(res.error.issues[0]?.message).toBe(msg);
+      }
+    }
+
+    expect(
+      updateGoalOperation.inputSchema.safeParse({
+        goalId: "g1",
+        environmentIds: tenEnvs,
+        iterations: 5,
+        maxTurns: 20,
+      }).success
+    ).toBe(true);
+
+    const badGoalUpdate = updateGoalOperation.inputSchema.safeParse({
+      goalId: "g1",
+      iterations: 6,
+      maxTurns: 20,
+    });
+    expect(badGoalUpdate.success).toBe(false);
+    if (!badGoalUpdate.success) {
+      expect(badGoalUpdate.error.issues[0]?.message).toBe(
+        "iterations: must be an integer between 1 and 5"
+      );
+    }
+
+    const badJourneyCreate = createJourneyOperation.inputSchema.safeParse({
+      goal: "buy",
+      persona: "p1",
+      environmentIds: ["env_1"],
+      sessionsPerTarget: 6,
+      maxTurns: 20,
+    });
+    expect(badJourneyCreate.success).toBe(false);
+    if (!badJourneyCreate.success) {
+      expect(badJourneyCreate.error.issues[0]?.message).toBe(
+        "sessionsPerTarget: must be an integer between 1 and 5"
+      );
+    }
+
+    // Swarms with no default environments stay valid; 5/20/10 pass; 6/21/11 fail.
+    expect(
+      createSwarmOperation.inputSchema.safeParse({
+        name: "sw",
+        iterations: 5,
+        maxTurns: 20,
+      }).success
+    ).toBe(true);
+    expect(
+      createSwarmOperation.inputSchema.safeParse({
+        name: "sw",
+        iterations: 5,
+        maxTurns: 20,
+        environmentIds: tenEnvs,
+      }).success
+    ).toBe(true);
+
+    const badSwarmCreate = createSwarmOperation.inputSchema.safeParse({
+      name: "sw",
+      sessionsPerTarget: 6,
+      maxTurns: 20,
+    });
+    expect(badSwarmCreate.success).toBe(false);
+    if (!badSwarmCreate.success) {
+      expect(badSwarmCreate.error.issues[0]?.message).toBe(
+        "sessionsPerTarget: must be an integer between 1 and 5"
+      );
+    }
+
+    const badSwarmTurns = updateSwarmOperation.inputSchema.safeParse({
+      swarm: "s1",
+      iterations: 5,
+      maxTurns: 21,
+    });
+    expect(badSwarmTurns.success).toBe(false);
+    if (!badSwarmTurns.success) {
+      expect(badSwarmTurns.error.issues[0]?.message).toBe(
+        "maxTurns: must be an integer between 1 and 20"
+      );
+    }
+  });
+
+  it("create_goal target combinations: compose only, environments only, neither, and both", async () => {
+    const compose = { client: "Client", serverGroup: "sg_1" };
+
+    // 1. Compose only
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "buy",
+        persona: "p1",
+        compose,
+        iterations: 1,
+        maxTurns: 8,
+      }).success
+    ).toBe(true);
+
+    // 2. Environments only
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "buy",
+        persona: "p1",
+        environmentIds: ["env_1"],
+        iterations: 1,
+        maxTurns: 8,
+      }).success
+    ).toBe(true);
+
+    // 3. Neither
+    const neither = createGoalOperation.inputSchema.safeParse({
+      goal: "buy",
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 8,
+    });
+    expect(neither.success).toBe(false);
+    if (!neither.success) {
+      expect(neither.error.issues[0]?.message).toBe(
+        "Provide environmentIds (at least one environment ID) or compose."
+      );
+    }
+
+    // 4. Both (schema accepts, execute rejects with main's error)
+    const bothParsed = createGoalOperation.inputSchema.safeParse({
+      goal: "buy",
+      persona: "p1",
+      environmentIds: ["env_1"],
+      compose,
+      iterations: 1,
+      maxTurns: 8,
+    });
+    expect(bothParsed.success).toBe(true);
+    if (bothParsed.success) {
+      const client = {
+        listProjects: vi.fn(async () => ({
+          items: [
+            {
+              id: "proj_1",
+              name: "P",
+              description: null,
+              icon: null,
+              organizationId: "org_1",
+              visibility: null,
+              createdAt: 1,
+              updatedAt: 2,
+            },
+          ],
+        })),
+        createGoal: vi.fn(),
+      };
+      await expect(
+        createGoalOperation.execute(bothParsed.data, {
+          client: client as never,
+        })
+      ).rejects.toThrow("Pass either environmentIds or compose, not both.");
+      expect(client.createGoal).not.toHaveBeenCalled();
     }
   });
 });

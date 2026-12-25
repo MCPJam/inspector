@@ -8,6 +8,11 @@ import { operationInputError } from "./resource-selectors.js";
 import type { PlatformApiClient } from "./client.js";
 import type { PlatformProject } from "./types.js";
 import { z } from "zod";
+import {
+  MAX_SWARM_ENVIRONMENTS,
+  MAX_SWARM_ITERATIONS,
+  MIN_SWARM_ITERATIONS,
+} from "../contract/swarm-limits.js";
 import type { PlatformOperation } from "./operations.js";
 import {
   PROJECT_SELECTOR_DESCRIPTION,
@@ -23,8 +28,14 @@ import type {
 } from "./swarm-run-launch-types.js";
 
 /** The backend's bounds, so a malformed request fails before a round trip. */
-const iterations = z.number().int().min(1).max(5);
-const environmentIds = z.array(z.string().trim().min(1)).max(10);
+const iterations = z
+  .number()
+  .int()
+  .min(MIN_SWARM_ITERATIONS)
+  .max(MAX_SWARM_ITERATIONS);
+const environmentIds = z
+  .array(z.string().trim().min(1))
+  .max(MAX_SWARM_ENVIRONMENTS);
 const project = z
   .string()
   .trim()

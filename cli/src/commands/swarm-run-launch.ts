@@ -15,6 +15,10 @@ import {
 import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
 import {
+  MAX_SWARM_ITERATIONS,
+  MIN_SWARM_ITERATIONS,
+} from "@mcpjam/sdk/contract";
+import {
   launchSwarmRunOperation,
   planSwarmRunOperation,
   resumeSwarmRunOperation,
@@ -29,7 +33,10 @@ import {
 } from "../lib/platform-command.js";
 
 /** Bounds mirrored from the operation schema, so a typo fails locally. */
-const ITERATIONS_BOUNDS = { min: 1, max: 5 };
+const ITERATIONS_BOUNDS = {
+  min: MIN_SWARM_ITERATIONS,
+  max: MAX_SWARM_ITERATIONS,
+};
 const SPONSORED_BOUNDS = { min: 0 };
 
 type SelectorOptions = PlatformOptions & {
