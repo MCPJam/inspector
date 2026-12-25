@@ -93,7 +93,7 @@ export const events2: EventsRuleCheck<Events2Observation> = {
     return silentMs >= 3 * grantMs
       ? {
           verdict: "failed",
-          message: `no message for ${silentMs} ms, more than three times the granted heartbeatMs of ${grantMs} (SSE comments are not messages)`,
+          message: `no message for ${silentMs} ms, and three times the granted heartbeatMs is ${3 * grantMs} ms (SSE comments are not messages)`,
         }
       : {
           verdict: "could-not-run",
