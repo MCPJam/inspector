@@ -70,6 +70,7 @@
 .:CONFORMANCE_CHECKER_VERSION	not-applicable undocumented
 .:CONFORMANCE_CHECK_METADATA	not-applicable undocumented
 .:CONFORMANCE_CHECK_SOURCES	not-applicable undocumented
+.:CONFORMANCE_EVENTS_ENV	app-internal
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
 .:CONFORMANCE_RULINGS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
@@ -153,6 +154,8 @@
 .:EVENTS_POLL_CHECK_IDS	app-internal
 .:EVENTS_PROBE_CHECKS	not-applicable undocumented
 .:EVENTS_PUSH_CHECK_IDS	app-internal
+.:EVENTS_RULE_CHECK_IDS	app-internal
+.:EVENTS_RULE_CHECK_TITLES	app-internal
 .:EVENTS_WEBHOOK_CHECK_IDS	not-applicable undocumented
 .:EVENTS_WEBHOOK_DELIVERY_CHECK_IDS	app-internal
 .:EVENT_DELIVERY_MODES	not-applicable undocumented
@@ -586,6 +589,7 @@
 .:computeConformanceScore	app-internal
 .:computeSkillVersionHash	not-applicable undocumented
 .:conformanceCheckSourceUrl	not-applicable undocumented
+.:conformanceEventsEnabled	app-internal
 .:conformanceProfile	not-applicable undocumented
 .:conformanceProfileDigest	not-applicable undocumented
 .:conformanceRuling	not-applicable undocumented
@@ -717,6 +721,7 @@
 .:evaluatorStatusSchema	not-applicable undocumented
 .:evaluatorsPassed	not-applicable undocumented
 .:eventsCheckInputsSchema	app-internal
+.:eventsConformanceCheckIds	app-internal
 .:eventsModeTargetSchema	app-internal
 .:executeDebugOAuthProxy	app-internal
 .:executeDynamicClientRegistration	app-internal
