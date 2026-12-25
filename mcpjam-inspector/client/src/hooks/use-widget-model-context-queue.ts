@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import type { UIMessage } from "ai";
 import type { WidgetModelContextEntry } from "@/shared/chat-v2";
 import {
   upsertWidgetModelContextEntry,
@@ -13,6 +14,7 @@ import {
 export function useWidgetModelContextQueue() {
   const [queue, setQueueState] = useState<WidgetModelContextEntry[]>([]);
   const current = useRef(queue);
+  const restorableToolCallIds = useRef<Set<string> | null>(null);
   const setQueue = useCallback(
     (
       next:
@@ -33,7 +35,10 @@ export function useWidgetModelContextQueue() {
   const pending = useRef(new Set<WidgetModelContextEntry>());
   const update = useCallback(
     (toolCallId: string, context: WidgetModelContextUpdate["context"]) => {
-      setQueue(upsertWidgetModelContextEntry(current.current, toolCallId, context));
+      setQueue(
+        upsertWidgetModelContextEntry(current.current, toolCallId, context),
+      );
+      restorableToolCallIds.current?.add(toolCallId);
       // Even if another turn already consumed this update, an older send
       // must never put back its superseded copy.
       for (const entry of pending.current) {
@@ -48,9 +53,32 @@ export function useWidgetModelContextQueue() {
     (unsent: readonly WidgetModelContextEntry[]) => {
       const queued = current.current;
       const missing = unsent.filter(
-        (entry) => !queued.some((next) => next.toolCallId === entry.toolCallId),
+        (entry) =>
+          (restorableToolCallIds.current === null ||
+            restorableToolCallIds.current.has(entry.toolCallId)) &&
+          !queued.some((next) => next.toolCallId === entry.toolCallId),
       );
       if (missing.length > 0) setQueue([...missing, ...queued]);
+    },
+    [setQueue],
+  );
+  const retainForMessages = useCallback(
+    (messages: UIMessage[]) => {
+      const toolCallIds = new Set(
+        messages.flatMap((message) =>
+          message.parts.flatMap((part) =>
+            "toolCallId" in part && typeof part.toolCallId === "string"
+              ? [part.toolCallId]
+              : [],
+          ),
+        ),
+      );
+      // A send can be refused after hydration has removed its App, even
+      // when that send already cleared the visible queue.
+      restorableToolCallIds.current = toolCallIds;
+      setQueue(
+        current.current.filter((entry) => toolCallIds.has(entry.toolCallId)),
+      );
     },
     [setQueue],
   );
@@ -70,5 +98,5 @@ export function useWidgetModelContextQueue() {
       },
     };
   }, [drain, restore]);
-  return [queue, setQueue, update, restore, drain, reserve] as const;
+  return [queue, setQueue, update, restore, retainForMessages, drain, reserve] as const;
 }

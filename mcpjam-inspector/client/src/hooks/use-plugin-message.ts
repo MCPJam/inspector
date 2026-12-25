@@ -34,6 +34,37 @@ export function usePluginMessage(
     ...options,
     accepts: () => true,
     onDispose: cancelPending,
+    send: async (intent, isCurrent) => {
+      const destination = options.newChat?.threadId;
+      if (
+        destination &&
+        destination !== intent.sourceThreadId &&
+        pluginMessageSendMode(intent.params).target === "active"
+      ) {
+        // The live App still belongs to the source row. Admit the transfer
+        // there before sending into the already-open conflict continuation.
+        const meta = intent.params._meta;
+        const prepared = await options.prepareNew?.(
+          {
+            ...intent,
+            params: {
+              ...intent.params,
+              _meta: {
+                ...meta,
+                "openai/message": {
+                  ...meta?.["openai/message"],
+                  target: "new",
+                },
+              },
+            },
+          },
+          isCurrent,
+        );
+        if (!prepared?.preparationToken || !isCurrent()) return false;
+        return options.send(prepared, isCurrent);
+      }
+      return options.send(intent, isCurrent);
+    },
   });
   // Recovery can take or release its send lock without changing SDK status.
   // Check after each commit so a queued send sees the live lock.

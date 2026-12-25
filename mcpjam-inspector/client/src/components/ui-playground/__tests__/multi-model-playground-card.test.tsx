@@ -119,6 +119,7 @@ const mockUseChatSession = {
   status: "ready",
   error: undefined,
   chatSessionId: "chat-session-1",
+  appSessionScopeId: "app-owner-1",
   toolsMetadata: {},
   toolServerMap: {},
   liveTraceEnvelope: null,
@@ -431,9 +432,10 @@ describe("MultiModelPlaygroundCard", () => {
   });
 
   it.each([
-    { reset: false, outcome: "restores" },
-    { reset: true, outcome: "discards" },
-  ])("$outcome context after a refused event with reset=$reset", async ({ reset }) => {
+    { reset: undefined, keep: true, outcome: "restores" },
+    { reset: "reset", keep: false, outcome: "discards" },
+    { reset: "conflict-fork", keep: true, outcome: "restores" },
+  ])("$outcome context after a refused event with reset=$reset", async ({ reset, keep }) => {
     const previous = mockUseChatSession.messages;
     onTestFinished(() => {
       mockUseChatSession.messages = previous;
@@ -448,7 +450,7 @@ describe("MultiModelPlaygroundCard", () => {
     const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
     mockUseChatSession.sendMessage
       .mockImplementationOnce(async () => {
-        if (reset) lane.chatOptions.mock.calls.at(-1)![0].onReset();
+        if (reset) lane.chatOptions.mock.calls.at(-1)![0].onReset(reset);
         return false;
       })
       .mockResolvedValueOnce(true)
@@ -459,7 +461,7 @@ describe("MultiModelPlaygroundCard", () => {
     );
     await act(async () => { await send(); });
     expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ widgetModelContext: reset ? [] : queued }),
+      expect.objectContaining({ widgetModelContext: keep ? queued : [] }),
     );
     await act(async () => { await send(); });
     expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
@@ -693,6 +695,8 @@ describe("MultiModelPlaygroundCard", () => {
     composition.blockingError = undefined;
     mockUseChatSession.status = "ready";
     mockUseChatSession.hiddenEnvironmentActive = false;
+    mockUseChatSession.chatSessionId = "chat-session-1";
+    mockUseChatSession.appSessionScopeId = "app-owner-1";
     useBrowserComparisonStore.setState({ clients: {}, selected: {} });
   });
 
@@ -791,12 +795,12 @@ describe("MultiModelPlaygroundCard", () => {
     const { rerender } = render(<Harness extensionBinding={binding} />);
     const options = lane.chatOptions.mock.calls.at(-1)![0];
     const [scope, servers, ownerOptions] = lane.owner.mock.calls.at(-1)!;
-    const workspace = options.pluginWorkspace("chat-session-1");
+    const workspace = options.pluginWorkspace("app-owner-1");
     expect(workspace.workspaceId).toMatch(/^compare:/);
     expect(scope).toEqual({
       projectId: "project-1",
       hostId: "host",
-      threadId: "chat-session-1",
+      threadId: "app-owner-1",
       pluginWorkspace: workspace,
     });
     expect(servers).toEqual(binding.servers);
@@ -819,12 +823,67 @@ describe("MultiModelPlaygroundCard", () => {
     expect(lane.view.mock.calls.at(-1)![0].apps).toMatchObject({ scope });
     // Another lane never shares the workspace.
     expect(workspace.workspaceId).toContain('"model"');
+    mockUseChatSession.chatSessionId = "another-conflict";
+    rerender(<Harness extensionBinding={binding} />);
+    expect(lane.owner.mock.lastCall![0]).toBe(scope);
+    mockUseChatSession.chatSessionId = "app-owner-1";
+    rerender(<Harness extensionBinding={binding} />);
+    expect(lane.owner.mock.lastCall![0]).toEqual(scope);
+    expect(lane.owner.mock.lastCall![0]).not.toBe(scope);
     rerender(<Harness extensionBinding={null} />);
     expect(lane.owner.mock.calls.at(-1)![0]).toBeNull();
     expect(
-      lane.chatOptions.mock.calls.at(-1)![0].pluginWorkspace("chat-session-1"),
+      lane.chatOptions.mock.calls.at(-1)![0].pluginWorkspace("app-owner-1"),
     ).toBeUndefined();
     expect(lane.view.mock.calls.at(-1)![0].apps).toBeNull();
+  });
+
+  it("keeps injected App metadata through a conflict fork and clears it when reopening the source", async () => {
+    const previousMessages = mockUseChatSession.messages;
+    mockUseChatSession.chatSessionId = "source-session";
+    mockUseChatSession.appSessionScopeId = "source-session";
+    Object.assign(mockUseChatSession, {
+      messages: [{ id: "app", role: "assistant", parts: [{ type: "text", text: "Counter" }] }],
+    });
+    const renderOverride = {
+      serverId: "counter-server",
+      resourceUri: "ui://counter",
+      cachedWidgetHtmlUrl: "https://storage.test/counter.html",
+    };
+    try {
+      const { rerender } = render(
+        <Harness deterministicExecutionRequest={{
+          id: 1,
+          toolName: "counter",
+          params: {},
+          result: { content: [{ type: "text", text: "Counter" }] },
+          toolMeta: undefined,
+          toolCallId: "counter-call",
+          renderOverride,
+        }} />,
+      );
+      await waitFor(() => expect(lane.thread.mock.lastCall?.[0].toolRenderOverrides).toMatchObject({
+        "counter-call": renderOverride,
+      }));
+      rerender(<Harness />);
+      act(() => lane.chatOptions.mock.lastCall![0].onReset("conflict-fork"));
+      mockUseChatSession.chatSessionId = "conflict-fork";
+      rerender(<Harness />);
+      expect(lane.thread.mock.lastCall?.[0].toolRenderOverrides).toMatchObject({
+        "counter-call": renderOverride,
+      });
+      lane.thread.mockClear();
+      mockUseChatSession.chatSessionId = "source-session";
+      rerender(<Harness />);
+      expect(lane.thread.mock.lastCall?.[0].toolRenderOverrides).not.toHaveProperty("counter-call");
+      // The first render of the reopened row must not see the fork's live App.
+      expect(lane.thread.mock.calls.length).toBeGreaterThan(0);
+      for (const [props] of lane.thread.mock.calls) {
+        expect(props.toolRenderOverrides).not.toHaveProperty("counter-call");
+      }
+    } finally {
+      mockUseChatSession.messages = previousMessages;
+    }
   });
 
   it("passes mobile lane visibility to the retained extension workspace", () => {
@@ -1129,6 +1188,7 @@ describe("MultiModelPlaygroundCard", () => {
     const streamingCard = (
       onSummaryChange: (summary: MultiModelCardSummary) => void,
       broadcast: ReturnType<typeof createCompareBroadcast> | null = null,
+      onHasMessagesChange?: (id: string, hasMessages: boolean) => void,
     ) => (
       <MultiModelPlaygroundCard
         compareId={String(model.id)}
@@ -1154,8 +1214,32 @@ describe("MultiModelPlaygroundCard", () => {
         effectiveThreadTheme="light"
         deviceType="desktop"
         onSummaryChange={onSummaryChange}
+        onHasMessagesChange={onHasMessagesChange}
       />
     );
+
+    it("uses the latest handlers only when the reported values change", () => {
+      mockUseChatSession.messages = [];
+      const firstSummary = vi.fn();
+      const firstFlag = vi.fn();
+      const nextSummary = vi.fn();
+      const nextFlag = vi.fn();
+      const { rerender } = render(streamingCard(firstSummary, null, firstFlag));
+
+      rerender(streamingCard(nextSummary, null, nextFlag));
+      expect(nextSummary).not.toHaveBeenCalled();
+      expect(nextFlag).not.toHaveBeenCalled();
+
+      mockUseChatSession.messages = [
+        { id: "u-1", role: "user", parts: [{ type: "text", text: "hi" }] },
+      ];
+      rerender(streamingCard(nextSummary, null, nextFlag));
+      expect(firstSummary).toHaveBeenCalledTimes(1);
+      expect(firstFlag).toHaveBeenCalledTimes(1);
+      expect(nextSummary).toHaveBeenCalledTimes(1);
+      expect(nextFlag).toHaveBeenCalledTimes(1);
+      expect(nextFlag).toHaveBeenCalledWith(String(model.id), true);
+    });
 
     // INSPECTOR-CLIENT-2HP: in compare mode the parent stores each lifted
     // summary with `setCompareSummaries`. Lifting once per token, per card,
