@@ -1,11 +1,15 @@
 import { useId, useRef, useState } from "react";
-import { Pencil } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { readEnvironmentErrorPayload } from "@/lib/environment-error";
 import { toast } from "@/lib/toast";
 import type { JourneyListJourney } from "./journey-list";
+import {
+  DeleteGoalDialog,
+  useFocusAfterDelete,
+} from "./swarm-persona-goal-delete";
 import { GOAL_MAX_CHARS, textLimitError } from "./swarm-text-limits";
 
 const DEFAULT_SAVE_ERROR = "Couldn’t save goal changes. Try again.";
@@ -22,34 +26,65 @@ type PersonaGoal = Pick<JourneyListJourney, "_id" | "goal">;
 export function SwarmPersonaGoals({
   journeys,
   onSave,
+  onDelete,
 }: {
   journeys: PersonaGoal[];
   onSave: (id: string, goal: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 }) {
-  if (!journeys.length) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No goals yet.
-      </p>
-    );
-  }
+  const [deleteTarget, setDeleteTarget] = useState<PersonaGoal | null>(null);
+  const focusAfterDelete = useFocusAfterDelete(journeys);
   return (
-    <ul className="divide-y divide-border/40">
-      {journeys.map((journey) => (
-        <li key={journey._id} className="py-2">
-          <EditGoal journey={journey} onSave={onSave} />
-        </li>
-      ))}
-    </ul>
+    <>
+      {journeys.length ? (
+        <ul
+          ref={focusAfterDelete.listRef}
+          className="divide-y divide-border/40"
+        >
+          {journeys.map((journey) => (
+            <li key={journey._id} className="py-2">
+              <EditGoal
+                journey={journey}
+                onSave={onSave}
+                onRequestDelete={(opener) => {
+                  focusAfterDelete.plan(journey._id, opener);
+                  setDeleteTarget(journey);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p
+          ref={focusAfterDelete.emptyRef}
+          tabIndex={-1}
+          className="text-sm text-muted-foreground outline-none"
+        >
+          No goals yet. Add a goal to include this persona in new swarms.
+        </p>
+      )}
+      <DeleteGoalDialog
+        goal={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onDelete={onDelete}
+        onDeleted={() => {
+          focusAfterDelete.deleted();
+          setDeleteTarget(null);
+        }}
+        onCloseAutoFocus={focusAfterDelete.onCloseAutoFocus}
+      />
+    </>
   );
 }
 
 function EditGoal({
   journey,
   onSave,
+  onRequestDelete,
 }: {
   journey: PersonaGoal;
   onSave: (id: string, goal: string) => Promise<void>;
+  onRequestDelete: (opener: HTMLElement) => void;
 }) {
   const [draft, setDraft] = useState<string>();
   // The goal text the editor opened with. Save compares against this, not the
@@ -67,24 +102,36 @@ function EditGoal({
   };
   if (draft === undefined) {
     return (
-      <Button
-        variant="ghost"
-        className="h-auto min-h-8 w-full justify-between px-2 text-left whitespace-normal"
-        ref={(trigger) => {
-          if (trigger && restoreFocus.current) {
-            trigger.focus();
-            restoreFocus.current = false;
-          }
-        }}
-        aria-label={`Edit goal: ${journey.goal}`}
-        onClick={() => {
-          setOpened(journey.goal);
-          setDraft(journey.goal);
-        }}
-      >
-        <span className="min-w-0 [overflow-wrap:anywhere]">{journey.goal}</span>
-        <Pencil className="text-muted-foreground" />
-      </Button>
+      <div className="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          data-goal-edit={journey._id}
+          className="h-auto min-h-8 min-w-0 flex-1 justify-between px-2 text-left whitespace-normal"
+          ref={(trigger) => {
+            if (trigger && restoreFocus.current) {
+              trigger.focus();
+              restoreFocus.current = false;
+            }
+          }}
+          aria-label={`Edit goal: ${journey.goal}`}
+          onClick={() => {
+            setOpened(journey.goal);
+            setDraft(journey.goal);
+          }}
+        >
+          <span className="min-w-0 [overflow-wrap:anywhere]">{journey.goal}</span>
+          <Pencil className="text-muted-foreground" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground hover:text-destructive"
+          aria-label={`Delete goal: ${journey.goal}`}
+          onClick={(event) => onRequestDelete(event.currentTarget)}
+        >
+          <Trash2 />
+        </Button>
+      </div>
     );
   }
   const goal = draft.trim();
@@ -116,6 +163,7 @@ function EditGoal({
     >
       <Textarea
         aria-label="Goal"
+        data-goal-edit={journey._id}
         autoFocus
         value={draft}
         onChange={(event) => {
