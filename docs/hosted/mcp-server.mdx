@@ -19,73 +19,105 @@ Connect your agent to your MCPJam account.
 
 <Tabs className="mcp-client-setup">
   <Tab title="Claude Code">
-    Add the remote server:
+    <Steps>
+      <Step title="Add the remote server">
+        Add MCPJam with Claude Code:
 
-    ```bash
-    claude mcp add --transport http mcpjam https://mcp.mcpjam.com/mcp
-    ```
+        ```bash
+        claude mcp add --transport http mcpjam https://mcp.mcpjam.com/mcp
+        ```
+      </Step>
 
-    Then run `/mcp`, choose **mcpjam**, and sign in with your MCPJam account.
+      <Step title="Sign in">
+        Run `/mcp`, choose **mcpjam**, and sign in with your MCPJam account.
 
-    See [Claude Code's MCP guide](https://code.claude.com/docs/en/mcp).
+        See [Claude Code's MCP guide](https://code.claude.com/docs/en/mcp).
+      </Step>
+    </Steps>
   </Tab>
   <Tab title="Codex">
-    Add the remote server and complete OAuth sign-in in your browser:
+    <Steps>
+      <Step title="Add MCPJam">
+        Add the remote server:
 
-    ```bash
-    codex mcp add mcpjam --url https://mcp.mcpjam.com/mcp
-    ```
+        ```bash
+        codex mcp add mcpjam --url https://mcp.mcpjam.com/mcp
+        ```
+      </Step>
 
-    If sign-in does not start during setup, run:
+      <Step title="Sign in">
+        Complete OAuth sign-in in your browser. If sign-in does not start during
+        setup, run:
 
-    ```bash
-    codex mcp login mcpjam
-    ```
+        ```bash
+        codex mcp login mcpjam
+        ```
 
-    Codex stores MCP server configuration in `~/.codex/config.toml`. See
-    [Codex's MCP guide](https://developers.openai.com/codex/mcp).
+        Codex stores MCP server configuration in `~/.codex/config.toml`. See
+        [Codex's MCP guide](https://developers.openai.com/codex/mcp).
+      </Step>
+    </Steps>
   </Tab>
   <Tab title="Cursor">
-    Add this entry to `.cursor/mcp.json` in your project, or
-    `~/.cursor/mcp.json` for all projects. If the file already exists, merge
-    the entry into its `mcpServers` object.
+    <Steps>
+      <Step title="Add the server">
+        Add this entry to `.cursor/mcp.json` in your project, or
+        `~/.cursor/mcp.json` for all projects. If the file already exists, merge
+        the entry into its `mcpServers` object.
 
-    ```json
-    {
-      "mcpServers": {
-        "mcpjam": {
-          "url": "https://mcp.mcpjam.com/mcp"
+        ```json
+        {
+          "mcpServers": {
+            "mcpjam": {
+              "url": "https://mcp.mcpjam.com/mcp"
+            }
+          }
         }
-      }
-    }
-    ```
+        ```
+      </Step>
 
-    Open Cursor's MCP settings and complete the OAuth sign-in for **mcpjam**.
-    Enable its tools for your agent. See
-    [Cursor's MCP guide](https://cursor.com/docs/context/mcp).
+      <Step title="Sign in and enable tools">
+        Open Cursor's MCP settings and complete the OAuth sign-in for **mcpjam**.
+        Enable its tools for your agent. See
+        [Cursor's MCP guide](https://cursor.com/docs/context/mcp).
+      </Step>
+    </Steps>
   </Tab>
   <Tab title="VS Code">
-    In VS Code with GitHub Copilot:
+    <Steps>
+      <Step title="Open MCP server setup">
+        In VS Code with GitHub Copilot, open the Command Palette and run
+        **MCP: Add Server**.
+      </Step>
 
-    1. Open the Command Palette and run **MCP: Add Server**.
-    2. Choose **HTTP** and enter `https://mcp.mcpjam.com/mcp`.
-    3. Enter **mcpjam** as the server ID and choose where to save the configuration.
-    4. Review the server trust prompt and complete the OAuth sign-in with your
-       MCPJam account when prompted.
-    5. Use Copilot's agent chat and enable the MCPJam tools if they are not
-       already available.
+      <Step title="Enter server details">
+        Choose **HTTP** and enter `https://mcp.mcpjam.com/mcp`. Enter
+        **mcpjam** as the server ID and choose where to save the configuration.
+      </Step>
 
-    See [VS Code's MCP setup guide](https://code.visualstudio.com/docs/copilot/customization/mcp-servers).
+      <Step title="Sign in and enable tools">
+        Review the server trust prompt and complete the OAuth sign-in with your
+        MCPJam account when prompted. Use Copilot's agent chat and enable the
+        MCPJam tools if they are not already available.
+
+        See [VS Code's MCP setup guide](https://code.visualstudio.com/docs/copilot/customization/mcp-servers).
+      </Step>
+    </Steps>
   </Tab>
   <Tab title="Claude">
-    In Claude on the web or desktop:
+    <Steps>
+      <Step title="Add a connector">
+        In Claude on the web or desktop, open [**Customize → Connectors**](https://claude.ai/customize/connectors)
+        and add a custom connector. Name it **MCPJam** and enter
+        `https://mcp.mcpjam.com/mcp`.
+      </Step>
 
-    1. Open [**Customize → Connectors**](https://claude.ai/customize/connectors)
-       and add a custom connector.
-    2. Name it **MCPJam** and enter `https://mcp.mcpjam.com/mcp`.
-    3. Click **Connect** and sign in with your MCPJam account. The connector shows
-       **Connected** under **Your connectors** when sign-in finishes.
-    4. In a chat, turn it on from **+ → Connectors**.
+      <Step title="Connect and use MCPJam">
+        Click **Connect** and sign in with your MCPJam account. The connector
+        shows **Connected** under **Your connectors** when sign-in finishes.
+        In a chat, turn it on from **+ → Connectors**.
+      </Step>
+    </Steps>
 
     On Team and Enterprise plans, an owner may need to add the connector for the
     organization first. See Anthropic's
@@ -95,13 +127,23 @@ Connect your agent to your MCPJam account.
     Custom MCP server access depends on your ChatGPT plan and workspace
     permissions. A workspace admin may need to enable or publish the connection.
 
-    1. Open **Plugins**, select **+**, then **Add custom MCP server**. In the
-       legacy Apps experience, use **Settings → Apps → Create** instead.
-    2. Name it **MCPJam** and enter `https://mcp.mcpjam.com/mcp` as the server URL.
-    3. Choose **OAuth**, review the access warning, and sign in with your MCPJam
-       account when prompted.
-    4. Review the discovered tools, finish creating the connection, and select
-       MCPJam in a chat.
+    <Steps>
+      <Step title="Add a custom MCP server">
+        Open **Plugins**, select **+**, then **Add custom MCP server**. In the
+        legacy Apps experience, use **Settings → Apps → Create** instead. Name
+        it **MCPJam** and enter `https://mcp.mcpjam.com/mcp` as the server URL.
+      </Step>
+
+      <Step title="Authorize MCPJam">
+        Choose **OAuth**, review the access warning, and sign in with your
+        MCPJam account when prompted.
+      </Step>
+
+      <Step title="Enable MCPJam in a chat">
+        Review the discovered tools, finish creating the connection, and select
+        MCPJam in a chat.
+      </Step>
+    </Steps>
 
     If the option is missing, check OpenAI's
     [custom MCP server guide](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt-beta)
