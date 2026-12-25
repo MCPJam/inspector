@@ -9,6 +9,7 @@
  * automations.
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { randomBytes } from "node:crypto";
 import type {
   EventsConformanceReceiverPort,
@@ -127,6 +128,7 @@ export function createHostedEventsConformanceReceiver(
     inboxId,
     origin: new URL(baseUrl).origin,
     insecure,
+    observationPollIntervalMs: 500,
     async allocateSlot(args) {
       const result = await adminRequest<{
         slotId: string;
@@ -166,6 +168,47 @@ export function createHostedEventsConformanceReceiver(
         `/admin/i/${inboxId}/slots/${slotId}/conformance-probe`,
         { redirect: true },
       );
+    },
+    async waitForObservation(slotId, after, deadlineMs, signal) {
+      const remaining = () => Math.max(0, deadlineMs - Date.now());
+      if (!adminToken || !remaining() || signal?.aborted) return;
+      const timeout = AbortSignal.timeout(Math.min(65_000, remaining()));
+      const url = `${baseUrl}/admin/i/${inboxId}/slots/${slotId}/conformance-stream?after=${after}`;
+      try {
+        const response = await doFetch(url, {
+          headers: {
+            [EVENTS_INBOX_ADMIN_TOKEN_HEADER]: adminToken,
+            accept: "text/event-stream",
+          },
+          redirect: "manual",
+          signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+        });
+        const reader = response.body?.getReader();
+        if (reader) {
+          try {
+            // This stream is only a wake-up. Always grade the stored evidence.
+            const decoder = new TextDecoder();
+            let buffer = "";
+            while (response.ok && !signal?.aborted && remaining()) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              if (/(^|\n)data:/.test(buffer)) return;
+              buffer = buffer.slice(-16);
+            }
+          } finally {
+            await reader.cancel();
+          }
+        }
+      } catch {
+        if (signal?.aborted || !remaining()) return;
+        // A dropped stream falls back to the stored evidence after a short wait.
+      }
+      try {
+        await sleep(Math.min(500, remaining()), undefined, { signal });
+      } catch (error) {
+        if (!signal?.aborted) throw error;
+      }
     },
     async getObservations(slotId) {
       if (!slotId) return [];

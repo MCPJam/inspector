@@ -103,6 +103,13 @@ export function tasksCatalog(): CatalogEntry[] {
 export const useTasksUpdateCheckEnabled = () =>
   useFeatureFlagEnabled("conformance-tasks-update-check") === true;
 
+/**
+ * Inspector Events conformance stays behind `conformance-events-enabled` (off
+ * by default). SDK and CLI access is unaffected.
+ */
+export const useEventsConformanceEnabled = () =>
+  useFeatureFlagEnabled("conformance-events-enabled") === true;
+
 /** The Tasks checks a user can see and pick. */
 export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
   const catalog = tasksCatalog();

@@ -1,7 +1,26 @@
 /**
  * Persisted Events conformance inputs (non-secret fields only).
- * Custom trigger headers are intentionally excluded and never stored.
+ * Hosted POST details use the credential store. Headers are run-only.
  */
+
+import { EVENTS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
+
+// The SDK expects a URL. A reserved .invalid host keeps credentials out of
+// action previews and reports. Only the hosted POST transport resolves it.
+export const savedPostOrigin = "https://saved-post.invalid";
+export function savedPostUrl(checkId: string, version: string) {
+  return `${savedPostOrigin}/${checkId}/${version}`;
+}
+
+// These two probes supply their own deliberately invalid destinations.
+export function needsEventsReceiver(checkIds: readonly string[]): boolean {
+  return EVENTS_CHECK_CATALOG.some(({ id, mode }) =>
+    mode === "webhook" &&
+    id !== "events-subscribe-rejects-http-callback" &&
+    id !== "events-private-callback-rejected" &&
+    checkIds.includes(id),
+  );
+}
 
 export type EventsConformanceProfileInput = "draft" | "beta" | "chatgpt";
 
@@ -9,8 +28,6 @@ export interface EventsConformanceTriggerInput {
   kind: "wait" | "tool" | "url";
   toolName?: string;
   toolArguments?: Record<string, unknown>;
-  url?: string;
-  urlBody?: Record<string, unknown>;
   delayMs?: number;
 }
 
@@ -23,6 +40,7 @@ export interface EventsConformanceModeInput {
 }
 
 export interface EventsConformanceInput {
+  checkInputs?: Record<string, EventsConformanceModeInput>;
   profile?: EventsConformanceProfileInput;
   modes?: {
     webhook?: EventsConformanceModeInput;
@@ -30,6 +48,7 @@ export interface EventsConformanceInput {
     push?: EventsConformanceModeInput;
   };
   trigger?: EventsConformanceTriggerInput;
+  /** Read only for older runs. Receiver preferences belong to this device. */
   publicOrigin?: string;
   listenPort?: number;
   waitForEventMs?: number;
@@ -53,6 +72,7 @@ export interface StoredEventsConformanceModeInput {
 }
 
 export interface StoredEventsConformanceInput {
+  checkInputs?: Record<string, StoredEventsConformanceModeInput>;
   profile?: EventsConformanceProfileInput;
   modes?: {
     webhook?: StoredEventsConformanceModeInput;
@@ -60,6 +80,7 @@ export interface StoredEventsConformanceInput {
     push?: StoredEventsConformanceModeInput;
   };
   trigger?: StoredEventsConformanceTriggerInput;
+  /** Read only for older runs. Receiver preferences belong to this device. */
   publicOrigin?: string;
   listenPort?: number;
   waitForEventMs?: number;
@@ -88,17 +109,12 @@ function encodeTrigger(
 ): StoredEventsConformanceTriggerInput | undefined {
   if (!trigger) return undefined;
   const toolName = trigger.toolName?.trim();
-  const url = trigger.url?.trim();
   const delayMs = validDelayMs(trigger.delayMs);
   return {
     kind: trigger.kind,
     ...(toolName ? { toolName } : {}),
     ...(trigger.toolArguments !== undefined
       ? { toolArguments: JSON.stringify(trigger.toolArguments) }
-      : {}),
-    ...(url ? { url } : {}),
-    ...(trigger.urlBody !== undefined
-      ? { urlBody: JSON.stringify(trigger.urlBody) }
       : {}),
     ...(delayMs !== undefined && delayMs > 0 ? { delayMs } : {}),
   };
@@ -114,10 +130,6 @@ function decodeTrigger(
     ...(trigger.toolName ? { toolName: trigger.toolName } : {}),
     ...(trigger.toolArguments !== undefined
       ? { toolArguments: parseObject(trigger.toolArguments) }
-      : {}),
-    ...(trigger.url ? { url: trigger.url } : {}),
-    ...(trigger.urlBody !== undefined
-      ? { urlBody: parseObject(trigger.urlBody) }
       : {}),
     ...(trigger.delayMs !== undefined ? { delayMs: trigger.delayMs } : {}),
   };
@@ -164,6 +176,11 @@ export function encodeStoredEventsInput(
   input: EventsConformanceInput,
 ): StoredEventsConformanceInput {
   const stored: StoredEventsConformanceInput = {};
+  if (input.checkInputs) {
+    stored.checkInputs = Object.fromEntries(Object.entries(input.checkInputs).map(
+      ([id, value]) => [id, encodeMode(value)!],
+    ));
+  }
   if (input.profile) stored.profile = input.profile;
   if (input.modes) {
     const webhook = encodeMode(input.modes.webhook);
@@ -181,16 +198,6 @@ export function encodeStoredEventsInput(
   if (trigger) {
     stored.trigger = trigger;
   }
-  const publicOrigin = input.publicOrigin?.trim();
-  if (publicOrigin) stored.publicOrigin = publicOrigin;
-  if (
-    typeof input.listenPort === "number" &&
-    Number.isInteger(input.listenPort) &&
-    input.listenPort >= 0 &&
-    input.listenPort <= 65535
-  ) {
-    stored.listenPort = input.listenPort;
-  }
   if (
     typeof input.waitForEventMs === "number" &&
     Number.isFinite(input.waitForEventMs) &&
@@ -207,6 +214,11 @@ export function decodeStoredEventsInput(
   parseObject: (text: string) => Record<string, unknown>,
 ): EventsConformanceInput {
   const input: EventsConformanceInput = {};
+  if (stored.checkInputs) {
+    input.checkInputs = Object.fromEntries(Object.entries(stored.checkInputs).map(
+      ([id, value]) => [id, decodeMode(value, parseObject)!],
+    ));
+  }
   if (stored.profile) input.profile = stored.profile;
   if (stored.modes) {
     const webhook = decodeMode(stored.modes.webhook, parseObject);

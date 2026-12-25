@@ -111,7 +111,7 @@ describe("ConformanceSpotlight", () => {
     await waitForOpen();
     expect(screen.getByRole("dialog", { name: TITLE })).toBeVisible();
     expect(
-      screen.getByText(/the spec's Protocol, Apps, Tasks, OAuth and Events checks/),
+      screen.getByText(/the spec's Protocol, Apps, Tasks and OAuth checks/),
     ).toBeVisible();
     expect(document.activeElement).toBe(document.body);
     expect(track).toHaveBeenCalledWith(

@@ -1,10 +1,12 @@
+import { pinSuiteVersion } from "./conformance.js";
 import { z } from "zod";
+import { needsEventsReceiver } from "@/shared/conformance-events-input";
 import {
   EVENTS_CHECK_IDS,
+  eventsCheckInputsSchema,
   MCPClientManager,
+  MCP_PROTOCOL_VERSIONS,
   runEventsConformance,
-  startEventsConformanceReceiver,
-  type EventsConformanceReceiverPort,
   type EventsConformanceResult,
   type EventsConformanceTargets,
   type MCPServerConfig,
@@ -31,7 +33,7 @@ const eventsProfileSchema = z.enum([
   CHATGPT_PROFILE_ID,
 ]);
 
-function normalizeEventsProfile(
+export function normalizeEventsProfile(
   profile?: z.infer<typeof eventsProfileSchema>,
 ): EventsProfileId {
   if (!profile || profile === "draft") return DRAFT_PROFILE_ID;
@@ -68,7 +70,7 @@ const WEBHOOK_MODE_CHECKS = new Set<string>([
   "events-unsubscribe-twice",
 ]);
 
-function resolveSelectedCheckIds(
+export function resolveSelectedCheckIds(
   body: EventsConformanceBody,
 ): (typeof EVENTS_CHECK_IDS)[number][] | undefined {
   if (body.checkIds) return body.checkIds;
@@ -119,7 +121,9 @@ const modeTargetSchema = z
   .strict();
 
 export const eventsConformanceBodySchema = z.object({
+  protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
   profile: eventsProfileSchema.optional(),
+  checkInputs: eventsCheckInputsSchema.optional(),
   modes: z.array(z.enum(["webhook", "poll", "push"])).optional(),
   targets: z
     .object({
@@ -137,12 +141,17 @@ export const eventsConformanceBodySchema = z.object({
   pushHeartbeatWaitMs: z.number().int().positive().max(120_000).optional(),
   cleanupTimeoutMs: z.number().int().positive().max(30_000).optional(),
   publicOrigin: z.string().url().optional(),
-  listenHost: z.string().min(1).optional(),
-  listenPort: z.number().int().min(0).max(65535).optional(),
   insecureLocalReceiver: z.boolean().optional(),
+}).refine(body => !body.checkInputs || (!body.targets && !body.eventArguments), {
+  message: "Use either checkInputs or legacy targets and eventArguments.",
 });
 
 export type EventsConformanceBody = z.infer<typeof eventsConformanceBodySchema>;
+
+export function requiresInbox(body: EventsConformanceBody, ids = resolveSelectedCheckIds(body)) {
+  return needsEventsReceiver((ids ?? EVENTS_CHECK_IDS).filter(id =>
+    !body.checkInputs || body.checkInputs[id]?.eventName.trim()));
+}
 
 export interface ExecuteHostedEventsConformanceArgs {
   serverConfig: MCPServerConfig;
@@ -150,12 +159,15 @@ export interface ExecuteHostedEventsConformanceArgs {
   signal?: AbortSignal;
   triggerFetch: typeof fetch;
   mcpFetch?: typeof fetch;
+  beforeTrigger?: () => Promise<void>;
+  onCheckComplete?: (partial: EventsConformanceResult) => Promise<void>;
 }
 
 export async function executeHostedEventsConformance(
   args: ExecuteHostedEventsConformanceArgs,
 ): Promise<EventsConformanceResult> {
-  const receiver = isHostedEventsConformanceReceiverConfigured()
+  const resolvedCheckIds = resolveSelectedCheckIds(args.body);
+  const receiver = requiresInbox(args.body, resolvedCheckIds) && isHostedEventsConformanceReceiverConfigured()
     ? createHostedEventsConformanceReceiver()
     : undefined;
   const manager = new MCPClientManager(
@@ -170,16 +182,19 @@ export async function executeHostedEventsConformance(
     args.mcpFetch && "url" in args.serverConfig && !args.serverConfig.baseFetch
       ? { ...args.serverConfig, baseFetch: args.mcpFetch }
       : args.serverConfig;
-  const resolvedCheckIds = resolveSelectedCheckIds(args.body);
 
   try {
-    await manager.connectToServer(serverId, guardedServerConfig);
+    await manager.connectToServer(serverId, pinSuiteVersion(guardedServerConfig, args.body.protocolVersion));
+    if (args.body.protocolVersion && manager.getNegotiatedProtocolVersion(serverId) !== args.body.protocolVersion) {
+      throw new Error("The Events connection did not negotiate the selected protocol version.");
+    }
     return await runEventsConformance({
       __suppressTelemetry: true,
       manager,
       serverId,
       profile: normalizeEventsProfile(args.body.profile),
       ...(receiver ? { receiver } : {}),
+      ...(args.body.checkInputs ? {checkInputs:args.body.checkInputs} : {}),
       ...(args.body.targets
         ? { targets: args.body.targets as EventsConformanceTargets }
         : {}),
@@ -198,6 +213,8 @@ export async function executeHostedEventsConformance(
         : {}),
       ...(args.signal ? { signal: args.signal } : {}),
       triggerFetch: args.triggerFetch,
+      beforeTrigger: args.beforeTrigger,
+      onCheckComplete: args.onCheckComplete,
     });
   } finally {
     await manager.disconnectAllServers().catch((error) => {
@@ -208,65 +225,6 @@ export async function executeHostedEventsConformance(
     if (receiver) {
       await receiver.close().catch((error) => {
         logger.warn("[conformance.events] hosted receiver cleanup failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
-    }
-  }
-}
-
-export interface ExecuteLocalEventsConformanceArgs {
-  manager: MCPClientManager;
-  serverId: string;
-  body: EventsConformanceBody;
-  signal?: AbortSignal;
-}
-
-export async function executeLocalEventsConformance(
-  args: ExecuteLocalEventsConformanceArgs,
-): Promise<EventsConformanceResult> {
-  let receiver:
-    | (EventsConformanceReceiverPort & { close(): Promise<void> })
-    | undefined;
-  try {
-    if (args.body.publicOrigin || args.body.insecureLocalReceiver) {
-      receiver = await startEventsConformanceReceiver({
-        host: args.body.listenHost ?? "127.0.0.1",
-        port: args.body.listenPort ?? 0,
-        ...(args.body.publicOrigin
-          ? { publicOrigin: args.body.publicOrigin }
-          : {}),
-      });
-    }
-    const resolvedCheckIds = resolveSelectedCheckIds(args.body);
-    return await runEventsConformance({
-      __suppressTelemetry: true,
-      manager: args.manager,
-      serverId: args.serverId,
-      profile: normalizeEventsProfile(args.body.profile),
-      ...(receiver ? { receiver } : {}),
-      ...(args.body.targets
-        ? { targets: args.body.targets as EventsConformanceTargets }
-        : {}),
-      ...(args.body.eventArguments
-        ? { eventArguments: args.body.eventArguments }
-        : {}),
-      ...(resolvedCheckIds ? { checkIds: resolvedCheckIds } : {}),
-      ...(args.body.waitForEventMs !== undefined
-        ? { waitForEventMs: args.body.waitForEventMs }
-        : {}),
-      ...(args.body.pushHeartbeatWaitMs !== undefined
-        ? { pushHeartbeatWaitMs: args.body.pushHeartbeatWaitMs }
-        : {}),
-      ...(args.body.cleanupTimeoutMs !== undefined
-        ? { cleanupTimeoutMs: args.body.cleanupTimeoutMs }
-        : {}),
-      ...(args.signal ? { signal: args.signal } : {}),
-    });
-  } finally {
-    if (receiver) {
-      await receiver.close().catch((error) => {
-        logger.warn("[conformance.events] local receiver cleanup failed", {
           error: error instanceof Error ? error.message : String(error),
         });
       });

@@ -37,6 +37,7 @@ import {
   oauthCatalog,
   protocolCatalog,
   shownTasksCatalog,
+  useEventsConformanceEnabled,
   useTasksUpdateCheckEnabled,
 } from "./conformance-catalogs";
 import {
@@ -505,6 +506,7 @@ export function ConformanceContent({
   );
 
   const tasksUpdateCheck = useTasksUpdateCheckEnabled();
+  const eventsConformanceEnabled = useEventsConformanceEnabled();
 
   const runRequest = {
     run: () => {
@@ -798,13 +800,15 @@ export function ConformanceContent({
                     ) : null}
                   </SuiteSection>
 
-                  <EventsConformanceSection
-                    key={server.name}
-                    server={server}
-                    persist={persist}
-                    savedInput={probes?.eventsInput}
-                    onSaveInput={onSaveEventsInput}
-                  />
+                  {eventsConformanceEnabled && (
+                    <EventsConformanceSection
+                      key={server.name}
+                      server={server}
+                      persist={persist}
+                      savedInput={probes?.eventsInput}
+                      onSaveInput={onSaveEventsInput}
+                    />
+                  )}
                 </SuiteList>
               </div>
             )}
