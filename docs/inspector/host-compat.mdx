@@ -21,16 +21,12 @@ Click the pill to open the **Clients** tab in the server detail modal for the fu
 
 The server detail modal has a **Clients** tab (alongside Config, Overview, Tools, and History). It shows a per-host breakdown:
 
-- **Verdict**: Works / Degraded / Blocked / Unknown, with a colored dot.
-- **Provenance**: How trustworthy the host profile is. Hover the verdict dot to see one of:
-  - *Verified from vendor docs*: the profile is based on a published vendor capability table.
-  - *Probe-captured from a real client*: the profile was captured from a live client session.
-  - *Best-effort preset, unverified*: the profile is a best-effort estimate.
+- **Status**: **Supported** (green dot), **Not verified** (amber dot), **Unsupported** (amber dot), or no status when data is incomplete or analysis failed. These UI statuses map from the underlying `CompatVerdict` values (`works`, `degraded`, `blocked`, and `unknown`) returned by `@mcpjam/sdk/host-compat`.
 - **Findings**: Click the summary line to expand the full list of findings for that host. Each finding shows:
   - A severity icon (blocker, degraded, or info).
   - A title and detail explaining what's affected and why.
   - A **remediation** hint where one exists (for example, "Declare an MCP Apps template alongside the OpenAI one").
-- **Test button**: Creates a new host pre-configured for that host's template with your server already attached, then opens the Playground. This is the one-click path from "degraded in Copilot" to testing the fix.
+- **Test button** (project **Admins** only): Creates a new host pre-configured for that host's template with your server already attached, then opens the Playground. This is the one-click path from an unsupported or unverified host to testing the fix.
 
 ## What the report checks
 
@@ -41,29 +37,39 @@ The report is computed from data already on the client at connect time. No extra
 The most common source of findings. The report checks whether each host can render the widget bridges your server's tools declare:
 
 - **MCP Apps** (`_meta.ui.resourceUri`), rendered by Claude, ChatGPT, Cursor, and Copilot.
-- **OpenAI Apps** (`openai/outputTemplate`), rendered by ChatGPT and Copilot via the `window.openai` shim. Not rendered by Claude or Cursor.
+- **OpenAI Apps** (`openai/outputTemplate`), rendered by ChatGPT, Codex, and Microsoft 365 Copilot (`copilot`) via the `window.openai` shim. Not rendered by Claude, Cursor, or GitHub Copilot Desktop (`github-copilot`).
 - **Dual-bridge** (both keys declared): renderable wherever either bridge is supported.
 
 When a host can't render a widget, the verdict is **Degraded** (the tool falls back to its plain-text result). If the tool is declared app-only (`_meta.ui.visibility` excludes `"model"`), there is no text fallback and the verdict is **Blocked**.
 
 ### Widget capability gaps (L1 scan)
 
-For each widget, the inspector reads the widget's HTML via `resources/read` and scans it for the host APIs it actually calls, for example, `ui/message`, `tools/call`, `window.openai.sendFollowUpMessage`. A capability finding fires only when:
+For each widget, the inspector reads the widget's HTML and resource metadata via `resources/read`. It scans the HTML for host APIs the widget calls (for example, `ui/message`, `tools/call`, `window.openai.sendFollowUpMessage`) and reads declared `_meta.ui.permissions` and `_meta.ui.csp.frameDomains` from the widget resource's `_meta.ui`. A capability finding fires only when:
 
-1. A widget in your server actually uses a capability, **and**
+1. A widget in your server actually uses or declares a capability, **and**
 2. The host's capability matrix doesn't support it.
 
 This means findings are server-specific, not generic host knowledge. If your widget doesn't call `ui/message`, you won't see a "follow-up messages won't work" finding even on a host that lacks it.
 
-If the widget HTML can't be read (the `resources/read` call fails), the capability dimension stays **Unknown** rather than showing a false Works verdict.
+If any widget resource can't be read (the `resources/read` call fails or returns no content), the capability dimension stays **Unknown** rather than showing a false Works verdict.
+
+### Protocol version compatibility
+
+The report compares the MCP protocol version your server negotiated at connect time against each host profile's `supportedProtocolVersions`. When the negotiated version isn't in the host's list, the report records an informational finding in the Server lane and shows the host as **Not verified** (`unknown` in the SDK), because the host may still negotiate a shared version when it connects.
+
+### Tool-result sign-in challenges
+
+When a tool declares an `oauth2` security scheme (in `securitySchemes` or `_meta.securitySchemes`), hosts whose profile passes `_meta["mcp/www_authenticate"]` through as an ordinary error receive an informational finding in the Server lane without changing the overall verdict. For spec-standard sign-in across hosts, refuse unauthenticated calls with HTTP `401` and a `WWW-Authenticate: Bearer resource_metadata="…"` header.
 
 ## Verdicts in detail
 
-### Works
+The compatibility engine (used by `@mcpjam/sdk/host-compat` and `mcpjam compat`) computes four `CompatVerdict` values. In the Clients tab, `works` renders as **Supported**, `degraded` and `blocked` render as **Unsupported**, and a protocol-version mismatch renders as **Not verified**. Any other `unknown` host shows no status.
+
+### Works (Supported)
 
 All checks passed. The server's tools, widgets, and declared capabilities are fully supported by this host.
 
-### Degraded
+### Degraded (Unsupported)
 
 One or more features will be lost, but the server still connects and the model can still call tools. Common degraded findings:
 
@@ -71,7 +77,7 @@ One or more features will be lost, but the server still connects and the model c
 - A widget calls `ui/message` (follow-up messages) but the host doesn't support it.
 - A widget calls `tools/call` (server tool calls from within the widget) but the host doesn't support `serverTools`.
 
-### Blocked
+### Blocked (Unsupported)
 
 A hard blocker makes the server unusable in this host. Currently this only fires when a widget tool is declared app-only and the host can't render it: the tool is hidden from the model and has no text fallback, so it's effectively dead.
 
@@ -84,21 +90,23 @@ Transport and auth blockers (for example, a local stdio server that a cloud host
 The report doesn't have enough information. This happens when:
 
 - The tool list hasn't loaded yet (the pill shows "Checking compatibility…" briefly after connect).
-- Every `resources/read` call for the server's widgets failed, so the capability scan couldn't run.
+- Any `resources/read` call for the server's widgets failed or returned no content, so the capability scan couldn't complete.
+- The server's negotiated protocol version isn't in the host profile's `supportedProtocolVersions` (shown as **Not verified** in the Clients tab).
 
-Unknown is not the same as Works: the report withholds a verdict rather than guess.
+In the Clients tab, any `unknown` host without a protocol-version mismatch shows no status; when tools fail to load or the widget scan fails, the tab shows "Couldn't complete compatibility checks. Host status is unavailable." Unknown is not the same as Works: the report withholds a verdict rather than guess.
 
 ## Provenance and confidence
 
-Host profiles are best-effort. The provenance label on each verdict tells you how much to trust it:
+Host profiles are best-effort. Each host profile and SDK `HostCompatReport` records a `provenance` level indicating how much to trust the underlying capability data:
 
 | Provenance | Source | Confidence |
 |------------|--------|------------|
-| Vendor doc | Published capability table (e.g. Microsoft's Copilot MCP Apps table) | High |
-| Probe | Captured from a live client session (e.g. Cursor 3.21.16) | High, but versioned |
-| Assumed | Best-effort preset judgment | Lower. Treat as a starting point |
+| `vendor-doc` | Published capability table (e.g. Microsoft's Copilot MCP Apps table) | High |
+| `probe` | Captured from a live client session (e.g. Cursor 3.21.16) | High, but versioned |
+| `observed` | Stamped by a live widget render run | High, for that run |
+| `assumed` | Best-effort preset judgment | Lower. Treat as a starting point |
 
-The report comes from static checks, not a live test against the real host. Use the **Test** button to open the Playground and verify behavior under the host's emulated environment.
+The report comes from static checks, not a live test against the real host. Project **Admins** can use the **Test** button to open the Playground and verify behavior under the host's emulated environment.
 
 ## Acting on findings
 
@@ -113,7 +121,7 @@ After updating your server, reconnect and the support pill will re-evaluate.
 
 ### Test in an emulated host
 
-Click **Test** next to any host in the Clients tab to:
+If you are a project **Admin**, click **Test** next to any host in the Clients tab to:
 
 1. Create a new host pre-configured from that host's template (Claude, ChatGPT, Cursor, or Copilot).
 2. Attach your server to it automatically.
