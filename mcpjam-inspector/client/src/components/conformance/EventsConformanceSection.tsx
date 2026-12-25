@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -9,6 +10,8 @@ import {
 import type { Tool } from "@modelcontextprotocol/client";
 import {
   EVENTS_RULE_CHECK_CATALOG,
+  isMissingInputCheck,
+  missingInputMessage,
   type EventsRuleCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
@@ -19,7 +22,14 @@ import {
   httpsReceiverOf,
   useCallbackForm,
 } from "../events/use-callback-preference";
-import { Play, Square } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Play,
+  Square,
+  XCircle,
+} from "lucide-react";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
 import { BackgroundDetailProvider, BackgroundEvents } from "./BackgroundEvents";
@@ -47,6 +57,7 @@ import {
   savedCheckDraft,
   extractServerDeliveryModes,
   initialModesFromInput,
+  MODE_LABELS,
   resolveCompatibleDeliveryModes,
   type DeliveryModeKey,
   type ModeDraft,
@@ -60,7 +71,6 @@ import {
   eventsTriggerActions,
   type EventsCheckInputs,
 } from "./events-check-selection";
-import { EventsRunResult } from "./EventsRunResult";
 
 export interface EventsRunHandle {
   run: (otherSuites?: BrowserSuite[], timeout?: number) => Promise<EventsLaunch | undefined>;
@@ -142,12 +152,17 @@ function EventsSection({
     return defaultModeDraft(true, input, undefined, undefined);
   };
   const [localCallbackBase, setLocalCallbackBase] = useState<string>();
+  const receiverSetupId = useId();
 
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<EventsConformanceResult | null>(
     initialResult ?? null,
   );
+  // A check that could not run shows as a warning, not as a skip.
+  const couldNotRun =
+    result?.checks.filter((check) => check.skipReason === "could-not-run")
+      .length ?? 0;
   const abortRef = useRef<AbortController | null>(null);
   const persisterRef = useRef<EventsRunPersister | null>(null);
   const catalogLoadedForRef = useRef<string | null>(null);
@@ -502,7 +517,11 @@ function EventsSection({
         }}
         suiteExtra={
           usesReceiver && (
-            <div className="space-y-2 py-3 pl-7 text-xs">
+            <div
+              className="space-y-2 py-3 pl-7 text-xs"
+              id={receiverSetupId}
+              tabIndex={-1}
+            >
               {hosted ? (
                 <p className="text-muted-foreground">
                   Automatic isolated HTTPS inbox
@@ -595,7 +614,135 @@ function EventsSection({
               </div>
             )}
 
-            {result && <EventsRunResult result={result} />}
+            {result && (
+              <div
+                className="space-y-2"
+                data-testid="conformance-events-results"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span>
+                    Profile:{" "}
+                    <strong className="text-foreground">
+                      {result.profile}
+                    </strong>
+                  </span>
+                  {result.overrides?.includes("insecure-local-receiver") && (
+                    <span>Local HTTP receiver</span>
+                  )}
+                  {result.protocolVersion && (
+                    <span>
+                      Protocol:{" "}
+                      <strong className="text-foreground">
+                        {result.protocolVersion}
+                      </strong>
+                    </span>
+                  )}
+                  <span>
+                    {result.summary.passed} passed, {result.summary.failed}{" "}
+                    failed, {result.summary.warned + couldNotRun} warned,{" "}
+                    {result.summary.skipped - couldNotRun} skipped
+                  </span>
+                </div>
+
+                {result.deliveries &&
+                  Object.keys(result.deliveries).length > 0 && (
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                      {Object.values(result.deliveries).map((d) =>
+                        d ? (
+                          <div
+                            key={`${d.mode}-${d.eventName}`}
+                            className="rounded-md border border-border bg-card px-2.5 py-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-medium text-card-foreground">
+                                {MODE_LABELS[d.mode]}
+                              </span>
+                              <span className="text-[11px] font-medium text-success">
+                                Delivered
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-muted-foreground">
+                              {d.eventName}
+                              {d.eventId ? ` (${d.eventId})` : ""}
+                            </div>
+                          </div>
+                        ) : null,
+                      )}
+                    </div>
+                  )}
+
+                <div className="divide-y divide-border/60 rounded-md border border-border">
+                  {result.checks.map((check) => (
+                    <div
+                      key={check.id}
+                      className="flex items-start gap-2 px-3 py-2 text-xs"
+                    >
+                      {check.status === "passed" ? (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
+                      ) : check.status === "failed" ? (
+                        <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
+                      ) : check.status === "warned" ||
+                        check.skipReason === "could-not-run" ? (
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+                      ) : (
+                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-foreground">
+                            {check.title}
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {check.id}
+                          </span>
+                        </div>
+                        {result.byCheck?.[check.id] && (
+                          <p className="text-muted-foreground">
+                            {result.byCheck[check.id]?.eventName}{" "}
+                            {result.byCheck[check.id]?.trigger?.status}{" "}
+                            {result.byCheck[check.id]?.delivery?.eventId}
+                          </p>
+                        )}
+                        {isMissingInputCheck(check) ? (
+                          <p className="text-muted-foreground">
+                            <span className="font-medium text-foreground">
+                              {check.details?.missingInput === "eventsEvent"
+                                ? "Needs input"
+                                : "Needs setup"}
+                            </span>{" "}
+                            {check.details?.missingInput ===
+                              "eventsWebhookReceiver" &&
+                            localReceiver &&
+                            !savedHttps ? (
+                              <a
+                                className="underline underline-offset-2"
+                                href={`#${receiverSetupId}`}
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  callback.fields.setReceiverKind("custom");
+                                  document
+                                    .getElementById(receiverSetupId)
+                                    ?.focus();
+                                }}
+                              >
+                                {missingInputMessage(check)}
+                              </a>
+                            ) : (
+                              missingInputMessage(check)
+                            )}
+                          </p>
+                        ) : (
+                          <p className="text-muted-foreground">
+                            {check.skipReason ? `${check.skipReason}: ` : ""}
+                            {check.message}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         }
       />

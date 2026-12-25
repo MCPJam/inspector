@@ -323,7 +323,7 @@ describe("Events receiver setup", () => {
     });
     expect(screen.getByLabelText(consent)).not.toBeChecked();
     expect(
-      screen.getByText("0 passed, 0 failed, 1 warning, 0 skipped"),
+      screen.getByText("0 passed, 0 failed, 1 warned, 0 skipped"),
     ).toBeVisible();
     fireEvent.click(screen.getByRole("radio", { name: "Custom URL" }));
     const field = screen.getByLabelText("Callback URL");
