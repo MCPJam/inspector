@@ -191,6 +191,31 @@ const EXPLAINED_EMPTY_FINISH_REASONS: ReadonlySet<string> = new Set([
   "error",
 ]);
 
+export type EmptyStepCause =
+  | "explained"
+  | "output_tokens_zero"
+  | "output_tokens_positive"
+  | "usage_missing";
+
+/**
+ * Classifies why an empty hosted step was judged MCPJam-owned or not so
+ * telemetry can distinguish positive output tokens from missing usage.
+ */
+export function classifyEmptyStepCause(facts: EmptyStepFacts): EmptyStepCause {
+  if ((facts.toolInputErrors?.length ?? 0) > 0) return "explained";
+  if (
+    facts.finishReason !== undefined &&
+    EXPLAINED_EMPTY_FINISH_REASONS.has(facts.finishReason)
+  ) {
+    return "explained";
+  }
+  const outputTokens = facts.outputTokens;
+  if (typeof outputTokens !== "number" || !Number.isFinite(outputTokens)) {
+    return "usage_missing";
+  }
+  return outputTokens > 0 ? "output_tokens_positive" : "output_tokens_zero";
+}
+
 /**
  * Whether an empty hosted step is MCPJam's to own, judged by the provider's
  * own usage report.

@@ -34,6 +34,7 @@ import {
 import { describeError } from "@mcpjam/sdk";
 import { handleMCPJamFreeChatModel } from "../mcpjam-stream-handler";
 import {
+  classifyEmptyStepCause,
   createEmptyTurnWatcher,
   describeEmptyStepFailure,
   isMcpjamOwnedEmptyStep,
@@ -746,6 +747,35 @@ describe("isMcpjamOwnedEmptyStep", () => {
     expect(
       isMcpjamOwnedEmptyStep({ toolInputErrors: ["bad input"] }),
     ).toBe(false);
+  });
+});
+
+describe("classifyEmptyStepCause", () => {
+  it("returns explained for named finish reasons or tool input errors", () => {
+    for (const finishReason of ["length", "content-filter", "error"]) {
+      expect(classifyEmptyStepCause({ finishReason, outputTokens: 100 })).toBe(
+        "explained",
+      );
+      expect(classifyEmptyStepCause({ finishReason })).toBe("explained");
+    }
+    expect(
+      classifyEmptyStepCause({ toolInputErrors: ["bad input"], outputTokens: 10 }),
+    ).toBe("explained");
+  });
+
+  it("distinguishes output_tokens_positive, output_tokens_zero and usage_missing", () => {
+    expect(
+      classifyEmptyStepCause({ finishReason: "stop", outputTokens: 50 }),
+    ).toBe("output_tokens_positive");
+    expect(
+      classifyEmptyStepCause({ finishReason: "other", outputTokens: 0 }),
+    ).toBe("output_tokens_zero");
+    expect(classifyEmptyStepCause({ finishReason: "stop" })).toBe(
+      "usage_missing",
+    );
+    expect(classifyEmptyStepCause({ outputTokens: Number.NaN })).toBe(
+      "usage_missing",
+    );
   });
 });
 

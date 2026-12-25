@@ -353,4 +353,53 @@ describe("strict log boundary", () => {
       event: "harness.turn.failed",
     });
   });
+  it("retains bounded empty-step diagnostics on route.operation.failed and drops invalid values", () => {
+    const valid = buildStrictLogRow(
+      "route.operation.failed",
+      {},
+      {
+        finishReason: "stop",
+        outputTokens: 50,
+        emptyStepCause: "output_tokens_positive",
+        raw: "PRIVATE_SENTINEL",
+      },
+    );
+    expect(valid).toMatchObject({
+      event: "route.operation.failed",
+      finishReason: "stop",
+      outputTokens: 50,
+      emptyStepCause: "output_tokens_positive",
+    });
+    expect(JSON.stringify(valid)).not.toContain("PRIVATE_SENTINEL");
+
+    const invalid = buildStrictLogRow(
+      "route.operation.failed",
+      {},
+      {
+        finishReason: "PRIVATE_SENTINEL",
+        outputTokens: -5,
+        emptyStepCause: "PRIVATE_SENTINEL",
+      },
+    );
+    expect(invalid).not.toHaveProperty("finishReason");
+    expect(invalid).not.toHaveProperty("outputTokens");
+    expect(invalid).not.toHaveProperty("emptyStepCause");
+
+    for (const kept of [0, 1_000_000]) {
+      expect(
+        buildStrictLogRow("route.operation.failed", {}, { outputTokens: kept }),
+      ).toMatchObject({ outputTokens: kept });
+      expect(
+        buildLegacyLogRow("[harness] turn failed", { outputTokens: kept }),
+      ).toMatchObject({ outputTokens: kept });
+    }
+    for (const dropped of [-1, 1.5, 1_000_001, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        buildStrictLogRow("route.operation.failed", {}, { outputTokens: dropped }),
+      ).not.toHaveProperty("outputTokens");
+      expect(
+        buildLegacyLogRow("[harness] turn failed", { outputTokens: dropped }),
+      ).not.toHaveProperty("outputTokens");
+    }
+  });
 });

@@ -173,6 +173,10 @@ type RouteOperationFailedFields = {
   errorMessage: string;
   /** rpc_envelope only: the JSON-RPC method that failed ("tools/call", …). */
   rpcMethod?: string;
+  /** Empty-step diagnostics (inline unions for telemetry catalog generation). */
+  finishReason?: "stop" | "length" | "content-filter" | "tool-calls" | "error" | "other" | "unknown";
+  outputTokens?: number;
+  emptyStepCause?: "explained" | "output_tokens_zero" | "output_tokens_positive" | "usage_missing";
 };
 
 export type RequestEventMap = {

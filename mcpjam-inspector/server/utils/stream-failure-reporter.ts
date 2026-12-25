@@ -73,6 +73,61 @@ function classify(e: StreamFailureEvent): RouteFailureReport {
   });
 }
 
+const CANONICAL_FINISH_REASONS = new Set([
+  "stop",
+  "length",
+  "content-filter",
+  "tool-calls",
+  "error",
+  "other",
+  "unknown",
+] as const);
+
+type CanonicalFinishReason =
+  typeof CANONICAL_FINISH_REASONS extends Set<infer T> ? T : never;
+
+const EMPTY_STEP_CAUSES = new Set([
+  "explained",
+  "output_tokens_zero",
+  "output_tokens_positive",
+  "usage_missing",
+] as const);
+
+type EmptyStepCauseValue =
+  typeof EMPTY_STEP_CAUSES extends Set<infer T> ? T : never;
+
+function readFinishReason(
+  context: Record<string, unknown> | undefined,
+): CanonicalFinishReason | undefined {
+  const value = context?.finishReason;
+  return typeof value === "string" &&
+    CANONICAL_FINISH_REASONS.has(value as CanonicalFinishReason)
+    ? (value as CanonicalFinishReason)
+    : undefined;
+}
+
+function readOutputTokens(
+  context: Record<string, unknown> | undefined,
+): number | undefined {
+  const value = context?.outputTokens;
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 1_000_000
+    ? value
+    : undefined;
+}
+
+function readEmptyStepCause(
+  context: Record<string, unknown> | undefined,
+): EmptyStepCauseValue | undefined {
+  const value = context?.emptyStepCause;
+  return typeof value === "string" &&
+    EMPTY_STEP_CAUSES.has(value as EmptyStepCauseValue)
+    ? (value as EmptyStepCauseValue)
+    : undefined;
+}
+
 function toPayload(e: StreamFailureEvent, report: RouteFailureReport) {
   // Guarded extraction: a message getter or string coercion that throws
   // (Proxy trap, null-proto object) must not lose the typed event after
@@ -84,6 +139,9 @@ function toPayload(e: StreamFailureEvent, report: RouteFailureReport) {
   } catch {
     rawMessage = "[unreadable error value]";
   }
+  const finishReason = readFinishReason(e.context);
+  const outputTokens = readOutputTokens(e.context);
+  const emptyStepCause = readEmptyStepCause(e.context);
   return {
     transport: e.transport,
     source: e.source,
@@ -95,6 +153,9 @@ function toPayload(e: StreamFailureEvent, report: RouteFailureReport) {
     e.context?.reason === "payment_not_confirmed"
       ? { reason: "payment_not_confirmed" }
       : {}),
+    ...(finishReason !== undefined ? { finishReason } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(emptyStepCause !== undefined ? { emptyStepCause } : {}),
     errorMessage: rawMessage.slice(0, 500),
     ...(e.rpcMethod ? { rpcMethod: e.rpcMethod } : {}),
   };

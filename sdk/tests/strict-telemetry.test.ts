@@ -277,3 +277,46 @@ describe("XAA mint refusal tags", () => {
     ).toEqual({ xaa_failure: "authorization_server_unknown" });
   });
 });
+
+describe("empty-step diagnostic facts", () => {
+  it("retains bounded finishReason, outputTokens and emptyStepCause in Sentry extra", () => {
+    const event = rebuildSentryEvent({
+      extra: {
+        finishReason: "stop",
+        outputTokens: 50,
+        emptyStepCause: "output_tokens_positive",
+        arbitrary: secret,
+      },
+    });
+
+    expect(event.extra).toMatchObject({
+      finishReason: "stop",
+      outputTokens: 50,
+      emptyStepCause: "output_tokens_positive",
+    });
+    expect(JSON.stringify(event)).not.toContain(secret);
+  });
+
+  it("drops out-of-enum finishReason/emptyStepCause and invalid outputTokens", () => {
+    const event = rebuildSentryEvent({
+      extra: {
+        finishReason: secret,
+        outputTokens: -1,
+        emptyStepCause: secret,
+      },
+    });
+
+    expect(event.extra).not.toHaveProperty("finishReason");
+    expect(event.extra).not.toHaveProperty("outputTokens");
+    expect(event.extra).not.toHaveProperty("emptyStepCause");
+    expect(
+      rebuildSentryEvent({ extra: { outputTokens: 1.5 } }).extra
+    ).not.toHaveProperty("outputTokens");
+    expect(
+      rebuildSentryEvent({ extra: { outputTokens: Number.NaN } }).extra
+    ).not.toHaveProperty("outputTokens");
+    expect(
+      rebuildSentryEvent({ extra: { outputTokens: 0 } }).extra
+    ).toMatchObject({ outputTokens: 0 });
+  });
+});
