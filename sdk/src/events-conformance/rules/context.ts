@@ -1,0 +1,179 @@
+/**
+ * The two ways a rule check talks to the server: one request with exactly the
+ * params it names, and one open `events/stream` whose messages it reads.
+ */
+import type { MCPClientManager } from "../../mcp-client-manager/index.js";
+import {
+  EventsActiveNotificationMethod,
+  EventsErrorNotificationMethod,
+  EventsEventNotificationMethod,
+  EventsHeartbeatNotificationMethod,
+  EventsStreamMethod,
+  EventsTerminatedNotificationMethod,
+  type EventsRequestMethod,
+} from "../../mcp-client-manager/events-ext.js";
+import { EVENTS_SUBSCRIPTION_ID_META_KEY } from "../../mcp-client-manager/events-ext-schemas.js";
+import { sleepWithSignal } from "../delivery-watchers.js";
+import type {
+  RuleReply,
+  RuleStream,
+  RuleStreamEnd,
+  RuleStreamMessage,
+} from "./types.js";
+
+const STREAM_METHODS = [
+  EventsActiveNotificationMethod,
+  EventsEventNotificationMethod,
+  EventsHeartbeatNotificationMethod,
+  EventsErrorNotificationMethod,
+  EventsTerminatedNotificationMethod,
+] as const;
+
+/** A stream a check forgot to close ends by itself after this long. */
+const STREAM_MAX_MS = 10 * 60_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The JSON-RPC error inside whatever the client threw, when there is one. */
+function failedReply(error: unknown): RuleReply & { ok: false } {
+  const direct = isRecord(error) ? error : {};
+  const nested = isRecord(direct.error) ? direct.error : {};
+  const source = typeof direct.code === "number" ? direct : nested;
+  const message = error instanceof Error ? error.message : String(error);
+  return typeof source.code === "number"
+    ? {
+        ok: false,
+        code: source.code,
+        message: typeof source.message === "string" ? source.message : message,
+        ...(source.data !== undefined ? { data: source.data } : {}),
+      }
+    : { ok: false, code: null, message };
+}
+
+export async function requestRule(
+  manager: MCPClientManager,
+  serverId: string,
+  method: EventsRequestMethod,
+  params: Record<string, unknown>,
+  signal: AbortSignal
+): Promise<RuleReply> {
+  try {
+    return {
+      ok: true,
+      result: await manager.probeServerEvents(serverId, method, params, {
+        signal,
+      }),
+    };
+  } catch (error) {
+    return failedReply(error);
+  }
+}
+
+export function openRuleStream(
+  manager: MCPClientManager,
+  serverId: string,
+  params: Record<string, unknown>,
+  signal: AbortSignal
+): RuleStream {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  const seen: Array<{ subscription: unknown; message: RuleStreamMessage }> = [];
+  const waiters = new Set<() => void>();
+  const wake = () => {
+    for (const waiter of [...waiters]) waiter();
+  };
+  let requestId: string | number | undefined;
+  let end: RuleStreamEnd | undefined;
+
+  const handlers = STREAM_METHODS.map((method) => {
+    const handler = (notification: { params?: Record<string, unknown> }) => {
+      const params = notification.params ?? {};
+      const meta = isRecord(params._meta) ? params._meta : {};
+      seen.push({
+        subscription: meta[EVENTS_SUBSCRIPTION_ID_META_KEY],
+        message: { method, params, at: Date.now() },
+      });
+      wake();
+    };
+    manager.addNotificationHandler(serverId, method, handler);
+    return { method, handler };
+  });
+
+  const messages = () =>
+    requestId === undefined
+      ? []
+      : seen
+          .filter((entry) => entry.subscription === requestId)
+          .map((entry) => entry.message);
+
+  const request = manager
+    .probeServerEvents(serverId, EventsStreamMethod, params, {
+      signal: controller.signal,
+      timeout: STREAM_MAX_MS,
+      stream: {
+        onRequestId: (id) => {
+          requestId = id;
+          wake();
+        },
+        onRequestStreamEnd: () => {},
+      },
+    })
+    .then(
+      (result): RuleStreamEnd => ({ kind: "result", result }),
+      (error): RuleStreamEnd => {
+        if (controller.signal.aborted) return { kind: "closed" };
+        const reply = failedReply(error);
+        return { kind: "error", code: reply.code, message: reply.message };
+      }
+    )
+    .then((outcome) => {
+      end = outcome;
+      wake();
+      return outcome;
+    });
+
+  /** Poll `read` each time something arrives, until it answers or time is up. */
+  const until = async <T>(
+    read: () => T | undefined,
+    timeoutMs: number
+  ): Promise<T | undefined> => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const value = read();
+      if (value !== undefined) return value;
+      const left = deadline - Date.now();
+      if (left <= 0 || signal.aborted) return undefined;
+      let waiter: (() => void) | undefined;
+      const woken = new Promise<void>((resolve) => {
+        waiter = resolve;
+        waiters.add(resolve);
+      });
+      await Promise.race([woken, sleepWithSignal(left, signal)]);
+      if (waiter) waiters.delete(waiter);
+    }
+  };
+
+  return {
+    openedAt: Date.now(),
+    get messages() {
+      return messages();
+    },
+    get end() {
+      return end;
+    },
+    waitFor: (matches, timeoutMs, from = 0) =>
+      until(() => messages().slice(from).find(matches), timeoutMs),
+    waitForEnd: (timeoutMs) => until(() => end, timeoutMs),
+    async close() {
+      controller.abort();
+      await request;
+      signal.removeEventListener("abort", onAbort);
+      for (const { method, handler } of handlers) {
+        manager.removeNotificationHandler(serverId, method, handler);
+      }
+    },
+  };
+}

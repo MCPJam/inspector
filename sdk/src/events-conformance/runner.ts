@@ -11,7 +11,7 @@
 import { eventsCheckInputsSchema, eventsModeTargetSchema } from "./check-inputs.js";
 import { needsSetupDetails } from "../conformance-input.js";
 import { EVENTS_CHECK_TITLES as TITLES, planEventsChecks } from "./catalog.js";
-import { conformanceEventsEnabled } from "./flag.js";
+import { CONFORMANCE_EVENTS_ENV, conformanceEventsEnabled } from "./flag.js";
 import type { EventsRuleCheckId } from "./rule-checks.js";
 import { runEventsRuleConformance } from "./rule-runner.js";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
@@ -76,7 +76,7 @@ export interface EventsConformanceConfig {
   /** Explicit per-mode event selection, subscription arguments, and triggers. */
   targets?: EventsConformanceTargets;
   /** Opt in to explicit, independent events and actions per check. */
-  checkInputs?: Partial<Record<EventsCheckId, import("./types.js").EventsConformanceModeTarget>>;
+  checkInputs?: Partial<Record<EventsCheckId | EventsRuleCheckId, import("./types.js").EventsConformanceModeTarget>>;
   /** Legacy subscription arguments per event name (used when `targets` omits a mode). */
   eventArguments?: Record<string, Record<string, unknown>>;
   /** Legacy trigger callback (used when `targets` omits a mode's trigger). */
@@ -133,22 +133,39 @@ function requiredMissing(
   );
 }
 
+/** The ids of a run of the original checks. A rule check id belongs to the other set. */
+function originalCheckIds(
+  ids: readonly (EventsCheckId | EventsRuleCheckId)[] | undefined
+): EventsCheckId[] | undefined {
+  const isOriginal = (id: string): id is EventsCheckId =>
+    EVENTS_CHECK_IDS.some((known) => known === id);
+  const other = ids?.filter((id) => !isOriginal(id)) ?? [];
+  if (other.length > 0) {
+    throw new Error(
+      `${other.join(", ")} ${other.length === 1 ? "is a rule check" : "are rule checks"}. ` +
+        `Set ${CONFORMANCE_EVENTS_ENV}=1 to run the rule checks.`
+    );
+  }
+  return ids?.filter(isOriginal);
+}
+
 export async function runEventsConformance(
   config: EventsConformanceConfig
 ): Promise<EventsConformanceResult> {
   if (!config.__suppressTelemetry) {
     void captureConformanceRun("sdk", { suite: "events", mode: "single" });
   }
-  if (config.ruleChecks ?? conformanceEventsEnabled()) {
-    return runEventsRuleConformance(config);
-  }
   for (const target of Object.values(config.targets ?? {})) {
     if (!target) continue;
     eventsModeTargetSchema.shape.waitForEventMs.parse(target.waitForEventMs);
     if (target.trigger) checkedDelay(target.trigger);
   }
+  if (config.ruleChecks ?? conformanceEventsEnabled()) {
+    return runEventsRuleConformance(config);
+  }
   const started = Date.now();
-  const selected = new Set(config.checkIds ?? DEFAULT_CHECKS);
+  const requested = originalCheckIds(config.checkIds);
+  const selected = new Set(requested ?? DEFAULT_CHECKS);
   const beta = config.profile === BETA_PROFILE_ID;
   const deliveryIdCheck: EventsCheckId = beta
     ? "events-webhook-message-id"
@@ -156,7 +173,7 @@ export async function runEventsConformance(
   const otherDeliveryCheck: EventsCheckId = beta
     ? "events-webhook-id-equals-event-id"
     : "events-webhook-message-id";
-  if (config.checkIds?.includes(otherDeliveryCheck)) {
+  if (requested?.includes(otherDeliveryCheck)) {
     throw new Error(
       `Check ${otherDeliveryCheck} does not apply to ${config.profile}. Use ${deliveryIdCheck}.`
     );

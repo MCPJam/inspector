@@ -4,17 +4,33 @@
  * Wherever `conformance-events-enabled` is on they replace the original checks
  * in `types.ts`; nothing runs both sets at once.
  *
- * No rule check is registered yet. Each batch adds its ids to
- * `EVENTS_RULE_CHECK_IDS` and its title to `EVENTS_RULE_CHECK_TITLES`.
+ * No rule check is registered yet. Each batch adds its checks to
+ * `EVENTS_RULE_CHECKS`, in id order.
  */
 import { conformanceEventsEnabled } from "./flag.js";
+import type { EventsRuleCheck, EventsRuleCheckId } from "./rules/types.js";
 import { EVENTS_CHECK_IDS, type EventsCheckId } from "./types.js";
 
-export const EVENTS_RULE_CHECK_IDS = [] as const satisfies readonly `events-${number}`[];
+export type { EventsRuleCheckId };
 
-export type EventsRuleCheckId = (typeof EVENTS_RULE_CHECK_IDS)[number];
+export const EVENTS_RULE_CHECKS: readonly EventsRuleCheck[] = [];
 
-export const EVENTS_RULE_CHECK_TITLES: Record<EventsRuleCheckId, string> = {};
+export const EVENTS_RULE_CHECK_IDS: readonly EventsRuleCheckId[] =
+  EVENTS_RULE_CHECKS.map((check) => check.id);
+
+export const EVENTS_RULE_CHECK_TITLES: Readonly<
+  Record<EventsRuleCheckId, string>
+> = Object.fromEntries(
+  EVENTS_RULE_CHECKS.map((check) => [check.id, check.title])
+);
+
+/** Browser-safe metadata for the picker, shaped like `EVENTS_CHECK_CATALOG`. */
+export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
+  id: check.id,
+  title: check.title,
+  mode: check.mode,
+  needsReceiver: check.needsReceiver === true,
+}));
 
 /** Every id a run may name: the original checks, or the rule checks when the flag is on. */
 export function eventsConformanceCheckIds(
