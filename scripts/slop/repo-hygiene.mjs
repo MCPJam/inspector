@@ -19,20 +19,25 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { FILE_BUDGET, GROWTH_ALLOWANCE, checkNewPath } from "./hook.mjs";
-import { stagedBase } from "./ratchet.mjs";
+import { mergedFile, pendingMerge } from "./merge.mjs";
 import { isMeasuredFile } from "./rules.mjs";
 
 function git(args) {
   return execFileSync("git", args, {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
+    // Piped, so a path missing at a ref fails lineCountAt() quietly.
+    stdio: ["ignore", "pipe", "pipe"],
   });
+}
+
+function lineCount(text) {
+  return text ? text.split("\n").length : 0;
 }
 
 function lineCountAt(ref, path) {
   try {
-    const text = git(["show", `${ref}:${path}`]);
-    return text ? text.split("\n").length : 0;
+    return lineCount(git(["show", `${ref}:${path}`]));
   } catch {
     // Not in that commit: an added or deleted file.
     return 0;
@@ -76,25 +81,43 @@ export function checkChange(entries, linesBefore, linesAfter) {
 
 // Compared as URLs: on Windows argv[1] is a `C:\` path, not a `file:` URL.
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  // --staged checks what is staged against stagedBase() (git pre-commit);
-  // otherwise HEAD against --base or the merge-base with origin/main.
+  // --staged checks what is staged against HEAD (git pre-commit); otherwise
+  // HEAD against --base or the merge-base with origin/main.
   const staged = process.argv.includes("--staged");
   const index = process.argv.indexOf("--base");
   const base =
     index !== -1
       ? process.argv[index + 1]
       : staged
-        ? stagedBase()
+        ? "HEAD"
         : git(["merge-base", "HEAD", "origin/main"]).trim();
-  const range = staged ? ["--cached", base] : [base, "HEAD"];
-  const entries = parseNameStatus(
-    git(["diff", "--name-status", "-z", "--no-renames", ...range]),
-  );
+  const changedFrom = (ref) => {
+    const range = staged ? ["--cached", ref] : [ref, "HEAD"];
+    return parseNameStatus(
+      git(["diff", "--name-status", "-z", "--no-renames", ...range]),
+    );
+  };
+  let entries = changedFrom(base);
+  // Concluding a merge, a path counts only if it differs from both parents,
+  // is new only if neither has it, and is measured from their three-way merge.
+  const merge = staged && index === -1 ? pendingMerge() : undefined;
+  if (merge) {
+    const theirs = new Map(
+      changedFrom(merge.theirs).map((e) => [e.path, e.status]),
+    );
+    entries = entries
+      .filter(({ path }) => theirs.has(path))
+      .map(({ path, status }) => ({
+        path,
+        status: theirs.get(path) === status ? status : "M",
+      }));
+  }
   // An empty ref makes `git show :path` read the staged copy.
   const after = staged ? "" : "HEAD";
   const { failures, warnings } = checkChange(
     entries,
-    (path) => lineCountAt(base, path),
+    (path) =>
+      merge ? lineCount(mergedFile(merge, path)) : lineCountAt(base, path),
     (path) => lineCountAt(after, path),
   );
   const waived = process.env.SLOP_WAIVER === "true";
