@@ -69,6 +69,8 @@ function createApp(): Hono {
     next();
     const analyticsUserId = c.get("analyticsUserId");
     if (analyticsUserId) c.header("x-test-analytics-user-id", analyticsUserId);
+    const verifiedSubject = c.get("analyticsVerifiedAuthKitSubject");
+    if (verifiedSubject) c.header("x-test-verified-subject", verifiedSubject);
     return c.json({
       authMethod: c.get("authMethod") ?? null,
       workosUserId: c.get("workosUserId") ?? null,
@@ -131,6 +133,7 @@ describe("bearerAuthMiddleware — AuthKit JWTs", () => {
       guestId: null,
     });
     expect(classifyAuthKitBearerMock).toHaveBeenCalledWith("eyJ.valid.token");
+    expect(res.headers.get("x-test-verified-subject")).toBe("user_1");
   });
 
   it("refuses a token that fails verification before any handler runs", async () => {
@@ -211,6 +214,7 @@ describe("bearerAuthMiddleware — AuthKit JWTs", () => {
       workosUserId: null,
     });
     expect(res.headers.get("x-test-analytics-user-id")).toBe("user_from_worker");
+    expect(res.headers.get("x-test-verified-subject")).toBe("user_from_worker");
   });
 
   it("records no analytics user for a token it could not attribute", async () => {
@@ -219,6 +223,7 @@ describe("bearerAuthMiddleware — AuthKit JWTs", () => {
     const res = await request("eyJ.other.token");
 
     expect(res.headers.get("x-test-analytics-user-id")).toBeNull();
+    expect(res.headers.get("x-test-verified-subject")).toBeNull();
   });
 });
 
