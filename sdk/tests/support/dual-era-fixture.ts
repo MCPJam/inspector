@@ -188,10 +188,16 @@ export function createFixtureHandler(options: BuildFixtureServerOptions = {}) {
     if ("error" in parsed || parsed.switches.off === "events") return undefined;
     return hub.for(parsed.key, parsed.switches);
   };
-  const handler = createMcpHandler(({ era, requestInfo }) =>
-    buildFixtureServer(options, era, eventsFor(era, requestInfo?.url)),
-  );
+  const handlerWith = (more: { keepAliveMs?: number } = {}) =>
+    createMcpHandler(
+      ({ era, requestInfo }) =>
+        buildFixtureServer(options, era, eventsFor(era, requestInfo?.url)),
+      more,
+    );
+  const handler = handlerWith();
   if (!hub) return handler;
+  /** Writes `: keepalive` SSE comments, for `eventsStream=comment-heartbeat`. */
+  const commenting = handlerWith({ keepAliveMs: 100 });
   return {
     ...handler,
     // A mistyped switch must not pass for the conformant server.
@@ -200,7 +206,9 @@ export function createFixtureHandler(options: BuildFixtureServerOptions = {}) {
       if ("error" in parsed) {
         return Response.json({ error: parsed.error }, { status: 400 });
       }
-      return handler.fetch(...args);
+      return parsed.switches.eventsStream === "comment-heartbeat"
+        ? commenting.fetch(...args)
+        : handler.fetch(...args);
     },
   };
 }

@@ -16,9 +16,10 @@
  * Served: `events/list`, `events/poll`, `events/stream`, `events/subscribe`
  * and `events/unsubscribe` (`dual-era-events-webhooks.ts`), and the
  * `emit-fixture-event` tool, which publishes one test event. The server also
- * publishes a test event by itself every half second while a client is
- * around, so a check never needs the tool. Timers are short so a check does
- * not wait long: a stream that names no interval gets a 200 ms heartbeat.
+ * publishes a test event by itself every second while a client is around, so a
+ * check never needs the tool. Timers are short so a check does not wait long.
+ * No stream is granted a heartbeat interval above 250 ms, so a stream is quiet
+ * for more than three intervals between two test events.
  */
 
 import { randomUUID } from "node:crypto";
@@ -45,17 +46,21 @@ const NEXT_POLL_MS = 250;
 const DEFAULT_HEARTBEAT_MS = 200;
 /** The bounds a client's suggested heartbeat interval is clamped to. */
 const MIN_HEARTBEAT_MS = 50;
-const MAX_HEARTBEAT_MS = 30_000;
-const DEFAULT_AUTO_EMIT_MS = 500;
+const MAX_HEARTBEAT_MS = 250;
+const DEFAULT_AUTO_EMIT_MS = 1_000;
 /** The server stops publishing by itself this long after the last request. */
 const IDLE_AFTER_MS = 30_000;
 /** Events kept for replay. A cursor older than these is reset. */
 const RETAINED_EVENTS = 500;
+/** How many events a URL with an `eventsReplay` switch replays at most. */
+const REPLAY_CAP = 2;
+/** How long a stream is open before an `eventsSchema` switch adds a field. */
+const SCHEMA_CHANGE_AFTER_MS = 500;
 
 const FIXTURE_EVENT_TYPE = {
   name: FIXTURE_EVENT_NAME,
   title: "Fixture changed",
-  description: `Fires twice a second while a client is connected, and each time the ${FIXTURE_EMIT_TOOL} tool is called.`,
+  description: `Fires every second while a client is connected, and each time the ${FIXTURE_EMIT_TOOL} tool is called.`,
   delivery: ["poll", "push", "webhook"],
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   payloadSchema: {
@@ -124,6 +129,8 @@ export class FixtureEvents {
   private autoEmit: ReturnType<typeof setInterval> | undefined;
   private lastRequestAt = 0;
   private sequence = 0;
+  /** Optional payload fields an `eventsSchema` switch has added so far. */
+  private addedFields = 0;
   readonly webhooks: FixtureWebhooks;
 
   constructor(
@@ -218,7 +225,12 @@ export class FixtureEvents {
       failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
     }
     const oldestKept = this.head - this.log.length;
-    let from = Math.max(asked, oldestKept);
+    const { eventsReplay } = this.switches;
+    let from = Math.max(
+      asked,
+      oldestKept,
+      eventsReplay ? this.head - REPLAY_CAP : 0
+    );
     if (maxAgeMs !== undefined) {
       const floor = Date.now() - maxAgeMs;
       const tooOld = this.eventsAfter(from).filter(
@@ -226,7 +238,10 @@ export class FixtureEvents {
       );
       from = tooOld.at(-1)?.position ?? from;
     }
-    return { from, truncated: from > asked };
+    return {
+      from,
+      truncated: from > asked && eventsReplay !== "capped-silent",
+    };
   }
 
   /** The checked subscription of a poll or stream, and where it starts. */
@@ -246,11 +261,46 @@ export class FixtureEvents {
     if (this.switches.error === "events/list") {
       failFixtureRequest(FIXTURE_ERROR_CODES.InternalError, "Internal error");
     }
-    return { resultType: "complete", events: [FIXTURE_EVENT_TYPE] };
+    const { payloadSchema } = FIXTURE_EVENT_TYPE;
+    const added = Array.from({ length: this.addedFields }, (_, index) => [
+      `added${index + 1}`,
+      { type: "string" },
+    ]);
+    return {
+      resultType: "complete",
+      events: [
+        {
+          ...FIXTURE_EVENT_TYPE,
+          payloadSchema: {
+            ...payloadSchema,
+            properties: {
+              ...payloadSchema.properties,
+              ...Object.fromEntries(added),
+            },
+          },
+        },
+      ],
+    };
+  }
+
+  /** What an `eventsCursor` switch makes of a poll that has no `cursor`. */
+  private pollParams(raw: unknown): unknown {
+    const { eventsCursor } = this.switches;
+    const absent =
+      typeof raw === "object" && raw !== null && !("cursor" in raw);
+    if (!eventsCursor || !absent) return raw;
+    if (eventsCursor === "absent-rejected") {
+      failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
+    }
+    return { ...raw, cursor: this.cursorAt(this.head - this.log.length) };
   }
 
   poll(raw: unknown) {
-    const { from, truncated, maxEvents = DEFAULT_MAX_EVENTS } = this.read(raw);
+    const {
+      from,
+      truncated,
+      maxEvents = DEFAULT_MAX_EVENTS,
+    } = this.read(this.pollParams(raw));
     const pending = this.eventsAfter(from);
     const page = pending.slice(0, maxEvents);
     return {
@@ -276,6 +326,7 @@ export class FixtureEvents {
         suggested ?? this.options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS
       )
     );
+    const { eventsSchema, eventsStream, eventsReplay } = this.switches;
     const meta = { [SUBSCRIPTION_ID_META]: request.id };
     let sent = from;
     let open = true;
@@ -296,11 +347,13 @@ export class FixtureEvents {
     const send = async (kind: string, params: Record<string, unknown>) => {
       // The heartbeat is due once `heartbeatMs` passes with nothing else sent.
       clearTimeout(quiet);
-      quiet = setTimeout(() => {
-        // An open stream counts as a client being around.
-        this.touch();
-        enqueue(() => send("heartbeat", { cursor: this.cursorAt(sent) }));
-      }, heartbeatMs);
+      if (!eventsStream) {
+        quiet = setTimeout(() => {
+          // An open stream counts as a client being around.
+          this.touch();
+          enqueue(() => send("heartbeat", { cursor: this.cursorAt(sent) }));
+        }, heartbeatMs);
+      }
       await request.notify({
         method: `notifications/events/${kind}`,
         params: { ...params, _meta: meta },
@@ -315,13 +368,33 @@ export class FixtureEvents {
     const wake = (): void => enqueue(deliver);
 
     enqueue(() =>
-      send("active", { cursor: this.cursorAt(from), truncated, heartbeatMs })
+      send("active", {
+        cursor: this.cursorAt(from),
+        ...(eventsReplay === "capped-silent" ? {} : { truncated }),
+        heartbeatMs,
+      })
     );
     wake();
     this.wakeStreams.add(wake);
+    const schemaChange = setTimeout(() => {
+      if (!eventsSchema) return;
+      this.addedFields += 1;
+      if (eventsSchema !== "add-field-terminate") return;
+      enqueue(async () => {
+        await send("terminated", {
+          error: {
+            code: FIXTURE_ERROR_CODES.Unsupported,
+            message: "Unsupported",
+            data: { feature: "payloadSchema", reason: "schema_changed" },
+          },
+        });
+        end();
+      });
+    }, SCHEMA_CHANGE_AFTER_MS);
     await ended;
     open = false;
     clearTimeout(quiet);
+    clearTimeout(schemaChange);
     this.wakeStreams.delete(wake);
     await queue;
     return { resultType: "complete", _meta: meta };
