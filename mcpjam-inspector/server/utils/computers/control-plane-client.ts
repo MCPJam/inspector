@@ -1271,6 +1271,7 @@ export async function getComputerSandboxInfo(args: {
   computerId?: string;
   sandboxRowId?: string;
   signal?: AbortSignal;
+  allowDesktopViewer?: boolean;
 }): Promise<ControlPlaneResult<ComputerSandboxInfo>> {
   const headers = authHeaders();
   if (!headers) {
@@ -1302,6 +1303,7 @@ export async function getComputerSandboxInfo(args: {
   if (
     result.ok &&
     result.value.pool !== undefined &&
+    !(args.allowDesktopViewer && args.computerId && result.value.provider === "agent-sandbox") &&
     (result.value.pool !== "e2b" || result.value.provider !== "e2b")
   )
     return { ok: false, status: 503, error: "Unsupported Computer pool" };
@@ -1309,7 +1311,12 @@ export async function getComputerSandboxInfo(args: {
 }
 
 export async function getSandboxConnection(
-  target: { providerComputerId: string; pool: string },
+  target: {
+    providerComputerId: string;
+    pool: string;
+    provider?: "agent-sandbox";
+    scope?: "status" | "cdp" | "stream" | "vnc";
+  },
   signal: AbortSignal,
 ): Promise<ControlPlaneResult<unknown>> {
   const headers = authHeaders();

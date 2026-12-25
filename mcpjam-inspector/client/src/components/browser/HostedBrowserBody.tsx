@@ -128,6 +128,7 @@ const RETRY_MS = 3_000;
 const MAX_TOKEN_RETRIES = 5;
 
 interface Session {
+  viewOnly?: boolean;
   bootId: string;
   contextMode: "persistent" | "ephemeral";
 }
@@ -367,9 +368,10 @@ export function HostedBrowserBody({
         setSession((prev) =>
           prev &&
           prev.bootId === next.bootId &&
+          prev.viewOnly === next.viewOnly &&
           prev.contextMode === next.contextMode
             ? prev
-            : { bootId: next.bootId, contextMode: next.contextMode },
+            : { bootId: next.bootId, contextMode: next.contextMode, viewOnly: next.viewOnly },
         );
         setLease(next.lease);
         setIdleMs(next.idleMs);
@@ -489,7 +491,7 @@ export function HostedBrowserBody({
    */
   const setLeaseAction = useCallback(
     async (action: "acquire" | "resume"): Promise<boolean> => {
-      if (!tokens || !session) return false;
+      if (!tokens || !session || session.viewOnly) return false;
       const mine = generation.current;
       setError(null);
       try {
@@ -656,7 +658,7 @@ export function HostedBrowserBody({
    * drive somebody else's session.
    */
   const shellTransport = useMemo(() => {
-    if (!tokens || !session) return null;
+    if (!tokens || !session || session.viewOnly) return null;
     return {
       readState: () => fetchHostedBrowserState(tokens),
       sendCommand: (args: {
@@ -722,6 +724,7 @@ export function HostedBrowserBody({
   );
 
   const selectionReady =
+    session?.viewOnly === true ||
     shell.state.connection === "live" ||
     shell.state.connection === "reconnecting";
   useEffect(() => {
@@ -1399,9 +1402,27 @@ export function HostedBrowserBody({
     }
   };
 
+  const settings = (
+    <PaneSettingsMenu
+      statsOpen={statsOpen}
+      onToggleStats={onStatsToggle}
+      tier={tierPreference}
+      tiers={HOSTED_TIERS}
+      onTier={onTier}
+    >
+      {session && sessionId && allowProfileSave ? (
+        <BrowserProfileSaveButton
+          projectId={projectId ?? ""}
+          exportArchive={exportProfile}
+          disabled={busy}
+        />
+      ) : null}
+    </PaneSettingsMenu>
+  );
+
   return (
     <BrowserShell
-      enabled={true}
+      enabled={!session?.viewOnly}
       state={shell.state}
       holderId={null}
       // THIS engine's lease, not the shell's polled copy: the hosted body
@@ -1436,24 +1457,16 @@ export function HostedBrowserBody({
       trailing={
         <>
           {hostId ? <BrowserSettingsButton hostId={hostId} /> : null}
-          <PaneSettingsMenu
-            statsOpen={statsOpen}
-            onToggleStats={onStatsToggle}
-            tier={tierPreference}
-            tiers={HOSTED_TIERS}
-            onTier={onTier}
-          >
-            {session && sessionId && allowProfileSave ? (
-              <BrowserProfileSaveButton
-                projectId={projectId ?? ""}
-                exportArchive={exportProfile}
-                disabled={busy}
-              />
-            ) : null}
-          </PaneSettingsMenu>
+          {settings}
         </>
       }
     >
+      {session?.viewOnly && (
+        <div className="flex items-center justify-between border-b px-3 py-2 text-sm font-medium">
+          View only
+          {settings}
+        </div>
+      )}
       <PausablePane
         className="h-full w-full"
         state={pausedState}
@@ -1473,9 +1486,9 @@ export function HostedBrowserBody({
           // The shell's menu owns this now; the surface draws it.
           statsOpen={statsOpen}
           onInput={send}
-          onTakeoverInput={takeover}
+          onTakeoverInput={session?.viewOnly ? undefined : takeover}
           onTakeControl={
-            !workspaceEnabled && session && !holding && lease.state === "free"
+            !workspaceEnabled && session && !session.viewOnly && !holding && lease.state === "free"
               ? () => void setLeaseAction("acquire")
               : undefined
           }

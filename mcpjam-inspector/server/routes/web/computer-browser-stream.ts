@@ -1,3 +1,5 @@
+import { desktopVnc } from "./desktop-vnc.js";
+import { desktopViewer, viewerInfo } from "../../services/browserd/desktop-viewer.js";
 /**
  * The Browser panel's video feed, proxied so the desktop's password never
  * reaches the browser.
@@ -315,7 +317,7 @@ export function createComputerBrowserStreamWsHandler(
   deps: BrowserStreamDeps = {},
 ): MiddlewareHandler {
   const verifyToken = deps.verifyToken ?? verifyComputerBrowserToken;
-  const sandboxInfo = deps.sandboxInfo ?? getComputerSandboxInfo;
+  const sandboxInfo = deps.sandboxInfo ?? viewerInfo;
   const lookupSession = deps.lookupSession ?? lookupBrowserSession;
   const configured = deps.configured ?? isComputersDataPlaneConfigured;
   const bundleHash = deps.bundleHash ?? browserdBundleHash;
@@ -370,6 +372,12 @@ export function createComputerBrowserStreamWsHandler(
           rejectCode = CLOSE_UNAUTHORIZED;
           rejectMessage = "Invalid or expired browser token.";
         } else {
+          if (info.value.provider === "agent-sandbox") {
+            const viewer = desktopViewer(info.value);
+            if (!viewer || claims.sessionId || viewer.computerId !== claims.computerId)
+              return { onOpen: (_, ws) => ws.close(CLOSE_UNAUTHORIZED) };
+            return desktopVnc(viewer);
+          }
           const options = {
             expectedBundleHash: bundleHash(),
             expectedContextMode: "persistent" as const,

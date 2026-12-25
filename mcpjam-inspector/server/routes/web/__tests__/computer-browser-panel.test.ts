@@ -1109,3 +1109,45 @@ describe("browser panel — holding the browser is being here", () => {
     expect(panel.touchSession).toHaveBeenCalledTimes(1);
   });
 });
+
+it("serves a view-only Linux session without consulting E2B or admitting control", async () => {
+  const { call, lookupSession, leaseAction, sendInput } = build({
+    sandboxInfo: async () => ({
+      ok: true,
+      value: {
+        ...CLAIMS,
+        ownerUserId: CLAIMS.userId,
+        providerComputerId: "desktop",
+        pool: "test",
+        provider: "agent-sandbox",
+        status: "ready",
+      },
+    }),
+  });
+  const { DesktopViewer } = await import("../../../services/browserd/desktop-viewer");
+  const grant = vi.spyOn(DesktopViewer.prototype, "grant").mockResolvedValue({
+    provider: "agent-sandbox",
+    providerComputerId: "desktop",
+    pool: "test",
+    viewerUrl: "https://viewer.example",
+    access: { scope: "status", pass: "private-pass", refreshAt: Date.now()+30000, expiresAt: Date.now()+60000 },
+  });
+  const fetchStatus = vi.fn(async () => Response.json({ bootId: "linux" }));
+  vi.stubGlobal("fetch", fetchStatus);
+  try {
+    const response = await call("/session?ensure=1");
+    const body = await response.json();
+    expect(body).toMatchObject({ viewOnly: true, bootId: "linux", yours: false });
+    expect(JSON.stringify(body)).not.toContain("private-pass");
+    for (const path of ["/lease", "/input", "/state", "/viewport", "/pane-command"]) {
+      expect((await call(path, {method: path === "/state" ? "GET" : "POST"})).status).toBe(401);
+    }
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
+    expect(lookupSession).not.toHaveBeenCalled();
+    expect(leaseAction).not.toHaveBeenCalled();
+    expect(sendInput).not.toHaveBeenCalled();
+  } finally {
+    grant.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
