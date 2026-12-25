@@ -358,7 +358,7 @@ export function createComputerBrowserStreamWsHandler(
         const target = claims.computerId
           ? { computerId: claims.computerId }
           : { sandboxRowId: claims.sandboxRowId };
-        const info = await sandboxInfo(target);
+        const info = await sandboxInfo({ ...target, browserSessionId: claims.sessionId });
         if (!info.ok) {
           rejectCode = CLOSE_UNAVAILABLE;
           rejectMessage = computerUnavailableError(info, "sandbox-info");
@@ -374,7 +374,7 @@ export function createComputerBrowserStreamWsHandler(
         } else {
           if (info.value.provider === "agent-sandbox") {
             const viewer = desktopViewer(info.value);
-            if (!viewer || claims.sessionId || viewer.computerId !== claims.computerId)
+            if (!viewer || info.value.browserSessionId !== claims.sessionId || viewer.computerId !== claims.computerId)
               return { onOpen: (_, ws) => ws.close(CLOSE_UNAUTHORIZED) };
             return desktopVnc(viewer);
           }

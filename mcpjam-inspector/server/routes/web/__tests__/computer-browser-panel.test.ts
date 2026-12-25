@@ -1110,12 +1110,15 @@ describe("browser panel — holding the browser is being here", () => {
   });
 });
 
-it("serves a view-only Linux session without consulting E2B or admitting control", async () => {
+it.each([undefined, "conversation"])("serves a view-only Linux session without consulting E2B or admitting control (%s)", async (sessionId) => {
+  let bound = true;
   const { call, lookupSession, leaseAction, sendInput } = build({
-    sandboxInfo: async () => ({
+    verifyToken: async () => ({ ...CLAIMS, sessionId }),
+    sandboxInfo: async ({ browserSessionId }) => ({
       ok: true,
       value: {
         ...CLAIMS,
+        browserSessionId: bound ? browserSessionId : "other",
         ownerUserId: CLAIMS.userId,
         providerComputerId: "desktop",
         pool: "test",
@@ -1142,6 +1145,8 @@ it("serves a view-only Linux session without consulting E2B or admitting control
     for (const path of ["/lease", "/input", "/state", "/viewport", "/pane-command"]) {
       expect((await call(path, {method: path === "/state" ? "GET" : "POST"})).status).toBe(401);
     }
+    bound = false;
+    expect((await call("/session")).status).toBe(401);
     expect(fetchStatus).toHaveBeenCalledTimes(1);
     expect(lookupSession).not.toHaveBeenCalled();
     expect(leaseAction).not.toHaveBeenCalled();

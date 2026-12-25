@@ -52,6 +52,7 @@ export interface ReservedComputer {
 }
 
 export interface ComputerSandboxInfo {
+  browserSessionId?: string;
   pool?: string;
   computerId?: string;
   sandboxRowId?: string;
@@ -1272,6 +1273,7 @@ export async function getComputerSandboxInfo(args: {
   sandboxRowId?: string;
   signal?: AbortSignal;
   allowDesktopViewer?: boolean;
+  browserSessionId?: string;
 }): Promise<ControlPlaneResult<ComputerSandboxInfo>> {
   const headers = authHeaders();
   if (!headers) {
@@ -1295,7 +1297,7 @@ export async function getComputerSandboxInfo(args: {
     "/computers/sandbox-info",
     headers,
     args.computerId
-      ? { computerId: args.computerId }
+      ? { computerId: args.computerId, browserSessionId: args.browserSessionId }
       : { sandboxRowId: args.sandboxRowId },
     args.signal,
   );

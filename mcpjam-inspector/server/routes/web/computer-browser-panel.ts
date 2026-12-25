@@ -234,7 +234,7 @@ export function createComputerBrowserPanelRoutes(
       error: "Invalid or expired browser token.",
     };
     if (!claims) return unauthorized;
-    const info = await sandboxInfo(browserTarget(claims));
+    const info = await sandboxInfo({ ...browserTarget(claims), browserSessionId: claims.sessionId });
     if (!info.ok) {
       return {
         ok: false,
@@ -249,7 +249,7 @@ export function createComputerBrowserPanelRoutes(
       return unauthorized;
     }
     if (info.value.provider === "agent-sandbox") {
-      if (!allowViewer || claims.sessionId || !claims.computerId ||
+      if (!allowViewer || info.value.browserSessionId !== claims.sessionId || !claims.computerId ||
           info.value.computerId !== claims.computerId) return unauthorized;
       const viewer = desktopViewer(info.value);
       if (!viewer)

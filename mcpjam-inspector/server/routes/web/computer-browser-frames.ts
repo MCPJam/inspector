@@ -347,7 +347,7 @@ export function createComputerBrowserFramesWsHandler(
         const target = claims.computerId
           ? { computerId: claims.computerId }
           : { sandboxRowId: claims.sandboxRowId };
-        const info = await sandboxInfo(target);
+        const info = await sandboxInfo({ ...target, browserSessionId: claims.sessionId });
         if (!info.ok) {
           refusal = { code: CLOSE_UNAVAILABLE, reason: "computer unavailable" };
         } else if (
@@ -366,18 +366,17 @@ export function createComputerBrowserFramesWsHandler(
         } else {
           viewerId = claims.userId;
           if (info.value.provider === "agent-sandbox") {
-            if (!claims.sessionId && claims.computerId && claims.computerId === info.value.computerId)
+            if (info.value.browserSessionId === claims.sessionId && claims.computerId && claims.computerId === info.value.computerId)
               session = desktopViewer(info.value);
             if (!session) refusal = { code: CLOSE_UNAUTHORIZED, reason: "invalid token" };
           } else {
-            const lookup = await lookupSession({
-              ...target,
-              ...(claims.sandboxRowId ? { watched: true } : {}),
+            const options = {
               expectedBundleHash: bundleHash(),
-              // `"any"`: a pane watches whatever browser this computer is
-              // running, which is the same question the panel's own lookup asks.
-              expectedContextMode: "any",
-            });
+              expectedContextMode: "any" as const,
+            };
+            const lookup = claims.sandboxRowId !== undefined
+              ? await lookupSession({ sandboxRowId: claims.sandboxRowId, watched: true, ...options })
+              : await lookupSession({ computerId: claims.computerId, ...options });
             session = lookup.session;
             if (!session) {
               refusal = { code: CLOSE_NOT_FOUND, reason: "no_browser_session" };
