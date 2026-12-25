@@ -197,6 +197,12 @@ export function createExecutionControl(args: {
           turnId: z.string().min(1),
           policyDigest: z.string().regex(/^[a-f0-9]{64}$/),
           chatSessionId: z.string().nullable().optional(),
+          // The grant's user's job token for this request. An older backend
+          // sends none, and a malformed one falls back the same way.
+          credentials: z
+            .object({ bearer: z.string().min(1), bearerExpiresAt: z.number() })
+            .optional()
+            .catch(undefined),
         }),
       ),
     turnApprovals: (turnId: string) =>
