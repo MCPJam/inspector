@@ -29990,7 +29990,7 @@
       },
       "JudgeSpendEstimate": {
         "type": "object",
-        "description": "What the goal-completion judge would spend grading the launch's sessions, in credits. Goals with their judge off add nothing.",
+        "description": "What the goal-completion judge would spend in user-paid credits grading the launch's sessions. Sponsored conversations (whose scheduled grades MCPJam pays for) and goals with their judge off add nothing.",
         "required": [
           "credits",
           "lowerBoundCredits",
@@ -30003,7 +30003,7 @@
               "number",
               "null"
             ],
-            "description": "`null` when a goal could not be priced: read `lowerBoundCredits` instead."
+            "description": "`null` when a goal could not be priced or sponsored coverage could not be determined: read `lowerBoundCredits` instead."
           },
           "lowerBoundCredits": {
             "type": "number",
@@ -30011,11 +30011,11 @@
           },
           "sessions": {
             "type": "integer",
-            "description": "Sessions the judge would grade; goals with their judge off add none. Counts only goals whose estimate answered, so it is a lower bound when `unpricedGoals` is above 0."
+            "description": "User-paid sessions the judge would grade; sponsored sessions and goals with their judge off add none. Counts only goals whose estimate answered, so it is a lower bound when `unpricedGoals` is above 0."
           },
           "unpricedGoals": {
             "type": "integer",
-            "description": "Goals whose judge spend could not be priced."
+            "description": "Goals whose user-paid judge spend could not be priced."
           }
         }
       },
