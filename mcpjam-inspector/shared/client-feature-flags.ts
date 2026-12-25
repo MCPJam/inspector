@@ -18,6 +18,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "credit-estimate-enabled",
   "cursor-host-enabled",
   "description-experiments-enabled",
+  "desktop-egress-org-policy",
   "discord-agent",
   "eval-account-selection-enabled",
   "eval-code-evaluators",
