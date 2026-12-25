@@ -82,6 +82,7 @@ import type { IterationCostContext } from "./trace-cost/iteration-model-calls";
 import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
 import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { REPLAY_TOOL_VIEWS } from "@/components/playground-tools/replay-views";
 import type {
   HostConfigDtoV2,
   McpToolResultImageRendering,
@@ -110,7 +111,7 @@ const TRANSCRIPT_NAVIGATION_AT_REST: TranscriptNavigation = {
 };
 
 /** Trace views and replays show the registry's review set. */
-const REPLAY_DEVTOOLS = createPlaygroundTools("replays");
+const REPLAY_DEVTOOLS = createPlaygroundTools("replays", REPLAY_TOOL_VIEWS);
 
 /** Adds the rows in `rowIds` not seen before; keeps `open` when there are none. */
 function withNewRowsOpen(
