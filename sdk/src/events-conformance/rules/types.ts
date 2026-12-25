@@ -76,7 +76,10 @@ export interface RuleStream {
   readonly messages: readonly RuleStreamMessage[];
   /** Set once the request ends by itself or `close` ends it. */
   readonly end: RuleStreamEnd | undefined;
-  /** The first message from `from` on that matches, or undefined after `timeoutMs`. */
+  /**
+   * The first message from `from` on that matches, or undefined after
+   * `timeoutMs` or once the stream has ended.
+   */
   waitFor(
     matches: (message: RuleStreamMessage) => boolean,
     timeoutMs: number,

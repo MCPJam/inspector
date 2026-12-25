@@ -7,12 +7,16 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { BETA_PROFILE_ID } from "../../src/events/profiles.js";
-import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
+import {
+  startEventsConformanceReceiver,
+  type EventsConformanceReceiver,
+} from "../../src/events-conformance/receiver.js";
 import { runEventsRuleConformance } from "../../src/events-conformance/rule-runner.js";
 import type { EventsRuleCheck } from "../../src/events-conformance/rules/types.js";
 import type { EventsConformanceConfig } from "../../src/events-conformance/runner.js";
 import type { EventsCheckResult } from "../../src/events-conformance/types.js";
 import { MCPClientManager } from "../../src/mcp-client-manager/index.js";
+import { recordingFetch, type WireRequest } from "../client-rules/harness.js";
 import {
   FixtureEventsHub,
   type FixtureEventsOptions,
@@ -30,11 +34,23 @@ export interface RuleRunOptions {
   withoutReceiver?: boolean;
   config?: Partial<EventsConformanceConfig>;
   events?: FixtureEventsOptions;
+  /** Collects every request the client sends, as it goes on the wire. */
+  sent?: WireRequest[];
+}
+
+interface FixtureRun {
+  manager: MCPClientManager;
+  serverId: string;
+  receiver: EventsConformanceReceiver | undefined;
 }
 
 const certificate = mintTestCertificate();
 
-export async function runRulesOnFixture(options: RuleRunOptions = {}) {
+/** Connect MCPJam's client to a fresh fixture, and take both down after `use`. */
+export async function withEventsFixture<T>(
+  options: Omit<RuleRunOptions, "checks" | "config">,
+  use: (run: FixtureRun) => Promise<T>
+): Promise<T> {
   const hub = new FixtureEventsHub({
     deliveryFetch: trustingFetch(certificate),
     ...options.events,
@@ -53,23 +69,36 @@ export async function runRulesOnFixture(options: RuleRunOptions = {}) {
       url: `http://127.0.0.1:${port}/mcp${options.query ?? ""}`,
       mcpProtocolVersion: options.protocolVersion ?? "2026-07-28",
       timeout: 10_000,
+      ...(options.sent
+        ? { baseFetch: recordingFetch(fetch, options.sent, () => "client") }
+        : {}),
     });
-    return await runEventsRuleConformance(
-      {
-        manager,
-        serverId: "fixture",
-        profile: BETA_PROFILE_ID,
-        ...(receiver ? { receiver } : {}),
-        ...options.config,
-      },
-      options.checks
-    );
+    return await use({ manager, serverId: "fixture", receiver });
   } finally {
     await manager.disconnectAllServers();
     await receiver?.close();
     hub.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+}
+
+export function runRulesOnFixture({
+  checks,
+  config,
+  ...options
+}: RuleRunOptions = {}) {
+  return withEventsFixture(options, ({ manager, serverId, receiver }) =>
+    runEventsRuleConformance(
+      {
+        manager,
+        serverId,
+        profile: BETA_PROFILE_ID,
+        ...(receiver ? { receiver } : {}),
+        ...config,
+      },
+      checks
+    )
+  );
 }
 
 /** The rubric's word for a result: a run that showed nothing is a Warning. */

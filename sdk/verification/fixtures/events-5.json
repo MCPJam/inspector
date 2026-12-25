@@ -1,0 +1,253 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-5",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "688",
+      "excerptSha256": "7c059e2169485891637d0a90480c08893976a5a63b4d5e99f5aee4719560f957"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "691",
+      "excerptSha256": "9045892043cecfcccaf2f5a09c685d696f217133104ea47351122e4d2e181d2c"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "676",
+      "excerptSha256": "ce14290777c3ccf3a76203c5976f5da2b569b24cce2b28c05c5483ac63ee95d7"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "limited-and-announced",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            true,
+            true
+          ],
+          "truncated": true
+        },
+        {
+          "mode": "push",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            true,
+            true
+          ],
+          "truncated": true
+        }
+      ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "limited-and-says-false",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            true,
+            true
+          ],
+          "truncated": false
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "limited-and-says-nothing",
+      "observation": {
+        "legs": [
+        {
+          "mode": "push",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            true,
+            true
+          ],
+          "truncated": null
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "limited-to-nothing-and-says-false",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            false
+          ],
+          "truncated": false
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "limited-to-nothing-and-announced",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            false
+          ],
+          "truncated": true
+        }
+      ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "only-the-stream-is-silent-about-it",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            true
+          ],
+          "truncated": true
+        },
+        {
+          "mode": "push",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            true
+          ],
+          "truncated": null
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "every-event-came-back",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            true,
+            true,
+            true
+          ],
+          "truncated": false
+        }
+      ]
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "no-replay-for-this-type",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": false,
+          "answered": true,
+          "returned": [],
+          "truncated": false
+        }
+      ]
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "one-event-missing-from-the-middle",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            true,
+            false,
+            true
+          ],
+          "truncated": false
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-event-to-replay",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [],
+          "truncated": false
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "replay-not-answered",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": false,
+          "returned": [
+            false
+          ],
+          "truncated": null
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-mode-could-be-tried",
+      "observation": {
+        "legs": []
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

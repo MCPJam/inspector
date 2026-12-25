@@ -4,16 +4,26 @@
  * Wherever `conformance-events-enabled` is on they replace the original checks
  * in `types.ts`; nothing runs both sets at once.
  *
- * No rule check is registered yet. Each batch adds its checks to
- * `EVENTS_RULE_CHECKS`, in id order.
+ * Each batch adds its checks to `EVENTS_RULE_CHECKS`, in id order.
  */
 import { conformanceEventsEnabled } from "./flag.js";
+import { events1 } from "./rules/events-1.js";
+import { events2 } from "./rules/events-2.js";
+import { events3 } from "./rules/events-3.js";
+import { events4 } from "./rules/events-4.js";
+import { events5 } from "./rules/events-5.js";
 import type { EventsRuleCheck, EventsRuleCheckId } from "./rules/types.js";
 import { EVENTS_CHECK_IDS, type EventsCheckId } from "./types.js";
 
 export type { EventsRuleCheckId };
 
-export const EVENTS_RULE_CHECKS: readonly EventsRuleCheck[] = [];
+export const EVENTS_RULE_CHECKS: readonly EventsRuleCheck[] = [
+  events1,
+  events2,
+  events3,
+  events4,
+  events5,
+];
 
 export const EVENTS_RULE_CHECK_IDS: readonly EventsRuleCheckId[] =
   EVENTS_RULE_CHECKS.map((check) => check.id);
