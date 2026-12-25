@@ -17,6 +17,8 @@ import {
   isAgentRequestPath,
 } from "../utils/agent-failure-capture.js";
 import { recordV1Usage } from "../utils/v1-usage-event.js";
+import { requestRefusesAnalytics } from "../utils/analytics-consent.js";
+import { noteRuntimeMetricsRefusal } from "../utils/harness/local/runtime-metrics.js";
 
 /**
  * Whether the server sent a failure on this request to Sentry: `1` or `0`.
@@ -141,6 +143,10 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
   if (isHealthPath(c.req.path)) {
     return next();
   }
+
+  // Local runtime events outlive the request that named their actor, so a
+  // later refusal has to reach them from whichever request carries it first.
+  if (requestRefusesAnalytics(c)) noteRuntimeMetricsRefusal();
 
   const startedAt = Date.now();
   const userAgent = sanitizeUserAgent(c.req.header("user-agent"));

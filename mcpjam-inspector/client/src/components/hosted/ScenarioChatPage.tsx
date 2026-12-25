@@ -8,6 +8,7 @@ import { Loader2, Link2Off, ShieldX } from "lucide-react";
 import { DetailBackLink } from "@/components/shared/detail-page-header";
 import { toast } from "@/lib/toast";
 import { Button } from "@mcpjam/design-system/button";
+import { AnalyticsConsentFooter } from "@/components/legal/AnalyticsConsent";
 import { ScenarioPlaygroundChat } from "@/components/hosted/ScenarioPlaygroundChat";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
@@ -1728,6 +1729,7 @@ export function ScenarioChatPage({
                     </ScenarioLegacyHeader>
 
                     {renderContent()}
+                    <AnalyticsConsentFooter />
                   </ScenarioPageLayout>
                 </WebManagedServersProvider>
               </ScenarioSurfaceProvider>

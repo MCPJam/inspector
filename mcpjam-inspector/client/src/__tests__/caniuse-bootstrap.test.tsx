@@ -2,19 +2,26 @@ import { act, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 const reportCaught = vi.hoisted(() => vi.fn());
 const capabilityPage = vi.hoisted(() => vi.fn());
+const posthogInit = vi.hoisted(() => vi.fn());
+const loadedSdk = () => ({
+  __loaded: true,
+  has_opted_out_capturing: () => false,
+});
+
+// Analytics starts after the page renders. A test that ends first would leave
+// its imports to load the next test's mocks.
+const analyticsStarted = () =>
+  vi.waitFor(() => expect(posthogInit).toHaveBeenCalled());
 
 beforeEach(() => {
   vi.resetModules();
   reportCaught.mockReset();
   capabilityPage.mockReset();
+  posthogInit.mockReset().mockImplementation(loadedSdk);
   document.body.innerHTML = '<div id="root"></div>';
   vi.doMock("../lib/sentry", () => ({ initSentry: vi.fn() }));
   vi.doMock("../lib/error-reporting", () => ({ reportCaught }));
-  vi.doMock("posthog-js", () => ({
-    default: {
-      init: () => ({ __loaded: true, has_opted_out_capturing: () => false }),
-    },
-  }));
+  vi.doMock("posthog-js", () => ({ default: { init: posthogInit } }));
   vi.doMock("../lib/posthog-bundled-extensions", () => ({
     preloadPosthogBundledExtensions: vi.fn(async () => {}),
   }));
@@ -71,6 +78,7 @@ it("renders the capability page with its slug", async () => {
   });
   expect(await screen.findByText("Capability page")).toBeTruthy();
   expect(capabilityPage).toHaveBeenCalledWith("elicitation");
+  await analyticsStarted();
 });
 
 it("reports a crashing page and shows the error fallback", async () => {
@@ -86,7 +94,39 @@ it("reports a crashing page and shows the error fallback", async () => {
       expect.objectContaining({ message: "compare crashed" }),
       expect.objectContaining({ source: "react_boundary:caniuse" }),
     );
+    await analyticsStarted();
   } finally {
     logged.mockRestore();
   }
+});
+
+it("clears stale consent before PostHog starts and offers the consent controls", async () => {
+  const order: string[] = [];
+  posthogInit.mockImplementation(() => {
+    order.push("init");
+    return loadedSdk();
+  });
+  vi.doMock("../lib/PosthogUtils", () => ({
+    getPostHogKey: () => "phc_test",
+    getPostHogOptions: () => ({}),
+    isPostHogDisabled: false,
+  }));
+  const prepareAnalyticsConsentStorage = vi.fn(() => order.push("prepare"));
+  // The page services import session privacy, which subscribes to consent.
+  vi.doMock("../lib/analytics-consent", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../lib/analytics-consent")>()),
+    prepareAnalyticsConsentStorage,
+  }));
+  vi.doMock("../components/legal/StandaloneAnalyticsConsent", () => ({
+    StandaloneAnalyticsConsent: (props: { client: unknown }) => (
+      <p>{props.client ? "Consent controls" : "No client"}</p>
+    ),
+  }));
+  window.history.replaceState({}, "", "/capabilities/elicitation");
+  await act(async () => {
+    await import("../caniuse-bootstrap");
+  });
+  expect(await screen.findByText("Consent controls")).toBeTruthy();
+  expect(prepareAnalyticsConsentStorage).toHaveBeenCalledWith("phc_test");
+  expect(order).toEqual(["prepare", "init"]);
 });
