@@ -788,6 +788,13 @@ export function toMCPServerConfig(
     xaaPolicy?: XaaEnterprisePolicy;
   }
 ): MCPServerConfig {
+  if (authResult.oauthUnavailableReason === "account_choice_required") {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Choose an account in Connected accounts and try again."
+    );
+  }
   const { serverConfig } = authResult;
   const timeout = options?.timeoutMs ?? serverConfig.timeout;
   const baseClientCapabilities =

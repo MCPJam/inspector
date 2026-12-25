@@ -157,6 +157,19 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
     vi.unstubAllGlobals();
   });
 
+  it("requires a choice before using a server with no default", () => {
+    expect(() =>
+      toMCPServerConfig({
+        ...httpHostedOAuthAuth,
+        oauthUnavailableReason: "account_choice_required",
+      }),
+    ).toThrow(expect.objectContaining({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: expect.stringContaining("Choose an account"),
+    }));
+  });
+
   it("attaches onUnauthorized for hosted-OAuth HTTP servers when refreshContext is supplied", () => {
     const config: any = toMCPServerConfig(httpHostedOAuthAuth, {
       refreshContext: {

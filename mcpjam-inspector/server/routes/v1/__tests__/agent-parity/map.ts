@@ -78,6 +78,8 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "servers:setAccountSharing":
+    "Only a project admin in Inspector can consent to sharing a sign-in or allowing local token delivery.",
   "conformanceTaskProgress:load":
     "Only the owner can restore a checkpoint from an active Tasks run started in Inspector.",
   "conformanceTaskProgress:save":
@@ -194,4 +196,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 313;
+export const BACKLOG_MAX = 311;

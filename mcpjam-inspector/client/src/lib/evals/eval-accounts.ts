@@ -1,3 +1,5 @@
+import type { OAuthConnection } from "@/shared/oauth-connections";
+
 /**
  * Which accounts an eval suite runs with, as the backend's
  * `testSuiteAccountSelections:getSuiteAccountsView` answers for the person
@@ -5,6 +7,7 @@
  */
 export type SuiteAccount = {
   connectionId: string;
+  access?: OAuthConnection["access"];
   name: string;
   isDefault: boolean;
   needsReauth: boolean;
@@ -14,8 +17,8 @@ export type SharedEvalAccountSelection = { serverId: string; connectionId: strin
 
 /**
  * `accounts`: the person's own accounts, one or more of which they choose.
- * `shared`: the project's accounts on a server shared with the project, which
- * each member chooses among the same way. `xaa`: a simulated identity.
+ * `shared`: the member's accounts alongside shared accounts.
+ * `xaa`: a simulated identity.
  * `none`: nothing to choose, so the server is not listed.
  */
 export type SuiteAccountsMode = "accounts" | "shared" | "xaa" | "none";
@@ -46,14 +49,11 @@ export function choosesAccounts(server: SuiteAccountsServer): boolean {
   return server.mode === "accounts" || server.mode === "shared";
 }
 
-/**
- * Whether a run can pick among this server's accounts: more than one, or a
- * saved suite default that was removed and needs replacing.
- */
-export function hasAccountChoice(server: SuiteAccountsServer): boolean {
-  if (server.accounts.length > 1) return true;
-  const saved = server.suiteConnectionId;
-  return Boolean(saved && !server.accounts.some((a) => a.connectionId === saved));
+/** Older shared servers list project accounts without an access field. */
+export function sharedAccounts(server: SuiteAccountsServer) {
+  return server.mode === "shared"
+    ? server.accounts.filter((account) => account.access !== "personal")
+    : [];
 }
 
 export const SUITE_ACCOUNTS_VIEW_QUERY =
@@ -67,13 +67,18 @@ export const SET_SUITE_ACCOUNT_SELECTION_MUTATION =
  * reported by {@link chosenAccountProblems} instead.
  */
 export function checkedAccountIds(server: SuiteAccountsServer): string[] {
-  if (server.managed && server.suiteConnectionId) return [server.suiteConnectionId];
+  if (server.managed && server.suiteConnectionId) {
+    // An unshared sign-in can still be in the owner's personal list.
+    const saved = server.suiteConnectionId;
+    return sharedAccounts(server).some((a) => a.connectionId === saved)
+      ? [saved]
+      : [];
+  }
   if (server.chosen?.length) {
     const listed = new Set(server.accounts.map((a) => a.connectionId));
     return server.chosen.filter((id) => listed.has(id));
   }
-  const fallback =
-    server.accounts.find((account) => account.isDefault) ?? server.accounts[0];
+  const fallback = server.accounts.find((account) => account.isDefault);
   return fallback ? [fallback.connectionId] : [];
 }
 
@@ -126,7 +131,7 @@ export function chosenAccountProblems(
 export type RunsAsEntry = {
   serverId: string;
   serverName: string;
-  accounts: Array<{ name: string; needsReauth: boolean }>;
+  accounts: Pick<SuiteAccount, "name" | "needsReauth" | "access">[];
 };
 
 /**
@@ -138,12 +143,11 @@ export function runsAsEntries(
   serverName: (serverId: string) => string,
 ): RunsAsEntry[] {
   return view.servers.flatMap((server) => {
-    // One account leaves nothing to choose, so there is nothing to say.
-    if (!choosesAccounts(server) || server.accounts.length === 1) return [];
+    if (!choosesAccounts(server) || (!server.managed && server.accounts.length === 1)) return [];
     const checked = new Set(checkedAccountIds(server));
     const accounts = server.accounts
       .filter((account) => checked.has(account.connectionId))
-      .map(({ name, needsReauth }) => ({ name, needsReauth }));
+      .map(({ name, needsReauth, access }) => ({ name, needsReauth, access }));
     return accounts.length
       ? [{ serverId: server.serverId, serverName: serverName(server.serverId), accounts }]
       : [];

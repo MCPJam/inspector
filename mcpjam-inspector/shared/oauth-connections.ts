@@ -9,6 +9,9 @@ export const MAX_LIVE_ACCOUNTS_PER_SERVER = 16;
 export const MAX_ACCOUNT_ROWS_PER_SERVER = MAX_LIVE_ACCOUNTS_PER_SERVER * 2;
 export interface OAuthConnection {
   connectionId: string;
+  access?: "personal" | "sharedByYou" | "shared" | "project";
+  canShare?: boolean;
+  localDeliveryAllowed?: boolean;
   /**
    * The N in "Account N", stored when the account was connected, so a default
    * switch or a removal never renames the others. Absent from older backends.
@@ -23,12 +26,26 @@ export interface OAuthConnection {
     capturedAt?: number;
   };
   isDefault: boolean;
+  /** Used until the account list changes or the member saves a preference. */
+  automaticDefault?: boolean;
   needsReauth?: boolean;
   authorizedAt?: number;
   expiresAt?: number;
   /** A shared or API-uploaded account, whose tokens are never revealed. */
   hostedOnly?: boolean;
 }
+export function connectionAccessLabel(access: OAuthConnection["access"]) {
+  switch (access) {
+    case "personal":
+      return "Personal";
+    case "sharedByYou":
+      return "Shared by you";
+    case "shared":
+    case "project":
+      return "Shared with project";
+  }
+}
+
 export interface AuthorizedOAuthConnection extends OAuthConnection {
   /**
    * The backend's name for the account when it was asked for an account set:

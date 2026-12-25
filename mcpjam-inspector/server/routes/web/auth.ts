@@ -638,6 +638,7 @@ export type ConvexBatchAuthorizeFailure = {
  * dispatch is a silent regression.
  */
 export type ConvexOAuthUnavailableReason =
+  | "account_choice_required"
   /** The token expired and the authorization server issued no refresh token. */
   | "refresh_token_unavailable"
   /** The authorization server rejected the refresh, so the backend cleared the credential. */
@@ -2135,6 +2136,13 @@ export async function createAuthorizedManager(
         serverNamesById,
         auth.serverConfig,
       );
+      if (auth.oauthUnavailableReason === "account_choice_required") {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          `Choose an account for ${displayServerName} in Connected accounts and try again.`,
+        );
+      }
       const effectiveAuth = resolveEffectiveAuthMethod(
         auth.serverConfig,
         options?.xaaPolicy,
