@@ -29,7 +29,7 @@ describe("SignInSharingControl", () => {
     const dialog = screen.getByRole("alertdialog");
     expect(dialog).toHaveAccessibleName("Share Support with this project?");
     expect(dialog).toHaveTextContent("All project members");
-    expect(dialog).toHaveTextContent("Local runs stay off");
+    expect(dialog).toHaveTextContent("Its token stays in MCPJam");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onChange).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledOnce();
@@ -38,8 +38,6 @@ describe("SignInSharingControl", () => {
   it.each([
     ["share", "Share with project", /save it in evals/],
     ["unshare", "Stop sharing", /You keep your account/],
-    ["allowLocal", "Allow local runs", /Tokens already sent can still work until they expire/],
-    ["denyLocal", "Stop local runs", /Tokens already sent/],
   ] as const)("confirms %s separately", async (operation, label, notice) => {
     const user = userEvent.setup();
     const { onChange, onClose } = mount(operation);

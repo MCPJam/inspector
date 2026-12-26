@@ -22,7 +22,7 @@ import { useCredentialExportPolicy } from "@/hooks/useCredentialExportPolicy";
 export const CREDENTIAL_EXPORT_TOGGLE_LABEL = "Allow credential export";
 
 const ON_DESCRIPTION =
-  "Members' local apps, the CLI and sandboxes can receive saved OAuth tokens, API keys and secrets, and people who manage them can reveal them in the browser. Shared sign-ins also need Allow local runs on their server.";
+  "Members' local apps, the CLI and sandboxes can receive saved OAuth tokens, API keys and secrets, and people who manage them can reveal them in the browser. Shared accounts stay in MCPJam.";
 const OFF_DESCRIPTION =
   "Only MCPJam-hosted connections can use saved OAuth tokens, API keys and secrets. Local apps, the CLI, sandboxes and browser reveals are refused.";
 const DELIVERED_NOTE =

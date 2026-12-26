@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { pointAtSharedProxy } from "../../../utils/shared-sign-in-proxy.js";
 import { Hono } from "hono";
 import servers from "../servers.js";
 import { rpcLogBus } from "../../../services/rpc-log-bus";
@@ -149,6 +150,21 @@ describe("GET /api/mcp/servers", () => {
       args: ["server.js"],
       hasEnv: true,
     });
+  });
+
+  it("lists the server's own address for a shared sign-in, never the proxy's", async () => {
+    const url = "https://mcp.example.com/mcp";
+    const config = pointAtSharedProxy(
+      { url },
+      { projectId: "p", serverId: "s", serverName: "S", connectionId: "a" },
+      "bearer",
+    );
+    expect(config.url).not.toBe(url);
+    mcpClientManager.getServerSummaries.mockReturnValue([
+      { id: "shared-server", status: "connected", config },
+    ]);
+    const res = await app.request("/api/mcp/servers");
+    expect((await res.json()).servers[0].config.url).toBe(url);
   });
 
   it("returns empty list when no servers configured", async () => {

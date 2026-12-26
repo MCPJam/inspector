@@ -30,13 +30,8 @@ Project admins can share individual accounts. Members can choose a shared accoun
   </Step>
   <Step title="Share with the project">
     Open that account’s menu and select **Share with project**. Confirm to
-    let everyone in the project use it in hosted runs and save it in evals.
-    Only you can replace its credentials.
-  </Step>
-  <Step title="Choose whether to allow local runs">
-    Shared accounts start as **Hosted only**. To let members use this account
-    locally, choose **Allow local runs** from its menu. Your organization
-    must also allow credential export.
+    let everyone in the project use it in hosted runs and in their local apps,
+    and save it in evals. Only you can replace its credentials.
   </Step>
 </Steps>
 
@@ -71,9 +66,11 @@ A case’s pinned account takes priority over a one-time run choice, which takes
 
 ## Run locally
 
-Only the project admin who owns a shared personal account can allow local runs for it. Any project admin can allow local runs for a project-owned account.
+Project members can use a shared account in their local Inspector as soon as it is shared. Their Inspector sends each request to MCPJam, which adds the account's token and passes the request to the server. The token never reaches a teammate's computer. An older Inspector asks to be updated.
 
-Local Inspector 3.22.0 or later can receive the access token when local runs are enabled for that account and the organization permits credential export. Refresh tokens and client secrets stay in MCPJam. See [`cloud server-accounts set`](/cli/reference#cloud-server-accounts-set) for what local delivery hands out and how to stop it.
+MCPJam must be able to reach the server, so a shared account can't be used locally for a server on `localhost` or a private network. Conformance and readiness checks of a shared account run in MCPJam-hosted runs only.
+
+An account's owner still connects directly from their own local Inspector, with their own token. See [`cloud server-accounts set`](/cli/reference#cloud-server-accounts-set) for uploaded accounts.
 
 ## What each run records
 
@@ -124,9 +121,9 @@ MCPJam asks the profile tool when a shared or uploaded account connects, in the 
 ## Security controls
 
 - **No browser reveals.** The token of a shared or uploaded account can't be revealed in the browser or sent to a sandbox.
-- **Stop local runs.** Choose this from the account’s menu to stop future deliveries. Tokens already sent can work until they expire.
-- **Allow credential export.** Organization owners and admins can turn it off under **Organization settings → Security**. MCPJam-hosted connections keep working, and local apps, the CLI, sandboxes and browser reveals are refused. It covers every saved credential in the organization, not only test accounts. Members can view the setting but can't change it.
+- **Stop sharing.** Choose this from the account’s menu to end teammates' access, in hosted runs and in local apps. If you previously enabled **Allow local runs**, tokens already sent to local apps may still work until they expire or you revoke them with the provider.
+- **Allow credential export.** Organization owners and admins can turn it off under **Organization settings → Security**. MCPJam-hosted connections keep working, and local apps, the CLI, sandboxes and browser reveals are refused. It covers every saved credential in the organization, not only test accounts. Shared accounts keep working in local apps, because their tokens stay in MCPJam. Members can view the setting but can't change it.
 
-Turning either switch off stops new deliveries only. A token already delivered keeps working until it expires, and API keys or secrets already sent keep working until you rotate them.
+Turning it off stops new deliveries only. A token already delivered keeps working until it expires, and API keys or secrets already sent keep working until you rotate them.
 
-The organization audit log records each delivery of a shared or uploaded account's token, each refusal, and each change to **Allow credential export**. Whether you can view the audit log depends on your plan.
+The organization audit log records each delivery of an uploaded account's token, each refusal, and each change to **Allow credential export**. Whether you can view the audit log depends on your plan.

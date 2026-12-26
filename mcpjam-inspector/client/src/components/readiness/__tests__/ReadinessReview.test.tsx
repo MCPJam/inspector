@@ -23,6 +23,10 @@ import {
   submissionView,
 } from "./readiness-fixtures";
 
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  CHECKING_ACCESS: "Checking account access…",
+  useSharedAccountCheckBlock: () => undefined,
+}));
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: () => true,
 }));

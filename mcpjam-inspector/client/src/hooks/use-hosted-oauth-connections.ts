@@ -23,7 +23,6 @@ export function useHostedOAuthConnections(
     key: string;
     connections: OAuthConnection[];
     shared: boolean;
-    localDeliveryAllowed: boolean;
   }>();
   const [error, setError] = useState<string>();
   // Counts lists that have landed, whether they succeeded or failed, so a
@@ -72,7 +71,6 @@ export function useHostedOAuthConnections(
     // Until the list answers, a server counts as shared, which hides adding
     // an account that the server's mode may not allow.
     shared: current?.shared ?? true,
-    localDeliveryAllowed: current?.localDeliveryAllowed ?? false,
     loaded: current !== undefined,
     landed,
     error,

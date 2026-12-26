@@ -2039,7 +2039,7 @@ describe("web auth manager batching", () => {
       expect(init?.headers).toEqual({
         "Content-Type": "application/json",
         Authorization: "Bearer bearer-token",
-        "x-mcpjam-delivery-contract": "1",
+        "x-mcpjam-delivery-contract": "2",
       });
       expect(JSON.parse(init?.body as string)).toEqual({
         projectId: "project-1",

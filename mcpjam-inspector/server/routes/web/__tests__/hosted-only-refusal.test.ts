@@ -69,18 +69,18 @@ describe("an export refusal names the rule that refused", () => {
   it("keeps the backend's own sentence and cause when it sends them", async () => {
     stubAuthorize({
       oauthUnavailablePolicy: "hostedOnlyAccount",
-      oauthUnavailableCause: "not_acknowledged",
+      oauthUnavailableCause: "client_upgrade_required",
       oauthUnavailableMessage:
-        "Local runs aren't allowed yet for this server's shared sign-in. Ask a project admin to turn on Allow local runs in the server's sharing settings.",
+        "Update MCPJam to use this account locally.",
     });
     const error = await refusal();
     expect(error.message).toBe(
-      "Local runs aren't allowed yet for this server's shared sign-in. Ask a project admin to turn on Allow local runs in the server's sharing settings.",
+      "Update MCPJam to use this account locally.",
     );
     expect(error.details).toMatchObject({
       exportDenied: true,
       policy: "hostedOnlyAccount",
-      cause: "not_acknowledged",
+      cause: "client_upgrade_required",
     });
   });
 

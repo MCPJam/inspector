@@ -11,7 +11,6 @@ export interface OAuthConnection {
   connectionId: string;
   access?: "personal" | "sharedByYou" | "shared" | "project";
   canShare?: boolean;
-  localDeliveryAllowed?: boolean;
   /**
    * The N in "Account N", stored when the account was connected, so a default
    * switch or a removal never renames the others. Absent from older backends.
@@ -60,6 +59,12 @@ export interface AuthorizedOAuthConnection extends OAuthConnection {
   /** Absent: the person's own sign-in. */
   accountKind?: "shared" | "uploaded";
   accountUploaded?: boolean;
+  /**
+   * Sent to a local app in place of `accessToken`: the token stays in MCPJam,
+   * and the app connects through the hosted app. Decided per account: one
+   * server can hold the person's own sign-in next to a teammate's shared one.
+   */
+  delivery?: "hosted_proxy";
   unavailableReason?: string;
   /**
    * Built by the Inspector from the authorize result's default credential, not
