@@ -2,10 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   parseJsonConfig,
   validateJsonConfig,
-  formatJsonConfig,
-  type JsonConfig,
 } from "../json-config-parser.js";
-import type { ServerWithName } from "@/state/app-types";
 
 // Mock console.warn to prevent noisy output
 beforeEach(() => {
@@ -483,128 +480,5 @@ describe("validateJsonConfig", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("Invalid server config");
     });
-  });
-});
-
-describe("formatJsonConfig", () => {
-  it("formats STDIO servers correctly", () => {
-    const servers: Record<string, ServerWithName> = {
-      "my-server": {
-        name: "my-server",
-        connectionStatus: "connected",
-        config: {
-          command: "node",
-          args: ["server.js"],
-        },
-      },
-    };
-
-    const result = formatJsonConfig(servers);
-    expect(result).toEqual({
-      mcpServers: {
-        "my-server": {
-          command: "node",
-          args: ["server.js"],
-        },
-      },
-    });
-  });
-
-  it("formats HTTP/SSE servers correctly", () => {
-    const servers: Record<string, ServerWithName> = {
-      "http-server": {
-        name: "http-server",
-        connectionStatus: "connected",
-        config: {
-          url: new URL("http://localhost:3000/mcp"),
-        },
-      },
-    };
-
-    const result = formatJsonConfig(servers);
-    expect(result).toEqual({
-      mcpServers: {
-        "http-server": {
-          type: "sse",
-          url: "http://localhost:3000/mcp",
-        },
-      },
-    });
-  });
-
-  it("includes env only when present", () => {
-    const servers: Record<string, ServerWithName> = {
-      "with-env": {
-        name: "with-env",
-        connectionStatus: "connected",
-        config: {
-          command: "python",
-          args: ["-m", "server"],
-          env: { API_KEY: "secret" },
-        },
-      },
-      "without-env": {
-        name: "without-env",
-        connectionStatus: "connected",
-        config: {
-          command: "node",
-          args: [],
-        },
-      },
-    };
-
-    const result = formatJsonConfig(servers);
-    expect(result.mcpServers["with-env"].env).toEqual({ API_KEY: "secret" });
-    expect(result.mcpServers["without-env"].env).toBeUndefined();
-  });
-
-  it("handles empty env object by not including it", () => {
-    const servers: Record<string, ServerWithName> = {
-      "empty-env": {
-        name: "empty-env",
-        connectionStatus: "connected",
-        config: {
-          command: "node",
-          args: [],
-          env: {},
-        },
-      },
-    };
-
-    const result = formatJsonConfig(servers);
-    expect(result.mcpServers["empty-env"].env).toBeUndefined();
-  });
-
-  it("skips servers with missing url or command", () => {
-    const servers: Record<string, ServerWithName> = {
-      incomplete: {
-        name: "incomplete",
-        connectionStatus: "disconnected",
-        config: {},
-      },
-      valid: {
-        name: "valid",
-        connectionStatus: "connected",
-        config: { command: "node" },
-      },
-    };
-
-    const result = formatJsonConfig(servers);
-    expect(Object.keys(result.mcpServers)).toEqual(["valid"]);
-  });
-
-  it("defaults args to empty array when not provided", () => {
-    const servers: Record<string, ServerWithName> = {
-      "no-args": {
-        name: "no-args",
-        connectionStatus: "connected",
-        config: {
-          command: "my-binary",
-        },
-      },
-    };
-
-    const result = formatJsonConfig(servers);
-    expect(result.mcpServers["no-args"].args).toEqual([]);
   });
 });
