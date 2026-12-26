@@ -85,13 +85,16 @@ export function hostedCredentialDeliveryHeaders(
  * shared and uploaded accounts to local releases without it, because older
  * ones leak them (the server list, replay configs, tunnels). It is not
  * authentication: it only keeps those releases from receiving the tokens.
+ *
+ * Version 2 adds that this release can use a shared account through the hosted
+ * app (`utils/shared-sign-in-proxy.ts`), so the backend can keep that token.
  */
 export const DELIVERY_CONTRACT_HEADER = "x-mcpjam-delivery-contract";
 
 export function deliveryContractHeaders(
   hosted: boolean,
 ): Record<string, string> {
-  return hosted ? {} : { [DELIVERY_CONTRACT_HEADER]: "1" };
+  return hosted ? {} : { [DELIVERY_CONTRACT_HEADER]: "2" };
 }
 
 /**

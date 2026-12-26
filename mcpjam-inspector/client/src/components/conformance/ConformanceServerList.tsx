@@ -23,6 +23,8 @@ import type { ProtocolVersionPin } from "@/hooks/use-conformance-run";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import { isHttpServer } from "@/hooks/conformance-suite-state";
 import { useConformanceProtocolConnection } from "@/hooks/use-conformance-protocol-connection";
+import { useSharedAccountCheckBlock } from "@/hooks/use-shared-account-check-block";
+import { BlockedButtonTooltip } from "@/components/shared/BlockedButtonTooltip";
 import { useArtifactQuery } from "@/lib/artifact-query";
 import { type ConformanceRunListItem } from "./ConformanceHistory";
 import { RunResultRing } from "./RunResultRing";
@@ -142,6 +144,10 @@ function ServerCard({
   starting: boolean;
 }) {
   const serverName = server.name;
+  const blocked = useSharedAccountCheckBlock(
+    latestRun.projectId,
+    latestRun.serverId,
+  );
   const [selection, setSelection] = useState<McpProtocolVersion | null>(null);
   const latestVersion = latestRun.protocolVersion;
   const selectedVersion = selection ?? latestVersion;
@@ -325,33 +331,36 @@ function ServerCard({
               View last run
             </Button>
           )}
-          <Button
-            size="sm"
-            disabled={
-              disabled ||
-              starting ||
-              loading ||
-              connection.checking ||
-              unsupported
-            }
-            onClick={handleRun}
-            aria-label={
-              starting ? `Starting ${serverName}` : `${runLabel} ${serverName}`
-            }
-            aria-busy={starting || connection.checking || undefined}
-          >
-            {starting ? (
-              <>
-                <Loader2
-                  className="mr-1.5 h-3.5 w-3.5 animate-spin"
-                  aria-hidden
-                />
-                Starting...
-              </>
-            ) : (
-              connection.checking ? "Checking version..." : runLabel
-            )}
-          </Button>
+          <BlockedButtonTooltip reason={blocked}>
+            <Button
+              size="sm"
+              disabled={
+                disabled ||
+                !!blocked ||
+                starting ||
+                loading ||
+                connection.checking ||
+                unsupported
+              }
+              onClick={handleRun}
+              aria-label={
+                starting ? `Starting ${serverName}` : `${runLabel} ${serverName}`
+              }
+              aria-busy={starting || connection.checking || undefined}
+            >
+              {starting ? (
+                <>
+                  <Loader2
+                    className="mr-1.5 h-3.5 w-3.5 animate-spin"
+                    aria-hidden
+                  />
+                  Starting...
+                </>
+              ) : (
+                connection.checking ? "Checking version..." : runLabel
+              )}
+            </Button>
+          </BlockedButtonTooltip>
         </div>
       </div>
     </li>

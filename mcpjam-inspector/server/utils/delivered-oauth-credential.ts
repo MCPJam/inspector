@@ -25,6 +25,7 @@ import {
 import { hostedMcpBaseFetch } from "./hosted-mcp-base-fetch.js";
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
 import { logger } from "./logger.js";
+import { isSharedProxyConnection } from "./shared-sign-in-proxy.js";
 
 type DeliveredFields = Pick<
   HttpServerConfig,
@@ -263,6 +264,8 @@ export async function refuseMovedDeliveredToken(
   target: Target,
 ): Promise<WebRouteError | undefined> {
   if (resolved.config.credentialSource !== "mcpjam-backend") return undefined;
+  // No token was delivered: the hosted app holds the shared one.
+  if (isSharedProxyConnection(resolved.config)) return undefined;
   const refusal = deliveredTokenMoved(
     manager.getServerConfig(key),
     resolved.config,

@@ -56,6 +56,7 @@ import {
   redactHostedDoctorTransportDetail,
 } from "../../utils/hosted-doctor-redaction.js";
 import { projectHostedConnectFailureLogs } from "../../utils/hosted-connect-failure.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import { ErrorCode, WebRouteError } from "./errors.js";
 import { resolveEffectiveAuthMethod } from "../../utils/effective-auth.js";
 
@@ -395,6 +396,8 @@ export async function runHostedDoctor(
     }
   );
 
+  // The doctor probes the server's own address, which the proxy can't stand in for.
+  assertCheckable(auth);
   // The same rule as the connect builder: a reason the backend gave for
   // withholding the saved token is not something the body's token answers.
   const config = toHttpConfig(

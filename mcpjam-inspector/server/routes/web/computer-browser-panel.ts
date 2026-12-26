@@ -1,3 +1,4 @@
+import { desktopViewer, viewerInfo, type DesktopViewer } from "../../services/browserd/desktop-viewer.js";
 /**
  * Browser Panel data plane (`/api/web/computers/browser/*`).
  *
@@ -122,7 +123,7 @@ type Claims = ComputerBrowserClaims;
 
 type AuthFailure = { status: 401 | 503; error: string };
 type AuthResult =
-  | { ok: true; claims: Claims; status: ComputerSandboxInfo["status"] }
+  | { ok: true; claims: Claims; viewer?: DesktopViewer; status: ComputerSandboxInfo["status"] }
   | ({ ok: false } & AuthFailure);
 
 /** Deps seam so the route is testable without E2B or a live Convex. */
@@ -191,7 +192,7 @@ export function createComputerBrowserPanelRoutes(
   deps: BrowserPanelDeps = {},
 ): Hono {
   const verifyToken = deps.verifyToken ?? verifyComputerBrowserToken;
-  const sandboxInfo = deps.sandboxInfo ?? getComputerSandboxInfo;
+  const sandboxInfo = deps.sandboxInfo ?? viewerInfo;
   const lookupSession = deps.lookupSession ?? lookupBrowserSession;
   const touchSession = deps.touchSession ?? touchBrowserSession;
   const touchActivity = deps.touchActivity ?? touchComputerActivity;
@@ -216,7 +217,7 @@ export function createComputerBrowserPanelRoutes(
       }));
 
   /** Verify the token and re-check live ownership of the named browser box. */
-  async function authorize(c: Context): Promise<AuthResult> {
+  async function authorize(c: Context, allowViewer = false): Promise<AuthResult> {
     if (!configured()) {
       return {
         ok: false,
@@ -233,7 +234,7 @@ export function createComputerBrowserPanelRoutes(
       error: "Invalid or expired browser token.",
     };
     if (!claims) return unauthorized;
-    const info = await sandboxInfo(browserTarget(claims));
+    const info = await sandboxInfo({ ...browserTarget(claims), browserSessionId: claims.sessionId });
     if (!info.ok) {
       return {
         ok: false,
@@ -246,6 +247,14 @@ export function createComputerBrowserPanelRoutes(
       info.value.projectId !== claims.projectId
     ) {
       return unauthorized;
+    }
+    if (info.value.provider === "agent-sandbox") {
+      if (!allowViewer || info.value.browserSessionId !== claims.sessionId || !claims.computerId ||
+          info.value.computerId !== claims.computerId) return unauthorized;
+      const viewer = desktopViewer(info.value);
+      if (!viewer)
+        return { ok: false, status: 503, error: "Desktop unavailable" };
+      return { ok: true, claims, viewer, status: info.value.status };
     }
     // The status rides along: `ensure=1` needs it to decide whether the box has
     // to be woken, and re-reading it would be a second control-plane round trip
@@ -371,13 +380,22 @@ export function createComputerBrowserPanelRoutes(
   });
 
   app.get("/session", async (c) => {
-    const auth = await authorize(c);
+    const auth = await authorize(c, true);
     if (!auth.ok) return c.json({ ok: false, error: auth.error }, auth.status);
     const { userId } = auth.claims;
     const target = browserTarget(auth.claims);
     const id = targetId(auth.claims);
 
     try {
+      if (auth.viewer) {
+        const status = await (await auth.viewer.client()).status();
+        if (status.kind !== "ok") return c.json({ ok: false, error: "browser_unavailable" }, 503);
+        return c.json({
+          ok: true, computerId: auth.claims.computerId, bootId: status.bootId,
+          sessionId: status.bootId, contextMode: "persistent", viewOnly: true, desktopControl: true,
+          lease: { state: "unknown" }, yours: false, asleep: false,
+        });
+      }
       const ensure = c.req.query("ensure") === "1";
       if (ensure && "sandboxRowId" in target) {
         const woke = await wakeSandbox({
@@ -923,12 +941,13 @@ export function createComputerBrowserPanelRoutes(
   });
 
   app.post("/keepalive", async (c) => {
-    const auth = await authorize(c);
+    const auth = await authorize(c, true);
     if (!auth.ok) return c.json({ ok: false, error: auth.error }, auth.status);
     const target = browserTarget(auth.claims);
     const id = targetId(auth.claims);
 
     try {
+      if (auth.viewer) return c.json({ ok: true, counted: false });
       const session = await currentSession(target, auth.claims.sessionId);
       if (!session) {
         return c.json({ ok: false, error: "no_browser_session" }, 409);
@@ -963,10 +982,14 @@ export function createComputerBrowserPanelRoutes(
   });
 
   app.post("/profile/export", async (c) => {
-    const auth = await authorize(c);
+    const auth = await authorize(c, true);
     if (!auth.ok) return c.json({ ok: false, error: auth.error }, auth.status);
     const target = browserTarget(auth.claims);
     try {
+      if (auth.viewer) {
+        const client = await auth.viewer.client("cdp");
+        return browserProfileArchiveResponse(await client.exportProfile(), auth.claims.sessionId);
+      }
       const session = await currentSession(target, auth.claims.sessionId);
       if (!session) {
         return c.json({ ok: false, error: "no_browser_session" }, 409);
@@ -1019,7 +1042,7 @@ export function createComputerBrowserPanelRoutes(
    * must not hold a metered box awake.
    */
   app.get("/page-tools", async (c) => {
-    const auth = await authorize(c);
+    const auth = await authorize(c, true);
     if (!auth.ok) return c.json({ ok: false, error: auth.error }, auth.status);
     const { userId } = auth.claims;
     const target = browserTarget(auth.claims);
@@ -1027,6 +1050,17 @@ export function createComputerBrowserPanelRoutes(
     const tabId = c.req.query("tabId");
 
     try {
+      if (auth.viewer) {
+        const client = await auth.viewer.client();
+        const status = await client.status();
+        if (status.kind !== "ok") return c.json({ ok: false, error: "unreachable" }, 502);
+        const outcome = await client.sendCommand(
+          webmcpToolsObserveCommand({ source: "inspector", ...(tabId ? { tabId } : {}) }),
+          status.bootId,
+        );
+        const mapped = pageToolsFromCommandResponse(outcome);
+        return c.json(mapped.body.ok ? { ...mapped.body, viewOnly: true } : mapped.body, mapped.status);
+      }
       const session = await currentSession(target, auth.claims.sessionId);
       if (!session) {
         return c.json({ ok: false, error: "no_browser_session" }, 409);

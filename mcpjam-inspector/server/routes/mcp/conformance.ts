@@ -42,6 +42,10 @@ import { reportRouteFailure, readRequestJson } from "../../utils/route-error-rep
 import { checkConformanceConnection } from "../shared/conformance-connection.js";
 import { deliveredCredentialBinding } from "../../utils/delivered-oauth-credential.js";
 import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.js";
+import {
+  isSharedProxyConnection,
+  sharedProxyCheckRefusal,
+} from "../../utils/shared-sign-in-proxy.js";
 
 const conformance = new Hono();
 
@@ -60,6 +64,10 @@ function resolveServerConfig(
     | undefined;
   if (!serverConfig) {
     return { error: "Server not connected", code: "notConnected" };
+  }
+  if (isSharedProxyConnection(serverConfig)) {
+    const { message, code } = sharedProxyCheckRefusal();
+    return { error: message, code };
   }
   return { config: serverConfig };
 }

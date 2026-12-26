@@ -32,6 +32,7 @@ import {
 } from "./access-link";
 import { readAccessAnswer } from "./access-answer";
 import { HOSTED_FEATURE_AUTH_PATH_PATTERNS } from "./hosted-feature-paths";
+import { localMcpAuthorizationHeader } from "./local-mcp-bearer";
 
 let cachedToken: string | null = null;
 let initPromise: Promise<string> | null = null;
@@ -170,7 +171,7 @@ function buildAuthFetchInit(
     ? getAuthHeaders()
     : undefined;
   const hostedHeaders =
-    hostedAuthorizationHeader && shouldAttachHostedAuthorization(input)
+    hostedAuthorizationHeader
       ? ({ Authorization: hostedAuthorizationHeader } as HeadersInit)
       : undefined;
 
@@ -685,10 +686,11 @@ export async function authFetch(
   // those calls don't block on minting a guest session at cold boot and
   // don't trigger guest refresh on unrelated 401s.
   const hostedAuthEligible = shouldAttachHostedAuthorization(input);
-  const hostedAuthHeader =
-    hostedAuthEligible && !callerProvidedAuthorization
+  const hostedAuthHeader = callerProvidedAuthorization
+    ? null
+    : hostedAuthEligible
       ? await getApiAuthorizationHeader()
-      : null;
+      : await localMcpAuthorizationHeader(input);
   const mergedInit = buildAuthFetchInit(input, init, hostedAuthHeader);
   const response = await fetch(input, mergedInit);
 

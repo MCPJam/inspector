@@ -6,6 +6,7 @@ import {
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
 import type { ConvexBatchAuthorizeSuccess } from "../routes/web/auth.js";
 import { oauthRefusalFromAuthorize } from "./local-oauth-refusal.js";
+import { isHostedProxied } from "./shared-sign-in-proxy.js";
 import { isUploadedAccount } from "./uploaded-account-recovery.js";
 
 /**
@@ -86,7 +87,7 @@ export function accountSetGroup(args: {
   if (auth.oauthAccountSet !== "applied") {
     // A token without the backend's answer means the set was ignored, and
     // that token is the default account's.
-    if (auth.oauthAccessToken) {
+    if (auth.oauthAccessToken || isHostedProxied(auth.oauthDelivery)) {
       refuse(
         `MCPJam couldn't confirm which ${serverName} account this run would use, so it didn't start. Try again in a few minutes.`,
       );
@@ -113,7 +114,8 @@ export function accountSetGroup(args: {
         `An account chosen for ${serverName} was removed. Choose ${serverName}'s accounts again in the suite's settings.`,
       );
     }
-    if (!entry.c.accessToken || entry.c.needsReauth) {
+    const usable = entry.c.accessToken || isHostedProxied(entry.c.delivery);
+    if (!usable || entry.c.needsReauth) {
       const withheld =
         !args.refusal && withheldAccount(entry.c, args, entry.label);
       if (withheld) throw withheld;

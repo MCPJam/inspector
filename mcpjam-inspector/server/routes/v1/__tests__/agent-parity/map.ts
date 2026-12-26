@@ -78,6 +78,8 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "servers:setAccountSharing":
+    "Only a project admin in Inspector can consent to sharing a sign-in or allowing local token delivery.",
   "conformanceTaskProgress:load":
     "Only the owner can restore a checkpoint from an active Tasks run started in Inspector.",
   "conformanceTaskProgress:save":
@@ -152,6 +154,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Drives the Playground's repeat-prompt tip; agents save a prompt as a test case directly instead of being nudged",
   "serverFeatureEvidence:getForServer":
     "Feeds the server canvas page, behind the server-canvas flag; an agent route follows if agents need the same saved evidence",
+  "organizations:getDesktopDomains":
+    "Preview of an admin-only desktop network setting. Agent access will follow.",
+  "organizations:setDesktopDomains":
+    "Preview of an admin-only desktop network setting. Agent access will follow.",
   "credentials:getCredentialExportPolicy":
     "Organization security setting; agents see its effect when a credential delivery is refused",
   "credentials:setCredentialExportPolicy":
@@ -190,4 +196,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 313;
+export const BACKLOG_MAX = 311;

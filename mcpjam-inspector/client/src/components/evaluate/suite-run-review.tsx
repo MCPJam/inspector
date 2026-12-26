@@ -50,7 +50,7 @@ import {
   MockSignInPreflightNotice,
   scopeAccountPreflight,
 } from "./suite-run-account-preflight";
-import { SharedServerAccountRows } from "../evals/shared-account-pickers";
+import { runAccountIssue, SharedServerAccountRows } from "../evals/shared-account-pickers";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
 import {
   onlyModelFreeCases,
@@ -317,6 +317,7 @@ export function SuiteRunReviewContent({
     : undefined;
   const live = liveSkillsEnabled && serverId && serverId === liveServer;
   const sharedServerName = scopedPreflight?.sharedServerName;
+  const runChoices = { cases, suiteDefaults: suite.accounts, selections: runAccounts };
   const unavailableRunAccounts = runAccounts.filter((account) =>
     !sharedServers?.some((server) => server.serverId === account.serverId),
   );
@@ -332,6 +333,7 @@ export function SuiteRunReviewContent({
     matrix?.needsModelChoice === true ||
     Boolean(matrix?.fieldBlocked) ||
     unavailableRunAccounts.length > 0 ||
+    sharedServers?.some((server) => runAccountIssue(server, runChoices)) ||
     hasBlockingPreflight(scopedPreflight);
   const variantsPerTarget =
     modelFree || matrix || suite.environmentIds?.length
@@ -619,11 +621,9 @@ export function SuiteRunReviewContent({
               <SharedServerAccountRows
                 servers={sharedServers}
                 serverName={sharedServerName}
-                selections={runAccounts}
+                {...runChoices}
                 onChange={setRunAccounts}
                 disabled={starting}
-                suiteDefaults={suite.accounts}
-                cases={cases}
               />
             </section>
           ) : null}

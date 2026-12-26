@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { rememberLocalBearerMiddleware } from "../../utils/latest-local-bearer.js";
 import mcpApps from "./mcp-apps";
 import widgetFiles from "./shared/widget-files";
 
@@ -13,6 +14,7 @@ apps.get("/health", (c) =>
 );
 
 apps.route("/files", widgetFiles);
+apps.use("/mcp-apps/widget-content", rememberLocalBearerMiddleware);
 apps.route("/mcp-apps", mcpApps);
 
 export default apps;
