@@ -19,13 +19,17 @@
  * one a reader can act on. `invalidContract` — the route answered and the
  * answer did not validate — is a bug report, not a retry.
  */
-import { PlatformApiClient, isPlatformApiError } from "@mcpjam/sdk/platform";
+import { isPlatformApiError } from "@mcpjam/sdk/platform";
 import {
   descriptionExperimentReportSchema,
   type DescriptionExperimentReport,
 } from "@mcpjam/sdk/contract";
 import { z } from "zod";
-import { authFetch } from "@/lib/session-token";
+import {
+  evalReadClient,
+  evalReadFetch,
+  isRouteUnavailable,
+} from "./eval-read-client";
 
 export const DESCRIPTION_EXPERIMENT_STATUSES = [
   "proposing",
@@ -177,48 +181,6 @@ export function isEvalDescriptionExperimentError(
   return error instanceof EvalDescriptionExperimentError;
 }
 
-const experimentFetch: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
-  headers.delete("authorization");
-  return authFetch(input as Parameters<typeof authFetch>[0], {
-    ...init,
-    headers,
-  });
-};
-
-function client(): PlatformApiClient {
-  return new PlatformApiClient({
-    baseUrl: "/api/v1",
-    // Empty on purpose — `experimentFetch` strips it and `authFetch`
-    // supplies the real one, so the bearer has exactly one owner.
-    getAuth: () => "",
-    fetch: experimentFetch,
-  });
-}
-
-/**
- * A deployment that predates the description-experiment routes, as
- * opposed to an experiment that is not there.
- *
- * `FEATURE_NOT_SUPPORTED` and `501` are the two ways an API says "this build
- * does not serve that"; `405` is the same answer from a router that knows the
- * path shape but not this method. A bare 404 (`codeSource === "status"`) is
- * the same dark-ship window. An enveloped 404 is a fact about the experiment.
- */
-function isRouteUnavailable(
-  status: number,
-  code: string,
-  codeSource?: "envelope" | "status",
-): boolean {
-  return (
-    code === "FEATURE_NOT_SUPPORTED" ||
-    code === "NOT_IMPLEMENTED" ||
-    status === 501 ||
-    status === 405 ||
-    (status === 404 && codeSource === "status")
-  );
-}
-
 function mapPlatformError(
   error: unknown,
   signal: AbortSignal | undefined,
@@ -283,7 +245,7 @@ export async function proposeEvalDescriptionRewrite(
 ): Promise<EvalDescriptionExperiment> {
   let raw: unknown;
   try {
-    raw = await client().proposeEvalDescriptionRewrite(
+    raw = await evalReadClient().proposeEvalDescriptionRewrite(
       {
         projectId: params.projectId,
         runId: params.runId,
@@ -332,7 +294,7 @@ export async function startEvalDescriptionExperiment(
 ): Promise<EvalDescriptionExperiment> {
   let raw: unknown;
   try {
-    raw = await client().startEvalDescriptionExperiment(
+    raw = await evalReadClient().startEvalDescriptionExperiment(
       {
         projectId: params.projectId,
         experimentId: params.experimentId,
@@ -379,7 +341,7 @@ export async function fetchEvalDescriptionExperiment(
 ): Promise<EvalDescriptionExperiment> {
   let raw: unknown;
   try {
-    raw = await client().getEvalDescriptionExperiment(
+    raw = await evalReadClient().getEvalDescriptionExperiment(
       {
         projectId: params.projectId,
         experimentId: params.experimentId,
@@ -429,7 +391,7 @@ async function getCollection(
   const path = `/api/v1/projects/${encodeURIComponent(params.projectId)}/eval-runs/${encodeURIComponent(params.runId)}/description-experiments`;
   let response: Response;
   try {
-    response = await experimentFetch(path, { method: "GET", signal });
+    response = await evalReadFetch(path, { method: "GET", signal });
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new EvalDescriptionExperimentError(

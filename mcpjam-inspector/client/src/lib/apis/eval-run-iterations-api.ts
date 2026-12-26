@@ -36,8 +36,8 @@ import {
   assembleEvalRunDecisionChain,
   type EvalRunDecisionChain,
 } from "@mcpjam/sdk/contract";
-import { PlatformApiClient, isPlatformApiError } from "@mcpjam/sdk/platform";
-import { authFetch } from "@/lib/session-token";
+import { isPlatformApiError } from "@mcpjam/sdk/platform";
+import { evalReadClient, isRouteUnavailable } from "./eval-read-client";
 
 export type EvalRunIterationsFailureKind =
   "notFound" | "routeUnavailable" | "invalidContract" | "requestFailed";
@@ -76,47 +76,6 @@ export interface EvalRunIterationChainsPage {
   nextCursor?: string;
 }
 
-const iterationsFetch: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
-  headers.delete("authorization");
-  return authFetch(input as Parameters<typeof authFetch>[0], {
-    ...init,
-    headers,
-  });
-};
-
-function client(): PlatformApiClient {
-  return new PlatformApiClient({
-    baseUrl: "/api/v1",
-    // Empty on purpose — `iterationsFetch` strips it and `authFetch` supplies
-    // the real one, so the bearer has exactly one owner.
-    getAuth: () => "",
-    fetch: iterationsFetch,
-  });
-}
-
-/**
- * A deployment without the route, as opposed to a run that is not there.
- *
- * Same discrimination the stage-analytics reader makes, and needed for the
- * same reason: `STATUS_FALLBACK_CODES` maps a bare 404 to `NOT_FOUND` exactly
- * like an enveloped one, so only the code's SOURCE separates "this build does
- * not serve that" from "no such run".
- */
-function isRouteUnavailable(
-  status: number,
-  code: string,
-  codeSource?: "envelope" | "status",
-): boolean {
-  return (
-    code === "FEATURE_NOT_SUPPORTED" ||
-    code === "NOT_IMPLEMENTED" ||
-    status === 501 ||
-    status === 405 ||
-    (status === 404 && codeSource === "status")
-  );
-}
-
 export async function fetchEvalRunIterationChains(
   params: {
     projectId: string;
@@ -128,7 +87,7 @@ export async function fetchEvalRunIterationChains(
 ): Promise<EvalRunIterationChainsPage> {
   let raw: unknown;
   try {
-    raw = await client().listEvalRunIterations(
+    raw = await evalReadClient().listEvalRunIterations(
       {
         projectId: params.projectId,
         runId: params.runId,

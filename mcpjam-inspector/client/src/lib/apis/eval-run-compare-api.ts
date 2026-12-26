@@ -25,10 +25,10 @@
  * reason, and never as "unchanged", which would assert a comparison nobody
  * made.
  */
-import { PlatformApiClient, isPlatformApiError } from "@mcpjam/sdk/platform";
+import { isPlatformApiError } from "@mcpjam/sdk/platform";
 import { z } from "zod";
 
-import { authFetch } from "@/lib/session-token";
+import { evalReadClient, isRouteUnavailable } from "./eval-read-client";
 
 export type EvalRunCompareFailureKind =
   /** This run has no earlier completed run to compare against. */
@@ -121,47 +121,6 @@ export const evalRunCompareSchema = z
 
 export type EvalRunCompareDto = z.infer<typeof evalRunCompareSchema>;
 
-const compareFetch: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
-  headers.delete("authorization");
-  return authFetch(input as Parameters<typeof authFetch>[0], {
-    ...init,
-    headers,
-  });
-};
-
-function client(): PlatformApiClient {
-  return new PlatformApiClient({
-    baseUrl: "/api/v1",
-    getAuth: () => "",
-    fetch: compareFetch,
-  });
-}
-
-/**
- * A deployment that never shipped this route, versus a run that is not there.
- *
- * `codeSource` is the discriminator, for the reason the stage-analytics reader
- * documents at length: a route that ran and found nothing answers an enveloped
- * `NOT_FOUND`, while a router that never had the path answers a BARE 404 with
- * no envelope, and `STATUS_FALLBACK_CODES` maps both onto the same `code`. On
- * `code` alone an undeployed route reads as "no comparison for this run",
- * which is the wrong sentence to put in front of someone during a dark ship.
- */
-function isRouteUnavailable(
-  status: number,
-  code: string,
-  codeSource?: "envelope" | "status",
-): boolean {
-  return (
-    code === "FEATURE_NOT_SUPPORTED" ||
-    code === "NOT_IMPLEMENTED" ||
-    status === 501 ||
-    status === 405 ||
-    (status === 404 && codeSource === "status")
-  );
-}
-
 function isMissingBaseline(error: {
   status: number;
   details?: unknown;
@@ -177,7 +136,7 @@ export async function fetchEvalRunCompare(
 ): Promise<EvalRunCompareDto> {
   let raw: unknown;
   try {
-    raw = await client().compareEvalRun(
+    raw = await evalReadClient().compareEvalRun(
       {
         projectId: params.projectId,
         runId: params.runId,
