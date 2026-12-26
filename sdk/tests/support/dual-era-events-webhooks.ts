@@ -88,8 +88,18 @@ function isWebhookSecret(secret: string): boolean {
   return bytes >= 24 && bytes <= 64;
 }
 
-function isHttpsUrl(url: string): boolean {
-  return URL.canParse(url) && new URL(url).protocol === "https:";
+/**
+ * What a secret signs with. A switch that takes a malformed secret still has
+ * to sign its deliveries, so that secret is hashed into a well-formed one.
+ */
+function signingSecret(secret: string): string {
+  return isWebhookSecret(secret)
+    ? secret
+    : `whsec_${createHash("sha256").update(secret).digest("base64")}`;
+}
+
+function hasProtocol(url: string, protocol: "http:" | "https:"): boolean {
+  return URL.canParse(url) && new URL(url).protocol === protocol;
 }
 
 /** The spec has no word for a refused redirect; a 3xx counts with the 4xx. */
@@ -119,11 +129,54 @@ export class FixtureWebhooks {
     private readonly options: FixtureWebhookOptions = {}
   ) {}
 
+  private get broken() {
+    return this.events.switches.eventsSubscribe;
+  }
+
   private requirePrincipal(): string {
-    return (
-      this.events.principal ??
-      failFixtureRequest(FIXTURE_ERROR_CODES.Forbidden, "Forbidden")
-    );
+    if (this.events.principal) return this.events.principal;
+    return this.broken === "forbidden-32600"
+      ? failFixtureRequest(
+          FIXTURE_ERROR_CODES.InvalidRequest,
+          "Invalid Request"
+        )
+      : failFixtureRequest(FIXTURE_ERROR_CODES.Forbidden, "Forbidden");
+  }
+
+  /** `https` only. */
+  private checkUrl(url: string): void {
+    if (hasProtocol(url, "https:")) return;
+    if (this.broken === "http-url" && hasProtocol(url, "http:")) return;
+    if (this.broken === "http-url-32027") {
+      failFixtureRequest(
+        FIXTURE_ERROR_CODES.CallbackEndpointError,
+        "CallbackEndpointError"
+      );
+    }
+    failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
+  }
+
+  private checkSecret(secret: string): void {
+    if (isWebhookSecret(secret) || this.broken === "any-secret") return;
+    if (
+      this.broken === "any-length-secret" &&
+      /^whsec_[A-Za-z0-9+/]+={0,2}$/.test(secret)
+    ) {
+      return;
+    }
+    if (this.broken === "secret-32600") {
+      failFixtureRequest(FIXTURE_ERROR_CODES.InvalidRequest, "Invalid Request");
+    }
+    failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
+  }
+
+  /** No expiry only when the client asked for it with `ttlMs: null`. */
+  private expiryFor(ttlMs: number | null | undefined): number | null {
+    if (ttlMs === null) return null;
+    if (this.broken === "null-grant" && ttlMs !== undefined) return null;
+    if (this.broken === "null-default" && ttlMs === undefined) return null;
+    const granted = Math.max(MIN_TTL_MS, ttlMs ?? DEFAULT_TTL_MS);
+    return Date.now() + Math.min(MAX_TTL_MS, granted);
   }
 
   private after(ms: number, run: () => void): void {
@@ -145,7 +198,7 @@ export class FixtureWebhooks {
     | { status: undefined; category: DeliveryErrorCategory }
   > {
     const headers = await buildWebhookHeaders({
-      secrets: subscription.secrets,
+      secrets: subscription.secrets.map(signingSecret),
       webhookId,
       timestampSeconds: Math.floor(Date.now() / 1000),
       body,
@@ -172,7 +225,11 @@ export class FixtureWebhooks {
   /** Prove the endpoint wants deliveries before the first one is sent. */
   private async verify(principal: string, subscription: Subscription) {
     const proof = `${principal} ${subscription.url}`;
-    if (this.verified.has(proof)) return;
+    // The test receiver speaks only https, so the one switch that takes a
+    // plain-http callback cannot challenge it.
+    if (this.verified.has(proof) || !hasProtocol(subscription.url, "https:")) {
+      return;
+    }
     const challenge = randomBytes(16).toString("hex");
     const outcome = await this.post(
       subscription,
@@ -287,10 +344,9 @@ export class FixtureWebhooks {
     }
     const { name, delivery, cursor, maxAgeMs, ttlMs } = parsed.data;
     const args = parsed.data.arguments ?? {};
+    this.checkUrl(delivery.url);
+    this.checkSecret(delivery.secret);
     this.events.checkTarget(name, args);
-    if (!isHttpsUrl(delivery.url) || !isWebhookSecret(delivery.secret)) {
-      failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
-    }
     const key = JSON.stringify([principal, delivery.url, name, args]);
     const existing = this.subscriptions.get(key);
     const refresh = existing !== undefined && this.live(existing);
@@ -321,12 +377,7 @@ export class FixtureWebhooks {
     }
     await this.verify(principal, subscription);
 
-    // No expiry only when the client asked for it with `ttlMs: null`.
-    subscription.expiresAt =
-      ttlMs === null
-        ? null
-        : Date.now() +
-          Math.min(MAX_TTL_MS, Math.max(MIN_TTL_MS, ttlMs ?? DEFAULT_TTL_MS));
+    subscription.expiresAt = this.expiryFor(ttlMs);
     if (!refresh) {
       this.subscriptions.set(key, subscription);
       for (const event of this.events.eventsAfter(start.from)) {
@@ -358,7 +409,10 @@ export class FixtureWebhooks {
   }
 
   unsubscribe(raw: unknown) {
-    const principal = this.requirePrincipal();
+    const principal =
+      this.broken === "open-unsubscribe"
+        ? (this.events.principal ?? "anonymous")
+        : this.requirePrincipal();
     const parsed = unsubscribeParams.safeParse(raw);
     if (!parsed.success) {
       failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");

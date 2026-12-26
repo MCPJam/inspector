@@ -12,8 +12,8 @@ import type { DeliveryMode } from "../events/profiles.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
 import { CONFORMANCE_EVENTS_ENV } from "./flag.js";
 import { EVENTS_RULE_CHECKS } from "./rule-checks.js";
-import { openRuleStream, requestRule } from "./rules/context.js";
-import { isRecord, readEventTypes } from "./rules/reading.js";
+import { openRuleStream, requestRule, withoutLogin } from "./rules/context.js";
+import { needsNoArguments, readEventTypes } from "./rules/reading.js";
 import { gateRuleSetup } from "./rules/setup.js";
 import {
   RuleCouldNotRun,
@@ -71,20 +71,13 @@ async function readCatalog(
   };
 }
 
-/** An event type with no required argument is the one a check can use unasked. */
-function needsNoArguments(type: RuleEventType): boolean {
-  const schema = type.descriptor.inputSchema;
-  const required = isRecord(schema) ? schema.required : undefined;
-  return !Array.isArray(required) || required.length === 0;
-}
-
 /** The event, arguments and trigger the run names for this check, if any. */
 function inputFor(
   config: EventsConformanceConfig,
   check: EventsRuleCheck
 ): EventsConformanceModeTarget | undefined {
   const own = config.checkInputs?.[check.id];
-  if (own) return own;
+  if (own && !check.namesOffLimits) return own;
   return check.modes
     .map((mode) => config.targets?.[mode])
     .find((target) => target !== undefined);
@@ -267,11 +260,22 @@ export async function runEventsRuleConformance(
         (config.triggerEvent
           ? { kind: "callback" as const, fn: config.triggerEvent }
           : undefined);
+      const offLimits = check.namesOffLimits
+        ? config.checkInputs?.[check.id]
+        : undefined;
       const ctx: RuleContext = {
         target,
         modes: usable.filter((mode) => chosen.delivery.includes(mode)),
         eventTypes: catalog.eventTypes,
         ...(input ? { input } : {}),
+        ...(offLimits
+          ? {
+              offLimits: {
+                name: offLimits.eventName.trim(),
+                arguments: offLimits.arguments ?? {},
+              },
+            }
+          : {}),
         ...(config.receiver ? { receiver: config.receiver } : {}),
         eventWaitMs:
           input?.waitForEventMs ??
@@ -280,6 +284,7 @@ export async function runEventsRuleConformance(
         signal,
         request: (method, params) =>
           requestRule(manager, serverId, method, params, signal),
+        withoutLogin: (use) => withoutLogin(manager, serverId, signal, use),
         openStream: (params) => {
           const stream = openRuleStream(manager, serverId, params, signal);
           cleanups.push({ label: `${check.id} stream`, run: stream.close });

@@ -39,6 +39,9 @@ export const EVENTS_EXTENSION_ID = "io.modelcontextprotocol/events";
 export const FIXTURE_EVENT_NAME = "fixture.changed";
 export const FIXTURE_EMIT_TOOL = "emit-fixture-event";
 
+/** The event type's one argument, and the value the test user may not use. */
+export const FIXTURE_PRIVATE_WORKSPACE = "private";
+
 const SUBSCRIPTION_ID_META = "io.modelcontextprotocol/subscriptionId";
 
 const DEFAULT_MAX_EVENTS = 50;
@@ -62,7 +65,16 @@ const FIXTURE_EVENT_TYPE = {
   title: "Fixture changed",
   description: `Fires every second while a client is connected, and each time the ${FIXTURE_EMIT_TOOL} tool is called.`,
   delivery: ["poll", "push", "webhook"],
-  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  inputSchema: {
+    type: "object",
+    properties: {
+      workspace: {
+        type: "string",
+        description: `Every workspace gets the same test events. The test user may use any but "${FIXTURE_PRIVATE_WORKSPACE}".`,
+      },
+    },
+    additionalProperties: false,
+  },
   payloadSchema: {
     type: "object",
     properties: { note: { type: "string" }, sequence: { type: "integer" } },
@@ -80,6 +92,8 @@ export interface StoredFixtureEvent extends FixtureEventOccurrence {
   /** 1 for the first event; a cursor names the last position already seen. */
   position: number;
 }
+
+const eventArguments = z.strictObject({ workspace: z.string().optional() });
 
 /** What `events/poll` and `events/stream` share, plus each one's own options. */
 const subscriptionParams = z.looseObject({
@@ -199,15 +213,27 @@ export class FixtureEvents {
     return this.log.filter((event) => event.position > position);
   }
 
-  /** The request named this server's event type and no arguments. */
+  /**
+   * The request named this server's event type, with valid arguments the caller
+   * may use. An unknown caller has no permissions to check, so a poll or a
+   * stream with no login may name any workspace.
+   */
   checkTarget(name: string, args: Record<string, unknown> | undefined): void {
     if (name !== FIXTURE_EVENT_NAME) {
       failFixtureRequest(FIXTURE_ERROR_CODES.NotFound, "NotFound", {
         kind: "event",
       });
     }
-    if (Object.keys(args ?? {}).length > 0) {
+    const parsed = eventArguments.safeParse(args ?? {});
+    if (!parsed.success) {
       failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
+    }
+    if (
+      this.principal &&
+      parsed.data.workspace === FIXTURE_PRIVATE_WORKSPACE &&
+      this.switches.eventsSubscribe !== "no-permission-check"
+    ) {
+      failFixtureRequest(FIXTURE_ERROR_CODES.Forbidden, "Forbidden");
     }
   }
 

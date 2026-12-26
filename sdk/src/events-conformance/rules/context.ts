@@ -6,7 +6,10 @@ import {
   isJSONRPCErrorResponse,
   SdkHttpError,
 } from "@modelcontextprotocol/client";
-import type { MCPClientManager } from "../../mcp-client-manager/index.js";
+import type {
+  HttpServerConfig,
+  MCPClientManager,
+} from "../../mcp-client-manager/index.js";
 import {
   EventsActiveNotificationMethod,
   EventsErrorNotificationMethod,
@@ -19,11 +22,13 @@ import {
 import { EVENTS_SUBSCRIPTION_ID_META_KEY } from "../../mcp-client-manager/events-ext-schemas.js";
 import { sleepWithSignal } from "../delivery-watchers.js";
 import { isRecord } from "./reading.js";
-import type {
-  RuleReply,
-  RuleStream,
-  RuleStreamEnd,
-  RuleStreamMessage,
+import {
+  RuleCouldNotRun,
+  type RuleContext,
+  type RuleReply,
+  type RuleStream,
+  type RuleStreamEnd,
+  type RuleStreamMessage,
 } from "./types.js";
 
 const STREAM_METHODS = [
@@ -71,6 +76,66 @@ function failedReply(error: unknown): RuleReply & { ok: false } {
         ...(source.data !== undefined ? { data: source.data } : {}),
       }
     : { ok: false, code: null, message };
+}
+
+/** Every field of a connection's config that can carry or renew a login. */
+const NO_LOGIN = {
+  accessToken: undefined,
+  authProvider: undefined,
+  refreshToken: undefined,
+  clientId: undefined,
+  clientSecret: undefined,
+  onTokensRotated: undefined,
+  onUnauthorized: undefined,
+  sessionId: undefined,
+} satisfies Partial<HttpServerConfig>;
+
+/**
+ * Open a second connection to the server with every login left out, custom
+ * headers included, since any of them may be one. The URL stays as it is. It
+ * goes through the run's own manager, so that a hosted run keeps its rules on
+ * which addresses it may reach.
+ */
+export async function withoutLogin<T>(
+  manager: MCPClientManager,
+  serverId: string,
+  signal: AbortSignal,
+  use: (request: RuleContext["request"]) => Promise<T>
+): Promise<T> {
+  const config = manager.getServerConfig(serverId);
+  if (!config?.url) {
+    throw new RuleCouldNotRun("only an HTTP connection can have a login");
+  }
+  const anonymousId = `${serverId} (no login)`;
+  try {
+    try {
+      await manager.connectToServer(
+        anonymousId,
+        {
+          ...config,
+          ...NO_LOGIN,
+          requestInit: { ...config.requestInit, headers: undefined },
+        },
+        { signal }
+      );
+    } catch (error) {
+      const { message } = failedReply(error);
+      throw new RuleCouldNotRun(
+        `the server does not let a caller with no login connect: ${message}`
+      );
+    }
+    const support = await manager.ensureEventsSupport(anonymousId);
+    if (support.beta !== true) {
+      throw new RuleCouldNotRun(
+        "the server does not declare Events to a caller with no login"
+      );
+    }
+    return await use((method, params) =>
+      requestRule(manager, anonymousId, method, params, signal)
+    );
+  } finally {
+    await manager.removeServer(anonymousId);
+  }
 }
 
 export async function requestRule(

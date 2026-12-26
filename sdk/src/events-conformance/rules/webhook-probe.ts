@@ -1,0 +1,171 @@
+/**
+ * What the checks of `events/subscribe` share: a callback URL of their own,
+ * the normal request, and answers reduced to what the rules talk about. The
+ * Lean model is `sdk/verification/Conformance/EventsWebhookProbe.lean`.
+ */
+import {
+  RuleCouldNotRun,
+  type RuleContext,
+  type RuleGrade,
+  type RuleReply,
+  type RuleTarget,
+} from "./types.js";
+
+export const INVALID_PARAMS = -32602;
+export const FORBIDDEN = -32024;
+export const CALLBACK_ENDPOINT_ERROR = -32027;
+
+/** An answer to one request. `unclear` may come from in front of the server. */
+export type ProbeReply =
+  | { kind: "accepted" }
+  | { kind: "refused"; code: number }
+  | { kind: "unclear" };
+
+export function probeReply(reply: RuleReply): ProbeReply {
+  if (reply.ok) return { kind: "accepted" };
+  return reply.code === null
+    ? { kind: "unclear" }
+    : { kind: "refused", code: reply.code };
+}
+
+/**
+ * Send a request the server must refuse with `code`. Any other code may come
+ * from a passing problem, so it counts only when the server repeats it.
+ */
+export async function probeRefusal(
+  code: number,
+  send: () => Promise<RuleReply>
+): Promise<ProbeReply> {
+  const first = probeReply(await send());
+  if (first.kind !== "refused" || first.code === code) return first;
+  const again = probeReply(await send());
+  const same = again.kind === "refused" && again.code === first.code;
+  return same || again.kind === "accepted" ? again : { kind: "unclear" };
+}
+
+/** A callback URL of the run's receiver, and the secret it verifies with. */
+export interface Callback {
+  slotId: string;
+  url: string;
+  secret: string;
+  /** Subscriptions already set to be cancelled after the check. */
+  open: Set<string>;
+}
+
+export async function openCallback(ctx: RuleContext): Promise<Callback> {
+  const { receiver } = ctx;
+  if (!receiver) {
+    throw new RuleCouldNotRun(
+      "this check needs a webhook receiver, and the run has none"
+    );
+  }
+  const { slotId, callbackUrl, secret } = await receiver.allocateSlot({
+    logicalSubscriptionId: `conformance_${crypto.randomUUID()}`,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  ctx.addCleanup(async () => receiver.removeSlot?.(slotId));
+  return { slotId, url: callbackUrl, secret, open: new Set() };
+}
+
+/** What a check changes in the normal subscribe request. */
+export interface SubscribeChanges {
+  target?: RuleTarget;
+  url?: string;
+  secret?: string;
+  /** The params besides the event and `delivery`. */
+  rest?: Record<string, unknown>;
+}
+
+/** Send `events/subscribe`, and cancel the subscription after the check. */
+export async function subscribe(
+  ctx: RuleContext,
+  callback: Callback,
+  {
+    target = ctx.target,
+    url = callback.url,
+    secret = callback.secret,
+    rest = { cursor: null },
+  }: SubscribeChanges = {}
+): Promise<RuleReply> {
+  const delivery = { mode: "webhook", url };
+  const reply = await ctx.request("events/subscribe", {
+    ...target,
+    delivery: { ...delivery, secret },
+    ...rest,
+  });
+  if (!reply.ok) return reply;
+  const key = JSON.stringify([target, url]);
+  if (!callback.open.has(key)) {
+    callback.open.add(key);
+    ctx.addCleanup(async () => {
+      await ctx.request("events/unsubscribe", { ...target, delivery });
+    });
+  }
+  if (typeof reply.result.id === "string") {
+    await ctx.receiver?.reconcile(callback.slotId, reply.result.id);
+  }
+  return reply;
+}
+
+/** Why a probe shows nothing when the normal request got no result either. */
+export function controlProblem(
+  control: ProbeReply,
+  callback: "https" | "http" = "https"
+): RuleGrade | undefined {
+  if (control.kind === "accepted") return undefined;
+  const why =
+    control.kind === "refused"
+      ? `was refused with ${control.code}`
+      : "got no clear answer";
+  return {
+    verdict: "could-not-run",
+    message:
+      callback === "http"
+        ? `a normal events/subscribe ${why}. The run's webhook receiver has no https URL`
+        : `a normal events/subscribe ${why}`,
+  };
+}
+
+/** Judge an answer to a request that the server must refuse with `code`. */
+export function gradeRefusal(
+  what: string,
+  code: number,
+  reply: ProbeReply
+): RuleGrade {
+  if (reply.kind === "accepted") {
+    return { verdict: "failed", message: `${what} was accepted` };
+  }
+  if (reply.kind === "unclear") {
+    return {
+      verdict: "could-not-run",
+      message: `${what} got no clear answer`,
+    };
+  }
+  return reply.code === code
+    ? { verdict: "passed", message: `${what} was refused with ${code}` }
+    : {
+        verdict: "failed",
+        message: `${what} was refused with ${reply.code} instead of ${code}`,
+      };
+}
+
+/**
+ * One verdict for a rule that several requests must all keep: one failure
+ * decides, and a pass needs every part. Lean model: `gradeAll`.
+ */
+export function gradeAll(
+  grades: readonly RuleGrade[],
+  passed: string
+): RuleGrade {
+  const failed = grades.filter((grade) => grade.verdict === "failed");
+  const open = grades.filter((grade) => grade.verdict !== "passed");
+  const deciding = failed.length > 0 ? failed : open;
+  if (deciding.length === 0 && grades.length > 0) {
+    return { verdict: "passed", message: passed };
+  }
+  return {
+    verdict: failed.length > 0 ? "failed" : "could-not-run",
+    message:
+      deciding.map((grade) => grade.message).join("; ") || "nothing was sent",
+  };
+}
