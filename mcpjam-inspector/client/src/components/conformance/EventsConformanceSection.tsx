@@ -502,6 +502,7 @@ function EventsSection({
                 },
               }}
               showTrigger={entry.usesTrigger}
+              namesOffLimits={entry.namesOffLimits}
               catalogStatus={catalogStatus}
               catalogEvents={catalogEvents}
               serverTools={serverTools}

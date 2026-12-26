@@ -10,7 +10,12 @@
  */
 import type { EVENTS_RULE_CHECK_CATALOG } from "@mcpjam/sdk/browser";
 
-const plain = { needsReceiver: false, usesReceiver: false, usesTrigger: false };
+const plain = {
+  needsReceiver: false,
+  usesReceiver: false,
+  usesTrigger: false,
+  namesOffLimits: false,
+};
 
 export const eventsRuleCatalog: typeof EVENTS_RULE_CHECK_CATALOG = [
   { ...plain, id: "events-1", title: "Reads a stream", modes: ["push"] },
@@ -42,5 +47,12 @@ export const eventsRuleCatalog: typeof EVENTS_RULE_CHECK_CATALOG = [
     id: "events-5",
     title: "Sends a bad subscription",
     modes: ["webhook"],
+  },
+  {
+    ...plain,
+    id: "events-6",
+    title: "Asks for what is off limits",
+    modes: ["webhook"],
+    namesOffLimits: true,
   },
 ];

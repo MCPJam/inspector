@@ -12,6 +12,8 @@ export interface EventsModeCheckCardProps {
   draft: ModeDraft;
   post?: PostControls;
   showTrigger?: boolean;
+  /** The check asks for an event and arguments the caller may not use. */
+  namesOffLimits?: boolean;
   catalogStatus: "loading" | "ready" | "error";
   catalogEvents: readonly EventDescriptorView[];
   serverTools: readonly Tool[];
@@ -20,12 +22,14 @@ export interface EventsModeCheckCardProps {
 
 /** With no event chosen, the check takes one that needs no arguments. */
 const AUTOMATIC_EVENT = "Automatic";
+const NO_EVENT = "None";
 
 export function EventsModeCheckCard({
   modes,
   draft,
   post,
   showTrigger = true,
+  namesOffLimits = false,
   catalogStatus,
   catalogEvents,
   serverTools,
@@ -44,6 +48,8 @@ export function EventsModeCheckCard({
     (event) => event.name === draft.eventName,
   );
   const required = selectedDescriptor?.inputSchema?.required;
+  const unset = namesOffLimits ? NO_EVENT : AUTOMATIC_EVENT;
+  const eventLabel = namesOffLimits ? "Off-limits event" : "Event";
 
   return (
     <div
@@ -62,13 +68,13 @@ export function EventsModeCheckCard({
       <div className="space-y-3">
         <div className="space-y-1">
           <span className="text-[11px] font-medium text-muted-foreground">
-            Event
+            {eventLabel}
           </span>
           <Combobox
-            aria-label="Event"
+            aria-label={eventLabel}
             className="h-8 w-full text-xs"
             items={[
-              { value: "", label: AUTOMATIC_EVENT },
+              { value: "", label: unset },
               ...modeEvents.map(({ name, description }) => ({
                 value: name,
                 label: name,
@@ -84,7 +90,7 @@ export function EventsModeCheckCard({
                   ? "Couldn't load events. Reload to try again."
                   : !modeEvents.length
                     ? "No compatible events"
-                    : AUTOMATIC_EVENT
+                    : unset
             }
             searchPlaceholder="Search events..."
             emptyMessage="No matching events"
@@ -94,6 +100,12 @@ export function EventsModeCheckCard({
               }
             }}
           />
+          {namesOffLimits && (
+            <p className="text-xs text-muted-foreground">
+              Choose an event and arguments this connection has no permission
+              to subscribe to. The check is skipped until you do.
+            </p>
+          )}
         </div>
 
         {Array.isArray(required) && required.length > 0 && (
@@ -103,7 +115,9 @@ export function EventsModeCheckCard({
         )}
         {draft.eventName.trim() && (
           <SchemaOrJsonArgsField
-            label="Subscription arguments"
+            label={
+              namesOffLimits ? "Off-limits arguments" : "Subscription arguments"
+            }
             schema={
               selectedDescriptor?.inputSchema as
                 Record<string, unknown> | undefined
