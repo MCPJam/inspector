@@ -30,6 +30,8 @@ export interface RuleRunOptions {
   /** The checks to run in place of the registered ones. */
   checks?: readonly EventsRuleCheck[];
   protocolVersion?: "2026-07-28" | "2025-11-25";
+  /** Send this bearer token. The fixture takes any, so it only marks a login. */
+  accessToken?: string;
   /** Run with no webhook receiver. */
   withoutReceiver?: boolean;
   config?: Partial<EventsConformanceConfig>;
@@ -63,12 +65,14 @@ export async function withEventsFixture<T>(
   const receiver = options.withoutReceiver
     ? undefined
     : await startEventsConformanceReceiver({ tls: certificate });
-  const manager = new MCPClientManager();
+  // Named, as in the CLI: without a name each connection sends its own id.
+  const manager = new MCPClientManager({}, { defaultClientName: "mcpjam" });
   try {
     await manager.connectToServer("fixture", {
       url: `http://127.0.0.1:${port}/mcp${options.query ?? ""}`,
       mcpProtocolVersion: options.protocolVersion ?? "2026-07-28",
       timeout: 10_000,
+      ...(options.accessToken ? { accessToken: options.accessToken } : {}),
       ...(options.sent
         ? { baseFetch: recordingFetch(fetch, options.sent, () => "client") }
         : {}),

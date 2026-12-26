@@ -9,23 +9,22 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { decodeWebhookSecret } from "../../src/mcp-client-manager/events-ext.js";
-import {
-  judgeOneMessage,
-  rpcOf,
-  type WireRequest,
-} from "../client-rules/harness.js";
+import type { WireRequest } from "../client-rules/harness.js";
 import { FIXTURE_EVENT_NAME } from "../support/dual-era-events.js";
 import {
   runRulesOnFixture,
   withEventsFixture,
 } from "../support/events-rule-run.js";
+import {
+  itKeepsTheClientRules,
+  methodOf,
+  paramsOf,
+} from "../support/events-raw-requests.js";
 import { LeanCursorProbes } from "../verification/events-rule-table.js";
 import { loadFixtureTable } from "../verification/lean-table.js";
 
 const TRUSTED = "?eventsCaller=trusted";
 const EVENT = { name: FIXTURE_EVENT_NAME, arguments: {} };
-const VERSION = "2026-07-28";
-const CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
 
 /** Every request each check sent, and the normal client's for comparison. */
 const wire: Record<"events-3" | "events-4" | "normal", WireRequest[]> = {
@@ -69,9 +68,6 @@ beforeAll(async () => {
   ]);
 }, 40_000);
 
-const paramsOf = (request: WireRequest) => rpcOf(request)?.params ?? {};
-const methodOf = (request: WireRequest) => rpcOf(request)?.method;
-
 /** A request as the Lean model describes it. */
 function described(request: WireRequest) {
   const { _meta, cursor, ...rest } = paramsOf(request);
@@ -104,10 +100,6 @@ const starting = (requests: readonly WireRequest[]) =>
         methodOf(request) ?? ""
       ) && described(request).cursor !== "set"
   );
-const probes = (requests: readonly WireRequest[]) =>
-  starting(requests).filter(
-    (request) => described(request).cursor === "absent"
-  );
 
 describe.each(["events-3", "events-4"] as const)("%s", (id) => {
   const model = loadFixtureTable(
@@ -138,60 +130,7 @@ describe.each(["events-3", "events-4"] as const)("%s", (id) => {
     }
   });
 
-  it("C029, C022, C064: one JSON-RPC request per POST, with a usable id", () => {
-    for (const request of wire[id]) {
-      expect(request.httpMethod).toBe("POST");
-      expect(judgeOneMessage(request, false)).toBeUndefined();
-      const rpc = rpcOf(request)!;
-      if (rpc.hasId) expect(["string", "number"]).toContain(typeof rpc.id);
-    }
-  });
-
-  it("C065: no id is used twice", () => {
-    const ids = wire[id]
-      .map((request) => rpcOf(request)!)
-      .filter((rpc) => rpc.hasId)
-      .map((rpc) => rpc.id);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it("C033, C034, C048: the request headers name the version, method and event", () => {
-    for (const request of starting(wire[id])) {
-      expect(request.headers).toMatchObject({
-        "mcp-protocol-version": VERSION,
-        "mcp-method": methodOf(request),
-        "mcp-name": EVENT.name,
-      });
-    }
-  });
-
-  it("C066, C067: no request declares roots or sampling", () => {
-    for (const request of probes(wire[id])) {
-      const meta = paramsOf(request)._meta as Record<string, object>;
-      expect(meta[CAPABILITIES]).toBeDefined();
-      expect(Object.keys(meta[CAPABILITIES]!)).not.toContain("roots");
-      expect(Object.keys(meta[CAPABILITIES]!)).not.toContain("sampling");
-    }
-  });
-
-  it("C201: events/list comes before any other events request", () => {
-    const events = wire[id]
-      .map(methodOf)
-      .filter((method) => method?.startsWith("events/"));
-    expect(events[0]).toBe("events/list");
-  });
-
-  it("C202: sends no events request to a server without Events", async () => {
-    const sent: WireRequest[] = [];
-    await runRulesOnFixture({
-      query: "?off=events",
-      sent,
-      config: { checkIds: [id] },
-    });
-    expect(
-      sent.map(methodOf).filter((method) => method?.startsWith("events/"))
-    ).toEqual([]);
-  });
+  itKeepsTheClientRules(id, wire[id]);
 
   it("C204, C205: every subscribe carries a whsec_ secret of 24 to 64 bytes", () => {
     const secrets = starting(wire[id])

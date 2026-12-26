@@ -15,7 +15,14 @@ export const INVALID_PARAMS = -32602;
 export const FORBIDDEN = -32024;
 export const CALLBACK_ENDPOINT_ERROR = -32027;
 
-/** An answer to one request. `unclear` may come from in front of the server. */
+/** The server stopped at a limit, before it judged the request. */
+const RESOURCE_EXHAUSTED = -32025;
+
+/**
+ * An answer to one request. `unclear` says nothing about the request: it has
+ * no JSON-RPC code, so it may come from in front of the server, or it only
+ * says that a limit was reached.
+ */
 export type ProbeReply =
   | { kind: "accepted" }
   | { kind: "refused"; code: number }
@@ -23,7 +30,7 @@ export type ProbeReply =
 
 export function probeReply(reply: RuleReply): ProbeReply {
   if (reply.ok) return { kind: "accepted" };
-  return reply.code === null
+  return reply.code === null || reply.code === RESOURCE_EXHAUSTED
     ? { kind: "unclear" }
     : { kind: "refused", code: reply.code };
 }

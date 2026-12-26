@@ -1,0 +1,139 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-9",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "622",
+      "excerptSha256": "ce03945f3d9c3626cbc181b1030f69768d240264b2fcfd7f9118d209ec391c64"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "784",
+      "excerptSha256": "bdf8aadfcf15188e7f3a5976f939f16ccf05af3a83e76fe9808bc27a22cb048b"
+    }
+  ],
+  "probes": [
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": true,
+        "bytes": 32
+      }
+    },
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "http",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": true,
+        "bytes": 32
+      }
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "refused-as-invalid",
+      "observation": {
+        "scheme": "https",
+        "control": {
+          "kind": "accepted"
+        },
+        "probe": {
+          "kind": "refused",
+          "code": -32602
+        }
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "accepted",
+      "observation": {
+        "scheme": "https",
+        "control": {
+          "kind": "accepted"
+        },
+        "probe": {
+          "kind": "accepted"
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "refused-as-a-callback-problem",
+      "observation": {
+        "scheme": "https",
+        "control": {
+          "kind": "accepted"
+        },
+        "probe": {
+          "kind": "refused",
+          "code": -32027
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "unclear",
+      "observation": {
+        "scheme": "https",
+        "control": {
+          "kind": "accepted"
+        },
+        "probe": {
+          "kind": "unclear"
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "refuses-the-normal-request",
+      "observation": {
+        "scheme": "https",
+        "control": {
+          "kind": "refused",
+          "code": -32024
+        },
+        "probe": {
+          "kind": "unclear"
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "the-receiver-has-no-https",
+      "observation": {
+        "scheme": "http",
+        "control": {
+          "kind": "refused",
+          "code": -32602
+        },
+        "probe": {
+          "kind": "unclear"
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "the-receiver-has-no-https-and-it-is-accepted",
+      "observation": {
+        "scheme": "http",
+        "control": {
+          "kind": "accepted"
+        },
+        "probe": {
+          "kind": "accepted"
+        }
+      },
+      "expected": "failed"
+    }
+  ]
+}
