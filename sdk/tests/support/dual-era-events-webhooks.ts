@@ -75,10 +75,21 @@ interface Subscription {
   /** Positions after the watermark that are already settled. */
   settled: Set<number>;
   lastDeliveryAt: string | null;
-  lastError: DeliveryErrorCategory | null;
+  /** A {@link DeliveryErrorCategory}, unless a `webhook` switch breaks it. */
+  lastError: string | null;
   failedSince: string | null;
   closed: boolean;
 }
+
+/** One POST as it goes on the wire. */
+interface SignedPost {
+  headers: Record<string, string>;
+  body: string;
+}
+
+type PostOutcome =
+  | { status: number; response: Response }
+  | { status: undefined; category: DeliveryErrorCategory };
 
 /** `whsec_` followed by base64 of 24 to 64 bytes, and nothing else. */
 function isWebhookSecret(secret: string): boolean {
@@ -131,6 +142,10 @@ export class FixtureWebhooks {
 
   private get broken() {
     return this.events.switches.eventsSubscribe;
+  }
+
+  private get brokenDelivery() {
+    return this.events.switches.webhook;
   }
 
   private requirePrincipal(): string {
@@ -188,15 +203,12 @@ export class FixtureWebhooks {
     this.timers.add(timer);
   }
 
-  /** One signed POST. Resolves with the status, or the reason none came. */
-  private async post(
+  /** Sign `body` for the moment it is sent. */
+  private async sign(
     subscription: Subscription,
     webhookId: string,
     body: string
-  ): Promise<
-    | { status: number; response: Response }
-    | { status: undefined; category: DeliveryErrorCategory }
-  > {
+  ): Promise<SignedPost> {
     const headers = await buildWebhookHeaders({
       secrets: subscription.secrets.map(signingSecret),
       webhookId,
@@ -204,18 +216,19 @@ export class FixtureWebhooks {
       body,
       subscriptionId: subscription.id,
     });
+    return { headers, body };
+  }
+
+  /** One POST. Resolves with the status, or the reason none came. */
+  private async post(url: string, signed: SignedPost): Promise<PostOutcome> {
     try {
-      const response = await (this.options.deliveryFetch ?? fetch)(
-        subscription.url,
-        {
-          method: "POST",
-          headers,
-          body,
-          // Deliveries and the challenge never follow a redirect.
-          redirect: "manual",
-          signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
-        }
-      );
+      const response = await (this.options.deliveryFetch ?? fetch)(url, {
+        method: "POST",
+        ...signed,
+        // Deliveries and the challenge never follow a redirect.
+        redirect: "manual",
+        signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+      });
       return { status: response.status, response };
     } catch (error) {
       return { status: undefined, category: networkCategory(error) };
@@ -232,9 +245,12 @@ export class FixtureWebhooks {
     }
     const challenge = randomBytes(16).toString("hex");
     const outcome = await this.post(
-      subscription,
-      `msg_verification_${randomBytes(9).toString("base64url")}`,
-      JSON.stringify({ type: "verification", challenge })
+      subscription.url,
+      await this.sign(
+        subscription,
+        `msg_verification_${randomBytes(9).toString("base64url")}`,
+        JSON.stringify({ type: "verification", challenge })
+      )
     );
     let reason: DeliveryErrorCategory | undefined;
     if (outcome.status === undefined) {
@@ -282,6 +298,38 @@ export class FixtureWebhooks {
     this.subscriptions.delete(subscription.key);
   }
 
+  /** What a retry really sends: the same as `signed`, unless a switch breaks it. */
+  private retryOf(first: SignedPost, signed: SignedPost): SignedPost {
+    if (this.brokenDelivery === "retry-stale") return first;
+    if (this.brokenDelivery !== "retry-old-signature") return signed;
+    const old = first.headers["webhook-signature"]!;
+    return {
+      ...signed,
+      headers: { ...signed.headers, "webhook-signature": old },
+    };
+  }
+
+  /** What `deliveryStatus.lastError` says about a failed attempt. */
+  private async lastErrorFor(outcome: PostOutcome): Promise<string> {
+    if (this.brokenDelivery === "error-other-word") return "server_error";
+    if (outcome.status === undefined) return outcome.category;
+    if (this.brokenDelivery === "error-raw-body") {
+      return await outcome.response.text();
+    }
+    return this.brokenDelivery === "error-status-line"
+      ? `HTTP/1.1 ${outcome.status} ${outcome.response.statusText}`
+      : statusCategory(outcome.status);
+  }
+
+  /** 410 and 413 are final for one delivery; the subscription lives on. */
+  private isFinal(status: number | undefined): boolean {
+    if (this.brokenDelivery === "no-retry") return true;
+    return (
+      (status === 410 && this.brokenDelivery !== "retry-410") ||
+      (status === 413 && this.brokenDelivery !== "retry-413")
+    );
+  }
+
   /** Deliver one event, trying again after each retryable failure. */
   private async deliver(
     subscription: Subscription,
@@ -290,6 +338,7 @@ export class FixtureWebhooks {
     const webhookId = `msg_${randomBytes(18).toString("base64url")}`;
     const { position, ...occurrence } = event;
     const delays = this.options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+    let first: SignedPost | undefined;
     for (let attempt = 0; this.live(subscription); attempt += 1) {
       // The cursor is this event's own position only once nothing before it
       // is still in flight; until then it is the watermark.
@@ -297,11 +346,16 @@ export class FixtureWebhooks {
         subscription.watermark === position - 1
           ? position
           : subscription.watermark;
-      const outcome = await this.post(
+      const signed = await this.sign(
         subscription,
         webhookId,
         JSON.stringify({ ...occurrence, cursor: this.events.cursorAt(safe) })
       );
+      const outcome = await this.post(
+        subscription.url,
+        first ? this.retryOf(first, signed) : signed
+      );
+      first ??= signed;
       const now = new Date().toISOString();
       if (
         outcome.status !== undefined &&
@@ -313,15 +367,13 @@ export class FixtureWebhooks {
         subscription.failedSince = null;
         break;
       }
-      subscription.lastError =
-        outcome.status === undefined
-          ? outcome.category
-          : statusCategory(outcome.status);
+      subscription.lastError = await this.lastErrorFor(outcome);
       subscription.failedSince ??= now;
-      // 410 and 413 are final for this delivery; the subscription lives on.
-      const final = outcome.status === 410 || outcome.status === 413;
+      if (outcome.status === 410 && this.brokenDelivery === "drop-410") {
+        this.drop(subscription);
+      }
       const wait = delays[attempt];
-      if (final || wait === undefined) break;
+      if (this.isFinal(outcome.status) || wait === undefined) break;
       await new Promise<void>((resolve) => this.after(wait, resolve));
     }
     this.settle(subscription, position);
@@ -393,7 +445,7 @@ export class FixtureWebhooks {
           : new Date(subscription.expiresAt).toISOString(),
       cursor: this.events.cursorAt(subscription.watermark),
       truncated: start.truncated,
-      ...(refresh
+      ...(refresh && this.brokenDelivery !== "no-status"
         ? {
             deliveryStatus: {
               active: true,

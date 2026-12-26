@@ -38,6 +38,21 @@
  *   ?eventsSubscribe=http-url-32027       refuses an `http://` callback with -32027
  *   ?eventsSubscribe=no-permission-check  lets the caller use any workspace
  *
+ * Webhook deliveries, which all need `eventsCaller=trusted`:
+ *
+ *   ?webhook=retry-410            sends a delivery again after a 410
+ *   ?webhook=drop-410             a 410 ends the subscription
+ *   ?webhook=retry-413            sends a delivery again after a 413
+ *   ?webhook=no-retry             never sends a delivery again
+ *   ?webhook=retry-stale          a retry keeps the first attempt's timestamp,
+ *                                 signature and body
+ *   ?webhook=retry-old-signature  a retry has a new timestamp and the first
+ *                                 attempt's signature
+ *   ?webhook=error-other-word     `lastError` is a word the spec does not list
+ *   ?webhook=error-raw-body       `lastError` is the endpoint's response body
+ *   ?webhook=error-status-line    `lastError` is the endpoint's status line
+ *   ?webhook=no-status            a refresh has no `deliveryStatus`
+ *
  * Each URL has its own events, subscriptions and timers. A key may appear
  * once; a second copy, an unknown key or an unknown value is refused with
  * HTTP 400, so a typo in a QA run cannot pass for the conformant server.
@@ -63,6 +78,18 @@ export const FIXTURE_SWITCHES = {
     "http-url",
     "http-url-32027",
     "no-permission-check",
+  ],
+  webhook: [
+    "retry-410",
+    "drop-410",
+    "retry-413",
+    "no-retry",
+    "retry-stale",
+    "retry-old-signature",
+    "error-other-word",
+    "error-raw-body",
+    "error-status-line",
+    "no-status",
   ],
 } as const;
 
