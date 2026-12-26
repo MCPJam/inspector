@@ -7,7 +7,8 @@ import {
   WebMcpSessionUnavailableError,
 } from "../session-registry";
 import { WebMcpUnsupportedError } from "../provider";
-import { deferred, FakeProvider } from "./fake-provider";
+import { deferred } from "@mcpjam/testing/unit";
+import { FakeProvider } from "./fake-provider";
 
 /** A registry with no background timer; these tests sweep on demand. */
 function makeRegistry(

@@ -96,32 +96,6 @@ export function createAsyncMock<T = unknown>() {
 }
 
 /**
- * Creates a deferred promise that can be resolved/rejected externally.
- * Useful for controlling async behavior in tests.
- *
- * @example
- * const deferred = createDeferred<string>();
- * const promise = someAsyncOperation(deferred.promise);
- * deferred.resolve("result");
- * await promise;
- */
-export function createDeferred<T>() {
-  let resolve: (value: T) => void;
-  let reject: (error: Error) => void;
-
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-
-  return {
-    promise,
-    resolve: resolve!,
-    reject: reject!,
-  };
-}
-
-/**
  * Waits for a specified amount of time.
  * Use sparingly - prefer waiting for specific conditions when possible.
  *

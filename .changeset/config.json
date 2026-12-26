@@ -22,6 +22,7 @@
     "@mcpjam/design-system",
     "@mcpjam/slack-app",
     "@mcpjam/surface-core",
+    "@mcpjam/testing",
     "@mcpjam/discord-app"
   ]
 }

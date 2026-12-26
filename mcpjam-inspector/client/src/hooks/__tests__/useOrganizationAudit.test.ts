@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type AuditEvent, useOrganizationAudit } from "../useOrganizationAudit";
+import { deferred as createDeferred } from "@mcpjam/testing/unit";
 
 const mockQuery = vi.fn();
 
@@ -30,14 +31,6 @@ function createAuditEvent(
     timestamp,
     ...overrides,
   };
-}
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 describe("useOrganizationAudit", () => {

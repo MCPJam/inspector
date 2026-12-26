@@ -243,6 +243,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@mcpjam/testing": "*",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/sdk": "^1.31.0",
     "@modelcontextprotocol/server-everything": "^2026.8.31",

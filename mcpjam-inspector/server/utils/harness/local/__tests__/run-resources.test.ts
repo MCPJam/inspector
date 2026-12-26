@@ -1,12 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../readiness.js", () => ({ ensureLocalHarnessTarget: vi.fn() }));
 import { withLocalHarnessSlot, assertLocalHarnessCapabilities } from "../run-resources.js";
+import { deferred } from "@mcpjam/testing/unit";
 
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>(done => { resolve = done; });
-  return { promise, resolve };
-};
 describe("shared local scheduler", () => {
   it("limits concurrent work to two and removes cancelled waiters without consuming a slot", async () => {
     const hold = deferred();

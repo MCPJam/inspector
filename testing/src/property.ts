@@ -1,0 +1,342 @@
+/**
+ * Property tests: state a rule, let the machine look for a case that breaks it.
+ *
+ * Every decision a test makes goes through `Draw.choice`, which returns a whole
+ * number from 0 to a maximum. A case IS its list of numbers, and that one idea
+ * gives us the rest: feeding the list back replays the case, editing the list
+ * shrinks it, and counting through every list visits every case.
+ *
+ * 0 must always be the simplest option, because shrinking walks towards it.
+ */
+
+/** Names the rule that broke, or nothing when the case held. */
+type Verdict = string | undefined | void;
+export type Property = (draw: Draw) => Verdict | Promise<Verdict>;
+
+export type Judge = (draw: Draw, where: string) => Promise<Outcome>;
+export type Follow = (judge: Judge) => {
+  next(random: () => number, where: string): Promise<Outcome>;
+  found(): { branches: number; savedCases: number };
+};
+
+export type PropertyOptions = {
+  /** Most times to rerun the property while shortening a failure. */
+  shrinkBudget?: number;
+  /**
+   * Break any case that runs longer than this, even one that never ends.
+   * Covers work done before the first `await`.
+   */
+  maxMs?: number;
+} & (
+  | {
+      runs: number;
+      seed: number;
+      /** From `followBranches`, for bugs behind several conditions in a row. */
+      follow?: Follow;
+    }
+  /** Visit every case. Going over `maxCases` fails: a partial visit is no proof. */
+  | { everyCase: true; maxCases: number }
+  /** Rerun one case, copied from a failure message. */
+  | { replay: readonly number[] }
+);
+
+export type PropertyReport = {
+  cases: number;
+  skipped: number;
+  /** How many cases reached each `draw.saw` label. */
+  saw: Record<string, number>;
+  /** With `follow`: branches reached, and cases saved for reaching them. */
+  followed?: { branches: number; savedCases: number };
+};
+
+class Skip extends Error {}
+
+/** Seeded and derived from the case number, so any case can run alone. */
+function numbersFor(seed: number, index: number): () => number {
+  let state =
+    (Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^
+      Math.imul(index + 1, 0xc2b2ae35)) >>>
+    0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+export class Draw {
+  readonly taken: number[] = [];
+  readonly limits: number[] = [];
+  readonly notes: string[] = [];
+  readonly labels = new Set<string>();
+  /** Where each list item starts and ends in `taken`. */
+  readonly items: (readonly [start: number, end: number])[] = [];
+
+  constructor(
+    private readonly replay: readonly number[],
+    private readonly random?: () => number,
+  ) {}
+
+  /** The only source of variety. Past the end of a replay, takes the simplest. */
+  choice(max: number): number {
+    const at = this.taken.length;
+    let value = 0;
+    if (at < this.replay.length) value = Math.min(this.replay[at]!, max);
+    else if (this.random) value = Math.floor(this.random() * (max + 1));
+    this.taken.push(value);
+    this.limits.push(max);
+    return value;
+  }
+
+  /** Put the plainest option first. */
+  pick<T>(options: readonly T[]): T {
+    if (options.length === 0) this.skip();
+    return options[this.choice(options.length - 1)]!;
+  }
+
+  /** Asks "one more?" before each item, so shrinking can drop any one of them. */
+  list<T>(max: number, item: (index: number) => T): T[] {
+    const items: T[] = [];
+    while (items.length < max) {
+      const start = this.taken.length;
+      if (this.choice(2) === 0) break;
+      items.push(item(items.length));
+      this.items.push([start, this.taken.length]);
+    }
+    return items;
+  }
+
+  /** One line of the story a failure prints. */
+  note(line: string): void {
+    this.notes.push(line);
+  }
+
+  /** Counts cases that reached something, to show the rule was really tested. */
+  saw(label: string): void {
+    this.labels.add(label);
+  }
+
+  /** This case does not apply. It counts as skipped, never as held. */
+  skip(): never {
+    throw new Skip();
+  }
+}
+
+export type Outcome = {
+  draw: Draw;
+  broke?: string;
+  skipped: boolean;
+  tooSlow?: boolean;
+};
+
+async function runCase(property: Property, draw: Draw): Promise<Outcome> {
+  try {
+    return { draw, broke: (await property(draw)) || undefined, skipped: false };
+  } catch (error) {
+    if (error instanceof Skip) return { draw, skipped: true };
+    if (error instanceof Error && error.name === "TooSlow") {
+      return { draw, broke: error.message, skipped: false, tooSlow: true };
+    }
+    const thrown = error instanceof Error ? error : new Error(String(error));
+    draw.note(`threw ${thrown.message}`);
+    return { draw, broke: `threw ${thrown.name}`, skipped: false };
+  }
+}
+
+function isSimpler(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return a.length < b.length;
+  const at = a.findIndex((value, index) => value !== b[index]);
+  return at >= 0 && a[at]! < b[at]!;
+}
+
+/** Shortens a failing case while the same rule keeps breaking. */
+async function shrink(
+  property: Property,
+  found: Outcome,
+  budget: number,
+): Promise<{ best: Outcome; reruns: number }> {
+  let best = found;
+  let reruns = 0;
+  const tried = new Set([found.draw.taken.join()]);
+
+  const attempt = async (candidate: number[]): Promise<boolean> => {
+    const key = candidate.join();
+    if (reruns >= budget || tried.has(key)) return false;
+    tried.add(key);
+    reruns++;
+    const outcome = await runCase(property, new Draw(candidate));
+    if (outcome.broke !== found.broke) return false;
+    if (!isSimpler(outcome.draw.taken, best.draw.taken)) return false;
+    best = outcome;
+    return true;
+  };
+
+  for (let moved = true; moved && reruns < budget;) {
+    moved = false;
+    // Drop blocks. Halving alone can skip the exact length of one step, so
+    // every small size is tried too.
+    let size = Math.max(1, best.draw.taken.length >> 1);
+    for (; size >= 1; size = size > 8 ? size >> 1 : size - 1) {
+      for (let at = 0; at + size <= best.draw.taken.length;) {
+        const now = best.draw.taken;
+        if (await attempt([...now.slice(0, at), ...now.slice(at + size)])) {
+          moved = true;
+        } else at++;
+      }
+    }
+    // Lower what is left: straight to 0, else the smallest value that breaks.
+    for (let at = 0; at < best.draw.taken.length; at++) {
+      const lowered = (value: number) =>
+        best.draw.taken.map((old, index) => (index === at ? value : old));
+      if (best.draw.taken[at] === 0) continue;
+      if (await attempt(lowered(0))) {
+        moved = true;
+        continue;
+      }
+      let holds = 0;
+      let breaks = best.draw.taken[at]!;
+      while (breaks - holds > 1) {
+        const middle = holds + Math.floor((breaks - holds) / 2);
+        if (await attempt(lowered(middle))) {
+          moved = true;
+          breaks = middle;
+        } else holds = middle;
+        if (at >= best.draw.taken.length) break;
+      }
+    }
+  }
+  return { best, reruns };
+}
+
+export class PropertyFailure extends Error {
+  constructor(
+    readonly rule: string,
+    readonly replay: readonly number[],
+    readonly steps: readonly string[],
+    where: string,
+    maxMs?: number,
+  ) {
+    super(
+      [
+        `Broke: ${rule}`,
+        "Shortest case found:",
+        ...steps.map((step, index) => `  ${index + 1}. ${step}`),
+        `Rerun it with { replay: [${replay.join(", ")}]${maxMs ? `, maxMs: ${maxMs}` : ""} } (${where})`,
+      ].join("\n"),
+    );
+    this.name = "PropertyFailure";
+  }
+}
+
+/**
+ * The list after `draw` when counting through every case, or undefined at the
+ * end. Raises the last number that can still go up and drops what follows.
+ */
+function nextCase(draw: Draw): number[] | undefined {
+  for (let at = draw.taken.length - 1; at >= 0; at--) {
+    if (draw.taken[at]! < draw.limits[at]!) {
+      return [...draw.taken.slice(0, at), draw.taken[at]! + 1];
+    }
+  }
+  return undefined;
+}
+
+/** Throws a `PropertyFailure` holding the shortest failing case it can find. */
+export async function checkProperty(
+  property: Property,
+  options: PropertyOptions,
+): Promise<PropertyReport> {
+  // No prototype, so a label such as "constructor" starts uncounted.
+  const saw: PropertyReport["saw"] = Object.create(null);
+  const report: PropertyReport = { cases: 0, skipped: 0, saw };
+  const { maxMs } = options;
+  // Loaded when used, because client tests cannot load Node's modules.
+  const withinTime = maxMs && (await import("./time-limit")).withinTime;
+  const limited = (times: number): Property =>
+    withinTime
+      ? (draw) => withinTime(maxMs, () => property(draw), times)
+      : property;
+
+  const fail = async (found: Outcome, where: string): Promise<never> => {
+    let shrinking = limited(1);
+    let budget = "replay" in options ? 0 : (options.shrinkBudget ?? 2_000);
+    if (found.tooSlow) {
+      // Shorten to a case that is slow by a wide margin when there is one, so
+      // that it still fails on a faster machine. Each rerun costs the limit.
+      const wide = await runCase(limited(2), new Draw(found.draw.taken));
+      if (wide.tooSlow) shrinking = limited(2);
+      budget = Math.min(budget, 300);
+    }
+    const { best, reruns } = await shrink(shrinking, found, budget);
+    throw new PropertyFailure(
+      found.broke!,
+      best.draw.taken,
+      best.draw.notes,
+      `${where}, ${reruns} reruns to shorten`,
+      found.tooSlow ? maxMs : undefined,
+    );
+  };
+
+  const judge = async (draw: Draw, where: string): Promise<Outcome> => {
+    let outcome = await runCase(limited(1), draw);
+    // A busy machine can make one run slow, so a slow case has to repeat.
+    for (let again = 0; again < 2 && outcome.tooSlow; again++) {
+      outcome = await runCase(limited(1), new Draw(draw.taken));
+    }
+    return outcome.broke ? fail(outcome, where) : outcome;
+  };
+
+  const count = ({ skipped, draw }: Outcome): void => {
+    if (skipped) report.skipped++;
+    else {
+      report.cases++;
+      for (const label of draw.labels) {
+        report.saw[label] = (report.saw[label] ?? 0) + 1;
+      }
+    }
+  };
+
+  if ("replay" in options) {
+    count(await judge(new Draw(options.replay), "replay"));
+  } else if ("everyCase" in options) {
+    let next: number[] | undefined = [];
+    for (let visited = 0; next; visited++) {
+      if (visited >= options.maxCases) {
+        throw new Error(
+          `More than ${options.maxCases} cases. Lower the bounds, or use { runs, seed }.`,
+        );
+      }
+      const outcome = await judge(new Draw(next), `case ${visited}`);
+      const { draw } = outcome;
+      count(outcome);
+      if (next.some((value, index) => draw.taken[index] !== value)) {
+        throw new Error(
+          "The property made different choices on the same case, so not every case can be visited. Remove what varies between runs, such as time or random ids.",
+        );
+      }
+      next = nextCase(draw);
+    }
+  } else {
+    const { runs, seed, follow } = options;
+    const search = follow?.(judge);
+    for (let index = 0; report.cases < runs; index++) {
+      if (report.skipped > runs * 10) {
+        throw new Error(
+          `Gave up: only ${report.cases} of ${index} cases applied.`,
+        );
+      }
+      const random = numbersFor(seed, index);
+      const where = `seed ${seed}, case ${index}`;
+      count(
+        await (search
+          ? search.next(random, where)
+          : judge(new Draw([], random), where)),
+      );
+    }
+    if (search) report.followed = search.found();
+  }
+  if (report.cases === 0)
+    throw new Error("Not tested: every case was skipped.");
+  return report;
+}

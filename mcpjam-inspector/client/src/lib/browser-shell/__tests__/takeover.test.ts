@@ -1,23 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { TakeoverCoordinator } from "../takeover";
 import type { InteractionAnchor } from "../../../../../shared/browser-pane-command";
+import { deferred } from "@mcpjam/testing/unit";
 
 const ANCHOR: InteractionAnchor = {
   tabId: "t1",
   url: "https://a.test/",
   navCounter: 4,
 };
-
-/** A promise the test releases by hand, so an acquire can be held open. */
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 describe("when the browser is already ours", () => {
   it("delivers without a round trip", async () => {
