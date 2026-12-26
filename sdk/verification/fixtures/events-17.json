@@ -1,0 +1,103 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-17",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "607",
+      "excerptSha256": "af6627d93c54da40e9989997145171edf9a33a04bf7d51f30790c2f3887ea1c2"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "refused-and-left-out",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32027
+        },
+        "challenged": true,
+        "delivered": false,
+        "published": true
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "accepted-and-left-out",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "challenged": true,
+        "delivered": false,
+        "published": true
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "delivered-anyway",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "challenged": true,
+        "delivered": true,
+        "published": true
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "refused-and-delivered-anyway",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32027
+        },
+        "challenged": true,
+        "delivered": true,
+        "published": false
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "no-challenge",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "challenged": false,
+        "delivered": true,
+        "published": true
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "refused-with-no-challenge",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32025
+        },
+        "challenged": false,
+        "delivered": false,
+        "published": false
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "nothing-published",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32027
+        },
+        "challenged": true,
+        "delivered": false,
+        "published": false
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

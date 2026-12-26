@@ -1,0 +1,219 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-18",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "618",
+      "excerptSha256": "78deaa44f44a7aace2fe162845af127cbe15e56cad10ce966d7321344b0318ee"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "follows-neither",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "challenged": true,
+          "followed": false,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        },
+        {
+          "code": 307,
+          "challenged": true,
+          "followed": false,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        }
+      ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "follows-both",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "challenged": true,
+          "followed": true,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        },
+        {
+          "code": 307,
+          "challenged": true,
+          "followed": true,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "follows-only-302",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "challenged": true,
+          "followed": true,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        },
+        {
+          "code": 307,
+          "challenged": true,
+          "followed": false,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "follows-only-307",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "challenged": true,
+          "followed": false,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        },
+        {
+          "code": 307,
+          "challenged": true,
+          "followed": true,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "no-challenge",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "challenged": false,
+          "followed": false,
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+        {
+          "code": 307,
+          "challenged": false,
+          "followed": false,
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+      ]
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "a-challenge-for-only-one-code",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "challenged": true,
+          "followed": false,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        },
+        {
+          "code": 307,
+          "challenged": false,
+          "followed": false,
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+      ]
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "refused-before-any-challenge",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "challenged": false,
+          "followed": false,
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+        {
+          "code": 307,
+          "challenged": false,
+          "followed": false,
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "the-second-was-refused-before-its-challenge",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "challenged": true,
+          "followed": false,
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        },
+        {
+          "code": 307,
+          "challenged": false,
+          "followed": false,
+          "reply": {
+            "kind": "unclear"
+          }
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}
