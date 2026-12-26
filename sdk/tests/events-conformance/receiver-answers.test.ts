@@ -106,6 +106,42 @@ describe("a receiver slot with a scripted answer", () => {
     ]);
   });
 
+  it("answers only the challenge with a scripted redirect", async () => {
+    const { inbox, slot, signed } = await openSlot();
+    const location = await inbox.trapUrl!(slot.slotId);
+    const redirect = { status: 302, headers: { location } };
+    await inbox.answerChallenge!(slot.slotId, redirect);
+    const body = JSON.stringify({ type: "verification", challenge: "echo-me" });
+    expect(await inbox.receive(await signed(body))).toEqual(redirect);
+    expect(await inbox.receive(await signed(event("evt_1")))).toMatchObject({
+      status: 200,
+    });
+    expect(await inbox.getRedirectHits(slot.slotId)).toEqual([]);
+  });
+
+  it.each(["GET", "POST"])(
+    "sees a %s to the trap of a slot",
+    async (method) => {
+      const receiver = await startEventsConformanceReceiver({});
+      try {
+        const [slot, other] = await Promise.all(
+          ["k", "l"].map((idempotencyKey) =>
+            receiver.allocateSlot({
+              logicalSubscriptionId: "s",
+              idempotencyKey,
+            })
+          )
+        );
+        const trap = await receiver.trapUrl!(slot!.slotId);
+        expect((await fetch(trap, { method })).status).toBe(200);
+        expect(await receiver.getRedirectHits(slot!.slotId)).toHaveLength(1);
+        expect(await receiver.getRedirectHits(other!.slotId)).toEqual([]);
+      } finally {
+        await receiver.close();
+      }
+    }
+  );
+
   it("sends its own words in the status line over HTTP", async () => {
     const receiver = await startEventsConformanceReceiver({});
     try {
