@@ -696,13 +696,6 @@ function EventsSection({
                             {check.id}
                           </span>
                         </div>
-                        {result.byCheck?.[check.id] && (
-                          <p className="text-muted-foreground">
-                            {result.byCheck[check.id]?.eventName}{" "}
-                            {result.byCheck[check.id]?.trigger?.status}{" "}
-                            {result.byCheck[check.id]?.delivery?.eventId}
-                          </p>
-                        )}
                         {isMissingInputCheck(check) ? (
                           <p className="text-muted-foreground">
                             <span className="font-medium text-foreground">
