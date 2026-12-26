@@ -88,7 +88,7 @@ feature PRs.
   tests are still worth adding. Before changing behavior that involves money,
   access, limits or state, and before replacing example tests, use
   [discover-business-rules](.agents/skills/discover-business-rules/SKILL.md)
-  to find the rules and confirm them with their owner.
+  to find the rules and confirm them with a product reviewer.
 - Inspector: run `npm run typecheck:client -w @mcpjam/inspector` for client or
   `shared/` code and `npm run typecheck:server -w @mcpjam/inspector` for server
   code. Filter tests with `npm run test -w @mcpjam/inspector -- <path>`; this also

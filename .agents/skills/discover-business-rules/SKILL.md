@@ -11,7 +11,7 @@ or state change at a time, and check for confirmed rules and existing
 properties first.
 
 Discovery is read-only. Disagreement about how the product should behave is a
-finding for the owner, never permission to change it.
+finding for a product reviewer, never permission to change it.
 
 ## Match the effort to the change
 
@@ -19,33 +19,41 @@ finding for the owner, never permission to change it.
 | --- | --- | --- |
 | Small fix, rule already clear | List the rule in the PR | The reviewer |
 | New or changed feature | Full process; put the rules in the spec | Part of spec approval |
-| Changing a confirmed rule | Show old and new side by side | The area owner, before merge |
-| Replacing old example tests | Full process, one batch per area | The area owner |
+| Changing a confirmed rule | Show old and new side by side | A product reviewer, before merge |
+| Replacing old example tests | Full process, one batch per area | A product reviewer |
 
 This adds no approval step.
 
-### Owners
+### Product reviewers
 
-The owner decides what a rule should be. The backup decides when the owner is
-away. Keep this list current in the PR that changes an owner.
+This is a product check: what should people be able to rely on? Code review still
+checks how it is built. No area has a sole owner. One reviewer decides each
+question, and they take turns.
 
-| Area | Owner | Backup |
-| --- | --- | --- |
-| Billing, credits and plans | `prathmeshpatel` | `sophiemarinavo` |
-| Sign-in, organizations and roles | `chelojimenez` | `vigneshgopalandd-maker` |
-| Server connections and their sign-in | `chelojimenez` | `vigneshgopalandd-maker` |
-| Chat and playground | `chelojimenez` | `vigneshgopalandd-maker` |
-| Evals | `chelojimenez` | `vigneshgopalandd-maker` |
-| Swarms and user testing | `chelojimenez` | `vigneshgopalandd-maker` |
-| SDK and MCP protocol checks | `chelojimenez` | `prathmeshpatel` |
-| Public API and command line | `chelojimenez` | `prathmeshpatel` |
-| Registry, plugins and publishing | `vigneshgopalandd-maker` | `chelojimenez` |
-| Sessions, traces and sharing | `chelojimenez` | `vigneshgopalandd-maker` |
-| Slack, Discord and GitHub apps | `chelojimenez` | `vigneshgopalandd-maker` |
-| Home, onboarding and emails | `sophiemarinavo` | `prathmeshpatel` |
+| Area | Reviewers, in order |
+| --- | --- |
+| Billing, credits and plans | `prathmeshpatel`, `sophiemarinavo`, `chelojimenez` |
+| Sign-in, organizations and roles | `prathmeshpatel`, `sophiemarinavo`, `vigneshgopalandd-maker` |
+| Server connections and their sign-in | `chelojimenez`, `vigneshgopalandd-maker`, `prathmeshpatel` |
+| Chat and playground | `chelojimenez`, `vigneshgopalandd-maker`, `prathmeshpatel` |
+| Evals | `prathmeshpatel`, `chelojimenez`, `vigneshgopalandd-maker` |
+| Swarms and user testing | `prathmeshpatel`, `chelojimenez`, `vigneshgopalandd-maker` |
+| SDK and MCP protocol checks | `chelojimenez`, `prathmeshpatel`, `vigneshgopalandd-maker` |
+| Public API and command line | `chelojimenez`, `prathmeshpatel`, `vigneshgopalandd-maker` |
+| Registry, plugins and publishing | `vigneshgopalandd-maker`, `chelojimenez`, `prathmeshpatel` |
+| Sessions, traces and sharing | `chelojimenez`, `vigneshgopalandd-maker`, `prathmeshpatel`, `sophiemarinavo` |
+| Slack, Discord and GitHub apps | `chelojimenez`, `vigneshgopalandd-maker`, `prathmeshpatel`, `sophiemarinavo` |
+| Home, onboarding and emails | `sophiemarinavo`, `prathmeshpatel`, `vigneshgopalandd-maker` |
 
-For an area not listed, ask a contact in `.github/CODEOWNERS` who owns its rules,
-then add the answer here so nobody has to ask again.
+To find whose turn it is, divide the Kestral task number by the number of
+reviewers and take the remainder: 0 is the first person, 1 the second, and so on.
+For PP-447 with three reviewers the remainder is 0, so ask the first.
+
+Move to the next person if the one chosen made the change or is away. Name who
+was asked on the task. Any reviewer in the group may answer instead.
+
+For an area not listed, ask a contact in `.github/CODEOWNERS` who should review
+its rules, then add the group here. Keep this list current by PR.
 
 ## 1. Collect evidence separately
 
@@ -94,7 +102,7 @@ that an existing property covers.
 
 ## 4. Decide what needs a person
 
-**Wait for the owner** when a wrong guess could cost money, expose access, lose
+**Wait for the product reviewer** when a wrong guess could cost money, expose access, lose
 work or be hard to undo, and the code, docs and past decisions don't settle it
 or disagree. Also wait before changing a confirmed rule. Only work that depends
 on the answer stops.
