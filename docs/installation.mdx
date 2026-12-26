@@ -196,8 +196,8 @@ Pull the image and run it bound to loopback (`127.0.0.1`) so only your machine c
       --add-host=host.docker.internal:host-gateway \
       mcpjam/mcp-inspector
 
-    # Print the private access link
-    docker logs mcpjam-inspector
+    # Follow logs until the private access link appears (Ctrl+C to stop following)
+    docker logs -f mcpjam-inspector
     ```
   </Tab>
 </Tabs>
@@ -244,7 +244,8 @@ Start the service and read its access link from the same directory:
 
 ```bash
 docker compose up -d
-docker compose logs inspector
+# Follow logs until the private access link appears (Ctrl+C to stop following)
+docker compose logs -f inspector
 ```
 
 #### Connecting to MCP servers on your host
@@ -264,11 +265,13 @@ Always identify the exact Inspector container before removing anything so you do
 
 <Tabs>
   <Tab title="Single container">
-    1. List only containers created from the Inspector image (running and stopped):
+    1. List containers created from the Inspector image (running and stopped):
 
     ```bash
     docker ps -a --filter ancestor=mcpjam/mcp-inspector
     ```
+
+    If you started Inspector from a versioned tag or already pulled a newer `latest` image, `ancestor=` only matches the image currently tagged `latest`; run `docker ps -a` instead and look for `mcpjam/mcp-inspector` or your container name (for example `mcpjam-inspector`).
 
     Check the `NAMES`, `CREATED`, `STATUS`, and `PORTS` columns (the default port mapping is `127.0.0.1:6274->6274/tcp`).
 
@@ -303,7 +306,7 @@ Always identify the exact Inspector container before removing anything so you do
 </Tabs>
 
 - **Updating or removing the image**
-  - To update to a newer release: `docker pull mcpjam/mcp-inspector`, then stop/remove the old container and start a new one.
+  - To update to a newer release: note the existing container name or ID with `docker ps -a` (or use `mcpjam-inspector` if you ran the quick start), pull with `docker pull mcpjam/mcp-inspector`, then stop/remove the old container and start a new one.
   - To delete the local image after removing its containers: `docker rmi mcpjam/mcp-inspector`.
 
 <Warning>
