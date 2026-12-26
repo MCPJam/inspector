@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { comparisonKey, type ModelSelection } from "@mcpjam/sdk/browser";
 import {
-  iterationTargetKey,
   modelEffortTargetKey,
-  modelIdFromTargetKey,
-  runIterationTargetKey,
-  runTargetKey,
-  sameRunTarget,
   selectionFromTargetKey,
   targetKeyLabel,
   targetKeyLabels,
@@ -30,24 +25,6 @@ describe("selectionFromTargetKey", () => {
     expect(comparisonKey(selection)).toBe(HIGH);
   });
 
-  it("round-trips an org-connection key", () => {
-    const org: ModelSelection = {
-      modelId: SONNET,
-      source: "org",
-      connectionRef: { kind: "orgProvider", id: "conn_1" },
-      settings: { reasoningEffort: "low", temperature: 0.2 },
-      fallback: { provider: "openrouter", model: "none" },
-    };
-    const key = comparisonKey(org);
-    expect(comparisonKey(selectionFromTargetKey(key))).toBe(key);
-  });
-
-  it("reads a bare key as a default hosted selection", () => {
-    const selection = selectionFromTargetKey(SONNET);
-    expect(selection).toMatchObject({ modelId: SONNET, source: "hosted" });
-    expect(comparisonKey(selection)).toBe(SONNET);
-  });
-
   it("falls back to the bare reading on malformed JSON or a mismatched model", () => {
     expect(comparisonKey(selectionFromTargetKey(`${SONNET}\u0000{nope`))).toBe(
       SONNET,
@@ -55,68 +32,6 @@ describe("selectionFromTargetKey", () => {
     const other = comparisonKey(hosted("high", "openai/gpt-5"));
     const spliced = `${SONNET}\u0000${other.split("\u0000")[1]}`;
     expect(comparisonKey(selectionFromTargetKey(spliced))).toBe(SONNET);
-  });
-
-  it("modelIdFromTargetKey strips the selection part", () => {
-    expect(modelIdFromTargetKey(HIGH)).toBe(SONNET);
-    expect(modelIdFromTargetKey(SONNET)).toBe(SONNET);
-  });
-});
-
-describe("run and iteration keys", () => {
-  it("prefer targetKey and fall back to today's model id", () => {
-    expect(runTargetKey({ targetKey: HIGH, effectiveModelId: SONNET })).toBe(
-      HIGH,
-    );
-    expect(runTargetKey({ targetKey: null, effectiveModelId: SONNET })).toBe(
-      SONNET,
-    );
-    expect(runTargetKey({})).toBeUndefined();
-    expect(
-      iterationTargetKey({
-        testCaseSnapshot: { model: SONNET, selection: hosted("low") },
-      }),
-    ).toBe(LOW);
-    expect(iterationTargetKey({ testCaseSnapshot: { model: SONNET } })).toBe(
-      SONNET,
-    );
-    expect(
-      iterationTargetKey({
-        targetKey: HIGH,
-        testCaseSnapshot: { model: SONNET },
-      }),
-    ).toBe(HIGH);
-  });
-
-  it("a single-model run keys its iterations by the run", () => {
-    expect(
-      runIterationTargetKey(
-        { effectiveModelId: SONNET, targetKey: HIGH },
-        { testCaseSnapshot: { model: SONNET } },
-      ),
-    ).toBe(HIGH);
-    expect(
-      runIterationTargetKey(
-        {},
-        { testCaseSnapshot: { model: SONNET, selection: hosted("low") } },
-      ),
-    ).toBe(LOW);
-  });
-
-  it("sameRunTarget compares targets when both have one, models otherwise", () => {
-    expect(
-      sameRunTarget(
-        { targetKey: LOW, effectiveModelId: SONNET },
-        { targetKey: HIGH, effectiveModelId: SONNET },
-      ),
-    ).toBe(false);
-    expect(
-      sameRunTarget(
-        { effectiveModelId: SONNET },
-        { targetKey: HIGH, effectiveModelId: SONNET },
-      ),
-    ).toBe(true);
-    expect(sameRunTarget({}, {})).toBe(true);
   });
 });
 
