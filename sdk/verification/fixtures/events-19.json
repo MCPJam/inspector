@@ -1,0 +1,124 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-19",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "626",
+      "excerptSha256": "2dbac6ea2e0ceec8f91c7ceb2e72a8c674da941937e612206483f9c7e83e9624"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "531",
+      "excerptSha256": "ddf0a8ef72feb78876e24e28c5180161cc2f7cf46a40ca9f570d118b2b8f89e8"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "all-three",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "missing": [],
+        "delivered": true
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "an-event-without-a-signature",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "missing": [
+          "webhook-signature"
+        ],
+        "delivered": true
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-challenge-without-a-signature",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32027
+        },
+        "missing": [
+          "webhook-signature"
+        ],
+        "delivered": false
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "no-id",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "missing": [
+          "webhook-id"
+        ],
+        "delivered": false
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "no-timestamp",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "missing": [
+          "webhook-timestamp"
+        ],
+        "delivered": false
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "none-of-the-three",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "missing": [
+          "webhook-id",
+          "webhook-timestamp",
+          "webhook-signature"
+        ],
+        "delivered": false
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "nothing-delivered",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "missing": [],
+        "delivered": false
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "subscribe-refused",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32602
+        },
+        "missing": [],
+        "delivered": false
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}
