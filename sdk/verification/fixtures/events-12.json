@@ -1,0 +1,117 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-12",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "597",
+      "excerptSha256": "b7d64ea82688c323c4e2948fc67dc8c4ab6113de085c17b6c973870f798b9569"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "connection_refused",
+      "observation": {
+        "kind": "error",
+        "lastError": "connection_refused"
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "timeout",
+      "observation": {
+        "kind": "error",
+        "lastError": "timeout"
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "tls_error",
+      "observation": {
+        "kind": "error",
+        "lastError": "tls_error"
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "http_4xx",
+      "observation": {
+        "kind": "error",
+        "lastError": "http_4xx"
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "http_5xx",
+      "observation": {
+        "kind": "error",
+        "lastError": "http_5xx"
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "challenge_failed",
+      "observation": {
+        "kind": "error",
+        "lastError": "challenge_failed"
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "another-word",
+      "observation": {
+        "kind": "error",
+        "lastError": "server_error"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-listed-word-in-capitals",
+      "observation": {
+        "kind": "error",
+        "lastError": "HTTP_5XX"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-listed-word-with-more-text",
+      "observation": {
+        "kind": "error",
+        "lastError": "http_5xx: 500"
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "empty",
+      "observation": {
+        "kind": "error",
+        "lastError": ""
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-number",
+      "observation": {
+        "kind": "error",
+        "lastError": 500
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "no-delivery-status",
+      "observation": {
+        "kind": "no-status"
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "no-last-error",
+      "observation": {
+        "kind": "no-error"
+      },
+      "expected": "not-applicable"
+    }
+  ]
+}

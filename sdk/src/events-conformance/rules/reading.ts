@@ -12,6 +12,8 @@ import type {
 
 /** `events/list` is read page by page; a server that never ends it stops here. */
 const MAX_LIST_PAGES = 20;
+/** How often {@link readUntil} reads again, unless the receiver says so. */
+const LOOK_AGAIN_MS = 50;
 /** How long a server gets to confirm a stream. */
 const OPEN_WAIT_MS = 10_000;
 
@@ -59,6 +61,23 @@ export async function readEventTypes(
     cursor = nextCursor;
   }
   return { eventTypes };
+}
+
+/** Read again and again until `enough`, and return what was read last. */
+export async function readUntil<T>(
+  ctx: RuleContext,
+  read: () => Promise<T>,
+  enough: (value: T) => boolean,
+  timeoutMs: number,
+  everyMs = ctx.receiver?.observationPollIntervalMs ?? LOOK_AGAIN_MS
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let value = await read();
+  while (!enough(value) && Date.now() < deadline && !ctx.signal.aborted) {
+    await ctx.sleep(everyMs);
+    value = await read();
+  }
+  return value;
 }
 
 /** An event type with no required argument is the one a check can use unasked. */
