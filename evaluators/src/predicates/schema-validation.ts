@@ -25,6 +25,7 @@
  */
 
 import { Validator, type OutputUnit } from "@cfworker/json-schema";
+import { isRecord } from "../is-record.js";
 
 const DRAFT_2020_12_URIS = new Set([
   "https://json-schema.org/draft/2020-12/schema",
@@ -65,10 +66,6 @@ export type SchemaValidation =
   | { outcome: "unsupported-dialect"; dialect: string }
   /** The schema itself is unusable (malformed, uncompilable). */
   | { outcome: "unusable-schema"; message: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 function classify(keyword: string): SchemaViolationClass {
   switch (keyword) {

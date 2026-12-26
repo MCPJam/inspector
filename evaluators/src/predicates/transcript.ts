@@ -10,6 +10,7 @@
 
 import { extractToolErrors } from "../eval-tool-execution.js";
 import type { EvalTraceInput } from "../eval-reporting-types.js";
+import { isRecord } from "../is-record.js";
 import type {
   IterationTranscript,
   RenderObservationSummary,
@@ -36,10 +37,6 @@ import type {
 export const MAX_TOOL_RESULT_TEXT_CHARS = 64_000;
 export const MAX_TOOL_RESULT_ROWS = 200;
 export const MAX_TOOL_CALL_TIMING_ROWS = 500;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 /** Text of the last assistant message in a message list, if any. */
 export function extractFinalAssistantMessage(
