@@ -1,106 +1,161 @@
 ---
 name: discover-business-rules
-description: Use independent agents to discover and challenge business rules for one MCPJam behavior before converting example tests to @mcpjam/testing properties or deciding which tests can be removed.
+description: Find, question and confirm the business rules behind one MCPJam behavior. Use when planning or changing behavior that involves money, access, limits or state, when fixing a bug whose correct outcome is unclear, and before replacing example tests with @mcpjam/testing properties.
 ---
 
 # Discover business rules
 
-Work on one user-visible decision or state transition at a time. Start from the
-requested module, PR or changed tests. Name the consumer, policy version and
-inputs that can change the outcome. Check existing properties first so the next
-PR focuses on missing guarantees and changed assumptions.
+A business rule says what a person can rely on, for every input: "one
+organization running out of credits never locks another". Work on one decision
+or state change at a time, and check for confirmed rules and existing
+properties first.
 
-**Discovery is read-only by default.** If the user also requested a test
-migration, follow the repository's task, spec and worktree instructions before
-editing. Only the coordinator writes tests. A disagreement about product behavior
-is a finding to report, never permission to change the product.
+Discovery is read-only. Disagreement about how the product should behave is a
+finding for the owner, never permission to change it.
 
-## Collect independent evidence
+## Match the effort to the change
 
-Spawn three read-only agents in parallel with fresh context where supported.
-Give each the same repo root, revision or working diff, behavior and scope,
-plus its own assignment below. Withhold your proposed answers and the other
-agents' findings. Tell them to return evidence directly without delegating.
+| Situation | Do this | Who confirms |
+| --- | --- | --- |
+| Small fix, rule already clear | List the rule in the PR | The reviewer |
+| New or changed feature | Full process; put the rules in the spec | Part of spec approval |
+| Changing a confirmed rule | Show old and new side by side | The area owner, before merge |
+| Replacing old example tests | Full process, one batch per area | The area owner |
+
+This adds no approval step.
+
+### Owners
+
+The owner decides what a rule should be. The backup decides when the owner is
+away. Keep this list current in the PR that changes an owner.
+
+| Area | Owner | Backup |
+| --- | --- | --- |
+| Billing, credits and plans | `prathmeshpatel` | `sophiemarinavo` |
+| Sign-in, organizations and roles | `chelojimenez` | `vigneshgopalandd-maker` |
+| Server connections and their sign-in | `chelojimenez` | `vigneshgopalandd-maker` |
+| Chat and playground | `chelojimenez` | `vigneshgopalandd-maker` |
+| Evals | `chelojimenez` | `vigneshgopalandd-maker` |
+| Swarms and user testing | `chelojimenez` | `vigneshgopalandd-maker` |
+| SDK and MCP protocol checks | `chelojimenez` | `prathmeshpatel` |
+| Public API and command line | `chelojimenez` | `prathmeshpatel` |
+| Registry, plugins and publishing | `vigneshgopalandd-maker` | `chelojimenez` |
+| Sessions, traces and sharing | `chelojimenez` | `vigneshgopalandd-maker` |
+| Slack, Discord and GitHub apps | `chelojimenez` | `vigneshgopalandd-maker` |
+| Home, onboarding and emails | `sophiemarinavo` | `prathmeshpatel` |
+
+For an area not listed, ask a contact in `.github/CODEOWNERS` who owns its rules,
+then add the answer here so nobody has to ask again.
+
+## 1. Collect evidence separately
+
+For the full process, start three read-only agents with fresh context. Give each
+the revision, behavior and scope, but not your own answers.
 
 | Agent | Assignment |
 | --- | --- |
-| Product | Read the agreed task, spec, user-facing docs and contracts. What can a caller rely on? Cite promises and explicit exceptions. Leave gaps open. Avoid implementation and tests. |
-| Implementation | Trace callers, types and runtime branches. Describe observable outcomes, defaults and boundaries. Identify which inputs are actually reachable. Avoid tests and product docs. |
-| History | Group existing tests by the failure they prevent. Use path-scoped git history, fixes and linked incidents to recover the reason. Flag regressions and exact outputs worth retaining. |
+| Product | Read the task, spec, docs and contracts. What is promised, and what is excepted? Avoid code and tests. |
+| Implementation | Trace callers and branches. What happens, who enforces it, and which inputs are reachable? Avoid tests and docs. |
+| History | Read tests, git history, fixes and incidents. Why was each part added, and which failures must not return? |
 
-Request short claims in the form **Given …, when …, the user must see …,
-unless …**. For each, ask for a source location, consequence of breaking it,
-and two nearby inputs that should produce different outcomes. For invariants,
-give a transformation that should preserve the outcome and one that can change it.
+Ask for claims as **Given …, when …, the person must see …, unless …**, each
+with a source, the harm if it breaks, and two nearby inputs with different
+outcomes. Without agents, do the three passes yourself and say so.
 
-With limited slots, run the assignments in waves. If delegation is unavailable,
-separate the evidence passes yourself and disclose the limitation. Mark missing
-sources explicitly.
+## 2. Ask why it exists
 
-## Challenge the rules
+Do this before writing any options. For each mechanism behind a rule, answer:
 
-Group claims by decision. Keep different modes, versions and surfaces separate.
-Check the original evidence. A test or fixture generated from the same code
-counts as one source with that code.
+1. **What problem was it added for?** Cite the PR, task or incident.
+2. **Who really enforces the outcome?** If the server does, a browser check is
+   only a courtesy, and that changes what a mistake costs.
+3. **Is that problem still there, and how big is it?** Give the size: seconds,
+   people, credits.
+4. **What breaks if we delete it?** If little does, make deleting it an option.
 
-Give the candidates to a fresh read-only **review agent**. Ask it to disprove
-each claim with the smallest reachable counterexample, find an incorrect
-implementation that would still pass, and suggest a companion check that catches
-it. Have it identify examples whose removal would lose a distinct guarantee.
-Where a local read-only check is practical, reproduce the disputed outcome.
-Use the product evidence to decide what should happen.
+If you can't find the reason, say so. Don't invent one.
 
-For example, “all graded iterations passed, so the run passes” fails for one
-SDK v2 case with one pass and one timeout under default evidence requirements.
-The case scored 1/1 but only 1/2 attempts completed. Four passes and one timeout
-meet the 80% completion floor exactly. Test the case score and the run verdict
-separately.
+> A browser note locked the screen after a refused run, and sometimes got stuck.
+> The first options were all ways to clear it. Asking why it existed showed that
+> the server already refused unpaid runs, and that the note mainly covered a
+> 2 to 5 second delay. The best option was to delete it.
 
-Prioritize by user harm, past failures and how many inputs or event orders can
-trigger them. Prefer a rule that would survive a rewrite. Flag billing, access,
-data isolation and data loss rules for explicit owner review. Classify each claim.
+## 3. Challenge the rules
 
-- **Supported** — An agreed requirement, public contract or documented bug fix
-  establishes intent. State the preconditions and the expected outcome.
-- **Needs a decision** — Evidence conflicts, only current behavior supports a
-  policy, or a high-impact exception is unclear. Show the smallest input and
-  competing outcomes. Get human confirmation before encoding that choice.
-  Continue with independent rules.
-- **Drop or narrow** — A counterexample disproves the claim, it prescribes an
-  internal detail, or an existing property already covers it. Give the reason.
+Give the candidates to a fresh read-only agent. Ask for the smallest reachable
+counterexample, a wrong implementation that would still pass, and the opposite
+rule that catches it: "never charged twice" also needs "always charged once".
+Cover event orders as well as values: late replies, retries, switching
+organization, and a change made in another tab.
 
-Return a short, ranked list with evidence links, risk, boundary cases and the
-proposed way to break each supported rule. Lead with unresolved decisions.
-Identify examples to keep and possible replacements. Distinguish observed
-failures from proposed experiments. Stop here for discovery requests.
+Run the real code for the example you plan to show. Reading it is not enough.
+Drop a rule that a counterexample disproves, that only describes internals, or
+that an existing property covers.
 
-## When migrating tests
+## 4. Decide what needs a person
 
-Read “Property tests first” in `mcpjam-inspector/AGENTS.md` and the examples in
-`testing/src/__tests__/`. Keep each rule and its rationale beside the behavior.
+**Wait for the owner** when a wrong guess could cost money, expose access, lose
+work or be hard to undo, and the code, docs and past decisions don't settle it
+or disagree. Also wait before changing a confirmed rule. Only work that depends
+on the answer stops.
 
-1. Define the expected result independently, using a small model, a contract
-   example or a change to the input with a predictable effect. Calling the
-   production helper twice can preserve the same bug on both sides.
+**Otherwise continue** with your best answer, and mark the rule *assumed*.
+
+Silence is never a yes.
+
+## 5. Show the rules for review
+
+Show the three to five most important rules in full, even those you can answer
+yourself. Label each **Needs you** (work is waiting) or **Check me** (you have an
+answer and are continuing). Put **Needs you** first. Number the rest in a short
+list with your proposed answers.
+
+Explain before you ask. Each full rule has:
+
+- what happens today, with one example you ran
+- why the mechanism exists, from step 2
+- two to four options, each with **what you get** and **what it costs**
+- your pick and the reason, or the missing fact that would decide it
+- room for "not sure" and for the person's own rule
+
+Include keeping today's behavior and, where step 2 supports it, deleting the
+mechanism. Use plain words: explain a term such as "lock" before using it. If
+the person is still unsure, draw it. Use a video only when words and a picture
+have failed.
+
+Ask once, in batches of up to four, on the task and in chat. If an answer adds a
+condition, check it against the code before recording it. If you got an earlier
+claim wrong, say so with the correction.
+
+## 6. Record the answer
+
+Keep each rule beside the behavior it covers: the rule, its opposite, its
+exceptions, why, the cost accepted, the options rejected, who decided and when.
+Mark it **confirmed**, **assumed** or **undecided**. Stop here for discovery.
+
+Report a security finding privately, following `SECURITY.md`. Keep its details
+out of public code, comments, commits and PRs.
+
+## 7. Write and prove the rules
+
+Read "Property tests first" in `mcpjam-inspector/AGENTS.md` and the examples in
+`testing/src/__tests__/`. Follow the repository's task and worktree instructions.
+
+1. Work out the expected result independently of the code under test. Calling
+   the same helper twice repeats its bug on both sides.
 2. Use `await checkProperty(rule, options)` from `@mcpjam/testing/property`.
-   Enumerate small domains with `{ everyCase: true, maxCases }`. For large ones
-   use `{ runs, seed }`. Drive choices through `draw`, put simple cases first and
-   assert `report.saw` counts for the boundaries marked with `draw.saw()`.
-   Check both what must happen and what must remain unchanged.
-3. Run against unchanged code first. If it fails, replay the shortened case,
-   check the assumption and report any real discrepancy. Keep the examples.
-4. In an isolated local copy, introduce one plausible mistake at a time. Run
-   the new property alone. Verify it fails for the intended reason and replay
-   the printed case. A build error or unrelated exception proves nothing.
-   Restore only your mutation and verify the test passes again.
-5. Map each proposed deletion to every guarantee it protects and the layer
-   that enforces it. A resolver property cannot prove that the caller chose
-   the correct stored field. Keep cross-repo fixtures, regression cases,
-   exact contracts, wiring and exceptions. Keep the original if unsure.
-   Delete an example only in the PR adding or strengthening the property,
-   after the property catches each failure the example guards against.
+   Use `{ everyCase: true, maxCases }` for small sets and `{ runs, seed }` for
+   large ones. Assert `report.saw` counts so the boundary cases really ran.
+3. Run it on unchanged code. If a confirmed rule fails, you found a bug: keep the
+   test, mark it `test.fails` with a link to the task, and fix it in a separate PR.
+4. In an isolated copy, break the code in one plausible way at a time. Run the
+   old examples and the new rule separately against each break. A build error or
+   an unrelated exception proves nothing. Undo only your own change.
+5. If only the example catches a break, keep the example or strengthen the rule.
+   Delete an example only in the PR that adds the rule, after the rule catches
+   everything the example did. Keep exact contracts, wiring, past bugs and
+   exceptions.
 
-Run the repository checks for the changed files. In the PR's **Deleted** section,
-pair each removed example or group with its replacement, what you broke and the
-observed failure. Include the test command and a short replay where useful.
-Report surviving mutations, untested cases and unresolved decisions separately.
+In the PR, list each rule with its status, what you broke and what caught it.
+Pair every deleted example with its replacement. Name the breaks nothing caught
+and the rules still undecided.
