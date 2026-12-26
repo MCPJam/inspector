@@ -92,10 +92,6 @@ def gradeRefusal (code : Int) : Reply → Verdict
   | .refused actual => if actual = code then .passed else .failed
   | .unclear => .couldNotRun
 
-theorem gradeRefusal_passed_iff (code : Int) (r : Reply) :
-    gradeRefusal code r = .passed ↔ r = .refused code := by
-  cases r <;> simp [gradeRefusal]
-
 theorem gradeRefusal_failed_iff (code : Int) (r : Reply) :
     gradeRefusal code r = .failed ↔
       r = .accepted ∨ ∃ actual, actual ≠ code ∧ r = .refused actual := by

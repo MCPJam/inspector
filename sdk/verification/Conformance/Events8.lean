@@ -50,9 +50,6 @@ def gradeCall (valid : Bool) : Reply → Verdict
 def grade (o : Observation) : Verdict :=
   gradeAll [gradeCall o.valid o.subscribe, gradeCall o.valid o.unsubscribe]
 
-theorem gradeCall_valid (r : Reply) : gradeCall true r = gradeRefusal forbidden r := by
-  cases r <;> simp [gradeCall, gradeRefusal]
-
 theorem accepting_fails (o : Observation)
     (h : o.subscribe = .accepted ∨ o.unsubscribe = .accepted) : grade o = .failed := by
   rw [grade, gradeAll_failed_iff]

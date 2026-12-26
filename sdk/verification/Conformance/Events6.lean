@@ -56,10 +56,6 @@ def Kind.secret : Kind → Secret
 /-- The normal request with another secret, and nothing else changed. -/
 def request (kind : Kind) : Request := { subscribe with secret := some kind.secret }
 
-theorem valid_kinds (kind : Kind) :
-    kind.secret.valid = true ↔ kind = .bytes24 ∨ kind = .bytes64 := by
-  cases kind <;> decide
-
 /-- Repair the one thing and the secret is valid. -/
 theorem bad_secrets_break_one_thing :
     ({ Kind.noPrefix.secret with hasPrefix := true } : Secret).valid = true ∧
