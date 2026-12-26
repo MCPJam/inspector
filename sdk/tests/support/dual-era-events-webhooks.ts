@@ -219,14 +219,20 @@ export class FixtureWebhooks {
     return { headers, body };
   }
 
-  /** One POST. Resolves with the status, or the reason none came. */
-  private async post(url: string, signed: SignedPost): Promise<PostOutcome> {
+  /**
+   * One POST. Resolves with the status, or the reason none came. Neither a
+   * delivery nor the challenge follows a redirect, unless a switch says so.
+   */
+  private async post(
+    url: string,
+    signed: SignedPost,
+    followWith: "follow-redirect" | "follow-challenge-redirect"
+  ): Promise<PostOutcome> {
     try {
       const response = await (this.options.deliveryFetch ?? fetch)(url, {
         method: "POST",
         ...signed,
-        // Deliveries and the challenge never follow a redirect.
-        redirect: "manual",
+        redirect: this.brokenDelivery === followWith ? "follow" : "manual",
         signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
       });
       return { status: response.status, response };
@@ -238,9 +244,7 @@ export class FixtureWebhooks {
   /** Prove the endpoint wants deliveries before the first one is sent. */
   private async verify(principal: string, subscription: Subscription) {
     const proof = `${principal} ${subscription.url}`;
-    // The test receiver speaks only https, so the one switch that takes a
-    // plain-http callback cannot challenge it.
-    if (this.verified.has(proof) || !hasProtocol(subscription.url, "https:")) {
+    if (this.verified.has(proof) || this.brokenDelivery === "no-challenge") {
       return;
     }
     const challenge = randomBytes(16).toString("hex");
@@ -250,10 +254,14 @@ export class FixtureWebhooks {
         subscription,
         `msg_verification_${randomBytes(9).toString("base64url")}`,
         JSON.stringify({ type: "verification", challenge })
-      )
+      ),
+      "follow-challenge-redirect"
     );
     let reason: DeliveryErrorCategory | undefined;
     if (outcome.status === undefined) {
+      // The one switch that takes a plain-http callback also gets the URLs of
+      // receivers that speak only https. Nobody can answer there.
+      if (!hasProtocol(subscription.url, "https:")) return;
       reason = outcome.category;
     } else {
       const answer: unknown = await outcome.response.json().catch(() => null);
@@ -264,7 +272,7 @@ export class FixtureWebhooks {
       const accepted = outcome.status >= 200 && outcome.status < 300;
       if (!accepted || echoed !== challenge) reason = "challenge_failed";
     }
-    if (reason) {
+    if (reason && this.brokenDelivery !== "ignore-challenge") {
       failFixtureRequest(
         FIXTURE_ERROR_CODES.CallbackEndpointError,
         "CallbackEndpointError",
@@ -353,7 +361,8 @@ export class FixtureWebhooks {
       );
       const outcome = await this.post(
         subscription.url,
-        first ? this.retryOf(first, signed) : signed
+        first ? this.retryOf(first, signed) : signed,
+        "follow-redirect"
       );
       first ??= signed;
       const now = new Date().toISOString();

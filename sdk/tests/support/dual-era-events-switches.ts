@@ -52,6 +52,10 @@
  *   ?webhook=error-raw-body       `lastError` is the endpoint's response body
  *   ?webhook=error-status-line    `lastError` is the endpoint's status line
  *   ?webhook=no-status            a refresh has no `deliveryStatus`
+ *   ?webhook=follow-redirect      an event follows a redirect
+ *   ?webhook=follow-challenge-redirect  the challenge follows a redirect
+ *   ?webhook=ignore-challenge     a wrong answer to the challenge is taken
+ *   ?webhook=no-challenge         sends no challenge
  *
  * Each URL has its own events, subscriptions and timers. A key may appear
  * once; a second copy, an unknown key or an unknown value is refused with
@@ -90,6 +94,10 @@ export const FIXTURE_SWITCHES = {
     "error-raw-body",
     "error-status-line",
     "no-status",
+    "follow-redirect",
+    "follow-challenge-redirect",
+    "ignore-challenge",
+    "no-challenge",
   ],
 } as const;
 
