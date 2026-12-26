@@ -45,7 +45,6 @@ import { deriveServerGroupName } from "./server-group-name";
 import {
   findSoloGroup,
   groupDeletedServerReason,
-  listGroupsForTab,
   resolvePickerSelection,
   resolveServerConnection,
   type PickerGroup,
@@ -444,9 +443,10 @@ export function ServerPicker({
     [catalog, runtime, actions, handleConnect, connecting],
   );
 
+  // A group named after its only server looks like a bare server: list both.
   const groupRows = useMemo(
     () =>
-      listGroupsForTab(attachments).map((group) => ({
+      attachments.map((group) => ({
         id: group._id,
         name: group.name,
         serverNames: group.resolvedServerNames ?? [],
