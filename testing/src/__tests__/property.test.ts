@@ -1,3 +1,4 @@
+import { runInThisContext } from "node:vm";
 import { describe, expect, it, vi, type MockInstance } from "vitest";
 import {
   checkProperty,
@@ -140,6 +141,21 @@ describe("checkProperty", () => {
       expect(failure.replay).toEqual([5]);
     },
   );
+
+  it("does not swap two failures of a library called from one line", async () => {
+    const parse: (n: number) => void = runInThisContext(
+      `(n) => {
+        if (n >= 5) throw new Error("original");
+        if (n === 0) throw new Error("unrelated");
+      }`,
+      { filename: "/app/node_modules/library/index.js" },
+    );
+    const failure = await failureOf((draw) => parse(draw.choice(100)), {
+      runs: 10,
+      seed: 1,
+    });
+    expect(failure.replay).toEqual([5]);
+  });
 
   it("shrinks past a message with a line that looks like a stack frame", async () => {
     const failure = await failureOf(

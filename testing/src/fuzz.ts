@@ -5,7 +5,9 @@ import { SavedCases } from "./saved-cases";
 /**
  * Lets `checkProperty` learn from the code it runs. A case that reaches a new
  * branch is saved, and most later cases are small edits of saved ones. `files`
- * are parts of source paths. Call it before the code is imported:
+ * are parts of source paths. Reading the branches after each case is slow, so
+ * give the test minutes, not seconds, for a busy machine. Call it before the
+ * code is imported:
  *
  *     const follow = followBranches("shared/credential-urls");
  *     const { scrubText } = await import("../credential-urls");

@@ -163,7 +163,8 @@ async function runCase(property: Property, draw: Draw): Promise<Outcome> {
 /**
  * The line that threw. Messages can include the value being shrunk, so they
  * only count when the runtime gives no frames. A frame inside the runtime or a
- * library, such as `JSON.parse`, is shared by every caller, so skip to ours.
+ * library, such as `JSON.parse`, is shared by every caller, so add ours. Keep
+ * theirs too: a library can throw from two places for one line of ours.
  */
 function throwSite({ stack = "", message }: Error): string {
   // The message comes first in the stack and can hold lines like a frame.
@@ -175,7 +176,7 @@ function throwSite({ stack = "", message }: Error): string {
   const ours = frames.find(
     (line) => !/\(<anonymous>\)|\bnode:|node_modules/.test(line),
   );
-  return ours ?? frames[0] ?? message;
+  return [frames[0] ?? message, ours].join("\n");
 }
 
 function isSimpler(a: readonly number[], b: readonly number[]): boolean {
