@@ -4,6 +4,7 @@ import { useConvex } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { JsonEditor } from "@/components/ui/json-editor";
 import { fetchArtifact } from "@/lib/artifact-urls";
+import { errorMessage } from "@/shared/error-message";
 
 type QueryClient = {
   query: (name: unknown, args: unknown) => Promise<unknown>;
@@ -62,10 +63,6 @@ const MAX_PAGES = 100;
  */
 const MAX_SESSION_DETAILS = 250;
 const SESSION_CONCURRENCY = 4;
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 async function captureQuery(
   client: QueryClient,

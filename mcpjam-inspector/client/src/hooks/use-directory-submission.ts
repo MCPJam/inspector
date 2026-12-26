@@ -35,6 +35,7 @@ import {
   type SubmissionScope,
   type SubmissionView,
 } from "@/lib/apis/directory-submissions-api";
+import { errorMessage } from "@/shared/error-message";
 
 export type AnswerValues = Record<string, DirectoryAnswerValue>;
 
@@ -81,8 +82,6 @@ const MAX_SAVES = 10;
 
 type SaveOutcome = "saved" | "conflict" | "failed" | "idle";
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
 const isEmpty = (values: AnswerValues) => Object.keys(values).length === 0;
 const keep = (values: AnswerValues, test: (key: string) => boolean) =>
   Object.fromEntries(Object.entries(values).filter(([key]) => test(key)));
@@ -149,7 +148,7 @@ function createSubmissionDraft(
     } catch (error) {
       // A failed refresh leaves the last answers on screen; only a first
       // load has nothing else to show.
-      if (!draft.view) set({ error: messageOf(error) });
+      if (!draft.view) set({ error: errorMessage(error) });
     }
   }
 
@@ -202,7 +201,7 @@ function createSubmissionDraft(
   function refused(error: unknown, sent: AnswerValues): SaveOutcome {
     const conflict = directorySubmissionConflict(error);
     if (!conflict) {
-      set({ saving: false, error: messageOf(error) });
+      set({ saving: false, error: errorMessage(error) });
       return "failed";
     }
     // A field this save touched changed elsewhere: show the saved value and
@@ -308,7 +307,7 @@ function createSubmissionDraft(
           pluginSaving: false,
           pluginError: conflict
             ? "The plugin changed in another session, so yours was not saved. The page shows the saved one; choose yours again to replace it."
-            : `The plugin was not saved. ${messageOf(error)} Choose it again.`,
+            : `The plugin was not saved. ${errorMessage(error)} Choose it again.`,
         });
         if (conflict?.current) adopt(conflict.current);
         else if (conflict) void load();
