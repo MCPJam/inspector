@@ -15,9 +15,10 @@ import {
 
 export interface Events8Observation {
   /**
-   * Apart from the login the requests were valid: the server offers this event
-   * by webhook to callers with no login too, and its arguments are known. Only
-   * then does a wrong code say something about the login.
+   * Apart from the login the requests were valid: the callback URL is https,
+   * the server offers this event by webhook to callers with no login too, and
+   * its arguments are known. Only then does a wrong code say something about
+   * the login.
    */
   valid: boolean;
   subscribe: ProbeReply;
@@ -56,6 +57,7 @@ export const events8: EventsRuleCheck<Events8Observation> = {
       const hasArguments = Object.keys(ctx.target.arguments).length > 0;
       return {
         valid:
+          url.startsWith("https:") &&
           type !== undefined &&
           type.delivery.includes("webhook") &&
           (hasArguments || needsNoArguments(type)),

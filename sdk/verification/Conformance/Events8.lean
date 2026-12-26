@@ -35,8 +35,8 @@ theorem probes_lack_only_the_login :
 /-! ## Grading -/
 
 structure Observation where
-  /-- The server offers the event by webhook to this caller too, and its
-  arguments are known. -/
+  /-- The callback URL is `https`, the server offers the event by webhook to
+  this caller too, and its arguments are known. -/
   valid : Bool
   subscribe : Reply
   unsubscribe : Reply

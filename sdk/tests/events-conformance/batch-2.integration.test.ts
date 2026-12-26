@@ -6,6 +6,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { BETA_PROFILE_ID } from "../../src/events/profiles.js";
+import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
 import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
 import { runEventsRuleConformance } from "../../src/events-conformance/rule-runner.js";
 import { FIXTURE_PRIVATE_WORKSPACE } from "../support/dual-era-events.js";
@@ -140,6 +141,51 @@ describe.concurrent("batch 2 of the Events rule checks", () => {
     expect(result.checks[0]!.message).toMatch(/same as the normal one/);
     expect(rubricStatus(result.checks[0]!)).toBe("Warning");
   });
+});
+
+describe("a run whose receiver has only an http:// URL", () => {
+  const run = (query: string) =>
+    withEventsFixture({ query }, async ({ manager, serverId }) => {
+      const receiver = await startEventsConformanceReceiver({});
+      try {
+        const result = await runEventsRuleConformance({
+          manager,
+          serverId,
+          profile: BETA_PROFILE_ID,
+          receiver,
+          checkIds: ["events-6", "events-7", "events-8", "events-9"],
+        });
+        return result.checks.map((check) => [
+          rubricStatus(check),
+          check.message,
+        ]);
+      } finally {
+        await receiver.close();
+      }
+    });
+
+  it("does not blame a server that refuses the URL", async () => {
+    // It lets any caller in, and refuses the URL before it could show that.
+    const checks = await run(TRUSTED);
+    expect(checks.map(([status]) => status)).toEqual([
+      "Warning",
+      "Warning",
+      "Warning",
+      "Warning",
+    ]);
+    expect(checks[2]![1]).toMatch(/may be invalid for another reason/);
+    expect(checks[3]![1]).toMatch(/receiver has no https URL/);
+  }, 20_000);
+
+  it("still sees a server that takes such a URL", async () => {
+    const checks = await run(broken("http-url"));
+    expect(checks.map(([status]) => status)).toEqual([
+      "Pass",
+      "Pass",
+      "Fail",
+      "Fail",
+    ]);
+  }, 20_000);
 });
 
 describe("events-8 and a server with a login", () => {
