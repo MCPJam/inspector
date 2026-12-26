@@ -13,7 +13,12 @@ import {
   type CursorLeg,
 } from "./cursor-probe.js";
 import { readHistory } from "./history.js";
-import { combineGrades, METHOD_OF, type SeenEvent } from "./reading.js";
+import {
+  combineGrades,
+  METHOD_OF,
+  readUntil,
+  type SeenEvent,
+} from "./reading.js";
 import {
   RuleCouldNotRun,
   type EventsRuleCheck,
@@ -31,7 +36,6 @@ export interface Events3Observation {
   legs: CursorLeg<CursorStart>[];
 }
 
-const LOOK_AGAIN_MS = 50;
 /** How long a replay may trail the first fresh event and still be seen. */
 const SETTLE_MS = 500;
 
@@ -75,18 +79,9 @@ async function eventsWhen(
   call: CursorCall,
   enough: (events: readonly SeenEvent[]) => boolean
 ): Promise<SeenEvent[]> {
-  const deadline = Date.now() + ctx.eventWaitMs;
-  let events = await call.events();
-  while (
-    call.reply === "accepted" &&
-    !enough(events) &&
-    Date.now() < deadline &&
-    !ctx.signal.aborted
-  ) {
-    await ctx.sleep(ctx.receiver?.observationPollIntervalMs ?? LOOK_AGAIN_MS);
-    events = await call.events();
-  }
-  return events;
+  return call.reply === "accepted"
+    ? readUntil(ctx, async () => call.events(), enough, ctx.eventWaitMs)
+    : call.events();
 }
 
 /** Wait until the call has shown an event that settles where it started. */
