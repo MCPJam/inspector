@@ -15,8 +15,9 @@ export function followBranches(...files: string[]): Follow {
   const watch = new BranchWatch(files);
 
   return (judge) => {
-    watch.begin();
+    watch.read(); // Drops what ran before the first case.
     const saved = new SavedCases();
+    const branches = new Set<string>();
     const run = async (draw: Draw, where: string) => {
       const outcome = await judge(draw, where);
       const did = watch.read();
@@ -33,14 +34,24 @@ export function followBranches(...files: string[]): Follow {
         const { outcome, did } = await run(start, where);
         const { taken, limits, items } = outcome.draw;
         if (saved.news(did).length > 0) {
-          // Code that runs once, such as filling a cache, is not worth saving.
+          // Code that runs once, such as an import, is not the rule's doing.
           const again = await run(new Draw(taken), where);
           for (const name of did) if (!again.did.has(name)) did.delete(name);
+        }
+        for (const name of did) {
+          const branch = watch.branchOf(name);
+          if (branch) branches.add(branch);
         }
         saved.learn({ taken, limits, items }, did);
         return outcome;
       },
-      found: () => ({ branches: watch.branches(), savedCases: saved.size }),
+      found() {
+        // Following nothing looks the same as finding nothing.
+        if (branches.size === 0) {
+          throw new Error(`No code ran in: ${files.join(", ")}`);
+        }
+        return { branches: branches.size, savedCases: saved.size };
+      },
     };
   };
 }

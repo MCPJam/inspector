@@ -133,6 +133,8 @@ export type Outcome = {
   draw: Draw;
   broke?: string;
   error?: Error;
+  /** Tells two thrown failures apart while shrinking. */
+  site?: string;
   skipped: boolean;
   tooSlow?: boolean;
 };
@@ -151,19 +153,29 @@ async function runCase(property: Property, draw: Draw): Promise<Outcome> {
       draw,
       broke: `threw ${thrown.name}`,
       error: thrown,
+      // A thrown string has no stack of its own, so its text has to do.
+      site: thrown === error ? throwSite(thrown) : thrown.message,
       skipped: false,
     };
   }
 }
 
-// Messages can include the value being shrunk. Match the first stack frame
-// instead, falling back to the message when the runtime omits frames.
-function throwSite(error?: Error): string | undefined {
-  if (!error) return undefined;
-  return (
-    error.stack?.split("\n").find((line) => /^\s*at /.test(line)) ??
-    error.message
+/**
+ * The line that threw. Messages can include the value being shrunk, so they
+ * only count when the runtime gives no frames. A frame inside the runtime or a
+ * library, such as `JSON.parse`, is shared by every caller, so skip to ours.
+ */
+function throwSite({ stack = "", message }: Error): string {
+  // The message comes first in the stack and can hold lines like a frame.
+  const at = stack.indexOf(message);
+  const frames = stack
+    .slice(at < 0 ? 0 : at + message.length)
+    .split("\n")
+    .filter((line) => /^\s*at /.test(line));
+  const ours = frames.find(
+    (line) => !/\(<anonymous>\)|\bnode:|node_modules/.test(line),
   );
+  return ours ?? frames[0] ?? message;
 }
 
 function isSimpler(a: readonly number[], b: readonly number[]): boolean {
@@ -180,7 +192,6 @@ async function shrink(
 ): Promise<{ best: Outcome; reruns: number }> {
   let best = found;
   let reruns = 0;
-  const site = throwSite(found.error);
   const tried = new Set([found.draw.taken.join()]);
 
   const attempt = async (candidate: number[]): Promise<boolean> => {
@@ -190,7 +201,7 @@ async function shrink(
     reruns++;
     const outcome = await runCase(property, new Draw(candidate));
     if (outcome.broke !== found.broke) return false;
-    if (throwSite(outcome.error) !== site) return false;
+    if (outcome.site !== found.site) return false;
     if (!isSimpler(outcome.draw.taken, best.draw.taken)) return false;
     best = outcome;
     return true;

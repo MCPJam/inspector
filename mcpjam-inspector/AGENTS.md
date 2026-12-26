@@ -40,7 +40,8 @@ see `testing/src/__tests__/` at the repo root.
 - Break the code on purpose and see the test fail before trusting it.
 - For code that reads input we don't control, set `maxMs` to catch endless
   loops and slow regular expressions. It only covers work done before the first
-  `await`. When a bug could hide behind several conditions in a row, pass
+  `await`. Run code that could loop later in a child process the test can stop.
+- When a bug could hide behind several conditions in a row, pass
   `followBranches(...)` from `@mcpjam/testing/fuzz` as the `follow` option. It
   costs about 0.5 ms per case, so keep it to a few thousand cases.
 - To choose when a reply arrives, use `deferred` from `@mcpjam/testing/unit`

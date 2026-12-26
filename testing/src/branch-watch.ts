@@ -18,7 +18,6 @@ export class BranchWatch {
   private readonly session = new Session();
   /** Every place a branch is known to start, for each function. */
   private readonly starts = new Map<string, Set<number>>();
-  private readonly reached = new Set<string>();
 
   constructor(private readonly files: readonly string[]) {
     this.session.connect();
@@ -27,13 +26,6 @@ export class BranchWatch {
       callCount: true,
       detailed: true,
     });
-  }
-
-  /** Discard imports and any previous run before measuring this property. */
-  begin(): void {
-    this.read();
-    this.starts.clear();
-    this.reached.clear();
   }
 
   /** The footprint since the last read. */
@@ -60,12 +52,9 @@ export class BranchWatch {
     return footprint;
   }
 
-  /** Following nothing looks the same as finding nothing, so it is an error. */
-  branches(): number {
-    if (this.reached.size === 0) {
-      throw new Error(`No code ran in: ${this.files.join(", ")}`);
-    }
-    return this.reached.size;
+  /** The branch a name is about, whatever its count, or none for a label. */
+  branchOf(name: string): string | undefined {
+    return /^(\d+:\d+:\d+):\d+$/.exec(name)?.[1];
   }
 
   /**
@@ -94,7 +83,6 @@ export class BranchWatch {
         }
       }
       if (!count) continue;
-      this.reached.add(`${name}:${start}`);
       footprint.add(`${name}:${start}:${roughly(count)}`);
     }
   }

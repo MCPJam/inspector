@@ -15,6 +15,16 @@ it("counts only branches reached by the current property", async () => {
   await expect(checkProperty(() => {}, options)).rejects.toThrow("No code ran");
 });
 
+it("does not count an import inside the rule as testing the code", async () => {
+  const follow = followBranches("fixtures/imported-late");
+  const rule = async (): Promise<void> => {
+    await import("./fixtures/imported-late");
+  };
+  await expect(
+    checkProperty(rule, { runs: 3, seed: 1, follow }),
+  ).rejects.toThrow("No code ran");
+});
+
 it("starts with fresh saved cases each time a follower is used", async () => {
   const follow = followBranches("fixtures/combination-lock");
   const { turn } = await import("./fixtures/combination-lock");

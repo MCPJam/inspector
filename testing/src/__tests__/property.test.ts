@@ -110,6 +110,48 @@ describe("checkProperty", () => {
     expect(replayed.steps).toEqual(failure.steps);
   });
 
+  it.each<[string, () => void, () => void]>([
+    [
+      "a thrown string",
+      () => {
+        throw "original";
+      },
+      () => {
+        throw "unrelated";
+      },
+    ],
+    ["a built-in", () => JSON.parse("{"), () => JSON.parse("[")],
+    [
+      "an assertion",
+      () => expect("original").toBe(""),
+      () => expect("unrelated").toBe(""),
+    ],
+  ])(
+    "does not swap one failure of %s for another",
+    async (_, original, other) => {
+      const failure = await failureOf(
+        (draw) => {
+          const n = draw.choice(100);
+          if (n >= 5) original();
+          if (n === 0) other();
+        },
+        { runs: 10, seed: 1 },
+      );
+      expect(failure.replay).toEqual([5]);
+    },
+  );
+
+  it("shrinks past a message with a line that looks like a stack frame", async () => {
+    const failure = await failureOf(
+      (draw) => {
+        const n = draw.choice(100);
+        if (n >= 5) throw new Error(`bad\n    at item ${n}`);
+      },
+      { runs: 10, seed: 1 },
+    );
+    expect(failure.replay).toEqual([5]);
+  });
+
   it.each([1, 2, 3])(
     "stops building candidates after %i retries",
     async (budget) => {
