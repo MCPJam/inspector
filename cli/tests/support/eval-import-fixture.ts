@@ -140,6 +140,14 @@ export type FixtureOptions = {
     pages: string[][];
     cursors: Array<string | undefined>;
   };
+  /** The hosted case ids a resume of `run-stopped` would rerun. */
+  stoppedRunResumeCaseIds?: string[];
+  /** The environment NAME `run-stopped` ran on. */
+  stoppedRunEnvironment?: string;
+  /** While set, every launch is refused for credits with this recovery. */
+  runCreditRefusal?: Record<string, unknown>;
+  /** The trials `run-stopped` recorded, for a run read with no selection. */
+  stoppedRunIterations?: Array<{ testCaseId: string; status: string }>;
 };
 
 export type Fixture = {
@@ -503,7 +511,7 @@ export async function startFixture(
 
     if (
       url.pathname === "/api/v1/projects/proj-alpha/eval-suites/suite-file-1" &&
-      method === "GET"
+      (method === "GET" || method === "PATCH")
     ) {
       json({
         id: "suite-file-1",
@@ -551,6 +559,17 @@ export async function startFixture(
       method === "POST"
     ) {
       runBodies.push(body);
+      if (options.runCreditRefusal) {
+        json(
+          {
+            code: "FORBIDDEN",
+            message: "Out of credits.",
+            details: { recovery: options.runCreditRefusal },
+          },
+          403
+        );
+        return;
+      }
       json(
         {
           runId: `run-${runBodies.length}`,
@@ -562,6 +581,56 @@ export async function startFixture(
         },
         202
       );
+      return;
+    }
+
+    if (
+      url.pathname === "/api/v1/projects/proj-alpha/eval-runs/run-stopped" &&
+      method === "GET"
+    ) {
+      const environment = options.stoppedRunEnvironment;
+      json({
+        id: "run-stopped",
+        suiteId: "suite-file-1",
+        status: "failed",
+        result: null,
+        summary: null,
+        source: "api",
+        ...(options.stoppedRunResumeCaseIds
+          ? {
+              resumeSelection: {
+                caseIds: options.stoppedRunResumeCaseIds,
+                totalCaseCount: options.stoppedRunResumeCaseIds.length,
+              },
+            }
+          : {}),
+        ...(environment
+          ? {
+              environment: {
+                id: environmentId(environment),
+                name: environment,
+                revision: 1,
+              },
+            }
+          : {}),
+      });
+      return;
+    }
+
+    if (
+      url.pathname ===
+        "/api/v1/projects/proj-alpha/eval-runs/run-stopped/iterations" &&
+      method === "GET"
+    ) {
+      json({
+        items: (options.stoppedRunIterations ?? []).map((trial, index) => ({
+          id: `iter-${index}`,
+          testCaseId: trial.testCaseId,
+          title: null,
+          iterationNumber: index + 1,
+          status: trial.status,
+        })),
+      });
       return;
     }
 

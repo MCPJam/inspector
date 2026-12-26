@@ -29,6 +29,7 @@ import {
   telemetryDisabled,
   validateArgv,
   withSuiteFile,
+  type FixtureOptions,
   type ValidateEnvelope,
 } from "./support/eval-import-fixture.js";
 
@@ -667,6 +668,119 @@ describe("eval validate --project", () => {
 // ── the mandatory pre-sync check on a run ────────────────────────────────────
 
 describe("eval run --file validates before it writes", () => {
+  test("a resume validates against the source run's environment, not the file's", async () => {
+    const fixture = await startFixture({
+      // The file names `stale`, which lacks the server; the stopped run ran
+      // on `prod`, which has it.
+      environments: { stale: [], prod: ["billing"] },
+      stoppedRunEnvironment: "prod",
+    });
+    try {
+      const scoped = APPROVAL_SUITE.replace(
+        "target:\n  servers:\n    - name: billing\n",
+        "target:\n  servers:\n    - name: billing\n  environment: stale\n"
+      );
+      await withSuiteFile(scoped, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(runArgv(fixture.baseUrl, file, "--resume-from", "run-stopped"), {
+            telemetry: telemetryDisabled,
+          })
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        assert.equal(
+          (fixture.runBodies[0] as { resumeFromRunId?: unknown })
+            .resumeFromRunId,
+          "run-stopped"
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  // The file's second enabled case calls a tool no server has, and its host
+  // declares `billing` while the host's saved config has no servers. Both pass
+  // only with the flags the launch was typed with.
+  const REPLAY_SUITE = APPROVAL_SUITE.replace(
+    "    - name: billing\n",
+    "    - name: billing\n  hosts:\n    - name: Claude Desktop\n      servers:\n        - name: billing\n"
+  ).replace("toolName: issue_refund", "toolName: no_such_tool");
+  for (const [label, flags, source] of [
+    ["the suite it wrote", ["--case", "c_exact"], "--suite"],
+    [
+      "its file when it approved cases",
+      [
+        "--case",
+        "c_approx",
+        "--allow-approximated",
+        "c_approx",
+        "--approval-reason",
+        "Checked by hand",
+      ],
+      "--file",
+    ],
+  ] as const) {
+    test(`the resume of a refused file launch runs from ${label}`, async () => {
+      const options: FixtureOptions = {
+        hosts: { "Claude Desktop": [] },
+        runCreditRefusal: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      };
+      const fixture = await startFixture(options);
+      try {
+        await withSuiteFile(REPLAY_SUITE, async (file) => {
+          const refused = await captureProcessOutput(() =>
+            main(runArgv(fixture.baseUrl, file, ...flags), {
+              telemetry: telemetryDisabled,
+            })
+          );
+          assert.equal(refused.result.exitCode, 6, refused.stderr);
+          const { resumeArgv } = JSON.parse(refused.stdout) as {
+            resumeArgv: string[];
+          };
+          assert.equal(resumeArgv[4], source, resumeArgv.join(" "));
+
+          options.runCreditRefusal = undefined;
+          const resumed = await captureProcessOutput(() =>
+            main(
+              [
+                "node",
+                ...resumeArgv,
+                "--api-key",
+                "sk_test",
+                "--api-url",
+                fixture.baseUrl,
+                "--format",
+                "json",
+              ],
+              { telemetry: telemetryDisabled }
+            )
+          );
+          assert.equal(resumed.result.exitCode, 0, resumed.stderr);
+          // The same launch under the same key, so it starts what was refused.
+          assert.equal(fixture.runBodies.length, 2);
+          // Only a file run sends `sourceHash`; the server reads the suite's own
+          // for a run without one.
+          const [first, replay] = fixture.runBodies.map((body) => {
+            const { sourceHash: _sourceHash, ...launch } = body as {
+              sourceHash?: string;
+            };
+            return launch;
+          });
+          assert.deepEqual(replay, first);
+        });
+      } finally {
+        process.exitCode = 0;
+        await fixture.close();
+      }
+    });
+  }
+
   test("an ENABLED unresolved imported case refuses before any write", async () => {
     const fixture = await startFixture();
     try {
@@ -882,6 +996,117 @@ describe("eval run --file --allow-approximated", () => {
           { testCaseId: "row_c_approx", reason: REASON },
           { testCaseId: "row_c_approx_two", reason: REASON },
         ]);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume sends only the approvals of the cases it reruns", async () => {
+    const fixture = await startFixture({
+      stoppedRunResumeCaseIds: ["row_c_approx_two"],
+    });
+    try {
+      await withSuiteFile(APPROVAL_SUITE, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(
+            runArgv(
+              fixture.baseUrl,
+              file,
+              "--allow-approximated",
+              "c_approx",
+              "c_approx_two",
+              "--approval-reason",
+              REASON,
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        // `c_approx` finished in the stopped run, and the backend refuses an
+        // approval for a case the resume does not execute.
+        assert.deepEqual(
+          (fixture.runBodies[0] as { importApprovals?: unknown })
+            .importApprovals,
+          [{ testCaseId: "row_c_approx_two", reason: REASON }]
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume whose run read has no selection drops approvals for finished cases", async () => {
+    const fixture = await startFixture({
+      stoppedRunIterations: [
+        { testCaseId: "row_c_approx", status: "completed" },
+        { testCaseId: "row_c_approx_two", status: "cancelled" },
+      ],
+    });
+    try {
+      await withSuiteFile(APPROVAL_SUITE, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(
+            runArgv(
+              fixture.baseUrl,
+              file,
+              "--allow-approximated",
+              "c_approx",
+              "c_approx_two",
+              "--approval-reason",
+              REASON,
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        assert.deepEqual(
+          (fixture.runBodies[0] as { importApprovals?: unknown })
+            .importApprovals,
+          [{ testCaseId: "row_c_approx_two", reason: REASON }]
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume whose run read has no selection drops approvals for cases with no trial", async () => {
+    const fixture = await startFixture({
+      stoppedRunIterations: [
+        { testCaseId: "row_c_approx_two", status: "cancelled" },
+      ],
+    });
+    try {
+      await withSuiteFile(APPROVAL_SUITE, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(
+            runArgv(
+              fixture.baseUrl,
+              file,
+              "--allow-approximated",
+              "c_approx",
+              "c_approx_two",
+              "--approval-reason",
+              REASON,
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        // Nothing shows `c_approx` was in the stopped run, and the backend
+        // rejects the launch over an approval outside its selection.
+        assert.deepEqual(
+          (fixture.runBodies[0] as { importApprovals?: unknown })
+            .importApprovals,
+          [{ testCaseId: "row_c_approx_two", reason: REASON }]
+        );
       });
     } finally {
       await fixture.close();

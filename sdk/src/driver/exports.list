@@ -3505,6 +3505,7 @@ platform:RUN_LAUNCH_HEADERS	app-internal
 platform:SESSION_EXPORT_MAX_WAIT_SECONDS	app-internal
 platform:SHOW_SERVERS_DOCTOR_CONCURRENCY	not-applicable undocumented
 platform:SWARM_FUNDING_CHANGED_CODE	not-applicable undocumented
+platform:accountsChosenForRun	app-internal
 platform:addSessionNoteOperation	app-internal
 platform:adoptEvalJourneyOperation	app-internal
 platform:adoptEvalJourneySchema	app-internal
