@@ -1,31 +1,51 @@
-import { describe, expect, it } from "vitest";
+import { test } from "vitest";
+import { checkProperty } from "@mcpjam/testing/property";
+import { deferred } from "@mcpjam/testing/unit";
 import { createRunLiveness } from "../run-liveness";
 
-describe("createRunLiveness", () => {
-  it("moves to the send time of each read that found the run live", async () => {
-    let clock = 10;
-    const answers = [true, false];
-    const liveness = createRunLiveness(async () => {
-      clock += 5;
-      return answers.shift() ?? true;
-    }, () => clock);
-    expect(liveness.confirmedAt()).toBe(Number.NEGATIVE_INFINITY);
-
-    await liveness.check();
-    expect(liveness.confirmedAt()).toBe(10);
-    // A failed read proves nothing about the run.
-    await liveness.check();
-    expect(liveness.confirmedAt()).toBe(10);
-    await liveness.check();
-    expect(liveness.confirmedAt()).toBe(20);
-  });
-
-  it("rejects with the stop when the run stopped", async () => {
-    const stop = new Error("cancelled");
-    const liveness = createRunLiveness(async () => {
-      throw stop;
-    });
-    await expect(liveness.check()).rejects.toBe(stop);
-    expect(liveness.confirmedAt()).toBe(Number.NEGATIVE_INFINITY);
-  });
+test("a run is known live as of the latest read that said so, in any order", async () => {
+  await checkProperty(
+    async (draw) => {
+      let clock = 0;
+      type Read = ReturnType<typeof deferred<boolean>>;
+      const reads: { sentAt: number; read: Read }[] = [];
+      const stop = new Error("the run was cancelled");
+      const heard: unknown[] = [];
+      let stops = 0;
+      const liveness = createRunLiveness(
+        () => {
+          const read = deferred<boolean>();
+          reads.push({ sentAt: clock, read });
+          return read.promise;
+        },
+        () => clock,
+      );
+      let latest = Number.NEGATIVE_INFINITY;
+      for (const step of Array.from({ length: draw.choice(10) }, () =>
+        draw.pick(["send", "send", "live", "unknown", "stopped"]),
+      )) {
+        clock += 1;
+        if (step === "send") {
+          const open = reads.length;
+          liveness.check().catch((error: unknown) => heard.push(error));
+          if (reads.length !== open + 1) return "did not read the run";
+        } else if (reads.length > 0) {
+          const [{ sentAt, read }] = reads.splice(
+            draw.choice(reads.length - 1),
+            1,
+          ) as [(typeof reads)[number]];
+          if (step === "stopped") read.reject(stop);
+          else read.resolve(step === "live");
+          if (step === "stopped") stops += 1;
+          if (step === "live") latest = Math.max(latest, sentAt);
+          await new Promise(setImmediate);
+          if (heard.length !== stops || heard.some((error) => error !== stop))
+            return "did not pass on the stop";
+        }
+        if (liveness.confirmedAt() !== latest)
+          return `said ${liveness.confirmedAt()}`;
+      }
+    },
+    { runs: 500, seed: 64 },
+  );
 });
