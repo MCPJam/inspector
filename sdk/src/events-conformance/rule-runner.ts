@@ -142,13 +142,15 @@ function toResult(
   grade: RuleGrade,
   startedAt: number
 ): EventsCheckResult {
+  const { strength = "MUST" } = check;
+  const broken = strength === "SHOULD" ? "warned" : "failed";
   return {
     id: check.id,
     title: check.title,
-    strength: "MUST",
+    strength,
     ...(grade.verdict === "not-applicable" || grade.verdict === "could-not-run"
       ? { status: "skipped", skipReason: grade.verdict }
-      : { status: grade.verdict }),
+      : { status: grade.verdict === "failed" ? broken : "passed" }),
     message: grade.message,
     details: { specLines: check.specLines },
     durationMs: Date.now() - startedAt,

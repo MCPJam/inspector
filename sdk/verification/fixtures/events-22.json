@@ -1,0 +1,138 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-22",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "460",
+      "excerptSha256": "f260236b7abad1026d0136115f62da25d6996144496ba1762964e74047633472"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "461",
+      "excerptSha256": "7a16b1610d6c9f1ce7caabc37a0499bcc8fa44c6aa809420e35e6f2c37231ead"
+    }
+  ],
+  "strength": "SHOULD",
+  "fixtures": [
+    {
+      "id": "exactly-an-hour",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "grant": {
+          "kind": "lasts",
+          "ms": 3600000
+        }
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "a-minute",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "grant": {
+          "kind": "lasts",
+          "ms": 60000
+        }
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "already-over",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "grant": {
+          "kind": "lasts",
+          "ms": -1000
+        }
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "an-hour-and-the-clocks-five-minutes-apart",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "grant": {
+          "kind": "lasts",
+          "ms": 3900000
+        }
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "a-moment-longer-than-that",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "grant": {
+          "kind": "lasts",
+          "ms": 3900001
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "a-day",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "grant": {
+          "kind": "lasts",
+          "ms": 86400000
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "no-expiry",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "grant": {
+          "kind": "forever"
+        }
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "not-a-date",
+      "observation": {
+        "reply": {
+          "kind": "accepted"
+        },
+        "grant": {
+          "kind": "unreadable"
+        }
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "subscribe-refused",
+      "observation": {
+        "reply": {
+          "kind": "refused",
+          "code": -32027
+        },
+        "grant": {
+          "kind": "unreadable"
+        }
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

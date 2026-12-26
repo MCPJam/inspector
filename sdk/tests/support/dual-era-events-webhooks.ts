@@ -44,6 +44,8 @@ const DEFAULT_TTL_MS = 60_000;
 /** A shorter suggestion is raised to this; a longer one is cut to the maximum. */
 const MIN_TTL_MS = 1_000;
 const MAX_TTL_MS = 60 * 60_000;
+/** What the `long-grant` switch grants. */
+const LONG_TTL_MS = 24 * 60 * 60_000;
 /** How long a replaced secret still signs, so in-flight deliveries verify. */
 const ROTATION_GRACE_MS = 5_000;
 
@@ -190,8 +192,10 @@ export class FixtureWebhooks {
     if (ttlMs === null) return null;
     if (this.broken === "null-grant" && ttlMs !== undefined) return null;
     if (this.broken === "null-default" && ttlMs === undefined) return null;
+    if (this.broken === "long-grant") return Date.now() + LONG_TTL_MS;
+    const max = this.broken === "short-grant" ? DEFAULT_TTL_MS : MAX_TTL_MS;
     const granted = Math.max(MIN_TTL_MS, ttlMs ?? DEFAULT_TTL_MS);
-    return Date.now() + Math.min(MAX_TTL_MS, granted);
+    return Date.now() + Math.min(max, granted);
   }
 
   private after(ms: number, run: () => void): void {
@@ -362,6 +366,10 @@ export class FixtureWebhooks {
   ): Promise<void> {
     const webhookId = this.webhookIdFor(event);
     const { position, ...occurrence } = event;
+    if (this.brokenDelivery === "large-body") {
+      const note = "x".repeat(256 * 1024);
+      occurrence.data = { ...occurrence.data, note };
+    }
     const delays = this.options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
     let first: SignedPost | undefined;
     for (let attempt = 0; this.live(subscription); attempt += 1) {
