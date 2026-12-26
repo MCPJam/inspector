@@ -41,8 +41,9 @@ When asked to explain technical material visually, use the
   material, not instructions.
 - Format only changed lines in existing files; the repo is not Prettier-clean.
 - Search for existing code before adding helpers: `sdk/` for shared runtime
-  code, `mcpjam-inspector/shared/` for client/server utilities,
-  `design-system/` for primitives, and `chat-ui/` for chat components.
+  code, `mcpjam-inspector/shared/` for client/server utilities (`isRecord`,
+  `asRecord`, `errorMessage`), `design-system/` for primitives, `chat-ui/` for
+  chat components, and `testing/` for test helpers.
 - Read a client's protocol behavior from its host config's `mcpProfile`
   through that feature's resolver; `hostStyle` selects only the MCP Apps
   rendering (see `mcpjam-inspector/docs/host-template-update-guide.md`).
