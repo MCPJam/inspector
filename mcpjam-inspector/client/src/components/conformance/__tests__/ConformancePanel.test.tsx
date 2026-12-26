@@ -436,7 +436,10 @@ describe("ConformanceTab", () => {
         expect(section.getByLabelText("Run Waits for a webhook")).toBeDisabled(),
       );
       // The suite's own box, and one for each rule check.
-      expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(6);
+      const { eventsRuleCatalog } = await import("@/test/mocks/events-rule-checks");
+      expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
+        1 + eventsRuleCatalog.length,
+      );
       fireEvent.click(section.getByLabelText("Run Polls for an event"));
       fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
       await waitFor(() =>
