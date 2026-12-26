@@ -16,8 +16,8 @@ export function followBranches(...files: string[]): Follow {
   const saved = new SavedCases();
 
   return (judge) => {
+    watch.read(); // Drops what ran before the first case.
     const run = async (draw: Draw, where: string) => {
-      watch.read();
       const outcome = await judge(draw, where);
       const did = watch.read();
       for (const label of draw.labels) did.add(`saw:${label}`);

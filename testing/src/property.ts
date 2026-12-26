@@ -215,13 +215,14 @@ export class PropertyFailure extends Error {
     readonly replay: readonly number[],
     readonly steps: readonly string[],
     where: string,
+    maxMs?: number,
   ) {
     super(
       [
         `Broke: ${rule}`,
         "Shortest case found:",
         ...steps.map((step, index) => `  ${index + 1}. ${step}`),
-        `Rerun it with { replay: [${replay.join(", ")}] } (${where})`,
+        `Rerun it with { replay: [${replay.join(", ")}]${maxMs ? `, maxMs: ${maxMs}` : ""} } (${where})`,
       ].join("\n"),
     );
     this.name = "PropertyFailure";
@@ -246,7 +247,9 @@ export async function checkProperty(
   property: Property,
   options: PropertyOptions,
 ): Promise<PropertyReport> {
-  const report: PropertyReport = { cases: 0, skipped: 0, saw: {} };
+  // No prototype, so a label such as "constructor" starts uncounted.
+  const saw: PropertyReport["saw"] = Object.create(null);
+  const report: PropertyReport = { cases: 0, skipped: 0, saw };
   const { maxMs } = options;
   // Loaded when used, because client tests cannot load Node's modules.
   const withinTime = maxMs && (await import("./time-limit")).withinTime;
@@ -271,6 +274,7 @@ export async function checkProperty(
       best.draw.taken,
       best.draw.notes,
       `${where}, ${reruns} reruns to shorten`,
+      found.tooSlow ? maxMs : undefined,
     );
   };
 

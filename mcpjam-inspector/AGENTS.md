@@ -39,9 +39,10 @@ see `testing/src/__tests__/` at the repo root.
 - Count the interesting cases with `draw.saw()` and assert the count.
 - Break the code on purpose and see the test fail before trusting it.
 - For code that reads input we don't control, set `maxMs` to catch endless
-  loops and slow regular expressions. When a bug could hide behind several
-  conditions in a row, pass `follow` from `@mcpjam/testing/fuzz`. It costs about
-  0.5 ms per case, so keep it to a few thousand cases.
+  loops and slow regular expressions. It only covers work done before the first
+  `await`. When a bug could hide behind several conditions in a row, pass
+  `followBranches(...)` from `@mcpjam/testing/fuzz` as the `follow` option. It
+  costs about 0.5 ms per case, so keep it to a few thousand cases.
 - To choose when a reply arrives, use `deferred` from `@mcpjam/testing/unit`
   instead of writing another one.
 

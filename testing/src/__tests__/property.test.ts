@@ -134,10 +134,15 @@ describe("checkProperty", () => {
       (draw) => {
         if (draw.choice(3) === 0) draw.skip();
         draw.saw("applied");
+        draw.saw("constructor");
       },
       { everyCase: true, maxCases: 10 },
     );
-    expect(report).toEqual({ cases: 3, skipped: 1, saw: { applied: 3 } });
+    expect(report).toEqual({
+      cases: 3,
+      skipped: 1,
+      saw: { applied: 3, constructor: 3 },
+    });
     await expect(
       checkProperty((draw) => draw.skip(), { everyCase: true, maxCases: 10 }),
     ).rejects.toThrow("Not tested");
