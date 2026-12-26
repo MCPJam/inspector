@@ -64,6 +64,7 @@ import { createConvexClient } from "../../services/evals/route-helpers.js";
 import { decodeJwt } from "jose";
 import { getBackgroundRunBearerForRequest, getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import {
   awaitRendezvousResult,
   createRendezvous,
@@ -142,6 +143,7 @@ async function resolveHostedHttpConfig(
     }
   );
 
+  assertCheckable(auth);
   if (auth.serverConfig.transportType !== "http") {
     throw new WebRouteError(
       400,
@@ -240,6 +242,7 @@ async function resolveHostedServerConfig(
     }
   );
 
+  assertCheckable(auth);
   onAccount?.(auth.oauthCredentialId ?? null);
   const revealed =
     auth.serverConfig.transportType === "http" && !auth.serverConfig.mock

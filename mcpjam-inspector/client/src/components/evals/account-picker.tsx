@@ -1,4 +1,7 @@
+import { useId } from "react";
 import { Check, ChevronDown, Server } from "lucide-react";
+import { FieldError } from "@mcpjam/design-system/field-error";
+import { connectionAccessLabel } from "@/shared/oauth-connections";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,6 +22,7 @@ export type AccountPickerInherit = {
   label: string;
   /** The account it resolves to, shown on the trigger with `note`. */
   accountName?: string;
+  access?: SuiteAccount["access"];
   /** "(suite default)", after the name on the trigger. */
   note?: string;
 };
@@ -54,6 +58,7 @@ export function AccountPicker({
   value,
   onChange,
   inherit,
+  error,
   disabled,
   variant = "inline",
 }: {
@@ -63,10 +68,13 @@ export function AccountPicker({
   value: string;
   onChange: (connectionId: string) => void;
   inherit?: AccountPickerInherit;
+  error?: string;
   disabled?: boolean;
   variant?: "inline" | "field";
 }) {
+  const errorId = useId();
   const chosen = accounts.find((account) => account.connectionId === value);
+  const access = connectionAccessLabel(value ? chosen?.access : inherit?.access);
   const name = value
     ? (chosen?.name ?? "Account unavailable")
     : (inherit?.accountName ?? inherit?.label ?? "Choose an account");
@@ -74,7 +82,9 @@ export function AccountPicker({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`${ariaLabel}: ${name}`}
+        aria-label={`${ariaLabel}: ${name}${access ? `, ${access}` : ""}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
         disabled={disabled}
         className={cn(
           "inline-flex min-w-0 items-center gap-1.5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60",
@@ -83,7 +93,7 @@ export function AccountPicker({
             : "rounded-md px-1.5 py-0.5 text-xs hover:bg-accent data-[state=open]:bg-accent",
         )}
       >
-        {value && !chosen ? null : <AccountAvatar name={name} />}
+        {chosen || (!value && inherit?.accountName) ? <AccountAvatar name={name} /> : null}
         <span
           className={cn(
             "min-w-0 truncate",
@@ -95,6 +105,7 @@ export function AccountPicker({
             <span className="font-normal text-muted-foreground"> {note}</span>
           ) : null}
         </span>
+        {access ? <span className="shrink-0 text-xs">{access}</span> : null}
         <ChevronDown
           className={cn(
             "shrink-0 text-muted-foreground",
@@ -129,10 +140,13 @@ export function AccountPicker({
             >
               <AccountAvatar name={account.name} size="md" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{account.name}</span>
-                {account.needsReauth || account.isDefault ? (
+                <span className="block truncate">{account.name}</span>{" "}
+                {account.access || account.needsReauth || account.isDefault ? (
                   <span className="block truncate text-xs text-muted-foreground">
-                    {account.needsReauth ? "Needs reconnect" : "Default"}
+                    {[
+                      connectionAccessLabel(account.access),
+                      account.needsReauth ? "Needs reconnect" : account.isDefault && "Default",
+                    ].filter(Boolean).join(" · ")}
                   </span>
                 ) : null}
               </span>
@@ -147,6 +161,7 @@ export function AccountPicker({
           ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
+      <FieldError id={errorId}>{error}</FieldError>
     </DropdownMenu>
   );
 }

@@ -310,6 +310,32 @@ describe("the hosted pane — who has control", () => {
     expect(screen.queryByText(/let agent browse/i)).toBeNull();
   });
 
+  it("requires an explicit Linux takeover on the frame socket", async () => {
+    api.session = { ...RUNNING, viewOnly: true, desktopControl: true };
+    renderBody();
+    const image = await deliverFrame();
+    const receive = (data: object) =>
+      act(() => socket().onmessage?.({ data: JSON.stringify(data) }));
+    receive({ type: "hello", features: ["desktopControl", "input"] });
+    const requests = () =>
+      socket()
+        .sent.map((raw) => JSON.parse(raw))
+        .filter((message) => message.action);
+    fireEvent.click(image);
+    expect(requests().some((r) => r.action === "acquire")).toBe(false);
+    fireEvent.click(await screen.findByText("Take control"));
+    const acquire = requests().find((r) => r.action === "acquire");
+    receive({
+      type: "desktop",
+      id: acquire.id,
+      result: { took: true, yours: true, lease: { state: "held" } },
+    });
+    fireEvent.click(await screen.findByText("Hand back"));
+    expect(requests().at(-1).action).toBe("resume");
+    expect(api.leaseCalls).toEqual([]);
+    expect(api.inputs).toEqual([]);
+  });
+
   it("takes control and reopens the stream the take just revoked", async () => {
     // Acquiring the lease revokes every watcher the daemon had — including
     // this pane's own stream. Without the reopen the person who just took
@@ -1169,6 +1195,18 @@ describe("the hosted pane — quality tiers", () => {
     );
     fireEvent.click(trigger);
   }
+
+  it("keeps Linux control connected when selecting MJPEG", async () => {
+    api.session = { ...RUNNING, viewOnly: true, desktopControl: true };
+    renderBody();
+    await deliverFrame();
+    const before = socket();
+    act(() => before.onmessage?.({ data: JSON.stringify({ type: "hello", features: ["desktopControl", "input"] }) }));
+    await openMenu();
+    fireEvent.click(await screen.findByTestId("pane-tier-mjpeg"));
+    expect(socket()).toBe(before);
+    expect(screen.getByText("Take control")).toBeInTheDocument();
+  });
 
   it("sends a bitrate change on the socket it already has", async () => {
     renderBody();

@@ -16,7 +16,6 @@ import {
 } from "@/hooks/use-suite-accounts";
 import {
   chosenAccountProblems,
-  hasAccountChoice,
   runsAsEntries,
   serverIdsForRefs,
   type AccountProblem,
@@ -110,7 +109,7 @@ export function useSuiteAccountPreflight({
       runsAs: runsAsEntries({ ...view, servers: view.servers.filter((s) => ids.has(s.serverId)) }, serverName),
       serverNames: namesFor(refs),
       sharedServers: canChooseAccounts
-        ? view.servers.filter((s) => ids.has(s.serverId) && s.managed && hasAccountChoice(s))
+        ? view.servers.filter((s) => ids.has(s.serverId) && s.managed)
         : [],
       sharedServerName: serverName,
     };

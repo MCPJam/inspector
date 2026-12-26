@@ -602,8 +602,8 @@ function EventsSection({
                       {action.groupId}:{" "}
                       <span className="font-mono text-foreground">
                         {action.eventName}
-                      </span>{" "}
-                      — {action.label.replace(savedPostOrigin, "saved trigger")}
+                      </span>
+                      , {action.label.replace(savedPostOrigin, "saved trigger")}
                     </span>
                   ))}
                 </div>

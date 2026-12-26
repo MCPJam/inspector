@@ -36,6 +36,18 @@ const PAGE_OK = {
 };
 
 describe("useBrowserToolRun", () => {
+  it("can inspect but not run page tools on view-only desktops", async () => {
+    const invokePage = vi.fn();
+    const { result } = renderHook(() =>
+      useBrowserToolRun(TOOLS, { ...PAGE_OK, viewOnly: true }, invokePage),
+    );
+    const tool = result.current.catalog.find((t) => t.kind === "page")!;
+    act(() => result.current.select(tool.key));
+    expect(result.current.canRun).toBe(false);
+    await act(() => result.current.run());
+    expect(invokePage).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => useAgentToolPromptBridge.setState({ pending: null }));
   afterEach(() => useAgentToolPromptBridge.setState({ pending: null }));
 

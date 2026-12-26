@@ -1,5 +1,19 @@
 # `@mcpjam/sdk` changelog
 
+## 12.10.0
+
+### Minor Changes
+
+- [#9649](https://github.com/MCPJam/inspector/pull/9649) [`029cafc`](https://github.com/MCPJam/inspector/commit/029cafc6267d9f9c84d6c02db175f2c991ff451c) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Configure Events conformance inputs per check in Python and TypeScript. Delivery checks now honor the configured wait and ignore replayed events. The CLI explains how local HTTP callbacks affect HTTPS grading.
+
+- [#9607](https://github.com/MCPJam/inspector/pull/9607) [`32c1833`](https://github.com/MCPJam/inspector/commit/32c1833cc3d187a0b0928033a921bee226a77a42) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add per-delivery trigger selection, optional pre-trigger `delayMs`, per-mode `waitForEventMs`, and catalog-resolved trigger preview grouping for Events conformance.
+
+- [#9596](https://github.com/MCPJam/inspector/pull/9596) [`d8501de`](https://github.com/MCPJam/inspector/commit/d8501dea47c01e94b62818879db34167f1b04f40) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add unified Events conformance verification across webhook, polling, and push delivery modes with shared trigger grouping, isolated local and hosted receivers, composite conformance reporting, and Inspector UI support.
+
+### Patch Changes
+
+- [#9657](https://github.com/MCPJam/inspector/pull/9657) [`38f0f11`](https://github.com/MCPJam/inspector/commit/38f0f11d0635e6528abb1dc3592cf72996a96345) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Keep Events discovery on the selected protocol revision, preserve mixed-run results, and clean up webhook subscriptions when a follow-up probe fails. Saved checkpoints now reflect HTTP callback violations immediately.
+
 ## 12.9.1
 
 ### Patch Changes
