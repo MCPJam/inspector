@@ -538,6 +538,22 @@ export function createLocalEventsRouter(options: LocalEventsRouterOptions = {}):
     });
   });
 
+  // Deliveries are POSTs. A server that follows a 302 sends a GET, and the
+  // conformance checks for redirects have to see that request.
+  router.get(LOCAL_EVENTS_HOOK_ROUTE, async (c) => {
+    const result = await receiveConformanceWebhook(c.mcpClientManager, {
+      method: "GET",
+      serverSegment: c.req.param("serverId"),
+      inboxId: c.req.param("inboxId"),
+      slotId: c.req.param("slotId"),
+      headers: c.req.raw.headers,
+      body: new Uint8Array(),
+    });
+    return result?.status === 200
+      ? c.json(result.body as Record<string, unknown>)
+      : c.json({ error: "not_found" }, 404);
+  });
+
   return router;
 }
 

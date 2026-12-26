@@ -1,0 +1,86 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-16",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "605",
+      "excerptSha256": "a547dcd692169dcb2bb379229acb6042247da767fd32f1dd345cad3c2a0c1005"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "follows-neither",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "followed": false
+        },
+        {
+          "code": 307,
+          "followed": false
+        }
+      ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "follows-both",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "followed": true
+        },
+        {
+          "code": 307,
+          "followed": true
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "follows-only-302",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "followed": true
+        },
+        {
+          "code": 307,
+          "followed": false
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "follows-only-307",
+      "observation": {
+        "legs": [
+        {
+          "code": 302,
+          "followed": false
+        },
+        {
+          "code": 307,
+          "followed": true
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "nothing-delivered",
+      "observation": {
+        "legs": []
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

@@ -102,6 +102,7 @@ needs every part. -/
 def gradeAll (vs : List Verdict) : Verdict :=
   if .failed ∈ vs then .failed
   else if vs ≠ [] ∧ ∀ v ∈ vs, v = .passed then .passed
+  else if vs ≠ [] ∧ .couldNotRun ∉ vs then .notApplicable
   else .couldNotRun
 
 theorem gradeAll_failed_iff (vs : List Verdict) :
@@ -110,15 +111,52 @@ theorem gradeAll_failed_iff (vs : List Verdict) :
   by_cases f : Verdict.failed ∈ vs
   · simp [f]
   · rw [ite_eq_right f]
-    split <;> simp [f]
+    split
+    · simp [f]
+    · split <;> simp [f]
 
 theorem gradeAll_passed_iff (vs : List Verdict) :
     gradeAll vs = .passed ↔ vs ≠ [] ∧ ∀ v ∈ vs, v = .passed := by
   unfold gradeAll
   by_cases p : vs ≠ [] ∧ ∀ v ∈ vs, v = .passed
   · have f : Verdict.failed ∉ vs := fun h => by simpa using p.2 _ h
-    simp [f, p]
-  · by_cases f : Verdict.failed ∈ vs <;> simp [f, p]
+    rw [ite_eq_right f, ite_eq_left p]
+    exact ⟨fun _ => p, fun _ => rfl⟩
+  · refine ⟨fun h => ?_, fun h => absurd h p⟩
+    by_cases f : Verdict.failed ∈ vs
+    · rw [ite_eq_left f] at h
+      cases h
+    · rw [ite_eq_right f, ite_eq_right p] at h
+      split at h <;> cases h
+
+/-- The rule does not apply when it does not apply to some part, and no other
+part failed or went unanswered. -/
+theorem gradeAll_notApplicable_iff (vs : List Verdict) :
+    gradeAll vs = .notApplicable ↔
+      .failed ∉ vs ∧ .couldNotRun ∉ vs ∧ .notApplicable ∈ vs := by
+  unfold gradeAll
+  by_cases f : Verdict.failed ∈ vs
+  · simp [f]
+  rw [ite_eq_right f]
+  by_cases p : vs ≠ [] ∧ ∀ v ∈ vs, v = .passed
+  · rw [ite_eq_left p]
+    exact ⟨fun h => (by cases h), fun h => by simpa using p.2 _ h.2.2⟩
+  rw [ite_eq_right p]
+  by_cases n : vs ≠ [] ∧ Verdict.couldNotRun ∉ vs
+  · rw [ite_eq_left n]
+    refine ⟨fun _ => ⟨f, n.2, ?_⟩, fun _ => rfl⟩
+    apply Classical.byContradiction
+    intro none
+    refine p ⟨n.1, fun v h => ?_⟩
+    cases v with
+    | passed => rfl
+    | failed => exact absurd h f
+    | couldNotRun => exact absurd h n.2
+    | notApplicable => exact absurd h none
+  · rw [ite_eq_right n]
+    refine ⟨fun h => (by cases h), fun h => absurd ⟨?_, h.2.1⟩ n⟩
+    intro empty
+    simp [empty] at h
 
 /-- A probe counts only when the normal request was accepted. -/
 def withControl (control : Reply) (verdict : Verdict) : Verdict :=
