@@ -74,12 +74,22 @@ export const events8: EventsRuleCheck<Events8Observation> = {
     });
   },
 
-  grade: ({ valid, subscribe, unsubscribe }) =>
-    gradeAll(
+  grade({ valid, subscribe, unsubscribe }) {
+    const grade = gradeAll(
       [
         gradeCall("events/subscribe", valid, subscribe),
         gradeCall("events/unsubscribe", valid, unsubscribe),
       ],
       `with no login, events/subscribe and events/unsubscribe were refused with ${FORBIDDEN}`
-    ),
+    );
+    const accepted = [subscribe, unsubscribe].some(
+      ({ kind }) => kind === "accepted"
+    );
+    return accepted
+      ? {
+          ...grade,
+          message: `${grade.message}. The check left out the token and headers, but a key in the server URL would still be a login`,
+        }
+      : grade;
+  },
 };
