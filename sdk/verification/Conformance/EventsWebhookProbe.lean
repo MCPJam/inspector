@@ -195,6 +195,10 @@ def Request.json (r : Request) : String :=
       ("bytes", toString s.bytes)]) r.secret)
   ]
 
+/-- The `strength` field of a table for a SHOULD. A table without it is for a
+MUST. The replay test holds it against the check's own. -/
+def shouldField : String × String := ("strength", jsonString "SHOULD")
+
 /-- The `probes` field of a table: every request the check sends, in order. -/
 def probesField (requests : List Request) : String × String :=
   ("probes", jsonArray 2 (requests.map Request.json))
