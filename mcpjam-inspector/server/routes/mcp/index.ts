@@ -41,9 +41,13 @@ import plugins from "./plugins";
 import { buildHealthMeta } from "../../utils/health-payload.js";
 import { onboardingTurnTraceMiddleware } from "../../services/plugin-host/onboarding-trace.js";
 import { localObservationFlushMiddleware } from "../../services/server-canvas/observation-recorders.js";
+import { rememberLocalBearerMiddleware } from "../../utils/latest-local-bearer.js";
 import { localServerFeatureRoutes } from "../shared/server-feature-observations.js";
 
 const mcp = new Hono();
+
+// Local connections outlive a request's token, so its newest is kept for them.
+mcp.use("*", rememberLocalBearerMiddleware);
 
 // Observed server features flush with a local request's own bearer.
 mcp.use("*", localObservationFlushMiddleware);

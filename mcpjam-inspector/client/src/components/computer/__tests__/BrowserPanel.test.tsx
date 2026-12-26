@@ -84,6 +84,18 @@ describe("BrowserPanel token discipline", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps a view-only computer passive without a takeover button", async () => {
+    mintProject.mockResolvedValue({ token: "tok", expiresAt: Date.now() + 600_000 });
+    vi.stubGlobal("fetch", async () => Response.json({
+      sessionId: "s", bootId: "b", lease: { state: "unknown" }, viewOnly: true,
+    }));
+    render(<BrowserPanel projectId="p1" />);
+    await act(async () => {});
+    expect(screen.getByText("View only")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Take control" })).toBeNull();
+    expect(stream.props?.viewOnly).toBe(true);
+  });
+
   it("reuses one token across requests instead of minting per request", async () => {
     // Long-lived token so the keepalive tick lands well inside its lifetime.
     mintProject.mockResolvedValue({

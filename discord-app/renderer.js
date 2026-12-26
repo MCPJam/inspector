@@ -58,8 +58,9 @@ export function renderDiscordChunks(content, options = {}) {
 	// Identical button labels can refer to different accounts. Keep each
 	// description and its button together, even across the message limit.
 	for (const proposal of (content?.proposedActions || []).slice(0, 5)) {
+		const text = proposal.description || "";
 		const description = renderDiscord({
-			parts: [escapeMarkdown(proposal.description || "", { maskedLink: true })],
+			parts: [escapeMarkdown(text).replaceAll("[", "\\[")],
 		});
 		const combined = [last.content, description.content]
 			.filter(Boolean)

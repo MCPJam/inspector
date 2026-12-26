@@ -1315,7 +1315,10 @@ export function useServerState({
           );
           return !rows.shared &&
             rows.connections.some(
-              (connection) => connection.connectionId === connectionId,
+              (connection) =>
+                connection.connectionId === connectionId &&
+                connection.access !== "shared" &&
+                connection.access !== "project",
             )
             ? { kind: "owned", credentialId: connectionId }
             : { kind: "shared", credentialId: connectionId };
@@ -7036,6 +7039,8 @@ export function useServerState({
               replaced.serverId,
             );
             const current = connections.find((c) => c.isDefault);
+            if (current?.access === "shared" || current?.access === "project")
+              return { kind: "add" };
             return (
               current && {
                 kind: "replace",

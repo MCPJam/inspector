@@ -5,7 +5,6 @@ import "../src/index.css";
 import { Button } from "@mcpjam/design-system/button";
 import { ServerAuthSummary } from "../src/components/connection/ServerAuthSummary";
 import { ConnectionAccountsList } from "../src/components/connection/ConnectionAccountsSection";
-import { SignInSharingControl } from "../src/components/connection/SignInSharingControl";
 import { SuiteAccountGroups } from "../src/components/evals/suite-accounts-row";
 import type { SuiteAccountsView } from "../src/lib/evals/eval-accounts";
 import type { OAuthConnection } from "@/shared/oauth-connections";
@@ -115,18 +114,14 @@ function AuthorizationTab({
           onEditInConfig={() => {}}
         />
         <ConnectionAccountsList
-          connections={connections}
+          connections={connections.map((row) => ({
+            ...row,
+            access: shared ? "project" : "personal",
+            canShare: !shared && isAdmin,
+          }))}
           shared={shared}
           isAdmin={isAdmin}
-          sharingControl={
-            isAdmin ? (
-              <SignInSharingControl
-                shared={shared}
-                accountCount={shared ? connections.length : 0}
-                onChange={noop}
-              />
-            ) : null
-          }
+          onSharingChange={isAdmin ? noop : undefined}
           onAuthenticate={noop}
           onUpdate={noop}
         />

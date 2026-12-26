@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   saveDefaults: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  useSharedAccountCheckBlock: () => undefined,
+}));
 vi.mock("@/hooks/useViews", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useViews")>()),
   useProjectServers: mocks.servers,

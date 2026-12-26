@@ -317,8 +317,8 @@ export async function forceRefreshHostedOAuthAccessToken(
     // reveal routes use, so the client names the policy (or opens the moved
     // server) instead of offering a reconnect that cannot help.
     if (body?.exportDenied === true || body?.secretOriginMismatch === true) {
-      // A shared or uploaded account's refusal names its own next step (a
-      // project admin allowing local runs, or none), so the backend's sentence
+      // A shared or uploaded account's refusal names its own next step (an
+      // update, or none), so the backend's sentence
       // is shown, whichever field carries it.
       const sentence =
         body.policy === "hostedOnlyAccount"
@@ -333,8 +333,7 @@ export async function forceRefreshHostedOAuthAccessToken(
                 typeof body.policy === "string"
                   ? body.policy
                   : "credentialExportPolicy",
-              // Which part of a shared or uploaded account's rule refused;
-              // `not_acknowledged` is the one an admin fixes.
+              // Which part of a shared or uploaded account's rule refused.
               ...(typeof body.cause === "string" ? { cause: body.cause } : {}),
             }
           : {
