@@ -19,6 +19,7 @@ import {
   detectPluginMcpTransport,
   selectPluginMcpServerMap,
 } from "@mcpjam/sdk/plugin-bundle";
+import { isRecord } from "@/shared/is-record";
 import { ServerFormData } from "@/shared/types.js";
 
 /** The wrapper shape a pasted/uploaded config used. */
@@ -79,24 +80,11 @@ function messageForSelectionFailure(
   }
 }
 
-/**
- * Shared per-entry guard: a server config must be a plain object (not null,
- * not an array). Used by both `parseJsonConfig` and `validateJsonConfig` so
- * the two paths cannot silently diverge.
- */
-function isServerConfigRecord(
-  value: unknown,
-): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
 /** Keep only string-valued entries — env/header values are always strings. */
 function stringRecord(value: unknown): Record<string, string> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
+  if (!isRecord(value)) return {};
   const out: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === "string") out[key] = entry;
   }
   return out;
@@ -141,7 +129,7 @@ function toServerFormData(
   name: string,
   config: unknown,
 ): { ok: true; server: ServerFormData } | { ok: false; error: string } {
-  if (!isServerConfigRecord(config)) {
+  if (!isRecord(config)) {
     return { ok: false, error: `Invalid server config for "${name}"` };
   }
   const record = config;
