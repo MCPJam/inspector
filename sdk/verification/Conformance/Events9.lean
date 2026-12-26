@@ -29,9 +29,8 @@ theorem probe_changes_only_the_scheme : { probe with scheme := .https } = subscr
 /-! ## Grading -/
 
 structure Observation where
-  /-- The scheme of the receiver's own URL. A receiver with no `https` URL
-  sends the same request twice, so a server that keeps the rule refuses both. -/
-  scheme : Scheme
+  /-- To the normal request. A receiver with no `https` URL sends the same
+  request twice, so a server that keeps the rule refuses both. -/
   control : Reply
   probe : Reply
   deriving DecidableEq, Repr
@@ -54,19 +53,17 @@ structure Fixture where
 
 def fixtures : List Fixture := [
   { id := "refused-as-invalid",
-    observation := ⟨.https, .accepted, .refused invalidParams⟩, expected := .passed },
-  { id := "accepted", observation := ⟨.https, .accepted, .accepted⟩, expected := .failed },
+    observation := ⟨.accepted, .refused invalidParams⟩, expected := .passed },
+  { id := "accepted", observation := ⟨.accepted, .accepted⟩, expected := .failed },
   { id := "refused-as-a-callback-problem",
-    observation := ⟨.https, .accepted, .refused callbackEndpointError⟩,
+    observation := ⟨.accepted, .refused callbackEndpointError⟩,
     expected := .failed },
-  { id := "unclear", observation := ⟨.https, .accepted, .unclear⟩,
+  { id := "unclear", observation := ⟨.accepted, .unclear⟩,
     expected := .couldNotRun },
   { id := "refuses-the-normal-request",
-    observation := ⟨.https, .refused forbidden, .unclear⟩, expected := .couldNotRun },
-  { id := "the-receiver-has-no-https",
-    observation := ⟨.http, .refused invalidParams, .unclear⟩, expected := .couldNotRun },
-  { id := "the-receiver-has-no-https-and-it-is-accepted",
-    observation := ⟨.http, .accepted, .accepted⟩, expected := .failed }
+    observation := ⟨.refused forbidden, .unclear⟩, expected := .couldNotRun },
+  { id := "refuses-the-normal-url",
+    observation := ⟨.refused invalidParams, .unclear⟩, expected := .couldNotRun }
 ]
 
 /-- Change any `expected` above and this proof fails. -/
@@ -89,7 +86,6 @@ def Fixture.json (f : Fixture) : String :=
   jsonObject 4 [
     ("id", jsonString f.id),
     ("observation", jsonObject 6 [
-      ("scheme", jsonString f.observation.scheme.wire),
       ("control", f.observation.control.json 8),
       ("probe", f.observation.probe.json 8)]),
     ("expected", jsonString f.expected.wire)

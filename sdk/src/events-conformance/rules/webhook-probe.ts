@@ -115,21 +115,17 @@ export async function subscribe(
 }
 
 /** Why a probe shows nothing when the normal request got no result either. */
-export function controlProblem(
-  control: ProbeReply,
-  callback: "https" | "http" = "https"
-): RuleGrade | undefined {
+export function controlProblem(control: ProbeReply): RuleGrade | undefined {
   if (control.kind === "accepted") return undefined;
   const why =
-    control.kind === "refused"
-      ? `was refused with ${control.code}`
-      : "got no clear answer";
+    control.kind === "unclear"
+      ? "got no clear answer"
+      : control.code === INVALID_PARAMS
+        ? `was refused with ${INVALID_PARAMS}. The server may only take an https callback URL, or need other arguments`
+        : `was refused with ${control.code}`;
   return {
     verdict: "could-not-run",
-    message:
-      callback === "http"
-        ? `a normal events/subscribe ${why}. The run's webhook receiver has no https URL`
-        : `a normal events/subscribe ${why}`,
+    message: `a normal events/subscribe ${why}`,
   };
 }
 

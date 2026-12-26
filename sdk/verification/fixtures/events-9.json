@@ -43,7 +43,6 @@
     {
       "id": "refused-as-invalid",
       "observation": {
-        "scheme": "https",
         "control": {
           "kind": "accepted"
         },
@@ -57,7 +56,6 @@
     {
       "id": "accepted",
       "observation": {
-        "scheme": "https",
         "control": {
           "kind": "accepted"
         },
@@ -70,7 +68,6 @@
     {
       "id": "refused-as-a-callback-problem",
       "observation": {
-        "scheme": "https",
         "control": {
           "kind": "accepted"
         },
@@ -84,7 +81,6 @@
     {
       "id": "unclear",
       "observation": {
-        "scheme": "https",
         "control": {
           "kind": "accepted"
         },
@@ -97,7 +93,6 @@
     {
       "id": "refuses-the-normal-request",
       "observation": {
-        "scheme": "https",
         "control": {
           "kind": "refused",
           "code": -32024
@@ -109,9 +104,8 @@
       "expected": "could-not-run"
     },
     {
-      "id": "the-receiver-has-no-https",
+      "id": "refuses-the-normal-url",
       "observation": {
-        "scheme": "http",
         "control": {
           "kind": "refused",
           "code": -32602
@@ -121,19 +115,6 @@
         }
       },
       "expected": "could-not-run"
-    },
-    {
-      "id": "the-receiver-has-no-https-and-it-is-accepted",
-      "observation": {
-        "scheme": "http",
-        "control": {
-          "kind": "accepted"
-        },
-        "probe": {
-          "kind": "accepted"
-        }
-      },
-      "expected": "failed"
     }
   ]
 }

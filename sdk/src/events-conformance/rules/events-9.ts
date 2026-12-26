@@ -16,9 +16,7 @@ import {
 } from "./webhook-probe.js";
 
 export interface Events9Observation {
-  /** The scheme of the receiver's own URL, which the control uses. */
-  scheme: "https" | "http";
-  /** The answer to the normal request. */
+  /** The answer to the normal request, with the receiver's own URL. */
   control: ProbeReply;
   /** The answer to the same request with an `http://` callback URL. */
   probe: ProbeReply;
@@ -33,19 +31,18 @@ export const events9: EventsRuleCheck<Events9Observation> = {
 
   async observe(ctx) {
     const callback = await openCallback(ctx);
-    const scheme = callback.url.startsWith("https:") ? "https" : "http";
     const control = probeReply(await subscribe(ctx, callback));
     if (control.kind !== "accepted") {
-      return { scheme, control, probe: { kind: "unclear" } };
+      return { control, probe: { kind: "unclear" } };
     }
     const url = callback.url.replace(/^https:/, "http:");
     const probe = await probeRefusal(INVALID_PARAMS, () =>
       subscribe(ctx, callback, { url })
     );
-    return { scheme, control, probe };
+    return { control, probe };
   },
 
-  grade: ({ scheme, control, probe }) =>
-    controlProblem(control, scheme) ??
+  grade: ({ control, probe }) =>
+    controlProblem(control) ??
     gradeRefusal("an http:// callback URL", INVALID_PARAMS, probe),
 };

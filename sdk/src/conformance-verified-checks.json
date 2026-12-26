@@ -136,8 +136,8 @@
       "advice": false,
       "model": "sdk/verification/Conformance/Events9.lean",
       "table": "sdk/verification/fixtures/events-9.json",
-      "tableSha256": "69ee27f28b66623563939303c35317600130e9ee2fdc58a19a081e0aeb4288b1",
-      "fixtures": 7,
+      "tableSha256": "fa17153bb63d6a7b7299c360510e43325041f51b0b9e064362031974057ea40d",
+      "fixtures": 6,
       "contested": 0,
       "rules": [
         "events-beta/specification/beta/events/events:75a04dbc",
