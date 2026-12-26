@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, type MockInstance } from "vitest";
 import {
   checkProperty,
   PropertyFailure,
@@ -96,6 +96,47 @@ describe("checkProperty", () => {
     expect(failure.replay).toEqual([500]);
   });
 
+  it("shrinks and replays the original throw site even when messages vary", async () => {
+    const rule: Property = (draw) => {
+      const n = draw.choice(100);
+      if (n >= 5) throw new Error(`original at ${n}`);
+      if (n === 0) throw new Error("unrelated");
+    };
+    const failure = await failureOf(rule, { runs: 10, seed: 1 });
+    expect(failure.replay).toEqual([5]);
+    expect(failure.steps).toEqual(["threw original at 5"]);
+    expect(failure.cause).toBeInstanceOf(Error);
+    const replayed = await failureOf(rule, { replay: failure.replay });
+    expect(replayed.steps).toEqual(failure.steps);
+  });
+
+  it.each([1, 2, 3])(
+    "stops building candidates after %i retries",
+    async (budget) => {
+      let calls = 0;
+      let original: number[];
+      const copies: MockInstance[] = [];
+      await failureOf(
+        (draw) => {
+          const n = draw.choice(1_000_000);
+          // Exhaust the budget during deletion, lowering to zero, or binary search.
+          if (budget === 1) for (let i = 0; i < 64; i++) draw.choice(0);
+          if (calls++ === 0) original = draw.taken;
+          if (calls === budget + 1) {
+            // Count candidate copies after the last retry, independent of CPU speed.
+            for (const values of [original, draw.taken]) {
+              copies.push(vi.spyOn(values, "slice"), vi.spyOn(values, "map"));
+            }
+          }
+          if (n > 0) return "positive";
+        },
+        { runs: 10, seed: 1, shrinkBudget: budget },
+      );
+      expect(calls).toBe(budget + 1);
+      for (const copy of copies) expect(copy).not.toHaveBeenCalled();
+    },
+  );
+
   it("visits every case exactly once", async () => {
     const visited: string[] = [];
     const report = await checkProperty(
@@ -110,6 +151,27 @@ describe("checkProperty", () => {
     expect(report.cases).toBe(4);
   });
 
+  it.each([1, 2, 3])(
+    "visits each list over %i symbols once within the exact budget",
+    async (size) => {
+      const symbols = "abc".slice(0, size).split("");
+      const expected = [
+        "",
+        ...symbols,
+        ...symbols.flatMap((a) => symbols.map((b) => a + b)),
+      ];
+      const visited: string[] = [];
+      const report = await checkProperty(
+        (draw) => {
+          visited.push(draw.list(2, () => draw.pick(symbols)).join(""));
+        },
+        { everyCase: true, maxCases: expected.length },
+      );
+      expect(visited.sort()).toEqual(expected.sort());
+      expect(report.cases).toBe(expected.length);
+    },
+  );
+
   it("refuses to call a partial visit a pass", async () => {
     await expect(
       checkProperty((draw) => void draw.choice(100), {
@@ -119,15 +181,18 @@ describe("checkProperty", () => {
     ).rejects.toThrow("More than 50 cases");
   });
 
-  it("refuses to visit every case of a property that varies between runs", async () => {
-    let run = 0;
-    await expect(
-      checkProperty((draw) => void draw.choice(run++ === 0 ? 5 : 0), {
-        everyCase: true,
-        maxCases: 50,
-      }),
-    ).rejects.toThrow("made different choices");
-  });
+  it.each([0, 1, 6])(
+    "rejects a changed upper bound from 5 to %i",
+    async (bound) => {
+      let run = 0;
+      await expect(
+        checkProperty((draw) => void draw.choice(run++ === 0 ? 5 : bound), {
+          everyCase: true,
+          maxCases: 50,
+        }),
+      ).rejects.toThrow("made different choices");
+    },
+  );
 
   it("counts skipped cases apart from held ones, and never passes on skips alone", async () => {
     const report = await checkProperty(

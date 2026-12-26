@@ -1,7 +1,7 @@
 /**
  * Property tests: state a rule, let the machine look for a case that breaks it.
  *
- * Every decision a test makes goes through `Draw.choice`, which returns a whole
+ * Every decision a test makes goes through `Draw`, which records a whole
  * number from 0 to a maximum. A case IS its list of numbers, and that one idea
  * gives us the rest: feeding the list back replays the case, editing the list
  * shrinks it, and counting through every list visits every case.
@@ -80,10 +80,15 @@ export class Draw {
 
   /** The only source of variety. Past the end of a replay, takes the simplest. */
   choice(max: number): number {
+    return this.take(max, max + 1);
+  }
+
+  private take(max: number, buckets: number): number {
     const at = this.taken.length;
     let value = 0;
-    if (at < this.replay.length) value = Math.min(this.replay[at]!, max);
-    else if (this.random) value = Math.floor(this.random() * (max + 1));
+    if (at < this.replay.length) value = this.replay[at]!;
+    else if (this.random) value = Math.floor(this.random() * buckets);
+    value = Math.min(value, max);
     this.taken.push(value);
     this.limits.push(max);
     return value;
@@ -100,7 +105,8 @@ export class Draw {
     const items: T[] = [];
     while (items.length < max) {
       const start = this.taken.length;
-      if (this.choice(2) === 0) break;
+      // Two of three random buckets continue, with just one replay encoding.
+      if (this.take(1, 3) === 0) break;
       items.push(item(items.length));
       this.items.push([start, this.taken.length]);
     }
@@ -126,6 +132,7 @@ export class Draw {
 export type Outcome = {
   draw: Draw;
   broke?: string;
+  error?: Error;
   skipped: boolean;
   tooSlow?: boolean;
 };
@@ -140,8 +147,23 @@ async function runCase(property: Property, draw: Draw): Promise<Outcome> {
     }
     const thrown = error instanceof Error ? error : new Error(String(error));
     draw.note(`threw ${thrown.message}`);
-    return { draw, broke: `threw ${thrown.name}`, skipped: false };
+    return {
+      draw,
+      broke: `threw ${thrown.name}`,
+      error: thrown,
+      skipped: false,
+    };
   }
+}
+
+// Messages can include the value being shrunk. Match the first stack frame
+// instead, falling back to the message when the runtime omits frames.
+function throwSite(error?: Error): string | undefined {
+  if (!error) return undefined;
+  return (
+    error.stack?.split("\n").find((line) => /^\s*at /.test(line)) ??
+    error.message
+  );
 }
 
 function isSimpler(a: readonly number[], b: readonly number[]): boolean {
@@ -158,15 +180,17 @@ async function shrink(
 ): Promise<{ best: Outcome; reruns: number }> {
   let best = found;
   let reruns = 0;
+  const site = throwSite(found.error);
   const tried = new Set([found.draw.taken.join()]);
 
   const attempt = async (candidate: number[]): Promise<boolean> => {
     const key = candidate.join();
-    if (reruns >= budget || tried.has(key)) return false;
+    if (tried.has(key)) return false;
     tried.add(key);
     reruns++;
     const outcome = await runCase(property, new Draw(candidate));
     if (outcome.broke !== found.broke) return false;
+    if (throwSite(outcome.error) !== site) return false;
     if (!isSimpler(outcome.draw.taken, best.draw.taken)) return false;
     best = outcome;
     return true;
@@ -179,6 +203,7 @@ async function shrink(
     let size = Math.max(1, best.draw.taken.length >> 1);
     for (; size >= 1; size = size > 8 ? size >> 1 : size - 1) {
       for (let at = 0; at + size <= best.draw.taken.length;) {
+        if (reruns >= budget) return { best, reruns };
         const now = best.draw.taken;
         if (await attempt([...now.slice(0, at), ...now.slice(at + size)])) {
           moved = true;
@@ -187,6 +212,7 @@ async function shrink(
     }
     // Lower what is left: straight to 0, else the smallest value that breaks.
     for (let at = 0; at < best.draw.taken.length; at++) {
+      if (reruns >= budget) return { best, reruns };
       const lowered = (value: number) =>
         best.draw.taken.map((old, index) => (index === at ? value : old));
       if (best.draw.taken[at] === 0) continue;
@@ -197,6 +223,7 @@ async function shrink(
       let holds = 0;
       let breaks = best.draw.taken[at]!;
       while (breaks - holds > 1) {
+        if (reruns >= budget) return { best, reruns };
         const middle = holds + Math.floor((breaks - holds) / 2);
         if (await attempt(lowered(middle))) {
           moved = true;
@@ -216,6 +243,7 @@ export class PropertyFailure extends Error {
     readonly steps: readonly string[],
     where: string,
     maxMs?: number,
+    cause?: Error,
   ) {
     super(
       [
@@ -224,6 +252,7 @@ export class PropertyFailure extends Error {
         ...steps.map((step, index) => `  ${index + 1}. ${step}`),
         `Rerun it with { replay: [${replay.join(", ")}]${maxMs ? `, maxMs: ${maxMs}` : ""} } (${where})`,
       ].join("\n"),
+      { cause },
     );
     this.name = "PropertyFailure";
   }
@@ -275,6 +304,7 @@ export async function checkProperty(
       best.draw.notes,
       `${where}, ${reruns} reruns to shorten`,
       found.tooSlow ? maxMs : undefined,
+      found.error,
     );
   };
 
@@ -301,6 +331,7 @@ export async function checkProperty(
     count(await judge(new Draw(options.replay), "replay"));
   } else if ("everyCase" in options) {
     let next: number[] | undefined = [];
+    let limits: readonly number[] = [];
     for (let visited = 0; next; visited++) {
       if (visited >= options.maxCases) {
         throw new Error(
@@ -310,11 +341,18 @@ export async function checkProperty(
       const outcome = await judge(new Draw(next), `case ${visited}`);
       const { draw } = outcome;
       count(outcome);
-      if (next.some((value, index) => draw.taken[index] !== value)) {
+      // Only the replayed prefix shares a domain with the previous case.
+      // A smaller bound can still accept the next value but hide later ones.
+      if (
+        next.some(
+          (value, i) => draw.taken[i] !== value || draw.limits[i] !== limits[i],
+        )
+      ) {
         throw new Error(
           "The property made different choices on the same case, so not every case can be visited. Remove what varies between runs, such as time or random ids.",
         );
       }
+      limits = draw.limits;
       next = nextCase(draw);
     }
   } else {

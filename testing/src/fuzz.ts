@@ -13,10 +13,10 @@ import { SavedCases } from "./saved-cases";
  */
 export function followBranches(...files: string[]): Follow {
   const watch = new BranchWatch(files);
-  const saved = new SavedCases();
 
   return (judge) => {
-    watch.read(); // Drops what ran before the first case.
+    watch.begin();
+    const saved = new SavedCases();
     const run = async (draw: Draw, where: string) => {
       const outcome = await judge(draw, where);
       const did = watch.read();

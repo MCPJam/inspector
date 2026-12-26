@@ -15,6 +15,7 @@ export class TooSlow extends Error {
  */
 export function withinTime<T>(ms: number, work: () => T, times = 1): T {
   let result: { value: T } | undefined;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, HOOK);
   Object.defineProperty(globalThis, HOOK, {
     configurable: true,
     value: () => {
@@ -32,6 +33,9 @@ export function withinTime<T>(ms: number, work: () => T, times = 1): T {
       throw new TooSlow(`finishes within ${ms} ms`);
     }
     throw error;
+  } finally {
+    if (previous) Object.defineProperty(globalThis, HOOK, previous);
+    else Reflect.deleteProperty(globalThis, HOOK);
   }
   return result!.value;
 }

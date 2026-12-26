@@ -29,6 +29,13 @@ export class BranchWatch {
     });
   }
 
+  /** Discard imports and any previous run before measuring this property. */
+  begin(): void {
+    this.read();
+    this.starts.clear();
+    this.reached.clear();
+  }
+
   /** The footprint since the last read. */
   read(): Footprint {
     const { result } = this.ask(
