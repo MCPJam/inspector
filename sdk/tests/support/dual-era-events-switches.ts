@@ -37,6 +37,8 @@
  *   ?eventsSubscribe=http-url             takes an `http://` callback
  *   ?eventsSubscribe=http-url-32027       refuses an `http://` callback with -32027
  *   ?eventsSubscribe=no-permission-check  lets the caller use any workspace
+ *   ?eventsSubscribe=long-grant           grants a day, whatever `ttlMs` says
+ *   ?eventsSubscribe=short-grant          grants a minute at most
  *
  * Webhook deliveries, which all need `eventsCaller=trusted`:
  *
@@ -61,6 +63,7 @@
  *   ?webhook=id-event-hash        the `webhook-id` is a hash of the `eventId`
  *   ?webhook=no-subscription-id   no POST has an `X-MCP-Subscription-Id`
  *   ?webhook=wrong-subscription-id  that header names another subscription
+ *   ?webhook=large-body           an event's body is larger than 256 KiB
  *
  * Each URL has its own events, subscriptions and timers. A key may appear
  * once; a second copy, an unknown key or an unknown value is refused with
@@ -87,6 +90,8 @@ export const FIXTURE_SWITCHES = {
     "http-url",
     "http-url-32027",
     "no-permission-check",
+    "long-grant",
+    "short-grant",
   ],
   webhook: [
     "retry-410",
@@ -108,6 +113,7 @@ export const FIXTURE_SWITCHES = {
     "id-event-hash",
     "no-subscription-id",
     "wrong-subscription-id",
+    "large-body",
   ],
 } as const;
 
