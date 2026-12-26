@@ -214,8 +214,17 @@ export class FixtureWebhooks {
       webhookId,
       timestampSeconds: Math.floor(Date.now() / 1000),
       body,
-      subscriptionId: subscription.id,
+      subscriptionId:
+        this.brokenDelivery === "wrong-subscription-id"
+          ? "sub_0000000000000000"
+          : subscription.id,
     });
+    if (this.brokenDelivery === "no-signature") {
+      delete headers["webhook-signature"];
+    }
+    if (this.brokenDelivery === "no-subscription-id") {
+      delete headers["x-mcp-subscription-id"];
+    }
     return { headers, body };
   }
 
@@ -338,12 +347,20 @@ export class FixtureWebhooks {
     );
   }
 
+  /** Random for each event and subscription, unless a switch breaks it. */
+  private webhookIdFor({ eventId }: StoredFixtureEvent): string {
+    if (this.brokenDelivery === "id-from-event") return eventId;
+    return this.brokenDelivery === "id-event-hash"
+      ? `msg_${createHash("sha256").update(eventId).digest("base64url")}`
+      : `msg_${randomBytes(18).toString("base64url")}`;
+  }
+
   /** Deliver one event, trying again after each retryable failure. */
   private async deliver(
     subscription: Subscription,
     event: StoredFixtureEvent
   ): Promise<void> {
-    const webhookId = `msg_${randomBytes(18).toString("base64url")}`;
+    const webhookId = this.webhookIdFor(event);
     const { position, ...occurrence } = event;
     const delays = this.options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
     let first: SignedPost | undefined;
