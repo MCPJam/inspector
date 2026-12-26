@@ -43,7 +43,7 @@ const ROWS: Row[] = [
     "Fail",
     /the challenge with a 302 .*; .* the challenge with a 307 /,
   ],
-  ["events-18", "S2", broken("no-challenge"), "Skip", /sent no challenge/],
+  ["events-18", "S2", broken("no-challenge"), "Skip", /^[^;]*no challenge$/],
   ...([16, 17, 18] as const).flatMap((n): Row[] => [
     [`events-${n}`, "S1", "?off=events", "Skip", /does not declare/],
     [`events-${n}`, "W1", "?error=events/list", "Warning", /-32603/],

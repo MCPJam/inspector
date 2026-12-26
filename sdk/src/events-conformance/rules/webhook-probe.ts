@@ -179,6 +179,7 @@ export function gradeAll(
   const beside =
     open.length > 0 &&
     open.every((grade) => grade.verdict === "not-applicable");
+  const messages = new Set(deciding.map((grade) => grade.message));
   return {
     verdict:
       failed.length > 0
@@ -186,7 +187,6 @@ export function gradeAll(
         : beside
           ? "not-applicable"
           : "could-not-run",
-    message:
-      deciding.map((grade) => grade.message).join("; ") || "nothing was sent",
+    message: [...messages].join("; ") || "nothing was sent",
   };
 }
