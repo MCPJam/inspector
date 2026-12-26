@@ -94,6 +94,8 @@ export interface MemoryInboxOptions {
 
 export interface ReceiveResult {
   status: number;
+  /** The words after the status code. An HTTP/1.1 listener can send its own. */
+  statusText?: string;
   body?: unknown;
   headers?: Record<string, string>;
 }
