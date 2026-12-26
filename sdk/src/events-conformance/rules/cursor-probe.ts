@@ -1,0 +1,146 @@
+/**
+ * The two requests events-3 and events-4 compare: MCPJam's normal
+ * `cursor: null`, and the same request with `cursor` left out. The Lean model
+ * is `sdk/verification/Conformance/EventsCursorProbe.lean`.
+ */
+import type { DeliveryMode } from "../../events/profiles.js";
+import {
+  METHOD_OF,
+  openStream,
+  polledEvents,
+  seenEvents,
+  streamedEvents,
+  type SeenEvent,
+} from "./reading.js";
+import { RuleCouldNotRun, type RuleContext, type RuleReply } from "./types.js";
+
+/** `cursor: null`, or no `cursor` at all. */
+type CursorParam = { cursor: null } | Record<string, never>;
+const CONTROL: CursorParam = { cursor: null };
+const PROBE: CursorParam = {};
+
+/** What came back for one mode's two requests. */
+export interface CursorLeg<Answer> {
+  mode: DeliveryMode;
+  /** The answer to `cursor: null`. */
+  control: Answer;
+  /** The answer to the request with no `cursor`. */
+  probe: Answer;
+}
+
+export interface CursorCall {
+  reply: "accepted" | "refused" | "unclear";
+  /** The events the call has delivered so far. */
+  events(): Promise<SeenEvent[]> | SeenEvent[];
+}
+
+/** An error with no JSON-RPC code may come from in front of the server. */
+function refusal(code: number | null | undefined): CursorCall {
+  return {
+    reply: typeof code === "number" ? "refused" : "unclear",
+    events: () => [],
+  };
+}
+
+function answered(reply: RuleReply, events: CursorCall["events"]): CursorCall {
+  return reply.ok ? { reply: "accepted", events } : refusal(reply.code);
+}
+
+async function subscribe(
+  ctx: RuleContext,
+  cursor: CursorParam
+): Promise<CursorCall> {
+  const { receiver } = ctx;
+  if (!receiver) return refusal(undefined);
+  const slot = await receiver.allocateSlot({
+    logicalSubscriptionId: `conformance_${crypto.randomUUID()}`,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const delivery = { mode: "webhook", url: slot.callbackUrl };
+  const reply = await ctx.request("events/subscribe", {
+    ...ctx.target,
+    delivery: { ...delivery, secret: slot.secret },
+    ...cursor,
+  });
+  ctx.addCleanup(async () => {
+    if (reply.ok) {
+      await ctx.request("events/unsubscribe", { ...ctx.target, delivery });
+    }
+    await receiver.removeSlot?.(slot.slotId);
+  });
+  if (reply.ok && typeof reply.result.id === "string") {
+    await receiver.reconcile(slot.slotId, reply.result.id);
+  }
+  return answered(reply, async () => {
+    const received = await receiver.getObservations(slot.slotId);
+    return seenEvents(
+      received
+        .filter(({ bodyKind }) => bodyKind === "event")
+        .map(({ eventId, eventTimestamp }) => ({
+          eventId,
+          timestamp: eventTimestamp,
+        }))
+    );
+  });
+}
+
+/** Make one call that starts a subscription in `mode`. */
+async function call(
+  ctx: RuleContext,
+  mode: DeliveryMode,
+  cursor: CursorParam
+): Promise<CursorCall> {
+  if (mode === "webhook") return subscribe(ctx, cursor);
+  const params = { ...ctx.target, ...cursor };
+  if (mode === "poll") {
+    const reply = await ctx.request("events/poll", params);
+    const events = reply.ok ? polledEvents(reply.result) : [];
+    return answered(reply, () => events);
+  }
+  const { stream, active } = await openStream(ctx, params);
+  if (active) {
+    return { reply: "accepted", events: () => streamedEvents(stream) };
+  }
+  return refusal(stream.end?.kind === "error" ? stream.end.code : undefined);
+}
+
+/** The modes both requests can be sent in: webhook needs somewhere to deliver. */
+export function comparableModes(ctx: RuleContext): DeliveryMode[] {
+  const modes = ctx.modes.filter((mode) => mode !== "webhook" || ctx.receiver);
+  if (modes.length === 0) {
+    throw new RuleCouldNotRun(
+      "the event type is only delivered by webhook, and the run has no webhook receiver"
+    );
+  }
+  return modes;
+}
+
+/** MCPJam's normal request, for an event to compare with when only webhook is offered. */
+export function subscribeFromNow(ctx: RuleContext): Promise<CursorCall> {
+  return call(ctx, "webhook", CONTROL);
+}
+
+/**
+ * Send both requests in one mode. A refused probe says something about the
+ * missing `cursor` only while `cursor: null` works, so both are sent again.
+ */
+export async function compareCursor(
+  ctx: RuleContext,
+  mode: DeliveryMode
+): Promise<{ control: CursorCall; probe: CursorCall }> {
+  const unclear = refusal(undefined);
+  const control = await call(ctx, mode, CONTROL);
+  if (control.reply !== "accepted") return { control, probe: unclear };
+  const probe = await call(ctx, mode, PROBE);
+  if (probe.reply !== "refused") return { control, probe };
+  const controlAgain = await call(ctx, mode, CONTROL);
+  const probeAgain = await call(ctx, mode, PROBE);
+  const certain =
+    controlAgain.reply === "accepted" && probeAgain.reply === "refused";
+  return { control, probe: certain ? probe : unclear };
+}
+
+/** "events/poll, events/stream" */
+export function methodsOf(legs: readonly { mode: DeliveryMode }[]): string {
+  return legs.map(({ mode }) => METHOD_OF[mode]).join(", ");
+}

@@ -8,6 +8,21 @@
  *   /mcp?error=events/list      Events declared, `events/list` fails
  *   /mcp?eventsCaller=trusted   every caller is one signed-in test user
  *
+ * Streams and cursors:
+ *
+ *   ?eventsSchema=add-field             the event type gains an optional field
+ *                                       half a second after a stream opens
+ *   ?eventsSchema=add-field-terminate   the same, and the stream is terminated
+ *   ?eventsStream=no-heartbeat          a quiet stream stays silent
+ *   ?eventsStream=comment-heartbeat     a quiet stream gets only SSE comments
+ *   ?eventsCursor=absent-replays        a poll with no `cursor` replays history
+ *   ?eventsCursor=absent-rejected       a poll with no `cursor` gets -32602
+ *   ?eventsReplay=capped                only the newest events are replayed, and
+ *                                       `truncated` says so
+ *   ?eventsReplay=capped-silent         the same, but a poll says
+ *                                       `truncated: false` and a stream leaves
+ *                                       `truncated` out
+ *
  * Each URL has its own events, subscriptions and timers. A key may appear
  * once; a second copy, an unknown key or an unknown value is refused with
  * HTTP 400, so a typo in a QA run cannot pass for the conformant server.
@@ -18,6 +33,10 @@ export const FIXTURE_SWITCHES = {
   off: ["events"],
   error: ["events/list"],
   eventsCaller: ["trusted"],
+  eventsSchema: ["add-field", "add-field-terminate"],
+  eventsStream: ["no-heartbeat", "comment-heartbeat"],
+  eventsCursor: ["absent-replays", "absent-rejected"],
+  eventsReplay: ["capped", "capped-silent"],
 } as const;
 
 export type FixtureSwitchKey = keyof typeof FIXTURE_SWITCHES;

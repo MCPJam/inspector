@@ -13,6 +13,7 @@ import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
 import { CONFORMANCE_EVENTS_ENV } from "./flag.js";
 import { EVENTS_RULE_CHECKS } from "./rule-checks.js";
 import { openRuleStream, requestRule } from "./rules/context.js";
+import { isRecord, readEventTypes } from "./rules/reading.js";
 import { gateRuleSetup } from "./rules/setup.js";
 import {
   RuleCouldNotRun,
@@ -38,12 +39,6 @@ import type {
 
 const DEFAULT_EVENT_WAIT_MS = 5_000;
 const DEFAULT_CLEANUP_TIMEOUT_MS = 5_000;
-/** `events/list` is read page by page; a server that never ends it stops here. */
-const MAX_LIST_PAGES = 20;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function selectChecks(
   config: EventsConformanceConfig,
@@ -56,7 +51,7 @@ function selectChecks(
     throw new Error(
       `Unknown rule check id${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. ` +
         `Only the rule checks run while ${CONFORMANCE_EVENTS_ENV} is on. ` +
-        (known.length > 0 ? `Known: ${known.join(", ")}.` : "None exist yet.")
+        `Known: ${known.join(", ")}.`
     );
   }
   return registered.filter((check) => asked?.includes(check.id) ?? true);
@@ -67,33 +62,13 @@ async function readCatalog(
   config: EventsConformanceConfig,
   signal: AbortSignal
 ): Promise<{ list: RuleListOutcome; eventTypes: RuleEventType[] }> {
-  const eventTypes: RuleEventType[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
-    const reply = await requestRule(
-      config.manager,
-      config.serverId,
-      "events/list",
-      cursor === undefined ? {} : { cursor },
-      signal
-    );
-    if (!reply.ok)
-      return { list: { kind: "error", code: reply.code }, eventTypes };
-    const events = Array.isArray(reply.result.events)
-      ? reply.result.events
-      : [];
-    for (const descriptor of events) {
-      if (!isRecord(descriptor) || typeof descriptor.name !== "string")
-        continue;
-      const delivery = Array.isArray(descriptor.delivery)
-        ? descriptor.delivery.filter((mode) => typeof mode === "string")
-        : [];
-      eventTypes.push({ name: descriptor.name, delivery, descriptor });
-    }
-    if (typeof reply.result.nextCursor !== "string") break;
-    cursor = reply.result.nextCursor;
-  }
-  return { list: { kind: "ok" }, eventTypes };
+  const { eventTypes, refused } = await readEventTypes((params) =>
+    requestRule(config.manager, config.serverId, "events/list", params, signal)
+  );
+  return {
+    list: refused ? { kind: "error", code: refused.code } : { kind: "ok" },
+    eventTypes,
+  };
 }
 
 /** An event type with no required argument is the one a check can use unasked. */

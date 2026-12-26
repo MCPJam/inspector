@@ -11,6 +11,11 @@ import Conformance.RequestIds
 import Conformance.TaskLifecycle
 import Conformance.UndeclaredUnknownTask
 import Conformance.EventsSetup
+import Conformance.Events1
+import Conformance.Events2
+import Conformance.Events3
+import Conformance.Events4
+import Conformance.Events5
 
 namespace Conformance
 
@@ -20,6 +25,11 @@ def allTables : List RuleTable :=
     SubscriptionAck.table, CacheHintValues.table,
     ToolOrder.table, CheckEras.table,
     RequestIds.table, TaskLifecycle.table, UndeclaredUnknownTask.table,
-    EventsSetup.table]
+    EventsSetup.table,
+    Events1.table,
+    Events2.table,
+    Events3.table,
+    Events4.table,
+    Events5.table]
 
 end Conformance

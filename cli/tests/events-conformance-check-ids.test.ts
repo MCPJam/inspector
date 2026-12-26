@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONFORMANCE_EVENTS_ENV } from "@mcpjam/sdk";
+import { CONFORMANCE_EVENTS_ENV, EVENTS_RULE_CHECK_IDS } from "@mcpjam/sdk";
 import { startEventsFixture } from "../../sdk/tests/support/events-fixture.js";
 import {
   missesReceiver,
@@ -45,8 +45,9 @@ test("--checks refuses the original ids while the flag is on", () => {
   withFlag("1", () => {
     assert.throws(
       () => parseConformanceCheckIds(["events-list-shape"]),
-      /Unknown check id: events-list-shape\. No rule checks exist yet\. Unset MCPJAM_CONFORMANCE_EVENTS_ENABLED to run the original checks\./,
+      /Unknown check id: events-list-shape\. Known: events-1, /,
     );
+    assert.deepEqual(parseConformanceCheckIds(["events-1"]), ["events-1"]);
     assert.equal(parseConformanceCheckIds([]), undefined);
   });
 });
@@ -111,14 +112,10 @@ test("the flag makes the command run only the rule checks", async () => {
       undefined,
       { env },
     );
-    // No rule check exists yet, so the run establishes nothing.
-    assert.equal(run.exitCode, 3, run.stderr);
-    const result = jsonOf(run) as { outcome: string; checks: unknown[] };
-    assert.equal(result.outcome, "incomplete");
-    assert.deepEqual(result.checks, []);
-    assert.match(
-      run.stderr,
-      /Outcome: incomplete \(0 passed, 0 failed, 0 warned, 0 skipped\)/,
+    const result = jsonOf(run) as { checks: Array<{ id: string }> };
+    assert.deepEqual(
+      result.checks.map((check) => check.id),
+      [...EVENTS_RULE_CHECK_IDS],
     );
 
     const refused = await runCli(
@@ -135,7 +132,7 @@ test("the flag makes the command run only the rule checks", async () => {
     assert.notEqual(refused.exitCode, 0);
     assert.match(
       `${refused.stdout}${refused.stderr}`,
-      /Unknown check id: events-list-shape\. No rule checks exist yet\./,
+      /Unknown check id: events-list-shape\. Known: events-1, /,
     );
   } finally {
     await fixture.close();

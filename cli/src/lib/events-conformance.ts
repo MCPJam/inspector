@@ -16,7 +16,6 @@
 
 import { readFileSync } from "node:fs";
 import {
-  CONFORMANCE_EVENTS_ENV,
   conformanceEventsEnabled,
   EVENTS_RULE_CHECK_CATALOG,
   eventsConformanceCheckIds,
@@ -130,9 +129,7 @@ export function parseConformanceCheckIds(
   if (unknown.length > 0) {
     throw usageError(
       `Unknown check id${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. ` +
-        (known.length > 0
-          ? `Known: ${known.join(", ")}`
-          : `No rule checks exist yet. Unset ${CONFORMANCE_EVENTS_ENV} to run the original checks.`),
+        `Known: ${known.join(", ")}`,
     );
   }
   return [...new Set(ids)] as EventsCheckId[];
