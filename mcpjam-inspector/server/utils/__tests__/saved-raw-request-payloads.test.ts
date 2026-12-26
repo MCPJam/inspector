@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readTraceRequestPayloads } from "../../../shared/live-chat-trace.js";
 import { persistChatSessionToConvex } from "../chat-ingestion.js";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { isRecord } from "@/shared/is-record";
 
 describe("generic synthetic saved-Raw codec coverage", () => {
   const originalFetch = global.fetch;

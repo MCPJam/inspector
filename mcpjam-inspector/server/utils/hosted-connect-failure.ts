@@ -20,7 +20,6 @@ import {
 } from "./hosted-doctor-redaction.js";
 import {
   formatStatusLine,
-  isPlainRecord,
   jsonRpcErrorMessage,
   parseHttpStatus,
   parseJsonRpcCode,
@@ -29,6 +28,7 @@ import {
   projectAuthChallenge,
   projectScopeChallenge,
 } from "./hosted-upstream-projection.js";
+import { isPlainRecord } from "@/shared/is-record";
 
 export type HostedConnectFailure = {
   /** The sentence a hosted response carries in place of the failure's text. */

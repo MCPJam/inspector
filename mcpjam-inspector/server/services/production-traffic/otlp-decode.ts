@@ -8,6 +8,7 @@
  * whatever the exporter sent.
  */
 import { ExportTraceServiceRequest } from "./otlp-proto.js";
+import { isRecord } from "@/shared/is-record";
 
 export type OtlpFormat = "json" | "protobuf";
 
@@ -41,13 +42,10 @@ export class OtlpDecodeError extends Error {
 
 type Json = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Json =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** OTLP/JSON names fields in lowerCamelCase only, as protobuf's toObject does. */
 function list(object: Json, key: string): Json[] {
   const value = object[key];
-  return Array.isArray(value) ? value.filter(isObject) : [];
+  return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
 function toBigInt(value: unknown): bigint {
@@ -73,7 +71,7 @@ function toHexId(value: unknown, encoding: IdEncoding): string {
 
 /** A scalar attribute value; arrays and maps become JSON text. */
 function toAttributeValue(any: unknown): AttributeValue | undefined {
-  if (!isObject(any)) return undefined;
+  if (!isRecord(any)) return undefined;
   const string = any.stringValue;
   if (typeof string === "string") return string;
   const bool = any.boolValue;
@@ -85,7 +83,7 @@ function toAttributeValue(any: unknown): AttributeValue | undefined {
   if (typeof double === "number") return double;
   const array = any.arrayValue;
   const kvlist = any.kvlistValue;
-  if (isObject(array) || isObject(kvlist))
+  if (isRecord(array) || isRecord(kvlist))
     return JSON.stringify(array ?? kvlist);
   return undefined;
 }
@@ -117,7 +115,7 @@ function toSpan(span: Json, encoding: IdEncoding): NormalizedSpan {
       traceId: toHexId(link.traceId, encoding),
       spanId: toHexId(link.spanId, encoding),
     })),
-    statusCode: isObject(status) ? toInt(status.code) : 0,
+    statusCode: isRecord(status) ? toInt(status.code) : 0,
   };
 }
 
@@ -125,14 +123,14 @@ function normalize(
   request: unknown,
   encoding: IdEncoding,
 ): NormalizedResourceSpans[] {
-  if (!isObject(request)) {
+  if (!isRecord(request)) {
     throw new OtlpDecodeError("The body is not an OTLP trace export");
   }
   return list(request, "resourceSpans").map((resourceSpans) => {
     const resource = resourceSpans.resource;
     return {
       resource: toAttributes(
-        isObject(resource) ? list(resource, "attributes") : [],
+        isRecord(resource) ? list(resource, "attributes") : [],
       ),
       spans: list(resourceSpans, "scopeSpans").flatMap((scopeSpans) =>
         list(scopeSpans, "spans").map((span) => toSpan(span, encoding)),

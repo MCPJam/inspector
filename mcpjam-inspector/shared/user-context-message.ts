@@ -28,6 +28,7 @@ import {
   parsePluginMentionSelections,
   type PluginMentionSelection,
 } from "./plugin-mentions.js";
+import { isRecord } from "./is-record.js";
 
 export type UserContextKind =
   | "skill"
@@ -77,10 +78,6 @@ function oneLine(value: unknown): string {
   return String(value ?? "")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function renderUserContextText(block: UserContextBlock): string {

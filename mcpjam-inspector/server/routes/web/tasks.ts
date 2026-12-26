@@ -47,7 +47,7 @@ import { logger } from "../../utils/logger.js";
 
 import { taskConnectionKey } from "../../utils/task-connection-key.js";
 
-import { isRecord } from '../../utils/byok/list-request.js';
+import { isRecord } from "@/shared/is-record";
 import { authorizeTaskSources } from '../../utils/task-source-authorization.js';
 
 const withVerifiedTaskConnection: typeof withEphemeralConnection = (c, schema, fn, options) => {

@@ -19,6 +19,7 @@ import {
 } from "@/lib/apis/mcp-events-api";
 import { errorMessage } from "./event-utils";
 import { observeLocalWebhookSubscription } from "./local-webhook-telemetry";
+import { isRecord } from "@/shared/is-record";
 
 /** Entries kept in memory for the feed view (newest win). */
 export const MAX_FEED_ENTRIES = 500;
@@ -62,10 +63,6 @@ export interface EventsFeed {
   /** Feed an entry the caller already has (a local simulation's response). */
   ingestEntries: (entries: EventsFeedEntryView[]) => void;
   refreshToken: () => void;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function parseData(data: unknown): unknown {

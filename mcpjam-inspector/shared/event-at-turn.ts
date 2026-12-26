@@ -14,6 +14,7 @@
  * source's origin the same way.
  */
 import type { EventsFeedEntryView } from "./events-api";
+import { isRecord } from "./is-record";
 
 /** `server`: the server sent it. `simulation`: a test event. `replay`: reserved. */
 export type EventAtTurnOrigin = "server" | "simulation" | "replay";
@@ -210,10 +211,6 @@ export function eventAtTurnFromFeedEntry(
     subscriptionMode,
     subscriptionId: entry.logicalSubscriptionId,
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Absent, `null`, or a string. */

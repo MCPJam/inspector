@@ -26,6 +26,7 @@ import type {
   McpUiResourceMeta,
   McpUiResourcePermissions,
 } from "@modelcontextprotocol/ext-apps";
+import { isPlainRecord } from "@/shared/is-record";
 
 /** Where a single resolved field came from. */
 export type MetadataFieldSource = "content" | "listing" | "legacy" | "none";
@@ -201,19 +202,6 @@ function hasTrailingDotHost(source: string): boolean {
 }
 
 /**
- * A plain `{}` — not an array, not a `Date`/`Map`/class instance.
- *
- * Over MCP, `_meta` arrives as parsed JSON, so exotic objects can't reach
- * here on the live path; this keeps the predicate honest about what it
- * claims to check rather than closing a reachable hole.
- */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-/**
  * Coerce a resource-declared `_meta.ui.csp` into a shape the downstream CSP
  * builders can actually consume.
  *
@@ -280,7 +268,7 @@ function normalizePermissions(
   for (const [key, marker] of Object.entries(
     value as Record<string, unknown>
   )) {
-    if (isPlainObject(marker)) {
+    if (isPlainRecord(marker)) {
       out[key] = {};
     }
   }

@@ -10,9 +10,7 @@
  * read" for "nothing there" would open exactly when the wrapping drifted.
  */
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
+import { isRecord } from "./is-record";
 
 function isJsonEnvelope(
   value: unknown,

@@ -6,6 +6,7 @@ import type {
   EventsSubscriptionView,
 } from "@/shared/events-api";
 import { describeConvexFailure } from "@/lib/convex-error";
+import { isRecord } from "@/shared/is-record";
 
 /**
  * Tone for a subscription's observed state. Status tokens only (DESIGN.md:
@@ -102,10 +103,6 @@ export function safeJson(value: unknown): string {
 }
 
 type JsonObject = Record<string, unknown>;
-
-function isRecord(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * A starting value for a JSON Schema: its `default`, else its first

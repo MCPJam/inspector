@@ -30,6 +30,7 @@
  */
 import type { ConvexHttpClient } from "convex/browser";
 import { logger } from "../../utils/logger.js";
+import { isRecord } from "@/shared/is-record";
 
 const PREVIEW_FUNCTION_REF = "plugins:resolvePluginRuntimePreview" as const;
 
@@ -84,10 +85,6 @@ export interface PluginRuntimeAttribution {
  * query whose result we drop.
  */
 const ATTRIBUTION_TIMEOUT_MS = 5_000;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 function readString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;

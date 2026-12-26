@@ -31,6 +31,7 @@
  */
 
 import { needsApprovalFor } from "./tool-approval";
+import { isRecord } from "./is-record";
 
 export const EVENT_AGENT_TOOL_NAMES = {
   listEventTypes: "mcpjam_list_event_types",
@@ -96,10 +97,6 @@ export class EventToolsSnapshotError extends Error {
     super(message);
     this.name = "EventToolsSnapshotError";
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function boundedName(value: unknown, label: string): string {

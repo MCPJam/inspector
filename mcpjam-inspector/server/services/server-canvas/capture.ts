@@ -32,6 +32,7 @@ import {
 import { HOSTED_MODE } from "../../config.js";
 import { logger } from "../../utils/logger.js";
 import { buildSnapshotServerV3, type SkillsSupportInput } from "./snapshot-v3.js";
+import { isRecord } from "@/shared/is-record";
 
 export interface ServerFeatureCapture {
   snapshot: ServerFeatureSnapshotV3;
@@ -66,10 +67,6 @@ export const HOSTED_CAPTURE_BUDGET_MS = 10_000;
  * turn a connect that worked into a timeout.
  */
 export const LOCAL_CAPTURE_BUDGET_MS = 5_000;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 /**
  * The context a capture describes, from the manager's initialization info:

@@ -7,6 +7,8 @@
  * one issuer may authorize many unrelated operations.
  */
 
+import { isRecord } from "./is-record";
+
 export const SCOPE_STEP_UP_VERSION = 1;
 export const SCOPE_STEP_UP_DATA_PART_TYPE =
   "data-scope-step-up-required" as const;
@@ -102,10 +104,6 @@ export interface ScopeStepUpResumeRequest {
 export interface ScopeStepUpCancelRequest {
   continuationId: string;
   toolCallId: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function isScopeStepUpRequiredEvent(

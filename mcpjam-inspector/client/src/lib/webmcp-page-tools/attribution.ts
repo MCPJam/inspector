@@ -11,6 +11,7 @@ import {
   safeDeclaredOrigin,
   sanitizeDeclaredText,
 } from "@/shared/declared-tools";
+import { isRecord } from "@/shared/is-record";
 
 /**
  * How much of a page's own tool name a card will show.
@@ -35,10 +36,6 @@ export interface PageToolAttribution {
   origin?: string;
   /** Which document generation, when the result carried one. */
   navCounter?: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

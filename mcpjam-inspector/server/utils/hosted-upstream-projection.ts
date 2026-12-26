@@ -15,6 +15,9 @@
  */
 
 import { z } from "zod";
+import { isPlainRecord } from "@/shared/is-record";
+
+export { isPlainRecord };
 
 /** The response headers a hosted diagnostic keeps. Everything else is dropped. */
 export const ALLOWED_UPSTREAM_RESPONSE_HEADERS: readonly string[] = [
@@ -41,18 +44,6 @@ const MAX_JSONRPC_ID_LENGTH = 128;
 export const MAX_PROJECTION_BYTES = 16 * 1024;
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
-
-export function isPlainRecord(
-  value: unknown,
-): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (Object.getPrototypeOf(value) === Object.prototype ||
-      Object.getPrototypeOf(value) === null)
-  );
-}
 
 /**
  * A display string: control characters replaced, trimmed, cut to `maxLength`.

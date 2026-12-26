@@ -41,7 +41,8 @@ import {
 } from "@mcpjam/sdk";
 import { readOnConnection, type ConnectionRead } from "./connection-reads.js";
 import { LOCAL_LEGACY_READS_SKIPPED, type ProbeInputGuard } from "./input-guard.js";
-import { isRecord, probeSummary, unranProbe } from "./shared.js";
+import { probeSummary, unranProbe } from "./shared.js";
+import { isRecord } from "@/shared/is-record";
 
 export const MAX_UI_RESOURCE_READS = 8;
 export const UI_RESOURCE_READ_TIMEOUT_MS = 2_500;

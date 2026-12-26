@@ -36,12 +36,12 @@ import {
   redactNormalizedError,
 } from "./hosted-connect-failure.js";
 import {
-  isPlainRecord,
   parseHttpStatus,
   parseHttpUrl,
   projectAuthChallenge,
   projectScopeChallenge,
 } from "./hosted-upstream-projection.js";
+import { isPlainRecord } from "@/shared/is-record";
 
 const localRouteFailures = new WeakSet<object>();
 

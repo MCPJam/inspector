@@ -1,10 +1,10 @@
 import {
   getProviderJson,
-  isRecord,
   malformed,
   readString,
   trimTrailingSlashes,
 } from "../list-request.js";
+import { isRecord } from "@/shared/is-record";
 import { explicitNativeIdRequired } from "../native-id-table.js";
 import type { ByokListedModel, ByokProviderAdapter } from "../types.js";
 

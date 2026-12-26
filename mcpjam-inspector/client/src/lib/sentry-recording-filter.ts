@@ -5,6 +5,7 @@ import {
 } from "../../../shared/telemetry-privacy";
 import { scrubRrwebCredentials } from "./rrweb-credential-scrub";
 import { scrubClientSentryBreadcrumb, type ScrubbableBreadcrumb } from "../../../shared/sentry-config";
+import { isRecord } from "@/shared/is-record";
 
 /**
  * Sentry Replay's rrweb events cannot be edited as they are recorded —
@@ -33,12 +34,6 @@ const FULL_SNAPSHOT_EVENT = 2;
 const INCREMENTAL_EVENT = 3;
 const META_EVENT = 4;
 const MUTATION_SOURCE = 0;
-
-// Local rather than `host-capabilities`' copy, which would pull the SDK into
-// Sentry's init path.
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 // rrweb's own bookkeeping on a serialized node, not page data: the size of a
 // blocked element, scroll offsets, media state, and a stylesheet's text.

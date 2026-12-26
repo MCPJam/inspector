@@ -53,6 +53,7 @@ import { parseReceiverChoice } from "../../services/events/receivers.js";
 import { classifyEventsRouteError } from "../../services/events/route-errors.js";
 import { streamEventCatalogChanges } from "../../services/events/catalog-changes.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { isRecord } from "@/shared/is-record";
 
 export interface LocalEventsRouterOptions {
   /** Callback URL origin. Default `http://127.0.0.1:<SERVER_PORT>/api/mcp/events/hooks`. */
@@ -111,10 +112,6 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint
     offset += chunk.byteLength;
   }
   return out;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The project a request names, if any. */

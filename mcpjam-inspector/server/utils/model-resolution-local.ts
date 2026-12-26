@@ -63,6 +63,7 @@ import {
   connectionPolicyEligibility,
   type PolicyEligibility,
 } from "@/shared/org-ai-key-policy";
+import { isRecord } from "@/shared/is-record";
 
 /** Refusal codes of the model selection contract. */
 export type ModelRefusalCode =
@@ -476,10 +477,6 @@ export function readStoredModelSelection(
   return result.ok ? result.selection : undefined;
 }
 
-export function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 const LEGACY_KEYS: ReadonlySet<string> = new Set([
   "source",
   "modelId",
@@ -494,7 +491,7 @@ const LEGACY_KEYS: ReadonlySet<string> = new Set([
 export function readStoredLegacySelection(
   value: unknown,
 ): LegacyModelSelection | undefined {
-  if (!isPlainRecord(value) || value.source !== "legacy") return undefined;
+  if (!isRecord(value) || value.source !== "legacy") return undefined;
   for (const key of Object.keys(value)) {
     if (!LEGACY_KEYS.has(key)) return undefined;
   }

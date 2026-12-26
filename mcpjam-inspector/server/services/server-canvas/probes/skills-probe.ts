@@ -26,7 +26,8 @@ import {
   serverAnswered,
 } from "./connection-reads.js";
 import type { ProbeInputGuard } from "./input-guard.js";
-import { isRecord, probeSummary, unranProbe } from "./shared.js";
+import { probeSummary, unranProbe } from "./shared.js";
+import { isRecord } from "@/shared/is-record";
 
 export const SKILL_READ_TIMEOUT_MS = 2_500;
 

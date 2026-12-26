@@ -15,6 +15,8 @@
  * classification. Nothing here mutates its input.
  */
 
+import { asRecord } from "@/shared/is-record";
+
 /** One captured JSON-RPC frame (shape shared with the traffic-log store). */
 export interface RpcFrame {
   id: string;
@@ -26,12 +28,6 @@ export interface RpcFrame {
 
 /** The three MRTR verbs whose results can be `input_required`. */
 const MRTR_METHODS = new Set(["tools/call", "prompts/get", "resources/read"]);
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 /**
  * `true` iff `payload` is a JSON-RPC result whose body is an `input_required`

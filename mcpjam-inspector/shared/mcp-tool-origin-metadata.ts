@@ -1,4 +1,5 @@
 import type { JSONObject, JSONValue } from "@ai-sdk/provider";
+import { isRecord } from "./is-record";
 
 const MCPJAM_PROVIDER_METADATA_KEY = "mcpjam";
 
@@ -173,10 +174,6 @@ export function readMcpOriginalResult(metadata: unknown): unknown {
   )
     return;
   return metadata.mcpjam.originalResult;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isJsonValue(value: unknown): value is JSONValue {

@@ -5,6 +5,7 @@ import {
 } from "@mcpjam/sdk/widget-runtime";
 import { PluginInvocationError } from "./invocation.js";
 import { z } from "zod";
+import { isRecord } from "@/shared/is-record";
 
 const bindingId = z.string().min(1).max(256);
 export const pluginServerIdentitySchema = z.discriminatedUnion("kind", [
@@ -51,9 +52,6 @@ const PER_REQUEST_APP_PERMISSIONS = [
   "contextDelivery",
   "message",
 ] as const;
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
-
 /**
  * The host half of an App's lifetime binding: `hostRevision`, and through it
  * the activation `bindingHash` and the pooled connection key.
@@ -89,7 +87,7 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
  * doesn't change the digest either.
  */
 export function pluginHostBindingDigest(config: unknown) {
-  if (!isPlainRecord(config)) return pluginBindingDigest(config);
+  if (!isRecord(config)) return pluginBindingDigest(config);
   const {
     hostConfigId: _contentAddress,
     configHash: _configHash,
@@ -98,15 +96,15 @@ export function pluginHostBindingDigest(config: unknown) {
     ...bound
   } = config;
   const profile = bound.mcpProfile;
-  if (isPlainRecord(profile)) {
+  if (isRecord(profile)) {
     const next: Record<string, unknown> = { ...profile };
-    if (isPlainRecord(profile.apps)) {
+    if (isRecord(profile.apps)) {
       const {
         pluginExtensions: _toggles,
         modelContextPolicy: _contextBudgets,
         ...apps
       } = profile.apps;
-      if (isPlainRecord(apps.mcpAppsOverrides)) {
+      if (isRecord(apps.mcpAppsOverrides)) {
         const overrides = { ...apps.mcpAppsOverrides };
         for (const key of PER_REQUEST_APP_PERMISSIONS) delete overrides[key];
         if (Object.keys(overrides).length) apps.mcpAppsOverrides = overrides;

@@ -1,9 +1,9 @@
 import type { RequestedModelSelection } from "@mcpjam/sdk";
 import {
-  isPlainRecord,
   readRoutingSelection,
   readSelectionOrigin,
 } from "./model-resolution-local.js";
+import { isRecord } from "@/shared/is-record";
 
 /** Read the server-owned choice and its paired conversion origin. */
 export function readRuntimeModelChoice(
@@ -21,7 +21,7 @@ export function readRuntimeModelChoice(
     };
   }
   if (
-    !isPlainRecord(label) ||
+    !isRecord(label) ||
     Object.keys(label).some((key) => key !== "selection" && key !== "origin")
   ) {
     throw new Error("Invalid runtime modelSelectionLabel");
