@@ -8,10 +8,15 @@
  */
 import { conformanceEventsEnabled } from "./flag.js";
 import { events1 } from "./rules/events-1.js";
+import { events10 } from "./rules/events-10.js";
 import { events2 } from "./rules/events-2.js";
 import { events3 } from "./rules/events-3.js";
 import { events4 } from "./rules/events-4.js";
 import { events5 } from "./rules/events-5.js";
+import { events6 } from "./rules/events-6.js";
+import { events7 } from "./rules/events-7.js";
+import { events8 } from "./rules/events-8.js";
+import { events9 } from "./rules/events-9.js";
 import type { EventsRuleCheck, EventsRuleCheckId } from "./rules/types.js";
 import { EVENTS_CHECK_IDS, type EventsCheckId } from "./types.js";
 
@@ -23,6 +28,11 @@ export const EVENTS_RULE_CHECKS: readonly EventsRuleCheck[] = [
   events3,
   events4,
   events5,
+  events6,
+  events7,
+  events8,
+  events9,
+  events10,
 ];
 
 export const EVENTS_RULE_CHECK_IDS: readonly EventsRuleCheckId[] =
@@ -42,6 +52,7 @@ export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
   needsReceiver: check.needsReceiver === true,
   usesReceiver: check.needsReceiver === true || check.usesReceiver === true,
   usesTrigger: check.usesTrigger === true,
+  namesOffLimits: check.namesOffLimits === true,
 }));
 
 /** Every id a run may name: the original checks, or the rule checks when the flag is on. */

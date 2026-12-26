@@ -98,6 +98,11 @@ export interface RuleContext {
   eventTypes: readonly RuleEventType[];
   /** This check's own event and trigger, when the run names them. */
   input?: EventsConformanceModeTarget;
+  /**
+   * For a check that {@link EventsRuleCheck.namesOffLimits}: what the run says
+   * this caller may not subscribe to.
+   */
+  offLimits?: RuleTarget;
   /** Where webhook deliveries land, when the run has a receiver. */
   receiver?: EventsConformanceReceiverPort;
   /** How long to wait for one event before giving up, in ms. */
@@ -108,6 +113,14 @@ export interface RuleContext {
     method: EventsRequestMethod,
     params: Record<string, unknown>
   ): Promise<RuleReply>;
+  /**
+   * Give `use` the `request` of a second connection to the same server, one
+   * that sends no login. Throws {@link RuleCouldNotRun} when the server does
+   * not let such a caller connect, or does not declare Events to it.
+   */
+  withoutLogin<T>(
+    use: (request: RuleContext["request"]) => Promise<T>
+  ): Promise<T>;
   /** Open `events/stream` with exactly `params` and record what arrives. */
   openStream(params: Record<string, unknown>): RuleStream;
   /** Run the trigger the run names, if any, to make the server publish an event. */
@@ -131,6 +144,11 @@ export interface EventsRuleCheck<Observation = unknown> {
   usesReceiver?: boolean;
   /** The check waits for a fresh event, so the run's trigger helps it. */
   usesTrigger?: boolean;
+  /**
+   * The event and arguments a run names for this check are ones the caller may
+   * not use. The check gets them as `offLimits`, and its `target` as usual.
+   */
+  namesOffLimits?: boolean;
   observe(ctx: RuleContext): Promise<Observation>;
   grade(observation: Observation): RuleGrade;
 }

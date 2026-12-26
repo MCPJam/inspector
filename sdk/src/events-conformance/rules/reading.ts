@@ -61,6 +61,13 @@ export async function readEventTypes(
   return { eventTypes };
 }
 
+/** An event type with no required argument is the one a check can use unasked. */
+export function needsNoArguments(type: RuleEventType): boolean {
+  const schema = type.descriptor.inputSchema;
+  const required = isRecord(schema) ? schema.required : undefined;
+  return !Array.isArray(required) || required.length === 0;
+}
+
 /** An event occurrence, as far as the checks compare them. */
 export interface SeenEvent {
   id: string;

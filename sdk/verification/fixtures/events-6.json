@@ -1,0 +1,679 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "events-6",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "633",
+      "excerptSha256": "0876a59cca20728b04d49261cfef40add7a516540736366b0df6db8cfef4145d"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "447",
+      "excerptSha256": "2526cc1232da3abc3e6fc9a6697b620c020f181d6b7dc0c9f0314cdecc899652"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "784",
+      "excerptSha256": "bdf8aadfcf15188e7f3a5976f939f16ccf05af3a83e76fe9808bc27a22cb048b"
+    }
+  ],
+  "probes": [
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": true,
+        "bytes": 32
+      }
+    },
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": false,
+        "isBase64": true,
+        "bytes": 32
+      }
+    },
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": false,
+        "bytes": 32
+      }
+    },
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": true,
+        "bytes": 23
+      }
+    },
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": true,
+        "bytes": 65
+      }
+    },
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": true,
+        "bytes": 24
+      }
+    },
+    {
+      "method": "events/subscribe",
+      "login": true,
+      "scheme": "https",
+      "secret": {
+        "hasPrefix": true,
+        "isBase64": true,
+        "bytes": 64
+      }
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "refuses-each-bad-secret",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "accepts-no-prefix",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "accepts-what-is-not-base64",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "accepts-23-bytes",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "accepts-65-bytes",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "refuses-with-another-code",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32600
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32600
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32600
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32600
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "asks-the-callback-about-a-bad-secret",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "asks-the-callback-about-valid-secrets",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32027
+          }
+        }
+        ]
+      },
+      "expected": "passed"
+    },
+    {
+      "id": "refuses-a-valid-secret-too",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        }
+        ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "one-answer-is-unclear",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "unclear"
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "unclear-does-not-hide-a-failure",
+      "observation": {
+        "control": {
+          "kind": "accepted"
+        },
+        "probes": [
+          {
+          "secret": "no-prefix",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "not-base64",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "23-bytes",
+          "reply": {
+            "kind": "refused",
+            "code": -32602
+          }
+        },
+          {
+          "secret": "65-bytes",
+          "reply": {
+            "kind": "unclear"
+          }
+        },
+          {
+          "secret": "24-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        },
+          {
+          "secret": "64-bytes",
+          "reply": {
+            "kind": "accepted"
+          }
+        }
+        ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "refuses-the-normal-request",
+      "observation": {
+        "control": {
+          "kind": "refused",
+          "code": -32024
+        },
+        "probes": []
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "no-answer-to-the-normal-request",
+      "observation": {
+        "control": {
+          "kind": "unclear"
+        },
+        "probes": []
+      },
+      "expected": "could-not-run"
+    }
+  ]
+}

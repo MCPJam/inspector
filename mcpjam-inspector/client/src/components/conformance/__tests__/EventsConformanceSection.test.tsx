@@ -200,6 +200,29 @@ describe("Events receiver setup", () => {
     expect(screen.getByLabelText(webhook)).toBeChecked();
   });
 
+  it("asks for the event a caller may not use, and never picks one itself", async () => {
+    render(
+      <EventsConformanceSection server={{ name: "Shop" } as ServerWithName} />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    fireEvent.click(screen.getByLabelText("Run Asks for what is off limits"));
+    fireEvent.click(screen.getByText("Asks for what is off limits"));
+    const picker = await screen.findByRole("combobox", {
+      name: "Off-limits event",
+    });
+    expect(picker).toHaveTextContent("None");
+    expect(
+      screen.getByText(/The check is skipped until you do/),
+    ).toBeVisible();
+    expect((await submit()).checkInputs).toEqual({});
+    fireEvent.click(await screen.findByText("None"));
+    fireEvent.click(screen.getByText("order"));
+    expect(screen.getByText("Off-limits arguments")).toBeVisible();
+    expect((await submit()).checkInputs).toEqual({
+      "events-6": { eventName: "order" },
+    });
+  });
+
   it("keeps an empty catalog out of free-text mode", async () => {
     vi.mocked(loadEventsCatalog).mockResolvedValueOnce({
       ...catalog,

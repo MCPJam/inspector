@@ -1,0 +1,265 @@
+/**
+ * Batch 2, "subscribe request": every row of the rubric for events-6 to
+ * events-10, run the way the CLI runs it against the row's switch URL.
+ */
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, expect, it } from "vitest";
+import { BETA_PROFILE_ID } from "../../src/events/profiles.js";
+import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
+import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
+import { runEventsRuleConformance } from "../../src/events-conformance/rule-runner.js";
+import { FIXTURE_PRIVATE_WORKSPACE } from "../support/dual-era-events.js";
+import {
+  rubricStatus,
+  runRulesOnFixture,
+  withEventsFixture,
+} from "../support/events-rule-run.js";
+
+type Row = [
+  id: EventsRuleCheckId,
+  row: string,
+  query: string,
+  expected: "Pass" | "Fail" | "Skip" | "Warning",
+  message: RegExp,
+];
+
+const TRUSTED = "?eventsCaller=trusted";
+const broken = (how: string) => `${TRUSTED}&eventsSubscribe=${how}`;
+
+const ROWS: Row[] = [
+  ["events-6", "P1", TRUSTED, "Pass", /every bad secret was refused/],
+  [
+    "events-6",
+    "F1",
+    broken("any-secret"),
+    "Fail",
+    /no whsec_ prefix was accepted/,
+  ],
+  [
+    "events-6",
+    "F2",
+    broken("any-length-secret"),
+    "Fail",
+    /^a 23-byte secret was accepted; a 65-byte secret was accepted$/,
+  ],
+  [
+    "events-6",
+    "F3",
+    broken("secret-32600"),
+    "Fail",
+    /^(?:a[^;]+-32600 instead of -32602(?:; |$)){4}$/,
+  ],
+  ["events-7", "P1", TRUSTED, "Pass", /is a date/],
+  ["events-7", "F1", broken("null-grant"), "Fail", /^ttlMs 60000: .*null/],
+  ["events-7", "F2", broken("null-default"), "Fail", /^no ttlMs: .*null/],
+  ["events-8", "P1", "", "Pass", /refused with -32024$/],
+  ["events-8", "F1", TRUSTED, "Fail", /^events\/subscribe .* was accepted/],
+  [
+    "events-8",
+    "F2",
+    "?eventsSubscribe=forbidden-32600",
+    "Fail",
+    /^events\/subscribe .*-32600.*; events\/unsubscribe .*-32600/,
+  ],
+  [
+    "events-8",
+    "F3",
+    "?eventsSubscribe=open-unsubscribe",
+    "Fail",
+    /^events\/unsubscribe with no login was refused with -32023 instead/,
+  ],
+  ["events-9", "P1", TRUSTED, "Pass", /refused with -32602/],
+  ["events-9", "F1", broken("http-url"), "Fail", /was accepted/],
+  ["events-9", "F2", broken("http-url-32027"), "Fail", /-32027 instead of/],
+  ["events-10", "P1", TRUSTED, "Pass", /refused with -32024/],
+  [
+    "events-10",
+    "F1",
+    broken("no-permission-check"),
+    "Fail",
+    /off limits for this caller/,
+  ],
+  ["events-10", "S2", TRUSTED, "Skip", /nobody told the check/],
+  ...([6, 7, 8, 9, 10] as const).flatMap((n): Row[] => [
+    [`events-${n}`, "S1", "?off=events", "Skip", /does not declare/],
+    [`events-${n}`, "W1", "?error=events/list", "Warning", /-32603/],
+  ]),
+];
+
+/** "MCPJam: pick the off-limits event and arguments". Row S2 picks nothing. */
+const OFF_LIMITS = {
+  "events-10": {
+    eventName: "fixture.changed",
+    arguments: { workspace: FIXTURE_PRIVATE_WORKSPACE },
+  },
+};
+
+describe.concurrent("batch 2 of the Events rule checks", () => {
+  it.each(ROWS)(
+    "%s %s: %s is a %s",
+    async (id, row, query, expected, message) => {
+      const result = await runRulesOnFixture({
+        query,
+        config: {
+          checkIds: [id],
+          ...(row === "S2" ? {} : { checkInputs: OFF_LIMITS }),
+        },
+      });
+      expect(result.checks).toHaveLength(1);
+      const [check] = result.checks;
+      expect(check!.message).toMatch(message);
+      expect(rubricStatus(check!)).toBe(expected);
+      expect(result.cleanupErrors).toBeUndefined();
+    },
+    30_000
+  );
+
+  it("is a Warning when no valid subscription works to compare with", async () => {
+    const result = await runRulesOnFixture({
+      config: {
+        checkIds: ["events-6", "events-7", "events-9", "events-10"],
+        checkInputs: OFF_LIMITS,
+      },
+    });
+    expect(result.checks.map(rubricStatus)).toEqual([
+      "Warning",
+      "Warning",
+      "Warning",
+      "Warning",
+    ]);
+  });
+
+  it("events-10: is a Warning when the off-limits request is the normal one", async () => {
+    const result = await runRulesOnFixture({
+      query: TRUSTED,
+      config: {
+        checkIds: ["events-10"],
+        checkInputs: { "events-10": { eventName: "fixture.changed" } },
+      },
+    });
+    expect(result.checks[0]!.message).toMatch(/same as the normal one/);
+    expect(rubricStatus(result.checks[0]!)).toBe("Warning");
+  });
+});
+
+describe("a run whose receiver has only an http:// URL", () => {
+  const run = (query: string) =>
+    withEventsFixture({ query }, async ({ manager, serverId }) => {
+      const receiver = await startEventsConformanceReceiver({});
+      try {
+        const result = await runEventsRuleConformance({
+          manager,
+          serverId,
+          profile: BETA_PROFILE_ID,
+          receiver,
+          checkIds: ["events-6", "events-7", "events-8", "events-9"],
+        });
+        return result.checks.map((check) => [
+          rubricStatus(check),
+          check.message,
+        ]);
+      } finally {
+        await receiver.close();
+      }
+    });
+
+  it("does not blame a server that refuses the URL", async () => {
+    // It lets any caller in, and refuses the URL before it could show that.
+    const checks = await run(TRUSTED);
+    expect(checks.map(([status]) => status)).toEqual([
+      "Warning",
+      "Warning",
+      "Warning",
+      "Warning",
+    ]);
+    expect(checks[2]![1]).toMatch(/may be invalid for another reason/);
+    expect(checks[3]![1]).toMatch(/may only take an https callback URL/);
+  }, 20_000);
+
+  it("still sees a server that takes such a URL", async () => {
+    const checks = await run(broken("http-url"));
+    expect(checks.map(([status]) => status)).toEqual([
+      "Pass",
+      "Pass",
+      "Fail",
+      "Fail",
+    ]);
+  }, 20_000);
+});
+
+describe("events-8 and a server with a login", () => {
+  /** Lets a request through to the fixture only with the right header. */
+  async function behindLogin<T>(
+    refusal: { status: number; body: string },
+    use: (url: string, seen: http.IncomingHttpHeaders[]) => Promise<T>,
+    fixtureUrl: string
+  ): Promise<T> {
+    const seen: http.IncomingHttpHeaders[] = [];
+    const gate = http.createServer((request, response) => {
+      seen.push(request.headers);
+      if (request.headers["x-api-key"] !== "let-me-in") {
+        response.writeHead(refusal.status, {
+          "content-type": "application/json",
+        });
+        response.end(refusal.body);
+        return;
+      }
+      const upstream = http.request(
+        fixtureUrl,
+        { method: request.method, headers: request.headers },
+        (answer) => {
+          response.writeHead(answer.statusCode ?? 502, answer.headers);
+          answer.pipe(response);
+        }
+      );
+      request.pipe(upstream);
+    });
+    await new Promise<void>((resolve) => gate.listen(0, "127.0.0.1", resolve));
+    const { port } = gate.address() as AddressInfo;
+    try {
+      return await use(`http://127.0.0.1:${port}/mcp`, seen);
+    } finally {
+      gate.closeAllConnections();
+      await new Promise<void>((resolve) => gate.close(() => resolve()));
+    }
+  }
+
+  it("leaves the login out, and is a Warning when nobody gets in without it", async () => {
+    await withEventsFixture(
+      { query: TRUSTED },
+      async ({ manager, serverId, receiver }) => {
+        const fixtureUrl = manager.getServerConfig(serverId)!.url!;
+        await behindLogin(
+          { status: 401, body: "{}" },
+          async (url, seen) => {
+            await manager.connectToServer("gated", {
+              url,
+              mcpProtocolVersion: "2026-07-28",
+              accessToken: "a-token",
+              requestInit: { headers: { "X-API-Key": "let-me-in" } },
+            });
+            const result = await runEventsRuleConformance({
+              manager,
+              serverId: "gated",
+              profile: BETA_PROFILE_ID,
+              receiver: receiver!,
+              checkIds: ["events-8"],
+            });
+            expect(result.checks[0]!.message).toMatch(/does not let a caller/);
+            expect(rubricStatus(result.checks[0]!)).toBe("Warning");
+            const withoutKey = seen.filter((headers) => !headers["x-api-key"]);
+            expect(withoutKey.length).toBeGreaterThan(0);
+            for (const headers of withoutKey) {
+              expect(headers.authorization).toBeUndefined();
+            }
+            // The run's own connection keeps its login and stays open.
+            expect(manager.listServers()).toEqual(["fixture", "gated"]);
+            await expect(manager.pingServer("gated")).resolves.toBeDefined();
+          },
+          fixtureUrl
+        );
+      }
+    );
+  }, 30_000);
+});

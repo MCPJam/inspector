@@ -13,6 +13,7 @@ import {
   type SeenEvent,
 } from "./reading.js";
 import { RuleCouldNotRun, type RuleContext, type RuleReply } from "./types.js";
+import { openCallback, subscribe } from "./webhook-probe.js";
 
 /** `cursor: null`, or no `cursor` at all. */
 type CursorParam = { cursor: null } | Record<string, never>;
@@ -46,33 +47,15 @@ function answered(reply: RuleReply, events: CursorCall["events"]): CursorCall {
   return reply.ok ? { reply: "accepted", events } : refusal(reply.code);
 }
 
-async function subscribe(
+async function subscribeWith(
   ctx: RuleContext,
   cursor: CursorParam
 ): Promise<CursorCall> {
-  const { receiver } = ctx;
-  if (!receiver) return refusal(undefined);
-  const slot = await receiver.allocateSlot({
-    logicalSubscriptionId: `conformance_${crypto.randomUUID()}`,
-    idempotencyKey: crypto.randomUUID(),
-  });
-  const delivery = { mode: "webhook", url: slot.callbackUrl };
-  const reply = await ctx.request("events/subscribe", {
-    ...ctx.target,
-    delivery: { ...delivery, secret: slot.secret },
-    ...cursor,
-  });
-  ctx.addCleanup(async () => {
-    if (reply.ok) {
-      await ctx.request("events/unsubscribe", { ...ctx.target, delivery });
-    }
-    await receiver.removeSlot?.(slot.slotId);
-  });
-  if (reply.ok && typeof reply.result.id === "string") {
-    await receiver.reconcile(slot.slotId, reply.result.id);
-  }
+  const callback = await openCallback(ctx);
+  const reply = await subscribe(ctx, callback, { rest: cursor });
   return answered(reply, async () => {
-    const received = await receiver.getObservations(slot.slotId);
+    const received =
+      (await ctx.receiver?.getObservations(callback.slotId)) ?? [];
     return seenEvents(
       received
         .filter(({ bodyKind }) => bodyKind === "event")
@@ -90,7 +73,7 @@ async function call(
   mode: DeliveryMode,
   cursor: CursorParam
 ): Promise<CursorCall> {
-  if (mode === "webhook") return subscribe(ctx, cursor);
+  if (mode === "webhook") return subscribeWith(ctx, cursor);
   const params = { ...ctx.target, ...cursor };
   if (mode === "poll") {
     const reply = await ctx.request("events/poll", params);

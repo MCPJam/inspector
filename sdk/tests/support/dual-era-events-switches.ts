@@ -23,6 +23,21 @@
  *                                       `truncated: false` and a stream leaves
  *                                       `truncated` out
  *
+ * The subscribe request. All but the first two need a signed-in caller, so
+ * they go with `eventsCaller=trusted`:
+ *
+ *   ?eventsSubscribe=forbidden-32600      refuses an unknown caller with -32600
+ *   ?eventsSubscribe=open-unsubscribe     looks up an unknown caller's
+ *                                         `events/unsubscribe` as usual
+ *   ?eventsSubscribe=any-secret           takes any `delivery.secret`
+ *   ?eventsSubscribe=any-length-secret    takes `whsec_` secrets of any length
+ *   ?eventsSubscribe=secret-32600         refuses a bad secret with -32600
+ *   ?eventsSubscribe=null-grant           grants no expiry for a `ttlMs` number
+ *   ?eventsSubscribe=null-default         grants no expiry when `ttlMs` is absent
+ *   ?eventsSubscribe=http-url             takes an `http://` callback
+ *   ?eventsSubscribe=http-url-32027       refuses an `http://` callback with -32027
+ *   ?eventsSubscribe=no-permission-check  lets the caller use any workspace
+ *
  * Each URL has its own events, subscriptions and timers. A key may appear
  * once; a second copy, an unknown key or an unknown value is refused with
  * HTTP 400, so a typo in a QA run cannot pass for the conformant server.
@@ -37,6 +52,18 @@ export const FIXTURE_SWITCHES = {
   eventsStream: ["no-heartbeat", "comment-heartbeat"],
   eventsCursor: ["absent-replays", "absent-rejected"],
   eventsReplay: ["capped", "capped-silent"],
+  eventsSubscribe: [
+    "forbidden-32600",
+    "open-unsubscribe",
+    "any-secret",
+    "any-length-secret",
+    "secret-32600",
+    "null-grant",
+    "null-default",
+    "http-url",
+    "http-url-32027",
+    "no-permission-check",
+  ],
 } as const;
 
 export type FixtureSwitchKey = keyof typeof FIXTURE_SWITCHES;
