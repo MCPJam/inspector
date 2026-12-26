@@ -1,16 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useSingleFlight } from "../use-single-flight";
-
-function deferred() {
-  let resolve!: () => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+import { deferred } from "@mcpjam/testing/unit";
 
 describe("useSingleFlight", () => {
   it("refuses a second run while the first is still pending", async () => {

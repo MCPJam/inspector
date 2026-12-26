@@ -12,14 +12,7 @@ import { ToolsTab } from "../ToolsTab";
 import { ProjectScopedToolsTab } from "../tools/ProjectScopedToolsTab";
 import { WebApiError } from "@/lib/apis/web/base";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
+import { deferred } from "@mcpjam/testing/unit";
 
 // Mock posthog
 vi.mock("posthog-js/react", () => ({

@@ -303,6 +303,7 @@
     "@jridgewell/trace-mapping": "^0.3.31",
     "@mcpjam/chat-ui": "*",
     "@mcpjam/design-system": "*",
+    "@mcpjam/testing": "*",
     "@mcpjam/widget-react": "*",
     "@playwright/test": "1.63.0",
     "@posthog/rollup-plugin": "^1.6.0",

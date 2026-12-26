@@ -2,14 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { NativeSettingsController } from "../native-settings-controller";
 import { settingsFixture } from "../../../../../shared/__tests__/plugin-settings-fixture";
 import { PluginSettingsRequestError } from "@/shared/plugin-settings";
+import { deferred } from "@mcpjam/testing/unit";
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 function setup() {
   const read = vi.fn().mockResolvedValue(settingsFixture());
   const update = vi.fn().mockImplementation(async ({ set }) => ({

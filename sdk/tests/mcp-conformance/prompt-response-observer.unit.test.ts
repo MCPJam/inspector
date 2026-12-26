@@ -3,14 +3,7 @@ import {
   PromptResponseObserver,
   RawPromptResultCapture,
 } from "../../src/mcp-client-manager/prompt-response-observer.js";
-
-function deferred() {
-  let resolve: () => void = () => {};
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
+import { deferred } from "@mcpjam/testing/unit";
 
 describe("PromptResponseObserver", () => {
   it("isolates concurrent request IDs and independent managers", async () => {

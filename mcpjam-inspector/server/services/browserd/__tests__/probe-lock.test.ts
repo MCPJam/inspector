@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activeKeyedLockCount, withKeyedLock } from "../probe-lock";
-
-/** A resolvable barrier. */
-function defer() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => (resolve = r));
-  return { promise, resolve };
-}
+import { deferred } from "@mcpjam/testing/unit";
 
 /** Flush all pending microtasks (a real macrotask turn). */
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -14,8 +8,8 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe("withKeyedLock", () => {
   it("serializes work for the same key (no overlap)", async () => {
     const order: string[] = [];
-    const a = defer();
-    const b = defer();
+    const a = deferred();
+    const b = deferred();
     const p1 = withKeyedLock("s1", async () => {
       order.push("1-start");
       await a.promise;
@@ -41,7 +35,7 @@ describe("withKeyedLock", () => {
 
   it("runs different keys concurrently", async () => {
     const order: string[] = [];
-    const a = defer();
+    const a = deferred();
     const p1 = withKeyedLock("c-x", async () => {
       order.push("x-start");
       await a.promise;

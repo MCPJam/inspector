@@ -20,6 +20,7 @@ import {
 } from "../quick-run-summary";
 import { STAGE_ANALYZER_VERSION } from "@mcpjam/sdk/contract";
 import { toast } from "sonner";
+import { deferred } from "@mcpjam/testing/unit";
 
 function renderWithProviders(
   ui: ReactElement,
@@ -49,14 +50,6 @@ function rerenderWithProviders(
       {ui}
     </PreferencesStoreProvider>,
   );
-}
-
-function createDeferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 const useMutationMock = vi.hoisted(() => vi.fn(() => vi.fn()));
@@ -3754,7 +3747,7 @@ describe("TestTemplateEditor run view from route", () => {
 
   it("renders running status in the preview card header while a compare run is in flight", async () => {
     const user = userEvent.setup();
-    const finalModelDeferred = createDeferred();
+    const finalModelDeferred = deferred();
 
     streamEvalTestCaseMock.mockImplementation(
       async (
@@ -3885,7 +3878,7 @@ describe("TestTemplateEditor run view from route", () => {
 
   it("clears running status after a running record completes", async () => {
     const user = userEvent.setup();
-    const finalModelDeferred = createDeferred();
+    const finalModelDeferred = deferred();
 
     streamEvalTestCaseMock.mockImplementation(
       async (
@@ -4016,7 +4009,7 @@ describe("TestTemplateEditor run view from route", () => {
 
   it("does not apply cross-model winner accents after all models finish running", async () => {
     const user = userEvent.setup();
-    const finalModelDeferred = createDeferred();
+    const finalModelDeferred = deferred();
 
     streamEvalTestCaseMock.mockImplementation(
       async (
@@ -5627,7 +5620,7 @@ describe("TestTemplateEditor run view from route", () => {
     expect(savedX.result).not.toBe(savedY.result);
     const summaryX = summarizeIteration(savedX);
     const summaryY = summarizeIteration(savedY);
-    const preparation = createDeferred();
+    const preparation = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     prepareSingleTestCaseRunMock.mockImplementationOnce(async (...args) => {
@@ -5716,7 +5709,7 @@ describe("TestTemplateEditor run view from route", () => {
     });
     const failedSummary = summarizeIteration(savedX);
     const passedSummary = summarizeIteration(savedY);
-    const preparation = createDeferred();
+    const preparation = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     prepareSingleTestCaseRunMock.mockImplementation(async (...args) => {
@@ -5870,9 +5863,9 @@ describe("TestTemplateEditor run view from route", () => {
         },
       ]),
     };
-    const xPreparationGate = createDeferred();
-    const retryPreparationGate = createDeferred();
-    const xStreamGate = createDeferred();
+    const xPreparationGate = deferred();
+    const retryPreparationGate = deferred();
+    const xStreamGate = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     let xPreparationCount = 0;
@@ -6164,9 +6157,9 @@ describe("TestTemplateEditor run view from route", () => {
         },
       ]),
     };
-    const xPreparationGate = createDeferred();
-    const zPreparationGate = createDeferred();
-    const duplicateZGate = createDeferred();
+    const xPreparationGate = deferred();
+    const zPreparationGate = deferred();
+    const duplicateZGate = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     let zPreparationCount = 0;
@@ -6324,8 +6317,8 @@ describe("TestTemplateEditor run view from route", () => {
     expect(resultX._id).not.toBe(resultY._id);
     expect(resultX.result).not.toBe(resultY.result);
 
-    const preparation = createDeferred();
-    const xStream = createDeferred();
+    const preparation = deferred();
+    const xStream = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     prepareSingleTestCaseRunMock.mockImplementationOnce(async (...args) => {
@@ -6503,7 +6496,7 @@ describe("TestTemplateEditor run view from route", () => {
     expect(savedA._id).not.toBe(savedB._id);
     expect(savedA.result).not.toBe(savedB.result);
 
-    const preparationA = createDeferred();
+    const preparationA = deferred();
     let preparationASettled = false;
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();

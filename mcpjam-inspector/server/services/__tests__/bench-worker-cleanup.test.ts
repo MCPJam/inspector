@@ -21,6 +21,7 @@ import {
   type ClaimedBenchmarkJob,
 } from "../bench-worker";
 import type { ArtifactCleanupReport } from "../evals/artifact-ledger";
+import { deferred } from "@mcpjam/testing/unit";
 
 const CLAIMED_BY = "inspector-bench-test";
 const CASE_METADATA_HASH = "cases-1";
@@ -68,14 +69,6 @@ function writeCell(cellId: string): BenchmarkRosterEntry {
     evidenceKey: `eval:${cellId}`,
     cellId,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve: () => resolve(undefined as T) };
 }
 
 function job(overrides?: Partial<ClaimedBenchmarkJob>): ClaimedBenchmarkJob {
