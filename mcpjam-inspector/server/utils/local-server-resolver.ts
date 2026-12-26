@@ -2375,15 +2375,19 @@ async function executeLocalServerConnectAttempt(
       const existing = mcpClientManager.getServerConfig(key) as
         | HttpServerConfig
         | undefined;
+      // The proxy fetch captures its caller. Reuse it only for the same
+      // backend-authorized member and target, even when their JWT rotates.
+      const owner = resolved.authorizeResult.authorizedTaskOwnerScope;
       const binding = accountBinding(mcpClientManager, key, [
         account.boundOrigins,
         resolved.authorizeResult.credentialBinding,
+        proxied ? [owner, serverId, String(accountConfig.url)] : null,
       ]);
-      // Proxy headers are empty. Its fetch closes over the connecting member.
       const unchanged =
-        !proxied &&
         existing &&
         binding.unchanged &&
+        (!proxied ||
+          (owner && "url" in delivered && String(existing.url) === String(delivered.url))) &&
         new Headers(existing.requestInit?.headers).get("Authorization") ===
           headers.get("Authorization");
       if (

@@ -288,17 +288,25 @@ describe("connecting with a backend-delivered OAuth token", () => {
     },
   );
 
-  it("rebuilds a named shared connection for the next member", async () => {
+  it("keeps a shared call alive for the same member and reconnects on a member change", async () => {
     vi.stubEnv("MCPJAM_HOSTED_API_URL", "https://hosted.example.test");
     try {
-      authorizeReturns({
+      const authorizeMember = (userId?: string, url = "https://moved.example.com/mcp") => authorizeReturns({
+        serverConfig: { transportType: "http", url, headers: {}, useOAuth: true },
+        internalLogContext: { userId },
         oauthCredentialId: "own",
         oauthConnections: [
           { connectionId: "own", isDefault: true, accessToken: TOKEN },
-          { connectionId: "shared", isDefault: false, accessToken: null,
-            delivery: "hosted_proxy", accountKind: "shared" },
+          {
+            connectionId: "shared",
+            isDefault: false,
+            accessToken: null,
+            delivery: "hosted_proxy",
+            accountKind: "shared",
+          },
         ],
       });
+      authorizeMember("first");
       manager.removeServer.mockResolvedValue(undefined);
       manager.getConnectionStatus.mockReturnValue("connected");
       const named = () => manager.connectToServer.mock.calls.filter(
@@ -308,9 +316,16 @@ describe("connecting with a backend-delivered OAuth token", () => {
       const previous = named()[0];
       expect(previous).toBeDefined();
       manager.getServerConfig.mockImplementation((key: string) =>
-        key === previous[0] ? previous[1] : undefined,
+        key === previous[0] ? named().at(-1)?.[1] : undefined,
       );
+      manager.disconnectServer.mockClear();
+      expect((await reconnect("refreshed-member")).status).toBe(200);
+      expect(manager.disconnectServer).not.toHaveBeenCalledWith(previous[0]);
+      expect(named()).toHaveLength(1);
+
+      authorizeMember("second");
       expect((await reconnect("next-member")).status).toBe(200);
+      expect(manager.disconnectServer).toHaveBeenCalledWith(previous[0]);
       expect(named()).toHaveLength(2);
       const config = named()[1][1];
       const sent: (string | null)[] = [];
@@ -320,6 +335,15 @@ describe("connecting with a backend-delivered OAuth token", () => {
       });
       await config.baseFetch(config.url);
       expect(sent).toEqual(["Bearer next-member"]);
+
+      authorizeMember("second", "https://moved.example.com/other");
+      expect((await reconnect("next-member")).status).toBe(200);
+      expect(named()).toHaveLength(3);
+
+      authorizeMember();
+      await reconnect("unknown-member");
+      await reconnect("another-unknown-member");
+      expect(named()).toHaveLength(5);
     } finally {
       vi.unstubAllEnvs();
     }
