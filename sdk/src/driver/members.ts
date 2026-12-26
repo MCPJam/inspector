@@ -309,6 +309,7 @@ export const memberClassifications = {
       openEventsStream: UNDOCUMENTED,
       pingServer: PYTHON,
       pollServerEvents: PYTHON,
+      probeServerEvents: UNDOCUMENTED,
       readResource: PYTHON,
       readServerResourceDirectory: UNDOCUMENTED,
       removeNotificationHandler: UNDOCUMENTED,

@@ -10,6 +10,7 @@ import Conformance.CheckEras
 import Conformance.RequestIds
 import Conformance.TaskLifecycle
 import Conformance.UndeclaredUnknownTask
+import Conformance.EventsSetup
 
 namespace Conformance
 
@@ -18,6 +19,7 @@ def allTables : List RuleTable :=
   [S237.table, PostResponseContentType.table, HeaderMismatch.table,
     SubscriptionAck.table, CacheHintValues.table,
     ToolOrder.table, CheckEras.table,
-    RequestIds.table, TaskLifecycle.table, UndeclaredUnknownTask.table]
+    RequestIds.table, TaskLifecycle.table, UndeclaredUnknownTask.table,
+    EventsSetup.table]
 
 end Conformance

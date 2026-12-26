@@ -12,6 +12,7 @@
 
 import type { ConformanceRunOutcome, ConformanceSkipReason } from "../conformance-outcome.js";
 import type { DeliveryMode, EventsProfileId } from "../events/profiles.js";
+import type { EventsRuleCheckId } from "./rules/types.js";
 
 export const EVENTS_CHECK_IDS = [
   "events-capability-declared",
@@ -203,7 +204,8 @@ export type EventsCheckStrength = "MUST" | "SHOULD";
 export type EventsCheckStatus = "passed" | "failed" | "warned" | "skipped";
 
 export interface EventsCheckResult {
-  id: EventsCheckId;
+  /** An original check, or a rule check (`events-1` …) when those run. */
+  id: EventsCheckId | EventsRuleCheckId;
   title: string;
   strength: EventsCheckStrength;
   status: EventsCheckStatus;

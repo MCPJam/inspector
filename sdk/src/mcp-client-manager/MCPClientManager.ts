@@ -37,11 +37,13 @@ import {
   EventsListChangedNotificationMethod,
   listEventsExt,
   pollEventsExt,
+  sendEventsProbe,
   sendEventsRequest,
   subscribeEventsExt,
   unsubscribeEventsExt,
   type EventsCallContext,
   type EventsPollParams,
+  type EventsRequestMethod,
   type EventsSubscribeParams,
   type EventsUnsubscribeOutcome,
 } from "./events-ext.js";
@@ -989,6 +991,46 @@ export class MCPClientManager {
       );
     } finally {
       unregister();
+    }
+  }
+
+  /**
+   * One `events/*` request that carries exactly `params`, with the result left
+   * as the server sent it. For conformance probes, which grade the server's
+   * answer and so must not have a client helper fill in or reject anything.
+   * `stream` reports the request id and the stream's end, as
+   * {@link openEventsStream} does.
+   */
+  async probeServerEvents(
+    serverId: string,
+    method: EventsRequestMethod,
+    params: Record<string, unknown>,
+    options?: ClientRequestOptions & {
+      stream?: {
+        onRequestId: (id: string | number) => void;
+        onRequestStreamEnd: () => void;
+      };
+    }
+  ): Promise<Record<string, unknown>> {
+    await this.ensureConnected(serverId);
+    const client = this.getClientOrThrow(serverId);
+    this.assertEventsDeclared(serverId, method);
+    const { stream, ...requestOptions } = options ?? {};
+    const streamKey = `stream_${crypto.randomUUID()}`;
+    const unregister = stream
+      ? this.eventStreamTapFor(serverId).register(streamKey, stream)
+      : undefined;
+    try {
+      return await sendEventsProbe(
+        client,
+        method,
+        stream
+          ? { ...params, _meta: { [EVENTS_STREAM_KEY_META]: streamKey } }
+          : params,
+        this.withTimeout(serverId, requestOptions)
+      );
+    } finally {
+      unregister?.();
     }
   }
 

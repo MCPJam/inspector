@@ -1,55 +1,57 @@
-import { EVENTS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
-import type { EventsCheckId } from "@mcpjam/sdk";
-import type { EventsConformanceProfileInput } from "@/shared/conformance-events-input";
+import {
+  EVENTS_RULE_CHECK_CATALOG,
+  previewEventsConformanceActions,
+  type EventsConformanceActionPreview,
+  type EventsConformanceModeTarget,
+  type EventsRuleCheckId,
+} from "@mcpjam/sdk/browser";
 import { MODE_LABELS, type DeliveryModeKey } from "./events-conformance-draft";
 
+export type EventsCheckInputs = Partial<
+  Record<EventsRuleCheckId, EventsConformanceModeTarget>
+>;
+
+export function modeLabels(modes: readonly DeliveryModeKey[]): string {
+  return modes.map((mode) => MODE_LABELS[mode]).join(", ");
+}
+
 export function eventsCheckSelection(
-  profile: EventsConformanceProfileInput,
   hosted: boolean,
-  compatibleModes: DeliveryModeKey[],
-  picked: ReadonlySet<EventsCheckId>,
+  compatibleModes: readonly DeliveryModeKey[],
+  picked: ReadonlySet<EventsRuleCheckId>,
 ) {
   const disabled = new Map<string, string>();
-  const catalog = EVENTS_CHECK_CATALOG.map(({ id, title, mode }) => {
-    let reason: string | undefined;
-    if (id.startsWith("chatgpt-") && profile !== "chatgpt") {
-      reason = "ChatGPT only";
-    } else if (id === "events-webhook-message-id" && profile !== "beta") {
-      reason = "Beta only";
-    } else if (
-      id === "events-webhook-id-equals-event-id" &&
-      profile === "beta"
-    ) {
-      reason = "Draft or ChatGPT only";
-    } else if (mode === "push" && hosted) {
-      reason = "Local only";
-    } else if (mode && !compatibleModes.includes(mode)) {
-      reason =
-        profile === "chatgpt" && mode !== "webhook"
-          ? "Unavailable on ChatGPT"
-          : `${MODE_LABELS[mode]} unavailable`;
+  const catalog = EVENTS_RULE_CHECK_CATALOG.map(({ id, title, modes }) => {
+    if (!modes.some((mode) => compatibleModes.includes(mode))) {
+      disabled.set(
+        id,
+        hosted && modes.every((mode) => mode === "push")
+          ? "Local only"
+          : `${modeLabels(modes)} unavailable`,
+      );
     }
-    if (reason) disabled.set(id, reason);
-    return {
-      id,
-      title,
-      note: reason ?? (mode ? MODE_LABELS[mode] : undefined),
-    };
+    return { id, title, note: disabled.get(id) ?? modeLabels(modes) };
   });
-  const active = EVENTS_CHECK_CATALOG.filter(
-    ({ id }) => picked.has(id) && !disabled.has(id),
-  );
-  const selectedModes = compatibleModes.filter((mode) =>
-    active.some((check) => check.mode === mode),
-  );
-  const triggerModes = selectedModes.filter((mode) =>
-    active.some((check) => check.mode === mode && check.requiresDelivery),
-  );
   return {
     catalog,
     disabled,
-    checkIds: active.map(({ id }) => id),
-    selectedModes,
-    triggerModes,
+    checkIds: EVENTS_RULE_CHECK_CATALOG.filter(
+      ({ id }) => picked.has(id) && !disabled.has(id),
+    ).map(({ id }) => id),
   };
+}
+
+/** The trigger each picked check fires, named after the check that owns it. */
+export function eventsTriggerActions(
+  checkIds: readonly EventsRuleCheckId[],
+  inputs: EventsCheckInputs,
+): EventsConformanceActionPreview[] {
+  return EVENTS_RULE_CHECK_CATALOG.flatMap(({ id, modes, usesTrigger }) => {
+    const target = inputs[id];
+    if (!usesTrigger || !target?.trigger || !checkIds.includes(id)) return [];
+    // One mode carries the trigger: a check fires the same one for all of them.
+    return previewEventsConformanceActions({
+      [modes[0] ?? "poll"]: target,
+    }).actions.map((action) => ({ ...action, groupId: id }));
+  });
 }

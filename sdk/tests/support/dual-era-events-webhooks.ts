@@ -1,0 +1,392 @@
+/**
+ * Webhook delivery for the dual-era fixture's Events server: `events/subscribe`
+ * and `events/unsubscribe`, the verification challenge, signed deliveries and
+ * their retries. Everything is kept in memory, which suits the short grants.
+ *
+ * What a real deployment would decide and this server decides for tests:
+ *   - The caller. The fixture has no login, so only a URL with the
+ *     `eventsCaller=trusted` switch has a principal. Every other URL refuses
+ *     webhook calls with Forbidden, as an unauthenticated server must.
+ *   - Loopback callbacks are allowed. The spec lets a server be configured
+ *     that way, and a test receiver lives on 127.0.0.1.
+ *   - Timers are short: a failed delivery is tried again after 1 s and 2 s,
+ *     then given up on.
+ */
+
+import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { buildWebhookHeaders } from "../../src/events/standard-webhooks.js";
+import type { FixtureEvents, StoredFixtureEvent } from "./dual-era-events.js";
+import {
+  failFixtureRequest,
+  FIXTURE_ERROR_CODES,
+} from "./dual-era-events-errors.js";
+
+export interface FixtureWebhookOptions {
+  /** The `fetch` deliveries use. A test passes one that trusts its receiver. */
+  deliveryFetch?: typeof fetch;
+  /** Waits before the second and later attempts of a delivery, in ms. */
+  retryDelaysMs?: readonly number[];
+}
+
+/** One of the six words `deliveryStatus.lastError` and `data.reason` may be. */
+type DeliveryErrorCategory =
+  | "connection_refused"
+  | "timeout"
+  | "tls_error"
+  | "http_4xx"
+  | "http_5xx"
+  | "challenge_failed";
+
+const DEFAULT_RETRY_DELAYS_MS = [1_000, 2_000];
+const ATTEMPT_TIMEOUT_MS = 5_000;
+const DEFAULT_TTL_MS = 60_000;
+/** A shorter suggestion is raised to this; a longer one is cut to the maximum. */
+const MIN_TTL_MS = 1_000;
+const MAX_TTL_MS = 60 * 60_000;
+/** How long a replaced secret still signs, so in-flight deliveries verify. */
+const ROTATION_GRACE_MS = 5_000;
+
+const subscribeParams = z.looseObject({
+  name: z.string(),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+  delivery: z.looseObject({ url: z.string(), secret: z.string() }),
+  cursor: z.string().nullish(),
+  maxAgeMs: z.number().int().nonnegative().optional(),
+  ttlMs: z.number().int().positive().nullish(),
+});
+
+const unsubscribeParams = z.looseObject({
+  name: z.string(),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+  delivery: z.looseObject({ url: z.string() }),
+});
+
+interface Subscription {
+  id: string;
+  key: string;
+  url: string;
+  /** Newest first. More than one only while a rotation's grace window runs. */
+  secrets: string[];
+  /** ms since the epoch, or null for no expiry. */
+  expiresAt: number | null;
+  /** Every event at or before this position is delivered or given up on. */
+  watermark: number;
+  /** Positions after the watermark that are already settled. */
+  settled: Set<number>;
+  lastDeliveryAt: string | null;
+  lastError: DeliveryErrorCategory | null;
+  failedSince: string | null;
+  closed: boolean;
+}
+
+/** `whsec_` followed by base64 of 24 to 64 bytes, and nothing else. */
+function isWebhookSecret(secret: string): boolean {
+  const encoded = /^whsec_([A-Za-z0-9+/]+={0,2})$/.exec(secret)?.[1];
+  if (!encoded || encoded.length % 4 !== 0) return false;
+  const bytes = Buffer.from(encoded, "base64").length;
+  return bytes >= 24 && bytes <= 64;
+}
+
+function isHttpsUrl(url: string): boolean {
+  return URL.canParse(url) && new URL(url).protocol === "https:";
+}
+
+/** The spec has no word for a refused redirect; a 3xx counts with the 4xx. */
+function statusCategory(status: number): DeliveryErrorCategory {
+  return status >= 500 ? "http_5xx" : "http_4xx";
+}
+
+function networkCategory(error: unknown): DeliveryErrorCategory {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code =
+    typeof cause === "object" && cause !== null && "code" in cause
+      ? String(cause.code)
+      : "";
+  if (/CERT|TLS|SELF_SIGNED|VERIFY_LEAF|SSL/.test(code)) return "tls_error";
+  if (error instanceof Error && error.name === "TimeoutError") return "timeout";
+  return "connection_refused";
+}
+
+export class FixtureWebhooks {
+  private readonly subscriptions = new Map<string, Subscription>();
+  /** `principal url` pairs whose endpoint answered the challenge. */
+  private readonly verified = new Set<string>();
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+
+  constructor(
+    private readonly events: FixtureEvents,
+    private readonly options: FixtureWebhookOptions = {}
+  ) {}
+
+  private requirePrincipal(): string {
+    return (
+      this.events.principal ??
+      failFixtureRequest(FIXTURE_ERROR_CODES.Forbidden, "Forbidden")
+    );
+  }
+
+  private after(ms: number, run: () => void): void {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      run();
+    }, ms);
+    timer.unref();
+    this.timers.add(timer);
+  }
+
+  /** One signed POST. Resolves with the status, or the reason none came. */
+  private async post(
+    subscription: Subscription,
+    webhookId: string,
+    body: string
+  ): Promise<
+    | { status: number; response: Response }
+    | { status: undefined; category: DeliveryErrorCategory }
+  > {
+    const headers = await buildWebhookHeaders({
+      secrets: subscription.secrets,
+      webhookId,
+      timestampSeconds: Math.floor(Date.now() / 1000),
+      body,
+      subscriptionId: subscription.id,
+    });
+    try {
+      const response = await (this.options.deliveryFetch ?? fetch)(
+        subscription.url,
+        {
+          method: "POST",
+          headers,
+          body,
+          // Deliveries and the challenge never follow a redirect.
+          redirect: "manual",
+          signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+        }
+      );
+      return { status: response.status, response };
+    } catch (error) {
+      return { status: undefined, category: networkCategory(error) };
+    }
+  }
+
+  /** Prove the endpoint wants deliveries before the first one is sent. */
+  private async verify(principal: string, subscription: Subscription) {
+    const proof = `${principal} ${subscription.url}`;
+    if (this.verified.has(proof)) return;
+    const challenge = randomBytes(16).toString("hex");
+    const outcome = await this.post(
+      subscription,
+      `msg_verification_${randomBytes(9).toString("base64url")}`,
+      JSON.stringify({ type: "verification", challenge })
+    );
+    let reason: DeliveryErrorCategory | undefined;
+    if (outcome.status === undefined) {
+      reason = outcome.category;
+    } else {
+      const answer: unknown = await outcome.response.json().catch(() => null);
+      const echoed =
+        typeof answer === "object" && answer !== null && "challenge" in answer
+          ? answer.challenge
+          : undefined;
+      const accepted = outcome.status >= 200 && outcome.status < 300;
+      if (!accepted || echoed !== challenge) reason = "challenge_failed";
+    }
+    if (reason) {
+      failFixtureRequest(
+        FIXTURE_ERROR_CODES.CallbackEndpointError,
+        "CallbackEndpointError",
+        { reason }
+      );
+    }
+    this.verified.add(proof);
+  }
+
+  private settle(subscription: Subscription, position: number): void {
+    subscription.settled.add(position);
+    while (subscription.settled.delete(subscription.watermark + 1)) {
+      subscription.watermark += 1;
+    }
+  }
+
+  private live(subscription: Subscription): boolean {
+    if (subscription.closed) return false;
+    if (
+      subscription.expiresAt !== null &&
+      Date.now() > subscription.expiresAt
+    ) {
+      this.drop(subscription);
+      return false;
+    }
+    return true;
+  }
+
+  private drop(subscription: Subscription): void {
+    subscription.closed = true;
+    this.subscriptions.delete(subscription.key);
+  }
+
+  /** Deliver one event, trying again after each retryable failure. */
+  private async deliver(
+    subscription: Subscription,
+    event: StoredFixtureEvent
+  ): Promise<void> {
+    const webhookId = `msg_${randomBytes(18).toString("base64url")}`;
+    const { position, ...occurrence } = event;
+    const delays = this.options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+    for (let attempt = 0; this.live(subscription); attempt += 1) {
+      // The cursor is this event's own position only once nothing before it
+      // is still in flight; until then it is the watermark.
+      const safe =
+        subscription.watermark === position - 1
+          ? position
+          : subscription.watermark;
+      const outcome = await this.post(
+        subscription,
+        webhookId,
+        JSON.stringify({ ...occurrence, cursor: this.events.cursorAt(safe) })
+      );
+      const now = new Date().toISOString();
+      if (
+        outcome.status !== undefined &&
+        outcome.status >= 200 &&
+        outcome.status < 300
+      ) {
+        subscription.lastDeliveryAt = now;
+        subscription.lastError = null;
+        subscription.failedSince = null;
+        break;
+      }
+      subscription.lastError =
+        outcome.status === undefined
+          ? outcome.category
+          : statusCategory(outcome.status);
+      subscription.failedSince ??= now;
+      // 410 and 413 are final for this delivery; the subscription lives on.
+      const final = outcome.status === 410 || outcome.status === 413;
+      const wait = delays[attempt];
+      if (final || wait === undefined) break;
+      await new Promise<void>((resolve) => this.after(wait, resolve));
+    }
+    this.settle(subscription, position);
+  }
+
+  /** Called for every published event. */
+  publish(event: StoredFixtureEvent): void {
+    for (const subscription of [...this.subscriptions.values()]) {
+      if (!this.live(subscription)) continue;
+      if (event.position <= subscription.watermark) continue;
+      void this.deliver(subscription, event);
+    }
+  }
+
+  async subscribe(raw: unknown) {
+    const principal = this.requirePrincipal();
+    const parsed = subscribeParams.safeParse(raw);
+    if (!parsed.success) {
+      failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
+    }
+    const { name, delivery, cursor, maxAgeMs, ttlMs } = parsed.data;
+    const args = parsed.data.arguments ?? {};
+    this.events.checkTarget(name, args);
+    if (!isHttpsUrl(delivery.url) || !isWebhookSecret(delivery.secret)) {
+      failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
+    }
+    const key = JSON.stringify([principal, delivery.url, name, args]);
+    const existing = this.subscriptions.get(key);
+    const refresh = existing !== undefined && this.live(existing);
+    const start = refresh
+      ? { from: existing.watermark, truncated: false }
+      : this.events.startFor(cursor, maxAgeMs);
+    const subscription: Subscription = refresh
+      ? existing
+      : {
+          id: `sub_${createHash("sha256").update(key).digest("hex").slice(0, 16)}`,
+          key,
+          url: delivery.url,
+          secrets: [delivery.secret],
+          expiresAt: null,
+          watermark: start.from,
+          settled: new Set(),
+          lastDeliveryAt: null,
+          lastError: null,
+          failedSince: null,
+          closed: false,
+        };
+    if (refresh && subscription.secrets[0] !== delivery.secret) {
+      // Sign with both secrets for a short while, then only the new one.
+      subscription.secrets = [delivery.secret, subscription.secrets[0]!];
+      this.after(ROTATION_GRACE_MS, () => {
+        subscription.secrets = subscription.secrets.slice(0, 1);
+      });
+    }
+    await this.verify(principal, subscription);
+
+    // No expiry only when the client asked for it with `ttlMs: null`.
+    subscription.expiresAt =
+      ttlMs === null
+        ? null
+        : Date.now() +
+          Math.min(MAX_TTL_MS, Math.max(MIN_TTL_MS, ttlMs ?? DEFAULT_TTL_MS));
+    if (!refresh) {
+      this.subscriptions.set(key, subscription);
+      for (const event of this.events.eventsAfter(start.from)) {
+        void this.deliver(subscription, event);
+      }
+    }
+    return {
+      resultType: "complete",
+      id: subscription.id,
+      refreshBefore:
+        subscription.expiresAt === null
+          ? null
+          : new Date(subscription.expiresAt).toISOString(),
+      cursor: this.events.cursorAt(subscription.watermark),
+      truncated: start.truncated,
+      ...(refresh
+        ? {
+            deliveryStatus: {
+              active: true,
+              lastDeliveryAt: subscription.lastDeliveryAt,
+              lastError: subscription.lastError,
+              ...(subscription.failedSince
+                ? { failedSince: subscription.failedSince }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
+  unsubscribe(raw: unknown) {
+    const principal = this.requirePrincipal();
+    const parsed = unsubscribeParams.safeParse(raw);
+    if (!parsed.success) {
+      failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
+    }
+    const { name, delivery } = parsed.data;
+    const key = JSON.stringify([
+      principal,
+      delivery.url,
+      name,
+      parsed.data.arguments ?? {},
+    ]);
+    const subscription = this.subscriptions.get(key);
+    if (!subscription || !this.live(subscription)) {
+      failFixtureRequest(FIXTURE_ERROR_CODES.NotFound, "NotFound", {
+        kind: "subscription",
+      });
+    }
+    this.drop(subscription);
+    return { resultType: "complete" };
+  }
+
+  /** Drop every subscription and cancel every pending retry. */
+  close(): void {
+    for (const subscription of this.subscriptions.values()) {
+      subscription.closed = true;
+    }
+    this.subscriptions.clear();
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers.clear();
+  }
+}

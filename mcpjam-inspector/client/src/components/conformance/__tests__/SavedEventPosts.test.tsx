@@ -5,7 +5,7 @@ import { defaultModeDraft } from "../events-conformance-draft";
 import { EventsModeTriggerFields } from "../EventsModeTriggerFields";
 import { savedPostUrl } from "@/shared/conformance-events-input";
 
-const id = "events-poll-delivery";
+const id = "events-3";
 const saved = { checkId: id, version: "old", hasBody: true };
 const draft = defaultModeDraft(
   true,
@@ -19,7 +19,7 @@ it("shows only masks and offers replacement and deletion", () => {
   render(
     <EventsModeTriggerFields
       draft={draft}
-      mode="poll"
+      label="Poll"
       serverTools={[]}
       onChange={onChange}
       post={{ saved, loading: false, remove }}

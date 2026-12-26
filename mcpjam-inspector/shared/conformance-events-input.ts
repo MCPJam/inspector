@@ -3,7 +3,7 @@
  * Hosted POST details use the credential store. Headers are run-only.
  */
 
-import { EVENTS_CHECK_CATALOG } from "@mcpjam/sdk/browser";
+import { EVENTS_CHECK_CATALOG, EVENTS_RULE_CHECK_CATALOG } from "@mcpjam/sdk/browser";
 
 // The SDK expects a URL. A reserved .invalid host keeps credentials out of
 // action previews and reports. Only the hosted POST transport resolves it.
@@ -14,7 +14,9 @@ export function savedPostUrl(checkId: string, version: string) {
 
 // These two probes supply their own deliberately invalid destinations.
 export function needsEventsReceiver(checkIds: readonly string[]): boolean {
-  return EVENTS_CHECK_CATALOG.some(({ id, mode }) =>
+  const wanted = (check: { id: string; usesReceiver: boolean }) =>
+    check.usesReceiver && checkIds.includes(check.id);
+  return EVENTS_RULE_CHECK_CATALOG.some(wanted) || EVENTS_CHECK_CATALOG.some(({ id, mode }) =>
     mode === "webhook" &&
     id !== "events-subscribe-rejects-http-callback" &&
     id !== "events-private-callback-rejected" &&
