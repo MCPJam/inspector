@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { track } from "@/lib/analytics";
 import { ToolsTab } from "../ToolsTab";
 import { ProjectScopedToolsTab } from "../tools/ProjectScopedToolsTab";
 import { WebApiError } from "@/lib/apis/web/base";
@@ -178,6 +179,27 @@ vi.mock("../ui/resizable", () => ({
 vi.mock("../logger-view", () => ({
   LoggerView: () => <div data-testid="logger-view">Logger</div>,
 }));
+
+function toolRequests() {
+  return vi
+    .mocked(track)
+    .mock.calls.filter(([event]) => event.startsWith("tool_request_"));
+}
+
+function expectToolRequest(outcome: string, reason: string) {
+  expect(toolRequests()).toEqual([
+    ["tool_request_started", { location: "tools_tab" }],
+    [
+      "tool_request_outcome",
+      {
+        location: "tools_tab",
+        outcome,
+        reason,
+        duration_ms: expect.any(Number),
+      },
+    ],
+  ]);
+}
 
 describe("ToolsTab", () => {
   const createServerConfig = (
@@ -827,6 +849,7 @@ describe("ToolsTab", () => {
       screen.getAllByText("Recovered terminal tool failure"),
     ).toHaveLength(1);
     expect(screen.queryByText("network down")).toBeNull();
+    expectToolRequest("pending", "elicitation");
     expect(answer).toHaveValue("July 2");
     expect(screen.getByTestId("elicitation-close")).toBeInTheDocument();
     expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
@@ -2516,6 +2539,40 @@ describe("ToolsTab", () => {
           undefined
         );
       });
+      await waitFor(() => expectToolRequest("finished", "none"));
+    });
+
+    it("starts on Run and counts an MCP error result as failed when it arrives", async () => {
+      const reply = deferred<{
+        status: "completed";
+        result: { isError: true; content: { type: "text"; text: string }[] };
+      }>();
+      mockListTools.mockResolvedValue({
+        tools: [{ name: "private-tool", inputSchema: { type: "object" } }],
+      });
+      mockExecuteToolApi.mockReturnValueOnce(reply.promise);
+      render(
+        <ToolsTab
+          serverConfig={createServerConfig()}
+          serverName="private-server"
+        />,
+      );
+      fireEvent.click(await screen.findByText("private-tool"));
+      fireEvent.click(await screen.findByRole("button", { name: /^run/i }));
+      expect(mockExecuteToolApi).toHaveBeenCalledOnce();
+      expect(toolRequests()).toEqual([
+        ["tool_request_started", { location: "tools_tab" }],
+      ]);
+      await act(async () => {
+        reply.resolve({
+          status: "completed",
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "private error" }],
+          },
+        });
+      });
+      expectToolRequest("failed", "tool_error");
     });
 
     it("drives the step-up resolver on a 403 insufficient_scope challenge", async () => {
@@ -2580,6 +2637,7 @@ describe("ToolsTab", () => {
           })
         );
       });
+      expectToolRequest("failed", "sign_in");
     });
 
     it("resets the step-up counter after a successful tool call", async () => {
@@ -2682,6 +2740,7 @@ describe("ToolsTab", () => {
           operation: "task-tool",
         });
       });
+      expectToolRequest("pending", "task");
     });
 
     it("dedupes concurrent step-ups: only one runs per server while in flight", async () => {
@@ -2955,6 +3014,7 @@ describe("ToolsTab", () => {
       });
       // ...and nothing was executed.
       expect(mockExecuteToolApi).not.toHaveBeenCalled();
+      expect(toolRequests()).toEqual([]);
     });
 
     it("re-enables when the host allows tasks", async () => {
@@ -3139,6 +3199,7 @@ describe("ToolsTab", () => {
       await waitFor(() => {
         expect(mockExecuteToolApi).toHaveBeenCalled();
       });
+      await waitFor(() => expectToolRequest("failed", "exception"));
     });
   });
 

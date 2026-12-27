@@ -71,6 +71,31 @@ export function strictLogError(error: unknown): string {
   }
 }
 
+// Match static fragments in order. Never interpolate values back into the row.
+// Ambiguous matches stay unknown, and no input can trigger regex backtracking.
+function templateMessage(message: string): string | undefined {
+  let match: string | undefined;
+  for (const parts of catalog.logTemplates) {
+    const prefix = parts[0];
+    const suffix = parts[parts.length - 1];
+    if (!message.startsWith(prefix) || !message.endsWith(suffix)) continue;
+    let offset = prefix.length;
+    const end = message.length - suffix.length;
+    for (let i = 1; i < parts.length - 1; i++) {
+      const index = message.indexOf(parts[i], offset);
+      if (index === -1) {
+        offset = end + 1;
+        break;
+      }
+      offset = index + parts[i].length;
+    }
+    if (offset > end) continue;
+    if (match) return undefined;
+    match = parts.join("{}");
+  }
+  return match;
+}
+
 /** Legacy callsites keep code-owned prefixes; their free text is never emitted. */
 export function buildLegacyLogRow(
   message: string,
@@ -91,9 +116,11 @@ export function buildLegacyLogRow(
     ),
   );
   const row = buildStrictLogRow(event, untrusted, {}, error);
-  if (event === "log.unknown" && messages.has(message)) {
-    row.event = `log.${sha256Hex(message).slice(0, 16)}`;
-    row.message = message;
+  if (event !== "log.unknown") return row;
+  const label = messages.has(message) ? message : templateMessage(message);
+  if (label) {
+    row.event = `log.${sha256Hex(label).slice(0, 16)}`;
+    row.message = label;
     row.fingerprint = `${row.event}:${row.route}:${row.errorClass ?? "none"}`;
   }
   return row;

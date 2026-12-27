@@ -1,10 +1,14 @@
 import {
+  JSONParseError,
+  TypeValidationError,
   getToolName,
   isToolUIPart,
   type ChatTransport,
   type UIMessage,
   type UIMessageChunk,
 } from "ai";
+import type { startChatRequest } from "./request-outcomes";
+import { composeAbortSignals } from "./compose-abort-signals";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import {
   probeSerializedSize,
@@ -54,11 +58,24 @@ function isDaemonPageTool(name: string): boolean {
   return name.startsWith("webmcp_") || name === "browser_webmcp_invoke";
 }
 
+// The SDK forwards the send's signal to fetch after policy, body and header
+// checks. A fresh signal per send keeps overlapping turns independent even
+// when the caller shares a cancellation source.
+const pendingDispatch = new WeakMap<AbortSignal, () => void>();
+
+export function markChatDispatch(signal?: AbortSignal | null) {
+  if (!signal) return;
+  const start = pendingDispatch.get(signal);
+  pendingDispatch.delete(signal);
+  start?.();
+}
+
 /** Observe the live transport, so opening history or clearing logs cannot replay calls.
  * Client-fulfilled page aliases are recorded at their dispatch site instead.
  */
 export function withWebMcpTraffic(
   transport: ChatTransport<UIMessage>,
+  startRequest?: typeof startChatRequest,
 ): ChatTransport<UIMessage> {
   const calls = new Map<
     string,
@@ -69,10 +86,25 @@ export function withWebMcpTraffic(
     calls.set(id, { name });
     if (calls.size > 1000) calls.delete(calls.keys().next().value!);
   }
-  function observe(stream: ReadableStream<UIMessageChunk>) {
-    return stream.pipeThrough(
-      new TransformStream<UIMessageChunk, UIMessageChunk>({
+  function observe(
+    stream: ReadableStream<UIMessageChunk>,
+    finish?: ReturnType<typeof startChatRequest>,
+    signal?: AbortSignal,
+    dispose?: () => void,
+  ) {
+    let aborted = false;
+    let failed = false;
+    let finished = false;
+    let finishReason: string | undefined;
+    const observer = new TransformStream<UIMessageChunk, UIMessageChunk>(
+      {
         transform(chunk, controller) {
+          if (chunk.type === "abort") aborted = true;
+          if (chunk.type === "error") failed = true;
+          if (chunk.type === "finish") {
+            finished = true;
+            finishReason = chunk.finishReason;
+          }
           if (
             chunk.type === "tool-input-start" ||
             chunk.type === "tool-input-available" ||
@@ -125,8 +157,29 @@ export function withWebMcpTraffic(
           }
           controller.enqueue(chunk);
         },
-      }),
+      },
     );
+    // Observe the existing pipe. It propagates cancellation and errors to
+    // both streams, even when the consumer stops before a finish chunk.
+    const settle = (disconnected: boolean) => {
+      dispose?.();
+      finish?.({
+        isAbort: aborted || signal?.aborted === true,
+        isDisconnect: (disconnected || !finished) && !failed,
+        isError: failed,
+        streamed: true,
+        finishReason,
+      });
+    };
+    void stream.pipeTo(observer.writable).then(
+      () => settle(false),
+      (error: unknown) => {
+        if (JSONParseError.isInstance(error) || TypeValidationError.isInstance(error))
+          failed = true;
+        settle(true);
+      },
+    );
+    return observer.readable;
   }
   return {
     async sendMessages(options) {
@@ -136,7 +189,46 @@ export function withWebMcpTraffic(
           if (isToolUIPart(part)) remember(part.toolCallId, getToolName(part));
         }
       }
-      return observe(await transport.sendMessages(options));
+      let finish: ReturnType<typeof startChatRequest> | undefined;
+      const linked = startRequest
+        ? composeAbortSignals(options.abortSignal ? [options.abortSignal, new AbortController().signal] : [])
+        : undefined;
+      const signal = linked?.signal;
+      if (signal && startRequest) {
+        pendingDispatch.set(signal, () => {
+          finish = startRequest();
+        });
+      }
+      try {
+        return observe(
+          await transport.sendMessages(
+            signal ? { ...options, abortSignal: signal } : options,
+          ),
+          finish,
+          options.abortSignal,
+          linked?.dispose,
+        );
+      } catch (error) {
+        linked?.dispose();
+        // Avoid invoking application-defined accessors on a rejected request.
+        const status = error instanceof Error
+          ? Object.getOwnPropertyDescriptor(error, "statusCode")?.value
+          : undefined;
+        finish?.(
+          {
+            isAbort: options.abortSignal?.aborted === true ||
+              (error instanceof DOMException && error.name === "AbortError") ||
+              (error instanceof Error &&
+                Object.getOwnPropertyDescriptor(error, "name")?.value === "AbortError"),
+            isError: true,
+            isDisconnect: false,
+          },
+          typeof status === "number" ? status : undefined,
+        );
+        throw error;
+      } finally {
+        if (signal) pendingDispatch.delete(signal);
+      }
     },
     async reconnectToStream(options) {
       const stream = await transport.reconnectToStream(options);

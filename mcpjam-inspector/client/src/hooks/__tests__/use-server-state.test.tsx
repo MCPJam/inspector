@@ -2201,6 +2201,7 @@ describe("useServerState OAuth callback failures", () => {
     await waitFor(() => {
       expect(dispatch).toHaveBeenCalledWith({
         type: "CONNECT_FAILURE",
+        failureStep: "sign_in",
         name: "demo-server",
         error: "access_denied: User denied access",
         normalized: expect.objectContaining({ slug: expect.any(String) }),
@@ -2251,6 +2252,7 @@ describe("useServerState OAuth callback failures", () => {
     await waitFor(() => {
       expect(dispatch).toHaveBeenCalledWith({
         type: "CONNECT_FAILURE",
+        failureStep: "sign_in",
         name: "demo-server",
         error: "Token exchange failed",
         normalized: expect.objectContaining({ slug: expect.any(String) }),
@@ -3448,6 +3450,32 @@ describe("useServerState OAuth callback failures", () => {
     }
   );
 
+  it("records sign-in as the failed step when a mock asks to authorize during reconnect", async () => {
+    const { ensureAuthorizedForReconnect } = await import("@/state/oauth-orchestrator");
+    const appState = createAppState();
+    const serverConfig = { url: "https://mock.mcpjam.invalid/example" };
+    for (const servers of [appState.servers, appState.projects.default.servers]) {
+      servers["demo-server"].config = serverConfig;
+      servers["demo-server"].useOAuth = false;
+    }
+    vi.mocked(ensureAuthorizedForReconnect)
+      .mockResolvedValueOnce({ kind: "ready", serverConfig })
+      .mockResolvedValueOnce({ kind: "error", error: "Sign-in failed" });
+    reconnectServerMock.mockResolvedValueOnce({
+      success: false,
+      oauthRequired: true,
+      oauthServerUrl: "https://example.test/mock",
+    });
+    const { result } = renderUseServerState(vi.fn(), appState);
+    await act(async () => {
+      await result.current.handleReconnect("demo-server");
+    });
+    expect(analyticsTrackMock).toHaveBeenCalledWith(
+      "server_connect_outcome",
+      expect.objectContaining({ outcome: "failure", failure_step: "sign_in" }),
+    );
+  });
+
   it("reports superseded when a stale reconnect ends in reauth_required", async () => {
     // The first-run recovery reconnect runs non-interactively, which is what
     // yields reauth_required. If a newer op took the server meanwhile, the
@@ -4201,6 +4229,7 @@ describe("useServerState OAuth callback failures", () => {
     expect(initiateOAuthMock).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledWith({
       type: "CONNECT_FAILURE",
+      failureStep: "sign_in",
       name: "demo-server",
       error: "cleanup failed",
       normalized: expect.objectContaining({ slug: expect.any(String) }),

@@ -37,6 +37,10 @@ export const ANALYTICS_EVENTS = {
   // One-time feature callouts (FeatureSpotlight); action is shown | closed.
   feature_spotlight_engagement: { source: "client" },
   // --- Chat (paired: client event + server twin) ---
+  chat_request_started: { source: "client" },
+  chat_request_outcome: { source: "client" },
+  tool_request_started: { source: "client" },
+  tool_request_outcome: { source: "client" },
   send_message: { source: "client" },
   send_message_server: { source: "server" },
   // Client-only by design: the twin is deliberately absent. A rewind re-sends
@@ -603,8 +607,8 @@ export const ANALYTICS_EVENTS = {
   // How a connect, reconnect or OAuth completion ended — one per attempt, from
   // `lib/connect-outcome-telemetry.ts`. Props: outcome (success | failure |
   // timeout | cancelled), flow (connect | reconnect | background), hosted,
-  // transport, error_slug?, http_status?, duration_ms?. Never a server
-  // name, URL or error text.
+  // transport, duration_ms?, error_slug?, error_type?, failure_step?,
+  // http_status? (upstream), inspector_http_status?. No server name, URL or text.
   server_connect_outcome: { source: "client" },
   server_detail_modal_closed: { source: "client" },
   server_detail_modal_connect_clicked: { source: "client" },

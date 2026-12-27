@@ -1,3 +1,4 @@
+import { withConnectFailure } from "./connect-failure.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
   hasDirectAccount,
@@ -2150,6 +2151,9 @@ async function executeLocalServerConnectAttempt(
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof WebRouteError) {
+      const normalized =
+        error.normalized ?? describeError(error, { surface: "mcpServer" });
+      error.normalized = withConnectFailure(normalized, error, "setup");
       return respondWithLocalRouteError(c, error);
     }
     logger.error("Error resolving server config", error, { serverId });
@@ -2158,7 +2162,11 @@ async function executeLocalServerConnectAttempt(
         success: false,
         error: "Failed to resolve server config",
         details: error instanceof Error ? error.message : "Unknown error",
-        normalized: describeError(error, { surface: "mcpServer" }),
+        normalized: withConnectFailure(
+          describeError(error, { surface: "mcpServer" }),
+          error,
+          "setup",
+        ),
       },
       500
     );
@@ -2315,7 +2323,11 @@ async function executeLocalServerConnectAttempt(
         error: failureMessage,
         serverName: serverDisplayName,
         details: failureMessage,
-        normalized: describeError(error, { surface: "mcpServer" }),
+        normalized: withConnectFailure(
+          describeError(error, { surface: "mcpServer" }),
+          error,
+          "connect",
+        ),
       },
       500
     );

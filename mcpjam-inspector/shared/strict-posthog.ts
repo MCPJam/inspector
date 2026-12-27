@@ -1,6 +1,14 @@
+import {
+  CONNECT_ERROR_SLUGS,
+  CONNECT_ERROR_TYPES,
+  CONNECT_FAILURE_STEPS,
+  CONNECT_OUTCOMES,
+  httpStatus,
+} from "./connect-failure";
+import type { ClientAnalyticsEventName } from "./analytics-events";
 import { admissionReasons } from "./admission-reasons";
 import { version } from "../package.json";
-import { POSTHOG_PROJECT_KEY } from "./posthog-project";
+import { POSTHOG_PROJECT_KEY, STRICT_COUNT_MAX } from "./posthog-project";
 import { APP_LOAD_STALL_CODES } from "./app-load-stall";
 import {
   EXTENSION_OPERATION_ERROR_CODES,
@@ -22,10 +30,9 @@ import {
   BILLING_LIMIT_KINDS,
 } from "./billing-error-event";
 
-export const TELEMETRY_POLICY_HEADER = "x-mcpjam-telemetry-policy";
-
 /** A closed catalog, not a sanitizer: unlisted events and properties do not leave. */
-type Rule = readonly string[] | "count" | "boolean";
+type Rule = readonly string[] | "count" | "boolean" | "http_status";
+const PLATFORMS = ["web", "npm", "docker", "mac", "win", "electron"] as const;
 const GITHUB_STAR_PROMPT = {
   location: ["header"],
   trigger: ["conformance", "oauth", "xaa"],
@@ -36,10 +43,12 @@ const AUTO_OAUTH_PROMPT = {
   location: ["auto_oauth_authorization_dialog"],
 } as const satisfies Record<string, Rule>;
 
-/** The largest value a `"count"` field keeps; anything above it is dropped. */
-export const STRICT_COUNT_MAX = 1_000_000;
-
-const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
+// A new client outcome needs a strict schema or desktop counts silently vanish.
+type OutcomeEvent = Extract<ClientAnalyticsEventName, `${string}_outcome`>;
+type EventRules = Readonly<Record<string, Rule>>;
+const CATALOG: Readonly<
+  Record<string, EventRules> & Record<OutcomeEvent, EventRules>
+> = {
   app_admission_recovery: {
     outcome: ["attempt", "approved", "denied", "timeout", "retry", "unavailable"],
   },
@@ -67,7 +76,7 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   app_launched: {
     location: ["app"],
     is_authenticated: "boolean",
-    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
     // Measures how long the content grant takes, to tune the launch timeout.
     launch_trigger: ["immediate", "grant", "timeout", "hidden"],
@@ -78,16 +87,56 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   // exists: one per page load, and one when the recovery card appears.
   app_startup_started: {
     location: ["app"],
-    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
   },
   app_startup_blocked: {
     location: ["app"],
-    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
     stage: APP_LOAD_STALL_CODES,
     trigger: ["failure", "deadline"],
     elapsed_ms: "count",
+  },
+  connecting_server: {
+    platform: PLATFORMS,
+    location: [
+      "active_server_selector",
+      "json_import_modal",
+      "playground_tools_rail",
+      "servers_tab",
+    ],
+  },
+  server_connect_outcome: {
+    platform: PLATFORMS,
+    outcome: CONNECT_OUTCOMES,
+    flow: ["connect", "reconnect", "background"],
+    hosted: "boolean",
+    transport: ["stdio", "http"],
+    duration_ms: "count",
+    error_slug: CONNECT_ERROR_SLUGS,
+    failure_step: CONNECT_FAILURE_STEPS,
+    error_type: CONNECT_ERROR_TYPES,
+    http_status: "http_status",
+    inspector_http_status: "http_status",
+  },
+  chat_request_started: { location: ["chat_tab"], platform: PLATFORMS },
+  tool_request_started: { location: ["tools_tab"], platform: PLATFORMS },
+  chat_request_outcome: {
+    location: ["chat_tab"],
+    platform: PLATFORMS,
+    outcome: ["finished", "stopped", "failed"],
+    reason: ["none", "aborted", "disconnect", "http", "network", "stream"],
+    duration_ms: "count",
+    http_status: "http_status",
+  },
+  tool_request_outcome: {
+    http_status: "http_status",
+    location: ["tools_tab"],
+    platform: PLATFORMS,
+    outcome: ["finished", "pending", "failed"],
+    reason: ["none", "exception", "task", "elicitation", "sign_in", "tool_error", "request_error"],
+    duration_ms: "count",
   },
   send_message: {
     location: ["chat_tab", "ui_playground"],
@@ -170,6 +219,10 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
 
 /** Counted signals whose listed properties must all be present and valid. */
 const REQUIRED_PROPERTY_EVENTS: ReadonlySet<string> = new Set([
+  "chat_request_started",
+  "chat_request_outcome",
+  "tool_request_started",
+  "tool_request_outcome",
   "extension_launch_completed",
   "extension_operation_completed",
   "local_webhook_receiver_selected",
@@ -231,7 +284,10 @@ export function rebuildStrictPostHogEvent(
   };
   for (const [key, rule] of Object.entries(CATALOG[event.event])) {
     const candidate = source[key];
-    if (rule === "count") {
+    if (rule === "http_status") {
+      const status = httpStatus(candidate);
+      if (status !== undefined) properties[key] = status;
+    } else if (rule === "count") {
       if (
         typeof candidate === "number" &&
         Number.isInteger(candidate) &&
@@ -245,6 +301,14 @@ export function rebuildStrictPostHogEvent(
       properties[key] = candidate;
     }
   }
+  // Background failures can lack a transport, and only timed attempts have
+  // durations. Require just the dimensions that define each count.
+  if (event.event === "connecting_server" && !properties.location) return null;
+  if (
+    event.event === "server_connect_outcome" &&
+    (!properties.outcome || !properties.flow)
+  )
+    return null;
   if (
     caniuse &&
     (event.event === "$pageview" || event.event === "host_catalog_degraded")
