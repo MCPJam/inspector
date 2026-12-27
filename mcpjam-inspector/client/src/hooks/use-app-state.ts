@@ -765,8 +765,7 @@ export function useAppState({
       type: "CLEAR_RUNTIME_STATE",
       projectClosed:
         previousScope.projectId !== nextScope.projectId &&
-        previousScope.projectId !== "none" &&
-        nextScope.projectId !== "none",
+        previousScope.projectId !== "none",
     });
   }, [
     activeOrganizationId,

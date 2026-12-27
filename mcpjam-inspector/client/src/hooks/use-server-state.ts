@@ -1016,9 +1016,7 @@ export function useServerState({
   const localProjectIdRef = useRef(localProjectId);
   localProjectIdRef.current = localProjectId;
   const isOpenProjectKnown =
-    !isAuthLoading &&
-    (!isAuthenticated ||
-      (!isLoadingProjects && effectiveActiveProjectId !== "none"));
+    !isAuthLoading && (!isAuthenticated || !isLoadingProjects);
   const openProjectRef = useOpenProjectRef(
     isOpenProjectKnown ? effectiveActiveProjectId : null,
   );
@@ -5919,24 +5917,6 @@ export function useServerState({
     // server-delete mutation. No localStorage cleanup needed.
   }, []);
 
-  const removeServerFromStateAndCloud = useCallback(
-    async (serverName: string) => {
-      cleanupServerLocalArtifacts(serverName);
-      dispatch({
-        type: "REMOVE_SERVER",
-        name: serverName,
-        projectId: localProjectId,
-      });
-      await removeServerFromConvex(serverName);
-    },
-    [
-      cleanupServerLocalArtifacts,
-      dispatch,
-      localProjectId,
-      removeServerFromConvex,
-    ],
-  );
-
   const handleRemoveServer = useCallback(
     async (serverName: string, options?: { removeFromCloud?: boolean }) => {
       logger.info("Removing server", { serverName });
@@ -5949,16 +5929,17 @@ export function useServerState({
           getOpToken(serverName),
         );
       }
+      // OAuth storage is keyed by name. After the await another project
+      // could already have started signing in to its own server of that name.
+      cleanupServerLocalArtifacts(serverName);
       await handleDisconnect(serverName);
-      if (options?.removeFromCloud === false) {
-        cleanupServerLocalArtifacts(serverName);
-        dispatch({
-          type: "REMOVE_SERVER",
-          name: serverName,
-          projectId: localProjectId,
-        });
-      } else {
-        await removeServerFromStateAndCloud(serverName);
+      dispatch({
+        type: "REMOVE_SERVER",
+        name: serverName,
+        projectId: localProjectId,
+      });
+      if (options?.removeFromCloud !== false) {
+        await removeServerFromConvex(serverName);
       }
     },
     [
@@ -5968,7 +5949,7 @@ export function useServerState({
       cleanupServerLocalArtifacts,
       dispatch,
       localProjectId,
-      removeServerFromStateAndCloud,
+      removeServerFromConvex,
       signInServer,
     ],
   );

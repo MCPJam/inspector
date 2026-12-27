@@ -12,7 +12,10 @@ type OpenProject = { projectId: string | null };
 export function useOpenProjectRef(
   projectId: string | null,
 ): RefObject<OpenProject> {
-  const ref = useRef<OpenProject>({ projectId });
+  const ref = useRef<OpenProject>({ projectId: null });
+  // An empty list at startup has no previous project. Later, "none"
+  // closes the previous project and invalidates its outstanding replies.
+  if (projectId === "none" && ref.current.projectId === null) return ref;
   if (projectId !== null && projectId !== ref.current.projectId) {
     if (ref.current.projectId === null) ref.current.projectId = projectId;
     else ref.current = { projectId };

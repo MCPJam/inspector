@@ -508,7 +508,7 @@ describe("useAppState active organization recovery", () => {
     expect(disconnectAllRuntimeServersMock).not.toHaveBeenCalled();
   });
 
-  it("starts a signed-in user's next project without the last one's servers", async () => {
+  it.each(["direct", "via none"])("clears old servers (%s)", async (route) => {
     let state: AppState | undefined;
     let dispatch: Dispatch<AppAction> | undefined;
     useServerStateMock.mockImplementation(
@@ -542,6 +542,10 @@ describe("useAppState active organization recovery", () => {
       }),
     );
 
+    if (route === "via none") {
+      projectStateValue.effectiveActiveProjectId = "none";
+      rerender(hookProps);
+    }
     projectStateValue.effectiveActiveProjectId = "project-2";
     rerender(hookProps);
     await waitFor(() => expect(state?.servers).toEqual({}));

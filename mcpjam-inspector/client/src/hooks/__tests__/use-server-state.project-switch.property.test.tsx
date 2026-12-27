@@ -8,6 +8,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import { deferred } from "@mcpjam/testing/unit";
 import { checkProperty, type Draw } from "@mcpjam/testing/property";
 import type { AppState, ServerWithName } from "@/state/app-types";
 import { appReducer } from "@/state/app-reducer";
@@ -173,7 +174,7 @@ function renderSignedOut() {
  * Signed in, or a guest: projects live in the cloud, the app's own state keeps
  * one local project throughout, and a switch clears what was running.
  */
-function renderSignedIn() {
+function renderSignedIn(initiallyEmpty = false) {
   const { projects } = initialState();
   const effectiveProjects = {
     first: { ...projects.first!, sharedProjectId: "first" },
@@ -186,7 +187,9 @@ function renderSignedIn() {
       activeProjectId: "local",
       servers: {},
     }));
-    const [open, setOpen] = useState<"first" | "second" | null>(null);
+    const [open, setOpen] = useState<"first" | "second" | "none" | null>(
+      initiallyEmpty ? "none" : null,
+    );
     const actions = useServerState({
       appState,
       dispatch,
@@ -208,14 +211,22 @@ function renderSignedIn() {
     // What useAppState does when a signed-in user's project changes.
     const lastOpen = useRef(open);
     useEffect(() => {
-      const switched = lastOpen.current !== null && lastOpen.current !== open;
+      const switched =
+        lastOpen.current !== null &&
+        lastOpen.current !== "none" &&
+        lastOpen.current !== open;
       lastOpen.current = open;
       if (!switched) return;
       for (const name of Object.keys(appState.servers))
         void actions.handleDisconnect(name, { projectClosed: true });
       dispatch({ type: "CLEAR_RUNTIME_STATE", projectClosed: true });
     });
-    return { appState, actions, openSecond: () => setOpen("second") };
+    return {
+      appState,
+      actions,
+      closeProject: () => setOpen("none"),
+      openSecond: () => setOpen("second"),
+    };
   });
 }
 
@@ -225,6 +236,27 @@ const settle = (work: () => void) =>
     work();
     await new Promise((resolve) => setImmediate(resolve));
   });
+
+it.each([true, false])(
+  "keeps a status reply across an empty list only at startup (startup=%s)",
+  async (startup) => {
+    const reply = deferred<unknown>();
+    api.listServers = () => reply.promise;
+    api.getInitializationInfo = async () => ({ success: false });
+    const view = renderSignedIn(startup);
+    if (!startup) await settle(view.result.current.closeProject);
+    const config = savedServer("first").config;
+    await settle(() =>
+      reply.resolve({
+        success: true,
+        servers: [{ id: NAME, status: "connected", config }],
+      }),
+    );
+    const server = view.result.current.appState.servers[NAME];
+    if (startup) expect(server?.connectionStatus).toBe("connected");
+    else expect(server).toBeUndefined();
+  },
+);
 
 beforeEach(() => {
   localStorage.clear();
@@ -240,6 +272,7 @@ const STEPS = { signedOut: 2, signedIn: 1 };
 it("keeps what was started in one project out of a server with the same name in another", async () => {
   const report = await checkProperty(
     async (draw) => {
+      localStorage.removeItem("mcp-oauth-pending");
       const waiting = holdReplies(draw);
       const signedIn = draw.choice(1) === 1;
       if (signedIn) draw.note("signed in");
@@ -275,6 +308,7 @@ it("keeps what was started in one project out of a server with the same name in 
                     removed = true;
                     // A rename drops the old name without a cloud delete.
                     const removeFromCloud = draw.choice(1) === 0;
+                    localStorage.setItem("mcp-oauth-pending", NAME);
                     await settle(
                       () =>
                         void actions().handleRemoveServer(NAME, {
@@ -299,6 +333,8 @@ it("keeps what was started in one project out of a server with the same name in 
         if (waiting.length > 0) draw.saw("opened with replies on their way");
         if (removed && waiting.length > 0) draw.saw("opened during a removal");
 
+        if (removed && localStorage.getItem("mcp-oauth-pending") === NAME)
+          return "removal clears the first project's pending sign-in before leaving";
         await settle(() => view.result.current.openSecond());
         draw.note("user opens the second project");
 
@@ -308,8 +344,15 @@ it("keeps what was started in one project out of a server with the same name in 
           draw.note("user connects in the second project");
           await settle(() => void actions().handleReconnect(NAME));
         }
+        if (removed) {
+          localStorage.setItem("mcp-oauth-pending", NAME);
+          draw.saw("second sign-in after removal starts");
+        }
         const own = waiting.find((reply) => !late.includes(reply));
         while (waiting.length > 0) await land(draw.pick(waiting));
+
+        if (removed && localStorage.getItem("mcp-oauth-pending") !== NAME)
+          return "late removal preserves the second project's pending sign-in";
 
         // Signed in, the saved server is a cloud row, which is not modeled here.
         if (removed && !signedIn && app().projects.first!.servers[NAME])
@@ -345,6 +388,7 @@ it("keeps what was started in one project out of a server with the same name in 
     { everyCase: true, maxCases: 40_000, shrinkBudget: 300 },
   );
   expect(report.saw["opened with replies on their way"]).toBeGreaterThan(100);
+  expect(report.saw["second sign-in after removal starts"]).toBeGreaterThan(100);
   expect(report.saw["opened during a removal"]).toBeGreaterThan(100);
   expect(report.saw["connected, signed in"]).toBeGreaterThan(100);
   expect(report.saw["connected, no account"]).toBeGreaterThan(100);
