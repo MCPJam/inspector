@@ -1,3 +1,5 @@
+import { stagingHolds } from "./staging-gate.mjs";
+
 /** Match Start release's npm check. Release handles Python parity holds independently. */
 export function dailyReleaseDecision({ activeRun, unpublished, releases }) {
   if (activeRun) return { dispatch: false, reason: `Release work is already running: ${activeRun}` };
@@ -36,15 +38,7 @@ export async function checkMain(github, repo) {
     }
   }
   if (staging?.conclusion === "success") {
-    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-      ...repo, run_id: staging.id, filter: "latest", per_page: 100,
-    });
-    for (const name of ["deploy", "smoke / smoke", "smoke / e2e"]) {
-      const job = jobs.find((item) => item.name === name);
-      if (job?.conclusion !== "success") {
-        holds.push(name + " " + (job?.conclusion || job?.status || "missing") + " " + staging.html_url);
-      }
-    }
+    holds.push(...await stagingHolds(github, repo, staging));
   }
   return { sha, holds };
 }
