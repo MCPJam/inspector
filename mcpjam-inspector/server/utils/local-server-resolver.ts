@@ -2151,6 +2151,9 @@ async function executeLocalServerConnectAttempt(
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof WebRouteError) {
+      const normalized =
+        error.normalized ?? describeError(error, { surface: "mcpServer" });
+      error.normalized = withConnectFailure(normalized, error, "setup");
       return respondWithLocalRouteError(c, error);
     }
     logger.error("Error resolving server config", error, { serverId });

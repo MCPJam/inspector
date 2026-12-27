@@ -380,6 +380,22 @@ describe("connection failure diagnostics", () => {
     );
   });
 
+  it("keeps a server-reported setup refusal separate from upstream HTTP", () => {
+    const { dispatch } = setup();
+    const error = "Not a member of project";
+    const normalized = {
+      ...describeError(Object.assign(new Error(error), { status: 403 })),
+      connectFailure: { step: "setup", errorType: "error" },
+      inspectorStatus: 403,
+    };
+    dispatch({ type: "CONNECT_FAILURE", name: "srv", error, normalized });
+    expect(lastProps()).toMatchObject({
+      failure_step: "setup",
+      inspector_http_status: 403,
+    });
+    expect(lastProps()).not.toHaveProperty("http_status");
+  });
+
   it("does not record a configuration fetch as an MCP response", () => {
     const { dispatch } = setup();
     dispatch({

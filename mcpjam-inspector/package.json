@@ -109,7 +109,7 @@
     "start": "cross-env NODE_ENV=production node bin/start.js",
     "prettier-fix": "prettier --write .",
     "install:deps": "npm --prefix .. install --legacy-peer-deps",
-    "docker:build": "docker build -t mcpjam/mcp-inspector:local -f Dockerfile ..",
+    "docker:build": "docker build --build-arg MCPJAM_BUILD_SURFACE=docker -t mcpjam/mcp-inspector:local -f Dockerfile ..",
     "docker:start": "docker run -d -p 127.0.0.1:6274:6274 --name mcp-inspector --pull=never mcpjam/mcp-inspector:local",
     "docker:stop": "docker stop mcp-inspector && docker rm mcp-inspector || true",
     "docker:dev": "npm run docker:stop; npm run docker:build && npm run docker:start",

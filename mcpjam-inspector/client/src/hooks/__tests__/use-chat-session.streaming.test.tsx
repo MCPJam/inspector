@@ -362,6 +362,8 @@ it.each([
   ["HTTP refusal", "failed", "http", 503],
   ["abort", "stopped", "aborted", undefined],
   ["network failure", "failed", "network", undefined],
+  ["malformed JSON", "failed", "stream", undefined],
+  ["invalid chunk", "failed", "stream", undefined],
   ["truncated stream", "failed", "disconnect", undefined],
 ] as const)(
   "pairs one local chat request with its SDK outcome on %s",
@@ -375,6 +377,12 @@ it.each([
           throw new TypeError("private failure");
         if (scenario === "HTTP refusal")
           return new Response("private failure", { status });
+        if (scenario === "malformed JSON" || scenario === "invalid chunk") {
+          const data = scenario === "malformed JSON" ? "{" : '{"type":"private"}';
+          return new Response(`data: ${data}\n\n`, {
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        }
         const chunks: UIMessageChunk[] = [
           { type: "start", messageId: "assistant" },
           scenario === "stream error"

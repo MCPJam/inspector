@@ -1,4 +1,6 @@
 import {
+  JSONParseError,
+  TypeValidationError,
   getToolName,
   isToolUIPart,
   type ChatTransport,
@@ -155,7 +157,11 @@ export function withWebMcpTraffic(
       });
     void stream.pipeTo(observer.writable).then(
       () => settle(false),
-      () => settle(true),
+      (error: unknown) => {
+        if (JSONParseError.isInstance(error) || TypeValidationError.isInstance(error))
+          failed = true;
+        settle(true);
+      },
     );
     return observer.readable;
   }

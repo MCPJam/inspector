@@ -410,6 +410,15 @@ describe("POST /api/mcp/connect", () => {
       });
 
       expect(res.status).toBe(403);
+      expect(mcpClientManager.connectToServer).not.toHaveBeenCalled();
+      expect(await res.json()).toMatchObject({
+        success: false,
+        error: "Not a member of project",
+        normalized: {
+          rawCode: 403,
+          connectFailure: { step: "setup" },
+        },
+      });
     });
 
     it("returns 502 when Convex is unreachable", async () => {
