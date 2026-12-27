@@ -4,6 +4,8 @@ import { checkProperty, PropertyFailure, type Property } from "../property";
 
 const LOCK = "fixtures/combination-lock";
 const runs = 5_000;
+// A guided run takes a second alone and over ten beside other packages' tests.
+const timeout = 120_000;
 
 async function staysShut(): Promise<Property> {
   const { turn } = await import("./fixtures/combination-lock");
@@ -28,21 +30,27 @@ async function guided(seed: number): Promise<PropertyFailure> {
 }
 
 describe("followBranches", () => {
+  let first: Promise<PropertyFailure> | undefined;
+  /** Seed 2, run once and shared, since each guided run is slow. */
+  const seedTwo = () => (first ??= guided(2));
+
   // Runs the engine once before anything is followed, for the last test.
   beforeAll(() => checkProperty(() => {}, { runs: 1, seed: 1 }));
 
-  it("finds a bug behind several conditions that random cases miss", async () => {
-    for (const seed of [2, 6]) {
-      expect((await guided(seed)).replay, `seed ${seed}`).toEqual([
-        1, 3, 1, 14, 1, 7, 1, 11, 0,
-      ]);
+  it.each([2, 6])(
+    "finds a bug behind several conditions that random cases miss (seed %i)",
+    { timeout },
+    async (seed) => {
+      const { replay } = await (seed === 2 ? seedTwo() : guided(seed));
+      expect(replay).toEqual([1, 3, 1, 14, 1, 7, 1, 11, 0]);
       const random = await checkProperty(await staysShut(), { runs, seed });
       expect(random.cases).toBe(runs);
-    }
-  });
+    },
+  );
 
-  it("finds the same case again from the same seed", async () => {
-    expect((await guided(2)).message).toBe((await guided(2)).message);
+  it("finds the same case again from the same seed", { timeout }, async () => {
+    const { message } = await seedTwo();
+    expect((await guided(2)).message).toBe(message);
   });
 
   it("refuses to follow code that already ran, or that never runs", async () => {
