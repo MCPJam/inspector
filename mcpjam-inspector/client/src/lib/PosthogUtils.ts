@@ -419,6 +419,7 @@ export function detectPlatform() {
 
   // Check if running in Docker
   const isDocker =
+    (typeof __BUILD_SURFACE__ !== "undefined" && __BUILD_SURFACE__ === "docker") ||
     import.meta.env.VITE_DOCKER === "true" ||
     import.meta.env.VITE_RUNTIME === "docker";
 
