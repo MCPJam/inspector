@@ -653,14 +653,13 @@ describe("a clear is spelled the way the mutation accepts", () => {
 });
 
 describe("describeChange: extra tool calls", () => {
-  test("no limit reads as unlimited", () => {
-    const withCap = (maxExtraToolCalls: number | null) => ({
-      ...BASE,
-      defaultMatchOptions: { maxExtraToolCalls },
-    });
-    expect(
-      describeChange("defaultMatchOptions", withCap(0), withCap(null)),
-    ).toMatchObject({
+  test("no limit reads as unlimited, and the older off setting as none", () => {
+    const row = describeChange(
+      "defaultMatchOptions",
+      { ...BASE, defaultMatchOptions: { allowExtraToolCalls: false } },
+      { ...BASE, defaultMatchOptions: { maxExtraToolCalls: null } },
+    );
+    expect(row).toMatchObject({
       before: "at most 0 extra calls",
       after: "unlimited extra calls",
     });
