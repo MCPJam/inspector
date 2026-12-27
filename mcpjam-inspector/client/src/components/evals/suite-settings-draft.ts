@@ -813,7 +813,11 @@ function describeMatchOptions(value: EvalMatchOptions | undefined): string {
       ARGS_LABEL.get(value.argumentMatching) ?? value.argumentMatching,
     );
   if (value.maxExtraToolCalls !== undefined)
-    parts.push(`at most ${value.maxExtraToolCalls} extra calls`);
+    parts.push(
+      value.maxExtraToolCalls === null
+        ? "unlimited extra calls"
+        : `at most ${value.maxExtraToolCalls} extra calls`,
+    );
   return parts.length > 0 ? parts.join(", ") : "Inherited";
 }
 

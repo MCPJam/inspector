@@ -652,6 +652,21 @@ describe("a clear is spelled the way the mutation accepts", () => {
   });
 });
 
+describe("describeChange: extra tool calls", () => {
+  test("no limit reads as unlimited", () => {
+    const withCap = (maxExtraToolCalls: number | null) => ({
+      ...BASE,
+      defaultMatchOptions: { maxExtraToolCalls },
+    });
+    expect(
+      describeChange("defaultMatchOptions", withCap(0), withCap(null)),
+    ).toMatchObject({
+      before: "at most 0 extra calls",
+      after: "unlimited extra calls",
+    });
+  });
+});
+
 describe("describeChange — verdict policy defaults", () => {
   test("a repetitions edit reviews as the setting that moved, not as Validity", () => {
     const before: SuiteSettingsValues = {
