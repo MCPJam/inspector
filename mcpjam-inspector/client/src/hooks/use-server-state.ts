@@ -1102,6 +1102,7 @@ export function useServerState({
     getOpToken,
     nextOpToken,
     isStaleOp,
+    watchForOps,
     requestAutoOAuthAuthorization,
     publishDisconnect,
   } = useServerConnectionOperations(
@@ -2981,7 +2982,9 @@ export function useServerState({
   const fetchAndStoreInitInfo = useCallback(
     async (serverName: string) => {
       try {
+        const token = getOpToken(serverName);
         const result = await getInitializationInfo(serverName);
+        if (isStaleOp(serverName, token)) return;
         if (result.success && result.initInfo) {
           dispatch({
             type: "SET_INITIALIZATION_INFO",
@@ -2996,7 +2999,7 @@ export function useServerState({
         });
       }
     },
-    [dispatch],
+    [dispatch, getOpToken, isStaleOp],
   );
 
   /**
@@ -7424,11 +7427,14 @@ export function useServerState({
   );
 
   const syncAgentStatus = useCallback(async () => {
+    const isOutOfDate = watchForOps();
     try {
       const result = await listServers();
       if (result?.success && Array.isArray(result.servers)) {
-        const servers: AgentServerInfo[] = result.servers;
-        dispatch({ type: "SYNC_AGENT_STATUS", servers });
+        const listed: AgentServerInfo[] = result.servers;
+        const servers = listed.filter((server) => !isOutOfDate(server.id));
+        const keep = Object.keys(appStateServersRef.current).filter(isOutOfDate);
+        dispatch({ type: "SYNC_AGENT_STATUS", servers, keep });
         // The status list carries no handshake details. After a page reload
         // the browser has none either, so a server that stayed connected
         // showed no version and an empty Overview. Skip in-flight connects:
@@ -7451,7 +7457,7 @@ export function useServerState({
       });
       throw error;
     }
-  }, [logger, dispatch, fetchAndStoreInitInfo]);
+  }, [logger, dispatch, fetchAndStoreInitInfo, watchForOps]);
 
   const syncAgentStatusRef = useRef(syncAgentStatus);
   syncAgentStatusRef.current = syncAgentStatus;
