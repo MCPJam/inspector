@@ -284,7 +284,12 @@ export type AppAction =
       /** The project it was removed in, if the user may have left it since. */
       projectId?: string;
     }
-  | { type: "SYNC_AGENT_STATUS"; servers: AgentServerInfo[] }
+  | {
+      type: "SYNC_AGENT_STATUS";
+      servers: AgentServerInfo[];
+      /** Servers this list is out of date for: leave them as they are. */
+      keep?: string[];
+    }
   | { type: "SELECT_SERVER"; name: string }
   | { type: "SET_MULTI_SELECTED"; names: string[] }
   | { type: "SET_MULTI_MODE"; enabled: boolean }

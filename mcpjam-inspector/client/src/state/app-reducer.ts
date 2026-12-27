@@ -376,7 +376,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       const updated: AppState["servers"] = {};
       for (const [name, server] of Object.entries(state.servers)) {
         const inFlight = server.connectionStatus === "connecting";
-        if (inFlight) {
+        if (inFlight || action.keep?.includes(name)) {
           updated[name] = server;
           continue;
         }
