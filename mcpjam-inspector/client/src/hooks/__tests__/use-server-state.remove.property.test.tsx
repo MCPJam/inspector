@@ -34,7 +34,10 @@ vi.mock("@/contexts/db-user-ready-context", () => ({
 vi.mock("posthog-js/react", () => ({ usePostHog: () => ({ capture: noop }) }));
 vi.mock("@/lib/analytics", () => ({ track: noop }));
 vi.mock("@/state/mcp-api", () => ({
-  listServers: async () => ({ success: true, servers: [] }),
+  listServers: async () => ({
+    success: true,
+    servers: [{ id: "demo", status: "connected", config: {} }],
+  }),
   reconnectServer: () => api.connect(),
   testConnection: () => api.connect(),
   deleteServer: () => api.deleteServer(),
