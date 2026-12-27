@@ -459,3 +459,89 @@ describe("the daily reset in a tab left open", () => {
     expect(lockedAfter(61)).toBe(false);
   });
 });
+
+describe("a refusal and a balance that arrive in any order", () => {
+  const store = useMCPJamLimitDialogStore;
+  const start = store.getState();
+  afterEach(() => {
+    act(() => store.setState(start, true));
+    reply.balance = undefined;
+  });
+
+  const funded = { freeDailyCreditsRemaining: 7 };
+  const empty = { freeDailyCreditsRemaining: 0 };
+  const STEPS = [
+    "balance funded",
+    "balance empty",
+    "refused here",
+    "refused, no organization named",
+    "refused in another organization",
+    "back from checkout",
+  ] as const;
+
+  const lockFollows = (draw: Draw) => {
+    act(() => store.setState(start, true));
+    reply.byOrganization = null;
+    reply.balance = funded;
+    const view = renderHook(() => useOutOfCredits("org-here"));
+    /** Refused here since credits were last known to be back. */
+    let refused = false;
+    let sawEmpty = false;
+    try {
+      for (let at = 0; at < 4; at++) {
+        const step = draw.pick(STEPS);
+        act(() => {
+          const { notifyLimitHit, clearOutOfCreditsHit } = store.getState();
+          if (step === "balance funded") reply.balance = { ...funded };
+          if (step === "balance empty") reply.balance = { ...empty };
+          if (step === "refused here") {
+            notifyLimitHit({ organizationId: "org-here" });
+          }
+          if (step === "refused, no organization named") notifyLimitHit();
+          if (step === "refused in another organization") {
+            notifyLimitHit({ organizationId: "org-there" });
+          }
+          if (step === "back from checkout") clearOutOfCreditsHit();
+        });
+        view.rerender();
+        if (step === "balance empty") sawEmpty = true;
+        if (step.startsWith("refused") && !step.includes("another")) {
+          refused = true;
+        }
+        if (step === "back from checkout") refused = false;
+        // The balance has caught up with every refusal so far.
+        if (sawEmpty) refused = false;
+        if (step === "balance funded") sawEmpty = false;
+
+        const locked = view.result.current;
+        draw.note(`${step}, then ${locked ? "locked" : "usable"}`);
+        const isEmpty = reply.balance !== funded && sawEmpty;
+        if (isEmpty && !locked) return "an empty balance locks";
+        if (!isEmpty && refused) {
+          draw.saw("refused before the balance caught up");
+          // One slot holds the latest refusal, so another organization's
+          // refusal can take the place of this one.
+          if (step === "refused in another organization") return;
+          if (!locked) return "a refusal locks at once";
+        }
+        if (!isEmpty && !refused) {
+          if (step === "balance funded") draw.saw("credits came back");
+          if (locked) return "credits that came back unlock";
+        }
+      }
+    } finally {
+      view.unmount();
+    }
+  };
+
+  it("locks at once, and never outlasts credits that came back", async () => {
+    const report = await checkProperty(lockFollows, {
+      everyCase: true,
+      maxCases: 6 ** 4,
+    });
+    expect(report.saw["refused before the balance caught up"]).toBeGreaterThan(
+      300,
+    );
+    expect(report.saw["credits came back"]).toBeGreaterThan(200);
+  });
+});
