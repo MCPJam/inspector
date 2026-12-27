@@ -391,3 +391,35 @@ it.each(["Slack", "Discord"] as const)(
     expect((await openBrowser()(link)).signIn).toBeNull();
   },
 );
+
+/** The page shown when an outage starts after `done` steps went well. */
+async function pageInOutage(app: App, done: number) {
+  world.sessions.clear();
+  world.signedInAs = PERSON;
+  const load = openBrowser();
+  let next = await connectLink(app);
+  for (let step = 0; step < done; step++)
+    next = afterSigningIn((await load(next)).signIn!);
+  world.backendIsDown = true;
+  const page = await load(next);
+  world.backendIsDown = false;
+  return page.heading;
+}
+
+it("blames an outage, not the link, when a Slack link opens", async () => {
+  expect(await pageInOutage("Slack", 0)).toBe("MCPJam is having a moment");
+});
+
+// Expected failures until the fix lands (PP-447). Remove `.fails` with it.
+it.fails.each([
+  ["opening a Discord link", "Discord", 0],
+  ["the Slack sign-in", "Slack", 1],
+  ["the Discord sign-in", "Discord", 1],
+  ["the MCPJam sign-in, from Slack", "Slack", 2],
+  ["the MCPJam sign-in, from Discord", "Discord", 2],
+] as const)(
+  "blames an outage, not the link, during %s",
+  async (_, app, done) => {
+    expect(await pageInOutage(app, done)).toBe("MCPJam is having a moment");
+  },
+);
