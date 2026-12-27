@@ -43,7 +43,7 @@ const same = (left: unknown, right: unknown) => {
 
 describe("the browser's copy of a server's test tools", () => {
   const kept = (draw: Draw): ConformanceProbes => {
-    const logLevelOverride = draw.pick([undefined, LOG]);
+    const logLevelOverride = draw.pick([undefined, LOG, null]);
     return {
       ...(draw.choice(1) ? { tasksProbe: TASK } : {}),
       ...(logLevelOverride === undefined ? {} : { logLevelOverride }),
@@ -106,11 +106,11 @@ describe("the browser's copy of a server's test tools", () => {
           return "holds nothing else";
         if (moved && !Object.keys(want).length && window.localStorage.length)
           return "leaves no empty entry once the old picks have moved";
-        if (mine.logLevelOverride === LOG) draw.saw("set to a tool");
+        if (mine.logLevelOverride === null) draw.saw("set to no tool");
       },
       { everyCase: true, maxCases: 3_000 },
     );
-    expect(report.saw["set to a tool"]).toBeGreaterThan(100);
+    expect(report.saw["set to no tool"]).toBeGreaterThan(100);
   });
 
   it("reads only usable tools from an entry, whatever was left in it", async () => {
