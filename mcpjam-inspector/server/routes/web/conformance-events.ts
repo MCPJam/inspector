@@ -259,7 +259,10 @@ export function createEventsConformanceWebRoute(
             init?.headers ??
               (input instanceof Request ? input.headers : undefined),
           );
-          headers.set("authorization", `Bearer ${token}`);
+          // Renew a login, never add one: `events-8` sends requests without it.
+          if (headers.has("authorization")) {
+            headers.set("authorization", `Bearer ${token}`);
+          }
           return transport(input, { ...init, headers });
         };
         void runBackground(
