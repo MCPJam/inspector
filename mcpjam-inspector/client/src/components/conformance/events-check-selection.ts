@@ -21,7 +21,8 @@ export function eventsCheckSelection(
   picked: ReadonlySet<EventsRuleCheckId>,
 ) {
   const disabled = new Map<string, string>();
-  const catalog = EVENTS_RULE_CHECK_CATALOG.map(({ id, title, modes }) => {
+  const catalog = EVENTS_RULE_CHECK_CATALOG.map((check) => {
+    const { id, title, description, modes } = check;
     if (!modes.some((mode) => compatibleModes.includes(mode))) {
       disabled.set(
         id,
@@ -30,7 +31,8 @@ export function eventsCheckSelection(
           : `${modeLabels(modes)} unavailable`,
       );
     }
-    return { id, title, note: disabled.get(id) ?? modeLabels(modes) };
+    const note = disabled.get(id) ?? modeLabels(modes);
+    return { id, title, description, note };
   });
   return {
     catalog,
