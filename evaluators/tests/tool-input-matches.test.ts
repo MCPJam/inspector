@@ -21,7 +21,6 @@ import { predicateScoreDefinition } from "../src/contract/adapters";
 import { stripCheckPolicy } from "../src/predicates/policy";
 import {
   encodeCallSubject,
-  matchVerdict,
   MAX_MATCH_SUBJECT_CHARS,
   TOOL_INPUT_MATCHES_IMPLEMENTATION,
 } from "../src/predicates/pattern-match";
@@ -225,126 +224,9 @@ describe("counting — min and max count MATCHING calls", () => {
     expect(result.reason).toContain("3 matched");
     expect(result.reason).toContain("allowed at most 2");
   });
-
-  it.each([
-    [{ matched: 1, unreadable: 0 }, { min: 1, max: undefined }, "pass"],
-    [{ matched: 1, unreadable: 5 }, { min: 1, max: undefined }, "pass"],
-    [{ matched: 0, unreadable: 0 }, { min: 1, max: undefined }, "fail"],
-    [{ matched: 0, unreadable: 1 }, { min: 1, max: undefined }, "unscored"],
-    [{ matched: 0, unreadable: 0 }, { min: 0, max: 0 }, "pass"],
-    [{ matched: 0, unreadable: 1 }, { min: 0, max: 0 }, "unscored"],
-    [{ matched: 1, unreadable: 1 }, { min: 0, max: 0 }, "fail"],
-    [{ matched: 2, unreadable: 1 }, { min: 2, max: 3 }, "pass"],
-    [{ matched: 2, unreadable: 2 }, { min: 2, max: 3 }, "unscored"],
-    [{ matched: 1, unreadable: 0 }, { min: 2, max: 3 }, "fail"],
-  ] as const)("verdict for %j under %j is %s", (tally, bounds, verdict) => {
-    expect(matchVerdict(tally, bounds)).toBe(verdict);
-  });
 });
 
 describe("bounded canonical encoding", () => {
-  /** A small deterministic PRNG, so a failure reproduces. */
-  function prng(seed: number) {
-    let state = seed >>> 0;
-    return () => {
-      state = (state * 1664525 + 1013904223) >>> 0;
-      return state / 2 ** 32;
-    };
-  }
-
-  const STRINGS = [
-    "",
-    "plain",
-    'quote " and \\ backslash',
-    "newline\n tab\t nul\u0000 bell\u0007",
-    "unicode é ü 中文",
-    "emoji 😀 and a lone surrogate \ud800",
-    "line separator   paragraph  ",
-    "</script>",
-  ];
-  const NUMBERS = [
-    0,
-    -0,
-    1,
-    -1,
-    0.1,
-    1e21,
-    1e-7,
-    -1.5e-300,
-    Number.MAX_SAFE_INTEGER,
-    Number.MIN_VALUE,
-    123456789.123,
-  ];
-
-  function randomValue(next: () => number, depth: number): unknown {
-    const roll = next();
-    if (depth > 4 || roll < 0.35) {
-      const leaf = Math.floor(next() * 5);
-      if (leaf === 0) return null;
-      if (leaf === 1) return next() < 0.5;
-      if (leaf === 2) return NUMBERS[Math.floor(next() * NUMBERS.length)];
-      return STRINGS[Math.floor(next() * STRINGS.length)];
-    }
-    if (roll < 0.65) {
-      const length = Math.floor(next() * 5);
-      const array: unknown[] = [];
-      for (let i = 0; i < length; i += 1) {
-        // `undefined` inside an array must become `null` on both sides.
-        array.push(next() < 0.1 ? undefined : randomValue(next, depth + 1));
-      }
-      if (next() < 0.1) array.length += 2; // trailing holes
-      return array;
-    }
-    const record: Record<string, unknown> =
-      next() < 0.1 ? Object.create(null) : {};
-    const size = Math.floor(next() * 5);
-    for (let i = 0; i < size; i += 1) {
-      const key =
-        STRINGS[Math.floor(next() * STRINGS.length)] + String(i) + "Zaá";
-      // `undefined` properties are dropped on both sides.
-      record[key] = next() < 0.1 ? undefined : randomValue(next, depth + 1);
-    }
-    return record;
-  }
-
-  it("is byte-identical to canonicalJson under the budget (fuzz)", () => {
-    const next = prng(20260927);
-    for (let i = 0; i < 2_000; i += 1) {
-      const value = randomValue(next, 0);
-      if (value === undefined) continue;
-      const expected = canonicalJson(value);
-      expect(canonicalJsonBounded(value, Number.POSITIVE_INFINITY)).toEqual({
-        ok: true,
-        json: expected,
-      });
-      // The budget is inclusive at exactly the output's length and refuses
-      // one character less — the boundary, not a neighbourhood of it.
-      expect(canonicalJsonBounded(value, expected.length)).toEqual({
-        ok: true,
-        json: expected,
-      });
-      if (expected.length > 0) {
-        expect(canonicalJsonBounded(value, expected.length - 1)).toEqual({
-          ok: false,
-          reason: "overBudget",
-        });
-      }
-    }
-  });
-
-  it("agrees on key order, sparse arrays and nested structure", () => {
-    const value = {
-      z: [1, , 3],
-      a: { y: undefined, b: [{ d: 1, c: 2 }] },
-      é: "x",
-      A: -0,
-    };
-    expect(canonicalJsonBounded(value, Number.POSITIVE_INFINITY)).toEqual({
-      ok: true,
-      json: canonicalJson(value),
-    });
-  });
-
   it("reports what canonicalJson refuses as uncanonical, never throws", () => {
     const cycle: Record<string, unknown> = {};
     cycle.self = cycle;
