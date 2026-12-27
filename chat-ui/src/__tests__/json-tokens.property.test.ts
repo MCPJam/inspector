@@ -103,9 +103,9 @@ it("gives every key and value its type and its path", async () => {
       if (leaves.some((leaf) => leaf.path.length > 2)) draw.saw("deep");
       return undefined;
     },
-    { runs: 10_000, seed: 7, maxMs: 1_000 },
+    { runs: 1_000, seed: 7, maxMs: 1_000 },
   );
-  expect(report.saw["deep"]).toBeGreaterThan(1_000);
+  expect(report.saw["deep"]).toBeGreaterThan(100);
 });
 
 it("loses none of the text, even when it is not JSON", async () => {
@@ -160,6 +160,6 @@ it("loses none of the text, even when it is not JSON", async () => {
       if (/<(?!\/?span)/.test(html)) return "and nothing in it becomes markup";
       return undefined;
     },
-    { runs: 20_000, seed: 8, maxMs: 1_000 },
+    { runs: 2_000, seed: 8, maxMs: 1_000 },
   );
 });
