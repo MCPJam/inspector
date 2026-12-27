@@ -1723,12 +1723,13 @@ describe("waitForMcpInitialize", () => {
   it("accepts an SSE frame separated by bare CRs, after a BOM", async () => {
     // LF, CRLF and bare CR are all legal separators and a leading BOM is stripped
     // — the transport's parser accepts all of it, so a server it can drive must
-    // not read as unhealthy here.
+    // not read as unhealthy here. The comment line at the end is what lets the
+    // parser see that the CR before it is not the start of a CRLF.
     const frame = `﻿event: message\rdata: ${JSON.stringify({
       jsonrpc: "2.0",
       id: 1,
       result: INITIALIZE_RESULT,
-    })}\r\r`;
+    })}\r\r:\r`;
     const fetchImpl = vi.fn(
       async () =>
         new Response(frame, {
