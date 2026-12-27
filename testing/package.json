@@ -6,6 +6,7 @@
   "description": "Test helpers shared by MCPJam's own packages. Never published.",
   "exports": {
     "./unit": "./src/unit.ts",
+    "./files": "./src/files.ts",
     "./property": "./src/property.ts",
     "./fuzz": "./src/fuzz.ts"
   },

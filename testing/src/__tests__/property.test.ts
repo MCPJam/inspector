@@ -45,6 +45,26 @@ const archivedSurvivesDelete: Property = (draw) => {
 };
 
 describe("checkProperty", () => {
+  it("draws long lists with many, and still drops what does not matter", async () => {
+    const lengths: number[] = [];
+    await checkProperty(
+      (draw) => void lengths.push(draw.many(40, () => draw.choice(9)).length),
+      { runs: 1_000, seed: 1 },
+    );
+    expect(lengths.filter((length) => length > 20).length).toBeGreaterThan(500);
+    expect([Math.min(...lengths), Math.max(...lengths)]).toEqual([0, 40]);
+
+    const failure = await failureOf(
+      (draw) => {
+        const digits = draw.many(40, () => draw.choice(9));
+        draw.note(digits.sort().join());
+        return digits.includes(7) && digits.length > 2 ? "long" : undefined;
+      },
+      { runs: 1_000, seed: 1 },
+    );
+    expect(failure.steps).toEqual(["0,0,7"]);
+  });
+
   it("shortens a long random failure to the steps that matter", async () => {
     for (let seed = 0; seed < 50; seed++) {
       const failure = await failureOf(archivedSurvivesDelete, {

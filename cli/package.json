@@ -36,6 +36,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@mcpjam/testing": "*",
     "esbuild": "0.27.0",
     "fflate": "0.4.9",
     "@modelcontextprotocol/client": "2.3.1",

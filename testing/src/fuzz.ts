@@ -1,6 +1,6 @@
-import { BranchWatch } from "./branch-watch";
-import { Draw, type Follow } from "./property";
-import { SavedCases } from "./saved-cases";
+import { BranchWatch } from "./branch-watch.js";
+import { Draw, type Follow } from "./property.js";
+import { SavedCases } from "./saved-cases.js";
 
 /**
  * Lets `checkProperty` learn from the code it runs. A case that reaches a new
