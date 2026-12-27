@@ -156,7 +156,8 @@ export interface EventsRuleCheck<Observation = unknown> {
   usesTrigger?: boolean;
   /**
    * The event and arguments a run names for this check are ones the caller may
-   * not use. The check gets them as `offLimits`, and its `target` as usual.
+   * not use. The check gets them as `offLimits`, and its `target` as usual. It
+   * is skipped when the server would refuse them to any caller.
    */
   namesOffLimits?: boolean;
   observe(ctx: RuleContext): Promise<Observation>;

@@ -5,10 +5,12 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
+import { missingInputMessage } from "../../src/conformance-input.js";
 import { BETA_PROFILE_ID } from "../../src/events/profiles.js";
 import { startEventsConformanceReceiver } from "../../src/events-conformance/receiver.js";
 import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
 import { runEventsRuleConformance } from "../../src/events-conformance/rule-runner.js";
+import type { EventsConformanceModeTarget } from "../../src/events-conformance/types.js";
 import { FIXTURE_PRIVATE_WORKSPACE } from "../support/dual-era-events.js";
 import {
   rubricStatus,
@@ -72,7 +74,7 @@ const ROWS: Row[] = [
   ["events-9", "P1", TRUSTED, "Pass", /refused with -32602/],
   ["events-9", "F1", broken("http-url"), "Fail", /was accepted/],
   ["events-9", "F2", broken("http-url-32027"), "Fail", /-32027 instead of/],
-  ["events-10", "P1", TRUSTED, "Pass", /refused with -32024/],
+  ["events-10", "P1", TRUSTED, "Pass", /refused with -32024: Forbidden$/],
   [
     "events-10",
     "F1",
@@ -157,6 +159,127 @@ describe.concurrent("batch 2 of the Events rule checks", () => {
     });
     expect(result.checks[0]!.message).toMatch(/same as the normal one/);
     expect(rubricStatus(result.checks[0]!)).toBe("Warning");
+  });
+});
+
+describe.concurrent("events-10 and what a run names as off limits", () => {
+  /** Listed next to the fixture's own event, which knows neither. */
+  const ALSO_LISTED = [
+    {
+      name: "chat.message",
+      delivery: ["webhook"],
+      inputSchema: {
+        type: "object",
+        properties: { channel: { type: "string" } },
+        required: ["channel"],
+      },
+    },
+    { name: "build.failed", delivery: ["poll"] },
+  ];
+
+  /** `refusal` answers the off-limits request in place of the fixture. */
+  async function run(
+    offLimits: EventsConformanceModeTarget,
+    refusal?: (secret: string) => string
+  ) {
+    const subscribed: string[] = [];
+    let secret = "";
+    const baseFetch = (async (input, init) => {
+      const { id, method, params } = JSON.parse(String(init?.body ?? "{}"));
+      if (method === "events/subscribe") {
+        subscribed.push(params.name);
+        secret = params.delivery.secret;
+        if (refusal && params.name === offLimits.eventName) {
+          const error = { code: -32024, message: refusal(secret) };
+          return Response.json({ jsonrpc: "2.0", id, error });
+        }
+      }
+      const answer = await fetch(input, init);
+      if (method !== "events/list") return answer;
+      const also = ALSO_LISTED.map((type) => `${JSON.stringify(type)},`);
+      const list = (await answer.text()).replace(
+        '"events":[',
+        `"events":[${also.join("")}`
+      );
+      return new Response(list, answer);
+    }) as typeof fetch;
+    const { checks } = await runRulesOnFixture({
+      query: TRUSTED,
+      connection: { baseFetch },
+      config: {
+        checkIds: ["events-10"],
+        checkInputs: { "events-10": offLimits },
+      },
+    });
+    const check = checks[0]!;
+    return { check, status: rubricStatus(check), subscribed, secret };
+  }
+
+  it.each([
+    [
+      "a required argument is missing",
+      { eventName: "chat.message" },
+      /^Your arguments for "chat\.message" .* required property 'channel'/,
+    ],
+    [
+      "an argument has the wrong type",
+      { eventName: "fixture.changed", arguments: { workspace: 42 } },
+      /^Your arguments for "fixture\.changed" .*workspace must be string/,
+    ],
+    [
+      "the server does not allow an argument",
+      { eventName: "fixture.changed", arguments: { workspce: "private" } },
+      /^Your arguments for "fixture\.changed" .*additional properties/,
+    ],
+    [
+      "the event has no webhook delivery",
+      { eventName: "build.failed" },
+      /^"build\.failed" has no webhook delivery/,
+    ],
+  ])(
+    "is a Skip that says what to fix, and sends nothing, when %s",
+    async (_why, offLimits, message) => {
+      const { check, status, subscribed } = await run(offLimits);
+      expect(status).toBe("Skip");
+      expect(check.message).toMatch(message);
+      expect(check.details?.missingInput).toBe("eventsEvent");
+      expect(missingInputMessage(check)).toBe(check.message);
+      expect(subscribed).toEqual([]);
+    }
+  );
+
+  it("is a Skip when the run names an empty event", async () => {
+    const { check, status } = await run({ eventName: " " });
+    expect(status).toBe("Skip");
+    expect(check.message).toMatch(/nobody told the check/);
+  });
+
+  it.each([
+    ["an event that is not listed", { eventName: "fixture.chnged" }],
+    [
+      "a valid value that may be a wrong name",
+      { eventName: "chat.message", arguments: { channel: "genral" } },
+    ],
+  ])(
+    "asks for %s, and passes with the server's error",
+    async (_, offLimits) => {
+      const { check, status, subscribed } = await run(offLimits);
+      expect(subscribed).toEqual(["fixture.changed", offLimits.eventName]);
+      expect(status).toBe("Pass");
+      expect(check.message).toMatch(/refused with -32023: NotFound$/);
+    }
+  );
+
+  it("shows that error on one short line, without the signing secret", async () => {
+    const { check, secret } = await run(
+      { eventName: "chat.message", arguments: { channel: "team" } },
+      (sent) => `no:\n${sent} \u001b[31m${sent.slice(6)} ${"x".repeat(500)}`
+    );
+    expect(secret).toMatch(/^whsec_.{8}/);
+    expect(check.message).not.toContain(secret.slice(6));
+    const [, error] = check.message.split("refused with -32024: ");
+    expect(error).toMatch(/^no: whsec_<redacted> \[31mwhsec_<redacted> x+…$/);
+    expect(error).toHaveLength(201);
   });
 });
 
