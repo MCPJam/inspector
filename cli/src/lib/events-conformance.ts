@@ -333,6 +333,20 @@ function isRuleWarning(check: EventsCheckResult): boolean {
   );
 }
 
+/**
+ * A passed row needs no message, unless the check asks for what is off limits:
+ * any refusal passes it, and only the server's error tells a missing permission
+ * from a wrong name.
+ */
+function showsMessage(check: EventsCheckResult): boolean {
+  return (
+    check.status !== "passed" ||
+    EVENTS_RULE_CHECK_CATALOG.some(
+      ({ id, namesOffLimits }) => id === check.id && namesOffLimits,
+    )
+  );
+}
+
 /** The human table for stderr. Never contains secrets. */
 export function renderEventsConformanceTable(result: EventsConformanceResult): string {
   const idWidth = Math.max(...result.checks.map((check) => check.id.length), 10);
@@ -347,10 +361,9 @@ export function renderEventsConformanceTable(result: EventsConformanceResult): s
       lines.push(`  ${label}  ${check.id.padEnd(idWidth)} — ${missingInputMessage(check)}`);
       continue;
     }
-    const note =
-      check.status === "passed"
-        ? ""
-        : ` — ${check.skipReason ? `${check.skipReason}: ` : ""}${check.message}`;
+    const note = showsMessage(check)
+      ? ` — ${check.skipReason ? `${check.skipReason}: ` : ""}${check.message}`
+      : "";
     lines.push(
       `  ${isRuleWarning(check) ? "WARN" : STATUS_LABEL[check.status]}  ${check.strength.padEnd(6)}  ${check.id.padEnd(idWidth)}  ${check.title}${note}`,
     );
