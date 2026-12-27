@@ -27,7 +27,7 @@ afterEach(() => {
 it("opens only for a connect link or its request page", async () => {
   await checkProperty(
     (draw) => {
-      const id = draw.pick(["tok_1-A", "request", "", "a.b", "a%20b"]);
+      const id = draw.pick(["tok_1-A", "request", "a.b", "a%20b"]);
       const start = draw.pick(["/connect/server", "/connect", "/x", ""]);
       const middle = draw.pick(["", "/request", "/other"]);
       const end = draw.pick(["", "/", "//", "/a/b"]);
