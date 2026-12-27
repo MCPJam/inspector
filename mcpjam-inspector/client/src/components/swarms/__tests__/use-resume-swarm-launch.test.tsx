@@ -1,137 +1,114 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const resumeSwarmRunMock = vi.fn();
-vi.mock("@/lib/swarm-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/swarm-api")>()),
-  resumeSwarmRun: (...args: unknown[]) => resumeSwarmRunMock(...args),
-}));
-
+import { checkProperty, type Property } from "@mcpjam/testing/property";
+import { deferred, type Deferred } from "@mcpjam/testing/unit";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { LaunchJourneyRunError, LaunchSwarmRunError } from "@/lib/swarm-api";
 import { useResumeSwarmLaunch } from "../use-resume-swarm-launch";
 
-const refusal = (message: string, limitDialogRaised = false) =>
+type Resumed = { projectId: string; swarmRunId: string };
+const server = vi.hoisted(() => ({
+  resume: (_: Resumed) => Promise.resolve(),
+}));
+vi.mock("@/lib/swarm-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/swarm-api")>()),
+  resumeSwarmRun: (args: Resumed) => server.resume(args),
+}));
+
+const refusal = (limitDialogRaised: boolean) =>
   new LaunchSwarmRunError(
-    new LaunchJourneyRunError(403, message, limitDialogRaised),
+    new LaunchJourneyRunError(403, "Not yours.", limitDialogRaised),
   );
+const ANSWERS = {
+  resumed: undefined,
+  refused: refusal(false),
+  "over a limit": refusal(true),
+  offline: new TypeError("Failed to fetch"),
+};
+const FAILED = "Couldn't resume the launch. Try again.";
 
-/** A resume the test answers by hand. */
-function pending() {
-  let settle: { resolve: () => void; reject: (reason: unknown) => void } = {
-    resolve: () => {},
-    reject: () => {},
+const PAGES = {
+  "the launch": ["p", "A"],
+  "no launch": ["p", null],
+  "no project": [null, "A"],
+} as const;
+
+/**
+ * One page, which is about one launch for as long as it is open:
+ * swarm-resume-page.test.tsx checks that another run gets a page of its own.
+ */
+const resumesOnce: Property = async (draw) => {
+  const asked: Resumed[] = [];
+  let open: Deferred | undefined;
+  let twice = false;
+  server.resume = (args) => {
+    asked.push(args);
+    twice ||= open !== undefined;
+    open = deferred();
+    return open.promise;
   };
-  resumeSwarmRunMock.mockReturnValueOnce(
-    new Promise<void>((resolve, reject) => {
-      settle = { resolve, reject };
-    }),
+  let page = draw.pick(Object.keys(PAGES) as (keyof typeof PAGES)[]);
+  draw.note(`the page has ${page}`);
+  const view = renderHook(
+    ({ at }: { at: keyof typeof PAGES }) => useResumeSwarmLaunch(...PAGES[at]),
+    { initialProps: { at: page } },
   );
-  return settle;
-}
+  let line: string | null = null;
+  try {
+    for (let left = draw.choice(6); left > 0; left -= 1) {
+      const step = draw.pick(["click", "click twice", "answer", "load"]);
+      const before = asked.length;
+      const click = step.startsWith("click");
+      const sends = click && page === "the launch" && !open;
+      if (click) {
+        draw.note(`${step}`);
+        if (page !== "the launch") draw.saw("nothing to resume");
+        if (open) draw.saw("clicked while waiting");
+        await act(async () => {
+          void view.result.current.resume();
+          if (step === "click twice") void view.result.current.resume();
+        });
+        if (sends) line = null;
+      }
+      if (step === "load" && page !== "the launch") {
+        page = "the launch";
+        draw.note("the launch loads");
+        view.rerender({ at: page });
+      }
+      if (step === "answer" && open) {
+        const answer = draw.pick(
+          Object.keys(ANSWERS) as (keyof typeof ANSWERS)[],
+        );
+        draw.note(`answer: ${answer}`);
+        draw.saw(answer);
+        const request = open;
+        open = undefined;
+        await act(async () =>
+          ANSWERS[answer] ? request.reject(ANSWERS[answer]) : request.resolve(),
+        );
+        line = answer === "refused" || answer === "offline" ? FAILED : null;
+      }
+      const { resuming, error } = view.result.current;
+      if (twice) return "never sends a second request while one is open";
+      if (asked.length !== before + (sends ? 1 : 0))
+        return "a click sends one request, and only for a launch it was given";
+      if (asked.some((a) => a.projectId !== "p" || a.swarmRunId !== "A"))
+        return "asks for its own launch";
+      if (resuming !== (open !== undefined))
+        return "busy exactly while its request is open";
+      if (error !== line) return "says how the last request ended";
+    }
+  } finally {
+    cleanup();
+  }
+};
 
-beforeEach(() => {
-  resumeSwarmRunMock.mockReset();
-});
-
-describe("useResumeSwarmLaunch", () => {
-  it("is busy from the click until the call answers, then idle with no error", async () => {
-    const call = pending();
-    const { result } = renderHook(() => useResumeSwarmLaunch("p", "sr_1"));
-    expect(result.current.resuming).toBe(false);
-
-    act(() => void result.current.resume());
-    expect(result.current.resuming).toBe(true);
-    expect(resumeSwarmRunMock).toHaveBeenCalledWith({
-      projectId: "p",
-      swarmRunId: "sr_1",
-    });
-
-    await act(async () => call.resolve());
-    expect(result.current.resuming).toBe(false);
-    expect(result.current.error).toBeNull();
-  });
-
-  it("sends one call for two clicks in a row, even before the busy state renders", async () => {
-    const call = pending();
-    const { result } = renderHook(() => useResumeSwarmLaunch("p", "sr_1"));
-
-    act(() => {
-      void result.current.resume();
-      void result.current.resume();
-    });
-    expect(resumeSwarmRunMock).toHaveBeenCalledTimes(1);
-
-    await act(async () => call.resolve());
-    // Answered: the button is free to take another click.
-    pending();
-    act(() => void result.current.resume());
-    expect(resumeSwarmRunMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("keeps the failure line until the next click, whatever the refusal said", async () => {
-    const first = pending();
-    const { result } = renderHook(() => useResumeSwarmLaunch("p", "sr_1"));
-
-    act(() => void result.current.resume());
-    await act(async () => first.reject(refusal("Not yours to resume.")));
-    expect(result.current.error).toBe("Couldn't resume the launch. Try again.");
-    expect(result.current.resuming).toBe(false);
-
-    pending();
-    act(() => void result.current.resume());
-    expect(result.current.error).toBeNull();
-  });
-
-  it("says the same for an error that never reached the server", async () => {
-    const call = pending();
-    const { result } = renderHook(() => useResumeSwarmLaunch("p", "sr_1"));
-
-    act(() => void result.current.resume());
-    await act(async () => call.reject(new TypeError("Failed to fetch")));
-    expect(result.current.error).toBe("Couldn't resume the launch. Try again.");
-  });
-
-  it("stays silent about a limit, which opened its own dialog", async () => {
-    const call = pending();
-    const { result } = renderHook(() => useResumeSwarmLaunch("p", "sr_1"));
-
-    act(() => void result.current.resume());
-    await act(async () => call.reject(refusal("Daily limit reached.", true)));
-    expect(result.current.error).toBeNull();
-    expect(result.current.resuming).toBe(false);
-  });
-
-  it("does nothing without a project or a launch to resume", () => {
-    const { result } = renderHook(() => useResumeSwarmLaunch("p", null));
-    act(() => void result.current.resume());
-    expect(resumeSwarmRunMock).not.toHaveBeenCalled();
-  });
-
-  it("carries nothing over to another swarm run's page", async () => {
-    const call = pending();
-    const { result, rerender } = renderHook(
-      ({ id }) => useResumeSwarmLaunch("p", id),
-      { initialProps: { id: "sr_1" } },
-    );
-    act(() => void result.current.resume());
-    await act(async () => call.reject(refusal("Not yours to resume.")));
-    expect(result.current.error).toBe("Couldn't resume the launch. Try again.");
-
-    rerender({ id: "sr_2" });
-    await waitFor(() => expect(result.current.error).toBeNull());
-    expect(result.current.resuming).toBe(false);
-  });
-
-  it("drops an answer that arrives after the page moved to another swarm run", async () => {
-    const late = pending();
-    const { result, rerender } = renderHook(
-      ({ id }) => useResumeSwarmLaunch("p", id),
-      { initialProps: { id: "sr_1" } },
-    );
-    act(() => void result.current.resume());
-    rerender({ id: "sr_2" });
-    await act(async () => late.reject(refusal("Too late.")));
-    expect(result.current.error).toBeNull();
-    expect(result.current.resuming).toBe(false);
-  });
+it("sends one request at a time, stays busy until it answers, and says how it ended", async () => {
+  const report = await checkProperty(resumesOnce, { runs: 3_000, seed: 1 });
+  for (const reached of [
+    ...Object.keys(ANSWERS),
+    "clicked while waiting",
+    "nothing to resume",
+  ]) {
+    expect(report.saw[reached], reached).toBeGreaterThan(50);
+  }
 });
