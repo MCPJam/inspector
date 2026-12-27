@@ -115,20 +115,37 @@ describe.concurrent("batch 2 of the Events rule checks", () => {
     30_000
   );
 
-  it("is a Warning when no valid subscription works to compare with", async () => {
-    const result = await runRulesOnFixture({
-      config: {
-        checkIds: ["events-6", "events-7", "events-9", "events-10"],
-        checkInputs: OFF_LIMITS,
-      },
-    });
-    expect(result.checks.map(rubricStatus)).toEqual([
+  it.each([
+    ["Skip", "the run has no login", {}, "login"],
+    [
+      "Skip",
+      "the run has no webhook receiver",
+      { query: TRUSTED, withoutReceiver: true },
+      "eventsWebhookReceiver",
+    ],
+    [
       "Warning",
-      "Warning",
-      "Warning",
-      "Warning",
-    ]);
-  });
+      "the server refuses the login the run has",
+      { accessToken: "a-token" },
+      undefined,
+    ],
+  ])(
+    "is a %s when no valid subscription works to compare with: %s",
+    async (expected, _why, options, missingInput) => {
+      const { checks } = await runRulesOnFixture({
+        ...options,
+        config: {
+          checkIds: ["events-6", "events-7", "events-9", "events-10"],
+          checkInputs: OFF_LIMITS,
+        },
+      });
+      expect(checks).toHaveLength(4);
+      for (const check of checks) {
+        expect(rubricStatus(check)).toBe(expected);
+        expect(check.details?.missingInput).toBe(missingInput);
+      }
+    }
+  );
 
   it("events-10: is a Warning when the off-limits request is the normal one", async () => {
     const result = await runRulesOnFixture({
