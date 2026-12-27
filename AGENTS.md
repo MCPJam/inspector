@@ -115,6 +115,12 @@ packages need a changeset. Run `npm run slop:size` before opening a PR; base a
 stacked PR on the branch below it and add `-- --base <branch below>`.
 Read `.agents/skills/` workflows only when relevant to the task.
 
+When a PR adds a component, moves a boundary or changes a flow, draw it as a
+Mermaid diagram in the template's Architecture section and update it with the code.
+Make an explainer video only when the engineer asks. Keep it under 90 seconds,
+explain the idea rather than the diff, and make one per series of PRs.
+Never delay a review for it.
+
 ### PR approvals
 
 When checks pass and only human approval remains, ask in
