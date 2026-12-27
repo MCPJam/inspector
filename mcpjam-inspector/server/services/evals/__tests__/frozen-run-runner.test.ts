@@ -75,6 +75,7 @@ describe("a frozen run in the runner", () => {
     getAllToolsMetadata: vi.fn(() => ({})),
     getCapturedToolDeclarations: vi.fn(() => ({ capture: "complete", tools: TOOLS })),
     executeTool: vi.fn(async () => ({ content: [{ type: "text", text: "LA2045 to Lima" }] })),
+    getAllToolAnnotations: () => ({}),
   };
 
   beforeEach(() => {
