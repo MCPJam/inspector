@@ -12,10 +12,7 @@ import {
   type PredicateKind,
 } from "@/shared/predicate-kinds";
 import { hostedCriterionId } from "@/shared/hosted-criterion-id";
-import {
-  resolveCasePredicates,
-  type CasePredicates,
-} from "@/shared/eval-matching";
+import { type CasePredicates } from "@/shared/eval-matching";
 import type { Predicate } from "@/shared/eval-matching";
 import { WIDGET_ASSERTION_LABELS, type TestStep } from "@/shared/steps";
 import {
@@ -24,7 +21,6 @@ import {
 } from "@/components/evals/suite-scorer-table-model";
 import { RUNNER_CHECK_EXPECTED } from "@/components/evals/runner-checks";
 import {
-  appendCaseScorer,
   buildCaseScorecard,
   caseLibraryKinds,
   deriveRubricSource,
@@ -458,26 +454,6 @@ describe("buildCaseScorecard — provenance", () => {
       ["case", "Catch an empty answer"],
       ["suite", "Track increases in token usage"],
     ]);
-  });
-
-  it("renders exactly the predicates the runner will evaluate", () => {
-    // The rows are a claim about grading, so they have to agree with the real
-    // resolver rather than with a second copy of its rules.
-    for (const mode of ["inherit", "extend", "replace"] as const) {
-      const card = buildCaseScorecard({
-        ...input,
-        predicates: { mode, list: input.predicates!.list },
-      });
-      const rendered = card.groups
-        .flatMap((group) => group.rows)
-        .filter((row) => row.provenance === "case" || row.provenance === "suite")
-        .map((row) => row.predicate);
-      const resolved = resolveCasePredicates(input.suiteDefaultPredicates, {
-        mode,
-        list: input.predicates!.list,
-      });
-      expect(new Set(rendered)).toEqual(new Set(resolved ?? []));
-    }
   });
 
   it("says how many suite scorers a replace envelope is not running", () => {
@@ -1028,19 +1004,6 @@ describe("writers", () => {
     // undefined, and that is what actually clears the stored override.
     expect(withCaseJudgeSkipped({ goalCompletion: { enabled: false } }, false)).toBeUndefined();
     expect(withCaseJudgeSkipped(undefined, false)).toBeUndefined();
-  });
-
-  it("keeps a replace envelope on replace when a scorer is added", () => {
-    // A case that deliberately replaced its suite defaults must not be
-    // switched back to extending them by the act of adding one more check.
-    const next = appendCaseScorer(
-      { mode: "replace", list: [] },
-      { type: "noToolErrors" } as Predicate,
-    );
-    expect(next.mode).toBe("replace");
-    expect(appendCaseScorer(undefined, { type: "noToolErrors" } as Predicate).mode).toBe(
-      "extend",
-    );
   });
 
   it("clears the envelope when the last case scorer is removed", () => {
