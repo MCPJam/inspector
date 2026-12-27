@@ -48,6 +48,7 @@ interface AttachRecord extends Assignment {
 
 interface ReleaseRecord extends Assignment {
   attachId: string;
+  resumeOnRestart: boolean;
   request: LauncherAttachRequest;
   decision: LauncherDecision;
 }
@@ -118,11 +119,17 @@ export class LauncherAttachRegistry {
     }
     // A restart that released and attached again before any tab undid the
     // release keeps its entry: the undo is dropped and the decision reused.
+    // An entry it left in another project is still undone.
     let decision = existing?.decision;
     for (const [key, release] of this.releases) {
-      if (release.attachId !== request.attachId || release.deliveredAt) continue;
+      if (
+        release.attachId !== request.attachId ||
+        !release.resumeOnRestart ||
+        release.deliveredAt !== undefined
+      ) continue;
+      if (decision && !sameEntry(decision, release.decision)) continue;
       this.releases.delete(key);
-      decision ??= release.decision;
+      decision = mergeDecision(decision, release.decision);
     }
     this.abandoned.delete(request.attachId);
     this.attaches.set(request.attachId, {
@@ -153,7 +160,7 @@ export class LauncherAttachRegistry {
       });
     }
     if (record.decision) {
-      this.queueRelease(attachId, record.request, record.decision);
+      this.queueRelease(attachId, record.request, record.decision, undefined, true);
       this.assign();
     }
     return true;
@@ -188,6 +195,18 @@ export class LauncherAttachRegistry {
     const now = this.now();
     const tasks: LauncherTask[] = [];
     const openProjects = this.openProjects();
+    // Undos come first: a tab works in order, and a request handled before the
+    // undo of its own old entry would lose what it just saved.
+    for (const record of this.releases.values()) {
+      if (record.tabId !== tabId || poll.project?.id !== record.decision.projectId) continue;
+      record.deliveredAt ??= now;
+      tasks.push({
+        kind: "release",
+        attachId: record.attachId,
+        server: record.request.server,
+        decision: record.decision,
+      });
+    }
     for (const [attachId, record] of this.attaches) {
       if (record.status !== "pending" || record.tabId !== tabId) continue;
       record.deliveredAt ??= now;
@@ -200,16 +219,6 @@ export class LauncherAttachRegistry {
         ...(record.targetProjectId
           ? { targetProjectId: record.targetProjectId }
           : {}),
-      });
-    }
-    for (const record of this.releases.values()) {
-      if (record.tabId !== tabId) continue;
-      record.deliveredAt ??= now;
-      tasks.push({
-        kind: "release",
-        attachId: record.attachId,
-        server: record.request.server,
-        decision: record.decision,
       });
     }
     const cancelledAttachIds = [...(this.cancelled.get(tabId) ?? [])];
@@ -273,9 +282,7 @@ export class LauncherAttachRegistry {
     const record = this.attaches.get(attachId);
     if (!record) return this.lateReport(attachId, result);
     if (record.claimedBy !== result.tabId) return this.supersededReport(record, result);
-    if (result.decision) {
-      record.decision = mergeDecision(record.decision, result.decision);
-    }
+    if (result.decision) this.use(record, result.decision);
     // `saved` is a checkpoint: the tab is still connecting.
     if (result.outcome === "saved") return undefined;
     record.status = result.outcome;
@@ -285,12 +292,21 @@ export class LauncherAttachRegistry {
   }
 
   /** A tab finished undoing a quit dev command's attach. */
-  released(attachId: string, tabId: string): LauncherRegistryError | undefined {
-    const mine = [...this.releases].filter(
-      ([, record]) => record.attachId === attachId && record.tabId === tabId,
+  released(
+    attachId: string,
+    tabId: string,
+    projectId?: string,
+  ): LauncherRegistryError | undefined {
+    // Older tabs omit the project. Only accept an unambiguous acknowledgement.
+    const pending = [...this.releases].filter(
+      ([, record]) =>
+        record.attachId === attachId &&
+        record.tabId === tabId &&
+        (projectId === undefined || record.decision.projectId === projectId),
     );
-    if (mine.length === 0) return "unknown_attach";
-    for (const [key] of mine) this.releases.delete(key);
+    const [undo] = pending;
+    if (pending.length !== 1 || !undo) return "unknown_attach";
+    this.releases.delete(undo[0]);
     return undefined;
   }
 
@@ -299,6 +315,25 @@ export class LauncherAttachRegistry {
     for (const [attachId, record] of [...this.attaches]) {
       const pid = record.request.pid;
       if (pid !== undefined && !this.isPidAlive(pid)) this.release(attachId);
+    }
+  }
+
+  /**
+   * The attach uses this entry now. One it used in another project is undone,
+   * and an undo still waiting for this entry is dropped.
+   */
+  private use(record: AttachRecord, decision: LauncherDecision) {
+    const { attachId } = record.request;
+    const previous = record.decision;
+    const key = `${attachId}|${decision.projectId}`;
+    const undo = this.releases.get(key)?.decision;
+    record.decision = mergeDecision(previous, decision);
+    if (undo && sameEntry(undo, decision)) {
+      this.releases.delete(key);
+      record.decision = mergeDecision(undo, record.decision);
+    }
+    if (previous && !sameEntry(previous, decision)) {
+      this.queueRelease(attachId, record.request, previous);
     }
   }
 
@@ -348,6 +383,7 @@ export class LauncherAttachRegistry {
     request: LauncherAttachRequest,
     decision: LauncherDecision,
     tabId?: string,
+    resumeOnRestart = false,
   ) {
     const key = `${attachId}|${decision.projectId}`;
     if (this.releases.has(key)) return;
@@ -357,6 +393,7 @@ export class LauncherAttachRegistry {
     }
     this.releases.set(key, {
       attachId,
+      resumeOnRestart,
       request,
       decision,
       skipped: new Set(),
@@ -406,9 +443,22 @@ export class LauncherAttachRegistry {
 
   private assign() {
     const now = this.now();
-    const signedIn = this.liveTabs().filter((tab) => tab.signedIn);
+    const live = this.liveTabs();
+    const signedIn = live.filter((tab) => tab.signedIn);
+    const releasing = new Set(live.filter((tab) => tab.releasing).map((tab) => tab.tabId));
     const liveIds = new Set(signedIn.map((tab) => tab.tabId));
 
+    // A tab can still be removing an entry when a different tab sees a restart.
+    const undoing = new Set<string>();
+    for (const release of this.releases.values()) {
+      if (
+        release.deliveredAt !== undefined &&
+        release.tabId &&
+        (liveIds.has(release.tabId) || releasing.has(release.tabId))
+      ) {
+        undoing.add(release.attachId);
+      }
+    }
     for (const [attachId, record] of this.attaches) {
       if (record.status === "claimed" && !liveIds.has(record.claimedBy!)) {
         // The tab that took it closed, slept or reloaded before finishing.
@@ -421,6 +471,11 @@ export class LauncherAttachRegistry {
         delete record.deliveredAt;
       }
       if (record.status !== "pending") continue;
+      if (undoing.has(attachId)) {
+        delete record.tabId;
+        delete record.deliveredAt;
+        continue;
+      }
       const target = record.targetProjectId;
       if (target && !signedIn.some((tab) => tab.project?.id === target)) {
         // The tab showing the chosen project closed; ask again elsewhere.
@@ -436,6 +491,10 @@ export class LauncherAttachRegistry {
     }
 
     for (const record of this.releases.values()) {
+      // A project switch does not cancel a removal already running in this tab.
+      if (record.deliveredAt !== undefined && record.tabId && releasing.has(record.tabId)) {
+        continue;
+      }
       const showing = signedIn.filter(
         (tab) => tab.project?.id === record.decision.projectId,
       );

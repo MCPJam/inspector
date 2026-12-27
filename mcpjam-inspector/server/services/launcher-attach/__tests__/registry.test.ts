@@ -561,6 +561,68 @@ describe("LauncherAttachRegistry", () => {
     expect(registry.releaseState("a1")).toEqual({ status: "done" });
   });
 
+  function connectedInAcme() {
+    const { registry } = setup();
+    registry.poll("t", tab(ACME, 10));
+    registry.attach(request());
+    registry.poll("t", tab(ACME, 10));
+    registry.claim("a1", "t");
+    registry.result("a1", { tabId: "t", outcome: "connected", decision: decision() });
+    return registry;
+  }
+
+  function quitAfterMoving() {
+    const registry = connectedInAcme();
+    registry.poll("t", tab(BILLING, 20));
+    registry.attach(request());
+    registry.poll("t", tab(BILLING, 20));
+    expect(registry.claim("a1", "t")).toBeUndefined();
+    registry.result("a1", {
+      tabId: "t",
+      outcome: "connected",
+      decision: decision({ projectId: BILLING.id, projectName: BILLING.name }),
+    });
+    registry.release("a1");
+    return registry;
+  }
+
+  it("a late acknowledgement cannot clear another project's undo", () => {
+    const registry = quitAfterMoving();
+    expect(registry.poll("t", tab(ACME, 30)).tasks[0]).toMatchObject({ kind: "release" });
+    const busy = { ...tab(BILLING, 40), releasing: true };
+    expect(registry.poll("t", busy).tasks).toMatchObject([
+      { kind: "release", decision: { projectId: BILLING.id } },
+    ]);
+    expect(registry.released("a1", "t", ACME.id)).toBeUndefined();
+    expect(registry.poll("t", tab(BILLING, 40)).tasks[0]).toMatchObject({
+      kind: "release",
+      decision: { projectId: BILLING.id },
+    });
+    registry.released("a1", "t", BILLING.id);
+    expect(registry.releaseState("a1")).toEqual({ status: "done" });
+  });
+
+  it("a restart waits for a delivered undo in another tab", () => {
+    const registry = connectedInAcme();
+    registry.release("a1");
+    expect(registry.poll("t", tab(ACME, 10)).tasks[0]).toMatchObject({ kind: "release" });
+    registry.poll("t", { ...tab(BILLING, 20), releasing: true });
+    expect(registry.poll("other", tab(ACME, 30)).tasks).toHaveLength(0);
+    registry.attach(request());
+    expect(registry.poll("other", tab(ACME, 30)).tasks).toHaveLength(0);
+    registry.released("a1", "t", ACME.id);
+    expect(registry.poll("other", tab(ACME, 30)).tasks[0]).toMatchObject({ kind: "attach" });
+  });
+
+  it("a restart uses the latest project even with an older queued undo", () => {
+    const registry = quitAfterMoving();
+    registry.attach(request());
+    expect(registry.poll("t", tab(BILLING, 20)).tasks[0]).toMatchObject({
+      kind: "attach",
+      decision: { projectId: BILLING.id },
+    });
+  });
+
   it("caps undelivered releases, dropping the oldest", () => {
     const { registry } = setup();
     registry.poll("acme", tab(BILLING, 10));
