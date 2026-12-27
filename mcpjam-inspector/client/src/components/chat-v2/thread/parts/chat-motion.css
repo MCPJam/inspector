@@ -136,3 +136,28 @@
     animation: none;
   }
 }
+
+/* One cell of the loading grid (`loading-line.tsx`). The cycle is shorter than
+   the sweep across the grid, so a second front starts before the first ends. */
+.chat-pixel {
+  opacity: 0.2;
+  animation: chat-pixel 650ms ease-in-out infinite;
+}
+
+@keyframes chat-pixel {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+
+  45% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-pixel {
+    opacity: 0.6;
+    animation: none;
+  }
+}
