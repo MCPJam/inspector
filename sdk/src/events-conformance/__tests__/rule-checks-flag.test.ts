@@ -259,3 +259,10 @@ describe("the push-only rule checks", () => {
     );
   });
 });
+
+describe("Events rule check titles", () => {
+  it("hold no URL, because the backend saves a bare http:// as [REDACTED]", () => {
+    const titles = EVENTS_RULE_CHECK_CATALOG.map(({ title }) => title);
+    expect(titles.filter((title) => /https?:\/\//i.test(title))).toEqual([]);
+  });
+});
