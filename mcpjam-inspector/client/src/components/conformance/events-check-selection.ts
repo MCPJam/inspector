@@ -15,19 +15,25 @@ export function modeLabels(modes: readonly DeliveryModeKey[]): string {
   return modes.map((mode) => MODE_LABELS[mode]).join(", ");
 }
 
+/**
+ * The checks the picker lists and may run. A push-only check is among them
+ * only with `pushChecks`, the `conformance-events-push` flag.
+ */
 export function eventsCheckSelection(
   hosted: boolean,
   compatibleModes: readonly DeliveryModeKey[],
   picked: ReadonlySet<EventsRuleCheckId>,
+  pushChecks: boolean,
 ) {
+  const listed = EVENTS_RULE_CHECK_CATALOG.filter(
+    ({ pushOnly }) => pushChecks || !pushOnly,
+  );
   const disabled = new Map<string, string>();
-  const catalog = EVENTS_RULE_CHECK_CATALOG.map(({ id, title, modes }) => {
+  const catalog = listed.map(({ id, title, modes, pushOnly }) => {
     if (!modes.some((mode) => compatibleModes.includes(mode))) {
       disabled.set(
         id,
-        hosted && modes.every((mode) => mode === "push")
-          ? "Local only"
-          : `${modeLabels(modes)} unavailable`,
+        hosted && pushOnly ? "Local only" : `${modeLabels(modes)} unavailable`,
       );
     }
     return { id, title, note: disabled.get(id) ?? modeLabels(modes) };
@@ -35,9 +41,9 @@ export function eventsCheckSelection(
   return {
     catalog,
     disabled,
-    checkIds: EVENTS_RULE_CHECK_CATALOG.filter(
-      ({ id }) => picked.has(id) && !disabled.has(id),
-    ).map(({ id }) => id),
+    checkIds: listed
+      .filter(({ id }) => picked.has(id) && !disabled.has(id))
+      .map(({ id }) => id),
   };
 }
 

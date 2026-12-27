@@ -6,7 +6,14 @@ import type { ServerWithName } from "@/hooks/use-app-state";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
 import { EventsConformanceSection } from "../EventsConformanceSection";
 
-const { run, hosted } = vi.hoisted(() => ({ run: vi.fn(), hosted: vi.fn() }));
+const { run, hosted, flags } = vi.hoisted(() => ({
+  run: vi.fn(),
+  hosted: vi.fn(),
+  flags: new Set<string>(),
+}));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (key: string) => flags.has(key),
+}));
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: hosted }));
 vi.mock("@mcpjam/sdk/browser", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@mcpjam/sdk/browser")>()),
@@ -74,6 +81,7 @@ async function submit() {
 }
 beforeEach(() => {
   localStorage.clear();
+  flags.clear();
   vi.mocked(loadEventsCatalog).mockResolvedValue(catalog);
   hosted.mockReturnValue(false);
   run.mockReset().mockResolvedValue({
@@ -91,6 +99,35 @@ beforeEach(() => {
         },
       ],
     },
+  });
+});
+
+describe("Push-only Events checks", () => {
+  const pushOnly = "Run Reads a stream";
+  const everyMode = "Run Reads every mode";
+
+  it("lists them only with conformance-events-push", async () => {
+    const off = render(setup());
+    fireEvent.click(screen.getByText("Events"));
+    expect(screen.queryByLabelText(pushOnly)).toBeNull();
+    // A check that can also poll or read a webhook is never held back.
+    expect(screen.getByLabelText(everyMode)).toBeInTheDocument();
+    off.unmount();
+
+    flags.add("conformance-events-push");
+    render(setup());
+    fireEvent.click(screen.getByText("Events"));
+    expect(screen.getByLabelText(pushOnly)).toBeInTheDocument();
+    expect(screen.getByLabelText(everyMode)).toBeInTheDocument();
+  });
+
+  it("keeps them local on hosted, even with the flag", () => {
+    hosted.mockReturnValue(true);
+    flags.add("conformance-events-push");
+    render(setup());
+    fireEvent.click(screen.getByText("Events"));
+    expect(screen.getByLabelText(pushOnly)).toBeDisabled();
+    expect(screen.getByText("Local only")).toBeInTheDocument();
   });
 });
 
