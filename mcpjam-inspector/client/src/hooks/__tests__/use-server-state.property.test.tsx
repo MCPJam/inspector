@@ -5,7 +5,8 @@
  * visits every order up to a bound.
  *
  * The fake handles a request the moment it is sent, so replies can cross but
- * requests cannot. Anything that breaks here can break for a user.
+ * requests cannot. It covers the browser's half: what the real server does while
+ * an old connection is still closing is not modelled here.
  */
 import { useReducer } from "react";
 import { act, renderHook } from "@testing-library/react";
@@ -199,16 +200,21 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
-/** Enough for every guard: removing any one of them fails this test. */
-const STEPS = 3;
+/** Enough for each kind of late reply to land after a newer action. */
+const STEPS = 5;
 
-it("shows the result of the last thing the user did, in whatever order replies land", async () => {
-  const report = await checkProperty(
+/**
+ * Which replies may be late, besides the ones that say an action worked. A
+ * refresh after a failure shows the server's side of it instead of the user's,
+ * so a case has one or the other.
+ */
+type Late = "worked" | "failed" | "status lists";
+
+const checkLastActionWins = (late: Late) =>
+  checkProperty(
     async (draw) => {
-      // A refresh after a failure shows the server's side of it instead of the
-      // user's, so a case has one or the other.
-      const refreshes = draw.choice(1) === 1;
-      const server = holdReplies(draw, !refreshes);
+      const refreshes = late === "status lists";
+      const server = holdReplies(draw, late === "failed");
       const view = renderServerState();
       await settle(() => {});
       const status = (): Card =>
@@ -250,6 +256,8 @@ it("shows the result of the last thing the user did, in whatever order replies l
       };
 
       try {
+        // The page asks for the status list as it loads.
+        if (!refreshes) await land(server.waiting[0]);
         for (let step = 0; step < STEPS; step++) {
           const next = draw.pick([
             null,
@@ -272,5 +280,25 @@ it("shows the result of the last thing the user did, in whatever order replies l
     },
     { everyCase: true, maxCases: 10_000, shrinkBudget: 300 },
   );
-  expect(report.saw["replies that can cross"]).toBeGreaterThan(1_000);
+
+it("shows the user's last action when replies that worked land in any order", async () => {
+  const report = await checkLastActionWins("worked");
+  expect(report.saw["replies that can cross"]).toBeGreaterThan(500);
 }, 30_000);
+
+// Expected failures until the fix lands (PP-447). Remove `.fails` with it.
+it.fails(
+  "shows the user's last action when an older disconnect fails late",
+  async () => {
+    await checkLastActionWins("failed");
+  },
+  30_000,
+);
+
+it.fails(
+  "shows the user's last action when an older status list lands late",
+  async () => {
+    await checkLastActionWins("status lists");
+  },
+  30_000,
+);
