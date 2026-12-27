@@ -89,6 +89,13 @@ type SectionProps = {
   onSaveInput?: (input: EventsConformanceInput) => void;
 };
 
+/** A check that could not run shows as a warning, unless it only needs setup. */
+function isUnrunWarning(
+  check: EventsConformanceResult["checks"][number],
+): boolean {
+  return check.skipReason === "could-not-run" && !isMissingInputCheck(check);
+}
+
 export function EventsConformanceSection(props: SectionProps) {
   const { persist } = props;
   if (!isHostedMode() || !persist?.serverId) return <EventsSection {...props} />;
@@ -159,10 +166,7 @@ function EventsSection({
   const [result, setResult] = useState<EventsConformanceResult | null>(
     initialResult ?? null,
   );
-  // A check that could not run shows as a warning, not as a skip.
-  const couldNotRun =
-    result?.checks.filter((check) => check.skipReason === "could-not-run")
-      .length ?? 0;
+  const couldNotRun = result?.checks.filter(isUnrunWarning).length ?? 0;
   const abortRef = useRef<AbortController | null>(null);
   const persisterRef = useRef<EventsRunPersister | null>(null);
   const catalogLoadedForRef = useRef<string | null>(null);
@@ -540,8 +544,8 @@ function EventsSection({
                   />
                   {blocked && !running && (
                     <p className="text-muted-foreground">
-                      Without a receiver, webhook delivery is not checked.
-                      Checks that need it show a warning.
+                      Checks that need a receiver will show “Needs setup” and
+                      won’t affect your score. Other checks can still run.
                     </p>
                   )}
                 </>
@@ -682,8 +686,7 @@ function EventsSection({
                         <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
                       ) : check.status === "failed" ? (
                         <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
-                      ) : check.status === "warned" ||
-                        check.skipReason === "could-not-run" ? (
+                      ) : check.status === "warned" || isUnrunWarning(check) ? (
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                       ) : (
                         <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
