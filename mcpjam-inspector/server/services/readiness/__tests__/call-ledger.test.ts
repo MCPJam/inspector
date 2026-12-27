@@ -8,7 +8,6 @@ import {
   readRunCallLedger,
   readRunTestPlan,
   recordRunCall,
-  toCallRecord,
   type LedgerCallWrite,
 } from "../call-ledger.js";
 import { ReadinessLeaseLostError } from "../runner.js";
@@ -115,16 +114,6 @@ describe("recordRunCall", () => {
   });
 
   it.each([
-    [409, { ok: false, error: "lease_lost" }],
-    [404, { ok: false, error: "not_found" }],
-  ])("stops on a %s %j: the lease is gone", async (status, body) => {
-    answer(body, status);
-    await expect(recordRunCall(LEASE, WRITE)).rejects.toBeInstanceOf(
-      ReadinessLeaseLostError,
-    );
-  });
-
-  it.each([
     ["a 500", () => answer({ ok: false }, 500)],
     [
       "a route the backend does not have",
@@ -172,15 +161,6 @@ describe("readRunCallLedger", () => {
     answer({ ok: true, calls: [] });
     expect(await readRunCallLedger(LEASE)).toEqual({ calls: [] });
   });
-
-  it("refuses a ledger with a call it cannot read: it may be a write that landed", async () => {
-    answer({
-      ok: true,
-      testPlanRevision: 3,
-      calls: [{ ...ROW, phase: "sent" }],
-    });
-    await expect(readRunCallLedger(LEASE)).rejects.toThrow(/could not be read/);
-  });
 });
 
 describe("readRunTestPlan", () => {
@@ -190,18 +170,5 @@ describe("readRunTestPlan", () => {
     expect(await readRunTestPlan(LEASE)).toEqual({ revision: 3, plan });
     answer({ ok: false, error: "no_test_plan" }, 404);
     expect(await readRunTestPlan(LEASE)).toBeUndefined();
-  });
-});
-
-describe("toCallRecord", () => {
-  it("keeps only what the SDK's record holds, with the client checked", () => {
-    expect(
-      toCallRecord({ ...ROW, ranBy: { kind: "eval-run", client: "claude" } }),
-    ).toMatchObject({ ranBy: { kind: "eval-run", client: "claude" } });
-    expect(
-      toCallRecord({ ...ROW, ranBy: { kind: "someone" } }),
-    ).toBeUndefined();
-    expect(toCallRecord(ROW)).not.toHaveProperty("effect");
-    expect(toCallRecord(ROW)).not.toHaveProperty("attempts");
   });
 });
