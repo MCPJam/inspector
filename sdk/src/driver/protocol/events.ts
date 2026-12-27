@@ -355,13 +355,14 @@ const eventsConformanceConfig = z
 
 /**
  * Not carried: JS-only runtime hooks, internal telemetry suppression, and
- * `ruleChecks`, which a driver sets with `MCPJAM_CONFORMANCE_EVENTS_ENABLED`.
+ * `ruleChecks` and `pushChecks`, which a driver sets with
+ * `MCPJAM_CONFORMANCE_EVENTS_ENABLED` and `MCPJAM_CONFORMANCE_EVENTS_PUSH`.
  */
 type _ConformanceKeys = Expect<
   KeysCovered<
     z.infer<typeof eventsConformanceConfig>,
     EventsConformanceConfig,
-    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "deliveryModes"
+    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckComplete" | "beforeTrigger" | "ruleChecks" | "pushChecks" | "deliveryModes"
   >
 >;
 

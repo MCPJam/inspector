@@ -145,6 +145,39 @@ describe("the Events rule check runner", () => {
     });
   });
 
+  it("holds a push-only check back until the push switch is on", async () => {
+    let mixedModes: readonly string[] = [];
+    const pushOnly = check(async () => "ok", { modes: ["push"] });
+    const mixed = check(
+      async (ctx) => {
+        mixedModes = ctx.modes;
+        return "ok";
+      },
+      { id: "events-2", modes: ["poll", "push"] }
+    );
+    const off = await runRulesOnFixture({
+      checks: [pushOnly, mixed],
+      config: { pushChecks: false },
+    });
+    expect(off.checks.map(({ id }) => id)).toEqual(["events-2"]);
+    expect(mixedModes).toEqual(["poll", "push"]);
+
+    const on = await runRulesOnFixture({
+      checks: [pushOnly, mixed],
+      config: { pushChecks: true },
+    });
+    expect(on.checks.map(({ id }) => id)).toEqual(["events-1", "events-2"]);
+
+    await expect(
+      runRulesOnFixture({
+        checks: [pushOnly, mixed],
+        config: { pushChecks: false, checkIds: ["events-1", "events-2"] },
+      })
+    ).rejects.toThrow(
+      "events-1 is a push-only check. Set MCPJAM_CONFORMANCE_EVENTS_PUSH=1 to run the push-only checks."
+    );
+  });
+
   it("warns when the run names an event the server does not list", async () => {
     const { status, only } = await statusOf(
       check(async () => "ok"),

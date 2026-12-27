@@ -5,9 +5,14 @@
  * Wherever `conformance-events-enabled` is on they replace the original checks
  * in `types.ts`; nothing runs both sets at once.
  *
- * Each batch adds its checks to `EVENTS_RULE_CHECKS`, in id order.
+ * Each batch adds its checks to `EVENTS_RULE_CHECKS`, in id order. The list is
+ * always complete. A run takes the push-only checks out of it unless
+ * `conformance-events-push` is on (`eventsRuleChecks`).
  */
-import { conformanceEventsEnabled } from "./flag.js";
+import {
+  conformanceEventsEnabled,
+  conformanceEventsPushEnabled,
+} from "./flag.js";
 import { events1 } from "./rules/events-1.js";
 import { events10 } from "./rules/events-10.js";
 import { events11 } from "./rules/events-11.js";
@@ -62,6 +67,21 @@ export const EVENTS_RULE_CHECKS: readonly EventsRuleCheck[] = [
   events23,
 ];
 
+/** A check that can only read a push stream. One more mode and it is not. */
+function isPushOnly({ modes }: Pick<EventsRuleCheck, "modes">): boolean {
+  return modes.every((mode) => mode === "push");
+}
+
+/** The checks a run may use: the push-only ones only when `pushChecks` is on. */
+export function eventsRuleChecks(
+  pushChecks: boolean = conformanceEventsPushEnabled(),
+  registered: readonly EventsRuleCheck[] = EVENTS_RULE_CHECKS
+): readonly EventsRuleCheck[] {
+  return pushChecks
+    ? registered
+    : registered.filter((check) => !isPushOnly(check));
+}
+
 export const EVENTS_RULE_CHECK_IDS: readonly EventsRuleCheckId[] =
   EVENTS_RULE_CHECKS.map((check) => check.id);
 
@@ -76,15 +96,23 @@ export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
   id: check.id,
   title: check.title,
   modes: check.modes,
+  pushOnly: isPushOnly(check),
   needsReceiver: check.needsReceiver === true,
   usesReceiver: check.needsReceiver === true || check.usesReceiver === true,
   usesTrigger: check.usesTrigger === true,
   namesOffLimits: check.namesOffLimits === true,
 }));
 
-/** Every id a run may name: the original checks, or the rule checks when the flag is on. */
+/**
+ * Every id a run may name: the original checks, or the rule checks when the
+ * flag is on. The push-only rule checks are among them only with `pushChecks`.
+ */
 export function eventsConformanceCheckIds(
-  ruleChecks: boolean = conformanceEventsEnabled()
+  ruleChecks: boolean = conformanceEventsEnabled(),
+  pushChecks: boolean = conformanceEventsPushEnabled()
 ): readonly (EventsCheckId | EventsRuleCheckId)[] {
-  return ruleChecks ? EVENTS_RULE_CHECK_IDS : EVENTS_CHECK_IDS;
+  if (!ruleChecks) return EVENTS_CHECK_IDS;
+  return pushChecks
+    ? EVENTS_RULE_CHECK_IDS
+    : eventsRuleChecks(false).map((check) => check.id);
 }

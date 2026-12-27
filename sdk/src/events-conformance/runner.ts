@@ -91,6 +91,11 @@ export interface EventsConformanceConfig {
    */
   ruleChecks?: boolean;
   /**
+   * Also run the rule checks that can only read a push stream. Default: the
+   * `MCPJAM_CONFORMANCE_EVENTS_PUSH` environment variable.
+   */
+  pushChecks?: boolean;
+  /**
    * The delivery modes a rule check may use. Default: all of them. A host that
    * cannot hold a push stream open leaves `push` out.
    */

@@ -10,8 +10,12 @@
 import { decideConformanceOutcome } from "../conformance-outcome.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
-import { CONFORMANCE_EVENTS_ENV } from "./flag.js";
-import { EVENTS_RULE_CHECKS } from "./rule-checks.js";
+import {
+  CONFORMANCE_EVENTS_ENV,
+  CONFORMANCE_EVENTS_PUSH_ENV,
+  conformanceEventsPushEnabled,
+} from "./flag.js";
+import { EVENTS_RULE_CHECKS, eventsRuleChecks } from "./rule-checks.js";
 import { openRuleStream, requestRule, withoutLogin } from "./rules/context.js";
 import { needsNoArguments, readEventTypes } from "./rules/reading.js";
 import { gateRuleSetup } from "./rules/setup.js";
@@ -54,7 +58,20 @@ function selectChecks(
         `Known: ${known.join(", ")}.`
     );
   }
-  return registered.filter((check) => asked?.includes(check.id) ?? true);
+  const usable = eventsRuleChecks(
+    config.pushChecks ?? conformanceEventsPushEnabled(),
+    registered
+  );
+  const held = registered
+    .filter((check) => asked?.includes(check.id) && !usable.includes(check))
+    .map((check) => check.id);
+  if (held.length > 0) {
+    throw new Error(
+      `${held.join(", ")} ${held.length === 1 ? "is a push-only check" : "are push-only checks"}. ` +
+        `Set ${CONFORMANCE_EVENTS_PUSH_ENV}=1 to run the push-only checks.`
+    );
+  }
+  return usable.filter((check) => asked?.includes(check.id) ?? true);
 }
 
 /** Every event type `events/list` offers, or how the listing failed. */

@@ -3,7 +3,10 @@
  * events-5, run the way the CLI runs it against the row's switch URL.
  */
 import { describe, expect, it } from "vitest";
-import type { EventsRuleCheckId } from "../../src/events-conformance/rule-checks.js";
+import {
+  EVENTS_RULE_CHECKS,
+  type EventsRuleCheckId,
+} from "../../src/events-conformance/rule-checks.js";
 import { rubricStatus, runRulesOnFixture } from "../support/events-rule-run.js";
 
 type Row = [
@@ -98,5 +101,20 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
       "events-4": "Pass",
       "events-5": "Skip",
     });
+  }, 40_000);
+
+  it("leaves the push-only checks out when the push switch is off", async () => {
+    const result = await runRulesOnFixture({
+      query: "?eventsCaller=trusted",
+      checks: EVENTS_RULE_CHECKS.slice(0, 5),
+      config: { pushChecks: false },
+    });
+    expect(result.checks.map((c) => [c.id, rubricStatus(c)])).toEqual([
+      ["events-3", "Pass"],
+      ["events-4", "Pass"],
+      ["events-5", "Skip"],
+    ]);
+    // A check with another mode is not held back, and still reads the stream.
+    expect(result.checks[0]!.message).toContain("events/stream");
   }, 40_000);
 });

@@ -97,6 +97,9 @@ export function runRulesOnFixture({
         manager,
         serverId,
         profile: BETA_PROFILE_ID,
+        // The fixture has push, and these tests are about the checks. The
+        // tests of the push switch turn it off themselves.
+        pushChecks: true,
         ...(receiver ? { receiver } : {}),
         ...config,
       },
