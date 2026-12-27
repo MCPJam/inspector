@@ -68,6 +68,24 @@ describe("cleanup of a shared launcher entry", () => {
     },
   );
 
+  it("resumes the latest project when a tab closed during an earlier removal", () => {
+    const { registry, server, connect, poll } = setup();
+    connect("first", "A", true);
+    registry.release("first");
+    expect(poll("tab", "A")).toMatchObject([{ kind: "release" }]);
+    registry.attach({ attachId: "first", server });
+    registry.closeTab("tab");
+    connect("first", "B", true);
+    registry.release("first");
+    registry.attach({ attachId: "first", server });
+    expect(poll("tab", "B")).toMatchObject([
+      { kind: "attach", decision: { projectId: "B" } },
+    ]);
+    expect(poll("old", "A")).toMatchObject([
+      { kind: "release", decision: { projectId: "A" } },
+    ]);
+  });
+
   it("passes cleanup responsibility through successive owners", () => {
     const { connect, poll, registry } = setup();
     connect("first", "A", true);

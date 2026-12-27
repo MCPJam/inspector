@@ -344,6 +344,11 @@ export class LauncherAttachRegistry {
     const previous = record.decision;
     record.decision = mergeDecision(previous, decision);
     for (const [key, undo] of this.releases) {
+      // A closed tab may leave an older removal queued. Only the latest
+      // confirmed project can be reused on the next restart.
+      if (undo.attachId === attachId && !sameEntry(undo.decision, decision)) {
+        undo.resumeOnRestart = false;
+      }
       if (
         undo.deliveredAt === undefined &&
         sameEntry(undo.decision, decision) &&
