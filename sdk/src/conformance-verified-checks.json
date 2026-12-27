@@ -50,13 +50,16 @@
       "advice": false,
       "model": "sdk/verification/Conformance/Events3.lean",
       "table": "sdk/verification/fixtures/events-3.json",
-      "tableSha256": "117f4497f2dad340aef339293a96311bafc9aacde7c208fc23fcbbd19c43a561",
-      "fixtures": 10,
+      "tableSha256": "c25f8f86e2511221bdac916e8ee22facd32f0eccbd2ed1259579fe3da6c5ad6e",
+      "fixtures": 13,
       "contested": 0,
       "rules": [
         "events-beta/specification/beta/events/events:735a1473",
+        "events-beta/specification/beta/events/events:7727f4d6",
         "events-beta/specification/beta/events/events:82653ae6",
-        "events-beta/specification/beta/events/events:8c2a6cae"
+        "events-beta/specification/beta/events/events:8c2a6cae",
+        "events-beta/specification/beta/events/events:95abef86",
+        "events-beta/specification/beta/events/events:cbd8de3c"
       ]
     },
     {
