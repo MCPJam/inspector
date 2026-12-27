@@ -1,0 +1,3 @@
+interface:
+  display_name: "Manim Explainer"
+  short_description: "Make a narrated 3Blue1Brown-style explainer video from a topic, repo, spec or doc"

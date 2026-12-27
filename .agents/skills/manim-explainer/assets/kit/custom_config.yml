@@ -1,0 +1,5 @@
+camera:
+  background_color: "#11141A"
+  fps: 60
+text:
+  font: "Inter"
