@@ -15,6 +15,7 @@ export const outcomeLabel = (result: string) =>
   ({
     passed: "Passed",
     failed: "Failed",
+    stopped: "Stopped",
     pending: "In progress",
     running: "Running",
     queued: "Queued",

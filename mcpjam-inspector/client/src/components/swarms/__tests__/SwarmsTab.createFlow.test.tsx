@@ -72,7 +72,7 @@ const { hostsRef, projectServersRef } = vi.hoisted(() => ({
     current: [
       { hostId: "host-1", name: "Claude" },
       { hostId: "host-2", name: "Cursor" },
-    ] as Array<{ hostId: string; name: string; serverCount?: number }>,
+    ] as Array<{ hostId: string; name: string; serverCount?: number; runtime?: string }>,
   },
   projectServersRef: {
     current: [] as Array<{
@@ -1466,7 +1466,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-running-title")).toHaveTextContent(
       "Starting swarm",
     );
-    expect(screen.getByText("Queued: Refund a charge")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Refund a charge" })).getByText("Queued")).toBeVisible();
     expect(launchSwarmRunMock).not.toHaveBeenCalled();
     expect(
       screen.getByTestId("new-swarm-running-open-findings"),
@@ -1488,9 +1488,13 @@ describe("SwarmsTab — New swarm create flow", () => {
         { goalId: "journey-2", status: "starting" },
       ]),
     );
-    await screen.findByText("Pending: Refund a charge");
+    const refundGoal = () =>
+      within(screen.getByRole("region", { name: "Refund a charge" }));
+    await waitFor(() =>
+      expect(refundGoal().getAllByText("Pending").length).toBeGreaterThan(0),
+    );
     expect(
-      screen.getByText("Starting: Wire up the subscription webhook"),
+      within(screen.getByRole("region", { name: "Wire up the subscription webhook" })).getByText("Starting"),
     ).toBeVisible();
     expect(screen.getByText("1 of 2 goals started")).toBeVisible();
     // The launch no longer needs this tab, so leaving is open.
@@ -1513,13 +1517,17 @@ describe("SwarmsTab — New swarm create flow", () => {
         "partial",
       ),
     );
-    await screen.findByText("Failed: Wire up the subscription webhook");
+    const failedGoal = within(
+      screen.getByRole("region", { name: "Wire up the subscription webhook" }),
+    );
+    expect(await failedGoal.findByText("Failed")).toBeInTheDocument();
+    expect(failedGoal.getByText("Client connection failed")).toBeInTheDocument();
     expect(
       screen.getByTestId("new-swarm-running-launch-notice"),
     ).toHaveTextContent(
       "Launched 1 of 2 runs. Part of this launch failed: Client connection failed.",
     );
-    expect(screen.getByText("Pending: Refund a charge")).toBeVisible();
+    expect(refundGoal().getAllByText("Pending").length).toBeGreaterThan(0);
   });
 
   it("writes nothing until Launch, then creates personas, journeys, and launches them in one call", async () => {
@@ -1582,11 +1590,9 @@ describe("SwarmsTab — New swarm create flow", () => {
     // Launch stays in the wizard on the live matrix; Open findings hands
     // the user off to the swarm's own page (Findings is the default tab).
     await screen.findByTestId("new-swarm-running-step");
-    expect(
-      screen.getAllByLabelText(/Watch Refund Chaser/).length,
-    ).toBeGreaterThan(0);
+    const refundGoal = within(screen.getByRole("region", { name: "Refund a charge" }));
     // No run/session has arrived in this fixture yet; pending is evidence-based.
-    expect(screen.getByText(/Pending: Refund a charge/)).toBeInTheDocument();
+    expect(refundGoal.getAllByText("Pending").length).toBeGreaterThan(0);
     // The swarm run the server replied with is the launch's home.
     fireEvent.click(screen.getByTestId("new-swarm-running-open-findings"));
     await waitFor(() =>
@@ -1753,7 +1759,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-    await screen.findByText("Queued: Wire up the subscription webhook");
+    expect(within(await screen.findByRole("region", { name: "Wire up the subscription webhook" })).getByText("Queued")).toBeVisible();
 
     pushSwarmRun(
       swarmLaunchRecord(
@@ -1777,7 +1783,7 @@ describe("SwarmsTab — New swarm create flow", () => {
       "Launched 1 of 3 runs. Part of this launch failed: Your organization's credit limit was reached.",
     );
     expect(
-      screen.getByText("Not started: Wire up the subscription webhook"),
+      within(screen.getByRole("region", { name: "Wire up the subscription webhook" })).getByText("Not started"),
     ).toBeVisible();
   });
 
@@ -2674,7 +2680,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
 
     await screen.findByTestId("new-swarm-running-step");
     expect(
-      screen.getAllByLabelText(/Watch Refund Chaser/).length,
+      within(screen.getByRole("region", { name: "Refund a charge" })).getAllByText("Pending").length,
     ).toBeGreaterThan(0);
     // Restoring must not re-launch what is already running.
     expect(launchSwarmRunMock).toHaveBeenCalledTimes(1);
@@ -2692,7 +2698,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
-    await screen.findByText("Queued: Wire up the subscription webhook");
+    expect(within(await screen.findByRole("region", { name: "Wire up the subscription webhook" })).getByText("Queued")).toBeVisible();
 
     // The server kept launching while the page was gone.
     swarmRunViewRef.current = {
@@ -2708,10 +2714,10 @@ describe("SwarmsTab create flow — survives a remount", () => {
     remount();
 
     expect(
-      await screen.findByText("Starting: Wire up the subscription webhook"),
+      await within(await screen.findByRole("region", { name: "Wire up the subscription webhook" })).findByText("Starting"),
     ).toBeVisible();
     expect(screen.getByText("1 of 2 goals started")).toBeVisible();
-    expect(screen.getAllByLabelText(/Watch Refund Chaser/).length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("region", { name: "Refund a charge" })).getAllByText("Pending").length).toBeGreaterThan(0);
     expect(screen.queryByText(/interrupted/i)).not.toBeInTheDocument();
     // Read from the swarm run, not launched again.
     expect(launchSwarmRunMock).toHaveBeenCalledTimes(1);
@@ -2728,7 +2734,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
       ).not.toBeInTheDocument(),
     );
     expect(
-      screen.getAllByLabelText(/Watch Billing Dev/).length,
+      within(screen.getByRole("region", { name: "Wire up the subscription webhook" })).getAllByText("Pending").length,
     ).toBeGreaterThan(0);
   });
 
@@ -3788,6 +3794,39 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps saved web clients but not apps while the web flag loads", async () => {
+    hostsRef.current = [
+      { hostId: "web", name: "Browser", runtime: "claude-web" },
+      { hostId: "app", name: "Native", runtime: "claude-ios-app" },
+    ];
+    const targetState = emptyComposerState();
+    targetState.customized = true;
+    targetState.stack.hostIds = ["web", "app"];
+    saveLastSwarmDescribeSetup("proj-1", "user-1", {
+      description: "",
+      reusedIds: [],
+      targetState,
+    });
+    setEnvironments([]);
+    render(createFlowTab());
+    await waitFor(() =>
+      expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent("Browser"),
+    );
+    expect(screen.getByTestId("new-swarm-clients-picker")).not.toHaveTextContent("Native");
+  });
+
+  it("skips an unavailable app when seeding the first client", async () => {
+    hostsRef.current = [
+      { hostId: "app", name: "Native", runtime: "claude-ios-app" },
+      { hostId: "host-1", name: "Claude" },
+    ];
+    setEnvironments([]);
+    render(createFlowTab());
+    await waitFor(() =>
+      expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent("Claude"),
+    );
+  });
+
   it("re-seeds the target once hosts and environments land", async () => {
     // The latch was set BEFORE the seed was checked, so a mount where both
     // queries were momentarily empty latched forever: the composer stayed
@@ -4588,7 +4627,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       ),
     );
 
-    await screen.findByText("Not started: Goal 2");
+    expect(within(await screen.findByRole("region", { name: "Goal 2" })).getByText("Not started")).toBeVisible();
     expect(
       screen.queryByTestId("new-swarm-running-launch-notice"),
     ).not.toBeInTheDocument();

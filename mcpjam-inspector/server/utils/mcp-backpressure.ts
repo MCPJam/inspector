@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MCP_QUEUE_WAIT_EXHAUSTED_SENTENCE } from "../../shared/mcp-queue-wait.js";
 import { HOSTED_MODE } from "../config.js";
 import { logger } from "./logger.js";
 import { abortableSleep } from "./run-supervisor/backoff.js";
@@ -37,7 +38,7 @@ export class McpAdmissionError extends Error {
     // occurred before dispatch (or while recording pressure), not at the MCP.
     super(
       code === "mcp_admission_wait_exhausted"
-        ? "The request was not sent because the MCP server wait exceeded the request budget."
+        ? MCP_QUEUE_WAIT_EXHAUSTED_SENTENCE
         : `MCP request admission stopped (${code})`,
     );
   }

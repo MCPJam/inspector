@@ -16,26 +16,11 @@ export type BenchmarkCase = {
   judgeConfigOverride?: { goalCompletion?: { enabled?: boolean } };
 };
 
-type Adoption = {
-  testCaseId: string;
-  adoptJourney: {
-    revisionId: string;
-    previous: string | null;
-    expectedCaseRevisionNumber: number;
-  };
-};
-
 const getTestCase = makeFunctionReference<
   "query",
   { testCaseId: string; includeRevisionNumber: true },
   (BenchmarkCase & { revisionNumber?: number }) | null
 >("testSuites:getTestCase");
-
-export const updateTestCase = makeFunctionReference<
-  "mutation",
-  Adoption,
-  BenchmarkCase
->("testSuites:updateTestCase");
 
 export function isSdkManagedCase(row: BenchmarkCase): boolean {
   return (
@@ -100,3 +85,25 @@ export async function readPinSelection(
     },
   };
 }
+
+export type JourneyPin = {
+  testCaseId: string;
+  previous: string;
+  revision: number;
+  revisionNumber: number;
+};
+
+export const addJourney = makeFunctionReference<
+  "mutation",
+  {
+    projectId: string;
+    suiteId: string;
+    revisionId: string;
+    target?: {
+      testCaseId: string;
+      previous: string | null;
+      expectedCaseRevisionNumber: number;
+    };
+  },
+  string
+>("testSuites:addJourney");

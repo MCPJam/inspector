@@ -395,6 +395,12 @@ describe("every SDK upload path sends the verdict its rows give", () => {
       const agent = new HostRunner({
         tools: {},
         model: "mcpjam/anthropic/claude-haiku-4.5",
+        apiKey: "",
+        createLanguageModel: () => {
+          throw new Error(
+            'An MCPJam API key is required for "mcpjam/anthropic/claude-haiku-4.5".'
+          );
+        },
       });
       const evalCase = new EvalTest({
         id: "c_missing_key",

@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { buildEvaluatePath, useAppNavigate } from "@/lib/app-navigation";
+import { buildEvaluatePath, useAppNavigate, useCurrentLocationParts } from "@/lib/app-navigation";
 import { withPreviewResultOrigin } from "../evaluate/authoring/preview-result-navigation";
 import type { useVerifiedPreviewResultOrigin } from "../evaluate/authoring/use-preview-result-origin";
 import type { SuiteNavigation } from "./suite-iterations-view";
@@ -10,6 +10,7 @@ export function useResultNavigation(
   navigation: SuiteNavigation,
 ) {
   const navigate = useAppNavigate();
+  const { search } = useCurrentLocationParts();
   return useCallback<SuiteNavigation["toRunDetail"]>(
     (...args) => {
       const [targetSuiteId, runId, iteration, options] = args;
@@ -24,10 +25,14 @@ export function useResultNavigation(
         iteration,
         ...detail,
       });
-      const target = withPreviewResultOrigin(path, origin);
+      const target = withPreviewResultOrigin(
+        path,
+        origin,
+        "view" in detail ? search : undefined,
+      );
       if (replace) navigate(target, { replace });
       else navigate(target);
     },
-    [navigate, navigation, origin, suiteId],
+    [navigate, navigation, origin, search, suiteId],
   );
 }

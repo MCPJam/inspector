@@ -3,6 +3,8 @@ import { useRouteError } from "react-router";
 import { AlertTriangle, Lock, LogIn } from "lucide-react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { Button } from "@mcpjam/design-system/button";
+import { Toaster } from "@mcpjam/design-system/sonner";
+import { DesktopUpdateButton } from "./DesktopUpdateButton";
 import { isAuthorizationRefusal } from "@/lib/authorization-refusal";
 import { reportCaught } from "@/lib/error-reporting";
 import { scrubSensitiveUrl } from "@/lib/PosthogUtils";
@@ -204,7 +206,8 @@ export function RouteErrorScreen() {
             ? MODULE_LOAD_ERROR_COPY.description
             : errorMessage(error)}
         </p>
-        <div className="flex items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <DesktopUpdateButton layout="error" />
           <Button onClick={() => location.reload()} variant="outline">
             {moduleLoadFailed ? MODULE_LOAD_ERROR_COPY.actionLabel : "Reload"}
           </Button>
@@ -213,6 +216,8 @@ export function RouteErrorScreen() {
           </Button>
         </div>
       </div>
+      {/* The crashed app also unmounted the toaster used by update failures. */}
+      {window.isElectron && <Toaster />}
     </div>
   );
 }

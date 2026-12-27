@@ -1,7 +1,7 @@
 import { getFunctionName } from "convex/server";
 import { expect, it, vi } from "vitest";
 import type { Revision } from "../authoring-api";
-import { readPinSelection, updateTestCase } from "../journey-pin-api";
+import { readPinSelection, addJourney } from "../journey-pin-api";
 
 const v1 = {
   _id: "r1",
@@ -45,7 +45,7 @@ it("reads the case revision and uses the explicitly chosen Journey revision for 
   });
   expect(client.query).toHaveBeenCalledTimes(1);
   expect(client.mutation).not.toHaveBeenCalled();
-  expect(getFunctionName(updateTestCase)).toBe("testSuites:updateTestCase");
+  expect(getFunctionName(addJourney)).toBe("testSuites:addJourney");
   expect(selection.adoption).toEqual({
     testCaseId: "case-a",
     adoptJourney: {

@@ -34,8 +34,10 @@ export function caseQueueState(
 export type CellStatus =
   | "passed"
   | "failed"
+  | "stopped"
   | "cancelled"
   | "left_recording"
+  | "setup_failed"
   | CaseQueueState;
 
 /**

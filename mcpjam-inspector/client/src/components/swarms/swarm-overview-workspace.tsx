@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "convex/react";
-import { makeFunctionReference } from "convex/server";
 import { Loader2, PanelLeft, Search } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
@@ -23,7 +21,6 @@ import { ErrorCard } from "@/components/ui/error-card";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { shouldQueryProjectId } from "@/hooks/useProjects";
 import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
-import { SWARM_QUERIES, type SwarmOverview } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 import { SwarmsEmptyHero } from "./swarms-empty-hero";
 import type { FindingsPersonaDoc } from "./findings/findings-derivation";
@@ -32,6 +29,7 @@ import { SwarmFilters } from "./swarm-filters";
 import { SwarmOverviewReport } from "./swarm-overview-report";
 import { describeSwarmIdentity } from "./swarm-run-header";
 import { overviewWaves } from "./swarm-run-wave";
+import { useSwarmOverviewPages, type SwarmOverviewPages } from "./use-swarm-overview-pages";
 import {
   findingName,
   waveClientNames,
@@ -44,10 +42,6 @@ import {
 
 import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
 import { buildSwarmPath } from "@/lib/app-navigation";
-
-const overviewQuery = makeFunctionReference<"query", { projectId: string }, SwarmOverview>(
-  SWARM_QUERIES.getSwarmOverview,
-);
 
 type PanelProps = {
   projectId: string | null;
@@ -113,15 +107,14 @@ export function SwarmOverviewPanel(props: PanelProps) {
 }
 
 function OverviewBody({ projectId, personas, hosts, selectedId, onSelectRun, onOpenSwarm }: PanelProps) {
-  const overview = useQuery(
-    overviewQuery,
-    shouldQueryProjectId(projectId) && projectId ? { projectId } : "skip",
+  const { overview, ...older } = useSwarmOverviewPages(
+    shouldQueryProjectId(projectId) ? projectId : null,
+    selectedId,
   );
   const waves = useMemo(
     () => (overview ? overviewWaves(overview) : []),
     [overview],
   );
-
   if (!projectId || !overview || !personas)
     return (
       <div
@@ -141,6 +134,7 @@ function OverviewBody({ projectId, personas, hosts, selectedId, onSelectRun, onO
       selectedId={selectedId}
       onSelectRun={onSelectRun}
       onOpenSwarm={onOpenSwarm}
+      older={older}
     />
   );
 }
@@ -208,6 +202,7 @@ function RunWorkspace({
   selectedId,
   onSelectRun,
   onOpenSwarm,
+  older,
 }: {
   projectId: string;
   waves: SwarmWave[];
@@ -216,6 +211,7 @@ function RunWorkspace({
   selectedId?: string;
   onSelectRun: PanelProps["onSelectRun"];
   onOpenSwarm: PanelProps["onOpenSwarm"];
+  older: Omit<SwarmOverviewPages, "overview">;
 }) {
   const environmentsEnabled = useProjectEnvironmentsEnabled();
   const [search, setSearch] = useState("");
@@ -273,6 +269,7 @@ function RunWorkspace({
     onSelect: select,
     personas,
     hostStyleByName,
+    older,
   };
 
   const openSwarm = (id: string) => {
@@ -405,6 +402,7 @@ function History({
   onSelect,
   personas,
   hostStyleByName,
+  older,
   inSheet,
 }: {
   projectId: string;
@@ -413,6 +411,7 @@ function History({
   onSelect: (id: string) => void;
   personas: readonly FindingsPersonaDoc[];
   hostStyleByName: ReadonlyMap<string, string | null | undefined>;
+  older: Omit<SwarmOverviewPages, "overview">;
   inSheet?: boolean;
 }) {
   return (
@@ -473,6 +472,21 @@ function History({
             />
           </div>
         ))}
+        {(older.hasOlder || older.loadingOlder) && (
+          <div className="flex justify-center p-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={older.loadingOlder}
+              onClick={older.loadOlder}
+              data-testid="swarm-overview-load-older"
+            >
+              {older.loadingOlder && <Loader2 className="animate-spin" aria-hidden />}
+              Load older runs
+            </Button>
+          </div>
+        )}
       </ScrollArea>
     </aside>
   );

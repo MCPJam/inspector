@@ -194,3 +194,41 @@ test("recovery verifies each target and consumes each operator message once", as
   assert.equal(await post(rerun), 200);
   assert.equal(await post(rerun), 409);
 });
+
+test("resume requires exact operator intent and rechecks before failed jobs only", async () => {
+  const submit = async (scenario, overrides = {}) => {
+    const response = await fetch(origin + "/api/release/bot", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + botToken,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        confirmedReply:
+          scenario === 2 ? "Retry the failed release" : "Go ahead",
+        action: "resume",
+        workflow: "release",
+        runId: 501,
+        attempt: 1,
+        proposalTimestamp: seconds + ".7" + String(scenario).padStart(5, "0"),
+        expectedSha: "a".repeat(40),
+        ts: seconds + ".8" + String(scenario).padStart(5, "0"),
+        ...overrides
+      })
+    });
+    return response.status;
+  };
+  const seconds = Math.floor(Date.now() / 1000) - 5;
+  assert.equal(await submit(4, { skipVerification: true }), 400);
+  assert.equal(await submit(4, { ts: "1000000000.000000" }), 403);
+  assert.equal(await submit(4, { workflow: "backend" }), 400);
+  assert.equal(await submit(4, { expectedSha: "main" }), 400);
+  assert.equal(await submit(4, { ts: undefined }), 400);
+  assert.equal(await submit(1), 409, "backend dispatch outcome unknown");
+  assert.equal(
+    await submit(2),
+    409,
+    "unreviewed backend recovery stays read-only"
+  );
+  assert.equal(await submit(4), 409, "unreviewed npm recovery stays read-only");
+});

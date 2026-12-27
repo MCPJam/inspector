@@ -1,12 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  render,
+  render as renderBare,
   act,
   screen,
   fireEvent,
   cleanup,
 } from "@testing-library/react";
 import React from "react";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The renderer's host sends its requests through the Inspector's services.
+const render = (ui: React.ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 import {
   CHATGPT_HOST_STYLE,
   CLAUDE_HOST_STYLE,
@@ -136,7 +141,7 @@ const mockPlaygroundStoreState = {
 };
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), dismiss: vi.fn() } }));
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
 
 // ── Module mocks ───────────────────────────────────────────────────────────
 vi.mock(
@@ -318,7 +323,7 @@ const OPENAI_RULES: DisplayBehavior = {
 import type { ThreadAppHandle } from "@/components/host-workspace/thread-app-api";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";
 import { toast } from "sonner";
-import { captureSentryMessage } from "@/lib/sentry";
+import { captureSentryMessage } from "@/lib/sentry-message";
 import {
   registerArtifactUrls,
   resetArtifactUrlsForTests,
@@ -2685,13 +2690,20 @@ describe("MCPAppsRenderer tool input streaming", () => {
   });
 
   it("locks a permissive replay down when the host actually blocks a subtype", async () => {
-    // Counter-test: Goose blocks every connect subtype, so the emulation MUST
-    // win over the widget's permissive flag. Guards against the fix above
-    // disabling the feature outright.
+    // Counter-test: a profile that blocks a connect subtype MUST win over the
+    // widget's permissive flag. Guards against the fix above disabling the
+    // feature outright. No probed preset blocks one today, so the row's
+    // stored override does.
+    const profile: HostConfigMcpProfileV1 = {
+      profileVersion: 1,
+      apps: { mcpAppsOverrides: { cspConnectDomains: { fetch: false } } },
+    };
     render(
-      <ScenarioHostStyleProvider value="goose">
-        <HostedRenderer {...baseProps} cachedWidgetHtmlUrl="blob:cached" />
-      </ScenarioHostStyleProvider>,
+      <ActiveMcpProfileProvider value={profile}>
+        <ScenarioHostStyleProvider value="goose">
+          <HostedRenderer {...baseProps} cachedWidgetHtmlUrl="blob:cached" />
+        </ScenarioHostStyleProvider>
+      </ActiveMcpProfileProvider>,
     );
     await vi.waitFor(() => {
       expect(sandboxedIframePropsRef.current?.html).toBe(

@@ -14,7 +14,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { lastEventsServer } from "../events/use-events-selection";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import { MemoryRouter, Route, Routes } from "react-router";
 import type {
   EventsListResponse,
   EventsSubscriptionView,
@@ -33,6 +35,9 @@ const mockListLocal = vi.fn();
 const mockCreateLocal = vi.fn();
 const mockSetLocalState = vi.fn();
 const mockTrack = vi.fn();
+
+let actor = "actor-a";
+vi.mock("@/hooks/use-actor-key", () => ({ useActorKey: () => actor }));
 
 vi.mock("@/lib/apis/mcp-events-api", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -103,9 +108,16 @@ vi.mock("../ui/three-panel-layout", () => ({
 }));
 
 vi.mock("@/components/ui/json-editor", () => ({
-  JsonEditor: (props: { value: unknown }) => (
-    <div data-testid="json-editor">{JSON.stringify(props.value)}</div>
-  ),
+  JsonEditor: (props: import("../ui/json-editor").JsonEditorProps) =>
+    props.rawContent !== undefined ? (
+      <textarea
+        aria-label={props.ariaLabel}
+        value={props.rawContent}
+        onChange={(e) => props.onRawChange?.(e.target.value)}
+      />
+    ) : (
+      <div data-testid="json-editor">{JSON.stringify(props.value)}</div>
+    ),
   ScrollableJsonView: (props: { value: unknown }) => (
     <div data-testid="json-view">{JSON.stringify(props.value)}</div>
   ),
@@ -254,12 +266,33 @@ function openSection(name: RegExp | string) {
 
 describe("EventsTab (local)", () => {
   beforeEach(() => {
+    actor = "actor-a";
     localStorage.clear();
     vi.clearAllMocks();
     FakeEventSource.instances = [];
     Object.assign(globalThis, { EventSource: FakeEventSource });
     useTrafficLogStore.getState().clear();
     mockListLocal.mockResolvedValue([]);
+  });
+
+  it("opens the project's Servers page from the empty Events landing", () => {
+    render(
+      <MemoryRouter
+        initialEntries={["/p/j18a08twz7b9e36c4z2em8rnns8k2yj3/events"]}
+      >
+        <Routes>
+          <Route path="/p/:projectId/events" element={<EventsTab />} />
+          <Route path="/p/:projectId/servers" element={<h1>Servers</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByText("Choose an MCP server to get started."),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open Servers" }));
+    expect(screen.getByRole("heading", { name: "Servers" })).toBeVisible();
+    expect(mockLoadEventsCatalog).not.toHaveBeenCalled();
   });
 
   it("explains an undeclared server instead of listing events", async () => {
@@ -276,8 +309,13 @@ describe("EventsTab (local)", () => {
     renderTab();
 
     expect(
-      await screen.findByText("This server does not declare events"),
+      await screen.findByRole("heading", { name: "Inspect your server’s events" }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/doesn’t advertise Events\./)).toBeVisible();
+    const details = screen.getByText("Capability details");
+    expect(details.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(details);
+    expect(details.closest("details")).toHaveAttribute("open");
     expect(
       screen.getByText("MCP Events capability missing"),
     ).toBeInTheDocument();
@@ -291,6 +329,53 @@ describe("EventsTab (local)", () => {
     expect(mockTrack).toHaveBeenCalledWith("events_tab_viewed", {
       location: "events_tab",
     });
+  });
+
+  it("keeps Events support unknown without an observed handshake", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(
+      catalog([], {
+        support: {
+          handshakeObserved: false,
+          declared: false,
+          listChanged: false,
+        },
+      }),
+    );
+    renderTab();
+
+    expect(
+      await screen.findByText(
+        /Events support is unknown until Inspector sees the handshake/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/doesn’t advertise Events/),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Capability details"));
+    expect(screen.getByText("Events support unknown")).toBeVisible();
+    expect(screen.getByText("no handshake observed yet")).toBeVisible();
+  });
+
+  it("drops the previous server's capability details once no server is selected", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(
+      catalog([], {
+        support: {
+          handshakeObserved: true,
+          declared: false,
+          listChanged: false,
+          source: "initialize",
+        },
+      }),
+    );
+    const { rerender } = renderTab();
+    expect(await screen.findByText("Capability details")).toBeInTheDocument();
+
+    rerender(<EventsTab />);
+
+    expect(
+      screen.getByText("Choose an MCP server to get started."),
+    ).toBeVisible();
+    expect(screen.queryByText("Capability details")).not.toBeInTheDocument();
   });
 
   it("lists event types without selecting one", async () => {
@@ -598,7 +683,7 @@ describe("EventsTab (local)", () => {
     expect(within(card).getByText("srv-sub-other")).toBeInTheDocument();
     expect(within(card).getByText(/The receiver returned an error/)).toBeInTheDocument();
     expect(within(card).getByTestId("observed-state")).toHaveTextContent(
-      "Active",
+      "Subscribed",
     );
     await openWorkspaceView("Occurrences");
 
@@ -785,6 +870,23 @@ describe("EventsTab (local)", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("resumes a terminated webhook even when its desired state is active", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+    mockListLocal.mockResolvedValue([subscriptionView({ observedState: "terminated" })]);
+    mockSetLocalState.mockResolvedValue(
+      subscriptionView({ generation: 3, observedState: "pending", serverSubscriptionId: undefined }),
+    );
+    renderTab();
+    await screen.findByTestId("events-activity");
+    await openWorkspaceView("Subscriptions");
+    const card = await screen.findByTestId("subscription-esub_1");
+    fireEvent.click(within(card).getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(within(card).getByTestId("observed-state")).toHaveTextContent("Connecting"));
+    expect(mockSetLocalState).toHaveBeenCalledWith("esub_1", "active");
+    emitFrame({ type: "subscription", subscription: subscriptionView({ generation: 3 }) });
+    expect(within(card).getByTestId("observed-state")).toHaveTextContent("Subscribed");
+  });
+
   it("pauses a subscription through the local route", async () => {
     mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
     mockListLocal.mockResolvedValue([subscriptionView()]);
@@ -793,7 +895,7 @@ describe("EventsTab (local)", () => {
       subscriptionView({
         generation: 3,
         desiredState: "paused",
-        observedState: "paused",
+        observedState: "active",
       }),
     );
     renderTab();
@@ -805,6 +907,20 @@ describe("EventsTab (local)", () => {
     await waitFor(() =>
       expect(mockSetLocalState).toHaveBeenCalledWith("esub_1", "paused"),
     );
+    const badge = within(card).getByTestId("observed-state");
+    await waitFor(() => expect(badge).toHaveTextContent("Pausing"));
+    for (const [observedState, label] of [
+      ["pending", "Pausing"],
+      ["error", "Error"],
+      ["terminated", "Terminated"],
+      ["paused", "Paused"],
+    ] as const) {
+      emitFrame({
+        type: "subscription",
+        subscription: subscriptionView({ generation: 3, desiredState: "paused", observedState }),
+      });
+      expect(badge).toHaveTextContent(label);
+    }
     expect(
       await within(card).findByRole("button", { name: /Resume/ }),
     ).toBeInTheDocument();
@@ -867,6 +983,161 @@ describe("EventsTab (local)", () => {
     ).toBeInTheDocument();
   });
 
+  it.each(["Events", "Occurrences"])(
+    "does not reopen a subscription after leaving from %s",
+    async (tab) => {
+      mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+      mockListLocal.mockResolvedValue([subscriptionView()]);
+      const open = () => render(
+        <EventsTab serverConfig={serverConfig()} serverName={SERVER} localProjectId="project-a" />,
+      );
+      const first = open();
+      await screen.findByTestId("events-activity");
+      await openWorkspaceView("Subscriptions");
+      expect(await screen.findByTestId("subscription-esub_1")).toBeVisible();
+      fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${tab}`) }));
+      first.unmount();
+      expect(lastEventsServer(actor, "project-a", false)).toBe(SERVER);
+
+      open();
+      await screen.findByRole("tab", { name: /^Subscriptions.*1/ });
+      expect(screen.getByRole("tab", { name: new RegExp(`^${tab}`), selected: true })).toBeVisible();
+      expect(screen.queryByTestId("subscription-esub_1")).toBeNull();
+    },
+  );
+
+  it("keeps the mobile list open when a previously selected event is retained", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+    const tab = (
+      <EventsTab serverConfig={serverConfig()} serverName={SERVER} localProjectId="project-a" />
+    );
+    const first = render(tab);
+    await openEventType("issue.created");
+    fireEvent.click(screen.getByRole("tab", { name: /^Occurrences/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Events/ }));
+    expect(screen.getByTestId("mobile-selection")).toBeEmptyDOMElement();
+    first.unmount();
+
+    render(tab);
+    await screen.findByRole("heading", { name: "issue.created" });
+    expect(screen.getByTestId("mobile-selection")).toBeEmptyDOMElement();
+  });
+
+  it("ignores a late subscription selection after switching servers", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([{ name: "tick", delivery: ["poll"] }]));
+    const pending = Promise.withResolvers<EventsSubscriptionView>();
+    mockCreateLocal.mockReturnValueOnce(pending.promise);
+    const tab = (server: string) => (
+      <EventsTab serverConfig={serverConfig()} serverName={server} localProjectId="project-a" />
+    );
+    const view = render(tab(SERVER));
+    await openEventType("tick");
+    fireEvent.click(subscribeButton());
+    await waitFor(() => expect(mockCreateLocal).toHaveBeenCalledTimes(1));
+    view.rerender(tab("other"));
+    await openEventType("tick");
+    await act(async () => {
+      pending.resolve(subscriptionView({ eventName: "tick", mode: "poll" }));
+      await pending.promise;
+    });
+    expect(lastEventsServer(actor, "project-a", false)).toBe("other");
+    expect(screen.getByTestId("mobile-selection")).toHaveTextContent("tick");
+  });
+
+  it("reopens the selected event type without subscribing or restoring it after removal", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+    const tab = <EventsTab serverConfig={serverConfig()} serverName={SERVER} localProjectId="project-a" />;
+    const first = render(tab);
+    await openEventType("issue.created");
+    first.unmount();
+
+    const restored = render(tab);
+    expect(await screen.findByRole("tabpanel", { name: "Subscribe" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "issue.created" })).toBeVisible();
+    expect(mockCreateLocal).not.toHaveBeenCalled();
+    restored.unmount();
+    mockLoadEventsCatalog.mockResolvedValue(catalog([]));
+    render(tab);
+    await screen.findByTestId("events-activity");
+    expect(screen.getByText("Select an event")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Subscribe" })).toBeNull();
+  });
+
+  it("restores the exact occurrence as history arrives without saving payloads", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+    const tab = <EventsTab serverConfig={serverConfig()} serverName={SERVER} localProjectId="project-a" />;
+    const arrival = (seq: number, receivedAt: number) => emitFrame({
+      type: "entry",
+      entry: {
+        seq, receivedAt, kind: "event", origin: "poll", namespace: "live",
+        logicalSubscriptionId: "esub_1", name: "issue.created",
+        data: { message: `private-payload-${seq}` },
+      },
+    });
+    const first = render(tab);
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    arrival(7, 123);
+    await openOccurrence(7);
+    first.unmount();
+    expect(JSON.stringify(localStorage)).not.toContain("private-payload");
+
+    const restored = render(tab);
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    arrival(8, 124);
+    expect(screen.queryByTestId("feed-entry")).toBeNull();
+    arrival(7, 123);
+    expect(await screen.findByTestId("feed-entry")).toHaveTextContent("private-payload-7");
+    restored.unmount();
+
+    render(tab);
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(3));
+    arrival(7, 456);
+    expect(screen.getByRole("tab", { name: /^Occurrences/, selected: true })).toBeVisible();
+    expect(screen.queryByTestId("feed-entry")).toBeNull();
+  });
+
+  it("restores the last selected subscription only for its actor, project and server", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
+    mockListLocal.mockImplementation(async (serverId: string) => [
+      subscriptionView({ serverId }),
+      subscriptionView({ serverId, id: "esub_2" }),
+    ]);
+    const open = (project = "project-a", server = SERVER) =>
+      render(<EventsTab serverConfig={serverConfig()} serverName={server} localProjectId={project} />);
+    const first = open();
+    fireEvent.click(await screen.findByRole("tab", { name: /^Subscriptions/ }));
+    fireEvent.click(await screen.findByTestId("select-subscription-esub_2"));
+    first.unmount();
+
+    expect(lastEventsServer(actor, "project-a", false)).toBe(SERVER);
+    expect(lastEventsServer(actor, "project-b", false)).toBeNull();
+    expect(lastEventsServer("actor-b", "project-a", false)).toBeNull();
+    expect(lastEventsServer(actor, "project-a", true)).toBeNull();
+    const restored = open();
+    expect(await screen.findByTestId("subscription-esub_2")).toBeVisible();
+    expect(mockCreateLocal).not.toHaveBeenCalled();
+    restored.unmount();
+
+    for (const [user, project, server] of [
+      ["actor-a", "project-b", SERVER],
+      ["actor-a", "project-a", "other"],
+      ["actor-b", "project-a", SERVER],
+    ]) {
+      actor = user;
+      const other = open(project, server);
+      expect(await screen.findByTestId("event-types")).toBeVisible();
+      expect(screen.queryByTestId("subscription-esub_2")).toBeNull();
+      other.unmount();
+    }
+    actor = "actor-a";
+    mockListLocal.mockResolvedValue([subscriptionView({ id: "esub_2", observedState: "removed" })]);
+    open();
+    expect(await screen.findByTestId("event-types")).toBeVisible();
+    expect(screen.queryByTestId("subscription-esub_2")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /^Subscriptions/ }));
+    expect(screen.getByRole("tab", { name: /^Subscriptions/, selected: true })).toBeVisible();
+  });
+
   it("browses all server subscriptions, including event types no longer listed", async () => {
     mockLoadEventsCatalog.mockResolvedValue(catalog([issueCreated]));
     mockListLocal.mockResolvedValue([
@@ -890,6 +1161,7 @@ describe("EventsTab (local)", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("select-subscription-esub_2"));
     const orphan = await screen.findByTestId("subscription-esub_2");
+    fireEvent.click(within(orphan).getByRole("button", { name: "Details" }));
     expect(
       within(orphan).getByRole("button", { name: /Stop polling/ }),
     ).toBeInTheDocument();
@@ -1056,6 +1328,7 @@ describe("EventsTab (local)", () => {
       "The server suspended delivery.",
     );
     expect(within(suspended).queryByText("Delivering")).toBeNull();
+    fireEvent.click(within(suspended).getByRole("button", { name: "Details" }));
     expect(
       within(suspended).getByText("null (replay not supported)"),
     ).toBeInTheDocument();

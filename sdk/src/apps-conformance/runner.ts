@@ -18,7 +18,7 @@ import {
   type MCPAppsResourceReadOutcome,
   type NormalizedMCPAppsConformanceConfig,
 } from "./types.js";
-import { appsVerdict } from "./unscored.js";
+import { appsVerdict } from "./verdict.js";
 import { normalizeMCPAppsConformanceConfig } from "./validation.js";
 import {
   blockedSkip,
@@ -111,7 +111,7 @@ function buildConnectionFailureResult(
   // shared verdict lands on "failed" — same as the hardcoded value it replaces,
   // but derived rather than asserted. An authorization refusal leaves every
   // check unrun, so the same derivation lands on "incomplete".
-  // Unscored checks are left out of it: see `appsVerdict`.
+  // Checks outside the profile are left out of it: see `appsVerdict`.
   return {
     ...appsVerdict(checks),
     target: config.target,
@@ -245,10 +245,6 @@ export class MCPAppsConformanceTest {
             credentials: credentialsFromServerConfig(this.config.serverConfig),
           });
 
-          // A check that COULD NOT RUN is neither a violation nor a pass: the
-          // obligation went untested, so the run is `incomplete`.
-          // Unscored checks are left out of it: see `appsVerdict`.
-          const verdict = appsVerdict(checks);
           // The negotiated revision, so the score label is data. Only the
           // success path can state one — a failed connection established none.
           // Optional-called: this is best-effort metadata for a LABEL, and a
@@ -256,6 +252,10 @@ export class MCPAppsConformanceTest {
           // yield "no version", never a failed run.
           const negotiatedProtocolVersion =
             manager.getInitializationInfo?.(serverId)?.protocolVersion;
+          // A check that COULD NOT RUN is neither a violation nor a pass: the
+          // obligation went untested, so the run is `incomplete`.
+          // Checks outside the profile are left out of it: see `appsVerdict`.
+          const verdict = appsVerdict(checks, negotiatedProtocolVersion);
 
           return {
             ...verdict,

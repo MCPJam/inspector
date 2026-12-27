@@ -1,11 +1,11 @@
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { buildSkillContextMessages } from "@/components/chat-v2/shared/chat-helpers";
-import {
-  createThreadAppApi,
-  type PluginOnboardingTarget,
-  type ThreadAppScope,
+import type {
+  PluginOnboardingTarget,
+  ThreadAppScope,
 } from "@/components/host-workspace/thread-app-api";
+import { createThreadAppApi } from "@/components/host-workspace/inspector-apps";
 import type { RunPluginOnboarding } from "@/components/host-workspace/use-plugin-onboarding";
 import type { UseChatSessionReturn } from "@/hooks/use-chat-session";
 import type { useChatThreadTransition } from "@/hooks/use-chat-thread-transition";

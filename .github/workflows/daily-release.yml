@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "50 16 * * 0-5"
       timezone: America/Los_Angeles
+  # A completion can wake a pending schedule but cannot create one.
+  workflow_run:
+    workflows: [Main Tests, Deploy Staging]
+    types: [completed]
+    branches: [main]
   # A manual run checks readiness once and never starts a production release.
   workflow_dispatch:
 
@@ -14,79 +19,61 @@ permissions:
 concurrency:
   group: daily-inspector-release
   cancel-in-progress: false
+  # A burst of completions must not evict a queued schedule.
+  queue: max
 
 jobs:
   prepare:
-    if: github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.run_attempt == '1' && github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion)))
     runs-on: ubuntu-latest
-    timeout-minutes: 145
+    timeout-minutes: 20
     outputs:
       sha: ${{ steps.check.outputs.sha }}
-      since: ${{ steps.check.outputs.since }}
+      request: ${{ steps.check.outputs.request }}
+      retire: ${{ steps.check.outputs.retire }}
+      notify: ${{ steps.check.outputs.notify }}
       ready: ${{ steps.plan.outputs.ready }}
       reason: ${{ steps.plan.outputs.reason || steps.check.outputs.reason }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           persist-credentials: false
-      - name: Wait for the current main commit
+      - name: Check the current main commit
         id: check
-        env:
-          SLACK_BOT_TOKEN: ${{ github.event_name == 'schedule' && secrets.SLACK_DEPLOYS_BOT_TOKEN || '' }}
-          SLACK_CHANNEL: ${{ vars.SLACK_DEPLOYS_CHANNEL }}
         uses: actions/github-script@v9
         with:
           script: |
-            const { checkMain, releaseInFlight, waitForMain } =
-              await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/daily-release.mjs`);
-            const { data: run } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId });
-            const since = run.created_at;
-            core.setOutput("since", since);
-            const other = await releaseInFlight(github, context.repo, since);
-            if (other) {
-              core.setOutput("reason", "Following existing release " + other);
-              await core.summary.addRaw("Following existing release " + other).write();
-              return;
-            }
-            const scheduled = context.eventName === "schedule" && process.env.GITHUB_RUN_ATTEMPT === "1";
-            const sha = await waitForMain({
-              check: () => checkMain(github, context.repo),
-              attempts: scheduled ? 41 : 1,
-              sleep: () => new Promise(resolve => setTimeout(resolve, 180000)),
-              onHold: async reason => {
-                core.warning(reason);
-                await core.summary.addRaw(reason).write();
-                if (!scheduled) return;
-                const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`;
-                const text = `Daily Inspector release · waiting for green main · ${reason} · <${url}|run>`;
-                const response = await fetch("https://slack.com/api/chat.postMessage", {
-                  method: "POST",
-                  headers: {
-                    Authorization: "Bearer " + process.env.SLACK_BOT_TOKEN,
-                    "Content-Type": "application/json",
-                  },
-                  body: JSON.stringify({ channel: process.env.SLACK_CHANNEL, text, unfurl_links: false }),
-                  signal: AbortSignal.timeout(20000),
-                });
-                if (!(await response.json()).ok) core.warning("Could not announce the daily hold.");
-              },
+            const { checkDaily } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/daily-release.mjs`);
+            const { execFileSync } = require("node:child_process");
+            const result = await checkDaily({
+              github, context, attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+              checkoutSha: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
             });
-            core.setOutput("sha", sha);
+            if (result.requestId) core.setOutput("request", result.requestId);
+            if (result.notify) core.setOutput("notify", "true");
+            if (result.retire) core.setOutput("retire", "true");
+            if (result.sha) core.setOutput("sha", result.sha);
+            if (result.reason) {
+              core.setOutput("reason", result.reason);
+              await core.summary.addRaw(result.reason).write();
+            }
 
-      - uses: actions/checkout@v7
-        if: steps.check.outputs.sha != ''
+      # Only the first scheduled run can leave a pending request. Record it
+      # before preparing the plan in case main moves during npm ci.
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'schedule' && github.run_attempt == '1' && steps.check.outputs.request != ''
         with:
-          ref: refs/heads/main
-          persist-credentials: false
-      - name: Confirm this checkout passed the checks
-        if: steps.check.outputs.sha != ''
-        env:
-          EXPECTED_SHA: ${{ steps.check.outputs.sha }}
-        run: |
-          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ]; then
-            echo "::error::Main moved after the daily checks. No release requested."
-            exit 1
-          fi
+          name: pending-daily-release
+          path: .github/workflows/daily-release.yml
+          include-hidden-files: true
+          if-no-files-found: error
+
       - uses: actions/setup-node@v7
         if: steps.check.outputs.sha != ''
         with:
@@ -120,7 +107,12 @@ jobs:
   # Only this job gets dispatch rights. Never install project dependencies here.
   start:
     needs: prepare
-    if: github.event_name == 'schedule' && github.run_attempt == '1' && needs.prepare.outputs.ready == 'true'
+    if: >-
+      (github.event_name == 'schedule' || github.event_name == 'workflow_run') &&
+      github.run_attempt == '1' && needs.prepare.outputs.request != '' &&
+      (needs.prepare.outputs.ready != '' || needs.prepare.outputs.retire == 'true')
+    outputs:
+      reason: ${{ steps.start.outputs.reason }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -129,20 +121,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           persist-credentials: false
       - uses: actions/github-script@v9
+        id: start
         env:
           EXPECTED_SHA: ${{ needs.prepare.outputs.sha }}
-          SINCE: ${{ needs.prepare.outputs.since }}
+          REQUEST_ID: ${{ needs.prepare.outputs.request }}
+          READY: ${{ needs.prepare.outputs.ready }}
         with:
           script: |
             const { startDaily } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/daily-release.mjs`);
-            await startDaily({ github, context, sha: process.env.EXPECTED_SHA, since: process.env.SINCE });
+            const reason = await startDaily({
+              github, context, attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+              sha: process.env.EXPECTED_SHA, requestId: Number(process.env.REQUEST_ID),
+              ready: process.env.READY === "true",
+            });
+            if (reason) core.setOutput("reason", reason);
 
   report:
     if: >-
       always() && github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'schedule' && github.run_attempt == '1'
+      github.run_attempt == '1' &&
+      (github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_run' && needs.prepare.outputs.request != '' &&
+         (needs.start.result != 'skipped' || needs.prepare.result == 'failure' ||
+          needs.prepare.outputs.notify == 'true')))
     needs: [prepare, start]
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -154,18 +158,20 @@ jobs:
           SLACK_CHANNEL: ${{ vars.SLACK_DEPLOYS_CHANNEL }}
           PREPARE: ${{ needs.prepare.result }}
           START: ${{ needs.start.result }}
-          REASON: ${{ needs.prepare.outputs.reason }}
+          REASON: ${{ needs.start.outputs.reason || needs.prepare.outputs.reason }}
+          REQUEST_ID: ${{ needs.prepare.outputs.request }}
         run: |
           set -euo pipefail
-          if [ "$START" = success ]; then
-            status="requested a verified start"
-          elif [ "$PREPARE" = success ] && [ "$START" = skipped ]; then
+          if [ "$PREPARE" = success ] && { [ "$START" = success ] || [ "$START" = skipped ]; }; then
             status="$REASON"
           else
             status="blocked · check the run before retrying"
           fi
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           text="Daily Inspector release · $status · <$url|run>"
+          if [ -n "$REQUEST_ID" ] && [ "$REQUEST_ID" != "$GITHUB_RUN_ID" ]; then
+            text="$text · <${url%/*}/$REQUEST_ID|original schedule>"
+          fi
           jq -n --arg channel "$SLACK_CHANNEL" --arg text "$text" '{channel: $channel, text: $text, unfurl_links: false}' \
             | curl -fsS --max-time 20 -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
                 -H 'Content-Type: application/json' -d @- https://slack.com/api/chat.postMessage \

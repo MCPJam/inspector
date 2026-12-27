@@ -37,6 +37,42 @@ export const saveEvalJourneySchema = z.strictObject({
   goalCompletion: goalCompletionSchema.optional(),
 });
 
+// The CLI still consumes the scripted-only schema above.
+export const hostedSaveEvalJourneySchema = saveEvalJourneySchema
+  .extend({
+    caseDefinition: saveEvalJourneySchema.shape.caseDefinition.extend({
+      steps: stepsSchema,
+    }),
+    simulation: z
+      .strictObject({
+        userPlan: z
+          .string()
+          .max(8000)
+          .describe("Use an empty string for the saved goal alone."),
+        personaModel: id.describe("Hosted model for the simulated user."),
+        maxTurns: z
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .describe("Maximum generated turns after the fixed prompts."),
+      })
+      .optional(),
+  })
+  .refine(
+    ({ caseDefinition: { steps }, simulation }) =>
+      simulation
+        ? steps.every(
+            (step) => step.kind === "prompt" && !step.recordedToolCalls?.length
+          )
+        : steps.length > 0,
+    {
+      path: ["caseDefinition", "steps"],
+      message:
+        "Provide scripted steps or use simulation with zero or more fixed text prompts.",
+    }
+  );
+
 export const adoptEvalJourneySchema = z.strictObject({
   revisionId: id.describe("Exact saved Journey revision ID to pin."),
   previous: id
@@ -49,7 +85,7 @@ export const adoptEvalJourneySchema = z.strictObject({
   ),
 });
 
-export type SaveEvalJourneyBody = z.infer<typeof saveEvalJourneySchema>;
+export type SaveEvalJourneyBody = z.infer<typeof hostedSaveEvalJourneySchema>;
 export type AdoptEvalJourneyBody = z.infer<typeof adoptEvalJourneySchema>;
 
 export interface PlatformSavedEvalJourney {
@@ -75,6 +111,7 @@ export interface PlatformEvalJourneyRevision extends PlatformSavedEvalJourney {
     role: string;
   };
   goalCompletion?: SaveEvalJourneyBody["goalCompletion"];
+  simulation?: SaveEvalJourneyBody["simulation"];
   caseDefinition?: SaveEvalJourneyBody["caseDefinition"];
 }
 

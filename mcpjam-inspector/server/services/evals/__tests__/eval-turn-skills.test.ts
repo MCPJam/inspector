@@ -12,6 +12,7 @@ import { runningEvalRow, mockEvalCheckpoints, mockLocalEvalInstallation } from "
 import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelSelection } from "@mcpjam/sdk";
+import * as orgConfig from "../../../utils/org-model-config";
 
 const localVenue = vi.hoisted(() => ({ prepare: vi.fn() }));
 vi.mock(
@@ -95,6 +96,10 @@ let checkpoint: ReturnType<typeof mockEvalCheckpoints>;
 beforeEach(() => {
   checkpoint = mockEvalCheckpoints();
   mockLocalEvalInstallation("machine-1");
+  vi.spyOn(orgConfig, "resolveOrgProviderRuntimeForTarget").mockResolvedValue({
+    runtimeLocation: "cloud",
+    providerKey: "anthropic",
+  });
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
   localVenue.prepare.mockReset();
   localVenue.prepare.mockResolvedValue({

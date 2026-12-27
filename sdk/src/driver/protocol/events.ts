@@ -155,12 +155,16 @@ const inboxOptions = z
   .strict()
   .meta({ id: "MemoryInboxOptions" });
 
-/** Not carried: `clock` is a test seam, and `resolveCallbackBase` is undocumented. */
+/**
+ * Not carried: `clock` is a test seam, `resolveCallbackBase` is undocumented,
+ * and `webhookSecret` is a caller-chosen signing secret for the CLI's
+ * `events watch --secret-file`, which must not ride a driver protocol.
+ */
 type _InboxKeys = Expect<
   KeysCovered<
     z.infer<typeof inboxOptions>,
     MemoryInboxOptions,
-    "clock" | "resolveCallbackBase"
+    "clock" | "resolveCallbackBase" | "webhookSecret"
   >
 >;
 
@@ -285,6 +289,49 @@ const receiverOptions = z
   .strict()
   .meta({ id: "EventsConformanceReceiverOptions" });
 
+const conformanceTrigger = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("wait") }).strict(),
+    z
+      .object({
+        kind: z.literal("tool"),
+        delayMs: z.number().int().min(0).max(300_000).optional(),
+        toolName: z.string(),
+        arguments: record.optional(),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal("url"),
+        delayMs: z.number().int().min(0).max(300_000).optional(),
+        url: z.string(),
+        headers: z.record(z.string(), z.string()).optional(),
+        body: record.optional(),
+        timeoutMs: z.number().int().positive().optional(),
+      })
+      .strict(),
+  ])
+  .meta({ id: "EventsConformanceTrigger" });
+
+const conformanceModeTarget = z
+  .object({
+    eventName: z.string(),
+    waitForEventMs: z.number().int().min(100).max(300_000).optional(),
+    arguments: record.optional(),
+    trigger: conformanceTrigger.optional(),
+  })
+  .strict()
+  .meta({ id: "EventsConformanceModeTarget" });
+
+const conformanceTargets = z
+  .object({
+    webhook: conformanceModeTarget.optional(),
+    poll: conformanceModeTarget.optional(),
+    push: conformanceModeTarget.optional(),
+  })
+  .strict()
+  .meta({ id: "EventsConformanceTargets" });
+
 const eventsConformanceConfig = z
   .object({
     /** A handle from `MCPClientManager.new`. */
@@ -293,22 +340,25 @@ const eventsConformanceConfig = z
     profile,
     /** A handle from `start_events_conformance_receiver`. */
     receiver: handleRef.optional(),
+    targets: conformanceTargets.optional(),
+    checkInputs: z.record(z.string(), conformanceModeTarget).optional(),
     eventArguments: z.record(z.string(), record).optional(),
     /** Causes one matching event; called with the event name and arguments. */
     triggerEvent: callbackRef.optional(),
-    waitForEventMs: z.number().int().positive().optional(),
+    waitForEventMs: z.number().int().positive().max(300_000).optional(),
     checkIds: z.array(z.enum(EVENTS_CHECK_IDS)).optional(),
     pushHeartbeatWaitMs: z.number().int().positive().optional(),
+    cleanupTimeoutMs: z.number().int().positive().optional(),
   })
   .strict()
   .meta({ id: "EventsConformanceConfig" });
 
-/** Not carried: `__suppressTelemetry` is internal to hosts that count runs themselves. */
+/** Not carried: JS-only runtime hooks and internal telemetry suppression. */
 type _ConformanceKeys = Expect<
   KeysCovered<
     z.infer<typeof eventsConformanceConfig>,
     EventsConformanceConfig,
-    "__suppressTelemetry"
+    "__suppressTelemetry" | "signal" | "triggerFetch" | "onProgress" | "onCheckComplete" | "beforeTrigger"
   >
 >;
 

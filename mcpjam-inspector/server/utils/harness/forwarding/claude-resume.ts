@@ -26,7 +26,7 @@ export function patchClaudeForwardingResume(source: string): string {
       "Claude bridge does not support forwarding configuration refresh.",
     );
   return source
-    .replace(turn, `${pausedProxyRelaySource}\nvar ${marker};\n${turn}`)
+    .replace(turn, `${source.includes("function mcpjamOpenPausedMcpRelay(") ? "" : pausedProxyRelaySource}\nvar ${marker};\n${turn}`)
     .replace(control, `${proxyRefreshControlSource}${control}`)
     .replace(queryStart, `  const pausedMcpRelay = await mcpjamOpenPausedMcpRelay(mcpServers);
   if (pausedMcpRelay) Object.assign(mcpServers, pausedMcpRelay.config);

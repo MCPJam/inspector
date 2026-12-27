@@ -14,6 +14,11 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
 // It reads Convex; its own test covers it.
 vi.mock("../run-server-groups", () => ({ RunServerGroups: () => null }));
 
+// The evidence query returns null for Journeys without a reviewed skill scope.
+vi.mock("@/hooks/use-soft-query", () => ({
+  useSoftQuery: () => ({ data: null }),
+}));
+
 const track = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", () => ({ track }));
 
@@ -97,6 +102,7 @@ describe("EvaluateRunPage", () => {
         </EvaluateRunPage>,
       );
       expect(screen.getByText("journey-run Journey eligibility for unavailable reference")).toBeVisible();
+      expect(screen.queryByRole("heading", { name: "Live server skills" })).toBeNull();
       expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
       rerender(
         <EvaluateRunPage run={{

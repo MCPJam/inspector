@@ -152,12 +152,13 @@ beforeAll(async () => {
         }),
       );
     } else if (path === broker + "start") {
+      const { runId, modelId } = JSON.parse(body);
       res.end(
         JSON.stringify({
           ok: true,
-          runId: JSON.parse(body).runId,
+          runId,
           expiresAt: Date.now() + 60000,
-          protocol: "anthropic",
+          protocol: modelId.split("/")[0],
           proxyBaseUrl: "https://proxy.test",
           delivery: "e2b-network-transform",
           ...(proof ? { claudeCaptureHandle: "handle" } : {}),
@@ -279,7 +280,12 @@ function count(path: string) {
   return requests.filter((entry) => entry.path === path).length;
 }
 describe("managed setup to delegation over HTTP", () => {
-  it("captures initial and warm delegated turns without extra authorization or save calls", async () => {
+  it.each([
+    ["claude-code", "anthropic/claude-haiku-4.5"],
+    ["opencode", "anthropic/claude-haiku-4.5"],
+    ["codex", "openai/gpt-5-mini"],
+    ["copilot-cli", "openai/gpt-5-mini"],
+  ] as const)("captures initial and warm %s turns without extra authorization or save calls", async (harnessId, modelId) => {
     vi.stubEnv("WORKOS_CLIENT_ID", clientId);
     vi.stubEnv("AUTHKIT_DOMAIN", "login.mcpjam.com");
     const key = "fixture-service-key";
@@ -294,8 +300,7 @@ describe("managed setup to delegation over HTTP", () => {
     const hash = (value: string) =>
       createHash("sha256").update(value).digest("hex");
     const projectId = "project-1",
-      chatSessionId = "chat",
-      modelId = "anthropic/claude-haiku-4.5";
+      chatSessionId = "chat";
     const executionTarget = { kind: "adhoc", projectId } as const;
     let promptIndex = 0;
     const target = new Hono().post(
@@ -332,7 +337,7 @@ describe("managed setup to delegation over HTTP", () => {
         );
         const start = await startHarnessModelBroker({
           box: { kind: "sandbox", sandboxRowId: "box" },
-          harnessId: "claude-code",
+          harnessId,
           modelId,
           runId,
           bearer,

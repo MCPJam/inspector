@@ -54,7 +54,7 @@ type MethodEditorActions = {
   onDirtyChange: (dirty: boolean) => void;
 };
 
-type LibraryAuthoring = {
+export type LibraryAuthoring = {
   methods: MethodAvailability;
   render: (
     method: EvaluatorMethod,
@@ -97,13 +97,19 @@ const EMPTY_SUITE: LibrarySuiteParts = { predicates: [], questions: [], judges: 
  */
 export function EvaluatorLibraryButton({
   fallback = null,
+  singleDraft,
   ...props
-}: SuiteLibraryProps & { fallback?: ReactNode }) {
+}: SuiteLibraryProps & {
+  fallback?: ReactNode;
+  singleDraft?: (authoring: LibraryAuthoring) => ReactNode;
+}) {
   const enabled = useEvaluatorLibraryEnabled();
   const anyAuthorable =
     LIBRARY_EVALUATORS.some((e) => isAuthorable(e, props.support)) ||
     Object.values(props.authoring.methods).some((reason) => reason === null);
-  if (!enabled || !anyAuthorable) return fallback;
+  if (!enabled) return fallback;
+  if (singleDraft) return singleDraft(props.authoring);
+  if (!anyAuthorable) return fallback;
   return <EvaluatorLibraryDialog {...props} />;
 }
 

@@ -1,3 +1,5 @@
+import { canonicalDigest } from "@mcpjam/sdk/contract";
+import { captureToolSnapshotForEvalAuthoring } from "../route-helpers.js";
 import { getFunctionName } from "convex/server";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
@@ -14,23 +16,27 @@ import {
   startSuiteRunWithRecorder,
 } from "../recorder.js";
 
+function connectMock() {
+  return dialMock((request) =>
+    serveMock(
+      request,
+      "mock",
+      {
+        kind: "in-process",
+        grant: "fixture-grant",
+        caller: { authMethod: "authkit_jwt", workosUserId: "member" },
+        bearerToken: "fixture-bearer",
+        projectId: "proj1",
+        profile: { timeoutMs: 5_000 },
+      },
+      { resolve: async () => resolvedMock({ mockId: "mock" }) },
+    ),
+  );
+}
+
 describe("startSuiteRunWithRecorder", () => {
   it("sends the unauthenticated round mock's empty account row to the experiment writer", async () => {
-    const manager = await dialMock((request) =>
-      serveMock(
-        request,
-        "mock",
-        {
-          kind: "in-process",
-          grant: "fixture-grant",
-          caller: { authMethod: "authkit_jwt", workosUserId: "member" },
-          bearerToken: "fixture-bearer",
-          projectId: "proj1",
-          profile: { timeoutMs: 5_000 },
-        },
-        { resolve: async () => resolvedMock({ mockId: "mock" }) },
-      ),
-    );
+    const manager = await connectMock();
     const client = new ConvexHttpClient("https://experiment.test");
     const request = {
       version: 1 as const,
@@ -44,7 +50,8 @@ describe("startSuiteRunWithRecorder", () => {
       summary: "Unchanged reference mock",
       removals: [],
     };
-    const mutation = vi.spyOn(client, "mutation").mockResolvedValue({
+    const member = new ConvexHttpClient("https://member.test");
+    const mutation = vi.spyOn(member, "mutation").mockResolvedValue({
       runId: "round",
       testCases: [],
       experimentOrigin: { ...request, serverId: "real" },
@@ -56,6 +63,7 @@ describe("startSuiteRunWithRecorder", () => {
         suiteId: "suite",
         accountsAtRun: managerAccountsAtRun(manager),
         experiment: {
+          admissionClient: member,
           request,
           serverId: "real",
           register: async () => ({ number: 0, ownsExecution: true }),
@@ -67,6 +75,99 @@ describe("startSuiteRunWithRecorder", () => {
         launch: { accountsAtRun: [{ serverId: "mock", connectionIds: [] }] },
       });
     } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
+  it("admits trace evidence for a mixed ordinary cell, not legacy or duplicate starts", async () => {
+    const client = new ConvexHttpClient("https://admission.test");
+    const start = vi
+      .spyOn(client, "mutation")
+      .mockResolvedValue({ runId: "run", testCases: [] });
+    vi.spyOn(client, "action").mockResolvedValue(undefined);
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "synthetic-test-service");
+    const manager = await connectMock();
+    const args = { convexClient: client, suiteId: "suite" };
+    const benchmark = {
+      subject: "member",
+      admissionClient: client,
+      binding: { run: null, bearer: () => "" },
+      cellIndex: 1,
+      review: {
+        request: { suiteId: "suite", projectId: "project", repetitions: 1 },
+        requestKey: "test",
+        allowanceId: "budget",
+        planHash: "plan",
+        inputHash: "input",
+        pins: [
+          { testCaseId: "journey", evalScenarioRevisionId: "revision" },
+          { testCaseId: "ordinary" },
+        ],
+      },
+    };
+    try {
+      expect(
+        (await startSuiteRunWithRecorder(args)).recorder.reviewedBenchmarkCell,
+      ).toBeUndefined();
+      const discovery = await captureToolSnapshotForEvalAuthoring(manager, ["mock"]);
+      expect(discovery.toolSnapshot.servers[0]?.initialize?.serverInfo?.version).toBeTruthy();
+      const { recorder } = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        benchmark,
+      });
+      const sent = start.mock.calls[1]![1]!;
+      expect(sent.benchmarkProof.discoveryHash).toBe(canonicalDigest({
+        toolSnapshot: sent.toolSnapshot,
+        toolSnapshotDebug: sent.toolSnapshotDebug,
+      }));
+      expect(recorder.reviewedBenchmarkCell).toBe(true);
+      expect(recorder.benchmarkJourney).toBeUndefined();
+      const worker = new ConvexHttpClient("https://worker.test");
+      vi.spyOn(worker, "action").mockResolvedValue(undefined);
+      const journey = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        convexClient: worker,
+        benchmark: { ...benchmark, cellIndex: 0 },
+        scenarioSelection: { runner: "scripted-v1", pins: [{ testCaseId: "journey", evalScenarioRevisionId: "revision" }] },
+      });
+      expect(start).toHaveBeenCalledTimes(3);
+      expect(journey.recorder.benchmarkJourney?.dispatchClient).toBe(worker);
+      const failure = new Error("final preview verification failed");
+      const verifyCompletion = vi.fn().mockRejectedValue(failure);
+      const preview = await startSuiteRunWithRecorder({
+        ...args,
+        ...discovery,
+        benchmark: {
+          ...benchmark,
+          preview: {
+            kind: "preview",
+            serverId: "mock",
+            buildId: "v1",
+            catalogHash: "a".repeat(64),
+          },
+          verifyCompletion,
+        },
+      });
+      await expect(preview.recorder.finalize({ status: "completed" })).rejects.toBe(failure);
+      expect(verifyCompletion).toHaveBeenCalledOnce();
+      expect(start.mock.calls.at(-1)?.[1]).toMatchObject({
+        runId: "run",
+        status: "failed",
+        notes: "Check the approved preview build and read-only tools before retrying.",
+      });
+      start.mockResolvedValueOnce({
+        runId: "run",
+        testCases: [],
+        deduped: true,
+      });
+      expect(
+        (await startSuiteRunWithRecorder({ ...args, benchmark })).recorder
+          .reviewedBenchmarkCell,
+      ).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
       await manager.disconnectAllServers();
     }
   });
@@ -938,6 +1039,89 @@ describe("startSuiteRunWithRecorder", () => {
     expect(action).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    "answers a keyed refusal returned as a value like the thrown one, with idempotentReplay %s",
+    async (idempotentReplay) => {
+      const payload = {
+        code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+        message: "The backend says why.",
+      };
+      const thrown = vi.fn().mockRejectedValueOnce(new ConvexError(payload));
+      const returned = vi.fn().mockResolvedValueOnce({
+        status: "refused",
+        code: payload.code,
+        message: payload.message,
+        data: { ...payload, idempotentReplay },
+      });
+      const launch = (mutation: typeof thrown) =>
+        startSuiteRunWithRecorder({
+          convexClient: { mutation, action: vi.fn() } as any,
+          suiteId: "suite-1",
+          idempotencyKey: "key-1",
+        }).catch((error: unknown) => error);
+
+      const fromThrow = (await launch(thrown)) as {
+        status: number;
+        code: string;
+        message: string;
+        details: Record<string, unknown>;
+      };
+      const fromValue = await launch(returned);
+
+      expect(returned.mock.calls[0][1]).toMatchObject({
+        idempotencyKey: "key-1",
+        refusalAsValue: true,
+      });
+      expect(fromValue).toMatchObject({
+        status: fromThrow.status,
+        code: fromThrow.code,
+        message: fromThrow.message,
+        details: { ...fromThrow.details, idempotentReplay },
+      });
+    },
+  );
+
+  it("answers a replay whose servers changed with a 409 and what moved", async () => {
+    const { ConvexError } = await import("convex/values");
+    const before = {
+      environmentId: null,
+      hostId: "host-1",
+      servers: [{ name: "Linear", serverId: "s1" }],
+    };
+    const after = { ...before, environmentId: "env-1", hostId: null };
+    const action = vi.fn();
+    const mutation = vi.fn().mockRejectedValue(
+      new ConvexError({
+        code: "LAUNCH_SERVERS_CHANGED",
+        message: "This suite's servers changed.",
+        details: { before, after },
+      }),
+    );
+
+    await expect(
+      startSuiteRunWithRecorder({
+        convexClient: { mutation, action } as any,
+        suiteId: "suite-1",
+        idempotencyKey: "key-1",
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      message: "This suite's servers changed.",
+      details: { reason: "LAUNCH_SERVERS_CHANGED", before, after },
+    });
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("asks for refusals as values only on a keyed start", async () => {
+    const mutation = vi.fn().mockResolvedValue({ runId: "run-1", testCases: [] });
+    await startSuiteRunWithRecorder({
+      convexClient: { mutation, action: vi.fn() } as any,
+      suiteId: "suite-1",
+    });
+    expect(mutation.mock.calls[0][1]).not.toHaveProperty("refusalAsValue");
+  });
+
   it("keeps PLATFORM_FEE_UNAVAILABLE on the retryable 500 path", async () => {
     const { ConvexError } = await import("convex/values");
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
@@ -1250,7 +1434,107 @@ describe("createSuiteRunRecorder", () => {
     ).toBe(false);
   });
 
-  it("records one attempt and closes timing before uploading iteration results", async () => {
+  it("finalizes a credit stop without its recovery on a backend that predates the field", async () => {
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "ArgumentValidationError: Object contains extra field `creditRecovery` that is not in the validator.",
+        ),
+      )
+      .mockResolvedValue(undefined);
+    const recorder = createSuiteRunRecorder({
+      convexClient: { mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+    const creditRecovery = {
+      version: 1 as const,
+      reason: "allowance_exhausted" as const,
+      action: "buy_credits" as const,
+      actor: "caller" as const,
+      url: "https://app.mcpjam.com/billing",
+    };
+
+    await recorder.finalize({
+      status: "failed",
+      notes: "Out of MCPJam credits.",
+      creditRecovery,
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation.mock.calls[0]).toEqual([
+      "testSuites:updateTestSuiteRun",
+      expect.objectContaining({ status: "failed", creditRecovery }),
+    ]);
+    expect(mutation.mock.calls[1]![1]).toMatchObject({
+      runId: "run-1",
+      status: "failed",
+      notes: "Out of MCPJam credits.",
+    });
+    expect(mutation.mock.calls[1]![1]).not.toHaveProperty("creditRecovery");
+  });
+
+  it("finalizes a credit stop without its recovery when the backend rejects a key inside it", async () => {
+    const mutation = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "ArgumentValidationError: Object contains extra field `retryAfterSeconds` that is not in the validator.\nPath: .creditRecovery",
+        ),
+      )
+      .mockResolvedValue(undefined);
+    const recorder = createSuiteRunRecorder({
+      convexClient: { mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    await recorder.finalize({
+      status: "failed",
+      notes: "Out of MCPJam credits.",
+      creditRecovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation.mock.calls[1]![1]).toMatchObject({
+      runId: "run-1",
+      status: "failed",
+    });
+    expect(mutation.mock.calls[1]![1]).not.toHaveProperty("creditRecovery");
+  });
+
+  it("does not retry a finalize whose failure has nothing to do with the recovery", async () => {
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const mutation = vi.fn().mockRejectedValue(new Error("fetch failed"));
+    const recorder = createSuiteRunRecorder({
+      convexClient: { mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    await recorder.finalize({
+      status: "failed",
+      creditRecovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      },
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  });
+
+  it.each([false, true])("records one attempt and closes timing before uploading iteration results (runtime timeout: %s)", async (timeout) => {
     const query = vi.fn(async (ref: string) => {
       if (ref === "testSuites:getTestSuiteRun") return { status: "running" };
       if (ref === "testSuites:getTestSuiteRunDetails") {
@@ -1261,7 +1545,13 @@ describe("createSuiteRunRecorder", () => {
       if (ref === "testSuites:getTestIteration") return { status: "running" };
       throw new Error(`unexpected query ${ref}`);
     });
-    const mutation = vi.fn(async () => undefined);
+    let endWrites = 0;
+    const mutation = vi.fn(async (ref: string, _args: unknown) => {
+      if (ref === "testSuites:recordEvalIterationRuntimeEnd") {
+        endWrites++;
+        if (timeout && endWrites === 1) throw new Error("Mutation timed out after 1s");
+      }
+    });
     const action = vi.fn(async (ref: string) => {
       if (ref === "testSuites:appendEvalTurnTrace") return { skipped: false };
       if (ref === "testSuites:updateTestIteration") return {};
@@ -1301,7 +1591,7 @@ describe("createSuiteRunRecorder", () => {
     const refs = mutation.mock.calls.map(([ref]) => ref);
     expect(refs).toContain("testSuites:beginEvalRuntimeAttempt");
     expect(refs).toContain("testSuites:recordEvalIterationRuntimeStart");
-    expect(refs).toContain("testSuites:recordEvalIterationRuntimeEnd");
+    expect(endWrites).toBe(timeout ? 2 : 1);
     expect(refs).toContain("testSuites:finalizeEvalRuntimeAttempt");
     expect(refs.indexOf("testSuites:finalizeEvalRuntimeAttempt")).toBeLessThan(
       refs.indexOf("testSuites:updateTestSuiteRun"),

@@ -15,6 +15,7 @@ import { authoringApi, type Revision } from "./authoring-api";
 import { JourneyLibrary } from "./journey-library";
 import { PersonaCoverage } from "./persona-coverage";
 import { PreviewBenchmarks } from "./preview-benchmarks";
+import { BenchmarkApproval } from "./benchmark-approval";
 import { PreviewExperimentsPanel } from "./preview-experiments-panel";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { PreviewNavigation, previewEditorSearch, previewPanelSearch, type PreviewTab } from "./preview-navigation";
@@ -47,6 +48,8 @@ export function EvalsAuthoring({
 }: {
   projectId: string | null | undefined;
 }) {
+  const [params] = useSearchParams();
+  const approval = params.get("approval");
   const privateAuthoringEnabled =
     import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true";
   const { enabled, error } = useEvalsPreviewStatus(
@@ -81,6 +84,8 @@ export function EvalsAuthoring({
         </Button>
       </div>
     );
+  if (approval !== null && params.get("tab") === "benchmarks")
+    return <BenchmarkApproval key={JSON.stringify([projectId, approval])} projectId={projectId} requestId={approval} />;
   return <AuthoringWorkspace key={projectId} projectId={projectId} />;
 }
 

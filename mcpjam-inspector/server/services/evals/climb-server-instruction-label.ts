@@ -52,7 +52,15 @@ export async function readClimbServerInstructionLabel(
       )
     : [];
   const label = matches.length === 1 ? matches[0]?.serverName : undefined;
-  if (!label?.trim()) {
+  if (
+    !label?.trim() ||
+    !parsed.success ||
+    parsed.data.configSnapshot.environment.serverBindings.some(
+      (binding) =>
+        binding !== matches[0] &&
+        binding.serverName.trim().toLowerCase() === label.trim().toLowerCase(),
+    )
+  ) {
     logger.warn("[evals] Climb baseline has no frozen server instruction label", {
       baselineRunId,
       serverId,

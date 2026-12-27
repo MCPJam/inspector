@@ -6,11 +6,6 @@ icon: "list-checks"
 
 The `tasks conformance` command validates the MCP Tasks wire your server exposes and whether the server honours the observable parts of the contract (result-type discipline, `-32021` on undeclared requests, TTL and status payload shapes, inline results, input-request handling, and `Mcp-Name` routing for HTTP transports).
 
-<Note>
-  Tasks conformance provokes and then polls a real task, so it requires a
-  persistent connection. It is not available in hosted mode.
-</Note>
-
 ## Quick start
 
 ```bash

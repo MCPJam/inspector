@@ -15,6 +15,7 @@ const environment = (environmentId: string): RecoveryPane => ({
 function setup(panes: RecoveryPane[], pageEnvironmentId: string | null = null) {
   const calls = {
     restorePanes: vi.fn(),
+    onKeepHost: vi.fn(),
     setSelectedHostIds: vi.fn(),
     selectEnvironment: vi.fn(),
     clearEnvironment: vi.fn(),
@@ -45,6 +46,15 @@ describe("useCompareEnvironmentHandoff", () => {
       host("h-b"),
     ]);
     expect(calls.setSelectedHostIds).not.toHaveBeenCalled();
+  });
+
+  it("hands off only the remaining host when closing the other pane", () => {
+    const { handoff, calls } = setup([host("a"), host("b")]);
+    handoff.onSelectedHostIdsChange(["b"]);
+    expect(calls.onKeepHost).toHaveBeenCalledWith("b", "b");
+    const three = setup([host("a"), host("b"), host("c")]);
+    three.handoff.onRemovePane("b");
+    expect(three.calls.onKeepHost).not.toHaveBeenCalled();
   });
 
   it("returns to the environment's chat when only its pane is left", () => {

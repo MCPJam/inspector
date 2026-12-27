@@ -16,6 +16,7 @@ import { generateObject } from "ai";
 import { z } from "zod";
 import { createModelFromString } from "../model-factory.js";
 import type { CreateModelOptions } from "../model-factory.js";
+import { withFilteredAiSdkWarnings } from "../ai-sdk-warnings.js";
 import { canonicalDigest } from "../contract/canonical.js";
 import type {
   ScoreDefinition,
@@ -285,13 +286,15 @@ export function judgeScorer(options: JudgeScorerOptions): Scorer {
       }
 
       try {
-        const { object } = await generateObject({
-          model,
-          schema: judgeOutputSchema,
-          system,
-          prompt: rendered,
-          abortSignal: controller.signal,
-        });
+        const { object } = await withFilteredAiSdkWarnings(() =>
+          generateObject({
+            model,
+            schema: judgeOutputSchema,
+            system,
+            prompt: rendered,
+            abortSignal: controller.signal,
+          })
+        );
 
         return {
           kind: "scored",

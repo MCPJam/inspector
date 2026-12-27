@@ -8,7 +8,8 @@
  * is scenario-scoped) but the aggregate SHAPE is identical because both come
  * from the same server-side `aggregateSessionMetrics`.
  *
- * Renders nothing when there are no sessions. Wrap the querying wrapper in an
+ * Inline metrics show dashes when aggregates are unavailable. The standalone
+ * strip requires sessions. Wrap the querying wrapper in an
  * ErrorBoundary at its mount site: `useQuery` against an undeployed backend
  * query throws, and the strip must degrade to nothing rather than
  * white-screen the tab.
@@ -26,6 +27,7 @@ import {
   formatCompactNumber,
 } from "@/components/evals/metric-strip-data";
 import type { SwarmSessionMetrics } from "@/lib/swarm-api";
+import { SessionToolErrorBadge } from "./session-tool-error-badge";
 
 /**
  * The aggregate shape, named for what it is rather than where it started.
@@ -57,6 +59,7 @@ export function SessionMetricsStripView({
   metrics,
   testIdPrefix,
   embedded = false,
+  inline = false,
 }: {
   metrics: SessionMetricsAggregate | undefined;
   /**
@@ -66,6 +69,8 @@ export function SessionMetricsStripView({
   testIdPrefix: string;
   /** When true, omit the outer card shell (parent provides chrome). */
   embedded?: boolean;
+  /** Lay out metrics by the width of the surrounding conversation pane. */
+  inline?: boolean;
 }) {
   const pointLabels = useMemo(
     () => (metrics?.trend ?? []).map((p) => formatDay(p.dayStartMs)),
@@ -98,13 +103,15 @@ export function SessionMetricsStripView({
   }, [metrics]);
 
   const showTrend = (metrics?.trend?.length ?? 0) >= MIN_TREND_POINTS;
+  const chartProps = { bars: inline, tooltipPlacement: inline ? "above" as const : undefined };
+  const latencyProps = { ...chartProps, compact: inline, valuesFirst: inline };
 
-  if (!metrics || metrics.sessionCount === 0) return null;
+  if (!inline && !metrics?.sessionCount) return null;
 
   const {
     toolErrorRate,
-    toolCallCount,
-    toolErrorCount,
+    toolCallCount = 0,
+    toolErrorCount = 0,
     topFailingTool,
     avgToolCallsPerSession,
     latencyP50Ms,
@@ -112,9 +119,9 @@ export function SessionMetricsStripView({
     maxTurnLatencyP50Ms,
     maxTurnLatencyP95Ms,
     avgTokensPerSession,
-    tokenSampleCount,
-    sessionCount,
-  } = metrics;
+    tokenSampleCount = 0,
+    sessionCount = 0,
+  } = metrics ?? {};
 
   // Tokens come from write-time counters (independent of readiness analysis),
   // so the backfill gap compares against ALL sessions in scope. Make a partial
@@ -122,28 +129,37 @@ export function SessionMetricsStripView({
   const tokensSub =
     avgTokensPerSession != null && tokenSampleCount < sessionCount
       ? `${tokenSampleCount} of ${sessionCount} sessions`
-      : "per session";
+      : avgTokensPerSession != null ? "per session" : undefined;
 
   return (
     <div
-      className={cn(
-        !embedded && evalSurfaceCardClass,
-        "grid grid-cols-2 overflow-hidden sm:grid-cols-5",
-      )}
+      className={inline
+        ? "contents"
+        : cn(!embedded && evalSurfaceCardClass, "grid grid-cols-2 overflow-hidden sm:grid-cols-5")}
       data-testid={`${testIdPrefix}-sessions-metric-strip`}
     >
       <TrendMetric
         divider={false}
+        compact={inline}
+        aligned={inline}
         label="Tool errors"
+        hint={inline
+          ? topFailingTool
+            ? `Most failures came from ${topFailingTool.toolName} (${topFailingTool.errorCount}).`
+            : "Share of recorded tool calls that returned an error."
+          : undefined}
         value={toolErrorRate != null ? formatPercent(toolErrorRate) : "—"}
         sub={
-          topFailingTool
+          inline
+            ? toolErrorRate != null && <SessionToolErrorBadge count={toolErrorCount} total={toolCallCount} />
+            : topFailingTool
             ? `top: ${topFailingTool.toolName} (${topFailingTool.errorCount})`
             : `${toolErrorCount}/${toolCallCount} calls`
         }
         chart={
           showTrend ? (
             <EvalSparkline
+              {...chartProps}
               points={series.toolErrorPct}
               pointLabels={pointLabels}
               formatValue={(v) => `${v.toFixed(1)}%`}
@@ -153,10 +169,12 @@ export function SessionMetricsStripView({
         }
       />
       <LatencyTrendMetric
+        {...latencyProps}
+        divider={inline ? false : undefined}
         label="Agent time"
         hint={AGENT_TIME_TOOLTIP}
-        p50={latencyP50Ms}
-        p95={latencyP95Ms}
+        p50={latencyP50Ms ?? null}
+        p95={latencyP95Ms ?? null}
         p50Series={series.latencyP50}
         p95Series={series.latencyP95}
         pointLabels={pointLabels}
@@ -167,7 +185,8 @@ export function SessionMetricsStripView({
       />
       <LatencyTrendMetric
         divider={false}
-        className="border-t border-border/60 sm:border-t-0 sm:border-l"
+        {...latencyProps}
+        className={inline ? undefined : "border-t border-border/60 sm:border-t-0 sm:border-l"}
         label="Slowest turn"
         hint={SLOWEST_TURN_TOOLTIP}
         p50={maxTurnLatencyP50Ms ?? null}
@@ -181,17 +200,21 @@ export function SessionMetricsStripView({
         sparklineTestId={`${testIdPrefix}-metric-sparkline-slowest-turn`}
       />
       <TrendMetric
-        className="border-t border-border/60 sm:border-t-0"
+        divider={inline ? false : undefined}
+        compact={inline}
+        aligned={inline}
+        className={inline ? undefined : "border-t border-border/60 sm:border-t-0"}
         label="Tool calls"
         value={
           avgToolCallsPerSession != null
             ? formatCompactNumber(avgToolCallsPerSession)
             : "—"
         }
-        sub="per session"
+        sub={avgToolCallsPerSession != null ? "per session" : undefined}
         chart={
           showTrend ? (
             <EvalSparkline
+              {...chartProps}
               points={series.toolCalls}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}
@@ -202,7 +225,9 @@ export function SessionMetricsStripView({
       />
       <TrendMetric
         divider={false}
-        className="col-span-2 border-t border-border/60 sm:col-span-1 sm:border-t-0 sm:border-l"
+        compact={inline}
+        aligned={inline}
+        className={inline ? undefined : "col-span-2 border-t border-border/60 sm:col-span-1 sm:border-t-0 sm:border-l"}
         label="Tokens"
         value={
           avgTokensPerSession != null
@@ -213,6 +238,7 @@ export function SessionMetricsStripView({
         chart={
           showTrend && tokenSampleCount > 0 ? (
             <EvalSparkline
+              {...chartProps}
               points={series.tokens}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}

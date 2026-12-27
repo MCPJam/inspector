@@ -35,6 +35,9 @@ import resources from "./resources.js";
 import serverSkills from "./server-skills.js";
 import exporter from "./export.js";
 import evals from "./evals.js";
+import goalDiscovery from "./goal-discovery.js";
+import evalPersonaAccounts from "./eval-persona-accounts.js";
+import evalCoverage from "./eval-coverage.js";
 import evalJourneys from "./eval-journeys.js";
 import clients from "./clients.js";
 import harness from "./harness.js";
@@ -69,6 +72,7 @@ import conformanceIngest from "./conformance-ingest.js";
 import agent from "./agent.js";
 import proposedActionsRoutes from "./proposed-actions.js";
 import oauth from "./oauth.js";
+import heldConnectors from "./held-connectors.js";
 import serverAccounts from "./server-accounts.js";
 import catalog from "./catalog.js";
 import chatSessions from "./chat-sessions.js";
@@ -228,6 +232,9 @@ v1.route("/", resources);
 v1.route("/", serverSkills);
 v1.route("/", exporter);
 v1.route("/", evals);
+v1.route("/", evalPersonaAccounts);
+v1.route("/", evalCoverage);
+v1.route("/", goalDiscovery);
 v1.route("/", evalJourneys);
 v1.route("/", readiness);
 // Evaluation report PDFs (guest-DENIED: a report belongs to a project member).
@@ -359,6 +366,7 @@ v1.route("/", agent);
 // GUEST_ALLOWED_V1_RULES entry) — every approved action spends.
 v1.route("/", proposedActionsRoutes);
 v1.route("/", oauth);
+v1.route("/", heldConnectors);
 // SERVER ACCOUNTS — the accounts a saved server signs in with. Tokens are
 // WRITE-ONLY: nothing here returns one. Guest-DENIED: `guest-allowed-paths.ts`
 // is default-deny and there is deliberately NO entry for `/accounts`.

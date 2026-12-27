@@ -13,7 +13,6 @@
 import { randomUUID } from "node:crypto";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { WEB_CLIENT_VENDORS } from "../../../shared/web-clients.js";
 import { createAuthorizedManager } from "../../routes/web/auth.js";
@@ -25,6 +24,8 @@ import type {
   WebConnector,
   WebConnectorResolver,
 } from "./connectors.js";
+import { refusalCode } from "./backend-refusal.js";
+import { resolvedHold } from "./hold-service.js";
 import { connectorTag } from "./forwarding-recorder.js";
 import type { DurableToolCallLedger } from "./tool-call-ledger.js";
 
@@ -93,17 +94,6 @@ export function webClientService(
   };
 }
 
-/** The `code` of a backend refusal, or undefined for any other failure. */
-export function refusalCode(error: unknown): string | undefined {
-  if (
-    !(error instanceof ConvexError) &&
-    (error as Error | undefined)?.name !== "ConvexError"
-  )
-    return undefined;
-  const code = (error as { data?: { code?: unknown } }).data?.code;
-  return typeof code === "string" ? code : undefined;
-}
-
 const connectorRow = z
   .object({
     connectorId: z.string().min(1),
@@ -113,6 +103,7 @@ const connectorRow = z
     webAccountId: z.string().min(1),
     vendor: z.enum(WEB_CLIENT_VENDORS),
     auth: z.enum(["oauth", "capability"]),
+    hold: resolvedHold.nullable().optional(),
   })
   .nullable();
 const recordedCall = z.object({ id: z.string().min(1) });

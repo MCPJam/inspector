@@ -89,6 +89,7 @@ export function CreditBalanceCard({
   // manage credits — `canManageCredits` can arrive a render late while the
   // org role resolves.
   const [arrivedFromLimitModal, setArrivedFromLimitModal] = useState(false);
+  const [arrivedForAutoTopup, setArrivedForAutoTopup] = useState(false);
 
   // One-shot: consume the redirect flag from the URL so a reload doesn't
   // reopen the dialog. Source is recorded as `limit_modal` so the funnel can
@@ -97,6 +98,9 @@ export function CreditBalanceCard({
     if (consumeUrlFlag("topup", "open")) {
       setArrivedFromLimitModal(true);
     }
+    if (consumeUrlFlag("autoTopup", "open")) {
+      setArrivedForAutoTopup(true);
+    }
   }, []);
 
   // Open the dialog only once we know the user can manage credits. A member
@@ -104,17 +108,23 @@ export function CreditBalanceCard({
   // "ask an admin" hint below — not a silent dead-end where the flag was
   // consumed but nothing happened.
   useEffect(() => {
-    if (
-      arrivedFromLimitModal &&
-      canManageCredits &&
-      !isLoading &&
-      topUpEligible
-    ) {
+    if (!canManageCredits || isLoading || !topUpEligible) return;
+    if (arrivedFromLimitModal) {
       setTopupSource("limit_modal");
       setIsTopupOpen(true);
       setArrivedFromLimitModal(false);
     }
-  }, [arrivedFromLimitModal, canManageCredits, isLoading, topUpEligible]);
+    if (arrivedForAutoTopup) {
+      setIsAutoManageOpen(true);
+      setArrivedForAutoTopup(false);
+    }
+  }, [
+    arrivedFromLimitModal,
+    arrivedForAutoTopup,
+    canManageCredits,
+    isLoading,
+    topUpEligible,
+  ]);
 
   const handleManualTopup = () => {
     setTopupSource("billing_page");

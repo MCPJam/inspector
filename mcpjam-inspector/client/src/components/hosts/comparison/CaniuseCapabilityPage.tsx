@@ -12,8 +12,6 @@ import { buildCaniuseCapabilitySnapshot } from "@/lib/webmcp/review-surface-snap
 import { buildPresetCompareEntries } from "./host-compare-presets";
 import {
   buildCaniuseCapabilityPath,
-  CANIUSE_EXTENSIONS,
-  caniuseFieldHasPresetData,
   caniuseFieldsWithData,
   getCaniuseCapabilityBySlug,
   getCaniuseCapabilityForField,
@@ -60,7 +58,6 @@ const SOURCES: Record<string, string> = {
   [extensionFieldId("skills")]: SKILLS_SPEC,
 };
 const PROPOSALS = new Set([extensionFieldId("events")]);
-const EXTENSION_IDS = new Set(CANIUSE_EXTENSIONS.map(({ field }) => field.id));
 
 function groupCapability({ field }: CaniuseCapability) {
   if (EXTENSIONS.includes(field.id)) return "Extensions";
@@ -105,12 +102,7 @@ export function CaniuseCapabilityPage({
     });
   }, [subjects]);
   const resolved = getCaniuseCapabilityBySlug(capabilitySlug);
-  const capability =
-    resolved &&
-    (EXTENSION_IDS.has(resolved.field.id) ||
-      caniuseFieldHasPresetData(resolved.field, subjects))
-      ? resolved
-      : null;
+  const capability = resolved && capabilities.includes(resolved) ? resolved : null;
   const [params, setParams] = useSearchParams();
   const [navSearch, setNavSearch] = useState("");
   const navigate = useNavigate();
@@ -259,7 +251,7 @@ export function CaniuseCapabilityPage({
                     aria-current={
                       slug === capability?.slug ? "page" : undefined
                     }
-                    className="rounded-md border border-transparent px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+                    className="rounded-md border border-transparent px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-accent-foreground"
                   >
                     {caniuseTitle(field)}
                   </Link>
@@ -346,7 +338,7 @@ export function CaniuseCapabilityPage({
                                 : `${coverage.full} of ${coverage.probed} probed clients fully support this capability.`}
                       </p>
                     </div>
-                    <div className="border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">
+                    <div className="caniuse-summary-divider border-t border-primary/15 px-5 py-4 sm:border-l sm:border-t-0 sm:px-7 sm:py-6">
                       <p className="text-sm font-medium text-foreground">
                         Published results
                       </p>

@@ -254,9 +254,14 @@ export const reasonSentence = (code: string) =>
 
 export const roundsLabel = (n: number) => plural(n, "round");
 
-export function previewClimbPath(projectId: string, climbId?: string) {
+export function previewClimbPath(projectId: string, climbId?: string, legacySearch?: string) {
   const search = new URLSearchParams({ tab: "experiments" });
   if (climbId) search.set("climb", climbId);
+  // The legacy path selects the climb. Query fields must not open the Journey editor.
+  for (const [key, value] of new URLSearchParams(legacySearch)) {
+    if (!["project", "tab", "climb", "goal", "revision", "case", "benchmark"].includes(key))
+      search.append(key, value);
+  }
   return buildProjectPath(projectId, `/evaluate/preview?${search}`);
 }
 

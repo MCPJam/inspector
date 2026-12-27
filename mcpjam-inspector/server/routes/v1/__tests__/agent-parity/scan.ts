@@ -4,8 +4,8 @@
  * The app often names a Convex function in a config object rather than at a
  * call site (`requestMutation: "serverQuality:requestServerQuality"`), so
  * the scan includes literals in code, not only arguments to `useQuery` and
- * friends. JSX placeholders are display text, but other JSX props can carry
- * function names, so only static placeholder values are skipped.
+ * friends. Exclude JSX placeholder text and CSS classes by context, since
+ * other props and even calls inside class expressions can name functions.
  *
  * Inspector CI has no backend checkout, so a literal cannot be checked against
  * the backend's function list. Strings that only look like one are dropped by
@@ -47,16 +47,29 @@ export function sourceFilesIn(dir: string): string[] {
     .map((entry) => join(dir, entry.name));
 }
 
-function isJsxPlaceholderText(node: ts.Node): boolean {
-  let parent = node.parent;
-  while (ts.isParenthesizedExpression(parent)) {
-    parent = parent.parent;
+function isJsxDisplayValue(node: ts.Node, classOnly = false): boolean {
+  const parent = node.parent;
+  if (ts.isParenthesizedExpression(parent)) {
+    return isJsxDisplayValue(parent, classOnly);
+  }
+  // Follow only values contributing classes, never conditions or arbitrary calls.
+  if (
+    (ts.isConditionalExpression(parent) && parent.condition !== node) ||
+    (ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      parent.right === node) ||
+    (ts.isCallExpression(parent) &&
+      ts.isIdentifier(parent.expression) &&
+      parent.expression.text === "cn")
+  ) {
+    return isJsxDisplayValue(parent, true);
   }
   const attribute = ts.isJsxExpression(parent) ? parent.parent : parent;
   return (
     ts.isJsxAttribute(attribute) &&
     ts.isIdentifier(attribute.name) &&
-    attribute.name.text === "placeholder"
+    (attribute.name.text === "className" ||
+      (!classOnly && attribute.name.text === "placeholder"))
   );
 }
 
@@ -80,7 +93,7 @@ export function backendNamesIn(
         (ts.isStringLiteral(node) ||
           ts.isNoSubstitutionTemplateLiteral(node)) &&
         BACKEND_FUNCTION_SHAPE.test(node.text) &&
-        !isJsxPlaceholderText(node) &&
+        !isJsxDisplayValue(node) &&
         !notBackendPrefixes.has(node.text.slice(0, node.text.indexOf(":")))
       ) {
         const files = found.get(node.text) ?? new Set<string>();

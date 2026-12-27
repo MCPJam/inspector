@@ -19,6 +19,8 @@ import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { extractEvaluateMidRunLimitRefusal } from "@/lib/limit-refusal-adapter";
 
 import { copyToClipboard } from "@/lib/clipboard";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
@@ -253,14 +255,8 @@ export function SingleRunContent({
     [compare.dto],
   );
 
-  // Advisory only, and read from the same place the existing triage card reads
-  // it. `autoRequest` is deliberately off: a server-quality generation costs
-  // money, and this page's primary action does not depend on it.
-  //
-  // ALSO the controller the unified-findings experiment borrows. One per run,
-  // deliberately: mounting a second would give the page two lifecycles for the
-  // same lease and let one click become two billable requests.
-  const serverQuality = useServerQuality(run, { autoRequest: false });
+  // One controller per run for saved suggestions and explicit Findings requests.
+  const serverQuality = useServerQuality(run);
 
   /**
    * Every failing case's prompt, measured failures first.
@@ -382,12 +378,25 @@ export function SingleRunContent({
       : null,
   );
 
+  const midRunLimitRefusal = useMemo(
+    () => extractEvaluateMidRunLimitRefusal(iterations),
+    [iterations],
+  );
+
   return (
     <div
       {...scroll}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       data-testid="evaluate-run-content"
     >
+      {midRunLimitRefusal ? (
+        <div className="px-5 pt-4" data-testid="evaluate-mid-run-limit-notice">
+          <SurfaceLimitNotice
+            refusal={midRunLimitRefusal}
+            activity="evaluate"
+          />
+        </div>
+      ) : null}
       <RunVerdictHero
         view={view}
         explanation={
@@ -403,7 +412,7 @@ export function SingleRunContent({
                 error: serverQuality.error,
                 unavailable: serverQuality.unavailable,
                 canRequest: serverQuality.canRequest,
-                requestInsight: serverQuality.requestServerQuality,
+                requestInsight: serverQuality.requestFindings,
               }}
               {...(onOpenIteration
                 ? { onOpenIteration: openEvidenceIteration }

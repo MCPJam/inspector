@@ -36,6 +36,7 @@ import {
   useMultiModelSessions,
   type ServerCatalog,
 } from "../use-multi-model-sessions";
+import { deferred } from "@mcpjam/testing/unit";
 
 const session = {
   _id: "row-a",
@@ -113,12 +114,6 @@ async function openAlone(hook: ReturnType<typeof setup>["hook"]) {
   await act(async () => {
     await hook.result.current.openFromHistory(session, undefined, () => true);
   });
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => (resolve = done));
-  return { promise, resolve };
 }
 
 describe("useMultiModelSessions", () => {

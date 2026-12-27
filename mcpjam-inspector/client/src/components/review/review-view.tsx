@@ -21,6 +21,7 @@ import {
   FIX_OPTIONS,
   addNote,
   decideFinding,
+  decisionStatus,
   getCurrentUser,
   getQueue,
   listRunFindings,
@@ -48,11 +49,15 @@ import { SortStep } from "./review-sort";
 type Step = "queue" | "sort" | "result";
 
 type ReviewProps = {
+  decision?: { suiteId: string; findingId: string; decidedAt: string | null };
   blind?: boolean;
+  preview?: boolean;
   runId: string;
   projectId?: string;
   /** The names of the servers the run used, so Climb offers only those. */
   serverNames?: string[];
+  suiteId?: string;
+  findingAction?: (findingId: string) => ReactNode;
   journeyClimbAction?: ReactNode;
 };
 
@@ -74,16 +79,23 @@ export function ReviewView(props: ReviewProps) {
         </div>
       )}
     >
-      <ReviewBody key={props.blind ? props.runId : "ordinary"} {...props} />
+      <ReviewBody
+        key={props.blind ? JSON.stringify([props.projectId, props.runId, props.decision]) : "ordinary"}
+        {...props}
+      />
     </ErrorBoundary>
   );
 }
 
 function ReviewBody({
+  decision,
   blind = false,
+  preview = false,
   runId,
   projectId,
   serverNames,
+  suiteId,
+  findingAction,
   journeyClimbAction,
 }: ReviewProps) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
@@ -147,10 +159,43 @@ function ReviewBody({
       ? [...sample].sort((a, b) => a.sessionId.localeCompare(b.sessionId))
       : orderItems(sample);
   }, [blind, queue]);
-  const cards = useMemo(
+  const linked = preview && blind && step !== "queue" ? decision : undefined;
+  const readStatus = useMutation(decisionStatus);
+  const [verified, setVerified] = useState(false);
+  const reveal = async () => {
+    if (preview && decision && projectId && decision.suiteId && decision.findingId) {
+      const { suiteId, findingId, decidedAt } = decision;
+      if (decidedAt === null ||
+          (/^[1-9]\d*$/.test(decidedAt) && Number.isSafeInteger(Number(decidedAt)))) {
+        const ok = await attempt(
+          "Couldn't check this decision. Try again.",
+          "If that fails, open Review from the Benchmark.",
+          async () => {
+            const status = await readStatus({
+              projectId, suiteId, runId, findingId,
+              ...(decidedAt === null ? {} : { decidedAt: Number(decidedAt) }),
+            });
+            setVerified(status.status !== "stale" && status.findingId === findingId);
+          },
+        );
+        if (!ok) return;
+      }
+    }
+    setStep("sort");
+  };
+  const currentDecision = linked && found?.findings.find((f) => f._id === linked.findingId);
+  const matches = verified && currentDecision && currentDecision.status !== "merged" &&
+    (linked?.decidedAt === null ||
+      (currentDecision.status === "accepted" && currentDecision.decidedAt === Number(linked?.decidedAt)));
+  const allCards = useMemo(
     () => buildCards(found?.suggestions ?? [], found?.findings ?? []),
     [found],
   );
+  const cards = linked
+    ? allCards.filter((card) =>
+        matches &&
+        (card.findingId ?? card.decidedId) === linked.findingId)
+    : allCards;
   const allNotes = notes ?? [];
   // Members review a run together, but each reads it for themselves: another
   // member's notes don't mark a session read for you.
@@ -228,14 +273,21 @@ function ReviewBody({
           undo({ findingId: card.decidedId ?? "" }),
         )
       : undefined;
-  const createFinding = (title: string, noteIds: string[], fixIn: FixIn) =>
+  const createFinding = (
+    title: string,
+    noteIds: string[],
+    fixIn: FixIn,
+    sessionIds: string[] = [],
+  ) =>
     attempt(
       "Couldn't add the finding. Try adding it again.",
       "Your notes are saved.",
       async () => {
         const [findingId] = await propose({
           ...run,
-          findings: [{ title, noteIds }],
+          findings: [
+            { title, noteIds, ...(sessionIds.length ? { sessionIds } : {}) },
+          ],
         });
         await decide({ findingId, decision: "accept", fixIn });
       },
@@ -305,6 +357,10 @@ function ReviewBody({
     );
   }
 
+  if (linked && !cards.length) {
+    return <p role="status">This decision is no longer available. Open Review from the Benchmark.</p>;
+  }
+
   const noteCountOf = (id: string) =>
     allNotes.filter((n) => n.sessionId === id);
   const guess =
@@ -315,6 +371,11 @@ function ReviewBody({
   const body =
     step === "sort" ? (
       <SortStep
+        discovery={
+          preview && blind && projectId && me
+            ? { projectId, runId, userId: me }
+            : undefined
+        }
         cards={cards}
         notes={allNotes.filter((n) => n.kind !== "suggested")}
         fixes={fixes}
@@ -336,6 +397,8 @@ function ReviewBody({
         projectId={projectId}
         runId={runId}
         serverNames={serverNames}
+        suiteId={suiteId}
+        findingAction={findingAction}
         journeyClimbAction={journeyClimbAction}
       />
     ) : (
@@ -452,7 +515,7 @@ function ReviewBody({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Keep reading</AlertDialogCancel>
-              <AlertDialogAction onClick={() => setStep("sort")}>
+              <AlertDialogAction onClick={reveal}>
                 Reveal suggestions
               </AlertDialogAction>
             </AlertDialogFooter>

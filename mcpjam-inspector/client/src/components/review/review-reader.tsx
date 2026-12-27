@@ -5,19 +5,23 @@ import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { TraceViewer } from "../evals/trace-viewer";
 import { ErrorCard } from "../ui/error-card";
-import { getTrace, type QueueItem, type Suggestion } from "./review-api";
+import { getTrace, type Comparison, type QueueItem, type Suggestion } from "./review-api";
 import { Kbd, reviewError } from "./review-parts";
 
 export type Loaded = { trace?: Record<string, unknown>; error?: unknown };
 
 /** Loads traces with the action the iteration page uses, when a session is picked. */
-export function useTraces() {
+export function useTraces(comparison?: Comparison) {
   const fetchTrace = useAction(getTrace);
   const [traces, setTraces] = useState<Record<string, Loaded>>({});
   const load = (iterationId: string) => {
     setTraces((t) => ({ ...t, [iterationId]: {} }));
-    fetchTrace({ iterationId }).then(
-      (trace) => setTraces((t) => ({ ...t, [iterationId]: { trace } })),
+    fetchTrace({ iterationId, ...(comparison ? { comparison } : {}) }).then(
+      (trace) =>
+        setTraces((t) => ({
+          ...t,
+          [iterationId]: trace ? { trace } : { error: new Error("No saved trace") },
+        })),
       (error: unknown) => setTraces((t) => ({ ...t, [iterationId]: { error } })),
     );
   };
@@ -41,7 +45,7 @@ export function SessionReader({
   onRetry,
 }: {
   blind: boolean;
-  item: QueueItem;
+  item: Pick<QueueItem, "iterationId" | "caseTitle" | "environment" | "result">;
   position: number;
   total: number;
   loaded: Loaded | undefined;

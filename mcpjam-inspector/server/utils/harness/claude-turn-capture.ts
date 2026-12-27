@@ -5,7 +5,7 @@ import {
 import { logger } from "../logger.js";
 import type { ChunkWriter, StreamTurnDriver } from "../stream-turn-driver.js";
 import { bearerHeader, getConvexHttpUrl } from "./harness-broker-http.js";
-import { limitInventory, projectDispatch } from "./claude-dispatch.js";
+import { limitInventory, projectDispatch, type DispatchWire } from "./claude-dispatch.js";
 import { withAbort } from "./forwarding/execution-gate.js";
 import { CLAUDE_PROOF, type ClaudeEvidence } from "./claude-evidence.js";
 
@@ -30,12 +30,13 @@ export class ClaudeTurnCapture {
     this.hosted = { handle, runId };
   }
 
-  observeLocal = (body: Buffer) => {
+  observeLocal = (body: Buffer, wire: DispatchWire) => {
     if (this.finalized || this.inventory?.partial) return;
     try {
       const attempt = projectDispatch(
         body.toString("utf8"),
         crypto.randomUUID(),
+        wire,
       );
       if (!attempt) return;
       this.inventory = limitInventory({

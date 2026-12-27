@@ -16,6 +16,11 @@ import { refusedCallResult, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/t
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { SAVED_CONVERSATION_LOAD_ERROR } from "@/components/evals/turn-trace-spans";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+
+// The trace viewer gives a saved chat's tool cards a replay's review tools.
+const ReplayTools = withDevtools(createPlaygroundTools("replays"));
 
 vi.mock("@/lib/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/config")>()),
@@ -417,8 +422,17 @@ describe("ShareUsageThreadDetail", () => {
     } as Response);
     try {
       mockThreadState.messagesBlobUrl = signedLink(1_800_000_000);
+      const onBack = vi.fn();
       const { rerender } = render(
-        <ShareUsageThreadDetail threadId="thread-1" />,
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          headerTitle="Transcript"
+          headerLeading={
+            <button type="button" onClick={onBack}>
+              Back to sessions
+            </button>
+          }
+        />,
       );
       expect(
         await screen.findByText(SAVED_CONVERSATION_LOAD_ERROR),
@@ -428,6 +442,11 @@ describe("ShareUsageThreadDetail", () => {
         "Failed to load thread messages:",
         expect.objectContaining({ message: "Failed to fetch messages: 503" }),
       );
+      expect(screen.getByRole("heading", { name: "Transcript" })).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Back to sessions" }),
+      );
+      expect(onBack).toHaveBeenCalledOnce();
 
       mockThreadState.messagesBlobUrl = signedLink(1_800_003_600);
       rerender(<ShareUsageThreadDetail threadId="thread-1" />);
@@ -678,6 +697,7 @@ describe("ShareUsageThreadDetail", () => {
           <ToolPart part={echo} />
         </TooltipProvider>
       </PreferencesStoreProvider>,
+      { wrapper: ReplayTools },
     );
     await userEvent.click(screen.getByRole("button", { name: /echo/i }));
     expect(screen.getByText(SYNTHETIC_SESSION_APPROVAL_DENIAL).previousElementSibling)
@@ -1921,4 +1941,42 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
       screen.queryByRole("button", { name: /continue/i }),
     ).not.toBeInTheDocument();
   });
+
+  it.each([false, true])(
+    "shows a saved cancellation (with transcript: %s)",
+    async (hasTranscript) => {
+      mockThreadState.runAttemptErrorCode = "canceled";
+      mockThreadState.runAttemptErrorMessage = "Run canceled.";
+      mockThreadState.messageCount = hasTranscript ? 1 : 0;
+      if (hasTranscript) {
+        mockAdaptTraceToUiMessages.mockReturnValue({
+          messages: [
+            {
+              id: "prompt-1",
+              role: "user",
+              parts: [{ type: "text", text: "Saved prompt" }],
+            },
+          ],
+          toolRenderOverrides: {},
+        });
+      }
+      render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+      expect(await screen.findByText("Canceled · Not graded")).toBeVisible();
+      const emptyState = screen.queryByText(
+        "No messages to display for this canceled session.",
+      );
+      if (hasTranscript) expect(emptyState).toBeNull();
+      else expect(emptyState).toBeVisible();
+      expect(screen.queryByTestId("swarm-session-attempt-failure")).toBeNull();
+      expect(screen.queryByTestId("swarm-session-not-run-reason")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Grade" })).toBeNull();
+      if (hasTranscript) {
+        fireEvent.click(screen.getByRole("button", { name: "Raw" }));
+        expect(mockTraceViewer).toHaveBeenCalledWith(
+          expect.objectContaining({ forcedViewMode: "raw" }),
+        );
+      }
+    },
+  );
 });

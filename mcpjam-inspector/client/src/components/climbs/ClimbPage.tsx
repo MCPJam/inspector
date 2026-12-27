@@ -1,3 +1,4 @@
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useState } from "react";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
@@ -65,6 +66,10 @@ export function ClimbPage({
   const navigate = useAppNavigate();
   const result = useQuery(getClimb, { climbId });
   const detail = preview && result?.climb.projectId !== projectId ? undefined : result;
+  const reason = useSoftQuery<string | null>(
+    "climbs:findingReason",
+    preview && detail?.climb.objective ? { projectId, climbId } : "skip",
+  );
   const servers = useQuery(getProjectServers, { projectId });
   const stop = useMutation(stopClimb);
   const [picked, setPicked] = useState<number | null>(null);
@@ -159,6 +164,17 @@ export function ClimbPage({
               Baseline run
             </a>
           </p>
+          {climb.objective && (
+            <p className="text-sm font-medium">
+              Objective: {climb.objective === "tokens" ? "Lower tokens per task" : "Higher pass rate"}
+            </p>
+          )}
+          {reason.data && <p className="max-w-prose break-words text-sm">Finding: {reason.data}</p>}
+          {reason.error && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Couldn’t load the finding. Check the original review before starting a round.
+            </p>
+          )}
           {/* Every round runs with the baseline run's client and models, so a keep holds for them alone. */}
           <p className="text-sm text-muted-foreground">
             {clientAndModelLine(climb.runContext, hostedCatalog)}
@@ -266,6 +282,7 @@ export function ClimbPage({
         />
       ) : !baselineRound ? (
         <ClimbStart
+          objective={climb.objective}
           preview={preview}
           climbId={climbId}
           projectId={projectId}

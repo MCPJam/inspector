@@ -98,6 +98,7 @@ import type {
   DeclaredToolProvider,
   MintedDeclaredTool,
 } from "@/shared/declared-tools";
+import type { ModelToolOwner } from "@/shared/client-presentation/model-tools";
 import type { AuthHeaderSource } from "../run-bearer.js";
 
 /**
@@ -375,6 +376,12 @@ export interface BuiltInToolContext {
    * follow `browserDynamicPageTools`.
    */
   browserRetireInvokeVerb?: boolean;
+  /**
+   * The client's `mcpProfile.webmcp`. `false`: this client has no WebMCP, so
+   * the browser offers no page tools and no `browser_webmcp_*` verbs. Absent
+   * or `true` ⇒ WebMCP as before.
+   */
+  browserWebmcp?: boolean;
   /** Which provider's tool-schema subset page schemas are reported against. */
   browserProvider?: DeclaredToolProvider;
   /**
@@ -449,6 +456,16 @@ export function narrowHostComputer(
       ? candidate.workdir
       : undefined;
   return { kind: "personal", ...(workdir ? { workdir } : {}) };
+}
+
+/**
+ * Who a tool this registry builds belongs to, the tag the client presentation
+ * policy reads (`shared/client-presentation/model-tools.ts`). Workspace tools
+ * work on the MCPJam project, so they are the Playground's; the rest are the
+ * client's own.
+ */
+export function registryToolOwner(name: string): ModelToolOwner {
+  return isMcpjamToolId(name) ? "playground" : "client";
 }
 
 function normalizeAuthHeader(raw: string): string {
@@ -971,6 +988,9 @@ export function resolveHostTools(
           ? { retireInvokeVerb: ctx.browserRetireInvokeVerb }
           : {}),
         ...(ctx.browserProvider ? { provider: ctx.browserProvider } : {}),
+        // The builder owns what "off" means: no page tools, no legacy verbs,
+        // and no observation note naming either.
+        ...(ctx.browserWebmcp === false ? { webmcp: false as const } : {}),
       });
       if (browser) {
         Object.assign(out, browser.tools);
@@ -1036,6 +1056,7 @@ export function resolveHostTools(
   for (const name of Object.keys(out)) {
     out[name] = Object.assign({}, out[name], {
       _toolOrigin: "builtin" as const,
+      _toolOwner: registryToolOwner(name),
     });
   }
   return Object.keys(out).length > 0 ? out : undefined;

@@ -68,6 +68,8 @@ import { LegacyProjectRouteNormalizer } from "./components/routing/legacy-projec
 import { NotFoundRoute } from "./components/routing/not-found-route";
 import { WebAccountReconnectPage } from "./components/web-clients/WebAccountReconnectPage";
 import { getAppRouter, setAppRouter } from "./router-ref";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import {
   buildHostsPath,
   routePaths,
@@ -619,5 +621,9 @@ export function createAppRouter(): AppRouter {
 
 export function AppRouterProvider() {
   const router = createAppRouter();
-  return <RouterProvider router={router} />;
+  return (
+    <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+      <RouterProvider router={router} />
+    </ClientPageServicesProvider>
+  );
 }

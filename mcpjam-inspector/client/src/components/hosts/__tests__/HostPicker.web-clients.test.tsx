@@ -1,3 +1,4 @@
+import { APP_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +31,7 @@ const host = (hostId: string, name: string, runtime?: string) => ({
 vi.mock("@/hooks/useClients", () => ({
   useHostList: () => ({
     hosts: [
+      ...APP_HARNESS_IDS.map((id) => host(id, id, id)),
       host("host-claude", "Claude"),
       host("host-web", "ChatGPT web", "chatgpt-web"),
     ],
@@ -41,12 +43,12 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 import { HostPicker } from "../HostPicker";
 
-function renderPicker(value: string | null) {
+function renderPicker(value: string | null, onChange = vi.fn()) {
   return render(
     <HostPicker
       projectId="proj-1"
       value={value}
-      onChange={vi.fn()}
+      onChange={onChange}
       location="eval_runner"
       includeNone={false}
       placeholder="Choose a client to attach"
@@ -74,6 +76,15 @@ describe("HostPicker web clients", () => {
     webClients.enabled = true;
     renderPicker(null);
     expect(await optionNames()).toEqual(["Claude", "ChatGPT web"]);
+  });
+
+  it("cannot select a saved app target even with web clients enabled", async () => {
+    webClients.enabled = true;
+    const onChange = vi.fn();
+    renderPicker(APP_HARNESS_IDS[0], onChange);
+    expect(await optionNames()).toEqual(["Claude", "ChatGPT web"]);
+    await userEvent.keyboard("{Home}{Enter}");
+    expect(onChange).toHaveBeenCalledWith("host-claude");
   });
 
   it("still names a ChatGPT web client already chosen, with its flag off", () => {

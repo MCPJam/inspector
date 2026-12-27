@@ -1,3 +1,4 @@
+import { JsonEditor } from "@/components/ui/json-editor";
 import { watchReplacements } from "./app-replacement";
 import "./host-workspace.css";
 import { createFileViewerServices } from "./file-viewer-services";
@@ -11,7 +12,8 @@ import {
 } from "./use-plugin-onboarding";
 import { useWorkspaceSettings } from "./use-workspace-settings";
 import { useAppContext, withAppContext } from "./use-app-context";
-import { withAppMessages, prepareNewAppMessage } from "./app-message";
+import { withAppMessages } from "./app-message";
+import { createThreadAppApi, prepareNewAppMessage } from "./inspector-apps";
 import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
 import type { ContextAttachment } from "../chat-v2/chat-input/attachments/context-attachment-chip";
@@ -58,7 +60,6 @@ import type { WidgetHost, MCPAppsRendererProps } from "@mcpjam/widget-react";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import { useWidgetHost } from "@/components/chat-v2/thread/mcp-apps/use-widget-host";
 import {
-  createThreadAppApi,
   ThreadAppError,
   type ThreadAppApi,
   type ThreadAppToolResult,
@@ -99,9 +100,11 @@ import type { PluginIcons } from "@/lib/plugins/plugin-api-types";
 import { useServerIconSources } from "./plugin-icon-directory";
 import {
   ExtensionLaunchHealth,
+  trackLaunchOutcome,
   type ExtensionLaunchObservation,
   type ExtensionLaunchProfile,
 } from "@/lib/extension-launch-health";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 export interface WorkspaceServer {
   serverId: string;
@@ -307,6 +310,7 @@ export function useThreadAppWorkspace(
     options.launchProfile ?? "chatgpt",
   );
   profileRef.current = options.launchProfile ?? "chatgpt";
+  const { telemetry } = useClientPageServices();
   const api = useMemo(
     () =>
       scope
@@ -326,11 +330,11 @@ export function useThreadAppWorkspace(
       controller: new AbortController(),
       timer: null as ReturnType<typeof setTimeout> | null,
       // H9: one outcome per logical launch for this owner's lifetime.
-      health: new ExtensionLaunchHealth(),
+      health: new ExtensionLaunchHealth(trackLaunchOutcome(telemetry)),
       /** Rows whose failed renewal was already logged. */
       warned: new WeakSet<AppRow>(),
     }),
-    [api],
+    [api, telemetry],
   );
   const { rows, waits, controller } = lifetime;
   const capabilitiesRef = useRef(capabilities);
@@ -1254,9 +1258,9 @@ export function useThreadAppWorkspace(
             {approval?.value.serverName ?? "Connected server"}
           </DialogDescription>
         </DialogHeader>
-        <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-words">
-          {JSON.stringify(approval?.value.params ?? {}, null, 2)}
-        </pre>
+        <div className="max-h-64 overflow-auto rounded-md bg-muted text-xs">
+          <JsonEditor viewOnly value={approval?.value.params ?? {}} height="auto" showLineNumbers={false} />
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => approval?.finish(false)}>
             Deny
@@ -1495,6 +1499,7 @@ export function AppRegistration({
   ) => void;
 }) {
   const workspace = useWidgetWorkspace();
+  const { telemetry } = useClientPageServices();
   const rowHandle = row.handle!;
   // The extensions on when the App opened are the ones it negotiated: its
   // handle grants (context, messages, local files, deep links) and the
@@ -1711,6 +1716,7 @@ export function AppRegistration({
           {
             displayBehavior: negotiatedDisplayBehavior,
             projectId: scope.projectId,
+            telemetry,
           },
         ),
         host,
@@ -1736,6 +1742,7 @@ export function AppRegistration({
         isLive: () => !liveSignal.aborted,
         signal: liveSignal,
         profile: () => profile?.() ?? "unknown",
+        telemetry,
         send: (...args) => {
           const send = presentationCallbacks.current.sendMessage;
           if (!send) throw new Error("This App can't send messages here.");
@@ -1777,6 +1784,7 @@ export function AppRegistration({
     negotiatedCapabilities,
     negotiatedDisplayBehavior,
     refuse,
+    telemetry,
   ]);
   // What the bridge is built from is negotiated with the first composition
   // and kept for the App's lifetime (a new client snapshot, theme or toggle

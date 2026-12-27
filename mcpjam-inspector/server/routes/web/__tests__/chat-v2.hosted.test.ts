@@ -59,7 +59,7 @@ const {
       this.name = "UiToolValidationError";
     }
   },
-  validateWidgetModelContextEntriesMock: vi.fn(() => []),
+  validateWidgetModelContextEntriesMock: vi.fn((): unknown[] => []),
   buildWidgetModelContextSystemPromptMock: vi.fn(() => ""),
   WidgetModelContextValidationErrorMock: class WidgetModelContextValidationError extends Error {
     constructor(message: string) {
@@ -674,6 +674,35 @@ describe("web routes — chat-v2 hosted mode", () => {
       expect.objectContaining({ hostId: "host-1" })
     );
     expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, true, false])("uses saved context delivery %s for queued widget updates", async (contextDelivery) => {
+    const { app, token } = createWebTestApp();
+    const widgetModelContext = [{
+      toolCallId: "board",
+      context: { content: [{ type: "text", text: "board marker" }] },
+    }];
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: {
+        selectedServerIds: ["server-1"],
+        mcpProfile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery } },
+        },
+      },
+    });
+    validateWidgetModelContextEntriesMock.mockReturnValueOnce(widgetModelContext);
+    const response = await postJson(app, "/api/web/chat-v2", {
+      projectId: "project-1", hostId: "host-1", chatSessionId: "host-context",
+      selectedServerIds: ["server-1"], widgetModelContext,
+      messages: [{ role: "user", parts: [{ type: "text", text: "continue" }] }],
+      model: { id: "anthropic/claude-haiku-4.5", provider: "anthropic", name: "Haiku" },
+    }, token);
+    expect(response.status).toBe(200);
+    expect(buildWidgetModelContextSystemPromptMock).toHaveBeenCalledWith(
+      contextDelivery === false ? [] : widgetModelContext,
+    );
   });
 
   it("enforces a direct conversation's saved discovery requirement after a client edit", async () => {

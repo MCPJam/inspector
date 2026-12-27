@@ -38,9 +38,15 @@ Each heading is the message you see, or the symptom when there is no message.
   </Accordion>
 
   <Accordion title="The run is Inconclusive">
-    **Cause:** a per-case suite measured too little to decide: too few iterations finished, too many hit evaluator errors, or too few were gradeable under its evidence requirements.
+    **Cause:** either a per-case suite measured too little to decide (too few iterations finished, too many hit evaluator errors, or too few were gradeable under its evidence requirements), or every iteration failed server setup before grading. Ungraded server setup failures are excluded from pass and fail counts, so when all iterations fail setup, even a **Suite accuracy** run finishes **Inconclusive** with no saved pass rate.
 
-    **Fix:** open the iterations that did not finish or errored, fix the cause and run again, or relax the evidence requirements in **Suite settings**. See [Evidence requirements](/evaluate/reference/suite-settings#evidence-requirements).
+    **Fix:** open the iterations that failed setup, did not finish, or errored, fix the cause and run again, or—for a per-case suite—relax the evidence requirements in **Suite settings**. See [Evidence requirements](/evaluate/reference/suite-settings#evidence-requirements).
+  </Accordion>
+
+  <Accordion title="This run reached its judge spending limit. Try again with a smaller judge model.">
+    **Cause:** the run hit its per-run judge spending cap (`judge_job_cap_reached`). Judge budgets scale at $2 per iteration ($5 minimum): MCPJam-funded grading caps at $50 per run (shared across regrades), customer-funded grading has no $50 ceiling, and organization-owned provider keys have no per-run judge cap. Scores for iterations that already finished grading are preserved; only the remaining iterations stop with this error.
+
+    **Fix:** on a **Report only** judge, pick a smaller model on the **Goal completion** (**LLM as Judge**) card and click **Regrade all**, or switch to an organization-owned provider key. On a **Must pass** judge, pick a smaller judge model in **Suite settings** and start a new run.
   </Accordion>
 
   <Accordion title="An SDK suite appeared twice after renaming it">
@@ -64,6 +70,7 @@ Each heading is the message you see, or the symptom when there is no message.
     | --- | --- |
     | Eval iteration limit reached. Resets … | Wait for the reset time shown. |
     | Configure suite servers before running the full suite. | Give the suite a server group with at least one server in **Suite settings**. An empty group still blocks the run. |
+    | Server "`<name>`" in this suite's server group was deleted. Pick another server or group in suite settings. | One or more servers in the suite's server group were deleted. Open **Suite settings** (from the suite banner, **Suite settings** in Generate, or **Open suite settings** in Import) and switch to a healthy server or group, or re-add the deleted server with the same name in the same project. Groups containing any deleted server are disabled in the server picker; pinning one to a new suite or environment is rejected with `Server "<name>" in this server group was deleted. Pick another server or group.` |
     | Add a test case first. | Add a case. See [Write a case](/evaluate/write-a-case). |
     | N generated drafts are waiting to be added. Use “Add all to suite” on the suite page before running. | Save or discard the generated drafts. |
     | A suite or replay is already in progress. | Wait for it to finish, or click **Cancel run**. |

@@ -673,7 +673,7 @@ describe("useChatSession minimal mode parity", () => {
     expect(new Headers(requestInit.headers).has("Authorization")).toBe(false);
   });
 
-  it("attaches widget model context to the next request only", async () => {
+  it.each([undefined, true, false])("gates next-turn widget context with delivery %s", async (deliverWidgetContext) => {
     const selectedServers = ["server-1"];
     const widgetModelContext = [
       {
@@ -687,6 +687,7 @@ describe("useChatSession minimal mode parity", () => {
     const { result } = renderHook(() =>
       useChatSession({
         selectedServers,
+        deliverWidgetContext,
         minimalMode: true,
         executionConfig: {
           systemPrompt: "Prompt",
@@ -705,9 +706,11 @@ describe("useChatSession minimal mode parity", () => {
       expect(getTransportRequests()).toHaveLength(1);
     });
 
-    expect(getTransportRequests().at(-1)).toMatchObject({
-      widgetModelContext,
-    });
+    if (deliverWidgetContext === false) {
+      expect(getTransportRequests().at(-1)).not.toHaveProperty("widgetModelContext");
+    } else {
+      expect(getTransportRequests().at(-1)).toMatchObject({ widgetModelContext });
+    }
 
     act(() => {
       result.current.sendMessage({ text: "hello again" });

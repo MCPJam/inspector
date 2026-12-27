@@ -39,9 +39,11 @@ function pullRequestAccessStep(check: string, secret: string): string[] {
 export function buildEvalsWorkflow({
   projectId,
   suiteId,
+  apiUrl,
 }: {
   projectId: string;
   suiteId: string;
+  apiUrl?: string;
 }): CiWorkflow {
   const yaml = [
     "name: MCPJam evals",
@@ -56,6 +58,9 @@ export function buildEvalsWorkflow({
     "    steps:",
     ...pullRequestAccessStep("evals", EVALS_API_KEY_SECRET),
     "      - uses: MCPJam/inspector/actions/evals@evals-v1",
+    ...(apiUrl
+      ? ["        env:", `          MCPJAM_API_URL: ${yamlString(apiUrl)}`]
+      : []),
     "        with:",
     `          api-key: \${{ secrets.${EVALS_API_KEY_SECRET} }}`,
     `          project: ${yamlString(projectId)}`,

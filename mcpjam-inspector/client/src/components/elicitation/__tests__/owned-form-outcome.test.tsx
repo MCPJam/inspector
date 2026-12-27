@@ -1,10 +1,12 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withPageServices } from "@/test/page-services";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   rows: [] as unknown[],
@@ -23,7 +25,13 @@ vi.mock("convex/react", () => ({
     name === "users:getCurrentUser" ? { _id: "owned-user" } : state.rows,
 }));
 vi.mock("@/lib/apis/web/base", () => ({ webPost: state.post }));
-vi.mock("@/lib/analytics", () => ({ track: state.track }));
+// The page's telemetry sink records each outcome.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      telemetry: { track: (...args) => state.track(...args) },
+    }),
+  });
 vi.mock("../use-legacy-form-operation", () => ({
   useLegacyFormOperation: () => ({
     operation: state.operation,

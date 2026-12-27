@@ -8,7 +8,7 @@ import {
   type EventBinding,
 } from "../event-dispatch";
 
-function fixture() {
+function fixture(authorize?: (binding: EventBinding) => Promise<boolean>) {
   let binding: EventBinding | undefined = {
     id: "binding",
     subscriptionId: "row",
@@ -29,6 +29,7 @@ function fixture() {
   const received = vi.fn();
   const result = vi.fn();
   const dispatcher = createEventDispatcher({
+    authorize,
     binding: () => binding,
     connected: () => connected,
     agent: () => agent,
@@ -66,6 +67,54 @@ function fixture() {
 }
 
 describe("foreground event dispatch", () => {
+  it("skips a timed out or failed access check and releases the pane", async () => {
+    vi.useFakeTimers();
+    try {
+      const authorize = vi.fn()
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockRejectedValueOnce(new Error("private database details"))
+        .mockResolvedValueOnce(true);
+      const f = fixture(authorize);
+      f.binding().subscription = { desiredState: "active", observedState: "active" };
+      const pending = f.dispatcher.dispatch("binding", f.entry);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await pending).toBe(false);
+      expect(await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "two" })).toBe(false);
+      expect(f.agent().send).not.toHaveBeenCalled();
+      for (const [, , outcome] of f.result.mock.calls) {
+        expect(outcome.status).toBe("skipped");
+        expect(outcome.message).toMatch(/verify/);
+        expect(outcome.message).not.toContain("private");
+      }
+      expect(await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "three" })).toBe(true);
+      expect(f.agent().send).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([null, "Sign in"])("uses the current model and restrictions after access resolves (%s)", async (blockedReason) => {
+    const f = fixture(async () => true);
+    f.binding().subscription = { desiredState: "active", observedState: "pending" };
+    const old = f.agent().send;
+    const pending = f.dispatcher.dispatch("binding", f.entry);
+    const send = vi.fn(async () => true);
+    f.setAgent({ ...f.agent(), blockedReason, send });
+    expect(await pending).toBe(!blockedReason);
+    expect(old).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(blockedReason ? 0 : 1);
+    if (blockedReason) expect(f.result.mock.lastCall?.[2]).toEqual({ status: "skipped", message: blockedReason });
+  });
+
+  it("records a blocked test without waking a stopped subscription", async () => {
+    const f = fixture();
+    f.binding().subscription = { desiredState: "active", observedState: "paused_auth" };
+    expect(await f.dispatcher.dispatch("binding", f.entry, true)).toBe(false);
+    expect(f.result.mock.lastCall?.[2]).toMatchObject({status:"skipped", message: expect.stringContaining("stopped")});
+    expect(f.agent().send).not.toHaveBeenCalled();
+  });
+
   it("sends one turn for a replayed event ID, isolated by namespace", async () => {
     const f = fixture();
     expect(await f.dispatcher.dispatch("binding", f.entry)).toBe(true);
@@ -133,12 +182,12 @@ describe("foreground event dispatch", () => {
       ),
     ).toBe(true);
   });
-  it("refuses disconnected and busy turns without queuing stale work", async () => {
+  it("refuses disconnected and restricted turns without queuing stale work", async () => {
     const f = fixture();
     f.setConnected(false);
     expect(await f.dispatcher.dispatch("binding", f.entry)).toBe(false);
     f.setConnected(true);
-    f.agent().blockedReason = "Agent busy";
+    f.agent().blockedReason = "Sign in";
     expect(
       await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "next" }),
     ).toBe(false);
@@ -222,6 +271,36 @@ describe("foreground event dispatch", () => {
       expect(f.agent().send).not.toHaveBeenCalled();
     },
   );
+  it("queues once per occurrence and rechecks access in order when the chat is free", async () => {
+    const authorize = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const f = fixture(authorize);
+    f.binding().subscription = { desiredState: "active", observedState: "active" };
+    let busy = true;
+    f.agent().isBusy = () => busy;
+    for (const eventId of ["one", "one", "two"])
+      await f.dispatcher.dispatch("binding", { ...f.entry, eventId });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(f.received).toHaveBeenCalledTimes(2);
+    expect(f.result.mock.lastCall?.[2].status).toBe("queued");
+    busy = false;
+    f.dispatcher.drain();
+    await vi.waitFor(() => expect(f.agent().send).toHaveBeenCalledOnce());
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(f.result.mock.lastCall?.[1].eventId).toBe("two");
+  });
+
+  it.each(["invalidate", "dispose"] as const)("drops waiting work on %s", async (action) => {
+    const f = fixture();
+    f.agent().isBusy = () => true;
+    await f.dispatcher.dispatch("binding", f.entry);
+    if (action === "dispose") f.dispatcher.dispose();
+    else f.dispatcher.invalidate("binding");
+    f.agent().isBusy = () => false;
+    f.dispatcher.activate();
+    f.dispatcher.drain();
+    expect(f.agent().send).not.toHaveBeenCalled();
+  });
+
   it("serializes events arriving in the same batch before React renders busy", async () => {
     const f = fixture();
     let release: () => void = () => {};
@@ -237,9 +316,10 @@ describe("foreground event dispatch", () => {
     expect(
       await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "second" }),
     ).toBe(false);
+    expect(send).toHaveBeenCalledOnce();
     release();
     expect(await first).toBe(true);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(2);
   });
   it("shows the turn in the chat as an event card that holds the event data", () => {
     const f = fixture();

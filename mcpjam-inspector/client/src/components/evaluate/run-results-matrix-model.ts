@@ -2,6 +2,7 @@ import {
   computeIterationResult,
   computeMeasuredIterationResult,
 } from "../evals/pass-criteria";
+import { isAccountLimitStoppedIteration } from "@/lib/limit-refusal-adapter";
 import {
   iterationLatencyP95,
   sumIterationCost,
@@ -43,14 +44,27 @@ export function launchRuns<TRun extends EvalSuiteRunListItem>(
 }
 
 export function resultCounts(iterations: readonly EvalIteration[]) {
-  const counts = { passed: 0, failed: 0, pending: 0, cancelled: 0, leftRecording: 0 };
+  const counts = {
+    passed: 0,
+    failed: 0,
+    stopped: 0,
+    pending: 0,
+    cancelled: 0,
+    setupFailed: 0,
+    leftRecording: 0,
+  };
   for (const iteration of iterations) {
+    if (isAccountLimitStoppedIteration(iteration)) {
+      counts.stopped++;
+      continue;
+    }
     const result = computeIterationResult(iteration);
     if (result === "passed") counts.passed++;
     else if (result === "failed" || result === "timed_out") counts.failed++;
     else if (result === "cancelled") counts.cancelled++;
     // Finished, but neither passed nor failed: its script is out of date.
     else if (result === "left_recording") counts.leftRecording++;
+    else if (result === "setup_failed") counts.setupFailed++;
     else counts.pending++;
   }
   return counts;
@@ -70,12 +84,19 @@ export function measuredResultCounts(iterations: readonly EvalIteration[]) {
   );
 }
 
+export function passFraction(counts: ReturnType<typeof resultCounts>, size: number) {
+  const total = size - counts.setupFailed;
+  return total ? `${counts.passed}/${total}` : "—";
+}
+
 /** Match the overall result displayed for a case/client/model cell. */
 export function cellResult(iterations: readonly EvalIteration[]) {
   if (!iterations.length) return null;
   const counts = resultCounts(iterations);
   if (counts.pending) return "pending";
   if (counts.failed) return "failed";
+  if (counts.stopped) return "stopped";
+  if (counts.setupFailed) return "setup_failed";
   if (counts.leftRecording) return "left_recording";
   if (counts.cancelled) return "cancelled";
   return "passed";

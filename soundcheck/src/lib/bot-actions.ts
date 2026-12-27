@@ -109,13 +109,17 @@ export async function listJobs(
   throw Error("Incomplete job list");
 }
 
-async function tip(read: ReadGitHub, repo: string) {
+export async function tip(read: ReadGitHub, repo: string) {
   const { sha: head } = (await read(repo + "/commits/main")) as { sha: string };
   if (!sha.test(head)) throw Error("Missing main SHA");
   return head;
 }
 
-async function latest(read: ReadGitHub, workflow: Workflow, head?: string) {
+export async function latest(
+  read: ReadGitHub,
+  workflow: Workflow,
+  head?: string
+) {
   const [run] = await listRuns(
     read,
     workflow,
@@ -155,7 +159,10 @@ async function gate(
   };
 }
 
-async function deployGates(read: ReadGitHub, workflow: "backend" | "webapp") {
+export async function deployGates(
+  read: ReadGitHub,
+  workflow: "backend" | "webapp"
+) {
   const head = await tip(read, workflows[workflow][0]);
   const checks = await Promise.all(
     workflow === "backend"
@@ -300,7 +307,19 @@ export async function blockers(
   };
 }
 
+export interface Resume {
+  action: "resume";
+  proposalTimestamp: string;
+  confirmedReply: string;
+  workflow: "release";
+  runId: number;
+  attempt: number;
+  expectedSha: string;
+  ts: string;
+}
+
 type Operation =
+  | Resume
   | {
       action: "deploy";
       workflow: "webapp" | "backend";
@@ -308,15 +327,22 @@ type Operation =
       ts: string;
     }
   | ({ workflow: Workflow; runId: number; attempt: number } & (
-      { action: "cancel"; ts: string } | { action: "rerun" }
+      | { action: "cancel"; ts: string }
+      | { action: "rerun" }
     ));
 
 export function parseOperation(body: unknown): Operation | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  const { action, workflow, ts, runId, attempt, expectedSha } = body as Record<
-    string,
-    unknown
-  >;
+  const {
+    action,
+    workflow,
+    ts,
+    runId,
+    attempt,
+    expectedSha,
+    proposalTimestamp,
+    confirmedReply
+  } = body as Record<string, unknown>;
   if (!isWorkflow(workflow)) return null;
   const only = (...keys: string[]) =>
     Object.keys(body).every((k) => ["action", "workflow", ...keys].includes(k));
@@ -336,6 +362,35 @@ export function parseOperation(body: unknown): Operation | null {
     !["main_tests", "backend_tests", "release"].includes(workflow)
   )
     return null;
+  if (
+    action === "resume" &&
+    workflow === "release" &&
+    validTs &&
+    typeof expectedSha === "string" &&
+    sha.test(expectedSha) &&
+    typeof proposalTimestamp === "string" &&
+    /^\d{10}\.\d{6}$/.test(proposalTimestamp) &&
+    typeof confirmedReply === "string" &&
+    !!confirmedReply.trim() &&
+    only(
+      "ts",
+      "runId",
+      "attempt",
+      "expectedSha",
+      "proposalTimestamp",
+      "confirmedReply"
+    )
+  )
+    return {
+      action,
+      workflow,
+      runId,
+      attempt,
+      expectedSha,
+      ts,
+      proposalTimestamp,
+      confirmedReply
+    };
   if (action === "cancel" && validTs && only("ts", "runId", "attempt"))
     return { action, workflow, runId, attempt, ts };
   if (action === "rerun" && only("runId", "attempt"))
@@ -343,7 +398,10 @@ export function parseOperation(body: unknown): Operation | null {
   return null;
 }
 
-export async function prepareOperation(read: ReadGitHub, op: Operation) {
+export async function prepareOperation(
+  read: ReadGitHub,
+  op: Exclude<Operation, Resume>
+) {
   const repo = workflows[op.workflow][0];
   if (op.action === "deploy") {
     const gates = await deployGates(read, op.workflow);

@@ -6,6 +6,7 @@
  * type is this list, so reading an unlisted key fails typecheck. (MJ-015)
  */
 export const EVALS_PREVIEW_FLAG = "evals-preview";
+export const CONFORMANCE_EVENTS_FLAG = "conformance-events-enabled";
 
 export const CLIENT_FEATURE_FLAG_KEYS = [
   "browser-workspace-enabled",
@@ -13,11 +14,13 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "client-agent-loop",
   "climbs-enabled",
   "codex-host-enabled",
+  CONFORMANCE_EVENTS_FLAG,
   "conformance-tasks-update-check",
   "copilot-cli-harness",
   "credit-estimate-enabled",
   "cursor-host-enabled",
   "description-experiments-enabled",
+  "desktop-egress-org-policy",
   "discord-agent",
   "eval-account-selection-enabled",
   "eval-code-evaluators",
@@ -25,7 +28,6 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "eval-run-stage-analytics",
   "eval-setup-cleanup-scripts",
   "eval-suite-results-page",
-  "eval-suite-settings-tabs",
   "eval-test-case-steps-editor",
   "evaluate-observe-first",
   "evaluate-run-result-pages",
@@ -69,6 +71,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "sidebar-pro-upgrade-card",
   "skills-enabled",
   "slack-agent-org-settings",
+  "study-frame",
   "synthetic-monitors",
   "tool-quality-enabled",
   "trace-cost",

@@ -47,7 +47,19 @@ export function captureToolNameRejection(tags: Record<string, string>) {
 
 const isVerbose = () => process.env.VERBOSE_LOGS === "true";
 const isDev = () => process.env.NODE_ENV !== "production";
-const shouldLog = () => isVerbose() || isDev();
+const shouldLog = () => !embedded && (isVerbose() || isDev());
+
+/**
+ * Set when another program runs this code in its own process: the eval
+ * engine `mcpjam test` loads (`server/eval-engine.ts`). That program owns its
+ * terminal and its telemetry, so nothing here prints, and nothing goes to
+ * Sentry or Axiom.
+ */
+let embedded = false;
+
+export function silenceLoggerForEmbeddedUse(): void {
+  embedded = true;
+}
 
 /**
  * A console argument with every credential the backend delivered replaced
@@ -96,6 +108,7 @@ export function printForOperator(message: string): void {
  * reason too.
  */
 function isTrackingDisabled(): boolean {
+  if (embedded) return true;
   const dnt = process.env.DO_NOT_TRACK;
   return dnt === "1" || dnt === "true";
 }

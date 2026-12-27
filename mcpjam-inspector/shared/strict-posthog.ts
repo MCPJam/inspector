@@ -1,6 +1,6 @@
 import { admissionReasons } from "./admission-reasons";
 import { version } from "../package.json";
-import { POSTHOG_PROJECT_KEY } from "./posthog-project";
+import { POSTHOG_PROJECT_KEY, STRICT_COUNT_MAX } from "./posthog-project";
 import { APP_LOAD_STALL_CODES } from "./app-load-stall";
 import {
   EXTENSION_OPERATION_ERROR_CODES,
@@ -22,10 +22,9 @@ import {
   BILLING_LIMIT_KINDS,
 } from "./billing-error-event";
 
-export const TELEMETRY_POLICY_HEADER = "x-mcpjam-telemetry-policy";
-
 /** A closed catalog, not a sanitizer: unlisted events and properties do not leave. */
 type Rule = readonly string[] | "count" | "boolean";
+const PLATFORMS = ["web", "npm", "docker", "mac", "win", "electron"] as const;
 const GITHUB_STAR_PROMPT = {
   location: ["header"],
   trigger: ["conformance", "oauth", "xaa"],
@@ -35,9 +34,6 @@ const GITHUB_STAR_PROMPT = {
 const AUTO_OAUTH_PROMPT = {
   location: ["auto_oauth_authorization_dialog"],
 } as const satisfies Record<string, Rule>;
-
-/** The largest value a `"count"` field keeps; anything above it is dropped. */
-export const STRICT_COUNT_MAX = 1_000_000;
 
 const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   app_admission_recovery: {
@@ -67,7 +63,7 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   app_launched: {
     location: ["app"],
     is_authenticated: "boolean",
-    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
     // Measures how long the content grant takes, to tune the launch timeout.
     launch_trigger: ["immediate", "grant", "timeout", "hidden"],
@@ -78,12 +74,12 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   // exists: one per page load, and one when the recovery card appears.
   app_startup_started: {
     location: ["app"],
-    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
   },
   app_startup_blocked: {
     location: ["app"],
-    platform: ["web", "npm", "docker", "mac", "win", "electron"],
+    platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
     stage: APP_LOAD_STALL_CODES,
     trigger: ["failure", "deadline"],
@@ -164,6 +160,7 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     activity: BILLING_ERROR_ACTIVITIES,
   },
   $pageview: {},
+  host_catalog_degraded: {},
   $pageleave: {},
 };
 
@@ -199,11 +196,15 @@ export function telemetryRouteTemplate(value: unknown): string {
 export function rebuildStrictPostHogEvent(
   value: unknown,
   actorId?: string,
+  landingHost?: string,
 ): { event: string; properties: Record<string, unknown> } | null {
   if (typeof value !== "object" || value === null) return null;
   const event = value as Record<string, unknown>;
   if (typeof event.event !== "string" || !Object.hasOwn(CATALOG, event.event))
     return null;
+  // The relay supplies the request host independently of the event payload.
+  const caniuse = landingHost === "caniuse.dev" || landingHost === "www.caniuse.dev";
+  if (event.event === "host_catalog_degraded" && !caniuse) return null;
   const source =
     typeof event.properties === "object" && event.properties !== null
       ? (event.properties as Record<string, unknown>)
@@ -239,6 +240,12 @@ export function rebuildStrictPostHogEvent(
     } else if (typeof candidate === "string" && rule.includes(candidate)) {
       properties[key] = candidate;
     }
+  }
+  if (
+    caniuse &&
+    (event.event === "$pageview" || event.event === "host_catalog_degraded")
+  ) {
+    properties.$host = landingHost;
   }
   if (event.event === "$pageview" || event.event === "$pageleave") {
     properties.$pathname = telemetryRouteTemplate(

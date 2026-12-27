@@ -10,30 +10,25 @@ import {
 } from "@mcpjam/design-system/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
 import { ScrollArea } from "@mcpjam/design-system/scroll-area";
-import {
-  ThreadCard,
-} from "@/components/connection/share-usage/ShareUsageThreadList";
 import { formatJourneyRelativeTime } from "@/components/swarms/journey-run-format";
-import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
-import type { SwarmSessionRunGroup } from "@/lib/swarm-api";
+import type { JourneySessionRow, SwarmSessionRunGroup } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 import { SWARM_QUERIES } from "@/lib/swarm-api";
 
 interface SwarmSessionsGroupedListProps {
   groups: SwarmSessionRunGroup[];
-  threadsById: Map<string, SharedChatThread>;
+  renderRow: (row: JourneySessionRow) => React.ReactNode;
   selectedThreadId: string | null;
-  onSelectThread: (threadId: string) => void;
   /**
    * Human labels for group keys this session knows — create-flow / detail
    * supply them. Fresh page loads fall back to a short id suffix.
    */
   runLabels?: ReadonlyMap<string, string>;
-  /** "run" | "goal" — drives ungrouped/fallback copy and test ids. */
-  groupUnit?: "run" | "goal";
+  /** "run" | "goal" | "session" — drives ungrouped/fallback copy and test ids. */
+  groupUnit?: "run" | "goal" | "session";
 }
 
-const savedGoalQuery = makeFunctionReference<
+export const savedGoalQuery = makeFunctionReference<
   "query",
   { projectId: string; journeyRefId: string },
   { name?: string; goal: string } | null
@@ -42,10 +37,14 @@ const savedGoalQuery = makeFunctionReference<
 function groupLabel(
   group: SwarmSessionRunGroup,
   runLabels: ReadonlyMap<string, string> | undefined,
-  groupUnit: "run" | "goal",
+  groupUnit: "run" | "goal" | "session",
   savedGoal?: string,
 ): string {
   if (!group.runId) return "Ungrouped sessions";
+  if (groupUnit === "session") {
+    const start = Math.min(...group.rows.map(row => row.runStartedAt ?? row.startedAt));
+    return `${group.rows[0].swarmName || "Session"} · ${new Date(start).toLocaleString()}`;
+  }
   const known = runLabels?.get(group.runId);
   if (known) return known;
   if (groupUnit === "goal") return savedGoal || "Goal";
@@ -54,7 +53,7 @@ function groupLabel(
 
 function groupTestId(
   group: SwarmSessionRunGroup,
-  groupUnit: "run" | "goal",
+  groupUnit: "run" | "goal" | "session",
 ): string {
   return group.runId
     ? `swarm-${groupUnit}-group-${group.runId}`
@@ -66,19 +65,20 @@ function SwarmSessionGroupSection({
   defaultOpen,
   groupUnit,
   runLabels,
-  threadsById,
+  renderRow,
   selectedThreadId,
-  onSelectThread,
 }: {
   group: SwarmSessionRunGroup;
   defaultOpen: boolean;
-  groupUnit: "run" | "goal";
+  groupUnit: "run" | "goal" | "session";
   runLabels?: ReadonlyMap<string, string>;
-  threadsById: Map<string, SharedChatThread>;
+  renderRow: SwarmSessionsGroupedListProps["renderRow"];
   selectedThreadId: string | null;
-  onSelectThread: (threadId: string) => void;
 }) {
-  const sessionLabel = `${group.rows.length} session${
+  const runs = new Set(group.rows.map(row => row.journeyRunId).filter(Boolean)).size;
+  const sessionLabel = groupUnit === "session"
+    ? `${runs} run${runs === 1 ? "" : "s"} · ${group.rows.length} conversation${group.rows.length === 1 ? "" : "s"}`
+    : `${group.rows.length} session${
     group.rows.length === 1 ? "" : "s"
   }`;
   const sectionTestId = groupTestId(group, groupUnit);
@@ -156,7 +156,7 @@ function SwarmSessionGroupSection({
               <Popover>
                 <PopoverTrigger asChild>
                   <Button type="button" variant="link" size="sm" className="relative h-7 px-0">
-                    {groupUnit === "goal" ? "View full goal" : "View full run name"}
+                    {groupUnit === "session" ? "View full session name" : groupUnit === "goal" ? "View full goal" : "View full run name"}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -186,18 +186,9 @@ function SwarmSessionGroupSection({
           )}
           data-testid={`${sectionTestId}-content`}
         >
-          {group.rows.map((row) => {
-            const thread = threadsById.get(row.id);
-            if (!thread) return null;
-            return (
-              <ThreadCard
-                key={row.id}
-                thread={thread}
-                isSelected={row.id === selectedThreadId}
-                onSelect={() => onSelectThread(row.id)}
-              />
-            );
-          })}
+          {group.rows.map((row) => (
+            <React.Fragment key={row.id}>{renderRow(row)}</React.Fragment>
+          ))}
         </CollapsibleContent>
       </section>
     </Collapsible>
@@ -206,9 +197,8 @@ function SwarmSessionGroupSection({
 
 export function SwarmSessionsGroupedList({
   groups,
-  threadsById,
+  renderRow,
   selectedThreadId,
-  onSelectThread,
   runLabels,
   groupUnit = "run",
 }: SwarmSessionsGroupedListProps) {
@@ -225,9 +215,8 @@ export function SwarmSessionsGroupedList({
             defaultOpen={index === 0}
             groupUnit={groupUnit}
             runLabels={runLabels}
-            threadsById={threadsById}
+            renderRow={renderRow}
             selectedThreadId={selectedThreadId}
-            onSelectThread={onSelectThread}
           />
         ))}
       </div>
@@ -242,20 +231,20 @@ export function SwarmSessionsGroupCount({
 }: {
   groups: SwarmSessionRunGroup[];
   canLoadMore: boolean;
-  unit?: "run" | "goal";
+  unit?: "run" | "goal" | "session";
 }) {
   const sessionCount = groups.reduce(
     (total, group) => total + group.rows.length,
     0,
   );
-  const unitLabel = unit === "goal" ? "goal" : "run";
+  const unitLabel = unit;
   return (
     <span className="truncate">
       {groups.length}
       {canLoadMore ? "+" : ""} {unitLabel}
       {groups.length === 1 ? "" : "s"} ·{" "}
       {sessionCount}
-      {canLoadMore ? "+" : ""} total session{sessionCount === 1 ? "" : "s"}
+      {canLoadMore ? "+" : ""} total {unit === "session" ? "conversation" : "session"}{sessionCount === 1 ? "" : "s"}
     </span>
   );
 }

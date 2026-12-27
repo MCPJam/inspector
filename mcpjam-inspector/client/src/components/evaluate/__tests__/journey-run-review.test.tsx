@@ -100,7 +100,7 @@ const toolSteps: TestStep[] = [{
   toolName: "search",
   arguments: { location: "Paris" },
 }];
-const widgetDefaultHint = "Without case or Benchmark checks, this Journey must display a widget to pass.";
+const widgetDefaultHint = "Without Journey or Benchmark checks, this Journey must display a widget to pass.";
 
 it("explains the widget default only while reviewing a pinned tool-only Journey", async () => {
   const view = render(<JourneyRunReview {...props} steps={toolSteps} />);
@@ -323,10 +323,10 @@ it("requires a fresh estimate and explicit Run with the same key after a lookup 
 
 it.each([
   ["JOURNEY_ACCESS_DENIED", "access"],
-  ["JOURNEY_STALE_PIN", "case changed"],
+  ["JOURNEY_STALE_PIN", "Benchmark changed"],
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading"],
   ["JOURNEY_ISOLATION_BUSY", /^This environment is busy\. Wait for the other run to finish or choose another environment\.$/],
-  ["JOURNEY_ISOLATION_UNAVAILABLE", /^Couldn’t set up isolation for this environment\. Choose another environment or try again later\.$/],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", /built-in runner.*standalone mock without authentication or the Journey reference server/],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "doesn’t support"],
   ["IDEMPOTENCY_CONFLICT", "run history"],
 ] as const)("explains %s and unlocks the selector after a refused launch", async (code, hint) => {
@@ -339,7 +339,7 @@ it.each([
   expect(screen.queryByRole("button", { name: "Check for run" })).toBeNull();
   expect(screen.getByRole("combobox")).toBeEnabled();
   expect(sessionStorage.getItem(attemptScope)).toBeNull();
-  expect(mocks.quote.mock.lastCall).toEqual([selection, 2, 1]);
+  expect(mocks.quote.mock.lastCall).toEqual([code === "JOURNEY_ISOLATION_UNAVAILABLE" ? null : selection, 2, 1]);
   expect(mocks.start).toHaveBeenCalledTimes(1);
 });
 
@@ -428,6 +428,58 @@ it("keeps an unknown launch recoverable until a lookup miss and explicit reset",
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
   expect(mocks.start).toHaveBeenLastCalledWith(other, expect.any(String), quote.estimate.journeyCapability);
   expect(mocks.start.mock.calls[1][1]).not.toBe(key);
+});
+
+it.each([
+  ["JOURNEY_ISOLATION_UNAVAILABLE", /standalone mock without authentication or the Journey reference server/, false],
+  ["JOURNEY_ISOLATION_BUSY", /Wait for the other run/, true],
+] as const)("explains %s before launch and offers refresh only for a busy target", async (code, hint, canRetry) => {
+  mocks.quote.mockImplementation((current) => current
+    ? { status: "error", estimate: null, error: "Private detail", journeyRefusal: code }
+    : { status: "idle", estimate: null, error: null });
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  expect(screen.getByRole("alert")).toHaveTextContent(hint);
+  expect(screen.queryByText(/Private detail|disposable preview/)).toBeNull();
+  expect(screen.getByRole("combobox")).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  const refresh = screen.queryByRole("button", { name: "Refresh estimate" });
+  if (canRetry) expect(refresh).toBeEnabled();
+  else expect(refresh).toBeNull();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it.each(["estimate", "launch"])("links the %s refusal to Environment and clears it on a supported selection", async (phase) => {
+  const code = "JOURNEY_ISOLATION_UNAVAILABLE";
+  if (phase === "estimate") {
+    mocks.quote.mockImplementation((current) => current?.environmentId === "env-a"
+      ? { status: "error", estimate: null, error: "Private detail", journeyRefusal: code }
+      : current ? quote : { status: "idle", estimate: null, error: null });
+  } else {
+    mocks.start.mockRejectedValueOnce(Object.assign(new Error("Private detail"), { code }));
+  }
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["env-a", "env-b"] }} />);
+  const environment = screen.getByRole("combobox", { name: "Environment" });
+  const run = () => screen.getByRole("button", { name: "Run" });
+  await userEvent.click(environment);
+  await userEvent.click(screen.getByRole("option", { name: "Standalone sandbox" }));
+  if (phase === "launch") await userEvent.click(run());
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveAttribute("data-slot", "field-error");
+  expect(environment).toHaveAttribute("aria-invalid", "true");
+  expect(environment).toHaveAttribute("aria-describedby", alert.id);
+  expect(environment).toHaveAccessibleDescription(/MCPJam can’t isolate this Journey here/);
+  expect(screen.queryByText(/Private detail|12 credits|Estimated usage/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh estimate" })).toBeNull();
+  expect(run()).toBeDisabled();
+
+  await userEvent.click(environment);
+  await userEvent.click(screen.getByRole("option", { name: "Other environment" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(environment).not.toHaveAttribute("aria-invalid");
+  expect(environment).not.toHaveAttribute("aria-describedby");
+  expect(screen.getByText(/12 credits/)).toBeVisible();
+  expect(run()).toBeEnabled();
 });
 
 it("disables Run when required goal grading is unavailable", async () => {

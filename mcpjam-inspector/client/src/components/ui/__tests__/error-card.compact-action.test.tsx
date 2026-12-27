@@ -146,4 +146,20 @@ describe("ErrorCard compact action face", () => {
     fireEvent.click(screen.getByTestId("error-card-details"));
     expect(screen.getByText("STDIO blocked")).toBeInTheDocument();
   });
+
+  it("disables the action button when action.disabled is true", () => {
+    const onClick = vi.fn();
+    render(
+      <ErrorCard
+        error={describeAsSlug("auth/consent_required")}
+        density="row"
+        action={{ label: "Signing in…", onClick, disabled: true }}
+      />,
+    );
+
+    const actionButton = screen.getByTestId("error-card-action");
+    expect(actionButton).toBeDisabled();
+    fireEvent.click(actionButton);
+    expect(onClick).not.toHaveBeenCalled();
+  });
 });

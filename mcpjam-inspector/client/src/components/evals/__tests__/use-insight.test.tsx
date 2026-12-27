@@ -16,6 +16,7 @@ beforeEach(() => {
 });
 
 import { useInsight, __resetAutoRequestClaims } from "../use-insight";
+import { useServerQuality } from "../use-server-quality";
 import { useGoalCompletion } from "../use-goal-completion";
 import type { EvalSuiteRun } from "../types";
 
@@ -44,6 +45,24 @@ const config = {
   requestMutation: "goalCompletion:requestGoalCompletion",
   cancelMutation: "goalCompletion:cancelGoalCompletion",
 };
+
+describe("eval Findings", () => {
+  it("only requests Findings on an explicit action, even after switching runs", () => {
+    const { result, rerender } = renderHook(
+      (run) => useServerQuality(run),
+      { initialProps: makeRun() },
+    );
+    rerender(makeRun({ _id: "another-run" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    act(() => result.current.requestFindings(true, { mode: "findings" }));
+    expect(requestMutationMock).toHaveBeenCalledExactlyOnceWith({
+      suiteRunId: "another-run",
+      force: true,
+      mode: "findings",
+    });
+  });
+});
 
 describe("useInsight auto-request de-duplication (CONVEX-AR)", () => {
   it("fires ONCE when several components observe the same run", async () => {

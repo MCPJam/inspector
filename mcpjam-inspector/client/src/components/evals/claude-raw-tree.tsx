@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { jsonChildPath } from "@/components/ui/json-editor/json-tree-path";
 import { JsonEditor } from "@/components/ui/json-editor";
 import { WebApiError } from "@/lib/apis/web/base";
 import { getClaudeInventory } from "@/lib/apis/web/chat-history-api";
@@ -69,7 +70,7 @@ function ScopedTree({
         inventory ||
         paths.has("root") ||
         paths.has("root.turns") ||
-        paths.has(`root.turns.${turnId}`)
+        paths.has(jsonChildPath("root.turns", turnId))
       ) {
         if (!prior) continue;
         prior.abort();

@@ -1,10 +1,13 @@
+import { cn } from "@/lib/utils";
 import { useMemo } from "react";
 import { JsonEditorEdit } from "./json-editor-edit";
+import { JsonFullscreenButton } from "./json-fullscreen-button";
 import { JsonTreeView } from "./json-tree-view";
 import type { JsonSearchMatch } from "./types";
 
 interface JsonEditorViewProps {
   value: unknown;
+  allowMaximize?: boolean;
   className?: string;
   height?: string | number;
   maxHeight?: string | number;
@@ -20,6 +23,7 @@ interface JsonEditorViewProps {
 
 export function JsonEditorView({
   value,
+  allowMaximize = true,
   className,
   height,
   maxHeight,
@@ -44,23 +48,18 @@ export function JsonEditorView({
     }
   }, [value]);
 
-  // Use collapsible tree view when enabled
-  if (collapsible) {
-    return (
-      <JsonTreeView
-        value={value}
-        className={className}
-        height={height ?? "100%"}
-        maxHeight={maxHeight}
-        defaultExpandDepth={defaultExpandDepth}
-        collapsedPaths={collapsedPaths}
-        onCollapseChange={onCollapseChange}
-        collapseStringsAfterLength={collapseStringsAfterLength}
-      />
-    );
-  }
-
-  return (
+  const view = collapsible ? (
+    <JsonTreeView
+      value={value}
+      className={cn(className, allowMaximize && "pr-9")}
+      height={height ?? "100%"}
+      maxHeight={maxHeight}
+      defaultExpandDepth={defaultExpandDepth}
+      collapsedPaths={collapsedPaths}
+      onCollapseChange={onCollapseChange}
+      collapseStringsAfterLength={collapseStringsAfterLength}
+    />
+  ) : (
     <JsonEditorEdit
       content={content}
       readOnly
@@ -72,5 +71,16 @@ export function JsonEditorView({
       collapseStringsAfterLength={collapseStringsAfterLength}
       wrapLongLinesInView={wrapLongLinesInView}
     />
+  );
+
+  if (!allowMaximize) return view;
+  return (
+    <div
+      className="relative min-h-0 min-w-0 [&_pre]:pr-9"
+      style={{ height: height ?? "100%", maxHeight }}
+    >
+      {view}
+      <JsonFullscreenButton value={value} floating />
+    </div>
   );
 }

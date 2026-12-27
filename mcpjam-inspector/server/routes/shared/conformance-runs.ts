@@ -38,6 +38,7 @@ import {
   type ConformanceSettingsMode,
   type ConformanceSettingsSource,
 } from "../../services/conformance-run-settings.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import { createConformanceFetch } from "./conformance.js";
 import { pageFailingChecks } from "./conformance-check.js";
 
@@ -77,6 +78,7 @@ export interface AuthorizedConformanceServer {
     mock?: { mockId: string };
   };
   oauthAccessToken?: string | null;
+  oauthDelivery?: string;
 }
 
 export interface StartHostedConformanceRunInput {
@@ -229,6 +231,7 @@ export async function startHostedConformanceRun(
       };
     }
   }
+  assertCheckable(input.authorized);
   // A mock's address is a placeholder reached in process as the caller, so
   // there is no target to judge and its transport must not be replaced.
   if (!config.mock) await assertConformanceTarget(config.url, "Server URL");

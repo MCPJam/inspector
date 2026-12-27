@@ -1,3 +1,4 @@
+import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
 import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -5,7 +6,21 @@ import type { ExperimentLaunch } from "../../services/evals/recorder.js";
 import { journeyReferenceSchema } from "../../services/evals/scripted-journey-launch.js";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { readJsonObjectBody } from "./adapter.js";
-import { cancelUnregistered, readClimb, submitRound } from "./climb-io.js";
+import { HOSTED_MODE } from "../../config.js";
+import {
+  resolveRoundTarget,
+  roundPair,
+  verifyRoundTarget,
+  type TargetManager,
+} from "./climb-target.js";
+import {
+  cancelUnregistered,
+  readClimb,
+  submitRound,
+  confirmRoundBuild,
+  preflightRoundCell,
+  readReviewedTarget,
+} from "./climb-io.js";
 import { gatedReadError, gatedWriteError } from "./gated-feature-errors.js";
 
 const text = z.string().trim().min(1);
@@ -13,11 +28,12 @@ const launchBody = z.strictObject({
   experiment: z.strictObject({
     liveSkillsEnabled: z.literal(true).optional(),
     version: z.literal(1),
+    pair: roundPair.optional(),
     requestKey: text.max(200),
     baselineRunId: text,
     parentRunId: text,
     mockServerId: text,
-    mockVersion: z.number().int().positive(),
+    mockVersion: z.number().int().nonnegative(),
     kind: z.enum(["baseline", "change"]),
     aimKey: text.optional(),
     summary: text.max(500),
@@ -52,10 +68,36 @@ export async function readRoundLaunch(
     launchBody,
     await readJsonObjectBody(c),
   );
-  if (!experiment.liveSkillsEnabled && experiment.removals.some(item => item.kind === "skill")) {
-    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Enable live skills on the baseline and every change to test skill removal.");
+  if (
+    !experiment.liveSkillsEnabled &&
+    experiment.removals.some((item) => item.kind === "skill")
+  ) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Enable live skills on the baseline and every change to test skill removal.",
+    );
   }
-  const read = await readClimb(c, climbId, experiment.mockServerId).catch(
+  const target = resolveRoundTarget({ ...experiment, climbId });
+  if (
+    experiment.pair &&
+    (!HOSTED_MODE ||
+      launch.serverIds?.length !== 1 ||
+      launch.serverIds[0] !== target.serverId ||
+      launch.serverNames ||
+      launch.accounts ||
+      launch.environmentId ||
+      launch.ephemeralEnvironment ||
+      launch.caseIds ||
+      launch.iterationOverride)
+  ) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Run the reviewed plan with one registered server ID.",
+    );
+  }
+  const read = await readClimb(c, climbId, target.mockPin?.mockServerId).catch(
     (error: unknown) => {
       throw gatedReadError(error, "Climb", "v1.climbs");
     },
@@ -70,6 +112,24 @@ export async function readRoundLaunch(
       "This project cannot launch rounds yet. Ask an admin to enable the experiment preview.",
     );
   }
+  let reviewed: Awaited<ReturnType<typeof readReviewedTarget>> | undefined;
+  if (experiment.pair) {
+    if (
+      experiment.pair.control.kind === "preview" &&
+      experiment.pair.control.serverId !== read.climb.serverId
+    )
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        "Use the original server as the control.",
+      );
+    reviewed = await readReviewedTarget(c, projectId, { ...experiment, climbId }).catch(
+      (error: unknown) => {
+        throw gatedReadError(error, "Climb", "v1.climbs");
+      },
+    );
+    launch.serverNames = [reviewed.name];
+  }
   if (
     typeof read.climb.serverId !== "string" ||
     read.climb.suiteId !== launch.suiteId ||
@@ -83,14 +143,30 @@ export async function readRoundLaunch(
       "Use the climb's baseline, suite and one matching target.",
     );
   }
-  const journeyReference = read.journeyReference === undefined
-    ? undefined
-    : journeyReferenceSchema.safeParse(read.journeyReference);
-  if (journeyReference && (!journeyReference.success || journeyReference.data.serverId !== read.climb.serverId)) {
-    throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "The Journey reference server identity changed.");
+  const journeyReference =
+    read.journeyReference === undefined
+      ? undefined
+      : journeyReferenceSchema.safeParse(read.journeyReference);
+  if (
+    journeyReference &&
+    (!journeyReference.success ||
+      journeyReference.data.serverId !== read.climb.serverId)
+  ) {
+    throw new WebRouteError(
+      409,
+      ErrorCode.FEATURE_NOT_SUPPORTED,
+      "The Journey reference server identity changed.",
+    );
   }
   return {
-    experiment: { ...experiment, climbId }, launch, serverId: read.climb.serverId,
+    experiment: {
+      ...experiment,
+      climbId,
+      ...(reviewed?.registrationHash && { registrationHash: reviewed.registrationHash }),
+    },
+    reviewed,
+    launch,
+    serverId: read.climb.serverId,
     journeyReference: journeyReference?.data,
   };
 }
@@ -99,14 +175,15 @@ export async function registerRound(
   c: Context,
   experiment: ExperimentLaunch,
   runId: string,
+  runBearer: RunBearer,
 ) {
   const { climbId, mockServerId, mockVersion, kind, aimKey, summary } =
     experiment;
   // Each inbound request competes for execution. A lost registration
   // response must retry with the same claimant inside this request only.
   const executorId = randomUUID();
-  const submit = () =>
-    submitRound(c, {
+  const submit = async () => {
+    const receipt = await submitRound(c, {
       climbId,
       executorId,
       runId,
@@ -116,6 +193,30 @@ export async function registerRound(
       aimKey,
       summary,
     });
+    if (!receipt.ownsExecution || !experiment.pair) return receipt;
+    const preflight = async (
+      identity: { runId: string; iterationId: string },
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      if (identity.runId !== runId) throw new Error("Experiment run changed.");
+      const cell = await preflightRoundCell(bearerNow(runBearer), {
+        climbId, executorId, runId, iterationId: identity.iterationId,
+      });
+      signal.throwIfAborted();
+      return cell;
+    };
+    if (!resolveRoundTarget(experiment).buildId) return { ...receipt, preflight };
+    return {
+      ...receipt,
+      preflight,
+      verifyCompletion: async (fresh: TargetManager) => {
+        const buildId = await verifyRoundTarget(experiment, fresh);
+        if (buildId)
+          await confirmRoundBuild(bearerNow(runBearer), { climbId, runId, executorId, buildId });
+      },
+    };
+  };
   try {
     return await submit();
   } catch (error) {

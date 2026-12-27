@@ -1,4 +1,5 @@
 import { useCaniuseTheme, useCaniuseMode } from "@/lib/use-caniuse-theme";
+import type { ThemeMode } from "@/types/preferences/theme";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { HostComparisonSubject, HostConfigFieldDef } from "@/lib/host-config-field-schema";
@@ -162,8 +163,8 @@ function CaniuseMatrixPanel({
   const [showDescriptions, setShowDescriptions] = useState(false);
   const stacked = useIsMobile();
   const drawComparison = useCallback(
-    (canvas: HTMLCanvasElement, signal: AbortSignal) =>
-      drawCaniuseComparisonCard(canvas, selected, matrixFields, query, signal),
+    (canvas: HTMLCanvasElement, signal: AbortSignal, artworkMode: ThemeMode) =>
+      drawCaniuseComparisonCard(canvas, selected, matrixFields, query, signal, artworkMode),
     [selected, matrixFields, query],
   );
   return (
@@ -189,6 +190,7 @@ function CaniuseMatrixPanel({
               url={buildShareComparisonUrl(selectedIds, query, fields, true)}
               post="Compare MCP client capability support on caniuse.dev"
               filename="caniuse-client-comparison.png"
+              artworkMode={mode}
               draw={drawComparison}
               iconOnly
             />
