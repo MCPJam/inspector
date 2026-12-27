@@ -6,9 +6,9 @@ import {
   PLATFORM_FEATURES,
   PLATFORM_FEATURE_KEYS,
   disabledOperations,
+  featureAvailabilityFromReport,
   isOperationAvailable,
   operationFeature,
-  type PlatformFeatureKey,
 } from "../../src/platform/index.js";
 
 /**
@@ -69,7 +69,7 @@ describe("OPERATION_FEATURES", () => {
 
 describe("operationFeature", () => {
   it("reads the table, and knows nothing it does not list", () => {
-    expect(operationFeature("start_conformance_run")).toBe("conformance");
+    expect(operationFeature("create_mock_server")).toBe("mock-servers");
     expect(operationFeature("get_me")).toBeNull();
     expect(operationFeature("not_an_operation")).toBeUndefined();
     expect(operationFeature("__proto__")).toBeUndefined();
@@ -96,105 +96,77 @@ describe("isOperationAvailable", () => {
   });
 
   it("fails closed on a gated feature that is missing or not true", () => {
-    expect(isOperationAvailable("start_conformance_run", {})).toBe(false);
+    const name = "create_mock_server";
+    expect(isOperationAvailable(name, {})).toBe(false);
+    expect(isOperationAvailable(name, { "mock-servers": false })).toBe(false);
     expect(
-      isOperationAvailable("start_conformance_run", { conformance: false })
-    ).toBe(false);
-    expect(
-      isOperationAvailable("start_conformance_run", {
-        conformance: "yes" as unknown as boolean,
+      isOperationAvailable(name, {
+        "mock-servers": "yes" as unknown as boolean,
       })
     ).toBe(false);
-    expect(
-      isOperationAvailable("start_conformance_run", { conformance: true })
-    ).toBe(true);
+    expect(isOperationAvailable(name, { "mock-servers": true })).toBe(true);
     // Inherited properties are not reported features.
     expect(
       isOperationAvailable(
-        "start_conformance_run",
-        Object.create({ conformance: true }) as Record<string, boolean>
+        name,
+        Object.create({ "mock-servers": true }) as Record<string, boolean>
       )
     ).toBe(false);
   });
 
-  it("makes a multi-feature operation available when any feature is", () => {
-    expect(isOperationAvailable("rotate_share_link", {})).toBe(false);
-    expect(isOperationAvailable("rotate_share_link", { sandboxes: true })).toBe(
-      true
-    );
-    expect(
-      isOperationAvailable("rotate_share_link", {
-        "unified-share-evals": true,
-      })
-    ).toBe(true);
-    expect(
-      isOperationAvailable("rotate_share_link", { conformance: true })
-    ).toBe(true);
+  it("hides a gated feature whole, its reads and cleanup included", () => {
+    // The backend leaves these open so an organization that lost the feature
+    // can clean up; they stay reachable through REST and the SDK.
+    for (const [name, feature] of [
+      ["list_trace_destinations", "trace-destinations"],
+      ["delete_trace_destination", "trace-destinations"],
+      ["pause_trace_destination", "trace-destinations"],
+      ["list_sandbox_images", "sandbox-images"],
+      ["delete_sandbox_image", "sandbox-images"],
+      ["archive_project_environment", "environments"],
+      ["list_directory_submissions", "directory-readiness"],
+      ["delete_directory_submission", "directory-readiness"],
+      ["cancel_reviewer_attempt", "directory-readiness"],
+      ["close_mock_run", "mock-servers"],
+    ] as const) {
+      expect(operationFeature(name), name).toBe(feature);
+    }
   });
 
-  it("never hides a way to stop what outlives a feature being turned off", () => {
-    // Each stops, takes down or cleans up something that can outlive an
-    // organization losing the feature, or reads what to act on. The backend
-    // leaves them open for exactly that case.
+  it("lists features without a rollout gate, and holds scheduled runs", () => {
+    // Swarms, studies, conformance and readiness runs have no rollout gate.
     for (const name of [
-      "set_eval_suite_schedule",
-      "list_trace_destinations",
-      "get_trace_destination",
-      "pause_trace_destination",
-      "delete_trace_destination",
-      "list_goal_runs",
-      "get_goal_run",
-      "cancel_goal_run",
-      "cancel_journey_run",
-      "list_studies",
-      "get_study",
-      "unpublish_study",
-      "unpublish_scenario",
-      "update_study",
-      "update_user_testing_scenario",
-      "remove_study_member",
-      "rotate_study_link",
-      "set_study_guest_execution",
-      "get_share_settings",
-      "set_share_mode",
+      "create_swarm",
+      "launch_goal_run",
+      "publish_study",
+      "rotate_share_link",
+      "start_conformance_run",
+      "start_claude_readiness_run",
+      "resume_readiness_run",
       "list_readiness_runs",
-      "get_readiness_run",
-      "cancel_readiness_run",
-      "cancel_swarm_run_insights",
-      "cancel_study_insights",
-      "get_study_signals",
-      "get_user_testing_signals",
-      "list_personas",
-      "delete_persona",
-      "list_goals",
-      "archive_goal",
-      "archive_journey",
-      "list_swarms",
-      "archive_swarm",
-      "list_sandbox_images",
-      "delete_sandbox_image",
-      "archive_project_environment",
     ]) {
       expect(isOperationAvailable(name, {}), name).toBe(true);
     }
-    // Their counterparts that start or widen something are still gated.
+    // No organization has scheduled runs yet, so the report never turns it on.
+    expect(operationFeature("set_eval_suite_schedule")).toBe("scheduled-evals");
+    expect(isOperationAvailable("set_eval_suite_schedule", {})).toBe(false);
+  });
+
+  it("hides export destinations with the feature, but never switching one off", () => {
     for (const name of [
-      "create_trace_destination",
-      "resume_trace_destination",
-      "launch_goal_run",
-      "publish_study",
-      "upsert_study_member",
-      "rotate_share_link",
-      "start_claude_readiness_run",
-      "request_swarm_run_insights",
-      "create_persona",
-      "create_goal",
-      "create_swarm",
-      "create_sandbox_image",
-      "restore_project_environment",
+      "create_export_destination",
+      "test_export_destination",
+      "list_export_destinations",
+      "get_export_destination",
+      "delete_export_destination",
     ]) {
       expect(isOperationAvailable(name, {}), name).toBe(false);
+      expect(
+        isOperationAvailable(name, { "export-destinations": true }),
+        name
+      ).toBe(true);
     }
+    expect(isOperationAvailable("update_export_destination", {})).toBe(true);
   });
 
   it("treats an operation it does not know as unavailable", () => {
@@ -203,9 +175,12 @@ describe("isOperationAvailable", () => {
 });
 
 describe("disabledOperations", () => {
-  const allOn = Object.fromEntries(
-    PLATFORM_FEATURE_KEYS.map((key) => [key, true])
-  ) as Record<PlatformFeatureKey, boolean>;
+  const allOn = featureAvailabilityFromReport({
+    enabled: [...PLATFORM_FEATURE_KEYS],
+    organizations: [
+      { organizationId: "org", enabled: [...PLATFORM_FEATURE_KEYS] },
+    ],
+  });
 
   it("disables nothing when every feature is on", () => {
     expect(disabledOperations(allOn)).toEqual([]);
@@ -225,22 +200,143 @@ describe("disabledOperations", () => {
     );
   });
 
-  it("keeps sandbox images apart from the computer itself", () => {
+  it("hides every submission and reviewer sign-in tool on directory readiness", () => {
+    const disabled = disabledOperations({
+      ...allOn,
+      "directory-readiness": false,
+    });
+    expect(disabled).toContain("create_directory_submission");
+    expect(disabled).toContain("list_directory_flows");
+    expect(disabled).toContain("get_reviewer_attempt");
+    expect(
+      disabled.every((name) => /directory|reviewer|publishing_pack/.test(name))
+    ).toBe(true);
+    // A server's own readiness runs are released.
+    expect(operationFeature("start_claude_readiness_run")).toBeNull();
+  });
+
+  it("hides sandbox images and resetting the computer together", () => {
     expect(
       disabledOperations({ ...allOn, "sandbox-images": false }).sort()
     ).toEqual(
       [
         "build_sandbox_image",
         "create_sandbox_image",
+        "delete_sandbox_image",
+        "get_sandbox_image",
         "list_sandbox_image_builds",
+        "list_sandbox_images",
         "promote_sandbox_image",
+        "reset_computer",
         "update_sandbox_image",
         "use_sandbox_image",
         "validate_sandbox_image_blueprint",
       ].sort()
     );
-    expect(disabledOperations({ ...allOn, computers: false })).toEqual([
-      "reset_computer",
-    ]);
+    // Resetting the computer gates on the same key on the backend.
+    expect(operationFeature("reset_computer")).toBe("sandbox-images");
+  });
+});
+
+describe("featureAvailabilityFromReport", () => {
+  it("turns on the reported keys this SDK knows and drops the rest", () => {
+    expect(
+      featureAvailabilityFromReport({
+        enabled: ["skills", "evals-preview", "not-a-feature-this-sdk-knows"],
+      })
+    ).toEqual({ skills: true, "evals-preview": true });
+  });
+
+  it("keeps released Evals operations available when preview is absent", () => {
+    const features = featureAvailabilityFromReport({ enabled: ["skills"] });
+    expect(features["evals-preview"]).toBeUndefined();
+    for (const operation of [
+      "create_persona",
+      "list_goals",
+      "list_eval_cases",
+      "list_eval_suite_runs",
+      "compare_eval_run",
+    ]) {
+      expect(isOperationAvailable(operation, features), operation).toBe(true);
+    }
+  });
+
+  it("reads an empty report as nothing on", () => {
+    const features = featureAvailabilityFromReport({ enabled: [] });
+    expect(features).toEqual({});
+    expect(isOperationAvailable("list_project_skills", features)).toBe(false);
+  });
+});
+
+describe("Preview operation discovery", () => {
+  const preview = "evals-preview";
+  const review = "session-review";
+  const launch = "eval-experiment-launch";
+  const enabled = [preview, review, launch, "climbs", "mock-servers"];
+  const availability = (...orgs: string[][]) =>
+    featureAvailabilityFromReport({
+      enabled,
+      organizations: orgs.map((keys, i) => ({
+        organizationId: String(i),
+        enabled: keys,
+      })),
+    });
+
+  it("never joins permissions across memberships or a legacy union", () => {
+    for (const features of [
+      availability([preview], [review, "climbs", launch]),
+      featureAvailabilityFromReport({ enabled }),
+    ]) {
+      expect(isOperationAvailable("get_review_queue", features)).toBe(true);
+      expect(isOperationAvailable("plan_eval_benchmark", features)).toBe(true);
+      for (const name of [
+        "search_review_evidence",
+        "propose_review_evidence",
+        "get_review_status",
+        "get_finding_resolution",
+        "propose_finding_evaluator",
+        "get_experiment_decision",
+        "start_experiment",
+        "submit_experiment_round",
+      ])
+        expect(isOperationAvailable(name, features), name).toBe(false);
+    }
+  });
+
+  it("requires mock access in the same organization only for starting an Experiment", () => {
+    const withoutMocks = enabled.filter((key) => key !== "mock-servers");
+    for (const features of [
+      availability(withoutMocks),
+      availability(withoutMocks, ["mock-servers"]),
+    ]) {
+      expect(isOperationAvailable("start_experiment", features)).toBe(false);
+      for (const name of [
+        "get_experiment_decision",
+        "get_climb",
+        "list_climbs",
+        "stop_climb",
+        "submit_experiment_round",
+      ])
+        expect(isOperationAvailable(name, features), name).toBe(true);
+    }
+    expect(isOperationAvailable("start_experiment", availability(enabled))).toBe(true);
+  });
+
+  it("allows decision reads without granting launches", () => {
+    const features = availability(
+      [preview, "climbs"],
+      [preview, review],
+      [launch]
+    );
+    expect(isOperationAvailable("get_review_status", features)).toBe(true);
+    expect(isOperationAvailable("get_experiment_decision", features)).toBe(
+      true
+    );
+    expect(isOperationAvailable("submit_experiment_round", features)).toBe(
+      false
+    );
+    expect(
+      isOperationAvailable("submit_experiment_round", availability(enabled))
+    ).toBe(true);
   });
 });

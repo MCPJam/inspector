@@ -24,9 +24,6 @@
  *
  * AUTHORIZATION. Publishing and unpublishing require project ADMIN (Convex
  * enforces it: a scenario is shared execution config that outsiders can reach).
- * Publishing is additionally behind the `sandboxes-enabled` beta flag, enforced
- * server-side. Unpublishing deliberately is NOT — an org that has just lost the
- * flag must still be able to take a live scenario down.
  *
  * GUESTS. These paths match no rule in `GUEST_ALLOWED_V1_RULES`, so guests are
  * denied by default, which is correct and intended: the existing scenario GET
@@ -47,6 +44,7 @@ import {
   classifyConvexReadError,
   translateConvexReadError,
 } from "./convex-read-errors.js";
+import { routeParam } from "./route-param.js";
 
 const scenarios = new Hono();
 
@@ -198,8 +196,8 @@ async function readOptionalJsonBody(c: {
 // The optional body carries create-time overrides, forwarded in ONE call so a
 // scenario is never briefly live in a wider mode than the caller asked for.
 const publishHandler = async (c: Context) => {
-  const projectId = c.req.param("projectId");
-  const environmentId = c.req.param("environmentId");
+  const projectId = routeParam(c, "projectId");
+  const environmentId = routeParam(c, "environmentId");
   const rawBody = await readOptionalJsonBody(c);
   const parsed = publishScenarioSchema.safeParse(rawBody);
   if (!parsed.success) {
@@ -278,13 +276,9 @@ const publishHandler = async (c: Context) => {
 // how a caller names a study they already hold the id of, and refusing the
 // spelling they have would make the rename cost them a lookup. The canonical
 // name wins when both are sent; the spec documents one per surface.
-//
-// NOT behind the beta flag — taking a live study down must keep working for
-// an org that has lost the flag. See lib/sandboxesGate.ts on why exposure-
-// reducing writes are ungated.
 const unpublishHandler = async (c: Context) => {
-  const projectId = c.req.param("projectId");
-  const environmentId = c.req.param("environmentId");
+  const projectId = routeParam(c, "projectId");
+  const environmentId = routeParam(c, "environmentId");
   const scenarioId = c.req.query("studyId") ?? c.req.query("scenarioId");
   const client = createConvexClient(await getConvexBearerForRequest(c));
   await requireEnvironmentInProject(client, projectId, environmentId);

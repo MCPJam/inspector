@@ -60,6 +60,7 @@ export const harnessConnectionProfileSchema = z
     mcpProtocolVersion: z
       .enum(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"])
       .optional(),
+    versionNegotiation: z.literal("legacy-first").optional(),
     timeout: z.number().positive().finite().optional(),
     mirrorToolParamHeaders: z.boolean().optional(),
     firstPageOnly: z.boolean().optional(),
@@ -217,5 +218,42 @@ export function harnessConnectionProfile(
     toolCallCancellation,
     mcpProtocolVersion:
       "mcpProtocolVersion" in config ? config.mcpProtocolVersion : undefined,
+    versionNegotiation:
+      "versionNegotiation" in config ? config.versionNegotiation : undefined,
   });
+}
+
+/**
+ * The profile sealed for `/api/web/harness-mcp`. The proxy installs its own
+ * input host per request, so a turn manager that only lacked an MRTR collector
+ * (`withMrtrCollectorSupport`) must not pin the proxy to a client that cannot
+ * answer a form: the host's declared `elicitation` crosses and that
+ * `supportsMrtr: false` does not. A host that turned MRTR off itself still pins it.
+ */
+export function harnessProxyConnectionProfile(
+  manager: MCPClientManager,
+  serverId: string,
+  playgroundForms: boolean | undefined,
+): HarnessConnectionProfile {
+  const profile = harnessConnectionProfile(manager, serverId);
+  const config = manager.getServerConfig(serverId);
+  if (
+    !playgroundForms ||
+    !config ||
+    !("managedMrtrCollectorUnavailable" in config) ||
+    config.managedMrtrCollectorUnavailable !== true
+  )
+    return profile;
+  const elicitation = (config.modernClientCapabilities ?? config.clientCapabilities)?.elicitation;
+  if (!harnessElicitationModes({ elicitation }).includes("form")) return profile;
+  return {
+    ...profile,
+    supportsMrtr: undefined,
+    clientCapabilities: { ...profile.clientCapabilities, elicitation },
+  };
+}
+
+export function supportsProxyPlaygroundForms(profile?: HarnessConnectionProfile): boolean {
+  return !!profile && profile.supportsMrtr !== false &&
+    harnessElicitationModes(profile.clientCapabilities).includes("form");
 }

@@ -21,7 +21,14 @@ import {
   isLocalEvalRunReport,
   localRunJUnitProperties,
   renderLocalRunHtmlSection,
+  type LocalEvalRunReport,
 } from "./suite-file-run/report.js";
+import {
+  formatLocalFailureText,
+  LOCAL_RUN_EVIDENCE_STYLE,
+  localRunCaseEvidenceText,
+  renderLocalRunEvidenceHtml,
+} from "./suite-file-run/report-iteration-evidence.js";
 
 export type StructuredCaseClassification =
   | "breaking"
@@ -449,10 +456,21 @@ export function renderStructuredRunJUnitXml(
   const skipped = skippedCount > 0 ? ` skipped="${skippedCount}"` : "";
   const time = (redactedReport.durationMs / 1000).toFixed(3);
   const suiteName = escapeXml(redactedReport.kind);
+  const local = isLocalEvalRunReport(redactedReport)
+    ? redactedReport
+    : undefined;
+  // A local case's iteration evidence rides in its own `<system-out>`, which
+  // CI viewers show per test, passing tests included.
+  const caseOutput = local ? localRunCaseEvidenceText(local) : undefined;
 
   const casesXml = effectiveCases
     .map((caseResult) =>
-      renderJUnitTestCase(redactedReport.kind, caseResult, neutralReport)
+      renderJUnitTestCase(
+        redactedReport.kind,
+        caseResult,
+        neutralReport,
+        caseOutput?.get(caseResult.id)
+      )
     )
     .join("\n");
 
@@ -468,7 +486,6 @@ export function renderStructuredRunJUnitXml(
   // decision, provenance and partial-state warnings, in the same words the
   // CLI prints — plus `<properties>` naming it local and emulated, so a
   // consumer reading attributes alone cannot mistake it for a hosted run.
-  const local = isLocalEvalRunReport(redactedReport) ? redactedReport : undefined;
   const systemOut = local
     ? `\n    <system-out>${escapeXml(formatLocalEvalRunSummary(local))}</system-out>`
     : redactedReport.decisionSummary === undefined
@@ -501,7 +518,8 @@ function formatWaiverMessage(waiver: StructuredCaseWaiver): string {
  * `<style>`, no scripts/fonts/external assets) because CI artifacts are
  * opened from disk — often over `file://` with no network. The paid HTML
  * tiers (traces, parity, history) are out of scope; this is summary+failures
- * only, per PRD §18.2.
+ * only, per PRD §18.2. A local run adds each case's recorded iteration
+ * evidence (tool calls, tokens, scores), collapsed, at the end.
  *
  * Redaction MUST come first, exactly like `renderStructuredRunJUnitXml`:
  * `--out` and `--reporter` are two terminals for the same artifact, and
@@ -523,39 +541,50 @@ export function renderStructuredRunHtml(report: StructuredRunReport): string {
   // would otherwise be the one thing this page never mentioned — a report that
   // silently rendered an overridden failure as a clean run.
   const waivedCases = redacted.cases.filter((entry) => entry.waiver);
+  const local = isLocalEvalRunReport(redacted) ? redacted : undefined;
 
   const sections = [
-    renderHtmlHeader(redacted, status),
+    renderHtmlHeader(redacted, status, local),
     // Immediately under the header, ABOVE the summary: on a waived report this
     // is the reason the page is not what it otherwise appears to be, and a
     // reader who scrolls no further must still have seen it.
     renderHtmlWaiverSection(waivedCases),
-    // A local run says so first: local, emulated, which verdict authority,
-    // and whether the evidence is complete. Narrowed on the validated local
-    // contract, never on an unchecked metadata cast.
-    isLocalEvalRunReport(redacted)
-      ? renderLocalRunHtmlSection(redacted, escapeHtml)
-      : "",
+    // A local run says so first: local, emulated, and whether the evidence is
+    // complete. Narrowed on the validated local contract, never an unchecked cast.
+    local ? renderLocalRunHtmlSection(local, escapeHtml) : "",
     renderHtmlSummary(
       redacted.summary,
-      observedFailures.length === 0 && diagnosticCases.length > 0
+      observedFailures.length === 0 && diagnosticCases.length > 0,
+      Boolean(local)
     ),
     redacted.decisionSummary
       ? renderHtmlDecisionSummary(redacted.decisionSummary)
       : "",
-    renderHtmlCaseSection("Failures", observedFailures, false),
-    renderHtmlCaseSection("Not measured", diagnosticCases, true),
+    renderHtmlCaseSection("Failures", observedFailures, false, Boolean(local)),
+    renderHtmlCaseSection(
+      "Not measured",
+      diagnosticCases,
+      true,
+      Boolean(local)
+    ),
+    // Last, and collapsed per case: the view above stays the summary, and
+    // the evidence behind every verdict (passes included) is one click away.
+    local ? renderLocalRunEvidenceHtml(local, escapeHtml) : "",
   ]
     .filter((section) => section.length > 0)
     .join("\n");
+
+  const pageTitle = local
+    ? `${local.metadata.suite.name || "Local Eval Run"} — Eval Report`
+    : `${redacted.kind} report`;
 
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(redacted.kind)} report</title>
-<style>${STRUCTURED_RUN_HTML_STYLE}</style>
+<title>${escapeHtml(pageTitle)}</title>
+<style>${STRUCTURED_RUN_HTML_STYLE}${local ? LOCAL_RUN_EVIDENCE_STYLE : ""}</style>
 </head>
 <body>
 <main>
@@ -666,13 +695,26 @@ function decisionVerdictHtmlStatus(
   return "neutral";
 }
 
+function formatLocalVerdictLabel(verdict: string): string {
+  if (verdict === "notEstablished") return "Not established";
+  if (verdict === "inconclusive") return "Inconclusive";
+  if (verdict === "passed") return "Passed";
+  if (verdict === "failed") return "Failed";
+  return verdict;
+}
+
 function renderHtmlHeader(
   report: StructuredRunReport,
-  status: StructuredRunHtmlStatus
+  status: StructuredRunHtmlStatus,
+  local?: LocalEvalRunReport
 ): string {
-  const label = report.verdict ?? (report.passed ? "passed" : "failed");
+  const rawLabel = report.verdict ?? (report.passed ? "passed" : "failed");
+  const label = local ? formatLocalVerdictLabel(rawLabel) : rawLabel;
+  const heading = local
+    ? local.metadata.suite.name || "Local Eval Run"
+    : report.kind;
   return `<header class="report-header">
-  <h1>${escapeHtml(report.kind)}</h1>
+  <h1>${escapeHtml(heading)}</h1>
   <span class="badge badge-${status}">${escapeHtml(label)}</span>
   <p class="meta">Duration: ${formatHtmlDurationMs(report.durationMs)}</p>
 </header>`;
@@ -680,16 +722,19 @@ function renderHtmlHeader(
 
 function renderHtmlSummary(
   summary: StructuredRunSummary,
-  failuresAreAllDiagnostic: boolean
+  failuresAreAllDiagnostic: boolean,
+  isLocal = false
 ): string {
-  const buckets = [
-    renderHtmlBucketTable("By category", summary.byCategory),
-    summary.byClassification
-      ? renderHtmlBucketTable("By classification", summary.byClassification)
-      : "",
-  ]
-    .filter((section) => section.length > 0)
-    .join("\n");
+  const buckets = isLocal
+    ? ""
+    : [
+        renderHtmlBucketTable("By category", summary.byCategory),
+        summary.byClassification
+          ? renderHtmlBucketTable("By classification", summary.byClassification)
+          : "",
+      ]
+        .filter((section) => section.length > 0)
+        .join("\n");
   // The count itself is accurate either way — these cases really are
   // `passed: false` — but "N failed" alone reads as a confirmed regression.
   // When every one of them is a diagnostic explaining why nothing could be
@@ -920,11 +965,14 @@ function renderHtmlDecisionCase(item: EvalRunDecisionDiagnostic): string {
 function renderHtmlCaseSection(
   heading: "Failures" | "Not measured",
   cases: StructuredCaseResult[],
-  neutral: boolean
+  neutral: boolean,
+  isLocal = false
 ): string {
   if (cases.length === 0) return "";
 
-  const items = cases.map((entry) => renderHtmlCase(entry, neutral)).join("\n");
+  const items = cases
+    .map((entry) => renderHtmlCase(entry, neutral, isLocal))
+    .join("\n");
   const headingText =
     heading === "Failures" ? `Failures (${cases.length})` : heading;
 
@@ -934,22 +982,60 @@ function renderHtmlCaseSection(
 </section>`;
 }
 
-function renderHtmlCase(entry: StructuredCaseResult, neutral: boolean): string {
+function renderLocalCaseDetails(details: unknown): string {
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return "";
+  }
+  const record = details as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof record.model === "string" && record.model) {
+    parts.push(
+      typeof record.provider === "string" && record.provider
+        ? `Model: ${record.provider}/${record.model}`
+        : `Model: ${record.model}`
+    );
+  }
+  if (typeof record.verdict === "string" && record.verdict) {
+    parts.push(`Verdict: ${formatLocalVerdictLabel(record.verdict)}`);
+  }
+  if (
+    typeof record.configuredIterations === "number" &&
+    record.configuredIterations > 0
+  ) {
+    parts.push(`Configured iterations: ${record.configuredIterations}`);
+  }
+  if (parts.length === 0) return "";
+  return `<p class="meta">${escapeHtml(parts.join(" · "))}</p>`;
+}
+
+function renderHtmlCase(
+  entry: StructuredCaseResult,
+  neutral: boolean,
+  isLocal = false
+): string {
   const details = entry.details
-    ? `<pre class="details">${escapeHtml(
-        JSON.stringify(entry.details, null, 2)
-      )}</pre>`
+    ? isLocal
+      ? renderLocalCaseDetails(entry.details)
+      : `<pre class="details">${escapeHtml(
+          JSON.stringify(entry.details, null, 2)
+        )}</pre>`
     : "";
   const caseClass = neutral ? "case-neutral" : "case-fail";
   const errorClass = neutral ? "note" : "error";
+  const categorySuffix =
+    isLocal && entry.category === "eval-case"
+      ? ""
+      : ` <span class="note">(${escapeHtml(entry.category)})</span>`;
+
+  const errorText = entry.error
+    ? isLocal
+      ? formatLocalFailureText(entry.error)
+      : entry.error
+    : undefined;
 
   return `<article class="case ${caseClass}">
-  <h3>${escapeHtml(entry.title)} <span class="note">(${escapeHtml(
-    entry.category
-  )})</span></h3>
-  ${
-    entry.error ? `<p class="${errorClass}">${escapeHtml(entry.error)}</p>` : ""
-  }
+  <h3>${escapeHtml(entry.title)}${categorySuffix}</h3>
+  ${errorText ? `<p class="${errorClass}">${escapeHtml(errorText)}</p>` : ""}
   ${details}
 </article>`;
 }
@@ -1094,11 +1180,16 @@ function createSyntheticCase(
 function renderJUnitTestCase(
   kind: string,
   caseResult: StructuredCaseResult,
-  neutralReport: boolean
+  neutralReport: boolean,
+  systemOut?: string
 ): string {
   const testcaseName = escapeXml(caseResult.title);
   const testcaseClassname = escapeXml(resolveJUnitClassname(kind, caseResult));
   const testcaseTime = ((caseResult.durationMs ?? 0) / 1000).toFixed(3);
+  const out =
+    systemOut === undefined
+      ? ""
+      : `\n      <system-out>${escapeXml(systemOut)}</system-out>`;
 
   // A WAIVED case is neither a pass nor a failure, and JUnit already has the
   // word for that. `<skipped>` is read by every CI parser and renders as its
@@ -1113,11 +1204,13 @@ function renderJUnitTestCase(
   if (caseResult.waiver) {
     const waiverMessage = escapeXml(formatWaiverMessage(caseResult.waiver));
     const waiverBody = escapeXml(JSON.stringify(caseResult.waiver));
-    return `    <testcase name="${testcaseName}" classname="${testcaseClassname}" time="${testcaseTime}">\n      <skipped message="${waiverMessage}">${waiverBody}</skipped>\n    </testcase>`;
+    return `    <testcase name="${testcaseName}" classname="${testcaseClassname}" time="${testcaseTime}">\n      <skipped message="${waiverMessage}">${waiverBody}</skipped>${out}\n    </testcase>`;
   }
 
   if (caseResult.passed) {
-    return `    <testcase name="${testcaseName}" classname="${testcaseClassname}" time="${testcaseTime}"/>`;
+    return out
+      ? `    <testcase name="${testcaseName}" classname="${testcaseClassname}" time="${testcaseTime}">${out}\n    </testcase>`
+      : `    <testcase name="${testcaseName}" classname="${testcaseClassname}" time="${testcaseTime}"/>`;
   }
 
   // Informational failures are diagnostic state, not product regressions.
@@ -1130,7 +1223,7 @@ function renderJUnitTestCase(
       ? escapeXml(JSON.stringify(caseResult.details))
       : "";
     return `    <testcase name="${testcaseName}" classname="${testcaseClassname}" time="${testcaseTime}">
-      <skipped message="${skippedMessage}">${skippedBody}</skipped>
+      <skipped message="${skippedMessage}">${skippedBody}</skipped>${out}
     </testcase>`;
   }
 
@@ -1139,7 +1232,7 @@ function renderJUnitTestCase(
     ? escapeXml(JSON.stringify(caseResult.details))
     : "";
 
-  return `    <testcase name="${testcaseName}" classname="${testcaseClassname}" time="${testcaseTime}">\n      <failure message="${failureMessage}">${failureBody}</failure>\n    </testcase>`;
+  return `    <testcase name="${testcaseName}" classname="${testcaseClassname}" time="${testcaseTime}">\n      <failure message="${failureMessage}">${failureBody}</failure>${out}\n    </testcase>`;
 }
 
 function resolveJUnitClassname(

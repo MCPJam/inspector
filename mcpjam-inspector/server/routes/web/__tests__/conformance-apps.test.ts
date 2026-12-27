@@ -9,6 +9,9 @@ import { MCP_APPS_CHECK_IDS } from "@mcpjam/sdk";
 const runAppsConformanceMock = vi.hoisted(() => vi.fn());
 const authorizeServerMock = vi.hoisted(() => vi.fn());
 
+// The route authorizes a saved mock as the caller; these cases use ordinary servers.
+vi.mock("../mock-dial.js", () => ({ mockDialForRequest: () => undefined }));
+
 vi.mock("../auth.js", async () => {
   const { z } = await import("zod");
   return {
@@ -109,6 +112,38 @@ describe("POST /api/web/conformance/apps — picked checks", () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  it("passes the named UI tool to the run as its tool call", async () => {
+    const res = await post({
+      projectId: "p1",
+      serverId: "s1",
+      uiToolResultProbe: { toolName: "show_chart", arguments: { range: "week" } },
+    });
+
+    expect(res.status).toBe(200);
+    expect(runAppsConformanceMock.mock.calls[0][0].fixtures).toEqual({
+      toolCalls: [{ toolName: "show_chart", arguments: { range: "week" } }],
+    });
+  });
+
+  it("names no tool call when no UI tool is named", async () => {
+    await post({ projectId: "p1", serverId: "s1" });
+
+    expect(runAppsConformanceMock.mock.calls[0][0]).not.toHaveProperty(
+      "fixtures",
+    );
+  });
+
+  it("rejects a UI tool pick with a blank name", async () => {
+    const res = await post({
+      projectId: "p1",
+      serverId: "s1",
+      uiToolResultProbe: { toolName: "  " },
+    });
+
+    expect(res.status).toBe(400);
+    expect(runAppsConformanceMock).not.toHaveBeenCalled();
   });
 
   it("rejects a check id the apps suite does not have", async () => {

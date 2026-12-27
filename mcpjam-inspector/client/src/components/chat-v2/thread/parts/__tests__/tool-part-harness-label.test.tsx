@@ -10,6 +10,12 @@ import { render, screen } from "@testing-library/react";
 vi.mock("lucide-react", () => {
   const s = (props: any) => <div {...props} />;
   return {
+    BookOpen: s,
+    CircleAlert: s,
+    FileText: s,
+    List: s,
+    Search: s,
+    Wrench: s,
     Box: s,
     Check: s,
     ChevronDown: s,
@@ -41,7 +47,7 @@ const toolNameState = vi.hoisted(() => ({ name: "bash" }));
 // Dark-launch flag: the pill is part of the local-engine rollout. ON by
 // default so the pill rows test the pill; the flag-off row flips it.
 const flagState = vi.hoisted(() => ({ localComputerEnabled: true }));
-vi.mock("@/hooks/useComputersEnabled", () => ({
+vi.mock("@/hooks/use-local-computer-enabled", () => ({
   useLocalComputerEnabled: () => flagState.localComputerEnabled,
 }));
 // `importOriginal` rather than a bare factory: this module re-exports the
@@ -92,6 +98,7 @@ vi.mock("../text-part", () => ({
 
 import { ToolPart } from "../tool-part";
 import { useHarnessLiveOutputStore } from "@/stores/harness-live-output-store";
+import { useToolNotificationStore } from "@/stores/tool-notification-store";
 
 const part = (
   input: Record<string, unknown>,
@@ -172,5 +179,28 @@ describe("ToolPart harness step label", () => {
     );
     rerender(<ToolPart part={part({ command: "npm test" })} />);
     expect(screen.queryByTestId("harness-live-output")).toBeNull();
+  });
+
+  it("a running MCP tool call shows its server's progress and log lines until it settles", () => {
+    toolNameState.name = "run_task";
+    useToolNotificationStore.setState({ runs: {} });
+    const apply = useToolNotificationStore.getState().apply;
+    apply({ toolCallId: "call-1", kind: "progress", progress: 1, total: 2, message: "half" });
+    apply({ toolCallId: "call-1", kind: "log", level: "info", logger: "job", text: "working on it" });
+    try {
+      const { rerender } = render(
+        <ToolPart part={part({}, { state: "input-available" })} serverId="srv" />,
+      );
+      expect(screen.getByTestId("tool-run-progress").textContent).toContain(
+        "Progress 1 of 2: half",
+      );
+      expect(screen.getByTestId("tool-run-log").textContent).toContain(
+        "info job: working on it",
+      );
+      rerender(<ToolPart part={part({})} serverId="srv" />);
+      expect(screen.queryByTestId("tool-run-notes")).toBeNull();
+    } finally {
+      toolNameState.name = "bash";
+    }
   });
 });

@@ -1,0 +1,106 @@
+import { useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@mcpjam/design-system/alert-dialog";
+import { describeConvexFailure } from "@/lib/convex-error";
+import type {
+  SharingOperation,
+  UpdateSharing,
+} from "@/hooks/use-sign-in-sharing";
+import type { OAuthConnection } from "@/shared/oauth-connections";
+
+const actions = {
+  share: {
+    label: "Share with project",
+    title: (name: string) => `Share ${name} with this project?`,
+    body: "All project members can use this account in hosted runs and in their local apps, and save it in evals. Its token stays in MCPJam.",
+    error: "Couldn't share this account. Try again.",
+  },
+  unshare: {
+    label: "Stop sharing",
+    title: (name: string) => `Stop sharing ${name}?`,
+    body: "You keep your account. Members lose access and evals that use it will need another account.",
+    error: "Couldn't stop sharing this account. Try again.",
+  },
+};
+
+export function sharingOperations(row: OAuthConnection): SharingOperation[] {
+  if (row.access === "personal") return row.canShare && !row.needsReauth ? ["share"] : [];
+  return row.access === "sharedByYou" ? ["unshare"] : [];
+}
+
+export function sharingActionLabel(operation: SharingOperation) {
+  return actions[operation].label;
+}
+
+export function SignInSharingControl({
+  connectionId,
+  name,
+  operation,
+  onChange,
+  onClose,
+}: {
+  connectionId: string;
+  name: string;
+  operation: SharingOperation;
+  onChange: UpdateSharing;
+  onClose: () => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const action = actions[operation];
+  const apply = async () => {
+    setSaving(true);
+    setError(undefined);
+    try {
+      await onChange(connectionId, operation);
+      onClose();
+    } catch (failure) {
+      const refusal = describeConvexFailure(failure, action.error);
+      setError(refusal.refusal ? refusal.message : action.error);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="break-words">
+            {action.title(name)}
+          </AlertDialogTitle>
+          <AlertDialogDescription>{action.body}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={saving}
+            onClick={(event) => {
+              event.preventDefault();
+              void apply();
+            }}
+          >
+            {saving ? "Saving…" : action.label}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

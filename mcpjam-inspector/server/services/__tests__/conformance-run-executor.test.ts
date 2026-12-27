@@ -6,7 +6,7 @@
  * `runConformance`. Recovery for a dead owner is heartbeat + sweep.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { createConvexClientMock, runConformanceMock } = vi.hoisted(() => ({
   createConvexClientMock: vi.fn(),
@@ -41,8 +41,9 @@ function convexClient(started: {
     return {};
   });
   const action = vi.fn(async () => undefined);
-  createConvexClientMock.mockReturnValue({ mutation, action });
-  return { mutation, action };
+  const setAuth = vi.fn();
+  createConvexClientMock.mockReturnValue({ mutation, action, setAuth });
+  return { mutation, action, setAuth };
 }
 
 const SERVER = { url: "https://connector.example.com/mcp" };
@@ -56,6 +57,32 @@ describe("executePersistedConformanceRun replay", () => {
     });
   });
 
+  it("binds a fresh protocol run before announcing its receipt", async () => {
+    const { setAuth } = convexClient({ runId: "protocol-run", status: "queued" });
+    const bindRunBearer = vi.fn(async () => "worker-token");
+    const onRunStarted = vi.fn(async () => { expect(setAuth).toHaveBeenCalledWith("worker-token"); });
+    await executePersistedConformanceRun({
+      convexToken: "named-report", projectId: "project", server: SERVER as never,
+      source: "api", suites: ["protocol"], target: { kind: "server", serverId: "server" },
+      bindRunBearer, onRunStarted,
+    });
+    expect(bindRunBearer).toHaveBeenCalledExactlyOnceWith("protocol-run");
+    expect(onRunStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("finalizes the empty run after a refused worker grant without executing any protocol checks", async () => {
+    const { mutation, setAuth } = convexClient({ runId: "protocol-run" });
+    const bindRunBearer = vi.fn(async () => { throw new Error("No execution grant"); });
+    const onRunStarted = vi.fn();
+    await expect(executePersistedConformanceRun({
+      convexToken: "named-report", projectId: "project", server: SERVER as never,
+      source: "api", target: { kind: "server", serverId: "server" }, bindRunBearer, onRunStarted,
+    })).rejects.toThrow("No execution grant");
+    expect(setAuth).not.toHaveBeenCalled(); expect(onRunStarted).not.toHaveBeenCalled();
+    expect(runConformanceMock).not.toHaveBeenCalled();
+    expect(mutation).toHaveBeenCalledWith("conformanceRuns:finalizeRun", { runId: "protocol-run" });
+  });
+
   it("does not re-enter runConformance when startRun reuses a queued row", async () => {
     const { mutation, action } = convexClient({
       runId: "run_1",
@@ -63,6 +90,7 @@ describe("executePersistedConformanceRun replay", () => {
       status: "queued",
     });
     const onRunStarted = vi.fn();
+    const bindRunBearer = vi.fn();
 
     const result = await executePersistedConformanceRun({
       convexToken: "tok",
@@ -71,9 +99,10 @@ describe("executePersistedConformanceRun replay", () => {
       source: "api",
       target: { kind: "server", serverId: "s1" },
       externalRunId: "api:p1:s1:k1",
-      onRunStarted,
+      onRunStarted, bindRunBearer,
     });
 
+    expect(bindRunBearer).not.toHaveBeenCalled();
     expect(result).toEqual({
       runId: "run_1",
       reused: true,
@@ -151,8 +180,8 @@ describe("executePersistedConformanceRun replay", () => {
           durationMs: 5,
           cases: [
             {
-              id: "ui-tools-present",
-              title: "UI Tools Present",
+              id: "ui-tool-metadata-valid",
+              title: "UI Tool Metadata Valid",
               status: "failed",
               durationMs: 5,
               category: "tools",
@@ -542,5 +571,61 @@ describe("executePersistedConformanceRun replay", () => {
       outcome: "passed",
       score: 100,
     });
+  });
+});
+
+describe("executePersistedConformanceRun usage telemetry", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    runConformanceMock.mockResolvedValue({
+      outcome: "passed",
+      score: { score: 100 },
+    });
+    // Start every case with server analytics on; each case sets the rest.
+    vi.stubEnv("DO_NOT_TRACK", "");
+    vi.stubEnv("VITE_DISABLE_POSTHOG_LOCAL", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const run = (source: "api" | "github_app" | "benchmark" | "ui") => {
+    convexClient({ runId: "run_1", reused: false, status: "queued" });
+    return executePersistedConformanceRun({
+      convexToken: "tok",
+      projectId: "p1",
+      server: SERVER as never,
+      suites: ["protocol"],
+      source,
+      target: { kind: "server", serverId: "s1" },
+    });
+  };
+
+  it.each(["api", "github_app", "benchmark"] as const)(
+    "labels a prod %s run for the SDK to count",
+    async (source) => {
+      vi.stubEnv("ENVIRONMENT", "prod");
+      await run(source);
+      const config = runConformanceMock.mock.calls[0]![0];
+      expect(config).toMatchObject({ __telemetryRunSource: source });
+      expect(config).not.toHaveProperty("__suppressTelemetry");
+    }
+  );
+
+  it.each([
+    ["a staging api run", "staging", {}, "api"],
+    ["a prod run with DO_NOT_TRACK", "prod", { DO_NOT_TRACK: "1" }, "api"],
+    [
+      "a prod run with local analytics off",
+      "prod",
+      { VITE_DISABLE_POSTHOG_LOCAL: "true" },
+      "api",
+    ],
+    ["a prod ui run, which the browser counts", "prod", {}, "ui"],
+  ] as const)("keeps the SDK quiet for %s", async (_name, environment, env, source) => {
+    vi.stubEnv("ENVIRONMENT", environment);
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    await run(source);
+    const config = runConformanceMock.mock.calls[0]![0];
+    expect(config).toMatchObject({ __suppressTelemetry: true });
+    expect(config).not.toHaveProperty("__telemetryRunSource");
   });
 });

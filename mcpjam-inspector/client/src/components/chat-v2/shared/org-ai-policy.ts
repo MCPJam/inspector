@@ -44,6 +44,7 @@ export type OrgAiReadinessView = {
   }>;
   operations: Array<{
     operation: string;
+    modelKind?: string;
     status: OrgAiReadinessStatus | (string & {});
     code?: string;
     reason?: string;
@@ -77,4 +78,13 @@ export function isUsableOrgConnection(
     !requireOrgKeys ||
     connectionPolicyEligibility(provider, requireOrgKeys).eligible
   );
+}
+
+// Judge readiness alone means only that an explicit pick is possible.
+export function hasReadyOrgDefault(
+  operations?: ReadonlyArray<{ modelKind?: string; status: string }>,
+): boolean {
+  return operations?.some(
+    (row) => row.modelKind === "default" && row.status === "ready",
+  ) ?? false;
 }

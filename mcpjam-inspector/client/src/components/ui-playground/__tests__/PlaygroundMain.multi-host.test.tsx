@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { UIMessage } from "ai";
 /** Saved-client comparison wiring and mode transitions. */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -10,17 +10,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { PlaygroundMain } from "../PlaygroundMain";
+import { setHostedModeForTest } from "@/test/mocks/hosted-mode";
+import { useSignOutStore } from "@/stores/sign-out-store";
 import { GUEST_LOCKED_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
 import { usePlaygroundChatHistoryBridgeStore } from "@/components/playground/playground-chat-history-bridge";
 import { useHostContextStore } from "@/stores/client-context-store";
 import type { HostDetail } from "@/hooks/useClients";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
-import {
-  loadSelectedHostIds,
-  saveSelectedHostIds,
-} from "@/lib/selected-host-storage";
 import { savePreviewedHostId } from "@/lib/previewed-client-storage";
+import { usePluginOnboardingIntentStore } from "@/lib/plugin-onboarding-intent";
 
 vi.mock("framer-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("framer-motion")>();
@@ -28,6 +28,9 @@ vi.mock("framer-motion", async (importOriginal) => {
 });
 
 const mockMultiModelPlaygroundCard = vi.fn();
+const mockLaneDispose = vi.fn();
+const cardReadiness = vi.hoisted(() => ({ ready: true }));
+const extensionFormFixture = vi.hoisted(() => ({ enabled: false, ownerAvailable: true, actor: "actor" }));
 
 vi.mock("lucide-react", async (importOriginal) => ({
   // Spread the real icon set so a newly-rendered icon (e.g. Columns2) never
@@ -128,7 +131,7 @@ const {
 vi.mock("posthog-js/react", () => ({
   usePostHog: () => ({ capture: vi.fn() }),
   useFeatureFlagEnabled: (flag: string) =>
-    flag === "project-environments-enabled" ? environmentsFlag.value : false,
+    flag === "project-environments-enabled" ? environmentsFlag.value : flag === "plugin-extensions-enabled" ? extensionFormFixture.enabled : false,
 }));
 // The preview is a network read (`/api/web/environments/:id/preview`); the
 // fixture stands in for the resolver so the test drives what the environment
@@ -157,15 +160,13 @@ vi.mock("@/lib/PosthogUtils", () => ({
 // from `hosts:getLocalBrowserSettings` (see the convex mock below). A guest
 // never reaches that query, so guest rows drive the host config's
 // `localBrowserEnabled` instead.
-const mobileFixture = vi.hoisted(() => ({ isMobile: false }));
-vi.mock("@/hooks/use-mobile", () => ({
-  useIsMobile: () => mobileFixture.isMobile,
-}));
-
 const browserFixture = vi.hoisted(() => ({
   guest: false,
   granted: false,
   setting: null as boolean | null,
+}));
+vi.mock("@/hooks/use-is-member-actor", () => ({
+  useIsMemberActor: () => !browserFixture.guest,
 }));
 const browserConsent = vi.hoisted(() => () => ({
   status: browserFixture.granted ? "granted" : "absent",
@@ -214,6 +215,7 @@ vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useQuery: (name: string, args: unknown) => {
     if (args === "skip") return undefined;
+    if (name === "users:getCurrentUser" && extensionFormFixture.enabled) return extensionFormFixture.ownerAvailable ? { _id: extensionFormFixture.actor } : undefined;
     // Shaped like the real query: an object whose `enabled` is null when the
     // member has stored nothing. Returning a bare null would read as "still
     // loading" and mask what these tests are asserting.
@@ -237,15 +239,32 @@ vi.mock("@/hooks/useProjects", async (importOriginal) => ({
   useCanManageProjectClients: () => clientsRoleFixture.value,
 }));
 
+vi.mock("@/hooks/usePluginExtensionsAccess", () => ({
+  usePluginExtensionsAccess: () => ({ enabled: extensionFormFixture.enabled, status: "ready" }),
+}));
+vi.mock("@/components/host-workspace/ExtensionWorkspaceProvider", async original => ({
+  ...await original<typeof import("@/components/host-workspace/ExtensionWorkspaceProvider")>(),
+  useExtensionRegistration: () => extensionFormFixture.enabled,
+  useExtensionOwners: () => ({ global: extensionFormFixture.enabled ? { scope: { projectId: "project", hostId: "h-A", threadId: "global", pluginWorkspace: { version: 1, workspaceId: 'playground:["actor","project","h-A","global"]' } }, contextReferences: [], contextAttachments: [] } : null, chat: null }),
+}));
+vi.mock("@/components/elicitation/OwnedPluginFormHost", () => ({
+  ChatPluginFormHosts: () => null,
+  OwnedPluginFormHost: ({ projectId, workspaceId }: { projectId: string; workspaceId: string }) => <output data-testid="global-owned-form-host">{JSON.stringify({ projectId, workspaceId })}</output>,
+}));
+
+const projectServersFixture = vi.hoisted(() => ({
+  byName: new Map<string, string>(),
+}));
 vi.mock("@/hooks/useViews", () => ({
   useProjectServers: () => ({
-    serversByName: new Map(),
+    serversByName: projectServersFixture.byName,
     serversById: new Map(),
   }),
 }));
 
 vi.mock("@/lib/apis/web/chat-history-api", () => ({
   getChatHistoryDetail: vi.fn(),
+  getChatHistoryState: vi.fn(),
   chatHistoryAction: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
@@ -280,6 +299,11 @@ const mockUseChatSession = {
   setSelectedModelIds: vi.fn(),
   multiModelEnabled: false,
   setMultiModelEnabled: vi.fn(),
+  // The root session's catalog before its harness filter; the mock has no
+  // filter, so it is the same list (and follows per-test overrides).
+  get catalogModels() {
+    return this.availableModels;
+  },
   availableModels: [
     {
       id: "openai/gpt-5-mini",
@@ -302,6 +326,7 @@ const mockUseChatSession = {
   tokenUsage: null,
   resetChat: vi.fn(),
   loadChatSession: vi.fn(async () => undefined),
+  recoverStoppedChat: vi.fn(async () => false),
   syncResumedVersion: vi.fn(),
   resumedVersion: null,
   restoredToolRenderOverrides: {},
@@ -373,12 +398,19 @@ vi.mock("@/components/evals/trace-view-mode-tabs", () => ({
 // the right `compareId`, `hostSnapshot`, `executionConfig`, etc.
 vi.mock("@/components/ui-playground/multi-model-playground-card", () => ({
   MultiModelPlaygroundCard: (props: any) => {
+    const [draft, setDraft] = useState("");
+    useEffect(() => () => mockLaneDispose(props.compareId), []);
     useEffect(() => {
       props.onSendReadinessChange?.(
         `${props.compareKind}:${props.compareId}`,
-        true,
+        cardReadiness.ready,
       );
-    }, [props.onSendReadinessChange, props.compareKind, props.compareId]);
+    }, [
+      props.onSendReadinessChange,
+      props.compareKind,
+      props.compareId,
+      cardReadiness.ready,
+    ]);
     mockMultiModelPlaygroundCard(props);
     return (
       <div
@@ -389,6 +421,7 @@ vi.mock("@/components/ui-playground/multi-model-playground-card", () => ({
         data-host-style={props.hostStyle}
       >
         {props.compareLabel}
+        <input aria-label={`draft-${props.compareId}`} value={draft} onChange={(event) => setDraft(event.target.value)} />
       </div>
     );
   },
@@ -510,19 +543,32 @@ vi.mock("@/lib/utils", () => ({
 
 const multiHostFixture = {
   multiHostEnabled: true,
+  loading: false,
   selectedHostIds: [] as string[],
+  panes: undefined as
+    | {
+        paneId: string;
+        target:
+          | { kind: "host"; hostId: string }
+          | { kind: "environment"; environmentId: string };
+        pickedSelection?: unknown;
+        serverIds?: string[] | null;
+      }[]
+    | undefined,
   hostList: [] as { hostId: string; name: string }[],
   hosts: {} as Record<string, HostDetail>,
 };
 
 const previewedHostFixture = { resolve: false };
 
-// Track the project id `PlaygroundMain` passes to `usePersistedHost`
+// Track the project id `PlaygroundMain` passes to `useComparePanes`
 // (a.k.a. `multiHostProjectId`). After Blocker 2 (project-id alignment)
 // the picker must receive the SAME id; we assert both reads.
 const usePersistedHostProjectIds: (string | null)[] = [];
 const mockSetSelectedHostIds = vi.fn();
 const mockSetMultiHostEnabled = vi.fn();
+const mockRestorePanes = vi.fn();
+const mockSetPaneTarget = vi.fn();
 const mockEnsureProjectClient = vi.hoisted(() => vi.fn());
 const mockHostMutations = vi.hoisted(() => ({
   ensureProjectClient: mockEnsureProjectClient,
@@ -537,6 +583,15 @@ const mockHostMutations = vi.hoisted(() => ({
 // that would pass just as happily with the bug in place.
 const localHarnessFixture = vi.hoisted(() => ({
   requestedTarget: "local-native" as string | null,
+}));
+const autoApproveConsent = vi.hoisted(() => ({
+  availability: vi.fn(),
+  acknowledge: vi.fn(),
+}));
+vi.mock("@/lib/local-harness-consent", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/local-harness-consent")>()),
+  fetchLocalHarnessAvailability: autoApproveConsent.availability,
+  acknowledgeLocalAutoApprove: autoApproveConsent.acknowledge,
 }));
 vi.mock("@/hooks/useLocalHarnessTarget", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useLocalHarnessTarget")>()),
@@ -574,12 +629,24 @@ vi.mock("@/hooks/useLocalHarnessTarget", async (importOriginal) => ({
   useLocalHarnessRunsHere: () => false,
 }));
 
-vi.mock("@/hooks/use-persisted-host", () => ({
-  usePersistedHost: (projectId: string | null) => {
+vi.mock("@/hooks/use-compare-panes", () => ({
+  useComparePanes: (projectId: string | null) => {
     usePersistedHostProjectIds.push(projectId);
     return {
+      // A test can give panes their own ids; by default each client's pane
+      // is keyed by its id, as a migrated v1 lineup is.
+      panes:
+        multiHostFixture.panes ??
+        multiHostFixture.selectedHostIds.map((hostId) => ({
+          paneId: hostId,
+          target: { kind: "host", hostId },
+        })),
       selectedHostIds: multiHostFixture.selectedHostIds,
       setSelectedHostIds: mockSetSelectedHostIds,
+      restorePanes: mockRestorePanes,
+      setPaneOverrides: vi.fn(),
+      setPanePick: vi.fn(),
+      setPaneTarget: mockSetPaneTarget,
       multiHostEnabled: multiHostFixture.multiHostEnabled,
       setMultiHostEnabled: mockSetMultiHostEnabled,
     };
@@ -592,11 +659,11 @@ vi.mock("@/hooks/use-playground-host-slots", () => ({
     ids: (string | null | undefined)[]
   ) => {
     const resolve = (id: string | null | undefined) =>
-      id ? multiHostFixture.hosts[id] ?? null : null;
+      !multiHostFixture.loading && id ? multiHostFixture.hosts[id] ?? null : null;
     return [
-      { host: resolve(ids[0]), isLoading: false },
-      { host: resolve(ids[1]), isLoading: false },
-      { host: resolve(ids[2]), isLoading: false },
+      { host: resolve(ids[0]), isLoading: multiHostFixture.loading },
+      { host: resolve(ids[1]), isLoading: multiHostFixture.loading },
+      { host: resolve(ids[2]), isLoading: multiHostFixture.loading },
     ];
   },
 }));
@@ -652,6 +719,18 @@ function makeHost(
   };
 }
 
+const claimLatestBroadcast = () => {
+  const props = mockMultiModelPlaygroundCard.mock.calls
+    .map(([cardProps]) => cardProps)
+    .filter((cardProps) => cardProps.broadcastRequest)
+    .slice(-2);
+  act(() => {
+    for (const cardProps of props) {
+      cardProps.claimBroadcastDelivery(cardProps.broadcastRequest);
+    }
+  });
+};
+
 describe("PlaygroundMain — multi-host render path", () => {
   const defaultProps = {
     activeProjectId: "default",
@@ -660,9 +739,36 @@ describe("PlaygroundMain — multi-host render path", () => {
     onExecutionInjected: vi.fn(),
   };
 
+  it("refuses imported plugin setup in Compare without selecting or sending to a lane", async () => {
+    mockSharedAppState.projects = { ...mockSharedAppState.projects, default: { ...mockSharedAppState.projects.default, sharedProjectId: "project" } };
+    const hostA = makeHost("h-A", "Host A", { hostStyle: "chatgpt" });
+    const hostB = makeHost("h-B", "Host B", { hostStyle: "claude" });
+    multiHostFixture.hostList = [{ hostId: "h-A", name: "Host A" }, { hostId: "h-B", name: "Host B" }];
+    multiHostFixture.hosts = { "h-A": hostA, "h-B": hostB };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    usePluginOnboardingIntentStore.getState().request({
+      projectId: "project", serverIds: ["saved-server"],
+      pluginId: "plugin", pluginName: "Fixture", conversation: "new",
+    });
+    render(<PlaygroundMain {...defaultProps} />);
+    expect(screen.getByTestId("playground-multi-host-compare-section")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Setup did not start in Compare.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Switch to a single chat");
+    expect(usePluginOnboardingIntentStore.getState().intent).toBeNull();
+    expect(mockSetMultiHostEnabled).not.toHaveBeenCalled();
+    expect(mockUseChatSession.setMultiModelEnabled).not.toHaveBeenCalled();
+    expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    expect(mockUseChatSession.startChatWithMessages).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
-    mobileFixture.isMobile = false;
+    usePluginOnboardingIntentStore.getState().clear();
     previewedHostFixture.resolve = false;
+    extensionFormFixture.enabled = false;
+    extensionFormFixture.ownerAvailable = true;
+    extensionFormFixture.actor = "actor";
+    useSignOutStore.setState({ isSigningOut: false });
+    mockPreferencesState.hostStyle = "claude";
     browserFixture.guest = false;
     browserFixture.granted = false;
     browserFixture.setting = null;
@@ -705,10 +811,18 @@ describe("PlaygroundMain — multi-host render path", () => {
     localStorage.clear();
     // Reset fixture defaults — individual tests opt in to deviations.
     multiHostFixture.multiHostEnabled = true;
+    multiHostFixture.loading = false;
     multiHostFixture.selectedHostIds = [];
+    multiHostFixture.panes = undefined;
+    projectServersFixture.byName = new Map();
     multiHostFixture.hostList = [];
     multiHostFixture.hosts = {};
     localHarnessFixture.requestedTarget = "local-native";
+    autoApproveConsent.availability.mockReset().mockResolvedValue({
+      ok: true,
+      availability: { preferredVenue: "hosted" },
+    });
+    autoApproveConsent.acknowledge.mockReset().mockResolvedValue(undefined);
     // Reset shared-app-state to the default project; the shared-project
     // test mutates this to force `convexProjectId !== activeProjectId`.
     mockSharedAppState.projects = {};
@@ -1256,12 +1370,14 @@ describe("PlaygroundMain — multi-host render path", () => {
   // What matters here is that the grid asks the question at all, per column,
   // and does not re-answer it with a copy that drifts.
   it.each([
-    { guest: true, granted: true, enabled: undefined, expected: ["browser"] },
-    { guest: true, granted: false, enabled: undefined, expected: [] },
-    { guest: true, granted: true, enabled: false, expected: [] },
-    { guest: false, granted: true, enabled: undefined, expected: ["browser"] },
-    { guest: false, granted: true, enabled: false, expected: [] },
-  ])("resolves comparison Browser tools: guest=$guest consent=$granted host=$enabled", ({ guest, granted, enabled, expected }) => {
+    { guest: true, granted: true, enabled: undefined, hosted: true, expected: [] },
+    { guest: true, granted: true, enabled: undefined, hosted: false, expected: ["browser"] },
+    { guest: true, granted: false, enabled: undefined, hosted: false, expected: [] },
+    { guest: true, granted: true, enabled: false, hosted: false, expected: [] },
+    { guest: false, granted: true, enabled: undefined, hosted: false, expected: ["browser"] },
+    { guest: false, granted: true, enabled: false, hosted: false, expected: [] },
+  ])("resolves comparison Browser tools: guest=$guest consent=$granted host=$enabled hosted=$hosted", ({ guest, granted, enabled, hosted, expected }) => {
+    setHostedModeForTest(hosted);
     browserFixture.guest = guest;
     browserFixture.granted = granted;
     multiHostFixture.hostList = [{ hostId: "h-A", name: "A" }, { hostId: "h-B", name: "B" }];
@@ -1313,8 +1429,7 @@ describe("PlaygroundMain — multi-host render path", () => {
     expect(cards[0].getAttribute("data-compare-kind")).toBe("host");
   });
 
-  it("shows one client at a time on a phone, with a switcher between them", () => {
-    mobileFixture.isMobile = true;
+  it("keeps a single chat to one pane and one client, leaving the saved lineup alone", () => {
     multiHostFixture.hostList = [
       { hostId: "h-A", name: "Host A" },
       { hostId: "h-B", name: "Host B" },
@@ -1326,26 +1441,60 @@ describe("PlaygroundMain — multi-host render path", () => {
     multiHostFixture.selectedHostIds = ["h-A", "h-B"];
     multiHostFixture.multiHostEnabled = true;
 
-    render(<PlaygroundMain {...defaultProps} />);
+    render(<PlaygroundMain {...defaultProps} singleChat />);
 
-    const switcher = screen.getByTestId("playground-compare-lane-switcher");
-    const tabs = within(switcher).getAllByRole("button", { hidden: true });
-    expect(tabs.map((tab) => tab.getAttribute("aria-pressed"))).toEqual([
-      "true",
-      "false",
-    ]);
-    // Both cards stay mounted: each owns its own stream and transcript.
-    const card = (id: string) =>
-      screen
-        .getAllByTestId("multi-host-card")
-        .find((node) => node.getAttribute("data-compare-id") === id)!;
-    expect(card("h-A")).not.toHaveClass("hidden");
-    expect(card("h-B")).toHaveClass("hidden");
+    expect(screen.queryByTestId("playground-multi-host-grid")).toBeNull();
+    expect(screen.queryAllByTestId("multi-host-card")).toHaveLength(0);
+    const clientSelector = mockChatInput.mock.calls.at(-1)![0].clientSelector;
+    expect(clientSelector.enableMultiHost).toBe(false);
+    expect(clientSelector.environmentPanes).toEqual([]);
+    expect(mockSetSelectedHostIds).not.toHaveBeenCalled();
+    expect(mockSetMultiHostEnabled).not.toHaveBeenCalled();
+    expect(mockRestorePanes).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(tabs[1]);
+  it("supports keyboard selection on a phone without unmounting either client", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
 
-    expect(card("h-A")).toHaveClass("hidden");
-    expect(card("h-B")).not.toHaveClass("hidden");
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockReturnValue(354);
+    try {
+      render(<PlaygroundMain {...defaultProps} />);
+    } finally {
+      width.mockRestore();
+    }
+
+    const [hostA, hostB] = within(
+      screen.getByRole("tablist", { name: "Clients" }),
+    ).getAllByRole("tab");
+    expect(hostA).toHaveAttribute("aria-selected", "true");
+    expect(hostB).toHaveAttribute("aria-selected", "false");
+    const draft = screen.getByRole("textbox", { name: "draft-h-A" });
+    fireEvent.change(draft, { target: { value: "keep this draft" } });
+    expect(screen.getAllByTestId("multi-host-card")).toHaveLength(2);
+
+    hostA.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(hostB).toHaveFocus());
+    expect(hostB).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName(/Host B/);
+    expect(draft).not.toBeVisible();
+
+    await userEvent.keyboard("{Home}");
+    await waitFor(() => expect(hostA).toHaveFocus());
+    expect(draft).toBeVisible();
+    expect(draft).toHaveValue("keep this draft");
+    expect(mockLaneDispose).not.toHaveBeenCalled();
   });
 
   it("keeps every client side by side on a wider screen", () => {
@@ -1362,9 +1511,121 @@ describe("PlaygroundMain — multi-host render path", () => {
 
     render(<PlaygroundMain {...defaultProps} />);
 
-    expect(screen.queryByTestId("playground-compare-lane-switcher")).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Clients" })).toBeNull();
     for (const node of screen.getAllByTestId("multi-host-card")) {
       expect(node.className ?? "").not.toContain("hidden");
+    }
+  });
+
+  it("shows one tabbed lane when the Compare area is too narrow for columns", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "ChatGPT" },
+      { hostId: "h-B", name: "Grokbot" },
+      { hostId: "h-C", name: "Claude" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "ChatGPT", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Grokbot", { hostStyle: "grokbot" }),
+      "h-C": makeHost("h-C", "Claude", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B", "h-C"];
+    multiHostFixture.multiHostEnabled = true;
+    let areaWidth = 880;
+    let reportResize = () => {};
+    const BaseObserver = ResizeObserver;
+    class GridObserver extends BaseObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {
+        super(callback);
+      }
+      observe(target: Element) {
+        if (target.getAttribute("data-testid") === "playground-multi-host-grid") {
+          reportResize = () => this.callback([], this);
+        }
+      }
+    }
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => areaWidth);
+    vi.stubGlobal("ResizeObserver", GridObserver);
+    try {
+      const { rerender } = render(<PlaygroundMain {...defaultProps} />);
+
+      const tabs = within(screen.getByRole("tablist", { name: "Clients" }));
+      expect(tabs.getAllByRole("tab")).toHaveLength(3);
+      const grokbot = tabs.getByRole("tab", { name: /Grokbot/ });
+      expect(grokbot.querySelector("img")).toHaveAttribute(
+        "src",
+        expect.stringContaining("grokbot_logo.png"),
+      );
+      expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+      await userEvent.click(grokbot);
+      expect(grokbot).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tabpanel")).toHaveTextContent("Grokbot");
+      const draft = screen.getByRole("textbox", { name: "draft-h-B" });
+      fireEvent.change(draft, { target: { value: "same conversation" } });
+
+      areaWidth = 1350;
+      act(reportResize);
+      expect(screen.queryByRole("tablist", { name: "Clients" })).toBeNull();
+      expect(screen.getByTestId("playground-multi-host-grid")).toHaveClass(
+        "grid-cols-3",
+      );
+      for (const card of screen.getAllByTestId("multi-host-card")) {
+        expect(card).toBeVisible();
+      }
+
+      areaWidth = 1000;
+      act(reportResize);
+      expect(screen.getByRole("tab", { name: /Grokbot/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(screen.getByRole("textbox", { name: "draft-h-B" })).toBe(draft);
+      expect(draft).toHaveValue("same conversation");
+      expect(mockLaneDispose).not.toHaveBeenCalled();
+
+      areaWidth = 0;
+      act(reportResize);
+      expect(screen.getByRole("tab", { name: "Grokbot" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+
+      const grokbotCard = mockMultiModelPlaygroundCard.mock.calls
+        .map(([props]) => props)
+        .findLast((props) => props.compareId === "h-B");
+      for (const [status, label] of [
+        ["running", "Running"],
+        ["error", "Failed"],
+        ["ready", "Complete"],
+      ]) {
+        act(() =>
+          grokbotCard.onSummaryChange({
+            modelId: "h-B",
+            status,
+            durationMs: null,
+            tokens: 0,
+            toolCount: 0,
+            hasMessages: true,
+          }),
+        );
+        expect(screen.getByRole("tab", { name: "Grokbot" }))
+          .toHaveAccessibleDescription(label);
+      }
+
+      areaWidth = 354;
+      act(reportResize);
+      multiHostFixture.selectedHostIds = ["h-A", "h-C"];
+      rerender(<PlaygroundMain {...defaultProps} />);
+      expect(screen.queryByRole("tab", { name: /Grokbot/ })).toBeNull();
+      expect(screen.getByRole("tab", { name: /ChatGPT/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(mockLaneDispose.mock.calls).toEqual([["h-B"]]);
+    } finally {
+      vi.unstubAllGlobals();
+      width.mockRestore();
     }
   });
 
@@ -1381,9 +1642,12 @@ describe("PlaygroundMain — multi-host render path", () => {
   // has one local controller, for the previewed host's harness, so only the
   // columns running THAT harness can take its target.
   function seedClaudeCodeAndCodexGrid(previewed: "h-cc" | "h-codex") {
+    // Each column resolves on its own harness, so the Claude Code client
+    // saves a model Claude Code runs.
     const claudeCode = makeHost("h-cc", "Claude Code", {
       hostStyle: "claude",
       harness: "claude-code",
+      modelId: "anthropic/claude-sonnet-4.5",
     } as Partial<HostConfigDtoV2>);
     const codex = makeHost("h-codex", "Codex", {
       hostStyle: "chatgpt",
@@ -1408,7 +1672,17 @@ describe("PlaygroundMain — multi-host render path", () => {
     return byColumn;
   }
 
+  it("does not request local execution in any hosted comparison column", () => {
+    setHostedModeForTest(true);
+    seedClaudeCodeAndCodexGrid("h-cc");
+    render(<PlaygroundMain {...defaultProps} />);
+    const byColumn = requestedByColumn();
+    expect(byColumn.get("h-cc")).toBe(false);
+    expect(byColumn.get("h-codex")).toBe(false);
+  });
+
   it("asks the local-execution question per column, not once per page", () => {
+    setHostedModeForTest(false);
     seedClaudeCodeAndCodexGrid("h-cc");
 
     render(<PlaygroundMain {...defaultProps} />);
@@ -1416,9 +1690,15 @@ describe("PlaygroundMain — multi-host render path", () => {
     const byColumn = requestedByColumn();
     expect(byColumn.get("h-cc")).toBe(true);
     expect(byColumn.get("h-codex")).toBe(false);
+    const propsByColumn = new Map(
+      mockMultiModelPlaygroundCard.mock.calls.map(([props]) => [props.compareId, props]),
+    );
+    expect(propsByColumn.get("h-cc")?.secondaryLocalConsent).toBeUndefined();
+    expect(propsByColumn.get("h-codex")?.secondaryLocalConsent).toMatchObject({ harnessId: "codex" });
   });
 
   it("gives the local target to the Codex column when Codex is previewed", () => {
+    setHostedModeForTest(false);
     seedClaudeCodeAndCodexGrid("h-codex");
 
     render(<PlaygroundMain {...defaultProps} />);
@@ -1432,9 +1712,12 @@ describe("PlaygroundMain — multi-host render path", () => {
   // it, so a Claude Code column is not special-cased into running here.
   it("leaves every column non-local when local execution is not requested", () => {
     localHarnessFixture.requestedTarget = "hosted";
+    // Each column resolves on its own harness, so the Claude Code client
+    // saves a model Claude Code runs.
     const claudeCode = makeHost("h-cc", "Claude Code", {
       hostStyle: "claude",
       harness: "claude-code",
+      modelId: "anthropic/claude-sonnet-4.5",
     } as Partial<HostConfigDtoV2>);
     const codex = makeHost("h-codex", "Codex", {
       hostStyle: "chatgpt",
@@ -1589,6 +1872,88 @@ describe("PlaygroundMain — multi-host render path", () => {
     const compareIds = cards.map((c) => c.getAttribute("data-compare-id"));
     expect(new Set(compareIds).size).toBe(2);
     expect(compareIds.sort()).toEqual(["h-A", "h-B"]);
+  });
+
+  it("keeps one global owned form host in Compare and single chat with the exact owner", () => {
+    extensionFormFixture.enabled = true;
+    mockPreferencesState.hostStyle = "chatgpt";
+    savePreviewedHostId("project", "h-A");
+    previewedHostFixture.resolve = true;
+    mockSharedAppState.projects = { ...mockSharedAppState.projects, default: { ...mockSharedAppState.projects.default, sharedProjectId: "project" } };
+    mockSharedAppState.activeProjectId = "default";
+    const a = makeHost("h-A", "Host A", { hostStyle: "chatgpt" });
+    const b = makeHost("h-B", "Host B", { hostStyle: "claude" });
+    multiHostFixture.hostList = [{ hostId: "h-A", name: "Host A" }, { hostId: "h-B", name: "Host B" }];
+    multiHostFixture.hosts = { "h-A": a, "h-B": b };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    const view = render(<PlaygroundMain {...defaultProps} />);
+    expect(screen.getByTestId("playground-multi-host-grid")).toBeInTheDocument();
+    expect(screen.getAllByTestId("global-owned-form-host")).toHaveLength(1);
+    const hostNode = screen.getByTestId("global-owned-form-host");
+    const owner = hostNode.textContent;
+    expect(JSON.parse(owner!)).toEqual({ projectId: "project", workspaceId: 'playground:["actor","project","h-A","global"]' });
+    multiHostFixture.multiHostEnabled = false;
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(screen.getAllByTestId("global-owned-form-host")).toHaveLength(1);
+    expect(screen.getByTestId("global-owned-form-host")).toBe(hostNode);
+    expect(hostNode).toHaveTextContent(owner!);
+    extensionFormFixture.ownerAvailable = false;
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(screen.getByTestId("global-owned-form-host")).toBe(hostNode);
+    extensionFormFixture.ownerAvailable = true;
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(screen.getByTestId("global-owned-form-host")).toBe(hostNode);
+    extensionFormFixture.actor = "another-actor";
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(screen.queryByTestId("global-owned-form-host")).toBeNull();
+    extensionFormFixture.actor = "actor";
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    act(() => useSignOutStore.setState({ isSigningOut: true }));
+    expect(screen.queryByTestId("global-owned-form-host")).toBeNull();
+  });
+
+  it("keeps running lane owners and drafts through a temporary host-query gap", () => {
+    const a = makeHost("h-A", "Host A", { hostStyle: "chatgpt" });
+    const b = makeHost("h-B", "Host B", { hostStyle: "claude" });
+    multiHostFixture.hostList = [{ hostId: "h-A", name: "Host A" }, { hostId: "h-B", name: "Host B" }];
+    multiHostFixture.hosts = { "h-A": a, "h-B": b };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    const view = render(<PlaygroundMain {...defaultProps} />);
+    fireEvent.change(screen.getByLabelText("draft-h-A"), { target: { value: "left false and zero" } });
+    fireEvent.change(screen.getByLabelText("draft-h-B"), { target: { value: "right true" } });
+    multiHostFixture.loading = true;
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(screen.getAllByTestId("multi-host-card")).toHaveLength(2);
+    expect(mockLaneDispose).not.toHaveBeenCalled();
+    expect(mockChatInput.mock.calls.at(-1)?.[0].submitDisabled).toBe(true);
+    expect(screen.getByLabelText("draft-h-A")).toHaveValue("left false and zero");
+    expect(screen.getByLabelText("draft-h-B")).toHaveValue("right true");
+    multiHostFixture.loading = false;
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(screen.getByLabelText("draft-h-A")).toHaveValue("left false and zero");
+    expect(mockLaneDispose).not.toHaveBeenCalled();
+  });
+
+  it("disposes retained lanes for changed configuration, confirmed removal and selection removal", () => {
+    const a = makeHost("h-A", "Host A", { hostStyle: "chatgpt" });
+    const b = makeHost("h-B", "Host B", { hostStyle: "claude" });
+    multiHostFixture.hostList = [{ hostId: "h-A", name: "Host A" }, { hostId: "h-B", name: "Host B" }];
+    multiHostFixture.hosts = { "h-A": a, "h-B": b };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    const view = render(<PlaygroundMain {...defaultProps} />);
+    fireEvent.change(screen.getByLabelText("draft-h-A"), { target: { value: "old owner draft" } });
+    multiHostFixture.hosts["h-A"] = { ...a, config: { ...a.config, systemPrompt: "New configuration" } };
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(mockLaneDispose).toHaveBeenCalledWith("h-A");
+    expect(screen.getByLabelText("draft-h-A")).toHaveValue("");
+    delete multiHostFixture.hosts["h-B"];
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(mockLaneDispose).toHaveBeenCalledWith("h-B");
+    expect(screen.queryByLabelText("draft-h-B")).not.toBeInTheDocument();
+    mockLaneDispose.mockClear();
+    multiHostFixture.selectedHostIds = [];
+    view.rerender(<PlaygroundMain {...defaultProps} />);
+    expect(mockLaneDispose).toHaveBeenCalledWith("h-A");
   });
 
   it("shows both unavailable clients when neither configuration resolves", () => {
@@ -1969,6 +2334,386 @@ describe("PlaygroundMain — multi-host render path", () => {
     expect(latestBroadcast.text).toBe("hello hosts");
   });
 
+  it.each([
+    { harnesses: ["codex"], cancel: false },
+    { harnesses: ["codex"], cancel: true },
+    { harnesses: ["codex", "claude-code"], cancel: false },
+  ])("gates a shared send with MCPJam previewed ($harnesses, cancel=$cancel)", async ({ harnesses, cancel }) => {
+    setHostedModeForTest(false);
+    const projectId = "convex-shared-id";
+    mockSharedAppState.projects = { default: { sharedProjectId: projectId } };
+    const clients = [
+      makeHost("h-mcpjam", "MCPJam", { harness: null }),
+      makeHost("h-codex", "Codex", { harness: "codex" }),
+      ...(harnesses.length === 2
+        ? [makeHost("h-cc", "Claude Code", {
+            harness: "claude-code",
+            modelId: "anthropic/claude-sonnet-4.5",
+          })]
+        : []),
+    ];
+    multiHostFixture.hosts = Object.fromEntries(clients.map((host) => [host.hostId, host]));
+    multiHostFixture.hostList = clients.map(({ hostId, name }) => ({ hostId, name }));
+    multiHostFixture.selectedHostIds = clients.map(({ hostId }) => hostId);
+    previewedHostFixture.resolve = true;
+    savePreviewedHostId(projectId, "h-mcpjam");
+    localHarnessFixture.requestedTarget = null;
+    autoApproveConsent.availability.mockResolvedValue({
+      ok: true,
+      availability: { preferredVenue: "local", autoApproveAcknowledged: false },
+    });
+    const getInput = () => mockChatInput.mock.calls.at(-1)![0];
+    const broadcasts = () => mockMultiModelPlaygroundCard.mock.calls
+      .map(([props]) => props.broadcastRequest)
+      .filter(Boolean);
+
+    render(<PlaygroundMain {...defaultProps} />);
+    const dialogName = "Run commands without asking?";
+    expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument();
+    await act(async () => getInput().onChange("hello local lanes"));
+    let submit: Promise<unknown> | undefined;
+    await act(async () => {
+      submit = getInput().onSubmit(new Event("submit"));
+    });
+    for (const harness of harnesses) {
+      const dialog = await screen.findByRole("dialog", { name: dialogName });
+      expect(screen.getAllByRole("dialog", { name: dialogName })).toHaveLength(1);
+      expect(dialog).toHaveTextContent(harness === "codex" ? "Codex will run" : "Claude Code will run");
+      expect(broadcasts()).toHaveLength(0);
+      expect(autoApproveConsent.availability).toHaveBeenLastCalledWith(projectId, harness);
+      fireEvent.click(within(dialog).getByRole("button", { name: cancel ? "Cancel" : "Run without asking" }));
+      if (!cancel) {
+        await waitFor(() => expect(autoApproveConsent.acknowledge).toHaveBeenLastCalledWith(projectId, harness));
+        await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      }
+    }
+    await act(async () => { await submit; });
+    expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    if (cancel) {
+      expect(autoApproveConsent.acknowledge).not.toHaveBeenCalled();
+      expect(broadcasts()).toHaveLength(0);
+      expect(getInput().value).toBe("hello local lanes");
+    } else {
+      expect(autoApproveConsent.acknowledge.mock.calls).toEqual(harnesses.map((harness) => [projectId, harness]));
+      expect(broadcasts().at(-1)?.text).toBe("hello local lanes");
+    }
+  });
+
+  it.each([
+    { status: 404, kind: "not-found", shouldSend: true },
+    { status: 503, kind: "unavailable", shouldSend: false },
+  ])("checks shared sends when local availability returns $status", async ({ status, kind, shouldSend }) => {
+    setHostedModeForTest(false);
+    const projectId = "convex-shared-id";
+    mockSharedAppState.projects = { default: { sharedProjectId: projectId } };
+    const clients = [
+      makeHost("h-mcpjam", "MCPJam", { harness: null }),
+      makeHost("h-cc", "Claude Code", {
+        harness: "claude-code",
+        modelId: "anthropic/claude-sonnet-4.5",
+        requireToolApproval: false,
+      }),
+    ];
+    multiHostFixture.hosts = Object.fromEntries(clients.map((host) => [host.hostId, host]));
+    multiHostFixture.hostList = clients.map(({ hostId, name }) => ({ hostId, name }));
+    multiHostFixture.selectedHostIds = clients.map(({ hostId }) => hostId);
+    previewedHostFixture.resolve = true;
+    savePreviewedHostId(projectId, "h-mcpjam");
+    localHarnessFixture.requestedTarget = null;
+    autoApproveConsent.availability.mockResolvedValue({
+      ok: false, status, kind, message: status === 404 ? "Not found" : "Unavailable",
+    });
+    const getInput = () => mockChatInput.mock.calls.at(-1)![0];
+
+    render(<PlaygroundMain {...defaultProps} />);
+    await act(async () => getInput().onChange("hello comparison"));
+    await act(async () => getInput().onSubmit(new Event("submit")));
+
+    expect(autoApproveConsent.availability).toHaveBeenCalledWith(projectId, "claude-code");
+    expect(screen.queryByRole("dialog", { name: "Run commands without asking?" })).not.toBeInTheDocument();
+    expect(autoApproveConsent.acknowledge).not.toHaveBeenCalled();
+    const broadcast = mockMultiModelPlaygroundCard.mock.calls
+      .map(([props]) => props.broadcastRequest)
+      .filter(Boolean)
+      .at(-1);
+    if (shouldSend) {
+      expect(broadcast?.text).toBe("hello comparison");
+    } else {
+      expect(broadcast).toBeUndefined();
+      expect(getInput().value).toBe("hello comparison");
+    }
+  });
+
+  it("auto-runs its prompt as one broadcast to the compare cards", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+    const onAutoRunSent = vi.fn();
+
+    render(
+      <PlaygroundMain
+        {...defaultProps}
+        autoRunInput="What can this server do?"
+        onAutoRunSent={onAutoRunSent}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        mockMultiModelPlaygroundCard.mock.calls.some(
+          ([props]) => props.broadcastRequest,
+        ),
+      ).toBe(true),
+    );
+    expect(onAutoRunSent).not.toHaveBeenCalled();
+    claimLatestBroadcast();
+    expect(onAutoRunSent).toHaveBeenCalledTimes(1);
+    expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    const broadcasts = new Set(
+      mockMultiModelPlaygroundCard.mock.calls
+        .map(([props]) => props.broadcastRequest)
+        .filter(Boolean),
+    );
+    expect([...broadcasts].map((request) => request.text)).toEqual([
+      "What can this server do?",
+    ]);
+  });
+
+  it("drops the compare auto-run when New chat is clicked while its server connects", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+    let release!: () => void;
+    const ensureServersReady = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({
+              readyServerNames: ["test-server"],
+              missingServerNames: [],
+              failedServerNames: [],
+              reauthServerNames: [],
+            });
+        }),
+    );
+    mockSharedAppState.servers["test-server"] = {
+      connectionStatus: "disconnected",
+    };
+    render(
+      <PlaygroundMain
+        {...defaultProps}
+        autoRunInput="What can this server do?"
+        ensureServersReady={ensureServersReady}
+      />,
+    );
+    await waitFor(() => expect(ensureServersReady).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      void usePlaygroundChatHistoryBridgeStore.getState().bridge?.onNewChat();
+    });
+    await act(async () => release());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(
+      mockMultiModelPlaygroundCard.mock.calls.some(
+        ([cardProps]) => cardProps.broadcastRequest,
+      ),
+    ).toBe(false);
+    expect(mockChatInput.mock.calls.at(-1)?.[0].value).toBe("");
+  });
+
+  it("holds the auto-run until every compare card finishes setup", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+    const onAutoRunSent = vi.fn();
+    const props = {
+      ...defaultProps,
+      autoRunInput: "What can this server do?",
+      onAutoRunSent,
+    };
+    cardReadiness.ready = false;
+    try {
+      const view = render(<PlaygroundMain {...props} />);
+      await act(async () => {});
+      expect(onAutoRunSent).not.toHaveBeenCalled();
+
+      cardReadiness.ready = true;
+      view.rerender(<PlaygroundMain {...props} />);
+      await waitFor(() =>
+        expect(
+          mockMultiModelPlaygroundCard.mock.calls.some(
+            ([cardProps]) => cardProps.broadcastRequest,
+          ),
+        ).toBe(true),
+      );
+      claimLatestBroadcast();
+      expect(onAutoRunSent).toHaveBeenCalledTimes(1);
+    } finally {
+      cardReadiness.ready = true;
+    }
+  });
+
+  it("holds the auto-run while sending is blocked, e.g. model settings loading", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+    const props = { ...defaultProps, autoRunInput: "What can this server do?" };
+    mockUseChatSession.submitBlocked = true;
+    try {
+      const view = render(<PlaygroundMain {...props} />);
+      await act(async () => {});
+      const queued = () =>
+        mockMultiModelPlaygroundCard.mock.calls.some(
+          ([cardProps]) => cardProps.broadcastRequest,
+        );
+      expect(queued()).toBe(false);
+
+      mockUseChatSession.submitBlocked = false;
+      view.rerender(<PlaygroundMain {...props} />);
+      await waitFor(() => expect(queued()).toBe(true));
+    } finally {
+      mockUseChatSession.submitBlocked = false;
+    }
+  });
+
+  it("gives each pane its own servers and its picked model", () => {
+    projectServersFixture.byName = new Map([["test-server", "srv-test"]]);
+    const previousModels = mockUseChatSession.availableModels;
+    mockUseChatSession.availableModels = [
+      "openai/gpt-5-mini",
+      "openai/gpt-5.5",
+    ].map((id) => ({ id, name: id, provider: "openai", hosted: true }));
+    try {
+      const pick = {
+        source: "hosted",
+        modelId: "openai/gpt-5.5",
+        fallback: { provider: "none", model: "none" },
+      };
+      const config = {
+        hostStyle: "chatgpt" as const,
+        modelId: "openai/gpt-5-mini",
+      };
+      multiHostFixture.hostList = [
+        { hostId: "h-A", name: "Host A" },
+        { hostId: "h-B", name: "Host B" },
+      ];
+      multiHostFixture.hosts = {
+        "h-A": makeHost("h-A", "Host A", config),
+        "h-B": makeHost("h-B", "Host B", config),
+      };
+      multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+      multiHostFixture.panes = [
+        {
+          paneId: "h-A",
+          target: { kind: "host", hostId: "h-A" },
+          pickedSelection: pick,
+        },
+        {
+          paneId: "h-B",
+          target: { kind: "host", hostId: "h-B" },
+          serverIds: [],
+        },
+      ];
+
+      render(<PlaygroundMain {...defaultProps} />);
+
+      const latest = new Map<string, any>();
+      for (const [props] of mockMultiModelPlaygroundCard.mock.calls) {
+        latest.set(props.compareId, props);
+      }
+      expect(latest.get("h-A")).toMatchObject({
+        model: { id: "openai/gpt-5.5" },
+        selection: pick,
+        modelPicked: true,
+        selectedServers: ["test-server"],
+        hostedContext: { selectedServerIds: ["srv-test"] },
+      });
+      expect(latest.get("h-B")).toMatchObject({
+        model: { id: "openai/gpt-5-mini" },
+        modelPicked: false,
+        selectedServers: [],
+        hostedContext: { selectedServerIds: [] },
+      });
+    } finally {
+      mockUseChatSession.availableModels = previousModels;
+    }
+  });
+
+  it("runs two panes on one client as two cards, each claiming one turn per send", async () => {
+    const hostA = makeHost("h-A", "Host A", { hostStyle: "chatgpt" });
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = { "h-A": hostA };
+    multiHostFixture.selectedHostIds = ["h-A"];
+    multiHostFixture.panes = ["pane-1", "pane-2"].map((paneId) => ({
+      paneId,
+      target: { kind: "host", hostId: "h-A" },
+    }));
+
+    render(<PlaygroundMain {...defaultProps} />);
+
+    const cards = screen.getAllByTestId("multi-host-card");
+    expect(cards.map((card) => card.dataset.compareId)).toEqual([
+      "pane-1",
+      "pane-2",
+    ]);
+    const initialInputProps = mockChatInput.mock.calls.at(-1)![0];
+    await act(async () => {
+      initialInputProps.onChange("hello panes");
+    });
+    await act(async () => {
+      await mockChatInput.mock.calls.at(-1)![0].onSubmit({
+        preventDefault: () => {},
+      } as any);
+    });
+
+    const latest = new Map<string, any>();
+    for (const [props] of mockMultiModelPlaygroundCard.mock.calls) {
+      latest.set(props.compareId, props);
+    }
+    const request = latest.get("pane-1")?.broadcastRequest;
+    expect(request?.text).toBe("hello panes");
+    for (const paneId of ["pane-1", "pane-2"]) {
+      const props = latest.get(paneId);
+      expect(props.hostedContext?.hostId).toBe("h-A");
+      expect(props.claimBroadcastDelivery(request)).toBe(true);
+      expect(props.claimBroadcastDelivery(request)).toBe(false);
+    }
+  });
+
   it("deterministic tool execution in multi-host mode fans out to the visible cards (not the hidden root session)", () => {
     // P1 #2. Pre-fix the deterministic-execution effect branched on
     // `isMultiModelMode`, so in host compare a `pendingExecution` was
@@ -2145,10 +2890,11 @@ describe("PlaygroundMain — multi-host render path", () => {
       inputProps.onMultiModelEnabledChange(true);
     });
 
-    // Multi-host was force-cleared AND the host lineup was collapsed
-    // — those are the two mutations that prevent the limbo state.
+    // Multi-host was force-cleared AND the lineup was collapsed to the lead
+    // alone, environment panes included: the two mutations that prevent the
+    // limbo state.
     expect(mockSetMultiHostEnabled).toHaveBeenCalledWith(false);
-    expect(mockSetSelectedHostIds).toHaveBeenCalledWith([]);
+    expect(mockRestorePanes).toHaveBeenCalledWith([]);
   });
 
   it("falls back to single-pane when multi-host is persisted on but only one host resolves (length>1 gate)", () => {
@@ -2176,6 +2922,18 @@ describe("PlaygroundMain — multi-host render path", () => {
 
 // ── Project Environments — Phase 2 (Playground integration) ────────────────
 describe("PlaygroundMain — environment mode", () => {
+  beforeEach(() => {
+    browserFixture.guest = false;
+    // The lineup and the cards it rendered, which the outer suite's reset
+    // does not cover here.
+    multiHostFixture.panes = undefined;
+    multiHostFixture.selectedHostIds = [];
+    multiHostFixture.hosts = {};
+    environmentPreviewLoading.value = false;
+    mockMultiModelPlaygroundCard.mockClear();
+    mockRestorePanes.mockClear();
+    mockSetMultiHostEnabled.mockClear();
+  });
   const defaultProps = {
     activeProjectId: "default",
     serverName: "test-server",
@@ -2237,6 +2995,35 @@ describe("PlaygroundMain — environment mode", () => {
     expect(capturedChatSessionOptions?.hostedContext?.executionTarget).toBe(
       undefined,
     );
+  });
+
+  it("keeps a stored named setup inactive for a guest with a valid Convex session", () => {
+    selectEnvironment();
+    browserFixture.guest = true;
+    render(<PlaygroundMain {...defaultProps} />);
+    expect(capturedChatSessionOptions?.hostedContext?.executionTarget).toBeUndefined();
+  });
+
+  it("keeps a single chat on the environment when the project saved a comparison", () => {
+    selectEnvironment();
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+
+    render(<PlaygroundMain {...defaultProps} singleChat />);
+
+    expect(screen.queryByTestId("playground-multi-host-grid")).toBeNull();
+    expect(capturedChatSessionOptions?.hostedContext?.executionTarget).toEqual({
+      kind: "environment",
+      environmentId: "env_1",
+    });
   });
 
   it("targets the environment and stops sending a legacy hostId", () => {
@@ -2309,19 +3096,154 @@ describe("PlaygroundMain — environment mode", () => {
     expect(mockChatInput.mock.calls.at(-1)![0].submitDisabled).toBe(true);
   });
 
-  it("exits multi-host comparison when an environment is selected", () => {
-    // An environment names exactly one host; comparison exists to run one turn
-    // against several. Both being true would misreport what ran.
+  function cardProps(compareId: string) {
+    return mockMultiModelPlaygroundCard.mock.calls
+      .map(([props]) => props)
+      .filter((props) => props.compareId === compareId)
+      .at(-1);
+  }
+
+  function compareEnvironmentBeside(clientId: string) {
     selectEnvironment();
-    multiHostFixture.multiHostEnabled = true;
+    // The environment's resolved model, as the preview reports it.
+    environmentPreviewFixture.value = {
+      ...preview,
+      host: { ...preview.host, modelId: "openai/gpt-5-mini" },
+    };
+    localStorage.removeItem("mcp-previewed-environment-id");
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: clientId, name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { modelId: "openai/gpt-5-mini" }),
+      [clientId]: makeHost(clientId, "Host B", { modelId: "openai/gpt-5-mini" }),
+    };
+    multiHostFixture.selectedHostIds = [clientId];
+  }
+
+  it("keeps comparing while the page has an environment, which rests until single chat", () => {
+    selectEnvironment();
     multiHostFixture.hostList = [
       { hostId: "h-A", name: "Host A" },
       { hostId: "h-B", name: "Host B" },
     ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", {}),
+      "h-B": makeHost("h-B", "Host B", {}),
+    };
     multiHostFixture.selectedHostIds = ["h-A", "h-B"];
 
     render(<PlaygroundMain {...defaultProps} />);
 
-    expect(mockSetMultiHostEnabled).toHaveBeenCalledWith(false);
+    expect(mockSetMultiHostEnabled).not.toHaveBeenCalledWith(false);
+    expect(screen.getByTestId("playground-multi-host-grid")).toBeTruthy();
+    // Neither the hidden single chat nor a client pane runs the environment.
+    expect(capturedChatSessionOptions?.hostedContext?.executionTarget).toBe(
+      undefined,
+    );
+    expect(cardProps("h-A")?.hostedContext.executionTarget).toBeUndefined();
+    expect(cardProps("h-B")?.hostedContext.hostId).toBe("h-B");
+  });
+
+  it("runs an environment pane on its environment, beside a client pane on its client", () => {
+    compareEnvironmentBeside("h-B");
+    multiHostFixture.panes = [
+      { paneId: "env_1", target: { kind: "environment", environmentId: "env_1" } },
+      { paneId: "h-B", target: { kind: "host", hostId: "h-B" } },
+    ];
+
+    render(<PlaygroundMain {...defaultProps} />);
+
+    const environment = cardProps("env_1");
+    expect(environment?.hostedContext).toMatchObject({
+      executionTarget: { kind: "environment", environmentId: "env_1" },
+      requiresWebChatApi: true,
+      presentationHostId: "h-A",
+    });
+    // One pointer only, and no narrowing it never asked for.
+    expect(environment?.hostedContext.hostId).toBeUndefined();
+    expect(environment?.hostedContext).not.toHaveProperty(
+      "environmentOverrides",
+    );
+    // An untouched environment pane sends no model of its own.
+    expect(environment?.selection).toBeUndefined();
+    expect(environment?.modelPicked).toBe(false);
+    expect(environment?.inheritedEnvironmentModel).toEqual({
+      modelId: "openai/gpt-5-mini",
+      modelSelection: undefined,
+    });
+    expect(environment?.compareLabel).toBe("Staging");
+
+    const client = cardProps("h-B");
+    expect(client?.hostedContext.hostId).toBe("h-B");
+    expect(client?.hostedContext.executionTarget).toBeUndefined();
+    expect(client?.inheritedEnvironmentModel).toBeUndefined();
+  });
+
+  it("keeps [] and following the environment apart per pane", () => {
+    compareEnvironmentBeside("h-B");
+    multiHostFixture.panes = [
+      {
+        paneId: "env_1",
+        target: { kind: "environment", environmentId: "env_1" },
+        serverIds: [],
+      },
+      {
+        paneId: "env_1~2",
+        target: { kind: "environment", environmentId: "env_1" },
+      },
+    ];
+
+    render(<PlaygroundMain {...defaultProps} />);
+
+    expect(cardProps("env_1")?.hostedContext.environmentOverrides).toEqual({
+      serverIds: [],
+    });
+    expect(cardProps("env_1~2")?.hostedContext).not.toHaveProperty(
+      "environmentOverrides",
+    );
+  });
+
+  it("blocks Send while a saved setup is hidden, and never runs its client instead", () => {
+    compareEnvironmentBeside("h-B");
+    environmentsFlag.value = false;
+    multiHostFixture.panes = [
+      { paneId: "env_1", target: { kind: "environment", environmentId: "env_1" } },
+      { paneId: "h-B", target: { kind: "host", hostId: "h-B" } },
+    ];
+
+    render(<PlaygroundMain {...defaultProps} />);
+
+    expect(cardProps("env_1")).toBeUndefined();
+    expect(
+      screen.getByText("Choose a client in pane settings to continue."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Staging")).toBeNull();
+    expect(mockChatInput.mock.calls.at(-1)![0].submitDisabled).toBe(true);
+    // The client pane beside it still runs its own client.
+    expect(cardProps("h-B")?.hostedContext.hostId).toBe("h-B");
+  });
+
+  it("starts Compare from an environment's chat with that environment in pane 0", () => {
+    selectEnvironment();
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.selectedHostIds = ["h-A"];
+
+    render(<PlaygroundMain {...defaultProps} />);
+    const chip = mockChatInput.mock.calls.at(-1)![0].clientSelector;
+    act(() => chip.onSelectedHostIdsChange(["h-A", "h-B"]));
+
+    expect(mockRestorePanes).toHaveBeenLastCalledWith([
+      { paneId: "env_1", target: { kind: "environment", environmentId: "env_1" } },
+      { paneId: "h-B", target: { kind: "host", hostId: "h-B" } },
+    ]);
+    // The environment moved into the pane; the page no longer runs it.
+    expect(localStorage.getItem("mcp-previewed-environment-id")).not.toContain(
+      "env_1",
+    );
   });
 });

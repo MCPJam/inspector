@@ -1,3 +1,4 @@
+import { createToolInputProgress } from "./tool-input-progress.js";
 /**
  * host-app-bridge.ts — framework-free MCP Apps host bridge surface (SEP-1865)
  *
@@ -62,7 +63,7 @@ import {
   applyToolResultPolicy,
   type ToolResultPolicy,
 } from "./tool-result-policy.js";
-import { isVisibleToModelOnly } from "./tool-visibility.js";
+import { isWidgetToolBlocked } from "./tool-visibility.js";
 import type { AppToolInvocationUpdate } from "./app-tool-invocations.js";
 
 /**
@@ -197,6 +198,8 @@ export type WidgetDebugDirection = "host-to-ui" | "ui-to-host";
  * all-allowed), matching the renderer's `mcpAppsCapabilitiesRef.current`.
  */
 export interface HostBridgeMatrix {
+  /** Independent widget listing policy. Absent profiles retain the read gate. */
+  serverResourcesList?: boolean;
   /** When false, suppress the side-channel `sendToolCancelled` notification. */
   toolCancelled?: boolean;
   /** When false, do not install the view-initiated teardown handler. */
@@ -207,6 +210,12 @@ export interface HostBridgeMatrix {
    * this one shapes the VALUE a live handler returns.
    */
   toolResult?: ToolResultPolicy;
+}
+
+/** Lifecycle of this app request while its owner waits for human input. */
+export interface AppToolRequestContext {
+  signal: AbortSignal;
+  onInputPending(pending: boolean): void;
 }
 
 /**
@@ -231,7 +240,8 @@ export interface HostBridgeCallbacks {
   /** App-initiated `tools/call` dispatcher. Resolves to a CallToolResult. */
   onCallTool?: (
     name: string,
-    args: Record<string, unknown>
+    args: Record<string, unknown>,
+    context?: AppToolRequestContext
   ) => Promise<CallToolReturn>;
   /** App-tool invocation lifecycle updates (running/success/error). */
   onAppToolInvocation?: (update: AppToolInvocationUpdate) => void;
@@ -281,12 +291,13 @@ export interface HostBridgeCallbacks {
 export interface RegisterHostBridgeHandlersOptions {
   /**
    * Resolved host capabilities (vendor-trait surface advertised in
-   * `ui/initialize`). Gating here is advertise = enforce: a handler is only
-   * installed when its capability is true.
+   * `ui/initialize`). Widget listing is a separate behavior in the matrix.
    */
   effectiveHostCapabilities: Omit<McpUiHostCapabilities, "sandbox">;
   /** Read the MCP Apps capabilities matrix at call/registration time. */
   getMatrix?: () => HostBridgeMatrix | null;
+  /** Local host policy, separate from the advertised capabilities. */
+  getBlockModelOnlyCalls?: () => boolean | undefined;
   /** Look up tool metadata by name for the model-only visibility check. */
   getToolMetadata?: (name: string) => Record<string, unknown> | undefined;
   /** Current parent tool-call id (correlates app-tool invocations + teardown). */
@@ -318,13 +329,18 @@ export const RESOURCE_READS_DISABLED_MESSAGE =
  * lifted out of the React renderer so the eval harness shares it verbatim.
  */
 export function registerHostBridgeHandlers(
-  bridge: AppBridge,
+  bridge: AppBridge & {
+    // AppBridge declares connect directly; its inherited transport is hidden by
+    // extensionless vendor declarations under NodeNext module resolution.
+    readonly transport?: Pick<Parameters<AppBridge["connect"]>[0], "send">;
+  },
   options: RegisterHostBridgeHandlersOptions
 ): void {
   const {
     effectiveHostCapabilities,
     getMatrix,
     getToolMetadata,
+    getBlockModelOnlyCalls,
     getToolCallId,
     callbacks,
     onWidgetDebug,
@@ -338,7 +354,7 @@ export function registerHostBridgeHandlers(
     callbacks.onAppInitialized?.(bridge);
   };
 
-  // SEP-1865 bridge handlers are gated by `effectiveHostCapabilities` alone.
+  // Advertised handlers use `effectiveHostCapabilities`. Listing has its own policy.
   // They are a SEPARATE surface from the `window.openai` shim; folding the
   // shim matrix in here would break the advertise = enforce contract.
   if (effectiveHostCapabilities.message) {
@@ -402,7 +418,10 @@ export function registerHostBridgeHandlers(
       if (scheme !== "http:" && scheme !== "https:") {
         return { isError: true };
       }
-      callbacks.onOpenLink?.(url);
+      // A host that advertises `openLinks` but has nothing to open the link
+      // with (the eval run page) must not tell the app it opened.
+      if (!callbacks.onOpenLink) return { isError: true };
+      callbacks.onOpenLink(url);
       return {};
     };
   }
@@ -426,10 +445,9 @@ export function registerHostBridgeHandlers(
         () => {}
       );
     };
-    bridge.oncalltool = async ({ name, arguments: args }, _extra) => {
-      // Model-only tools (visibility: ["model"]) are not callable by apps.
+    bridge.oncalltool = async ({ name, arguments: args, _meta }, extra) => {
       const calledToolMeta = getToolMetadata?.(name);
-      if (isVisibleToModelOnly(calledToolMeta)) {
+      if (isWidgetToolBlocked(calledToolMeta, getBlockModelOnlyCalls?.())) {
         const error = new Error(
           `Tool "${name}" is not callable by apps (visibility: model-only)`
         );
@@ -466,8 +484,36 @@ export function registerHostBridgeHandlers(
         throw error;
       }
 
+      const requestTransport = bridge.transport;
+      const token = _meta?.progressToken;
+      const inputProgress = createToolInputProgress(
+        extra.signal,
+        token === undefined
+          ? undefined
+          : (progress) => {
+              extra.signal.throwIfAborted();
+              // Standard progress is tied to this request's original transport.
+              if (!requestTransport || bridge.transport !== requestTransport)
+                throw new Error("App request transport is no longer connected");
+              return requestTransport.send(
+                {
+                  jsonrpc: "2.0",
+                  method: "notifications/progress",
+                  params: { progressToken: token, progress },
+                },
+                { relatedRequestId: extra.requestId }
+              );
+            },
+        (error) =>
+          onWidgetDebug?.("host-to-ui", "notifications/progress", {
+            error: error instanceof Error ? error.message : String(error),
+          })
+      );
       try {
-        const rawResult = await callbacks.onCallTool(name, invocationInput);
+        const rawResult = await callbacks.onCallTool(name, invocationInput, {
+          signal: extra.signal,
+          onInputPending: inputProgress.setPending,
+        });
         // Shape the result BEFORE recording the invocation, so the
         // inspector's app-tool panel shows what the widget actually
         // received rather than what the server sent. A host that strips
@@ -502,7 +548,20 @@ export function registerHostBridgeHandlers(
         });
         sendToolCancelledIfAllowed(errorText);
         throw error;
+      } finally {
+        inputProgress.dispose();
       }
+    };
+  }
+
+  const allowListing =
+    getMatrix?.()?.serverResourcesList ?? !!effectiveHostCapabilities.serverResources;
+  if (allowListing) {
+    bridge.onlistresources = async (params) => {
+      if (!callbacks.onListResources) {
+        return { resources: [] } as ListResourcesReturn;
+      }
+      return callbacks.onListResources(params);
     };
   }
 
@@ -517,13 +576,6 @@ export function registerHostBridgeHandlers(
       return callbacks.onReadResource(uri);
     };
 
-    bridge.onlistresources = async (params) => {
-      if (!callbacks.onListResources) {
-        return { resources: [] } as ListResourcesReturn;
-      }
-      return callbacks.onListResources(params);
-    };
-
     bridge.onlistresourcetemplates = async (params) => {
       if (!callbacks.onListResourceTemplates) {
         return { resourceTemplates: [] } as ListResourceTemplatesReturn;
@@ -534,10 +586,9 @@ export function registerHostBridgeHandlers(
     // Unhandled, the read would still get -32601 but as "Method not found",
     // which reads like a broken host. Keep the code and name the cause.
     bridge.onreadresource = async () => {
-      throw Object.assign(
-        new Error(RESOURCE_READS_DISABLED_MESSAGE),
-        { code: -32601 }
-      );
+      throw Object.assign(new Error(RESOURCE_READS_DISABLED_MESSAGE), {
+        code: -32601,
+      });
     };
   }
 
@@ -579,8 +630,10 @@ export function registerHostBridgeHandlers(
 
   if (effectiveHostCapabilities.downloadFile) {
     bridge.ondownloadfile = async (params) => {
+      // Nothing to save the file with (the eval run page): say the download
+      // did not happen rather than report a save that never ran.
       if (!callbacks.onDownloadFile) {
-        return {} as DownloadFileReturn;
+        return { isError: true } as DownloadFileReturn;
       }
       return callbacks.onDownloadFile(params);
     };

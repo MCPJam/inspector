@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useEffect, useEffectEvent, useRef, useState, useMemo, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
-import { DirectoryReadinessSection } from "@/components/conformance/directory-readiness/DirectoryReadinessSection";
 import { OAuthPopupBlockedDialog } from "@/components/conformance/OAuthPopupBlockedDialog";
 import { ConformanceAdvice, suiteAdviceGroups } from "./ConformanceAdvice";
+import { scoreWithEvents } from "./score-with-events";
+import { EventsConformanceSection } from "./EventsConformanceSection";
 import { ConformanceVersionNotice } from "./ConformanceVersionNotice";
 import { liveConformanceVersionRefusal } from "./conformance-version-refusal";
+import { SuiteList, sourceVersionOf } from "./conformance-source-version";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { UncheckedAdvice } from "@/components/conformance/UncheckedAdvice";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -19,23 +20,26 @@ import {
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
 import {
+  notApplicableSubtitle,
   OverallScoreCard,
+  onlyUnscoredChecks,
+  unscoredStops,
   SUITE_COPY,
   SuiteRow,
   VerdictBadge,
 } from "./conformance-ui";
 import {
   CatalogList,
-  CheckRow,
-  OAuthStepRow,
   pendingIdSet,
   type CatalogEntry,
 } from "./ConformanceCheckRows";
 import {
-  APPS_CATALOG,
-  OAUTH_CATALOG,
-  TASKS_CATALOG,
+  appsCatalog,
+  oauthCatalog,
   protocolCatalog,
+  shownTasksCatalog,
+  useEventsConformanceEnabled,
+  useTasksUpdateCheckEnabled,
 } from "./conformance-catalogs";
 import {
   ConformanceConnectError,
@@ -43,11 +47,13 @@ import {
   ConformancePreRun,
   ConformanceTabPanel,
   NO_SERVERS_MESSAGE,
-  RUN_LABEL,
   type ConformanceView,
 } from "./ConformancePageChrome";
 import { toast } from "@/lib/toast";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
+import { BackgroundDetailProvider, BackgroundEvents, type BackgroundDetail } from "./BackgroundEvents";
+import type { EventsLaunch } from "@/lib/apis/mcp-conformance-api";
+import type { EventsConformanceInput } from "@/shared/conformance-events-input";
 import {
   useConformanceRun,
   type ConformanceSelection,
@@ -55,6 +61,14 @@ import {
   type SuiteState,
 } from "@/hooks/use-conformance-run";
 import { ConformanceRunHeader } from "./ConformanceRunHeader";
+import { conformanceCiTarget } from "@/components/ci-cd/conformance-run-in-ci";
+import { useConformanceHostedOAuthLogin } from "@/components/ci-cd/use-conformance-hosted-oauth-login";
+import { useConformanceRunCompleted } from "./use-conformance-run-completed";
+import { ShownCheckRows, ShownOAuthStepRows } from "./ConformanceShownRows";
+import {
+  ConformanceRunButton,
+  ConformanceRunRequestContext,
+} from "./conformance-run-request";
 import {
   PersistConformanceRun,
   type ConformancePersistConfig,
@@ -69,9 +83,12 @@ export type {
 function SuiteBadge({
   state,
   notApplicable = false,
+  unscored = false,
 }: {
   state: SuiteState;
   notApplicable?: boolean;
+  /** Its checks finished, and none counts toward the score. */
+  unscored?: boolean;
 }) {
   if (state.status === "running") {
     return <VerdictBadge label="RUNNING" tone="neutral" spinning />;
@@ -92,6 +109,7 @@ function SuiteBadge({
       return <VerdictBadge label="FAILED" tone="danger" />;
     }
     if (state.verdict === "incomplete") {
+      if (unscored) return <VerdictBadge label="UNSCORED" tone="neutral" />;
       return <VerdictBadge label="INCOMPLETE" tone="warning" />;
     }
     return <VerdictBadge label="PASSED" tone="success" />;
@@ -130,6 +148,17 @@ function SuiteSection({
     (state as { waitingForAuth?: boolean }).waitingForAuth,
   );
   const skipped = Boolean((state as { skipped?: boolean }).skipped);
+  // OAuth on a server that answered without a token.
+  const noLogin =
+    unavailable &&
+    (state as { result?: { outcome?: string } }).result?.outcome ===
+      "not-applicable";
+  // Ran, but none of its checks applied to this server.
+  const appliedToNothing =
+    state.status === "done" &&
+    state.verdict === "passed" &&
+    score?.applicable === 0 &&
+    score.notApplicable > 0;
   const autoOpen =
     waitingForAuth ||
     state.status === "error" ||
@@ -140,19 +169,23 @@ function SuiteSection({
     <SuiteRow
       title={title}
       subtitle={
-        unavailable && state.unavailableReason
-          ? state.unavailableReason
-          : description
+        noLogin || appliedToNothing
+          ? notApplicableSubtitle(title, noLogin)
+          : unavailable && state.unavailableReason
+            ? state.unavailableReason
+            : description
       }
       badge={
         <SuiteBadge
           state={state}
-          notApplicable={
-            state.status === "done" &&
-            state.verdict === "passed" &&
-            score?.applicable === 0 &&
-            score.notApplicable > 0
-          }
+          notApplicable={appliedToNothing}
+          unscored={onlyUnscoredChecks(
+            score,
+            unscoredStops(
+              (state as { result?: Parameters<typeof unscoredStops>[0] })
+                .result,
+            ).couldNotRun,
+          )}
         />
       }
       score={
@@ -205,7 +238,16 @@ function SuiteSection({
   );
 }
 
-export function ConformanceContent({
+export function ConformanceContent(props: Parameters<typeof ConformanceBody>[0]) {
+  const launch = props.eventsResult;
+  if (!launch || !("runId" in launch)) return <ConformanceBody {...props} />;
+  return <BackgroundDetailProvider runId={launch.runId}>
+    {detail => <ConformanceBody {...props} background={detail} />}
+  </BackgroundDetailProvider>;
+}
+
+function ConformanceBody({
+  background,
   server,
   persist,
   view,
@@ -222,14 +264,19 @@ export function ConformanceContent({
   onOpenSettings,
   settingsLoading = false,
   onShowHome,
+  backLabel = "Conformance",
+  onRunFrom,
   serverIconUrl,
   autoStart = false,
   onAutoStart,
+  onConnectingChange,
   initialVersionPin,
   initialResolvedProtocolVersion,
   selection,
   runTimeoutSeconds,
   probes,
+  eventsResult,
+  onSaveEventsInput,
 }: {
   server: ServerWithName;
   persist?: ConformancePersistConfig;
@@ -252,13 +299,19 @@ export function ConformanceContent({
   onOpenSettings?: () => void;
   /** The server's logo, when the project or the server provides one. */
   serverIconUrl?: string;
-  /** Return to the server list; the completed run remains in History. */
+  /** Return to where the run started; the completed run remains in History. */
   onShowHome: () => void;
+  /** Names where `onShowHome` goes, on the run's Back button. */
+  backLabel?: string;
+  /** The page's Run was used on this tab: the run's Back returns to it. */
+  onRunFrom?: (view: ConformanceView) => void;
   /** The saved defaults Settings edits have not loaded yet. */
   settingsLoading?: boolean;
   /** Run once on mount: the setup steps just chose this server. */
   autoStart?: boolean;
   onAutoStart?: () => void;
+  /** Whether this run is connecting its server before it starts. */
+  onConnectingChange?: (connecting: boolean) => void;
   initialVersionPin?: ProtocolVersionPin;
   initialResolvedProtocolVersion?: McpProtocolVersion;
   /** What to run, as picked in the setup steps. */
@@ -266,10 +319,15 @@ export function ConformanceContent({
   runTimeoutSeconds?: number;
   /** The tools the checks that must call one may use. */
   probes?: ConformanceProbes;
+  /** Persist non-secret Events conformance inputs alongside other probes. */
+  background?: BackgroundDetail;
+  eventsResult?: EventsLaunch;
+  onSaveEventsInput?: (input: EventsConformanceInput) => void;
 }) {
   // The public score page shares this run state and score calculation.
   const snapshot = useConformanceRun({
     server,
+    taskTarget:persist?.serverId ? {projectId:persist.projectId,serverId:persist.serverId} : undefined,
     initialVersionPin,
     initialResolvedProtocolVersion,
     selection,
@@ -289,12 +347,21 @@ export function ConformanceContent({
     tasksScore,
     oauthScore,
     pooledScore,
-    oauthNotScored,
     oauthUnscored,
     isRunning,
     openAuthorizationWindow,
     skipOAuth,
   } = snapshot;
+
+  const eventsReport = background?.reports.find(row => row.suiteKind === "events");
+  const mixed = !!eventsResult && "runId" in eventsResult;
+  const waiting = mixed && (!background || ["queued","running","awaiting_authorization"].includes(background.status));
+  const localScore = useMemo(() => {
+    if (!eventsResult || "runId" in eventsResult) return pooledScore;
+    return scoreWithEvents(pooledScore, eventsResult);
+  }, [eventsResult, pooledScore]);
+  const combinedScore = background?.outcome ? {...background, outcome: background.outcome} : localScore;
+  useConformanceRunCompleted(isRunning || waiting, localScore);
 
   const protocolChecks = useMemo(
     () => protocolCatalog(snapshot.resolvedProtocolVersion ?? versionPin),
@@ -306,6 +373,7 @@ export function ConformanceContent({
     oauth,
     versionPin,
   );
+  const appsPendingIds = pendingIdSet(apps.result);
   const tasksPendingIds = pendingIdSet(tasks.result);
   // Checks the server refused for credentials. They could not run, so each
   // suite reads INCOMPLETE; one notice above the suites names the next step
@@ -323,7 +391,7 @@ export function ConformanceContent({
     [Array<{ id: string; details?: unknown }> | undefined, Set<string>]
   > = [
     [protocol.result?.checks, protocolPendingIds],
-    [apps.result?.checks, new Set()],
+    [apps.result?.checks, appsPendingIds],
     [tasks.result?.checks, tasksPendingIds],
   ];
   const countScored = (matches: (check: { details?: unknown }) => boolean) =>
@@ -403,20 +471,28 @@ export function ConformanceContent({
   // mounts twice in development) starts nothing: its unmount would cancel the
   // run and reset the suites, leaving a started page with every suite idle.
   // The latest start, so the effect below keys on `autoStart` alone.
-  const autoStartRun = useRef(() => {});
-  useEffect(() => {
-    autoStartRun.current = () => {
-      onAutoStart?.();
-      handleRun();
-    };
+  const autoStartRun = useEffectEvent(() => {
+    onAutoStart?.();
+    handleRun();
   });
   useEffect(() => {
     if (!autoStart) return;
-    const timer = setTimeout(() => autoStartRun.current());
+    const timer = setTimeout(() => autoStartRun());
     return () => clearTimeout(timer);
   }, [autoStart]);
   const isConnecting =
     connect.status === "connecting" || connect.status === "ready";
+  // The page's server list says which card is starting while this connects.
+  // Cleared on unmount too, so a run dropped mid-connect leaves no card stuck.
+  const reportConnecting = useRef(onConnectingChange);
+  useEffect(() => {
+    reportConnecting.current = onConnectingChange;
+  });
+  useEffect(() => {
+    if (!isConnecting) return;
+    reportConnecting.current?.(true);
+    return () => reportConnecting.current?.(false);
+  }, [isConnecting]);
   const hasStarted =
     started ||
     isRunning ||
@@ -439,46 +515,37 @@ export function ConformanceContent({
     ).length,
     total: runSuites.length,
   };
+  if (mixed) {
+    runProgress.total++;
+    if (eventsReport && !["pending","running"].includes(eventsReport.status)) runProgress.done++;
+  }
   // The Overview of a started run shows the run's own header, not the tabs.
   const liveRun = hasStarted && view === "overview";
+  const ciServerId =
+    liveRun && !isRunning && !isConnecting ? persist?.serverId : undefined;
+  const hasSavedHostedOAuthLogin = useConformanceHostedOAuthLogin(
+    server,
+    persist?.projectId,
+    ciServerId,
+  );
 
-  // DELIBERATELY OUTSIDE `runAll` AND THE POOLED SCORE. A hosted readiness
-  // run takes minutes, so joining the shared `isRunning` would hold the Run
-  // button and the protocol-version select hostage for its duration — and
-  // readiness produces lanes and coverage rather than passed/failed checks,
-  // so there is no number to pool. Each section owns its own run control and
-  // recovers a run still in flight when it mounts, so it shows before the
-  // suites have run, too.
-  //
-  // Behind `mcpjam-directory-readiness` again while directory submissions are
-  // a later phase: the page ships protocol conformance first. `=== true`, so
-  // a missing flag (or one PostHog has not hydrated yet) keeps them hidden
-  // rather than flashing them for users the flag excludes.
-  const directoryReadinessEnabled =
-    useFeatureFlagEnabled("mcpjam-directory-readiness") === true;
-  const readiness = directoryReadinessEnabled ? (
-    <div className="space-y-4">
-      <DirectoryReadinessSection publisher="claude" server={server} />
-      <DirectoryReadinessSection publisher="openai" server={server} />
-      <DirectoryReadinessSection publisher="muse" server={server} />
-    </div>
-  ) : null;
+  const tasksUpdateCheck = useTasksUpdateCheckEnabled();
+  const eventsConformanceEnabled = useEventsConformanceEnabled();
 
+  const runRequest = {
+    run: () => {
+      // Not Run again: this one is on the page's tabs, so Back returns there.
+      onRunFrom?.(view);
+      (onRequestRun ?? handleRun)();
+    },
+    disabled: isRunning || isConnecting || runDisabled,
+  };
   const runButton = (
-    <Button
-      size="sm"
-      onClick={onRequestRun ?? handleRun}
-      disabled={isRunning || isConnecting || runDisabled}
-    >
-      {isRunning || isConnecting ? (
-        <>
-          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-          {isConnecting ? "Connecting..." : "Running..."}
-        </>
-      ) : (
-        RUN_LABEL
-      )}
-    </Button>
+    <ConformanceRunButton
+      request={runRequest}
+      running={isRunning}
+      connecting={isConnecting}
+    />
   );
   // `!isConnected` hides the alert in the render before the effect above
   // resets the failure.
@@ -496,6 +563,7 @@ export function ConformanceContent({
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {persist ? (
         <PersistConformanceRun
+          backgroundRunId={eventsResult && "runId" in eventsResult ? eventsResult.runId : undefined}
           persist={persist}
           server={server}
           snapshot={snapshot}
@@ -506,17 +574,32 @@ export function ConformanceContent({
         <ConformanceRunHeader
           serverName={server.name}
           startedAt={startedAt}
+          backLabel={backLabel}
           onBack={onShowHome}
-          busy={isRunning || isConnecting}
+          busy={isRunning || isConnecting || waiting}
           isConnecting={isConnecting}
           showHistory={showHistory}
-          onShowHistory={() => onViewChange("history")}
           onOpenSettings={onOpenSettings}
           settingsLoading={settingsLoading}
           showShare={Boolean(persist)}
           savedRunId={savedRunId}
+          // A server the project doesn't have is saved as an external target
+          // with no name, and the card and post are public: no name here either.
+          shareServerName={persist?.serverId ? server.name : undefined}
           onRunAgain={onRunAgain ? () => onRunAgain(versionPin) : handleRun}
           runDisabled={runDisabled}
+          ciTarget={
+            ciServerId
+              ? conformanceCiTarget(
+                  server,
+                  Object.entries({ protocol, apps, tasks, oauth })
+                    .filter(([, suite]) => !suite.notSelected)
+                    .map(([kind]) => kind),
+                  snapshot.resolvedProtocolVersion,
+                  hasSavedHostedOAuthLogin,
+                )
+              : null
+          }
         />
       ) : (
         <ConformanceHeader
@@ -534,8 +617,10 @@ export function ConformanceContent({
 
       <ConformanceTabPanel view={view}>
         {view === "history" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-            {history}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-8 py-6">
+            <ConformanceRunRequestContext.Provider value={runRequest}>
+              {history}
+            </ConformanceRunRequestContext.Provider>
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-8 pt-6 pb-8">
@@ -544,24 +629,69 @@ export function ConformanceContent({
               (home ?? <ConformancePreRun runButton={runButton} />)
             ) : (
               <div>
+                {/* Mounted with the run and filled when sign-in is needed: a
+                    live region that arrives with its text already in it is not
+                    announced by every screen reader. */}
+                <p
+                  role="status"
+                  className="sr-only"
+                  data-testid="conformance-oauth-announcement"
+                >
+                  {oauth.waitingForAuth
+                    ? "This run is waiting for you to sign in."
+                    : ""}
+                </p>
+                {oauth.waitingForAuth && !oauth.popupBlocked ? (
+                  // At the top of the run, and pinned there while it scrolls:
+                  // the run cannot finish until someone signs in, and inside
+                  // the OAuth suite at the end of the page this read as a run
+                  // that never stops loading. A blocked window gets the
+                  // OAuthPopupBlockedDialog instead, with the same choices.
+                  <div
+                    data-testid="conformance-oauth-prompt"
+                    className="sticky top-0 z-10 mb-3 space-y-2 rounded-lg border border-border bg-popover px-4 py-3 text-sm shadow-sm"
+                  >
+                    <div className="flex items-center gap-2 text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Waiting for browser authorization...
+                    </div>
+                    {/* Always offer a way forward: a sign-in window closed
+                        early used to leave the spinner alone until the
+                        session expired. */}
+                    <div className="flex gap-2">
+                      {oauth.authorizationUrl ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={openAuthorizationWindow}
+                        >
+                          Open sign-in page
+                        </Button>
+                      ) : null}
+                      <Button size="sm" variant="ghost" onClick={skipOAuth}>
+                        Skip OAuth
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
                 <ConformanceVersionNotice
                   refusal={versionRefusal}
                   serverName={server.name}
                 />
                 <OverallScoreCard
-                  score={pooledScore}
+                  score={combinedScore}
                   serverName={server.name}
                   version={
-                    pooledScore?.protocolVersion ??
+                    localScore?.protocolVersion ??
                     snapshot.resolvedProtocolVersion ??
                     (versionPin === "auto" ? "Auto" : versionPin)
                   }
-                  isRunning={isRunning}
+                  isRunning={isRunning || waiting}
                   progress={runProgress}
                   serverIconUrl={serverIconUrl}
-                  oauthNotScored={oauthNotScored}
                   blockedBySignIn={blockedBySignIn}
                   timedOut={timedOut}
+                  unscoredStopped={unscoredStops(protocol.result, tasks.result)}
                 />
 
                 {waitingOnAuthorization > 0 && (
@@ -587,7 +717,7 @@ export function ConformanceContent({
                   groups={suiteAdviceGroups({ protocol, apps, tasks, oauth })}
                 />
 
-                <div className="mt-3 overflow-hidden rounded-lg border border-border bg-popover">
+                <SuiteList version={sourceVersionOf(snapshot, versionPin)}>
                   <SuiteSection
                     key={`${runVersion}-protocol`}
                     title={SUITE_COPY.protocol.title}
@@ -604,13 +734,11 @@ export function ConformanceContent({
                   >
                     {protocol.result ? (
                       <div>
-                        {protocol.result.checks.map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                            pending={protocolPendingIds.has(check.id)}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={protocol.result.checks}
+                          runVersion={runVersion}
+                          pendingIds={protocolPendingIds}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -621,17 +749,16 @@ export function ConformanceContent({
                     description={SUITE_COPY.apps.description}
                     state={apps}
                     score={appsScore}
-                    catalog={APPS_CATALOG}
+                    catalog={appsCatalog()}
                     hasResult={Boolean(apps.result)}
                   >
                     {apps.result ? (
                       <div>
-                        {apps.result.checks.map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={apps.result.checks}
+                          runVersion={runVersion}
+                          pendingIds={appsPendingIds}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -642,7 +769,7 @@ export function ConformanceContent({
                     description={SUITE_COPY.tasks.description}
                     state={tasks}
                     score={tasksScore}
-                    catalog={TASKS_CATALOG}
+                    catalog={shownTasksCatalog(tasksUpdateCheck)}
                     hasResult={Boolean(tasks.result)}
                   >
                     {tasks.result ? (
@@ -650,13 +777,11 @@ export function ConformanceContent({
                         <UncheckedAdvice
                           unchecked={tasks.result.uncheckedAdvice}
                         />
-                        {tasks.result.checks.map((check) => (
-                          <CheckRow
-                            key={`${runVersion}-${check.id}`}
-                            check={check}
-                            pending={tasksPendingIds.has(check.id)}
-                          />
-                        ))}
+                        <ShownCheckRows
+                          checks={tasks.result.checks}
+                          runVersion={runVersion}
+                          pendingIds={tasksPendingIds}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
@@ -667,62 +792,55 @@ export function ConformanceContent({
                     description={SUITE_COPY.oauth.description}
                     state={oauth}
                     score={oauthScore}
-                    catalog={OAUTH_CATALOG}
+                    catalog={oauthCatalog()}
                     catalogNote="The authorization flow steps are recorded as the run proceeds."
                     hasResult={
                       Boolean(oauth.result) || Boolean(oauth.waitingForAuth)
                     }
                   >
                     {oauth.waitingForAuth ? (
-                      // Always offer a way forward: a blocked popup used to
-                      // leave this spinner alone until the session expired.
-                      <div className="space-y-2 px-1 py-3 text-sm">
-                        <div className="flex items-center gap-2 text-muted-foreground">
-                          {oauth.popupBlocked ? (
-                            <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
-                          ) : (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          )}
-                          {oauth.popupBlocked
-                            ? "Your browser blocked the sign-in window. Allow pop-ups for this site, or open the sign-in page."
-                            : "Waiting for browser authorization..."}
-                        </div>
-                        <div className="flex gap-2">
-                          {oauth.authorizationUrl ? (
-                            <Button
-                              size="sm"
-                              variant={
-                                oauth.popupBlocked ? "default" : "outline"
-                              }
-                              onClick={openAuthorizationWindow}
-                            >
-                              Open sign-in page
-                            </Button>
-                          ) : null}
-                          <Button size="sm" variant="ghost" onClick={skipOAuth}>
-                            Skip OAuth
-                          </Button>
-                        </div>
+                      // The sign-in prompt itself sits at the top of the run.
+                      // A blocked popup is not loading: a spinner here would
+                      // read as a run that never finishes.
+                      <div className="flex items-center gap-2 py-3 pl-7 text-sm text-muted-foreground">
+                        {oauth.popupBlocked ? (
+                          <AlertTriangle
+                            className="h-3.5 w-3.5 text-amber-500"
+                            data-testid="conformance-oauth-suite-blocked"
+                          />
+                        ) : (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        )}
+                        Waiting for sign-in. Use the prompt at the top of the
+                        run.
                       </div>
                     ) : oauth.result ? (
                       <div>
-                        {oauth.result.steps.map((step) => (
-                          <OAuthStepRow
-                            key={`${runVersion}-${step.step}`}
-                            step={step}
-                            pending={oauthUnscored.includes(step.step)}
-                          />
-                        ))}
+                        <ShownOAuthStepRows
+                          steps={oauth.result.steps}
+                          runVersion={runVersion}
+                          unscored={oauthUnscored}
+                        />
                       </div>
                     ) : null}
                   </SuiteSection>
-                </div>
+
+                  {eventsConformanceEnabled && (eventsResult && "runId" in eventsResult ? (
+                    <BackgroundEvents runId={eventsResult.runId} detail={background} />
+                  ) : (
+                    <EventsConformanceSection
+                      key={server.name}
+                      server={server}
+                      persist={persist}
+                      savedInput={probes?.eventsInput}
+                      initialResult={eventsResult}
+                      protocolVersion={snapshot.resolvedProtocolVersion ?? (versionPin === "auto" ? undefined : versionPin)}
+                      onSaveInput={onSaveEventsInput}
+                    />
+                  ))}
+                </SuiteList>
               </div>
             )}
-
-            {/* The same slot before and after the first run, so starting it
-                keeps the sections mounted and their selections intact. */}
-            {readiness ? <div className="mt-6">{readiness}</div> : null}
           </div>
         )}
       </ConformanceTabPanel>

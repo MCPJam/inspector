@@ -225,10 +225,35 @@ describe("swarm-agent fetchPinnedSkill — wire contract", () => {
     expect(parsed.searchParams.get("targetId")).toBe("environment:env&1");
     expect(parsed.searchParams.get("contentHash")).toBe("h 1+2");
     expect(parsed.searchParams.get("runId")).toBe("run-1");
+    // Not a captured server skill: no server or URI, as an older backend expects.
+    expect(parsed.searchParams.has("serverId")).toBe(false);
+    expect(parsed.searchParams.has("skillUri")).toBe(false);
     expect((init as RequestInit).method).toBe("GET");
     expect(
       new Headers((init as RequestInit).headers).get("Authorization")
     ).toBe("Bearer bearer-token");
+  });
+
+  it("names a captured server skill's pin by its server and URI as well", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(okSkill("h1")), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    await fetchPinnedSkill(CONVEX_HTTP_URL, "b", {
+      projectId: "p",
+      runId: "r",
+      targetId: "t",
+      contentHash: "h1",
+      serverSkill: { serverId: "srv_docs", skillUri: "skill://docs/search" },
+    });
+
+    const parsed = new URL(String(fetchMock.mock.calls[0]![0]));
+    expect(parsed.searchParams.get("contentHash")).toBe("h1");
+    expect(parsed.searchParams.get("serverId")).toBe("srv_docs");
+    expect(parsed.searchParams.get("skillUri")).toBe("skill://docs/search");
   });
 
   it("surfaces a 404 as SwarmAgentError with status 404 (non-retryable downstream)", async () => {
@@ -314,6 +339,62 @@ describe("swarm-agent reportAttempt — targetId echo", () => {
       (fetchMock.mock.calls[1]![1] as RequestInit).body as string
     );
     expect("targetId" in withoutTarget).toBe(false);
+  });
+});
+
+describe("swarm-agent attempt recovery — wire contract", () => {
+  const fetchMock = vi.fn();
+  const recovery = {
+    version: 1 as const,
+    reason: "budget_reached" as const,
+    action: "raise_budget" as const,
+    actor: "owner_or_admin" as const,
+    url: "https://app.mcpjam.com/organizations/org_paid/budget",
+  };
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () =>
+      Response.json({ ok: true, applied: true })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const bodyOf = (call: number) =>
+    JSON.parse(fetchMock.mock.calls[call]![1].body);
+
+  it("sends a terminal's recovery on the attempt and on finalize-pending", async () => {
+    await reportAttempt(CONVEX_HTTP_URL, "b", {
+      projectId: "p",
+      runId: "r",
+      hostId: "h",
+      sessionIdx: 0,
+      status: "rate_limited",
+      errorCode: "spend_cap_exceeded",
+      recovery,
+    });
+    await finalizePendingAttempts(CONVEX_HTTP_URL, "b", {
+      projectId: "p",
+      runId: "r",
+      terminalStatus: "rate_limited",
+      errorCode: "spend_cap_exceeded",
+      recovery,
+    });
+
+    expect(bodyOf(0).recovery).toEqual(recovery);
+    expect(bodyOf(1).recovery).toEqual(recovery);
+  });
+
+  it("sends no recovery when the terminal has none", async () => {
+    await reportAttempt(CONVEX_HTTP_URL, "b", {
+      projectId: "p",
+      runId: "r",
+      hostId: "h",
+      sessionIdx: 0,
+      status: "failed",
+      errorCode: "session_failed",
+    });
+    expect(bodyOf(0)).not.toHaveProperty("recovery");
   });
 });
 

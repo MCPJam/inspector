@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   alive: false,
   resumed: 0,
   executions: 0,
+  observe: undefined as ((body: Buffer) => void) | undefined,
   teardown: vi.fn(),
   hold: vi.fn(),
   create: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock("@ai-sdk/harness/agent", async (original) => ({
       };
     }
     async stream() {
+      state.observe?.(Buffer.from('{"tools":[{"name":"before"}]}'));
       return {
         fullStream: (async function* () {
           yield {
@@ -74,6 +76,7 @@ vi.mock("@ai-sdk/harness/agent", async (original) => ({
       toolApprovalContinuations: { approved: boolean }[];
     }) {
       state.resumed++;
+      state.observe?.(Buffer.from('{"tools":[{"name":"after"}]}'));
       if (options.toolApprovalContinuations[0]?.approved) state.executions++;
       return {
         fullStream: (async function* () {
@@ -89,12 +92,12 @@ vi.mock("../local/pack-bootstrap.js", () => ({
 }));
 vi.mock("../runtime-skills.js", async (original) => ({
   ...(await original<typeof import("../runtime-skills.js")>()),
-  frontmatterSafeSkills: (skills: unknown) => skills,
   skillsFingerprint: () => "empty",
   fetchRuntimeSkills: async () => ({ ok: true, skills: [] }),
   fetchRuntimeSkillFiles: async () => ({ ok: true, files: [] }),
 }));
 vi.mock("../preseed-adapter-skills.js", () => ({
+  clearAdapterSkills: async () => {},
   handOffLegacySkillDirs: async () => {},
   preseedAdapterSkills: async () => {},
 }));
@@ -123,10 +126,12 @@ vi.mock("../harness-session-state.js", async (original) => ({
   releaseHarnessSessionState: async () => {},
 }));
 vi.mock("../harness-model-broker.js", () => ({
+  revokeHarnessModelBroker: async () => {},
+}));
+vi.mock("../harness-box-reservation.js", () => ({
   reserveHarnessBox: async () => ({ ok: true }),
   renewHarnessBoxReservation: async () => ({ ok: true }),
   releaseHarnessBoxReservation: async () => ({ ok: true }),
-  revokeHarnessModelBroker: async () => {},
 }));
 vi.mock("../local/evidence.js", () => ({
   localHarnessEvidence: async () => ({
@@ -169,11 +174,14 @@ vi.mock("../local/local-turn.js", () => ({
     return {
       ok: true,
       prepared: {
+        observeClaude: (observe: (body: Buffer) => void) => {
+          state.observe = observe;
+        },
         plan: { runtime: { runtimeId: "runtime-1" } },
         sandbox: {},
         auth: {},
         sandboxWorkDir: "project",
-        skillsBaseDir: "/local/home/.claude/skills",
+        homeDir: "/local/home",
         permissionMode: "allow-reads",
         sessionStateExists: true,
         teardown: () => endLocalHarnessSession(args.sessionId),
@@ -236,7 +244,7 @@ async function request(input = options()) {
   return result.response.text();
 }
 
-async function answer(approved: boolean) {
+async function answer(approved: boolean, overrides: Partial<MCPJamHandlerOptions> = {}) {
   const messages = await convertToModelMessages([
     {
       id: "assistant-1",
@@ -254,7 +262,7 @@ async function answer(approved: boolean) {
       ],
     },
   ]);
-  return request(options({ messages }));
+  return request(options({ messages, ...overrides }));
 }
 
 beforeEach(() => {
@@ -263,6 +271,7 @@ beforeEach(() => {
   state.alive = false;
   state.resumed = 0;
   state.executions = 0;
+  state.observe = undefined;
   resetApprovalParkForTests();
   resetLocalHarnessRegistryForTests();
   vi.stubEnv("MCPJAM_HARNESS_BROKER_DELIVERY", "true");
@@ -275,6 +284,25 @@ afterEach(() => {
 });
 
 describe("Claude approval through the turn runner's pause and teardown", () => {
+  it("binds a new collector on approval without carrying the paused list", async () => {
+    const save = vi.fn(async (_messages: unknown, _trace: unknown) => ({
+      outcome: "saved" as const,
+    }));
+    const owner = { isGuest: false, onConversationComplete: save };
+    expect(await request(options(owner))).toContain("data-claudeInventory");
+    const paused = state.observe;
+    expect(await answer(true, owner)).toContain("data-claudeInventory");
+    expect(state.observe).not.toBe(paused);
+    expect(save.mock.calls.map(([, trace]) => trace)).toMatchObject(
+      ["before", "after"].map((name) => ({
+        claudeInventory: {
+          source: "local",
+          attempts: [{ entries: [["inline", name]] }],
+        },
+      })),
+    );
+  });
+
   it.each([true, false])(
     "reattaches across requests for approved=%s",
     async (approved) => {
@@ -298,6 +326,26 @@ describe("Claude approval through the turn runner's pause and teardown", () => {
       expect(state.resumed).toBe(1);
     },
   );
+  it("saves the paused turn with its route receipt and withholds the commit", async () => {
+    const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const }));
+    const responseBody = await request(options({ onConversationComplete }));
+    expect(responseBody).toContain("tool-approval-request");
+    expect(onConversationComplete).toHaveBeenCalledOnce();
+    const [, trace, commit] = onConversationComplete.mock.calls[0] as unknown as [
+      unknown,
+      { harnessMcpAtTurn?: Record<string, unknown> },
+      unknown,
+    ];
+    expect(trace.harnessMcpAtTurn).toMatchObject({
+      version: 1,
+      upstream: "mcpjam",
+      delivery: "mcp-endpoint",
+      reasons: expect.arrayContaining(["no servers selected"]),
+    });
+    // No servers were selected, so no connection can vouch for a handshake.
+    expect(trace.harnessMcpAtTurn).not.toHaveProperty("profile");
+    expect(commit).toBeUndefined();
+  });
   it("survives reload reads then resumes the same pending approval", async () => {
     await request();
     for (let i = 0; i < 2; i++)

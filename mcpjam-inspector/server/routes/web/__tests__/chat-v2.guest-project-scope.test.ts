@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { HOSTED_MODE } from "../../../config.js";
 
 /**
  * MJ-013 on the route the finding names, `POST /api/web/chat-v2`.
@@ -330,7 +331,11 @@ describe.each([true])(
         ],
       ]);
       expect(handleMCPJamFreeChatModelMock).toHaveBeenCalledWith(
-        expect.objectContaining({ projectId: "guest-project-1" }),
+        expect.objectContaining({
+          projectId: "guest-project-1",
+          isGuest: true,
+          hostedMode: HOSTED_MODE,
+        }),
       );
     });
 
@@ -374,7 +379,14 @@ describe.each([true])(
         [
           AUTHORIZE_PROJECT_URL,
           expect.objectContaining({
-            body: JSON.stringify({ projectId: "project-1" }),
+            body: JSON.stringify({
+              projectId: "project-1",
+              chatPreparation: {
+                projectId: "project-1",
+                serverOverrideIds: [],
+                runtimeVenue: "local",
+              },
+            }),
           }),
         ],
       ]);
@@ -410,7 +422,14 @@ describe.each([true])(
         [
           AUTHORIZE_PROJECT_URL,
           expect.objectContaining({
-            body: JSON.stringify({ projectId: FOREIGN_PROJECT_ID }),
+            body: JSON.stringify({
+              projectId: FOREIGN_PROJECT_ID,
+              chatPreparation: {
+                projectId: FOREIGN_PROJECT_ID,
+                serverOverrideIds: [],
+                runtimeVenue: "local",
+              },
+            }),
           }),
         ],
       ]);

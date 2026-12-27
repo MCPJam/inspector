@@ -16,6 +16,7 @@ import {
 import {
   expectedTurnTraceSpanCount,
   hydrateTurnTraceSpans,
+  SAVED_CONVERSATION_LOAD_ERROR,
   SPAN_LOAD_FAILURE,
   turnTraceWallClockRange,
 } from "@/components/evals/turn-trace-spans";
@@ -29,6 +30,9 @@ export type SessionPluginVersion = {
   name: string;
   bundleHash: string;
 };
+
+const SAVED_CONVERSATION_EMPTY_ERROR =
+  "Couldn't read this saved conversation because it has no messages. Open another conversation instead.";
 
 function extractMessages(data: unknown): unknown[] | null {
   if (Array.isArray(data)) return data;
@@ -153,7 +157,7 @@ export function usePersistedSessionTrace(threadId: string | null): {
         const extracted = extractMessages(data);
         if (!extracted) {
           setMessages(null);
-          setError("Transcript blob had no messages");
+          setError(SAVED_CONVERSATION_EMPTY_ERROR);
           return;
         }
         setMessages(extracted);
@@ -161,10 +165,9 @@ export function usePersistedSessionTrace(threadId: string | null): {
       } catch (err) {
         if (!active) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
+        console.error("Failed to load saved conversation messages:", err);
         setMessages(null);
-        setError(
-          err instanceof Error ? err.message : "Failed to load transcript",
-        );
+        setError(SAVED_CONVERSATION_LOAD_ERROR);
       } finally {
         if (active) setLoadingMessages(false);
       }

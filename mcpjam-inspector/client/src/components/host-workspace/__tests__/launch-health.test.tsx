@@ -1,4 +1,5 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook as renderHookBare } from "@testing-library/react";
+import { withPageServices } from "@/test/page-services";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useThreadAppWorkspace } from "../ThreadAppPanel";
@@ -11,7 +12,13 @@ const f = vi.hoisted(() => ({
   close: vi.fn(),
   track: vi.fn(),
 }));
-vi.mock("@/lib/analytics", () => ({ track: f.track }));
+// The page's telemetry sink records each launch.
+const renderHook = <T,>(hook: () => T) =>
+  renderHookBare(hook, {
+    wrapper: withPageServices({
+      telemetry: { track: (...args) => f.track(...args) },
+    }),
+  });
 vi.mock("../thread-app-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../thread-app-api")>()),
   createThreadAppApi: () => ({ ...f }),
@@ -106,6 +113,25 @@ describe("App launch health", () => {
     expect(outcomes().map((outcome) => outcome.failure_stage)).toEqual([
       "execution",
     ]);
+  });
+
+  it("keeps an opening failure's outcome across a successful retry", async () => {
+    f.open.mockRejectedValueOnce(new ThreadAppError("INSTANCE_UNAVAILABLE"))
+      .mockResolvedValue(handle);
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => { await result.current.launch(servers[0], declaration); });
+    await act(async () => { await result.current.launch(servers[0], declaration); });
+    act(() => result.current.appPorts!.renderOutcome!(result.current.apps[0].key, "ready"));
+    expect(outcomes().map((outcome) => outcome.failure_stage)).toEqual(["execution"]);
+  });
+
+  it("counts a new opening failure after the failed App was explicitly closed", async () => {
+    f.open.mockRejectedValue(new ThreadAppError("INSTANCE_UNAVAILABLE"));
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await act(async () => { await result.current.launch(servers[0], declaration); });
+    await act(async () => { await result.current.close(result.current.apps[0]); });
+    await act(async () => { await result.current.launch(servers[0], declaration); });
+    expect(outcomes().map((outcome) => outcome.failure_stage)).toEqual(["execution", "execution"]);
   });
 
   it("counts a render failure, and leaves denials and deliberate closes out", async () => {

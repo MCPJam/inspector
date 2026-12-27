@@ -7,7 +7,7 @@
  * - Device/display mode controls at bottom
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, type ReactNode } from "react";
 import { PlaygroundAuthChallengeCards } from "@/components/auth-challenge/PlaygroundAuthChallengeCards";
 import type { Tool } from "@modelcontextprotocol/client";
 import { useAppToolRun } from "@/components/playground/use-app-tool-run";
@@ -61,10 +61,8 @@ interface PlaygroundLeftProps {
    * `false` because the logger lives in the right rail.
    */
   showLogger?: boolean;
-  /** Harness native built-in tools (display-only). Present for harness hosts. */
+  /** Static harness tool reference. Present for harness hosts. */
   builtinTools?: HarnessBuiltinToolInfo[];
-  /** True when the previewed host runs its harness on THIS machine. */
-  builtinToolsRunLocally?: boolean;
   /**
    * The agent browser's tools, when the previewed host attaches one. This is
    * the pane a browser-only host lands in — no MCP servers, so without it the
@@ -76,6 +74,7 @@ interface PlaygroundLeftProps {
   hasConnectedServer?: boolean;
   /** Connect a server from the empty state without leaving the surface. */
   onAddServerRequested?: () => void;
+  connectServerControl?: ReactNode;
 }
 
 export function PlaygroundLeft({
@@ -99,11 +98,11 @@ export function PlaygroundLeft({
   onClose,
   showLogger = true,
   builtinTools = [],
-  builtinToolsRunLocally = false,
   browserTools,
   previewedHarnessId,
   hasConnectedServer = true,
   onAddServerRequested,
+  connectServerControl,
 }: PlaygroundLeftProps) {
   const [isListExpanded, setIsListExpanded] = useState(!selectedToolName);
   const [activeTab, setActiveTab] = useState<"tools" | "saved">("tools");
@@ -231,9 +230,8 @@ export function PlaygroundLeft({
     if (e.key !== "Enter" || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    const tag = target.tagName;
-    // Avoid firing while typing in multiline fields
-    if (tag === "TEXTAREA") return;
+    // Buttons and multiline fields keep their native Enter action.
+    if (target.closest("button, textarea")) return;
     if (
       !hasSelection ||
       isExecuting ||
@@ -276,7 +274,6 @@ export function PlaygroundLeft({
           onSelectTool={handleToolListSelect}
           onCollapseList={() => setIsListExpanded(false)}
           builtinTools={builtinTools}
-          builtinToolsRunLocally={builtinToolsRunLocally}
           {...(browserTools ? { browserTools } : {})}
           selectedBuiltinKey={isListExpanded ? null : builtin.selectedKey}
           onSelectBuiltin={handleSelectBuiltin}
@@ -284,6 +281,7 @@ export function PlaygroundLeft({
           onSelectBrowser={handleSelectBrowser}
           hasConnectedServer={hasConnectedServer}
           onAddServerRequested={onAddServerRequested}
+          connectServerControl={connectServerControl}
         />
       ) : app.detailProps ? (
         <BuiltinToolDetailView

@@ -10,11 +10,14 @@ import {
   parseViewportPolicy,
   type SessionViewportPolicy,
 } from "../../../../shared/browser-viewport";
+import { BROWSERD_PUBLIC_NETWORK_FEATURE } from "../protocol";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 
+import { desktopVerifier, type Credential } from "./desktop-pass";
+
 export interface BrowserdConfig {
-  token: string;
+  token: Credential;
   port: number;
   host: string;
   userDataDir: string;
@@ -105,6 +108,20 @@ export interface BrowserdConfig {
   startedBy: "prelaunch" | "inspector";
   /** One-shot profile archive to unpack before launching Chromium. */
   profileArchivePath?: string;
+  /**
+   * Empty `userDataDir` before launch (an archive, if any, then fills it), so
+   * nothing an earlier boot on this box left behind reaches this browser.
+   */
+  freshProfile: boolean;
+  /** Only for a volume externally fenced to one Linux writer. */
+  singleWriter?: boolean;
+  /**
+   * `public`: the browser reaches public internet addresses only, through the
+   * egress proxy (`public-network.ts`), and the daemon announces it. Only the
+   * exact string opts in; a caller that needs it checks the announcement, so
+   * a misspelled value fails there rather than here.
+   */
+  networkPolicy: "public" | "open";
 }
 
 /**
@@ -126,9 +143,9 @@ const DEFAULT_ON_FEATURES = [
   "scrollableMarkers",
 ] as const satisfies ReadonlyArray<keyof BrowserdFeatures>;
 
-const OPT_IN_FEATURES = [
-  "keystrokeTyping",
-] as const satisfies ReadonlyArray<keyof BrowserdFeatures>;
+const OPT_IN_FEATURES = ["keystrokeTyping"] as const satisfies ReadonlyArray<
+  keyof BrowserdFeatures
+>;
 
 function namedIn(raw: string | undefined): Set<string> {
   return new Set(
@@ -184,8 +201,11 @@ export function readBrowserdConfig(
    */
   mintToken: (path: string) => string = defaultMintToken,
 ): BrowserdConfig {
-  const supplied = env.MCPJAM_BROWSERD_TOKEN ?? "";
-  const tokenFile = env.MCPJAM_BROWSERD_TOKEN_FILE?.trim() || undefined;
+  const verifier = desktopVerifier(env);
+  const supplied = verifier ? "" : (env.MCPJAM_BROWSERD_TOKEN ?? "");
+  const tokenFile = verifier
+    ? undefined
+    : env.MCPJAM_BROWSERD_TOKEN_FILE?.trim() || undefined;
   // A token FILE is the prelaunch path: the box started this daemon and there
   // was no inspector to hand it a secret. Minting one here is not a weakening
   // of the rule below — it is still 32 random bytes, and it still never
@@ -193,7 +213,7 @@ export function readBrowserdConfig(
   // the team's own key.
   const token =
     supplied.length > 0 ? supplied : tokenFile ? mintToken(tokenFile) : "";
-  if (token.length === 0) {
+  if (!verifier && token.length === 0) {
     throw new Error(
       "MCPJAM_BROWSERD_TOKEN is required — refusing to start an unauthenticated browser daemon on a public host",
     );
@@ -210,7 +230,7 @@ export function readBrowserdConfig(
   const headless = env.MCPJAM_BROWSERD_HEADLESS === "true";
 
   return {
-    token,
+    token: verifier ?? token,
     port,
     host: env.MCPJAM_BROWSERD_HOST || DEFAULT_BROWSERD_HOST,
     userDataDir:
@@ -222,6 +242,7 @@ export function readBrowserdConfig(
     // silently wiping state because a typo read as "ephemeral".
     contextMode:
       env.MCPJAM_BROWSERD_EPHEMERAL === "true" ? "ephemeral" : "persistent",
+    networkPolicy: env.MCPJAM_BROWSERD_NETWORK === "public" ? "public" : "open",
     // NEVER WITH HEADLESS. Kiosk is what makes "the display IS the page" true
     // for the video encoder, and a headless Chromium draws on no display at
     // all — so the daemon would advertise `h264`, spawn a grab of an empty X
@@ -247,8 +268,18 @@ export function readBrowserdConfig(
     ...(env.MCPJAM_BROWSERD_PROFILE_ARCHIVE?.trim()
       ? { profileArchivePath: env.MCPJAM_BROWSERD_PROFILE_ARCHIVE.trim() }
       : {}),
+    freshProfile: env.MCPJAM_BROWSERD_FRESH_PROFILE === "1",
+    // Requires ReadWriteOncePod, not ReadWriteOnce: the local claim cannot
+    // fence a second pod in another network namespace on the same node.
+    ...(env.MCPJAM_BROWSERD_SINGLE_WRITER === "1" &&
+    env.MCPJAM_BROWSERD_EPHEMERAL !== "true"
+      ? { singleWriter: true }
+      : {}),
     // Only a daemon that had to mint its own token was started by the box.
-    startedBy: supplied.length === 0 && tokenFile ? "prelaunch" : "inspector",
+    startedBy:
+      verifier || (supplied.length === 0 && tokenFile)
+        ? "prelaunch"
+        : "inspector",
   };
 }
 
@@ -345,7 +376,8 @@ function defaultMintToken(path: string): string {
  * answers `record_unavailable`.
  */
 export function announcedFeatures(
-  config: Pick<BrowserdConfig, "kiosk" | "recordingEnabled">,
+  config: Pick<BrowserdConfig, "kiosk" | "recordingEnabled"> &
+    Partial<Pick<BrowserdConfig, "networkPolicy">>,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const features: string[] = [];
@@ -353,6 +385,9 @@ export function announcedFeatures(
     features.push("h264");
   }
   if (config.recordingEnabled) features.push("record");
+  if (config.networkPolicy === "public") {
+    features.push(BROWSERD_PUBLIC_NETWORK_FEATURE);
+  }
   return features;
 }
 

@@ -6,6 +6,7 @@ export interface HostIdentityRowProps {
   hostDisplayName: string;
   onHostDisplayNameChange: (next: string) => void;
   hasNameIssue: boolean;
+  readOnly?: boolean;
   logoSrc?: string | null;
   action?: React.ReactNode;
   className?: string;
@@ -15,6 +16,7 @@ export function HostIdentityRow({
   hostDisplayName,
   onHostDisplayNameChange,
   hasNameIssue,
+  readOnly,
   logoSrc,
   action,
   className,
@@ -33,6 +35,7 @@ export function HostIdentityRow({
       ) : null}
       <Input
         value={hostDisplayName}
+        readOnly={readOnly}
         onChange={(event) => onHostDisplayNameChange(event.target.value)}
         placeholder="Client name"
         aria-label="Client name"

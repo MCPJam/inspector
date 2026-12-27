@@ -37,8 +37,12 @@
  *   - the capability is compared in constant time;
  *   - bodies are size-capped and NEVER logged, in either direction;
  *   - the connecting socket's owning pid is checked against the supervised
- *     tree, so another process on the machine that learned the capability
- *     still cannot use it.
+ *     tree on every request, so another process on the machine that learned
+ *     the capability still cannot use it. The pid itself is looked up once
+ *     per connection (on macOS each lookup is an `lsof` process), because the
+ *     process at the other end of an open socket does not change; whether
+ *     that pid still belongs to the session is asked every time, since it
+ *     stops belonging once the session's roots have exited.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -53,6 +57,9 @@ import type { Socket } from "node:net";
 import { logger } from "../../logger.js";
 import { LOOPBACK_HOST_V4 } from "./bridge-endpoint.js";
 import { leaseJti, signProxiedRequest } from "./instance-key.js";
+import { countRequestTools, observeResponseUsage } from "./model-request-receipt.js";
+import type { DispatchWire } from "../claude-dispatch.js";
+import type { HarnessModelRequestReceipt } from "@/shared/harness-model-request";
 
 /** Upstream request body ceiling. A model request is prompt-sized, not
  *  file-sized; anything past this is not a request we forward. */
@@ -75,6 +82,8 @@ const ALLOWED_PATHS: ReadonlyArray<{ method: string; prefix: string }> = [
  * log and something the CLI's own "is the API reachable" heuristics may read.
  */
 const HELLO_PROBE = { method: "HEAD", path: "/api/hello" };
+
+type DispatchObserver = (body: Buffer, wire: DispatchWire) => void;
 
 export interface LocalModelGatewayOptions {
   /** The signed lease. Held here and NOWHERE else in this process's data flow. */
@@ -128,6 +137,10 @@ export interface LocalModelGateway {
   rebind: (lease: string) => void;
   /** Revoke and close the listener. */
   close: () => Promise<void>;
+  firstGeneration?: () => HarnessModelRequestReceipt | undefined;
+  /** Reports each model request body with the API it was written for. */
+  observeClaude?: (observe: DispatchObserver) => void;
+  resetFirstGeneration?: () => void;
   stats: () => {
     requests: number;
     rejected: number;
@@ -169,6 +182,7 @@ export async function startLocalModelGateway(
   let jti: string = parsedJti;
   let lease: string = options.lease;
   let held = false;
+  let firstGeneration: HarnessModelRequestReceipt | undefined;
   const upstream = new URL(options.upstreamBaseUrl);
   // The lease is a bearer token on every forwarded request. Plaintext is only
   // ever acceptable when the bytes do not leave the machine, which is what the
@@ -184,8 +198,26 @@ export async function startLocalModelGateway(
   const platform = options.platform ?? process.platform;
   const doFetch = options.fetchImpl ?? fetch;
   const resolvePeer = options.resolvePeerPid ?? resolvePeerPid;
+  // The peer's pid, looked up once per connection and shared by every request
+  // it carries. A lookup the platform could not answer is not kept: the
+  // connection's next request asks again.
+  const peerPids = new WeakMap<Socket, Promise<number | null>>();
+  const peerPid = (socket: Socket): Promise<number | null> => {
+    const known = peerPids.get(socket);
+    if (known !== undefined) return known;
+    const lookup = resolvePeer(socket, platform);
+    peerPids.set(socket, lookup);
+    void lookup.then(
+      (pid) => {
+        if (pid === null) peerPids.delete(socket);
+      },
+      () => peerPids.delete(socket),
+    );
+    return lookup;
+  };
 
   let revoked = false;
+  let observeClaude: DispatchObserver | undefined;
   const stats = {
     requests: 0,
     rejected: 0,
@@ -226,6 +258,7 @@ export async function startLocalModelGateway(
     res: ServerResponse,
   ): Promise<void> {
     stats.requests += 1;
+    const observer = observeClaude;
 
     // A DNS-rebound page resolves an attacker-controlled name to 127.0.0.1 and
     // then talks to whatever is listening. Requiring the Host header to BE
@@ -278,8 +311,8 @@ export async function startLocalModelGateway(
     // supervised tree is what narrows it back down. A platform that cannot
     // answer leaves this check silent rather than refusing everything.
     if (options.isSupervisedPid !== undefined) {
-      const peerPid = await resolvePeer(req.socket, platform);
-      if (peerPid !== null && !(await options.isSupervisedPid(peerPid))) {
+      const pid = await peerPid(req.socket);
+      if (pid !== null && !(await options.isSupervisedPid(pid))) {
         refuse(res, 403, "caller not part of this session");
         return;
       }
@@ -312,10 +345,16 @@ export async function startLocalModelGateway(
       jti,
       nonce: randomBytes(16).toString("base64url"),
     });
+    const endpoint = stripQuery(path);
+    const anthropic = endpoint === "/v1/messages";
+    const generation = anthropic || endpoint === "/responses" || endpoint === "/chat/completions";
+    const receipt = !firstGeneration && generation
+      ? (firstGeneration = countRequestTools(body))
+      : undefined;
 
     let upstreamResponse: Response;
     try {
-      upstreamResponse = await doFetch(target.toString(), {
+      const pending = doFetch(target.toString(), {
         method,
         headers: {
           // Rebuilt, not forwarded: the child's headers are not ours to relay,
@@ -340,6 +379,10 @@ export async function startLocalModelGateway(
         redirect: "error",
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
+      if (observer && observer === observeClaude && generation && method === "POST") {
+        observer(body, anthropic ? "anthropic" : "openai");
+      }
+      upstreamResponse = await pending;
     } catch (error) {
       stats.upstreamErrors += 1;
       // The message, never the body or the headers.
@@ -373,6 +416,9 @@ export async function startLocalModelGateway(
     // Streamed, so a generation reaches the CLI token by token rather than
     // being buffered here — and so nothing accumulates a transcript in memory.
     const reader = upstreamResponse.body.getReader();
+    const usage = receipt && upstreamResponse.ok
+      ? observeResponseUsage(receipt, anthropic, upstreamResponse.headers.get("content-type")?.includes("text/event-stream") === true)
+      : undefined;
     // `close` on a ServerResponse fires when the socket goes, whether or not we
     // finished writing — `writableFinished` is what tells the two apart.
     let clientGone = false;
@@ -385,10 +431,12 @@ export async function startLocalModelGateway(
       while (!clientGone) {
         const { done, value } = await reader.read();
         if (done) {
+          usage?.finish();
           completed = true;
           break;
         }
         if (value === undefined || clientGone) continue;
+        usage?.chunk(value);
         // A `false` from `write` means the socket's buffer is full. Waiting for
         // it to drain is what stops a fast generation from being pulled out of
         // the upstream at memory speed and held HERE while a slow CLI works
@@ -424,9 +472,11 @@ export async function startLocalModelGateway(
     port,
     sessionCapability,
     revoke: () => {
+      observeClaude = undefined;
       revoked = true;
     },
     hold: () => {
+      observeClaude = undefined;
       held = true;
     },
     rebind: (nextLease: string) => {
@@ -437,15 +487,31 @@ export async function startLocalModelGateway(
             "bind a proof of possession to",
         );
       }
+      observeClaude = undefined;
       lease = nextLease;
       jti = nextJti;
       held = false;
     },
     close: async () => {
+      observeClaude = undefined;
       revoked = true;
       await closeServer(server);
     },
     stats: () => ({ ...stats }),
+    firstGeneration: () => firstGeneration && { ...firstGeneration },
+    observeClaude: (observe) => {
+      // A resumed runtime may register the same callback on a new lease.
+      observeClaude = (body, wire) => {
+        try {
+          observe(body, wire);
+        } catch {
+          logger.warn("[local-harness] inventory observer unavailable");
+        }
+      };
+    },
+    resetFirstGeneration: () => {
+      firstGeneration = undefined;
+    },
   };
 }
 

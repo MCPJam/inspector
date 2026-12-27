@@ -90,6 +90,9 @@ export function ElicitationRequestDialog({
   onRespond,
   loading,
   pluginForm,
+  focusWorkspaceId,
+  canRestoreFocus,
+  paneLabel,
 }: {
   request: HostedElicitationRequestEvent | null;
   onRespond: (answer: {
@@ -98,6 +101,9 @@ export function ElicitationRequestDialog({
     content?: Record<string, unknown>;
   }) => void | Promise<void>;
   loading?: boolean;
+  paneLabel?: string;
+  focusWorkspaceId?: string;
+  canRestoreFocus?: () => boolean;
   pluginForm?: React.ComponentProps<typeof ElicitationDialog>["pluginForm"];
 }) {
   // OwnedPluginFormHost must hydrate a private schema before this editor mounts.
@@ -117,12 +123,15 @@ export function ElicitationRequestDialog({
           onRespond({ rendezvousId: request.rendezvousId, action })
         }
         loading={loading}
+        paneLabel={paneLabel}
       />
     );
   }
 
   return (
     <ElicitationDialog
+      focusWorkspaceId={focusWorkspaceId}
+      canRestoreFocus={canRestoreFocus}
       elicitationRequest={{
         // The dialog keys off requestId; the rendezvousId is what the answer
         // travels on, so it's the identity that matters here.
@@ -142,6 +151,7 @@ export function ElicitationRequestDialog({
         })
       }
       loading={loading}
+      paneLabel={paneLabel}
       pluginForm={pluginForm}
     />
   );

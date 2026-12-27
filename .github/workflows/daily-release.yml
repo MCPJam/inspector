@@ -2,71 +2,177 @@ name: Daily Inspector release
 
 on:
   schedule:
-    # Prepare release usually takes 2-5 minutes, so the version PR is up by
-    # 5 PM. Also off the top of the hour, when GitHub delays scheduled runs most.
     - cron: "50 16 * * 0-5"
       timezone: America/Los_Angeles
+  # A completion can wake a pending schedule but cannot create one.
+  workflow_run:
+    workflows: [Main Tests, Deploy Staging]
+    types: [completed]
+    branches: [main]
+  # A manual run checks readiness once and never starts a production release.
   workflow_dispatch:
 
 permissions:
   contents: read
-  pull-requests: read
-  actions: write
+  actions: read
 
 concurrency:
   group: daily-inspector-release
   cancel-in-progress: false
+  # A burst of completions must not evict a queued schedule.
+  queue: max
 
 jobs:
   prepare:
-    if: github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.run_attempt == '1' && github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion)))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+      request: ${{ steps.check.outputs.request }}
+      retire: ${{ steps.check.outputs.retire }}
+      notify: ${{ steps.check.outputs.notify }}
+      ready: ${{ steps.plan.outputs.ready }}
+      reason: ${{ steps.plan.outputs.reason || steps.check.outputs.reason }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - name: Check the current main commit
+        id: check
+        uses: actions/github-script@v9
         with:
-          node-version: "24.22.1"
+          script: |
+            const { checkDaily } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/daily-release.mjs`);
+            const { execFileSync } = require("node:child_process");
+            const result = await checkDaily({
+              github, context, attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+              checkoutSha: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+            });
+            if (result.requestId) core.setOutput("request", result.requestId);
+            if (result.notify) core.setOutput("notify", "true");
+            if (result.retire) core.setOutput("retire", "true");
+            if (result.sha) core.setOutput("sha", result.sha);
+            if (result.reason) {
+              core.setOutput("reason", result.reason);
+              await core.summary.addRaw(result.reason).write();
+            }
+
+      # Only the first scheduled run can leave a pending request. Record it
+      # before preparing the plan in case main moves during npm ci.
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'schedule' && github.run_attempt == '1' && steps.check.outputs.request != ''
+        with:
+          name: pending-daily-release
+          path: .github/workflows/daily-release.yml
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - uses: actions/setup-node@v7
+        if: steps.check.outputs.sha != ''
+        with:
+          node-version-file: mcpjam-inspector/.nvmrc
           cache: npm
-      - name: Install dependencies
-        run: npm ci --legacy-peer-deps
       - name: Read pending release plan
-        run: npx changeset status --output="$RUNNER_TEMP/daily-release-plan.json"
-      - name: Prepare the full release when eligible
+        if: steps.check.outputs.sha != ''
+        run: |
+          npm ci --legacy-peer-deps
+          npx changeset status --output="$RUNNER_TEMP/daily-release-plan.json"
+      - name: Check pending Inspector changes and unpublished npm versions
+        id: plan
+        if: steps.check.outputs.sha != ''
         uses: actions/github-script@v9
         with:
           script: |
             const { readFileSync } = require("node:fs");
             const workspace = process.env.GITHUB_WORKSPACE;
-            const { activeRunUrl, dailyReleaseDecision } = await import(`${workspace}/.github/scripts/daily-release.mjs`);
-            const { VERSION_PR_BRANCH } = await import(`${workspace}/.github/scripts/release-pr.mjs`);
+            const { dailyReleaseDecision } = await import(`${workspace}/.github/scripts/daily-release.mjs`);
             const { unpublishedVersions } = await import(`${workspace}/.github/scripts/unpublished-versions.mjs`);
-            const { owner, repo } = context.repo;
-            let activeRun = null;
-            for (const workflow_id of ["prepare-release.yml", "release.yml"]) {
-              const { data } = await github.rest.actions.listWorkflowRuns({
-                owner, repo, workflow_id, per_page: 20,
-              });
-              activeRun ??= activeRunUrl(data.workflow_runs);
-            }
-            const { data: prs } = await github.rest.pulls.list({
-              owner, repo, state: "open", base: "main", head: `${owner}:${VERSION_PR_BRANCH}`,
-            });
             const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
             const decision = dailyReleaseDecision({
-              activeRun,
-              versionPr: prs[0]?.html_url,
-              unpublished: unpublishedVersions((path) => readJson(`${workspace}/${path}`)),
+              unpublished: unpublishedVersions(path => readJson(`${workspace}/${path}`)),
               releases: readJson(`${process.env.RUNNER_TEMP}/daily-release-plan.json`).releases,
             });
-            core.info(decision.reason);
             await core.summary.addRaw(decision.reason).write();
-            if (!decision.dispatch) return;
-            // The version PR still needs review and merge before release-trigger.yml ships it.
-            await github.rest.actions.createWorkflowDispatch({
-              owner, repo, workflow_id: "prepare-release.yml", ref: "main",
-              inputs: { deploy_backend_prod: "true", deploy_webapp: "true", skip_verify: "false" },
+            core.setOutput("reason", decision.reason);
+            core.setOutput("ready", decision.dispatch);
+            if (decision.blocked) core.setFailed(decision.reason);
+
+  # Only this job gets dispatch rights. Never install project dependencies here.
+  start:
+    needs: prepare
+    if: >-
+      (github.event_name == 'schedule' || github.event_name == 'workflow_run') &&
+      github.run_attempt == '1' && needs.prepare.outputs.request != '' &&
+      (needs.prepare.outputs.ready != '' || needs.prepare.outputs.retire == 'true')
+    outputs:
+      reason: ${{ steps.start.outputs.reason }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/github-script@v9
+        id: start
+        env:
+          EXPECTED_SHA: ${{ needs.prepare.outputs.sha }}
+          REQUEST_ID: ${{ needs.prepare.outputs.request }}
+          READY: ${{ needs.prepare.outputs.ready }}
+        with:
+          script: |
+            const { startDaily } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/daily-release.mjs`);
+            const reason = await startDaily({
+              github, context, attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+              sha: process.env.EXPECTED_SHA, requestId: Number(process.env.REQUEST_ID),
+              ready: process.env.READY === "true",
             });
-            await core.summary.addRaw("\nDispatched Prepare release. Review and merge its version PR to start production deployment after CI and staging pass.").write();
+            if (reason) core.setOutput("reason", reason);
+
+  report:
+    if: >-
+      always() && github.repository == 'MCPJam/inspector' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      (github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_run' && needs.prepare.outputs.request != '' &&
+         (needs.start.result != 'skipped' || needs.prepare.result == 'failure' ||
+          needs.prepare.outputs.notify == 'true')))
+    needs: [prepare, start]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Report the daily decision to the release channel
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_DEPLOYS_BOT_TOKEN }}
+          SLACK_CHANNEL: ${{ vars.SLACK_DEPLOYS_CHANNEL }}
+          PREPARE: ${{ needs.prepare.result }}
+          START: ${{ needs.start.result }}
+          REASON: ${{ needs.start.outputs.reason || needs.prepare.outputs.reason }}
+          REQUEST_ID: ${{ needs.prepare.outputs.request }}
+        run: |
+          set -euo pipefail
+          if [ "$PREPARE" = success ] && { [ "$START" = success ] || [ "$START" = skipped ]; }; then
+            status="$REASON"
+          else
+            status="blocked · check the run before retrying"
+          fi
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          text="Daily Inspector release · $status · <$url|run>"
+          if [ -n "$REQUEST_ID" ] && [ "$REQUEST_ID" != "$GITHUB_RUN_ID" ]; then
+            text="$text · <${url%/*}/$REQUEST_ID|original schedule>"
+          fi
+          jq -n --arg channel "$SLACK_CHANNEL" --arg text "$text" '{channel: $channel, text: $text, unfurl_links: false}' \
+            | curl -fsS --max-time 20 -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+                -H 'Content-Type: application/json' -d @- https://slack.com/api/chat.postMessage \
+            | jq -e '.ok == true'

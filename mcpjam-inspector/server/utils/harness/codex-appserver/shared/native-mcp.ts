@@ -2,6 +2,14 @@ import { z } from "zod/v4";
 import type { HarnessMcpJson } from "../../mcp-config.js";
 import { RELAY_MCP_SERVER_NAME } from "./tool-names.js";
 
+/** Empty host-only configurations have no native credentials to refresh. */
+export function needsNativeMcpReload(
+  previous: HarnessMcpJson["mcpServers"] | undefined,
+  next: HarnessMcpJson["mcpServers"],
+): boolean {
+  return Object.keys(previous ?? {}).length > 0 || Object.keys(next).length > 0;
+}
+
 export const nativeMcpServersSchema = z.record(
   z.string(),
   z
@@ -47,7 +55,7 @@ export function refreshNativeMcpServers(
   );
 }
 
-export function renderCodexNativeMcpServers(input: HarnessMcpJson): string[] {
+export function renderCodexNativeMcpServers(input: HarnessMcpJson, required = false): string[] {
   return Object.entries(codexNativeMcpServers(input)).flatMap(
     ([name, config]) => [
       "",
@@ -55,6 +63,7 @@ export function renderCodexNativeMcpServers(input: HarnessMcpJson): string[] {
       `url = ${JSON.stringify(config.url)}`,
       "enabled = true",
       "startup_timeout_sec = 30",
+      ...(required ? ["required = true"] : []),
       `tool_timeout_sec = ${config.tool_timeout_sec}`,
       'default_tools_approval_mode = "approve"',
       `http_headers = { ${Object.entries(config.http_headers)

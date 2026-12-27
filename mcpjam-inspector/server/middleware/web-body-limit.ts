@@ -11,6 +11,7 @@
  * carve-outs are POST-only because each route's own cap is on POST. The two
  * plugin App context updates take one App update up to the model-context
  * policy ceiling, refused with a typed 413 the App's client recovers from.
+ * App document admission applies its own 16MB envelope cap after authentication.
  *
  * Skill supporting files (v2) do NOT need a carve-out here: the blob bytes are
  * POSTed by the browser to the backend's upload route, never through
@@ -18,11 +19,20 @@
  * transit this surface, all well under 1MB.
  */
 import { bodyLimit } from "hono/body-limit";
+import { PLUGIN_FILE_MAX_BYTES, PLUGIN_FILE_MEDIA_TYPE } from "../../shared/plugin-file-transfer.js";
 import type { Context, Next } from "hono";
 import { MODEL_CONTEXT_POLICY_CEILINGS } from "@mcpjam/sdk/host-config/internal";
 import { describePluginError } from "../../shared/plugin-diagnostics.js";
 
 export const DEFAULT_WEB_BODY_LIMIT = 1024 * 1024; // 1MB
+
+// Hosted Playground turns POST the full conversation `messages[]` array,
+// including prior MCP tool results. A 1MB cap rejected normal multi-turn tool
+// sessions (e.g. travel/API JSON responses), while 5MB matches backend chat
+// ingestion (`MAX_CHAT_INGEST_REQUEST_BYTES` in convex/chatIngestion/http.ts)
+// and stays within Convex's 5 MiB action argument ceiling.
+export const CHAT_V2_WEB_BODY_LIMIT = 5 * 1024 * 1024; // 5MB
+export const CHAT_V2_PATH = "/api/web/chat-v2";
 
 // Audio transcription carries base64-encoded audio (~4/3 the raw size), so it
 // needs more than the generic 1MB JSON cap. It does NOT need the 25MB this was
@@ -76,6 +86,16 @@ const SELF_LIMITED_UPLOAD_PATHS = new Set([
 
 export function webBodyLimit() {
   return (c: Context, next: Next) => {
+    if (c.req.method === "POST" &&
+        c.req.path === "/api/web/apps/mcp-apps/view-admissions") {
+      // The route owns its larger HTML envelope limit after the bearer gate.
+      return next();
+    }
+    if (c.req.method === "POST" &&
+        c.req.path === "/api/web/apps/plugin-instances/files/write" &&
+        c.req.header("content-type") === PLUGIN_FILE_MEDIA_TYPE) {
+      return bodyLimit({ maxSize: PLUGIN_FILE_MAX_BYTES })(c, next);
+    }
     if (c.req.method === "POST" && SELF_LIMITED_UPLOAD_PATHS.has(c.req.path)) {
       return next();
     }
@@ -90,6 +110,22 @@ export function webBodyLimit() {
             {
               code: "PLUGIN_CONTEXT_TOO_LARGE",
               description: describePluginError("PLUGIN_CONTEXT_TOO_LARGE"),
+            },
+            413,
+          ),
+      })(c, next);
+    }
+    if (c.req.method === "POST" && c.req.path === CHAT_V2_PATH) {
+      return bodyLimit({
+        maxSize: CHAT_V2_WEB_BODY_LIMIT,
+        onError: (ctx) =>
+          ctx.json(
+            {
+              code: "request_body_too_large",
+              message: "Chat request body exceeds 5MB limit",
+              error: "Chat request body exceeds 5MB limit",
+              limitBytes: CHAT_V2_WEB_BODY_LIMIT,
+              isRetryable: false,
             },
             413,
           ),

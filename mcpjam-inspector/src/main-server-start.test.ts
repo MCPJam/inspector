@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   windows: [] as object[],
   onCreateHonoApp: (): Promise<void> | void => undefined,
   createHonoApp: vi.fn(),
+  startUpdatePolling: vi.fn(),
   dialog: vi.fn(() => 2),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   userData: "",
@@ -99,7 +100,7 @@ vi.mock("./ipc/update/update-listeners.js", () => ({
   installUpdateOnQuit: () => false,
   setTrustedUpdateWindow: vi.fn(),
   setupAutoUpdaterEvents: vi.fn(),
-  startUpdatePolling: vi.fn(),
+  startUpdatePolling: h.startUpdatePolling,
 }));
 vi.mock("./ipc/listeners-register.js", () => ({ registerListeners: vi.fn() }));
 vi.mock("./ipc/local-harness/local-harness-listeners.js", () => ({
@@ -108,9 +109,8 @@ vi.mock("./ipc/local-harness/local-harness-listeners.js", () => ({
 vi.mock("./ipc/agent-browser/agent-browser-listeners.js", () => ({
   setAgentBrowserRendererOrigin: vi.fn(),
 }));
-vi.mock("../server/services/browserd/local/security-policy.js", () => ({
-  registerBrowserController: vi.fn(),
-}));
+// `server/services/browserd/local/security-policy.js` stays real: mocking it
+// hid PLB-272, a static import that froze `server/config.ts` on the wrong port.
 vi.mock("../server/services/inspector-runtime", () => ({
   writeInspectorRuntime: () => () => undefined,
 }));
@@ -180,6 +180,17 @@ afterEach(async () => {
   fs.rmSync(h.userData, { recursive: true, force: true });
 });
 
+it("starts update polling once at readiness, before the server starts", async () => {
+  await import("./main");
+  expect(h.startUpdatePolling).not.toHaveBeenCalled();
+
+  h.ready();
+  await bootstrapped();
+
+  expect(h.startUpdatePolling).toHaveBeenCalledTimes(1);
+  expect(h.startUpdatePolling).toHaveBeenCalledBefore(h.createHonoApp);
+});
+
 it("starts one server when macOS emits activate during launch", async () => {
   // Mid-bootstrap: after the server modules loaded, before any window exists.
   h.onCreateHonoApp = async () => {
@@ -198,6 +209,30 @@ it("starts one server when macOS emits activate during launch", async () => {
   expect(uncaught).not.toHaveBeenCalled();
 });
 
+it("accepts its own page's origin after falling back to the next port", async () => {
+  // Another process holds the start port, as when a second Inspector runs on
+  // 6274; the app binds the next free port and loads its window from there.
+  const taken = Number(process.env.SERVER_PORT);
+  // An allowlisted 127.0.0.1 would accept any port and hide the bug.
+  delete process.env.MCPJAM_ALLOWED_HOSTS;
+  delete process.env.ALLOWED_ORIGINS;
+  const blocker = net.createServer().listen(taken, "127.0.0.1");
+  await once(blocker, "listening");
+  try {
+    await launch();
+    await bootstrapped();
+
+    const bound = Number(process.env.SERVER_PORT);
+    expect(bound).not.toBe(taken);
+    const { isAllowedRequestOrigin } =
+      await import("../server/middleware/origin-validation.js");
+    expect(isAllowedRequestOrigin(`http://127.0.0.1:${bound}`)).toBe(true);
+    expect(isAllowedRequestOrigin(`http://127.0.0.1:${taken}`)).toBe(false);
+  } finally {
+    await new Promise((resolve) => blocker.close(resolve));
+  }
+});
+
 it("does not start a server in an instance that lost the single-instance lock", async () => {
   h.gotLock = false;
   await launch();
@@ -209,6 +244,7 @@ it("does not start a server in an instance that lost the single-instance lock", 
     false,
   );
   expect(h.createHonoApp).not.toHaveBeenCalled();
+  expect(h.startUpdatePolling).not.toHaveBeenCalled();
   expect(h.windows).toHaveLength(0);
 });
 

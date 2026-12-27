@@ -6,6 +6,7 @@ import type { ModelDefinition } from "@/shared/types";
 import { Button } from "@mcpjam/design-system/button";
 import { useAvailableModels } from "@/hooks/use-available-models";
 import { ModelSelector } from "@/components/chat-v2/chat-input/model-selector";
+import { orgKeysDisallowedRow } from "@/components/chat-v2/shared/available-models";
 import {
   findModelForStoredChoice,
   modelSelectionFromDefinition,
@@ -17,6 +18,8 @@ type ModelStatus = {
   selection?: ModelSelection;
   readiness: { ready: boolean; code?: string };
   canEdit: boolean;
+  /** The study client's runtime; absent on older backends. */
+  runtime?: string | null;
 };
 const statusQuery = makeFunctionReference<
   "query",
@@ -82,20 +85,28 @@ export function ScenarioModelEditor({
           ? "This model is saved for everyone who opens this study."
           : "This study's model cannot run with its current connection. An owner or editor must choose an approved organization model."}
       </p>
-      <p className="text-xs text-muted-foreground">
-        Current model: {status.modelId}
-      </p>
+      {(status.readiness.ready || status.selection?.source === "org") && (
+        <p className="text-xs text-muted-foreground">
+          Current model: {status.modelId}
+        </p>
+      )}
       {status.canEdit ? (
         <div className="flex items-center gap-2">
           <ModelSelector
             currentModel={
-              current ?? {
+              current ?? orgKeysDisallowedRow({
                 id: status.modelId,
                 name: status.modelId,
                 provider: "unknown",
-              }
+              })
             }
             availableModels={orgModels}
+            harnessScope={{
+              targets: [
+                status.runtime ? { harnessId: status.runtime } : null,
+              ],
+              purpose: "chat",
+            }}
             requireOrgKeys
             onManageOrgProviders={onManageOrgProviders}
             onAddProvider={onAddProvider}

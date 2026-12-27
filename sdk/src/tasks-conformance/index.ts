@@ -43,6 +43,8 @@ export {
   MCP_TASKS_CHECK_CATEGORIES,
   MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
+  REMOVED_MCP_TASKS_CHECK_CATEGORIES,
+  REMOVED_MCP_TASKS_CHECK_IDS,
   RENAMED_MCP_TASKS_CHECK_IDS,
 } from "./types.js";
 export { MCP_TASKS_TOOL_CHECK_IDS, isTasksToolCheck } from "./types.js";
@@ -51,7 +53,8 @@ export type {
   MCPTasksToolSetup,
   MCPTasksCheckOverrides,
   MCPTasksRunOptions,
+  TaskPollCursor,
 } from "./types.js";
 export { planTasksConformance, validateTaskOverrides } from "./plan.js";
 export type { MCPTasksRunGroup } from "./plan.js";
-export { mergeTasksConformanceResults, taskGroupFailure } from "./report.js";
+export { combineTaskSteps, unfinishedTaskChecks, mergeTasksConformanceResults, taskGroupFailure } from "./report.js";

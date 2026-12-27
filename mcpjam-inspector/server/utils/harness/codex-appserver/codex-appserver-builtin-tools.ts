@@ -7,8 +7,8 @@
  * and the translator are two views of one decision, which is why both read the
  * names from `shared/tool-names.ts`.
  *
- * The native names were MEASURED against the pinned CLI rather than assumed
- * (`.spike-codex-appserver/RESULTS.md`): app-server declares `exec_command`,
+ * The native names were MEASURED against the pinned CLI rather than assumed:
+ * app-server declares `exec_command`,
  * taking a shell STRING, where `codex exec` reports `shell`. Copying the old
  * transport's catalog would have put a name on the trace that never runs.
  *
@@ -92,6 +92,14 @@ export const CODEX_APPSERVER_BUILTIN_TOOLS = {
         .optional(),
       reason: z.string().optional(),
       grantRoot: z.string().optional(),
+    }),
+  }),
+  imageView: nativeTool({
+    nativeName: CODEX_APPSERVER_NATIVE_TOOL_NAMES.imageView,
+    toolUseKind: "readonly",
+    description: "Look at an image on disk.",
+    inputSchema: z.object({
+      path: z.string(),
     }),
   }),
 } as const satisfies Record<string, HarnessV1BuiltinTool<any, any>>;

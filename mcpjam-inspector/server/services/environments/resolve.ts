@@ -24,6 +24,8 @@ import { logger } from "../../utils/logger.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { machineUnattendedLocalHarnesses } from "../../utils/harness/local/run-resources.js";
 import { localHarnessCapabilities } from "../evals/runner-capabilities.js";
+import { EVAL_SERVER_SKILLS_CAPABILITY, type EvalSkillPreflight } from "../evals/server-skill-manifest.js";
+import { hasServiceCredential } from "../service-credential.js";
 
 export type EnvironmentServerSelection =
   | { mode: "selected" | "none" }
@@ -34,6 +36,7 @@ export type EnvironmentServerSelection =
     };
 
 export interface ResolvedEnvironmentForLaunch {
+  evalServerSkills?: EvalSkillPreflight;
   runtimeVenue?: "local" | "hosted";
   environmentRef: {
     environmentId: string;
@@ -218,13 +221,14 @@ let loggedServerSourceDowngrade = false;
 
 export async function resolveEnvironmentForLaunch(
   convexClient: ConvexHttpClient,
-  rawArgs: {
+  { suiteServerSkills, ...rawArgs }: {
     projectId: string;
     environmentId: string;
     serverSource?: typeof EVAL_LAUNCH_SERVER_SOURCE;
     runtimeVenue?: "local" | "hosted";
     /** The launch's own declaration, when it has made one. */
     runnerCapabilities?: readonly string[];
+    suiteServerSkills?: boolean;
     /**
      * GitHub check runs replace every server, so a deleted group server is not
      * refused and the group comes back as stored: its ids may name deleted
@@ -237,13 +241,16 @@ export async function resolveEnvironmentForLaunch(
   // backend narrows the venue exactly as the launch will (`localHarnessOnly`).
   // Before a launch has checked the account, the machine's own set: never
   // narrower than what the launch will declare.
-  const args =
-    rawArgs.runtimeVenue === "local" && rawArgs.runnerCapabilities === undefined
-      ? {
-          ...rawArgs,
-          runnerCapabilities: localHarnessCapabilities(machineUnattendedLocalHarnesses()),
-        }
-      : rawArgs;
+  const localCapabilities = rawArgs.runtimeVenue === "local"
+    ? localHarnessCapabilities(machineUnattendedLocalHarnesses())
+    : [];
+  const capabilities = [
+    ...(rawArgs.runnerCapabilities ?? localCapabilities),
+    ...(suiteServerSkills && hasServiceCredential() ? [EVAL_SERVER_SKILLS_CAPABILITY] : []),
+  ];
+  const args = capabilities.length > 0
+    ? { ...rawArgs, runnerCapabilities: capabilities }
+    : rawArgs;
   let raw: unknown;
   try {
     raw = await convexClient.query(
@@ -507,8 +514,8 @@ export function environmentModelRequiredError(
 export function environmentLaunchConflictError(error?: unknown): WebRouteError {
   const message =
     error !== undefined && environmentConflictKind(error) === "drift"
-      ? "This environment's host or server group changed while the run was being prepared — retry the run."
-      : "Environment changed — retry the run.";
+      ? "This environment's host or server group changed while the run was being prepared. Retry the run."
+      : "The environment changed. Retry the run.";
   return new WebRouteError(
     409,
     ErrorCode.ENVIRONMENT_REVISION_CONFLICT,

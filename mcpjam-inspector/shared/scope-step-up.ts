@@ -96,6 +96,7 @@ export interface ScopeStepUpFinishedDataPart {
 export interface ScopeStepUpResumeRequest {
   continuationId: string;
   toolCallId: string;
+  serverId?: string;
 }
 
 export interface ScopeStepUpCancelRequest {
@@ -170,9 +171,9 @@ export function isScopeStepUpFinishedDataPart(
   );
 }
 
-export function parseScopeStepUpResumeRequest(
+export function parseScopeStepUpCancelRequest(
   value: unknown
-): ScopeStepUpResumeRequest | undefined {
+): ScopeStepUpCancelRequest | undefined {
   if (!isRecord(value)) return undefined;
   if (
     typeof value.continuationId !== "string" ||
@@ -188,6 +189,13 @@ export function parseScopeStepUpResumeRequest(
   };
 }
 
-export const parseScopeStepUpCancelRequest = parseScopeStepUpResumeRequest as (
+export function parseScopeStepUpResumeRequest(
   value: unknown
-) => ScopeStepUpCancelRequest | undefined;
+): ScopeStepUpResumeRequest | undefined {
+  const request = parseScopeStepUpCancelRequest(value);
+  if (!request || !isRecord(value)) return undefined;
+  const { serverId } = value;
+  if (serverId === undefined) return request;
+  if (typeof serverId !== "string" || !serverId.trim()) return undefined;
+  return { ...request, serverId };
+}

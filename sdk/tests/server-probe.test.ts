@@ -15,6 +15,112 @@ function jsonResponse(
 }
 
 describe("probeMcpServer", () => {
+  it.each(["auto", "2026-07-28"] as const)(
+    "reports a stateless server in %s mode without initializing",
+    async (protocolVersion) => {
+      const serverInfo = { name: "modern-server", version: "1.0.0" };
+      const fetchFn: typeof fetch = async (_, init) => {
+        const headers = new Headers(init?.headers);
+        expect(headers.get("mcp-method")).toBe("server/discover");
+        expect(headers.get("mcp-protocol-version")).toBe("2026-07-28");
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          method: "server/discover",
+          params: {
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": { roots: {} },
+              "io.modelcontextprotocol/clientInfo": { name: "mcpjam-probe" },
+            },
+          },
+        });
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            resultType: "complete",
+            supportedVersions: ["2026-07-28"],
+            capabilities: { tools: {} },
+            _meta: { "io.modelcontextprotocol/serverInfo": serverInfo },
+          },
+        });
+      };
+
+      const result = await probeMcpServer({
+        url: "https://mcp.example.com/mcp",
+        accessToken: "test-token",
+        clientCapabilities: { roots: {} },
+        protocolVersion,
+        fetchFn,
+      });
+
+      expect(result.status).toBe("ready");
+      expect(result.protocolVersion).toBe("2026-07-28");
+      expect(result.transport.attempts.map(({ name }) => name)).toEqual([
+        "stateless_server_discover",
+      ]);
+      expect(result.discover).toMatchObject({
+        supportedVersions: ["2026-07-28"],
+        serverInfo,
+        capabilities: { tools: {} },
+      });
+      expect(result.initialize).toBeUndefined();
+    }
+  );
+
+  it("falls back to initialize when a legacy server rejects server/discover", async () => {
+    const fetchFn: typeof fetch = async (_, init) => {
+      const { method } = JSON.parse(String(init?.body));
+      if (method === "server/discover") {
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32601, message: "Method not found" },
+        }, 400);
+      }
+      expect(method).toBe("initialize");
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { protocolVersion: "2025-11-25" },
+      });
+    };
+
+    const result = await probeMcpServer({
+      url: "https://mcp.example.com/mcp",
+      accessToken: "test-token",
+      protocolVersion: "auto",
+      fetchFn,
+    });
+
+    expect(result.status).toBe("ready");
+    expect(result.protocolVersion).toBe("2025-11-25");
+    expect(result.transport.attempts.map(({ name }) => name)).toEqual([
+      "stateless_server_discover",
+      "streamable_initialize",
+    ]);
+  });
+
+  it("keeps a modern protocol refusal instead of trying initialize", async () => {
+    const result = await probeMcpServer({
+      url: "https://mcp.example.com/mcp",
+      protocolVersion: "auto",
+      fetchFn: async () => jsonResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        error: {
+          code: -32022,
+          message: "Unsupported protocol version",
+          data: { supported: ["2027-01-01"] },
+        },
+      }, 400),
+    });
+
+    expect(result.status).toBe("reachable");
+    expect(result.transport.attempts.map(({ name }) => name)).toEqual([
+      "stateless_server_discover",
+    ]);
+  });
+
   it("reports a ready streamable HTTP server from a raw initialize request", async () => {
     const serverUrl = "https://mcp.example.com/mcp";
     const resourceMetadataUrl =
@@ -55,6 +161,94 @@ describe("probeMcpServer", () => {
     });
     expect(result.oauth.required).toBe(false);
     expect(result.oauth.optional).toBe(false);
+  });
+
+  it("reads the initialize result from an event-stream answer and leaves the stream", async () => {
+    const serverUrl = "https://mcp.example.com/mcp";
+    let cancelled = false;
+    const fetchFn: typeof fetch = jest.fn(async (input) => {
+      if (String(input) !== serverUrl) return jsonResponse({}, 404);
+      const message = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          protocolVersion: "2025-11-25",
+          serverInfo: { name: "stream-server", version: "2.0.0" },
+          capabilities: { tools: {} },
+        },
+      });
+      // The server keeps the stream open after its answer.
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(`event: message\ndata: ${message}\n\n`)
+          );
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }) as typeof fetch;
+
+    const result = await probeMcpServer({ url: serverUrl, fetchFn });
+
+    expect(result.status).toBe("ready");
+    expect(result.initialize).toMatchObject({
+      protocolVersion: "2025-11-25",
+      serverInfo: { name: "stream-server", version: "2.0.0" },
+      contentType: "text/event-stream",
+    });
+    expect(cancelled).toBe(true);
+  });
+
+  it("skips what the server sends before its initialize response on the stream", async () => {
+    const serverUrl = "https://mcp.example.com/mcp";
+    const frames = [
+      {
+        jsonrpc: "2.0",
+        method: "notifications/message",
+        params: { level: "info", data: "starting" },
+      },
+      // The server's own request, with an id that collides with the client's.
+      { jsonrpc: "2.0", id: 1, method: "ping" },
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          protocolVersion: "2025-11-25",
+          serverInfo: { name: "chatty-server", version: "3.0.0" },
+          capabilities: { tools: {} },
+        },
+      },
+    ];
+    const fetchFn: typeof fetch = jest.fn(async (input) => {
+      if (String(input) !== serverUrl) return jsonResponse({}, 404);
+      const events = frames
+        .map((frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`)
+        .join("");
+      // The server keeps the stream open after its answer.
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(events));
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }) as typeof fetch;
+
+    const result = await probeMcpServer({ url: serverUrl, fetchFn });
+
+    expect(result.status).toBe("ready");
+    expect(result.initialize).toMatchObject({
+      protocolVersion: "2025-11-25",
+      serverInfo: { name: "chatty-server", version: "3.0.0" },
+    });
   });
 
   it("reports a ready server that publishes PRM as anonymous access with OAuth optional", async () => {
@@ -110,7 +304,7 @@ describe("probeMcpServer", () => {
     expect(result.oauth.registrationStrategies).toContain("dcr");
   });
 
-  it("detects OAuth metadata and supported registration methods", async () => {
+  it("detects OAuth metadata and registration methods without falling back", async () => {
     const serverUrl = "https://mcp.example.com/mcp";
     const resourceMetadataUrl =
       "https://mcp.example.com/.well-known/oauth-protected-resource/mcp";
@@ -154,11 +348,15 @@ describe("probeMcpServer", () => {
 
     const result = await probeMcpServer({
       url: serverUrl,
-      protocolVersion: "2025-11-25",
+      protocolVersion: "auto",
       fetchFn,
     });
 
     expect(result.status).toBe("oauth_required");
+    expect(result.transport.attempts[0]?.name).toBe("stateless_server_discover");
+    expect(result.transport.attempts.map(({ name }) => name)).not.toContain(
+      "streamable_initialize"
+    );
     expect(result.oauth.required).toBe(true);
     expect(result.oauth.resourceMetadataUrl).toBe(resourceMetadataUrl);
     expect(result.oauth.authorizationServerMetadataUrl).toBe(

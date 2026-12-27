@@ -1,6 +1,17 @@
 vi.mock("@/components/browser/BrowserRuntimeControls", () => ({
   BrowserRuntimeControls: () => null,
 }));
+// The real web client pane, over a stub of the project's account list.
+const webAccountsState = vi.hoisted(() => ({
+  accounts: [] as unknown[],
+  loaded: true,
+  isAdmin: false,
+}));
+vi.mock("@/hooks/use-web-accounts", () => ({
+  useWebAccounts: () => webAccountsState,
+}));
+// An admin's first sign-in makes the account; nothing here signs in.
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
 /**
  * The browser panel, in its new home beside chat.
  *
@@ -10,7 +21,23 @@ vi.mock("@/components/browser/BrowserRuntimeControls", () => ({
  * a pane nobody is looking at stops claiming somebody is.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createWebAccountView } from "@/test/factories";
+
+// The server's mode, not the engine, decides where a web client signs in.
+const modeState = { hosted: false };
+vi.mock("@/lib/apis/mode-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/mode-client")>()),
+  isHostedMode: () => modeState.hosted,
+}));
+vi.mock("@/lib/web-accounts/local-sign-in", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/web-accounts/local-sign-in")>()),
+  readLocalWebClientStatus: vi.fn(async () => ({
+    signIn: "signed_in",
+    browser: { state: "ready" },
+    relay: "ready",
+  })),
+}));
 
 const engineState = {
   engine: "local" as "local" | "cloud",
@@ -76,16 +103,19 @@ vi.mock("@/components/browser/HostedBrowserBody", () => ({
     active,
     sessionId,
     mintToken,
+    allowProfileSave = true,
   }: {
     active?: boolean;
     sessionId?: string;
     mintToken?: (args: { projectId: string }) => Promise<{ token: string }>;
+    allowProfileSave?: boolean;
   }) => (
     <div
       data-testid="browser-pane"
       data-engine="hosted"
       data-active={String(active)}
       data-session={sessionId ?? ""}
+      data-profile-save={String(allowProfileSave)}
       onClick={() => {
         void mintToken?.({ projectId: "proj-1" }).then((t) => {
           document
@@ -117,6 +147,10 @@ function renderPanel(visible = true) {
 }
 
 beforeEach(() => {
+  modeState.hosted = false;
+  webAccountsState.accounts = [];
+  webAccountsState.loaded = true;
+  webAccountsState.isAdmin = false;
   engineState.engine = "local";
   engineState.selectedEngine = "local";
   engineState.granted = true;
@@ -297,6 +331,35 @@ describe("the browser a chat owns", () => {
     );
   });
 
+  it("never offers to save a web client's browser as the person's profile", () => {
+    modeState.hosted = true;
+    engineState.engine = "cloud";
+    engineState.selectedEngine = "cloud";
+    renderPanel();
+    expect(screen.getByTestId("browser-pane")).toHaveAttribute(
+      "data-profile-save",
+      "true",
+    );
+    cleanup();
+    // The browser runs on the project's Claude or ChatGPT account.
+    webAccountsState.accounts = [
+      createWebAccountView({ webAccountId: "wa-1", status: "ready" }),
+    ];
+    render(
+      <PlaygroundBrowserPanel
+        projectId="proj-1"
+        hostId="host-1"
+        visible
+        onClose={vi.fn()}
+        webClientVendor="claude"
+      />,
+    );
+    expect(screen.getByTestId("browser-pane")).toHaveAttribute(
+      "data-profile-save",
+      "false",
+    );
+  });
+
   it("mints the CONVERSATION token, not the project one", async () => {
     // The identity rides on the token. A project-scoped mint returns a browser
     // with no memory of this chat, which is the same bug one layer down.
@@ -324,4 +387,61 @@ describe("the browser a chat owns", () => {
 it("makes a restored session browser available to its authenticated owner without a host", () => {
   expect(browserPanelAvailable({ hostHasBrowser: false, sessionHasBrowser: true, selectedEngine: "cloud", isAuthenticated: true, localBrowserRunning: false })).toBe(true);
   expect(browserPanelAvailable({ hostHasBrowser: false, sessionHasBrowser: true, selectedEngine: "cloud", isAuthenticated: false, localBrowserRunning: false })).toBe(false);
+});
+
+describe("a web client's pane", () => {
+  function renderWebClient() {
+    modeState.hosted = true;
+    engineState.engine = "cloud";
+    engineState.selectedEngine = "cloud";
+    return render(
+      <PlaygroundBrowserPanel
+        projectId="proj-1"
+        hostId="host-1"
+        visible
+        onClose={vi.fn()}
+        webClientVendor="claude"
+      />,
+    );
+  }
+
+  it("attaches no hosted browser while the project has no account", () => {
+    renderWebClient();
+    expect(screen.queryByTestId("browser-pane")).toBeNull();
+    expect(screen.getByTestId("web-pane-blocked")).toHaveTextContent(
+      "This project has no Claude web account yet",
+    );
+    expect(screen.getByTestId("web-account-chip")).toBeInTheDocument();
+  });
+
+  it("attaches the hosted browser once the project has a usable account", () => {
+    webAccountsState.accounts = [
+      createWebAccountView({ webAccountId: "wa-1", status: "ready" }),
+    ];
+    renderWebClient();
+    expect(screen.getByTestId("browser-pane")).toHaveAttribute(
+      "data-engine",
+      "hosted",
+    );
+    expect(screen.queryByTestId("web-pane-blocked")).toBeNull();
+  });
+
+  it("signs in on this computer on a local Inspector, whatever the engine", async () => {
+    engineState.engine = "cloud";
+    engineState.selectedEngine = "cloud";
+    render(
+      <PlaygroundBrowserPanel
+        projectId="proj-1"
+        hostId="host-1"
+        visible
+        onClose={vi.fn()}
+        webClientVendor="claude"
+      />,
+    );
+    expect(screen.queryByTestId("browser-pane")).toBeNull();
+    expect(screen.getByTestId("local-web-pane-note")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Signed in"),
+    ).toBeInTheDocument();
+  });
 });

@@ -130,7 +130,7 @@ describe("SuitePassOrFailSection", () => {
         advisory.container.querySelector(
           '[data-scorer-id="judge:goalCompletion"]',
         ) as HTMLElement,
-      ).getByText("Advisory"),
+      ).getByText("Report only"),
     ).toBeTruthy();
     advisory.unmount();
 
@@ -147,7 +147,7 @@ describe("SuitePassOrFailSection", () => {
     const judgeRole = group.querySelector('[aria-label="Judge role"]');
     expect(
       within(judgeRole as HTMLElement).getByRole("button", {
-        name: "Required",
+        name: "Must pass",
       }),
     ).toHaveAttribute("aria-pressed", "true");
   });
@@ -261,7 +261,7 @@ describe("PerCaseIterationsControl", () => {
   });
 
   it("names the count a DEFAULT, never a minimum", () => {
-    // A case at 7 resolves to 7 under a floor of 3 and to 3 under a default of
+    // A case at 2 resolves to 3 under a floor of 3 and to 2 under a default of
     // 3. The word is the only thing telling a reader which rule they are
     // editing.
     render(

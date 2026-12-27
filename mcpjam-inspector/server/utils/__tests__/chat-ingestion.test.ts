@@ -1,10 +1,13 @@
+import { completedTurnPersistence } from "../../services/completed-turn-persistence";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "hono";
 import {
   buildDirectHostConfig,
   buildPersistReceiptData,
+  chatSaveTarget,
   persistChatSessionToConvex,
   stampSenderUserIdsOnSessionMessages,
+  type PersistedTurnTrace,
   writePersistReceipt,
 } from "../chat-ingestion";
 import { PERSIST_RECEIPT_PART_TYPE } from "../../../shared/persist-receipt";
@@ -14,6 +17,17 @@ const mockLogger = vi.hoisted(() => ({
   warn: vi.fn(),
   event: vi.fn(),
 }));
+
+function receiptTrace(turnId: string): PersistedTurnTrace {
+  return {
+    turnId,
+    promptIndex: 0,
+    startedAt: 1,
+    endedAt: 2,
+    spans: [],
+    modelId: "openai/gpt-5-mini",
+  };
+}
 
 vi.mock("../logger", () => ({
   logger: mockLogger,
@@ -188,6 +202,32 @@ describe("chat-ingestion", () => {
       rewoundFromMessageId: "user-message-2",
       reason: "message_edit",
     });
+  });
+
+  it("serializes the multi-model column of a compare column", async () => {
+    const multiModel = {
+      groupId: "group-1",
+      position: 1,
+      columnKind: "model" as const,
+      compareId: "openai/gpt-4.1-mini",
+    };
+    await persistChatSessionToConvex({
+      chatSessionId: "column-session",
+      modelId: "openai/gpt-4.1-mini",
+      modelSource: "mcpjam",
+      authHeader: "Bearer bearer-token",
+      projectId: "project-1",
+      sourceType: "direct",
+      origin: "playground",
+      multiModel,
+      sessionMessages: [],
+      startedAt: 1,
+    });
+
+    const request = vi.mocked(global.fetch).mock.calls[0]?.[1];
+    const body = JSON.parse((request?.body as string) ?? "{}");
+
+    expect(body.multiModel).toEqual(multiModel);
   });
 
   it("stamps senderUserId onto persisted user messages only for the authenticated user", () => {
@@ -427,6 +467,21 @@ describe("chat-ingestion", () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([400, 403, 404, 405, 413, 415, 422])("does not retain a permanently rejected ingest body for HTTP %s", async (status) => {
+    global.fetch = vi.fn(async () => new Response("invalid request", { status }));
+    const register = vi.spyOn(completedTurnPersistence, "register");
+    try {
+      const outcome = await persistChatSessionToConvex({
+        chatSessionId: "oversized", modelId: "model", modelSource: "mcpjam",
+        authHeader: "Bearer credential", origin: "playground", startedAt: 1,
+        retryOwner: { subject: "actor", projectId: "project" },
+        turnTrace: { turnId: "large-turn", promptIndex: 0, startedAt: 1, endedAt: 2, spans: [], modelId: "model" },
+      });
+      expect(outcome).toEqual({ outcome: "failed", failureKind: "http_error", status });
+      expect(register).not.toHaveBeenCalled();
+      expect(global.fetch).toHaveBeenCalledOnce();
+    } finally { register.mockRestore(); }
+  });
   it("does not retry a 4xx that is not a conflict", async () => {
     global.fetch = vi
       .fn()
@@ -510,7 +565,10 @@ describe("chat-ingestion", () => {
     expect(mockLogger.event).toHaveBeenCalledWith(
       "chat.session.persist.failed",
       expect.any(Object),
-      expect.objectContaining({ failureKind: "version_conflict" }),
+      expect.objectContaining({
+        failureKind: "version_conflict",
+        ingestStatusCode: 409,
+      }),
       undefined
     );
     expect(mockLogger.warn).not.toHaveBeenCalled();
@@ -538,10 +596,67 @@ describe("chat-ingestion", () => {
     expect(mockLogger.event).toHaveBeenCalledWith(
       "chat.session.persist.failed",
       expect.any(Object),
-      expect.objectContaining({ failureKind: "http_error", statusCode: 503 }),
+      expect.objectContaining({
+        failureKind: "http_error",
+        ingestStatusCode: 503,
+        chatOrigin: "playground",
+      }),
       undefined
     );
     expect(mockLogger.warn).not.toHaveBeenCalled();
+  });
+
+  // An unattended MCP Events trigger run persists its transcript like any
+  // other turn; its failures and skips must stay attributable to it.
+  const eventTurn = {
+    modelId: "m",
+    modelSource: "mcpjam" as const,
+    authHeader: "Bearer t",
+    startedAt: 1,
+    sourceType: "event" as const,
+    origin: "event" as const,
+  };
+
+  it("carries an event turn's sourceType and chatOrigin on chat.session.persist.failed", async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(new Response("Server Error", { status: 503 }));
+
+    await persistChatSessionToConvex(
+      { ...eventTurn, chatSessionId: "evt-run-1" },
+      makeTestContext()
+    );
+
+    expect(mockLogger.event).toHaveBeenCalledWith(
+      "chat.session.persist.failed",
+      expect.any(Object),
+      expect.objectContaining({ sourceType: "event", chatOrigin: "event" }),
+      undefined
+    );
+  });
+
+  it("carries an event turn's sourceType and chatOrigin on chat.session.persist.skipped", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ skipped: true, version: 3 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const outcome = await persistChatSessionToConvex(
+      { ...eventTurn, chatSessionId: "evt-run-2" },
+      makeTestContext()
+    );
+
+    expect(outcome).toMatchObject({ outcome: "skipped" });
+    const skipped = mockLogger.event.mock.calls.find(
+      ([name]) => name === "chat.session.persist.skipped"
+    );
+    expect(skipped?.[2]).toMatchObject({
+      sourceType: "event",
+      chatOrigin: "event",
+      hasTurnId: false,
+    });
   });
 
   it("emits chat.session.persist.failed(timeout) via typed event when c is provided", async () => {
@@ -651,6 +766,194 @@ describe("chat-ingestion", () => {
       ) as typeof fetch;
 
       expect(await persist()).toEqual({ outcome: "duplicate", version: 12 });
+    });
+
+    it("drops optional inventory rather than overflowing a valid UTF-8 save", async () => {
+      const send = vi.fn().mockResolvedValue(jsonResponse({ ok: true, version: 1 }));
+      global.fetch = send;
+      const saved = await persistChatSessionToConvex({
+        chatSessionId: "inventory",
+        modelId: "claude",
+        modelSource: "mcpjam",
+        authHeader: "Bearer fixture",
+        origin: "playground",
+        startedAt: 1,
+        assistantText: "é".repeat(5 * 512 * 1024 - 1000),
+        turnTrace: {
+          ...receiptTrace("turn-1"),
+          claudeInventory: {
+            source: "local",
+            attempts: [{ id: crypto.randomUUID(), entries: Array(24).fill(["inline", "a".repeat(100)]) }],
+          },
+        },
+      });
+      const body = send.mock.calls[0][1].body;
+      expect(Buffer.byteLength(body)).toBeLessThanOrEqual(5 * 1024 * 1024);
+      expect(JSON.parse(body).turnTrace.claudeInventory).toBeUndefined();
+      expect(saved.outcome).toBe("saved");
+    });
+
+    it.each([undefined, "revision"])("keeps inventory acknowledgment %s independent of transcript success", async (inventoryRevision) => {
+      const send = vi.fn().mockResolvedValue(jsonResponse({ ok: true, version: 1, inventoryRevision }));
+      global.fetch = send;
+      const saved = await persistChatSessionToConvex({
+        chatSessionId: "inventory",
+        modelId: "claude",
+        modelSource: "mcpjam",
+        authHeader: "Bearer fixture",
+        origin: "playground",
+        startedAt: 1,
+        turnTrace: { ...receiptTrace("turn-1"), claudeInventory: {
+          source: "local",
+          attempts: ["a", "b"].map(id => ({id, entries: [["inline", "Read"]]})),
+        }},
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(send.mock.calls[0][1].body);
+      expect(body.turnTraceUpdateId).toBeUndefined();
+      expect(body.turnTrace.claudeInventory.attempts[1].entries).toBe(0);
+      expect(saved).toEqual({outcome:"saved", version:1, inventoryRevision});
+    });
+
+    it("retries a missing trace receipt with the identical update identity", async () => {
+      vi.useFakeTimers();
+      const bodies: string[] = [];
+      global.fetch = vi.fn().mockImplementation(async (_url, init?: RequestInit) => {
+        const body = String(init?.body);
+        bodies.push(body);
+        const request = JSON.parse(body);
+        return jsonResponse({
+          ok: true,
+          version: 12,
+          sessionId: "session-doc",
+          ...(bodies.length > 1
+            ? {
+                turnTraceReceipt: {
+                  chatSessionId: request.chatSessionId,
+                  sessionId: "session-doc",
+                  turnId: request.turnId,
+                  updateId: request.turnTraceUpdateId,
+                  previousUpdateId:
+                    request.turnTraceExpectedPreviousUpdateId,
+                },
+              }
+            : {}),
+        });
+      }) as typeof fetch;
+
+      const persistPromise = persistChatSessionToConvex({
+        chatSessionId: "receipt-session",
+        modelId: "openai/gpt-5-mini",
+        modelSource: "mcpjam",
+        authHeader: "Bearer bearer-token",
+        origin: "playground",
+        startedAt: 1,
+        turnTrace: receiptTrace("turn-1"),
+        requireTraceReceipt: true,
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      const outcome = await persistPromise;
+      const request = JSON.parse(bodies[0]!);
+
+      expect(outcome).toEqual({
+        outcome: "saved",
+        version: 12,
+        sessionDocId: "session-doc",
+        turnTraceReceipt: {
+          chatSessionId: "receipt-session",
+          sessionId: "session-doc",
+          turnId: "turn-1",
+          updateId: request.turnTraceUpdateId,
+          previousUpdateId: null,
+        },
+      });
+      expect(request.turnTraceUpdateId).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(request.turnTraceExpectedPreviousUpdateId).toBeNull();
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0]).toBe(bodies[1]);
+    });
+
+    it.each(["chatSessionId", "sessionId", "turnId", "updateId", "previousUpdateId", "emptyDocumentId"] as const)(
+      "does not accept a mismatched %s trace receipt",
+      async (field) => {
+        vi.useFakeTimers();
+        const bodies: string[] = [];
+        global.fetch = vi.fn().mockImplementation(async (_url, init?: RequestInit) => {
+          const body = String(init?.body);
+          bodies.push(body);
+          const request = JSON.parse(body);
+          const sessionId = field === "emptyDocumentId" ? "" : "session-doc";
+          return jsonResponse({
+            ok: true,
+            version: 12,
+            sessionId,
+            turnTraceReceipt: {
+              chatSessionId: request.chatSessionId,
+              sessionId,
+              turnId: request.turnId,
+              updateId: request.turnTraceUpdateId,
+              previousUpdateId:
+                request.turnTraceExpectedPreviousUpdateId,
+              ...(field === "emptyDocumentId" ? {} : { [field]: "mismatched" }),
+            },
+          });
+        }) as typeof fetch;
+
+        const persistPromise = persistChatSessionToConvex({
+          chatSessionId: "receipt-session",
+          modelId: "openai/gpt-5-mini",
+          modelSource: "mcpjam",
+          authHeader: "Bearer bearer-token",
+          origin: "playground",
+          startedAt: 1,
+          turnTrace: receiptTrace("turn-1"),
+          requireTraceReceipt: true,
+        });
+        await vi.advanceTimersByTimeAsync(20_000);
+
+        expect(await persistPromise).toEqual({
+          outcome: "failed",
+          failureKind: "protocol_error",
+          status: 200,
+          commitDisposition: "committed",
+        });
+        expect(bodies.length).toBeGreaterThan(1);
+        expect(new Set(bodies).size).toBe(1);
+      },
+    );
+
+    it.each(["skipped", "duplicateTurn"])("rejects a non-Boolean %s without claiming a commit", async (field) => {
+      vi.useFakeTimers();
+      global.fetch = vi.fn(async () => jsonResponse({ version: 12, [field]: "true" }));
+      expect(await persist()).toMatchObject({ outcome: "failed", failureKind: "protocol_error" });
+      const required = persistChatSessionToConvex({
+        chatSessionId: "receipt-session", modelId: "m", modelSource: "mcpjam",
+        authHeader: "Bearer t", origin: "playground", startedAt: 1,
+        turnTrace: receiptTrace("turn-1"), requireTraceReceipt: true,
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await required).toMatchObject({
+        outcome: "failed", failureKind: "protocol_error", commitDisposition: "unknown",
+      });
+    });
+
+    it("keeps legacy trace callers independent of receipt fields", async () => {
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ ok: true, version: 12 })) as typeof fetch;
+      const outcome = await persistChatSessionToConvex({
+        chatSessionId: "legacy-trace-session",
+        modelId: "openai/gpt-5-mini",
+        modelSource: "mcpjam",
+        authHeader: "Bearer bearer-token",
+        origin: "playground",
+        startedAt: 1,
+        turnTrace: receiptTrace("legacy-turn"),
+      });
+      const request = vi.mocked(global.fetch).mock.calls[0]?.[1];
+      const body = JSON.parse(String(request?.body));
+      expect(outcome).toEqual({ outcome: "saved", version: 12 });
+      expect(body.turnTraceUpdateId).toBeUndefined();
     });
 
     it("maps a bare skip to skipped — a possible lost turn", async () => {
@@ -782,7 +1085,7 @@ describe("chat-ingestion", () => {
         expect.any(Object),
         expect.objectContaining({
           failureKind: "http_error",
-          statusCode: 400,
+          ingestStatusCode: 400,
           responsePreview: expect.stringContaining("modelId is required"),
         }),
         undefined
@@ -817,6 +1120,41 @@ describe("chat-ingestion", () => {
           authHeader: "Bearer t",
         })
       ).toEqual({ outcome: "not-attempted", reason: "no-convex-url" });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    // The predicate a turn reads before it runs, to decide whether to send
+    // trace context: it must name exactly the saves that are not attempted.
+    it("chatSaveTarget matches the not-attempted cases", async () => {
+      const base = {
+        modelId: "openai/gpt-oss-120b",
+        modelSource: "mcpjam" as const,
+        origin: "playground" as const,
+        startedAt: 1,
+      };
+      const cases = [
+        { chatSessionId: "", authHeader: "Bearer t" },
+        { chatSessionId: "s" },
+        { chatSessionId: "s", authHeader: "Bearer t" },
+      ];
+      for (const convexUrl of ["https://convex.example", undefined]) {
+        if (convexUrl) process.env.CONVEX_HTTP_URL = convexUrl;
+        else delete process.env.CONVEX_HTTP_URL;
+        for (const input of cases) {
+          const target = chatSaveTarget({
+            chatSessionId: input.chatSessionId,
+            authorized: Boolean(input.authHeader),
+          });
+          if (!("skipReason" in target)) continue;
+          expect(
+            await persistChatSessionToConvex({ ...base, ...input }),
+          ).toEqual({ outcome: "not-attempted", reason: target.skipReason });
+        }
+      }
+      process.env.CONVEX_HTTP_URL = "https://convex.example";
+      expect(chatSaveTarget({ chatSessionId: "s", authorized: true })).toEqual({
+        convexUrl: "https://convex.example",
+      });
       expect(global.fetch).not.toHaveBeenCalled();
     });
   });
@@ -909,6 +1247,48 @@ describe("chat-ingestion", () => {
     expect(body.turnTrace.environmentAtTurn).toEqual(
       turnTrace.environmentAtTurn
     );
+  });
+
+  it("carries the harness route receipt inside the turn trace only", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, version: 2 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    ) as typeof fetch;
+    const harnessMcpAtTurn = {
+      version: 1 as const,
+      upstream: "harness" as const,
+      delivery: "mcp-endpoint" as const,
+      forwarding: { kind: "pass-through" as const },
+      gaps: [],
+      reasons: [],
+      pinnedRuntimeVersion: "2.1.245",
+      plannerVersion: "harness-mcp-plan-v1",
+    };
+    await persistChatSessionToConvex({
+      chatSessionId: "receipt-session",
+      modelId: "anthropic/claude-haiku-4.5",
+      modelSource: "mcpjam",
+      authHeader: "Bearer bearer-token",
+      origin: "playground",
+      startedAt: 1,
+      turnTrace: {
+        turnId: "turn-receipt",
+        promptIndex: 0,
+        startedAt: 1,
+        endedAt: 2,
+        spans: [],
+        modelId: "anthropic/claude-haiku-4.5",
+        harnessMcpAtTurn,
+      },
+    });
+    const body = JSON.parse(
+      (global.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1]
+        .body as string
+    );
+    expect(body.turnTrace.harnessMcpAtTurn).toEqual(harnessMcpAtTurn);
+    expect(body).not.toHaveProperty("harnessMcpAtTurn");
   });
 
   it("omits turnId for a traceless payload so the legacy path is unchanged", async () => {

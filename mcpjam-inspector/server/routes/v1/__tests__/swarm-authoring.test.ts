@@ -288,6 +288,123 @@ describe("journey authoring", () => {
     expect(res.status).toBe(404);
     expect(mutationMock).not.toHaveBeenCalled();
   });
+
+  it("enforces goal (1000) and name (120) limits with field-naming errors on create and update", async () => {
+    const goalRow = {
+      _id: "goal_1",
+      projectId: PROJECT,
+      name: "g".repeat(120),
+      goal: "x".repeat(1000),
+      personaRefId: "persona_1",
+      config: { sessionsPerTarget: 1, maxTurns: 8 },
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    queryMock.mockImplementation((name: string) =>
+      Promise.resolve(
+        String(name).includes("listPersonas") ? [personaRow()] : goalRow,
+      ),
+    );
+    mutationMock.mockResolvedValue(goalRow);
+
+    for (const surface of [
+      { path: "goals", countKey: "iterations" },
+      { path: "journeys", countKey: "sessionsPerTarget" },
+    ]) {
+      const okCreate = await call(
+        goals,
+        "POST",
+        `/projects/${PROJECT}/${surface.path}`,
+        {
+          body: {
+            goal: "x".repeat(1000),
+            name: "n".repeat(120),
+            personaId: "persona_1",
+            [surface.countKey]: 1,
+            maxTurns: 8,
+          },
+        },
+      );
+      expect(okCreate.status).toBe(201);
+
+      mutationMock.mockClear();
+      const badGoalCreate = await call(
+        goals,
+        "POST",
+        `/projects/${PROJECT}/${surface.path}`,
+        {
+          body: {
+            goal: "x".repeat(1001),
+            personaId: "persona_1",
+            [surface.countKey]: 1,
+            maxTurns: 8,
+          },
+        },
+      );
+      expect(badGoalCreate.status).toBe(400);
+      expect(await badGoalCreate.json()).toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: "goal: must be at most 1000 characters",
+      });
+      expect(mutationMock).not.toHaveBeenCalled();
+
+      const badNameCreate = await call(
+        goals,
+        "POST",
+        `/projects/${PROJECT}/${surface.path}`,
+        {
+          body: {
+            goal: "valid goal",
+            name: "n".repeat(121),
+            personaId: "persona_1",
+            [surface.countKey]: 1,
+            maxTurns: 8,
+          },
+        },
+      );
+      expect(badNameCreate.status).toBe(400);
+      expect(await badNameCreate.json()).toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: "name: must be at most 120 characters",
+      });
+      expect(mutationMock).not.toHaveBeenCalled();
+
+      const okUpdate = await call(
+        goals,
+        "PATCH",
+        `/projects/${PROJECT}/${surface.path}/goal_1`,
+        { body: { goal: "y".repeat(1000), name: "m".repeat(120) } },
+      );
+      expect(okUpdate.status).toBe(200);
+
+      mutationMock.mockClear();
+      const badGoalUpdate = await call(
+        goals,
+        "PATCH",
+        `/projects/${PROJECT}/${surface.path}/goal_1`,
+        { body: { goal: "y".repeat(1001) } },
+      );
+      expect(badGoalUpdate.status).toBe(400);
+      expect(await badGoalUpdate.json()).toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: "goal: must be at most 1000 characters",
+      });
+      expect(mutationMock).not.toHaveBeenCalled();
+
+      const badNameUpdate = await call(
+        goals,
+        "PATCH",
+        `/projects/${PROJECT}/${surface.path}/goal_1`,
+        { body: { name: "m".repeat(121) } },
+      );
+      expect(badNameUpdate.status).toBe(400);
+      expect(await badNameUpdate.json()).toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: "name: must be at most 120 characters",
+      });
+      expect(mutationMock).not.toHaveBeenCalled();
+    }
+  });
 });
 
 describe("swarm container routes", () => {

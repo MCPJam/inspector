@@ -1,4 +1,7 @@
+import { boundReportBearer } from "../middleware/reports-bearer.js";
+import { getRequestLocal } from "../middleware/request-local.js";
 import { HOSTED_MODE } from "../config.js";
+import { logger } from "./logger.js";
 /**
  * Convex bearer resolution for the public /api/v1 surface.
  *
@@ -33,7 +36,11 @@ import {
   volatileAgentAttribution,
   type AgentAttribution,
 } from "./agent-attribution.js";
-import { assertSessionServable } from "../middleware/session-revocation.js";
+import {
+  assertSessionServable,
+  SESSION_CHECK_UNAVAILABLE_REASON,
+} from "../middleware/session-revocation.js";
+import { usableExchangedBearer } from "./org-bound-credential.js";
 import {
   requireServiceCredential,
   WORKOS_API_KEY_FEATURE,
@@ -169,6 +176,7 @@ async function mintDelegatedToken(
  */
 const DELEGATED_AUTH_METHODS = new Set([
   "workos_api_key",
+  "workos_agent",
   "slack_service",
   "discord_service",
 ]);
@@ -209,7 +217,7 @@ function usesDelegatedToken(c: Context): boolean {
  * already rejected the same broken state.
  */
 export function getDelegatedOrganizationId(c: Context): string | undefined {
-  if (!usesDelegatedToken(c)) return undefined;
+  if (!usesDelegatedToken(c) && c.get("authMethod") !== "reports_oauth") return undefined;
   const organizationId = c.get("mcpjamOrganizationId");
   if (typeof organizationId !== "string" || organizationId.length === 0) {
     throw new WebRouteError(
@@ -236,6 +244,9 @@ export function getDelegatedOrganizationId(c: Context): string | undefined {
  * TTL (hours) comfortably covers a capped eval run.
  */
 export async function getConvexBearerForRequest(c: Context): Promise<string> {
+  if (c.get("authMethod") === "reports_oauth") return boundReportBearer(c)();
+  const activeTurn = getRequestLocal(c, "turnAuthorizationBearer");
+  if (activeTurn) return activeTurn();
   // Both non-JWT auth methods need a minted token. Dispatching on
   // `authMethod` rather than on the presence of the delegation context vars
   // is deliberate: a JWT caller can carry those vars too, and minting for
@@ -243,6 +254,14 @@ export async function getConvexBearerForRequest(c: Context): Promise<string> {
   if (!usesDelegatedToken(c)) {
     return assertBearerToken(c);
   }
+  // Reuse the exchanged token while it is valid. A durable continuation
+  // that outlives it mints a token for the same user and organization.
+  const exchanged = getRequestLocal(c, "exchangedConvexBearer");
+  const exchangedBearer = usableExchangedBearer({
+    exchangedBearer: exchanged?.token,
+    exchangedBearerExpiresAt: exchanged?.expiresAt,
+  });
+  if (exchangedBearer) return exchangedBearer;
   const { workosUserId, organizationId } = delegationContext(c);
   return getConvexBearerForDelegation(
     workosUserId,
@@ -276,6 +295,7 @@ export async function getConvexBearerForRequest(c: Context): Promise<string> {
 export function getConvexBearerThunkForRequest(
   c: Context
 ): () => Promise<string> {
+  if (c.get("authMethod") === "reports_oauth") return boundReportBearer(c);
   if (usesDelegatedToken(c)) {
     const { workosUserId, organizationId } = delegationContext(c);
     // Read the attribution now, while the context is live — the thunk runs
@@ -288,11 +308,32 @@ export function getConvexBearerThunkForRequest(
   return async () => bearer;
 }
 
+/** A 503 from a stale revocation list, not a revoked or unnamed session. */
+function isSessionListUnavailable(error: unknown): boolean {
+  return (
+    error instanceof WebRouteError &&
+    error.status === 503 &&
+    error.details?.reason === SESSION_CHECK_UNAVAILABLE_REASON
+  );
+}
+
 /** Authorize detached work while the browser token is still valid. */
 export async function getBackgroundRunBearerForRequest(
   c: Context,
   projectId: string,
+  options: {
+    requireFreshSessionOnUse?: boolean;
+    allowOriginalBearerOnMintFailure?: boolean;
+    /**
+     * Return the renewal closure when the revocation list is stale, instead
+     * of failing setup. The closure still refuses a revoked or unnamed
+     * session, and the caller retries once the list is current. Delegation
+     * failures still fail setup.
+     */
+    retryWhenSessionListUnavailable?: boolean;
+  } = {},
 ): Promise<() => Promise<string>> {
+  if (c.get("authMethod") === "reports_oauth") return boundReportBearer(c);
   if (usesDelegatedToken(c) || c.get("guestId")) {
     return getConvexBearerThunkForRequest(c);
   }
@@ -332,29 +373,63 @@ export async function getBackgroundRunBearerForRequest(
       "Server missing CONVEX_URL configuration",
     );
   }
-  const client = new ConvexHttpClient(convexUrl);
-  client.setAuth(bearer);
+  const authorized = getRequestLocal(c, "authorizedProject");
+  let organizationId =
+    authorized?.projectId === projectId && authorized.bearer === bearer
+      ? authorized.organizationId
+      : undefined;
   // Resolve the organization from the project authorized by the ORIGINAL
   // credential, not from a client header or the browser's active organization.
-  const projects = (await client.query(
-    "projects:getMyProjects" as never,
-    {} as never,
-  )) as Array<{ _id: string; organizationId?: string }>;
-  const project = projects.find((row) => row._id === projectId);
-  if (!project?.organizationId) {
+  if (!organizationId) {
+    const client = new ConvexHttpClient(convexUrl);
+    client.setAuth(bearer);
+    const projects = (await client.query(
+      "projects:getMyProjects" as never,
+      {} as never,
+    )) as Array<{ _id: string; organizationId?: string }>;
+    organizationId = projects.find((row) => row._id === projectId)?.organizationId;
+  }
+  if (!organizationId) {
     throw new WebRouteError(
       403,
       ErrorCode.FORBIDDEN,
       "Cannot authorize background execution for this project",
     );
   }
-  const organizationId = project.organizationId;
   const attribution = stableAgentAttribution(c);
-  const getBearer = () =>
-    getConvexBearerForDelegation(session.sub, organizationId, attribution);
+  const path = c.req.path;
+  const getBearer = async () => {
+    if (options.requireFreshSessionOnUse)
+      assertSessionServable(session.sid, { requireFresh: true, path });
+    try {
+      return await getConvexBearerForDelegation(session.sub, organizationId, attribution);
+    } catch (error) {
+      if (!options.allowOriginalBearerOnMintFailure || !(error instanceof WebRouteError) ||
+          (error.status !== 502 && error.status !== 504)) throw error;
+      // Only a transient mint failure can use the original bearer. It remains
+      // subject to signature, expiry, revocation and downstream project checks.
+      await verifyMcpSession(bearer);
+      assertSessionServable(session.sid, { requireFresh: true, path });
+      logger.warn("Persistence delegation unavailable; using verified request credentials", { status: error.status });
+      return bearer;
+    }
+  };
   // Fail before creating a durable run if delegation is unavailable. The
   // backend rechecks membership on each mint; the token stays server-side.
-  await getBearer();
+  // A stale revocation list is not that failure: the closure still refuses a
+  // known revocation, and a caller that will retry can keep it. Dropping the
+  // closure would leave a long run on the short browser token after the list
+  // recovers.
+  try {
+    await getBearer();
+  } catch (error) {
+    if (
+      !options.retryWhenSessionListUnavailable ||
+      !isSessionListUnavailable(error)
+    ) {
+      throw error;
+    }
+  }
   return getBearer;
 }
 
@@ -380,6 +455,7 @@ export async function getConvexBearerForApprovedAction(
   c: Context,
   agentActionId: string
 ): Promise<string> {
+  if (c.get("authMethod") === "reports_oauth") throw new WebRouteError(403, ErrorCode.FORBIDDEN, "This connection can only use Reports.");
   if (!usesDelegatedToken(c)) {
     return assertBearerToken(c);
   }

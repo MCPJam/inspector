@@ -263,7 +263,7 @@ test("loadAppsSuiteConfig loads an HTTP target config file", () => {
       timeout: 15000,
     },
     defaults: {
-      checkIds: ["ui-tools-present"],
+      checkIds: ["ui-tools-present", "ui-tool-metadata-valid"],
     },
     runs: [
       {
@@ -276,7 +276,7 @@ test("loadAppsSuiteConfig loads an HTTP target config file", () => {
     const result = loadAppsSuiteConfig(path);
     assert.equal(result.target.url, "https://mcp.example.com/mcp");
     assert.equal(result.runs[0].label, "tools");
-    assert.deepEqual(result.defaults?.checkIds, ["ui-tools-present"]);
+    assert.deepEqual(result.defaults?.checkIds, ["ui-tools-present", "ui-tool-metadata-valid"]);
   });
 });
 
@@ -307,7 +307,7 @@ test("loadAppsSuiteConfig loads a stdio target config file", () => {
 });
 
 test("loadAppsSuiteConfig rejects missing target", () => {
-  withTempFile(JSON.stringify({ runs: [{ checkIds: ["ui-tools-present"] }] }), (path) => {
+  withTempFile(JSON.stringify({ runs: [{ checkIds: ["ui-tool-metadata-valid"] }] }), (path) => {
     assert.throws(
       () => loadAppsSuiteConfig(path),
       (error) =>
@@ -322,7 +322,7 @@ test("loadAppsSuiteConfig rejects ambiguous targets", () => {
       url: "https://mcp.example.com/mcp",
       command: "node",
     },
-    runs: [{ checkIds: ["ui-tools-present"] }],
+    runs: [{ checkIds: ["ui-tool-metadata-valid"] }],
   };
 
   withTempFile(JSON.stringify(config), (path) => {
@@ -340,7 +340,7 @@ test("loadAppsSuiteConfig rejects invalid apps check ids", () => {
     target: {
       command: "node",
     },
-    runs: [{ checkIds: ["ui-tools-present", "bad-check"] }],
+    runs: [{ checkIds: ["ui-tool-metadata-valid", "bad-check"] }],
   };
 
   withTempFile(JSON.stringify(config), (path) => {
@@ -348,6 +348,37 @@ test("loadAppsSuiteConfig rejects invalid apps check ids", () => {
       () => loadAppsSuiteConfig(path),
       (error) =>
         error instanceof CliError && error.message.includes("runs[0].checkIds[1]"),
+    );
+  });
+});
+
+test("loadAppsSuiteConfig takes tool-call fixtures only", () => {
+  const withRun = (run: unknown, fn: (path: string) => void) =>
+    withTempFile(
+      JSON.stringify({ target: { url: "https://mcp.example.com/mcp" }, runs: [run] }),
+      fn,
+    );
+  const fixtures = {
+    toolCalls: [{ toolName: "show-chart", arguments: { range: "week" } }],
+  };
+
+  withRun({ fixtures }, (path) => {
+    assert.deepEqual(loadAppsSuiteConfig(path).runs[0]?.fixtures, fixtures);
+  });
+  withRun({ fixtures: { toolCall: [] } }, (path) => {
+    assert.throws(
+      () => loadAppsSuiteConfig(path),
+      /runs\[0\]\.fixtures has unknown key "toolCall"; expected toolCalls/,
+    );
+  });
+  // An Apps run calls tools only, so a prompt fixture is a mistake.
+  withRun({ fixtures: { promptGets: [{ promptName: "welcome" }] } }, (path) => {
+    assert.throws(() => loadAppsSuiteConfig(path), /unknown key "promptGets"/);
+  });
+  withRun({ fixtures: { toolCalls: [{}] } }, (path) => {
+    assert.throws(
+      () => loadAppsSuiteConfig(path),
+      /runs\[0\]\.fixtures\.toolCalls\[0\]\.toolName must be a non-empty string/,
     );
   });
 });

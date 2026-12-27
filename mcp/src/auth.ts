@@ -1,6 +1,7 @@
 import {
   createRemoteJWKSet,
   decodeJwt,
+  errors,
   jwtVerify,
   type JWTPayload,
   type JWTVerifyGetKey,
@@ -23,7 +24,8 @@ export const GUEST_ISSUER = "https://api.mcpjam.com/guest";
 
 export type VerifyResult =
   | { ok: true; verified: VerifiedToken }
-  | { ok: false; response: Response };
+  /** `expired`: the token was otherwise valid, so this is a routine refresh. */
+  | { ok: false; response: Response; expired?: true };
 
 export function normalizeIssuer(domain: string | undefined): string | undefined {
   if (!domain) return undefined;
@@ -31,7 +33,9 @@ export function normalizeIssuer(domain: string | undefined): string | undefined 
     domain.startsWith("http://") || domain.startsWith("https://")
       ? domain
       : `https://${domain}`;
-  return withScheme.replace(/\/+$/, "");
+  let end = withScheme.length;
+  while (end > 0 && withScheme[end - 1] === "/") end -= 1;
+  return withScheme.slice(0, end);
 }
 
 /**
@@ -93,6 +97,8 @@ type KeyResolver =
   | Uint8Array;
 
 export interface VerifyConfig {
+  /** Dedicated product connections accept only their registered OAuth resource. */
+  requireResourceAudience?: boolean;
   /**
    * WorkOS client id. One of two accepted token audiences — the other is this
    * server's resource identifier; see the `audience` array in
@@ -195,7 +201,10 @@ export async function verifyBearerToken(
   // from `authkitIssuerJwks`. The trust decision is still `jwtVerify` —
   // signature + issuer pin + RS256 + exp — plus an explicit `purpose`
   // rejection mirroring the backend's `verifyGuestBearerToken`.
-  if (config.guest && issuer === config.guest.issuer) {
+  if (config.requireResourceAudience && issuer !== normalizeIssuer(config.authkitDomain)) {
+    return { ok: false, response: invalidTokenResponse(origin) };
+  }
+  if (!config.requireResourceAudience && config.guest && issuer === config.guest.issuer) {
     return verifyGuestToken(token, issuer, config, origin);
   }
 
@@ -230,13 +239,21 @@ export async function verifyBearerToken(
     // resource, be replayed here (token substitution).
     const { payload } = await jwtVerify(token, getKey, {
       issuer,
-      audience: [config.clientId, resourceIdentifier(origin)],
+      audience: config.requireResourceAudience ? resourceIdentifier(origin) : [config.clientId, resourceIdentifier(origin)],
       algorithms: ["RS256"],
       clockTolerance: 5,
     });
+    const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (config.requireResourceAudience && (
+      audiences.length !== 1 || audiences[0] !== resourceIdentifier(origin) ||
+      typeof payload.sub !== "string" || !payload.sub.startsWith("user_") ||
+      typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()
+    )) {
+      return { ok: false, response: invalidTokenResponse(origin) };
+    }
     return { ok: true, verified: { token, payload } };
-  } catch {
-    return { ok: false, response: invalidTokenResponse(origin) };
+  } catch (error) {
+    return rejected(origin, error);
   }
 }
 
@@ -276,8 +293,8 @@ async function verifyGuestToken(
       return { ok: false, response: invalidTokenResponse(origin) };
     }
     return { ok: true, verified: { token, payload } };
-  } catch {
-    return { ok: false, response: invalidTokenResponse(origin) };
+  } catch (error) {
+    return rejected(origin, error);
   }
 }
 
@@ -296,6 +313,14 @@ function missingTokenResponse(origin: string): Response {
       "www-authenticate": buildWwwAuthenticate(origin),
     },
   });
+}
+
+function rejected(origin: string, error: unknown): VerifyResult {
+  return {
+    ok: false,
+    response: invalidTokenResponse(origin),
+    ...(error instanceof errors.JWTExpired ? { expired: true } : {}),
+  };
 }
 
 function invalidTokenResponse(origin: string): Response {

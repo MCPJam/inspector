@@ -13,16 +13,62 @@ import {
 export function useWidgetModelContextQueue() {
   const [queue, setQueueState] = useState<WidgetModelContextEntry[]>([]);
   const current = useRef(queue);
-  const setQueue = useCallback((next: WidgetModelContextEntry[]) => {
-    current.current = next;
-    setQueueState(next);
-  }, []);
+  const setQueue = useCallback(
+    (
+      next:
+        | WidgetModelContextEntry[]
+        | ((
+            current: WidgetModelContextEntry[],
+          ) => WidgetModelContextEntry[]),
+    ) => {
+      // An updater reads the ref, not the render that started an in-flight
+      // send. That send's snapshot is already on the wire.
+      const resolved = typeof next === "function" ? next(current.current) : next;
+      current.current = resolved;
+      setQueueState(resolved);
+    },
+    [],
+  );
+  // Only keep track of entries while an event send is awaiting acceptance.
+  const pending = useRef(new Set<WidgetModelContextEntry>());
   const update = useCallback(
-    (toolCallId: string, context: WidgetModelContextUpdate["context"]) =>
-      setQueue(
-        upsertWidgetModelContextEntry(current.current, toolCallId, context),
-      ),
+    (toolCallId: string, context: WidgetModelContextUpdate["context"]) => {
+      setQueue(upsertWidgetModelContextEntry(current.current, toolCallId, context));
+      // Even if another turn already consumed this update, an older send
+      // must never put back its superseded copy.
+      for (const entry of pending.current) {
+        if (entry.toolCallId === toolCallId) pending.current.delete(entry);
+      }
+    },
     [setQueue],
   );
-  return [queue, setQueue, update] as const;
+  // Puts back context a send never delivered. An App that updated since then
+  // keeps its newer entry.
+  const restore = useCallback(
+    (unsent: readonly WidgetModelContextEntry[]) => {
+      const queued = current.current;
+      const missing = unsent.filter(
+        (entry) => !queued.some((next) => next.toolCallId === entry.toolCallId),
+      );
+      if (missing.length > 0) setQueue([...missing, ...queued]);
+    },
+    [setQueue],
+  );
+  const drain = useCallback(() => {
+    const entries = current.current;
+    setQueue([]);
+    return entries;
+  }, [setQueue]);
+  const reserve = useCallback(() => {
+    const entries = drain();
+    for (const entry of entries) pending.current.add(entry);
+    return {
+      entries,
+      finish(restoreUnsent: boolean) {
+        const unsent = entries.filter((entry) => pending.current.delete(entry));
+        if (restoreUnsent) restore(unsent);
+      },
+    };
+  }, [drain, restore]);
+  return [queue, setQueue, update, restore, drain, reserve] as const;
 }

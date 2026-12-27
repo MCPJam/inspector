@@ -2,7 +2,10 @@ import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { createAppToolsRegistry } from "../app-tools-registry";
-import { createAppToolDiscovery } from "../app-tool-discovery";
+import {
+  createAppToolDiscovery,
+  type AppToolsPolicy,
+} from "../app-tool-discovery";
 
 const move = {
   name: "move",
@@ -11,7 +14,11 @@ const move = {
 };
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 afterEach(() => vi.unstubAllGlobals());
-function fixture(legacy = false) {
+function fixture(
+  legacy = false,
+  getModelChatSessionId?: () => string,
+  policy?: AppToolsPolicy,
+) {
   const bridge = new AppBridge(null, { name: "test", version: "1" }, {});
   vi.spyOn(bridge, "getAppCapabilities").mockReturnValue(
     legacy ? { tools: {} } : {},
@@ -29,12 +36,38 @@ function fixture(legacy = false) {
     onError,
     context: () => ({
       chatSessionId: "chat",
+      getModelChatSessionId,
       parentToolCallId: "render",
       serverId: "server",
     }),
+    ...(policy ? { policy: () => policy } : {}),
   });
   return { bridge, list, request, registry, onError, refresh };
 }
+
+it("labels a modal from its own iframe rather than the hidden parent", async () => {
+  const f = fixture(true);
+  const frame = document.createElement("iframe");
+  document.body.appendChild(frame);
+  const refresh = createAppToolDiscovery({
+    registry: f.registry,
+    onError: f.onError,
+    context: () => ({
+      chatSessionId: "chat", parentToolCallId: "parent", serverId: "server",
+      presentation: { label: "File viewer: part.stl", visibility: "hidden" },
+    }),
+  });
+  try {
+    await refresh(f.bridge, "modal", { surface: "modal", getIframeElement: () => frame, isLive: () => true });
+    const first = f.registry.getState().snapshotForChatBody("chat")[0];
+    expect(first.description).toContain("File viewer: part.stl; visible");
+    frame.hidden = true;
+    await refresh(f.bridge, "modal", { surface: "modal", force: true, getIframeElement: () => frame, isLive: () => true });
+    const next = f.registry.getState().snapshotForChatBody("chat")[0];
+    expect(next.description).toContain("File viewer: part.stl; hidden");
+    expect(next.alias).toBe(first.alias);
+  } finally { frame.remove(); }
+});
 
 describe.each(["inline", "modal"] as const)("%s discovery", (surface) => {
   it("registers WebMCP tools with source and keeps legacy requests separate", async () => {
@@ -185,4 +218,57 @@ it("keeps identical tool names on separate renders and retires only the closed r
   expect(registry.getState().resolve(old.alias, "chat")).toBeNull();
   expect(registry.getState().snapshotForChatBody("chat")).toHaveLength(1);
   expect(registry.getState().snapshotForChatBody("other-chat")).toHaveLength(0);
+});
+
+it("keeps a discovered retained App bound to the current conversation without rediscovery", async () => {
+  let currentChat = "first";
+  const f = fixture(false, () => currentChat);
+  await f.refresh(f.bridge, "bridge", { isLive: () => true });
+  const first = f.registry.getState().snapshotForChatBody("first");
+  expect(first).toHaveLength(1);
+  currentChat = "second";
+  expect(f.registry.getState().snapshotForChatBody("first")).toEqual([]);
+  expect(f.registry.getState().snapshotForChatBody("second")).toEqual(first);
+  expect(f.request).toHaveBeenCalledTimes(1);
+  expect(f.registry.getState().instancesByBridgeId.get("bridge")?.chatSessionId).toBe("chat");
+});
+
+describe("per-client app tools policy", () => {
+  const live = { isLive: () => true };
+
+  it("lists nothing from a WebMCP view when WebMCP app tools are off", async () => {
+    const f = fixture(false, undefined, { mcpApps: true, webmcp: false });
+    await f.refresh(f.bridge, "bridge", live);
+    await f.refresh(f.bridge, "bridge", { ...live, force: true });
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.registry.getState().instancesByBridgeId.size).toBe(0);
+  });
+
+  it("does not fall back to WebMCP when WebMCP app tools are off", async () => {
+    const f = fixture(true, undefined, { mcpApps: true, webmcp: false });
+    f.list.mockRejectedValueOnce(
+      Object.assign(new Error("not implemented"), { code: -32601 }),
+    );
+    await f.refresh(f.bridge, "bridge", live);
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.registry.getState().instancesByBridgeId.size).toBe(0);
+    expect(f.onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips tools/list but keeps WebMCP tools when MCP Apps app tools are off", async () => {
+    const f = fixture(true, undefined, { mcpApps: false, webmcp: true });
+    await f.refresh(f.bridge, "bridge", live);
+    expect(f.list).not.toHaveBeenCalled();
+    expect(
+      f.registry.getState().instancesByBridgeId.get("bridge")?.toolSource,
+    ).toBe("webmcp");
+  });
+
+  it("lists nothing when both ways are off", async () => {
+    const f = fixture(true, undefined, { mcpApps: false, webmcp: false });
+    await f.refresh(f.bridge, "bridge", live);
+    expect(f.list).not.toHaveBeenCalled();
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.registry.getState().instancesByBridgeId.size).toBe(0);
+  });
 });

@@ -40,6 +40,43 @@ const hit = (app: Hono, headers: Record<string, string> = {}) =>
   app.request("/run", { headers });
 
 describe("conformanceRunRateLimitMiddleware", () => {
+  it("bounds Tasks traffic separately from the start budget", async () => {
+    const app = await appFor(true);
+    const { taskRequestRateLimitMiddleware } = await import("../conformance-run-rate-limit");
+    const polls = new Hono();
+    polls.use("*", taskRequestRateLimitMiddleware);
+    polls.get("/run", (c) => c.json({ ok: true }));
+    const ip = { "x-real-ip": "203.0.113.5" };
+    for (let i = 0; i < 120; i++) expect((await hit(polls, ip)).status).toBe(200);
+    expect((await hit(polls, ip)).status).toBe(429);
+    expect((await hit(app, ip)).status).toBe(200);
+  });
+
+  it("reclaims expired Tasks slots at capacity without resetting active addresses", async () => {
+    await appFor(true);
+    const { taskRequestRateLimitMiddleware, CONFORMANCE_RUN_IP_WINDOW_MAX_ENTRIES } =
+      await import("../conformance-run-rate-limit");
+    const app = new Hono();
+    app.use("*", taskRequestRateLimitMiddleware);
+    app.get("/run", (c) => c.json({ ok: true }));
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      for (let i = 1; i < CONFORMANCE_RUN_IP_WINDOW_MAX_ENTRIES; i++) {
+        await hit(app, { "x-real-ip": "198.51." + Math.floor(i / 256) + "." + i % 256 });
+      }
+      now.mockReturnValue(59000);
+      const active = { "x-real-ip": "203.0.113.1" };
+      const fresh = { "x-real-ip": "203.0.113.2" };
+      for (let i = 0; i < 120; i++) await hit(app, active);
+      expect((await hit(app, fresh)).status).toBe(429);
+      now.mockReturnValue(61000);
+      expect((await hit(app, fresh)).status).toBe(200);
+      expect((await hit(app, active)).status).toBe(429);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("allows the budget and then 429s, per address", async () => {
     const app = await appFor(true);
     const ip = { "x-real-ip": "203.0.113.5" };
@@ -143,5 +180,49 @@ describe("conformanceRunRateLimitMiddleware", () => {
 
     resetConformanceRunRateLimitForTests();
     expect((await hit(app, ip)).status).toBe(200);
+  });
+});
+
+describe("takeConformanceStartSlot", () => {
+  async function load(hosted: boolean) {
+    process.env[HOSTED_ENV] = hosted ? "true" : "false";
+    vi.resetModules();
+    return await import("../conformance-run-rate-limit");
+  }
+
+  it("gives each user 30 starts per 10 minutes and says when to retry", async () => {
+    const { takeConformanceStartSlot } = await load(true);
+    const now = 1_000_000;
+    for (let i = 0; i < 30; i++) {
+      expect(takeConformanceStartSlot("user:a", now)).toBeNull();
+    }
+    expect(takeConformanceStartSlot("user:a", now + 60_000)).toEqual({
+      retryAfterSeconds: 540,
+    });
+    // Another user's budget is untouched, and the window resets.
+    expect(takeConformanceStartSlot("user:b", now)).toBeNull();
+    expect(takeConformanceStartSlot("user:a", now + 10 * 60_000)).toBeNull();
+  });
+
+  it("does not count starts outside hosted mode", async () => {
+    const { takeConformanceStartSlot } = await load(false);
+    for (let i = 0; i < 40; i++) {
+      expect(takeConformanceStartSlot("user:a")).toBeNull();
+    }
+  });
+
+  it("takes back a start that dialled nothing", async () => {
+    const { takeConformanceStartSlot, releaseConformanceStartSlot } =
+      await load(true);
+    const now = 1_000_000;
+    for (let i = 0; i < 30; i++) {
+      expect(takeConformanceStartSlot("user:a", now)).toBeNull();
+    }
+    releaseConformanceStartSlot("user:a");
+    expect(takeConformanceStartSlot("user:a", now)).toBeNull();
+    expect(takeConformanceStartSlot("user:a", now)).not.toBeNull();
+    // A user with no starts has nothing to give back.
+    releaseConformanceStartSlot("user:b");
+    expect(takeConformanceStartSlot("user:b", now)).toBeNull();
   });
 });

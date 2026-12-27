@@ -4,12 +4,14 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import { createHash } from "node:crypto";
 import {
   HostedCredentialBinding,
-  HostedScopeStepUpState,
-  encodeState,
-  hashInput,
   readProtectedResourceUrl,
   resolveHostedCredentialBinding,
 } from "./hosted-scope-step-up-continuation.js";
+import {
+  encodeState,
+  hashInput,
+  type HostedScopeStepUpState,
+} from "./hosted-scope-step-up-state.js";
 import {
   cancelContinuation,
   createContinuation,
@@ -174,6 +176,7 @@ export async function createHostedAuthChallengeContinuation(input: {
     toolName: input.toolName,
     toolInput: input.toolInput,
     inputHash: hashInput(input.toolInput),
+    suspendedAt: Date.now(),
   };
   const created = await createContinuation(
     input.bearer,

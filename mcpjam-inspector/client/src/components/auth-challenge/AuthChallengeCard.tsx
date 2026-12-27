@@ -16,6 +16,7 @@ import {
   type AuthChallengeConnectResult,
   type AuthChallengeSurface,
 } from "@/lib/auth-challenge-lifecycle";
+import { AUTH_CHALLENGE_EXPIRED_MESSAGE } from "@/lib/chat-auth-recovery";
 import type { ServerWithName } from "@/state/app-types";
 
 function operationPhrase(card: AuthChallengeCardModel): string {
@@ -91,10 +92,14 @@ export function AuthChallengeCard({
   };
 
   const followUp = expired
-    ? "This call expired. Sign in and run it again."
-    : card.action === "notify"
-      ? "After you sign in, run it again."
-      : `It runs again after you sign in. Expires in ${formatRemaining(remaining)}.`;
+    ? AUTH_CHALLENGE_EXPIRED_MESSAGE
+    : card.surface === "tools" &&
+        (!card.replay ||
+          (card.replay.kind === "tool" && card.replay.restoreOnly))
+      ? "After you sign in, select Run to try again."
+      : card.action === "notify"
+        ? "After you sign in, run it again."
+        : `It runs again after you sign in. Expires in ${formatRemaining(remaining)}.`;
 
   const scope = card.signal.requiredScope;
   const description = card.signal.errorDescription;

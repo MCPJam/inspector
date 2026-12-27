@@ -61,9 +61,9 @@ export interface TraceContext {
  * injected. Read fresh on every call so a caller whose tracer changes spans
  * per operation gets the current one without reconnecting.
  *
- * MCPJam ships NO implementation of this: we do not run an OpenTelemetry
- * tracer, so the default is "no provider → no keys emitted". The seam exists
- * for SDK embedders that do.
+ * For SDK embedders that run a tracer: one context per server, on every
+ * request of a 2026-07-28 connection. MCPJam's own engines pass none; they
+ * send `traceparent` per tool call through `executeTool`'s `metadata`.
  */
 export type TraceContextProvider = (
   serverId: string,

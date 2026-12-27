@@ -1,3 +1,6 @@
+import { hasReadyOrgDefault } from "@/components/chat-v2/shared/org-ai-policy";
+import { useCursorModels } from "./use-cursor-models";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { useMemo } from "react";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import type { ModelDefinition } from "@/shared/types";
@@ -39,6 +42,7 @@ export function useAvailableModels(options?: {
    * project is globally active.
    */
   projectId?: string | null;
+  harnessTargets?: readonly ({ harnessId: string } | null | undefined)[];
   /**
    * Model ids the surface has saved. While the organization requires its own
    * keys, one it no longer offers stays in the list as an
@@ -53,6 +57,7 @@ export function useAvailableModels(options?: {
    * the list holds only organization models (and may be empty).
    */
   requireOrgKeys: boolean;
+  orgDefaultReady: boolean;
   /**
    * Opens the scoped organization's AI providers. Present only while the
    * organization requires its own keys and the viewer may manage its
@@ -123,7 +128,8 @@ export function useAvailableModels(options?: {
     [savedModelIdsKey],
   );
 
-  const availableModels = useMemo(
+  const cursor = useCursorModels(convexProjectId, options?.harnessTargets?.some((target) => target?.harnessId === "cursor") === true, savedModelIds);
+  const baseModels = useMemo(
     () =>
       composeAvailableModels({
         orgConfig: hostedOrgModelConfig,
@@ -159,12 +165,20 @@ export function useAvailableModels(options?: {
   const pending =
     hostedOrgModelConfig?.pending === true ||
     (requireOrgKeys && modelSelectionsCapability === undefined);
+  const claudeWeb = options?.harnessTargets?.some((target) => target?.harnessId === "claude-web") === true;
+  const claudeWebModels = useMemo(
+    () => (claudeWeb ? claudeWebModelRows(savedModelIds) : []),
+    [claudeWeb, savedModelIds],
+  );
   return {
-    availableModels,
+    availableModels: withClaudeWebRows([...baseModels, ...cursor.models], claudeWebModels),
     modelSelectionsSupported,
     outOfCreditsReason,
     requireOrgKeys,
-    pending,
+    orgDefaultReady:
+      requireOrgKeys &&
+      hasReadyOrgDefault(hostedOrgModelConfig?.aiReadiness?.operations),
+    pending: pending || cursor.pending,
     ...(requireOrgKeys && manageOrgProviders
       ? { onManageOrgProviders: manageOrgProviders }
       : {}),

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { ConformanceDeadlineError } from "../../shared/conformance-deadline.js";
+import { taskGroupFailure } from "@mcpjam/sdk/browser";
 import conformanceWeb from "../conformance.js";
 
 /**
@@ -10,6 +12,25 @@ import conformanceWeb from "../conformance.js";
 
 const runTasksConformanceMock = vi.hoisted(() => vi.fn());
 const authorizeServerMock = vi.hoisted(() => vi.fn());
+const clientToken = vi.hoisted(() => vi.fn());
+const consume = vi.hoisted(() => vi.fn());
+const limit = vi.hoisted(() => vi.fn());
+vi.mock("../../../services/evals/route-helpers.js", () => ({
+  createConvexClient: (token: string) => {
+    clientToken(token);
+    return { mutation: consume };
+  },
+}));
+vi.mock("../../../utils/v1-convex-token.js", () => ({
+  getConvexBearerForRequest: () => "test",
+  getBackgroundRunBearerForRequest: async () => async () => "renewed",
+}));
+vi.mock("../../../middleware/conformance-run-rate-limit.js", () => ({
+  conformanceStartLimitMessage: limit,
+}));
+
+// The route authorizes a saved mock as the caller; these cases use ordinary servers.
+vi.mock("../mock-dial.js", () => ({ mockDialForRequest: () => undefined }));
 
 vi.mock("../auth.js", async () => {
   const { z } = await import("zod");
@@ -69,6 +90,56 @@ describe("POST /api/web/conformance/tasks — hosted budget", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("charges starts but not claimed reads against the run limit", async () => {
+    const target = { projectId: "p1", serverId: "s1" };
+    const taskClaim = { runId: "r1", version: 2 };
+    const resume = { wire: "extension", taskId: "t", nextPollAt: 100, parked: 0, answered: [], timeline: [] };
+    const step = { checkIds: ["tasks-inline-result"], taskStep: { resume } };
+    consume.mockResolvedValueOnce({ request: JSON.stringify(step), remaining: 5000 })
+      .mockResolvedValueOnce({ request: "{}", remaining: 4000 });
+    runTasksConformanceMock.mockResolvedValueOnce({ result: { checks: [] } });
+    limit.mockReturnValue("Too many runs");
+    try {
+      expect((await post({ ...target, taskClaim })).status).toBe(200);
+      expect(limit).not.toHaveBeenCalled();
+      expect((await post({ ...target, taskClaim, ...step })).status).toBe(429);
+      expect((await post(target)).status).toBe(429);
+      expect((await post({ ...target, ...step })).status).toBe(400);
+      expect(runTasksConformanceMock).toHaveBeenCalledTimes(1);
+    } finally {
+      limit.mockReset();
+    }
+  });
+
+  it("uses renewed credentials to checkpoint a claimed Tasks step", async () => {
+    const checkIds = ["tasks-inline-result"] as const;
+    const resume = { wire: "extension", taskId: "t", nextPollAt: 100, parked: 0, answered: [], timeline: [] };
+    consume.mockResolvedValueOnce({
+      request: JSON.stringify({ checkIds, taskStep: { resume } }),
+      remaining: 5000,
+      state: JSON.stringify({
+        inFlight: true, results: [], options: { checkIds }, index: 0,
+        started: 0, deadline: 5000, seconds: 5,
+      }),
+    }).mockResolvedValueOnce(true);
+    runTasksConformanceMock.mockResolvedValueOnce({
+      result: taskGroupFailure([...checkIds], "Unavailable", "server"),
+    });
+    const response = await post({
+      projectId: "p1", serverId: "s1", taskClaim: { runId: "r1", version: 2 },
+    });
+    expect(response.status).toBe(200);
+    expect(clientToken.mock.calls).toEqual([["test"], ["renewed"]]);
+    expect(consume).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports an expired run as a timeout on the final step", async () => {
+    runTasksConformanceMock.mockRejectedValueOnce(new ConformanceDeadlineError());
+    const response = await post({ projectId: "p1", serverId: "s1", remainingRunTimeoutMs: 500 });
+    expect(response.status).toBe(504);
+    expect(await response.json()).toMatchObject({ code: "TIMEOUT" });
   });
 
   it("forwards per-check overrides on the hosted path", async () => {
@@ -140,7 +211,10 @@ describe("POST /api/web/conformance/tasks — hosted budget", () => {
     expect(config.inputResponses).toEqual(inputResponses);
   });
 
-  it("answers 504 when the whole run outlives the request budget", async () => {
+  it.each([
+    [{}, 28000],
+    [{ runTimeoutSeconds: 120, remainingRunTimeoutMs: 120000, pollTimeoutMs: 120000 }, 90000],
+  ] as const)("answers 504 when the request exceeds its budget (%j)", async (options, budget) => {
     vi.useFakeTimers();
     let cleanedUp = false;
     runTasksConformanceMock.mockImplementation(
@@ -159,12 +233,12 @@ describe("POST /api/web/conformance/tasks — hosted budget", () => {
         }),
     );
 
-    const pending = post({ projectId: "p1", serverId: "s1" });
+    const pending = post({ projectId: "p1", serverId: "s1", ...options });
     let answered = false;
     void pending.then(() => {
       answered = true;
     });
-    await vi.advanceTimersByTimeAsync(28_000);
+    await vi.advanceTimersByTimeAsync(budget);
     expect(runTasksConformanceMock.mock.calls[0][0].signal.aborted).toBe(true);
     expect(answered).toBe(false);
     expect(cleanedUp).toBe(false);

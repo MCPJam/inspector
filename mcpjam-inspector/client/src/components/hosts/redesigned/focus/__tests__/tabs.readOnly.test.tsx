@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { emptyHostConfigInputV2 } from "@/lib/client-config-v2";
 
 // BehaviorTab subscribes to the built-in tools catalog via Convex; stub the
@@ -25,10 +26,7 @@ vi.mock("@/hooks/use-available-models", () => ({
 }));
 vi.mock("posthog-js/react", () => ({
   usePostHog: () => ({ capture: vi.fn() }),
-  // Flag-aware: ProtocolTab's enterprise-managed policy toggle is gated on
-  // `xaa` (same flag as the per-server XAA auth option). Other tabs' flags
-  // stay off, as before.
-  useFeatureFlagEnabled: (flag: string) => flag === "xaa",
+  useFeatureFlagEnabled: () => false,
 }));
 vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
   ProviderLogo: ({ provider }: { provider: string }) => (
@@ -93,13 +91,16 @@ describe("Client editor tabs — readOnly prop wiring", () => {
       name: /require tool approval/i,
     });
     const visibility = screen.getAllByRole("switch", {
-      name: /respect tool visibility/i,
+      name: /hide app-only tools from the model/i,
     })[0];
     const toolImages = screen.getByRole("switch", {
       name: /make tool image content visible to model/i,
     });
     expect(approval).toBeDisabled();
     expect(visibility).toBeDisabled();
+    expect(
+      screen.getByRole("switch", { name: /block widgets from calling model-only tools/i }),
+    ).toBeDisabled();
     expect(toolImages).toBeDisabled();
   });
 
@@ -117,7 +118,7 @@ describe("Client editor tabs — readOnly prop wiring", () => {
     expect(modelTrigger).not.toBeDisabled();
   });
 
-  it("AppsExtensionTab readOnly wraps the body in a disabled fieldset", () => {
+  it("AppsExtensionTab readOnly wraps standalone settings in a disabled fieldset", () => {
     const { container } = render(
       <AppsExtensionTab
         draft={emptyHostConfigInputV2()}
@@ -129,6 +130,42 @@ describe("Client editor tabs — readOnly prop wiring", () => {
     const fieldset = container.querySelector("fieldset");
     expect(fieldset).not.toBeNull();
     expect(fieldset).toBeDisabled();
+  });
+
+  it("AppsExtensionTab readOnly lets viewers expand and collapse details without editing", async () => {
+    const user = userEvent.setup();
+    const onDraftChange = vi.fn();
+    render(
+      <AppsExtensionTab
+        draft={emptyHostConfigInputV2()}
+        onDraftChange={onDraftChange}
+        attention={[]}
+        readOnly
+      />
+    );
+    const disclosures = [
+      screen.getByRole("button", { name: "Inject window.openai" }),
+      screen.getByRole("button", { name: "MCP App support" }),
+      screen.getByRole("button", { name: /Extensions ·/ }),
+      screen.getByRole("button", { name: /Style tokens/ }),
+    ];
+    for (const disclosure of disclosures) {
+      expect(disclosure).toBeEnabled();
+      expect(disclosure).toHaveAttribute("aria-expanded", "false");
+      await user.click(disclosure);
+      expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    }
+    for (const control of screen.getAllByRole("switch")) {
+      expect(control).toBeDisabled();
+    }
+    expect(
+      screen.getByRole("button", { name: "inline", exact: true })
+    ).toBeDisabled();
+    for (const disclosure of disclosures) {
+      await user.click(disclosure);
+      expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    }
+    expect(onDraftChange).not.toHaveBeenCalled();
   });
 
   it("AppsExtensionTab without readOnly renders an enabled fieldset", () => {

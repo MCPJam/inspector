@@ -91,8 +91,15 @@ export function harnessFailureMessageOf(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
   if (error && typeof error === "object") {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string") return message;
+    if ("message" in error && typeof error.message === "string" && error.message.trim()) {
+      return error.message;
+    }
+    const data = "data" in error ? error.data : undefined;
+    if (data && typeof data === "object" && "message" in data &&
+        typeof data.message === "string" && data.message.trim()) {
+      return data.message;
+    }
+    return "The client could not complete this turn.";
   }
   return String(error);
 }

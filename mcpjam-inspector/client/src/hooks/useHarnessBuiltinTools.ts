@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
+import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { useConvexAuth } from "convex/react";
 import { useHost } from "@/hooks/useClients";
 import { authFetch } from "@/lib/session-token";
 
 /**
- * A harness's native built-in tool, normalized for DISPLAY. Mirrors the server
- * DTO (`HarnessBuiltinToolInfo` in server/utils/harness/registry.ts). These run
- * INSIDE the harness sandbox via its own agent loop — they are NOT callable
- * through MCPJam, so render them read-only (no "Run").
+ * Static adapter metadata, not a tool declaration from a model request.
+ * Mirrors `HarnessBuiltinToolInfo` in server/utils/harness/registry.ts.
  */
 export type HarnessBuiltinToolInfo = {
   key: string;
@@ -26,9 +25,7 @@ const CACHE = new Map<string, HarnessBuiltinToolInfo[]>();
 /**
  * Fetch a harness's native built-in tool catalog by harness id (e.g.
  * `"claude-code"`). Static published-package metadata, cached per id. Pass
- * `null` for non-harness/emulated → empty list. Used directly by surfaces that
- * already know the harness (the host editor's Tools tab), and indirectly by
- * {@link useHarnessBuiltinTools}.
+ * `null` for non-harness/emulated clients to return an empty list.
  *
  * REST over `authFetch` + local state (no `useQuery` — that's Convex here, not
  * React Query).
@@ -87,14 +84,11 @@ export function useHarnessBuiltinToolCatalog(harnessId: string | null): {
 
 /**
  * For the given previewed host, when it runs a harness (e.g. Claude Code),
- * fetches that harness's native built-in tools so the Tools panel / Raw tab can
- * show what the host can do. Returns an empty list for non-harness (emulated)
- * hosts or a null host.
+ * fetches that harness's static reference for the Tools panel.
+ * Returns an empty list for non-harness (emulated) hosts or a null host.
  *
- * Takes the resolved `previewedHostId` from the caller (PlaygroundTab /
- * PlaygroundMain already compute it via `usePreviewedHostId` with the correct
- * `sharedProjectId ?? activeProjectId` key) rather than re-deriving it, so the
- * lookup can't drift from the rest of the playground.
+ * Uses the caller's resolved previewed host ID to stay aligned with the rest
+ * of Playground.
  */
 export function useHarnessBuiltinTools(hostId: string | null): {
   harnessId: string | null;
@@ -103,7 +97,7 @@ export function useHarnessBuiltinTools(hostId: string | null): {
 } {
   const { isAuthenticated } = useConvexAuth();
   const { host } = useHost({ isAuthenticated, hostId });
-  const harnessId = host?.config?.agentLoop ?? host?.config?.harness ?? null;
+  const harnessId = host ? (harnessTargetOfHost(host)?.harnessId ?? null) : null;
   const { tools, loading } = useHarnessBuiltinToolCatalog(harnessId);
   return { harnessId, tools, loading };
 }

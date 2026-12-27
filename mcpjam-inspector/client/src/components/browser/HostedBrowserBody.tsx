@@ -1,3 +1,4 @@
+import { DesktopChannel } from "@/lib/hosted-browser/desktop-control";
 import type { JpegDeliveryStats } from "@/shared/browser-viewport-policy";
 import {
   releaseBrowserForChat,
@@ -27,6 +28,7 @@ import type { BrowserPaneCommand } from "../../../../shared/browser-pane-command
 import {
   PaneSettingsMenu,
   PaneControlBar,
+  PaneHandoff,
   labelFor,
 } from "@/components/browser/PaneControlBar";
 import { BrowserPanel } from "@/components/computer/BrowserPanel";
@@ -59,11 +61,19 @@ import {
   fetchHostedBrowserSession,
   fetchHostedBrowserProfileArchive,
   HostedBrowserError,
+  hostedBrowserAwake,
   openHostedBrowserFrameStream,
+  pingHostedBrowserInput,
   sendHostedBrowserInput,
   type HostedBrowserLease,
   type MintBrowserToken,
 } from "@/lib/hosted-browser/client";
+import { PausablePane } from "@/components/browser/PausedPaneOverlay";
+import { usePaneFrame } from "@/components/browser/usePaneFrame";
+import {
+  usePausedPane,
+  useThrottledInputPing,
+} from "@/components/browser/usePausedPane";
 
 /**
  * The agent's HOSTED browser, in the Playground rail.
@@ -87,13 +97,12 @@ const CLOSE_UNAUTHORIZED = 4401;
 const CLOSE_NOT_FOUND = 4404;
 const CLOSE_LEASE_HELD = 4409;
 /**
- * The box is asleep. Wake it, but only if somebody is actually looking.
+ * The box paused for lack of use. The pane says so and wakes it only on a
+ * person's input (`usePausedPane`).
  *
  * Its own code because reconnecting cannot help: the socket does not wake
  * anything (`ensure=1` on the session route does), so a plain retry would
- * hammer a paused machine every 3 seconds forever. A hosted browser is
- * reclaimed within a couple of minutes of nobody watching, so this is the
- * ordinary way a hidden pane's socket ends — not a fault.
+ * hammer a paused machine every 3 seconds forever.
  */
 const CLOSE_ASLEEP = 4410;
 /**
@@ -121,6 +130,8 @@ const RETRY_MS = 3_000;
 const MAX_TOKEN_RETRIES = 5;
 
 interface Session {
+  desktopControl?: boolean;
+  viewOnly?: boolean;
   bootId: string;
   contextMode: "persistent" | "ephemeral";
 }
@@ -140,6 +151,7 @@ export function HostedBrowserBody({
   mintToken,
   hostId = null,
   active = true,
+  allowProfileSave = true,
 }: {
   projectId: string | null;
   /** Durable logical browser session, when this pane belongs to a chat. */
@@ -160,12 +172,24 @@ export function HostedBrowserBody({
    * hibernate rather than being held awake for a picture nobody is looking at.
    */
   active?: boolean;
+  /**
+   * Offer "Save profile for other chats". Off for a web account's browser:
+   * its cookies are the project's Claude or ChatGPT session, which must not
+   * become a profile that acts as the person in their other chats.
+   */
+  allowProfileSave?: boolean;
 }) {
   const workspaceEnabled = useBrowserWorkspaceEnabled();
   const [session, setSession] = useState<Session | null>(null);
   const [lease, setLease] = useState<HostedBrowserLease>({ state: "unknown" });
   const [holding, setHolding] = useState(false);
-  const [frame, setFrame] = useState<PaneFrame | null>(null);
+  const {
+    frame,
+    last: lastFrame,
+    show: showFrame,
+    blank: blankFrame,
+    forget: forgetFrame,
+  } = usePaneFrame();
   const [error, setError] = useState<string | null>(null);
   /**
    * What the SOCKET last said, kept apart from `error`.
@@ -182,6 +206,8 @@ export function HostedBrowserBody({
   const [unavailable, setUnavailable] = useState<string | null>(null);
   /** Bumped to re-open the frame socket after it was refused. */
   const [streamAttempt, setStreamAttempt] = useState(0);
+  /** The desktop's idle window, for the paused overlay's copy. */
+  const [idleMs, setIdleMs] = useState<number | undefined>(undefined);
   /**
    * CONSECUTIVE 4401s, not 4401s ever — and a REF, deliberately.
    *
@@ -203,6 +229,7 @@ export function HostedBrowserBody({
    * getting POSTs, which is how a new client talks to an old relay for one
    * release.
    */
+  const [desktop, setDesktop] = useState<DesktopChannel | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const socketInputRef = useRef(false);
   /** The seq on screen when a gesture goes, for the input→paint sample. */
@@ -282,7 +309,7 @@ export function HostedBrowserBody({
     setSession(null);
     setLease({ state: "unknown" });
     setHolding(false);
-    setFrame(null);
+    forgetFrame();
     setError(null);
     setNotice(null);
     setUnavailable(null);
@@ -291,7 +318,7 @@ export function HostedBrowserBody({
     return () => {
       generation.current += 1;
     };
-  }, [projectId, sessionId, tokens]);
+  }, [projectId, sessionId, tokens, forgetFrame]);
 
   /**
    * Which read of THIS browser is the latest.
@@ -345,16 +372,19 @@ export function HostedBrowserBody({
         setSession((prev) =>
           prev &&
           prev.bootId === next.bootId &&
+          prev.desktopControl === next.desktopControl &&
+          prev.viewOnly === next.viewOnly &&
           prev.contextMode === next.contextMode
             ? prev
-            : { bootId: next.bootId, contextMode: next.contextMode },
+            : { bootId: next.bootId, contextMode: next.contextMode, viewOnly: next.viewOnly, desktopControl: next.desktopControl },
         );
-        setLease(next.lease);
+        if (!next.desktopControl) setLease(next.lease);
+        setIdleMs(next.idleMs);
         // The SERVER says whether the lease is this viewer's. Tracking "I
         // acquired it" here instead would forget across a reload and then lock
         // this pane out of a parked lease it still holds, since only the
         // holder may hand one back.
-        setHolding(next.yours);
+        if (!next.desktopControl) setHolding(next.yours);
         setUnavailable(null);
         setError(null);
         return true;
@@ -375,6 +405,35 @@ export function HostedBrowserBody({
       }
     },
     [tokens],
+  );
+
+  // A paused desktop wakes on input in this pane, then the picture reopens.
+  const {
+    state: pausedState,
+    pause: pausePane,
+    resume: resumePane,
+    clear: clearPausedPane,
+  } = usePausedPane({
+    // A wake that did not land leaves the box paused for the next input,
+    // not behind the unavailable message, whose retry wakes nothing.
+    wake: async () => {
+      const woke = await refresh({ ensure: true });
+      if (!woke) setUnavailable(null);
+      return woke;
+    },
+    onAwake: () => setStreamAttempt((n) => n + 1),
+    // Notices a desktop the agent woke; never wakes one itself.
+    isServing: () =>
+      tokens ? hostedBrowserAwake(tokens) : Promise.resolve(false),
+    visible: active,
+  });
+  // Another browser, or a fresh session, starts without the last one's pause.
+  useEffect(
+    () => clearPausedPane(),
+    [projectId, sessionId, tokens, clearPausedPane],
+  );
+  const noteVncInput = useThrottledInputPing(() =>
+    tokens ? pingHostedBrowserInput(tokens) : Promise.resolve(false),
   );
 
   useEffect(() => {
@@ -437,11 +496,11 @@ export function HostedBrowserBody({
    */
   const setLeaseAction = useCallback(
     async (action: "acquire" | "resume"): Promise<boolean> => {
-      if (!tokens || !session) return false;
+      if (!tokens || !session || (session.viewOnly && !desktop)) return false;
       const mine = generation.current;
       setError(null);
       try {
-        const outcome = await actOnHostedBrowserLease(tokens, { action });
+        const outcome = desktop ? await desktop.lease(action) : await actOnHostedBrowserLease(tokens, { action });
         if (generation.current !== mine) return false;
         setLease(outcome.lease);
         setHolding(outcome.yours);
@@ -451,7 +510,7 @@ export function HostedBrowserBody({
         }
         // Taking control revokes every watcher the daemon had, including this
         // pane's own stream: it is reopened here rather than waited out.
-        setStreamAttempt((n) => n + 1);
+        if (!desktop) setStreamAttempt((n) => n + 1);
         return true;
       } catch (cause) {
         if (generation.current !== mine) return false;
@@ -459,7 +518,7 @@ export function HostedBrowserBody({
         return false;
       }
     },
-    [tokens, session],
+    [tokens, session, desktop],
   );
 
   useBrowserChatHandoff({
@@ -468,6 +527,7 @@ export function HostedBrowserBody({
     holding: holding,
     release: async (isCurrent) => {
       if (!tokens || !session) return true;
+      if (desktop) return setLeaseAction("resume");
       const mine = generation.current;
       try {
         const outcome = await actOnHostedBrowserLease(tokens, {
@@ -500,7 +560,7 @@ export function HostedBrowserBody({
       // against a lease the server no longer recognises. Every keystroke then
       // goes nowhere and the person cannot tell why.
       if (!activeRef.current || document.visibilityState !== "visible") return;
-      void actOnHostedBrowserLease(tokens, { action: "heartbeat" })
+      void (desktop ? desktop.lease("heartbeat") : actOnHostedBrowserLease(tokens, { action: "heartbeat" }))
         .then((outcome) => {
           if (generation.current !== mine) return;
           setLease(outcome.lease);
@@ -509,7 +569,7 @@ export function HostedBrowserBody({
         .catch(() => {});
     }, LEASE_HEARTBEAT_MS);
     return () => clearInterval(timer);
-  }, [holding, tokens]);
+  }, [holding, tokens, desktop]);
 
   // One POST in flight, the rest queued and consecutive moves collapsed. One
   // forwarder per HOLD, not per session: whatever it has queued belonged to
@@ -604,7 +664,8 @@ export function HostedBrowserBody({
    * drive somebody else's session.
    */
   const shellTransport = useMemo(() => {
-    if (!tokens || !session) return null;
+    if (session?.desktopControl) return desktop?.transport ?? null;
+    if (!tokens || !session || session.viewOnly) return null;
     return {
       readState: () => fetchHostedBrowserState(tokens),
       sendCommand: (args: {
@@ -617,7 +678,7 @@ export function HostedBrowserBody({
         await setLeaseAction("resume");
       },
     };
-  }, [tokens, session, setLeaseAction]);
+  }, [tokens, session, setLeaseAction, desktop]);
 
   const shell = useBrowserSession({
     transport: shellTransport,
@@ -647,7 +708,7 @@ export function HostedBrowserBody({
         }
         // One release of fallback: an old relay that did not advertise
         // `input`, or a socket that is between reconnects.
-        return sendHostedBrowserInput(tokens, { events, tabId });
+        if (!session?.desktopControl) return sendHostedBrowserInput(tokens, { events, tabId });
       },
       // Only the POST needs ordering imposed on it; concurrent POSTs arrive in
       // whatever order the network felt like.
@@ -658,7 +719,7 @@ export function HostedBrowserBody({
       // nobody aimed, and an unordered press/release leaves a button held.
       { serialize: () => !socketSendable() },
     );
-  }, [active, tokens, holding, socketSendable, shell.state.activeTabId]);
+  }, [active, tokens, holding, socketSendable, shell.state.activeTabId, session?.desktopControl]);
   useEffect(() => () => forwarder?.cancel(), [forwarder]);
 
   const send = useCallback(
@@ -669,14 +730,25 @@ export function HostedBrowserBody({
     [forwarder, holding],
   );
 
+  const streamTab = session?.desktopControl ? undefined : shell.state.activeTabId;
   const selectionReady =
+    session?.viewOnly === true ||
     shell.state.connection === "live" ||
     shell.state.connection === "reconnecting";
   useEffect(() => {
-    setFrame(null);
+    blankFrame();
     if (!session || !tokens || !selectionReady) return;
     let closed = false;
     let stream: { close(): void } | null = null;
+    let channel: DesktopChannel | undefined;
+    const dropControl = () => {
+      if (!channel) return;
+      channel.close();
+      setDesktop(null);
+      setHolding(false);
+      setLease({ state: "unknown" });
+      channel = undefined;
+    };
     /**
      * This attempt's socket, captured for the cleanup.
      *
@@ -688,8 +760,6 @@ export function HostedBrowserBody({
     let openedSocket: WebSocket | null = null;
     /** Decodes the binary pixel path; null until the socket is open. */
     let wire: ReturnType<typeof createFrameWireReader> | null = null;
-    /** The last bitmap this socket produced, so teardown can release it. */
-    let lastBitmap: ImageBitmap | undefined;
     /** Built on the first access unit; null on a stream that stays JPEG. */
     let video: ReturnType<typeof createPaneVideoDecoder> | null = null;
     let videoAgreed = false;
@@ -740,7 +810,7 @@ export function HostedBrowserBody({
         tierRef.current !== "mjpeg";
       const opened = openHostedBrowserFrameStream({
         token,
-        tabId: shell.state.activeTabId ?? undefined,
+        tabId: streamTab ?? undefined,
         wire: "binary",
         sharp: true,
         ...(wantsVideo ? { codec: "h264" as const } : {}),
@@ -830,6 +900,7 @@ export function HostedBrowserBody({
         // works, the lease is ours, and whatever the last close said is over.
         tokenRetriesRef.current = 0;
         setNotice(null);
+        clearPausedPane();
         if (leaseIsStale.current) {
           // Frames are flowing again, so whoever was holding the browser is
           // not holding it any more — and nothing else says so. The JPEG path
@@ -865,12 +936,8 @@ export function HostedBrowserBody({
                     return;
                   }
                   paintedSeq = at.seq;
-                  // The pane releases each bitmap as the next replaces it; a
-                  // frame that never reached the surface has no successor to
-                  // do it.
-                  lastBitmap?.close();
-                  lastBitmap = bitmap;
-                  setFrame({
+                  // `showFrame` releases the bitmap this one replaces.
+                  showFrame({
                     bitmap,
                     deviceWidth: at.deviceWidth,
                     deviceHeight: at.deviceHeight,
@@ -909,17 +976,13 @@ export function HostedBrowserBody({
             paneFrameStats.noteFrameArrived({ bytes: decoded.bytes });
             frameSeqRef.current = decoded.seq;
             tokenRetriesRef.current = 0;
+            clearPausedPane();
             setNotice(null);
             if (leaseIsStale.current) {
               leaseIsStale.current = false;
               void refresh();
             }
-            // React can coalesce two `setFrame` calls into one render, and the
-            // surface only ever releases a frame it PAINTED — so a picture that
-            // was superseded before the commit has nobody to free it.
-            lastBitmap?.close();
-            lastBitmap = decoded.bitmap;
-            setFrame({
+            showFrame({
               bitmap: decoded.bitmap,
               decodeMs: decoded.decodeMs,
               deviceWidth: decoded.deviceWidth,
@@ -963,6 +1026,7 @@ export function HostedBrowserBody({
       socketInputRef.current = false;
       paneFrameStats.noteTransport("jpeg-json");
       opened.socket.onmessage = (event) => {
+        if (closed) return;
         // The pixel path is bytes and the control path is text, on one socket.
         // Branching on the DATA rather than on what `hello` promised keeps a
         // pane correct against a relay that answered `json` and a relay that
@@ -975,6 +1039,8 @@ export function HostedBrowserBody({
           const raw = String(event.data);
           const parsed = JSON.parse(raw) as {
             type?: string;
+            id?: number;
+            result?: unknown;
             frame?: PaneFrame;
             jpegDelivery?: JpegDeliveryStats;
             t?: number;
@@ -985,6 +1051,10 @@ export function HostedBrowserBody({
             subscribers?: number;
             daemon?: Record<string, unknown>;
           };
+          if (parsed.type === "desktop" && typeof parsed.id === "number") {
+            channel?.receive(parsed.id, parsed.result);
+            return;
+          }
           if (parsed.type === "hello") {
             const features = Array.isArray(
               (parsed as { features?: unknown }).features,
@@ -992,6 +1062,14 @@ export function HostedBrowserBody({
               ? ((parsed as { features: unknown[] }).features as unknown[])
               : [];
             socketInputRef.current = features.includes("input");
+            if (
+              session.desktopControl &&
+              features.includes("desktopControl") &&
+              !channel
+            ) {
+              channel = new DesktopChannel(opened.socket);
+              setDesktop(channel);
+            }
             videoAgreed =
               wantsVideo && (parsed as { codec?: string }).codec === "h264";
             return;
@@ -1111,12 +1189,13 @@ export function HostedBrowserBody({
           if (parsed.type === "frame" && parsed.frame) {
             paneFrameStats.noteFrameArrived({ bytes: raw.length });
             frameSeqRef.current = parsed.frame.seq;
-            setFrame(parsed.frame);
+            showFrame(parsed.frame);
             // The attempt worked: forgive the refusals that came before it,
             // and clear whatever the last close told the viewer, since the
             // picture is back and the message is no longer true.
             tokenRetriesRef.current = 0;
             setNotice(null);
+            clearPausedPane();
             if (leaseIsStale.current) {
               // Frames are flowing again, so whoever was holding the browser
               // is not holding it any more. Nothing else says so.
@@ -1143,8 +1222,9 @@ export function HostedBrowserBody({
       // let us watch, and the daemon is streaming. Nothing else proves the
       // attempt worked.
       opened.socket.onclose = (event) => {
+        dropControl();
         if (closed) return;
-        setFrame(null);
+        blankFrame();
         if (event.code === CLOSE_LEASE_HELD) {
           // Somebody else has the browser, including a handoff that happened
           // while this socket was open — the daemon revokes mid-stream. NOT
@@ -1179,45 +1259,10 @@ export function HostedBrowserBody({
           return;
         }
         if (event.code === CLOSE_ASLEEP) {
-          // NO PLAIN SOCKET RETRY. This socket cannot wake anything: reopening
-          // it just refuses again. `ensure` is what asks the control plane to
-          // resume the box, so the recovery is a session read WITH it — a bare
-          // `refresh()` omits the flag and reads a row nobody has woken.
-          //
-          // And only while somebody is looking: a pane behind another tab is
-          // exactly what let the box be reclaimed, so waking it from here
-          // would undo the reclaim on behalf of nobody — and every hidden pane
-          // in every open tab would do it at once. A hidden pane leaves the
-          // box asleep; the visibility-gated poll re-ensures when it is shown
-          // again, which is the moment a person is actually there.
-          if (
-            activeRef.current &&
-            document.visibilityState === "visible" &&
-            !closed
-          ) {
-            void refresh({ ensure: true }).then((woke) => {
-              // A wake that did not land (the box is still coming up, or it
-              // refused) must NOT reopen the socket: it would be refused again
-              // and ask again, forever. The visibility-gated poll retries.
-              if (!woke) return;
-              // THEN REOPEN, explicitly. A resumed box comes back on the SAME
-              // boot, and `refresh` keeps the session object by identity when
-              // the boot is unchanged — deliberately, so a 4409 re-read cannot
-              // hot-loop the socket. That means waking alone would leave the
-              // pane blank until something else changed: the picture has to be
-              // asked for.
-              //
-              // Re-checked after the await, because the wake takes a moment and
-              // the person may have looked away inside it.
-              if (
-                !closed &&
-                activeRef.current &&
-                document.visibilityState === "visible"
-              ) {
-                setStreamAttempt((n) => n + 1);
-              }
-            });
-          }
+          // No retry and no wake: watching is not use. The pane shows the
+          // desktop paused, and only input in it wakes the box; a hidden pane
+          // never does.
+          pausePane();
           return;
         }
         if (event.code === CLOSE_VIDEO_UNAVAILABLE) {
@@ -1265,24 +1310,27 @@ export function HostedBrowserBody({
       closed = true;
       wire?.close();
       video?.close();
-      // The pane releases each bitmap as the next one replaces it; the LAST
-      // one has no successor, and this is the thing that knows the stream is
-      // over.
-      lastBitmap?.close();
+      // The last picture outlives its stream, for a desktop that paused:
+      // `usePaneFrame` releases it.
       if (ping) clearInterval(ping);
       if (retry) clearTimeout(retry);
       if (socketRef.current === openedSocket) {
         socketRef.current = null;
         socketInputRef.current = false;
       }
+      dropControl();
       stream?.close();
     };
   }, [
     session,
     tokens,
     refresh,
+    pausePane,
+    clearPausedPane,
+    showFrame,
+    blankFrame,
     streamAttempt,
-    shell.state.activeTabId,
+    streamTab,
     selectionReady,
   ]);
 
@@ -1344,9 +1392,19 @@ export function HostedBrowserBody({
             setStreamAttempt((n) => n + 1);
           }}
         />
-        <div className="min-h-0 flex-1 px-3 pb-3">
-          <BrowserPanel projectId={projectId} sessionId={sessionId} />
-        </div>
+        {/* The frame socket stays open on this tier, so its 4410 pauses the
+            desktop view too. The viewer reconnects once the desktop wakes. */}
+        <PausablePane
+          className="min-h-0 flex-1 px-3 pb-3"
+          state={pausedState}
+          idleMs={idleMs}
+          onResume={resumePane}
+          onInput={noteVncInput}
+        >
+          {pausedState === "awake" ? (
+            <BrowserPanel projectId={projectId} sessionId={sessionId} onInput={noteVncInput} />
+          ) : null}
+        </PausablePane>
       </>
     );
   }
@@ -1361,7 +1419,8 @@ export function HostedBrowserBody({
     paneFrameStats.noteTier(resolved);
     // Only a change of TRANSPORT needs a new socket. Reconnecting for a
     // bitrate change would drop the picture to buy nothing.
-    if (wasVideo !== isVideo) setStreamAttempt((n) => n + 1);
+    if (desktop ? resolved === "vnc" : wasVideo !== isVideo)
+      setStreamAttempt((n) => n + 1);
     const socket = socketRef.current;
     if (socket?.readyState === WebSocket.OPEN) {
       // The daemon re-encodes at the new tier, which restarts ffmpeg and
@@ -1378,9 +1437,27 @@ export function HostedBrowserBody({
     }
   };
 
+  const settings = (
+    <PaneSettingsMenu
+      statsOpen={statsOpen}
+      onToggleStats={onStatsToggle}
+      tier={tierPreference}
+      tiers={HOSTED_TIERS}
+      onTier={onTier}
+    >
+      {session && sessionId && allowProfileSave ? (
+        <BrowserProfileSaveButton
+          projectId={projectId ?? ""}
+          exportArchive={exportProfile}
+          disabled={busy}
+        />
+      ) : null}
+    </PaneSettingsMenu>
+  );
+
   return (
     <BrowserShell
-      enabled={true}
+      enabled={!session?.viewOnly || !!desktop}
       state={shell.state}
       holderId={null}
       // THIS engine's lease, not the shell's polled copy: the hosted body
@@ -1403,7 +1480,7 @@ export function HostedBrowserBody({
       // Not just "is there a browser": an engine too old to answer pane
       // commands has a perfectly real session, and controls that look live
       // and swallow every click read as broken rather than old.
-      ready={!!session && shell.supported}
+      ready={!!session && shell.supported && (!desktop || holding)}
       // `notice` is the socket's lease-handoff message — somebody took the
       // browser, somebody handed it back. That is a STATUS, and the shell
       // renders notices as a polite live region while errors are static
@@ -1414,49 +1491,57 @@ export function HostedBrowserBody({
       {...(placeholder ? { placeholder } : {})}
       trailing={
         <>
+          {desktop && (
+            <PaneHandoff
+              onHandBack={holding ? () => void setLeaseAction("resume") : undefined}
+              onTakeControl={!holding ? () => void setLeaseAction("acquire") : undefined}
+            />
+          )}
           {hostId ? <BrowserSettingsButton hostId={hostId} /> : null}
-          <PaneSettingsMenu
-            statsOpen={statsOpen}
-            onToggleStats={onStatsToggle}
-            tier={tierPreference}
-            tiers={HOSTED_TIERS}
-            onTier={onTier}
-          >
-            {session && sessionId ? (
-              <BrowserProfileSaveButton
-                projectId={projectId ?? ""}
-                exportArchive={exportProfile}
-                disabled={busy}
-              />
-            ) : null}
-          </PaneSettingsMenu>
+          {settings}
         </>
       }
     >
-      <BrowserPaneSurface
-        frame={frame}
-        authority={{ kind: "lease", holding }}
-        control={control}
-        // NO take-control button. Using the browser is what takes it now, and
-        // the shell's second row already says who is driving.
-        chrome="none"
-        // The shell's menu owns this now; the surface draws it.
-        statsOpen={statsOpen}
-        onInput={send}
-        onTakeoverInput={takeover}
-        onTakeControl={
-          !workspaceEnabled && session && !holding && lease.state === "free"
-            ? () => void setLeaseAction("acquire")
-            : undefined
-        }
-        onHandBack={
-          !workspaceEnabled && session && holding
-            ? () => void setLeaseAction("resume")
-            : undefined
-        }
-        active={active}
-        engine="hosted"
-      />
+      {session?.viewOnly && !desktop && (
+        <div className="flex items-center justify-between border-b px-3 py-2 text-sm font-medium">
+          View only
+          {settings}
+        </div>
+      )}
+      <PausablePane
+        className="h-full w-full"
+        state={pausedState}
+        idleMs={idleMs}
+        picture={lastFrame}
+        onResume={resumePane}
+      >
+        <BrowserPaneSurface
+          frame={frame}
+          // Paused, the overlay says so: no spinner for a picture not coming.
+          placeholder={pausedState === "awake" ? undefined : <span />}
+          authority={{ kind: "lease", holding }}
+          control={control}
+          // NO take-control button. Using the browser is what takes it now, and
+          // the shell's second row already says who is driving.
+          chrome="none"
+          // The shell's menu owns this now; the surface draws it.
+          statsOpen={statsOpen}
+          onInput={send}
+          onTakeoverInput={session?.viewOnly ? undefined : takeover}
+          onTakeControl={
+            !workspaceEnabled && session && !session.viewOnly && !holding && lease.state === "free"
+              ? () => void setLeaseAction("acquire")
+              : undefined
+          }
+          onHandBack={
+            !workspaceEnabled && session && holding
+              ? () => void setLeaseAction("resume")
+              : undefined
+          }
+          active={active}
+          engine="hosted"
+        />
+      </PausablePane>
     </BrowserShell>
   );
 }

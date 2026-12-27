@@ -1,13 +1,31 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withPageServices } from "@/test/page-services";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NativeSettingsController } from "@/shared/plugin-settings-controller";
 import { settingsFixture } from "@/shared/__tests__/plugin-settings-fixture";
-const f = vi.hoisted(() => ({ open: vi.fn() }));
+const f = vi.hoisted(() => ({ open: vi.fn(), track: vi.fn() }));
+// The page's telemetry sink records each launch.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      telemetry: { track: (...args) => f.track(...args) },
+    }),
+  });
 vi.mock("../server-settings-api", () => ({
   createServerSettingsApi: () => ({ open: f.open }),
 }));
-vi.mock("../SettingsInlineApp", () => ({
-  SettingsInlineApp: () => <div>Inline settings App</div>,
+vi.mock("../SettingsApp", () => ({
+  SettingsApp: ({ onClose }: { onClose(): void }) => (
+    <div>
+      Inline settings App<button onClick={onClose}>Close App</button>
+    </div>
+  ),
 }));
 import { ServerSettingsView } from "../ServerSettingsView";
 const scope = {
@@ -43,6 +61,44 @@ beforeEach(() => {
   });
 });
 describe("shared server settings view", () => {
+  it("retains a matching draft and discards it when the setup changes", async () => {
+    const isCurrent = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const fresh = new NativeSettingsController(settingsFixture(), {
+      read: async () => settingsFixture(),
+      update: save,
+    });
+    f.open
+      .mockResolvedValueOnce({ controller, close, actions: [], isCurrent })
+      .mockResolvedValue({
+        controller: fresh,
+        close: vi.fn(async () => {}),
+        actions: [],
+        isCurrent,
+      });
+    const panel = (reopenKey: string) => (
+      <ServerSettingsView
+        scope={scope}
+        serverId="server"
+        serverName="Bits"
+        approve={approve}
+        reopenKey={reopenKey}
+      />
+    );
+    const view = render(panel("one"));
+    const field = await screen.findByLabelText("Count");
+    fireEvent.change(field, { target: { value: "7" } });
+    expect(controller.getSnapshot().dirty).toBe(true);
+    view.rerender(panel("two"));
+    await waitFor(() => expect(isCurrent).toHaveBeenCalledOnce());
+    expect(close).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().dirty).toBe(true);
+    view.rerender(panel("three"));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    await waitFor(() => expect(f.open).toHaveBeenCalledTimes(2));
+    expect(await screen.findByLabelText("Count")).toHaveValue(2);
+    expect(fresh.getSnapshot().dirty).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
   it("uses the catalog action title instead of a deprecated layout title", async () => {
     f.open.mockResolvedValue({
       controller,
@@ -243,4 +299,28 @@ describe("settings rows, replies and described errors", () => {
       );
     expect(entry?.serverId).toBe("server");
   });
+});
+
+it("counts native settings only after the editor loads and deduplicates a failed retry", async () => {
+  f.open.mockRejectedValueOnce(new Error("unavailable"));
+  render(<ServerSettingsView scope={scope} serverId="server" serverName="Bits" approve={approve} launchProfile="codex" />);
+  await screen.findByRole("button", { name: "Retry" });
+  expect(f.track).toHaveBeenCalledOnce();
+  expect(f.track.mock.calls[0][1]).toMatchObject({ launch_kind: "settings", host_profile: "codex", outcome: "failure", failure_stage: "execution" });
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByLabelText("Count");
+  expect(f.track).toHaveBeenCalledOnce();
+});
+
+it("counts a native settings success and excludes a denied read", async () => {
+  const ui = render(<ServerSettingsView scope={scope} serverId="server" serverName="Bits" approve={approve} />);
+  await screen.findByLabelText("Count");
+  expect(f.track.mock.calls[0][1]).toMatchObject({ launch_kind: "settings", outcome: "success" });
+  ui.unmount();
+  f.track.mockClear();
+  const { PluginSettingsRequestError } = await import("@/shared/plugin-settings");
+  f.open.mockRejectedValueOnce(new PluginSettingsRequestError("APPROVAL_DENIED", false));
+  render(<ServerSettingsView scope={scope} serverId="server" serverName="Bits" approve={approve} />);
+  await screen.findByRole("button", { name: "Retry" });
+  expect(f.track).not.toHaveBeenCalled();
 });

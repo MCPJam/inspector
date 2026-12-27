@@ -145,7 +145,7 @@ describe("what Selection alone decides", () => {
     // Scored, not skipped: a gating row with no verdict is an unresolved gate.
     expect(graded.args).toMatchObject({ status: "scored", passed: true });
     expect(graded.args?.rationale).toBe(
-      "no expected call was matched, so there were no arguments to compare",
+      "no expected call with argument checks was matched",
     );
   });
 
@@ -195,6 +195,51 @@ describe("when the arguments scorer exists", () => {
     ).not.toContain(HOSTED_TOOL_ARGUMENTS_SCORER_ID);
     expect(graded.args).toBeUndefined();
     expect(graded.match).toMatchObject({ passed: true });
+  });
+
+  test("a paired ignored call does not count when the checked call is missing", () => {
+    const graded = grade({
+      turns: [
+        {
+          ...turn([call("lookup", { id: 1 }), call("lookup", { id: 2 })]),
+          expectedArgumentModes: { 0: "ignore" },
+        },
+      ],
+      actual: [[call("lookup", { id: 3 })]],
+      matchOptions: { argumentMatching: "exact", toolCallOrder: "strict" },
+    });
+    expect(graded.evaluation.promptSummaries[0].argumentComparisons).toEqual({
+      expected: 1,
+      compared: 0,
+    });
+    expect(graded.match).toMatchObject({ passed: false });
+    expect(graded.args).toMatchObject({
+      status: "scored",
+      passed: true,
+      rationale: "no expected call with argument checks was matched",
+    });
+  });
+
+  test("only the checked call contributes a mismatch in a mixed case", () => {
+    const graded = grade({
+      turns: [
+        {
+          ...turn([call("lookup", { id: 1 }), call("write", { key: 2 })]),
+          expectedArgumentModes: { 1: "exact" },
+        },
+      ],
+      actual: [[call("lookup", { id: 3 }), call("write", { key: 4 })]],
+      matchOptions: { argumentMatching: "ignore" },
+    });
+    expect(graded.evaluation.promptSummaries[0].argumentComparisons).toEqual({
+      expected: 1,
+      compared: 1,
+    });
+    expect(graded.match).toMatchObject({ passed: true });
+    expect(graded.args).toMatchObject({
+      passed: false,
+      rationale: "`write` was called with a different `key` than expected",
+    });
   });
 
   test("not on a negative case: there is no expected call to compare", () => {

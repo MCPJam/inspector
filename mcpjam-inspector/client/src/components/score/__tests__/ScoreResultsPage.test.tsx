@@ -257,7 +257,7 @@ describe("ScoreResultsPage pending profile stamp", () => {
       const label = await screen.findByText("Not run");
       expect(label).toHaveAttribute(
         "title",
-        "This check needs an input before it can run.",
+        "This check needs a setup change before it can run.",
       );
       expect(screen.queryByTitle(/Not scored/)).not.toBeInTheDocument();
       expect(screen.getAllByText(expected)).toHaveLength(2);
@@ -284,7 +284,7 @@ describe("ScoreResultsPage pending profile stamp", () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText(/1 pending \(unscored by this profile\)/).length,
+        screen.getAllByText(/1 pending \(unscored\)/).length,
       ).toBeGreaterThan(0);
     });
 
@@ -312,7 +312,7 @@ describe("ScoreResultsPage pending profile stamp", () => {
     });
 
     expect(
-      screen.queryByText(/pending \(unscored by this profile\)/),
+      screen.queryByText(/pending \(unscored\)/),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("unscored")).not.toBeInTheDocument();
     expect(screen.getByText("Wire schema is valid")).toBeInTheDocument();

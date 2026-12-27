@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Browser } from "playwright";
 import { McpAppBrowserHarness } from "../mcp-app-browser-harness";
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+import { deferred } from "@mcpjam/testing/unit";
 function fixture() {
   const started = deferred(),
     released = deferred();
@@ -17,7 +11,7 @@ function fixture() {
       started.resolve();
       await released.promise;
     }),
-    setContent: vi.fn(),
+    goto: vi.fn(async () => null),
     addScriptTag: vi.fn(),
     video: () => ({ path: async () => "/nonexistent/widget-lifecycle.webm" }),
   };

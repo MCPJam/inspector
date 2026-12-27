@@ -16,10 +16,28 @@ it.each(["home", "servers", "chat", "settings", "tools", "evals"])("offers Ask M
   fireEvent.click(screen.getByRole("button", { name: "Ask MCPJam" }));
   expect(useAgentPanelStore.getState().isOpen).toBe(true);
 });
-it("hides Ask MCPJam in new Evaluate outside Describe", () => {
+it("moves focus into the panel when Ask opens it", () => {
+  route.tab = "home";
+  const panel = document.createElement("aside");
+  panel.dataset.slot = "agent-side-panel";
+  panel.append(document.createElement("textarea"));
+  document.body.append(panel);
+  try {
+    render(<AgentSidePanelTrigger />);
+    const ask = screen.getByRole("button", { name: "Ask MCPJam" });
+    ask.focus();
+    fireEvent.click(ask);
+    expect(document.activeElement).toBe(panel.querySelector("textarea"));
+  } finally {
+    panel.remove();
+  }
+});
+it("opens general chat in Evaluate outside Describe", () => {
   route.tab = "evaluate";
+  useAgentPanelStore.setState({ activeSessionId: "eval-old", activeSessionProjectId: "p" });
   render(<AgentSidePanelTrigger />);
-  expect(screen.queryByRole("button", { name: "Ask MCPJam" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Ask MCPJam" }));
+  expect(useAgentPanelStore.getState()).toMatchObject({ isOpen: true, activeSessionId: null });
 });
 it("opens scoped chat in Describe", () => {
   route.tab = "evaluate";
@@ -28,4 +46,18 @@ it("opens scoped chat in Describe", () => {
   fireEvent.click(screen.getByRole("button", { name: "Ask MCPJam" }));
   expect(useAgentPanelStore.getState().isOpen).toBe(true);
   expect(useAgentPanelStore.getState().activeSessionProjectId).toBe("p");
+});
+it("hides Ask MCPJam everywhere when the server turns the agent off", () => {
+  window.__MCP_RUNTIME_CONFIG__ = { platformAgentDisabled: true };
+  try {
+    useDescribeSurface.setState({ scope: { kind: "evals", version: 1, id: "scope", projectId: "p", suiteId: "s", suiteName: "Suite", caseId: "draft:describe" } });
+    for (const tab of ["home", "servers", "chat", "evaluate"]) {
+      route.tab = tab;
+      const { unmount } = render(<AgentSidePanelTrigger />);
+      expect(screen.queryByRole("button", { name: "Ask MCPJam" })).toBeNull();
+      unmount();
+    }
+  } finally {
+    delete window.__MCP_RUNTIME_CONFIG__;
+  }
 });

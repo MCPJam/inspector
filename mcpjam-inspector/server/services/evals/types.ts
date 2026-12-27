@@ -5,6 +5,7 @@ import {
   markFailedToolCalls,
   resolveExtrasCap,
   type EvalMatchOptions,
+  type EvalToolCallMatchResult,
   type EvalToolCallRetry,
   type ToolCall,
   type ToolErrorRecord,
@@ -31,7 +32,7 @@ export type EvalMatchContext = {
 
 /**
  * When skills are active, a skill tool call (`loadSkill` / file tools, or
- * `listSkills` on the SEP-2640 wrapper) is
+ * `listSkills` in a stored trace) is
  * agent housekeeping, not a task action — so it must not be counted against a
  * turn's tool-call expectations (else a `maxExtraToolCalls: 0` turn fails merely
  * because the model discovered/loaded a skill). Returns the calls the matcher
@@ -99,6 +100,7 @@ export type EvaluationResult = {
   missing: ToolCall[];
   unexpected: ToolCall[];
   argumentMismatches: ArgumentMismatch[];
+  argumentComparisons?: EvalToolCallMatchResult["argumentComparisons"];
   /**
    * Failed calls graded as part of a later identical call; indexes are into
    * `toolsCalled`. Absent ⇒ none, which keeps a run without retries
@@ -117,6 +119,7 @@ export type PromptTurnEvaluation = {
   missing: ToolCall[];
   unexpected: ToolCall[];
   argumentMismatches: ArgumentMismatch[];
+  argumentComparisons?: EvaluationResult["argumentComparisons"];
   /** As on {@link EvaluationResult}; indexes are into `actualToolCalls`. */
   retries?: EvalToolCallRetry[];
   passed: boolean;
@@ -151,6 +154,7 @@ export const evaluateResults = (
   isNegativeTest?: boolean,
   matchOptions?: EvalMatchOptions,
   toolErrors?: EvalMatchContext["toolErrors"],
+  expectedArgumentModes?: PromptTurn["expectedArgumentModes"],
 ): EvaluationResult => {
   const normalizedExpected = Array.isArray(expectedToolCalls)
     ? expectedToolCalls
@@ -158,10 +162,12 @@ export const evaluateResults = (
   const normalizedCalled = Array.isArray(toolsCalled) ? toolsCalled : [];
   const { graded, original } = markForGrading(normalizedCalled, toolErrors);
 
-  const result = evaluateToolCalls(normalizedExpected, graded, {
-    ...matchOptions,
-    isNegativeTest,
-  });
+  const result = evaluateToolCalls(
+    normalizedExpected,
+    graded,
+    { ...matchOptions, isNegativeTest },
+    expectedArgumentModes,
+  );
 
   return {
     expectedToolCalls: normalizedExpected,
@@ -169,6 +175,9 @@ export const evaluateResults = (
     missing: result.missing,
     unexpected: result.extra.map(original),
     argumentMismatches: result.argumentMismatches,
+    ...(result.argumentComparisons && {
+      argumentComparisons: result.argumentComparisons,
+    }),
     ...(result.retries.length ? { retries: result.retries } : {}),
     passed: result.passed,
   };
@@ -310,6 +319,7 @@ export const evaluateMultiTurnResults = (
         undefined,
         matchOptions,
         evalContext?.toolErrors,
+        turn.expectedArgumentModes,
       );
       return {
         promptIndex,
@@ -320,6 +330,9 @@ export const evaluateMultiTurnResults = (
         missing: evaluation.missing,
         unexpected: evaluation.unexpected,
         argumentMismatches: evaluation.argumentMismatches,
+        ...(evaluation.argumentComparisons && {
+          argumentComparisons: evaluation.argumentComparisons,
+        }),
         ...retriesInTurn(
           evaluation.retries,
           matchableToolCalls,

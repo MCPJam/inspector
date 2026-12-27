@@ -8,7 +8,7 @@
  * skill's SUPPORTING FILES alongside its SKILL.md. This module turns those two
  * frozen records into the object the turn already knows how to consume.
  *
- * It re-derives nothing:
+ * It does not re-resolve any selection:
  *
  *   - which versions ran        → the run snapshot, verbatim. Re-resolving a
  *                                 plugin to its ACTIVE version would quietly
@@ -29,9 +29,10 @@
  * attribution map and the model addresses `<plugin>/<skill>`.
  *
  * `aggregateHash` is the COMPLETE artifact (SKILL.md + every supporting file);
- * `contentHash` identifies only the SKILL.md envelope. Anything reasoning about
- * "is this the same skill the run used?" wants the former.
+ * `contentHash` identifies only the SKILL.md envelope. Verify that envelope
+ * before deriving the body-only digest expected by the runtime.
  */
+import { createHash } from "node:crypto";
 import {
   resolveEffectiveCapabilities,
   type EffectiveCapabilitySet,
@@ -79,6 +80,11 @@ export interface RunPinnedSkill {
   skillUri?: string;
   serverSkillVersionNumber?: number;
   serverSkillCapturedAt?: number;
+  /** Which revision of an authored skill this is, and whether the
+   *  environment named that revision itself. */
+  projectSkillVersionId?: string;
+  projectSkillVersionNumber?: number;
+  versionPinned?: boolean;
   name: string;
   description: string;
   content: string;
@@ -164,6 +170,60 @@ function isServerSkillPin(pin: RunPinnedSkill): boolean {
 }
 
 /**
+ * The id a pin goes by in the run's capability set. An older pin may carry no
+ * `skillId`, and the set keys attribution and collision reporting by it, so it
+ * gets a stable stand-in from its ref rather than colliding on `undefined`.
+ */
+export function pinnedSkillId(pin: RunPinnedSkill): string {
+  return (
+    (isServerSkillPin(pin) ? pin.serverSkillId : pin.skillId) ??
+    `pin:${pin.modelRef ?? pin.name}`
+  );
+}
+
+/**
+ * The backend's `pinnedSkillMetaWireValidator` fields beyond the four every
+ * row has. Listed rather than spread: that validator rejects any other field,
+ * and a pin also carries its body and signed file URLs.
+ */
+const PINNED_SKILL_META_FIELDS = [
+  "skillId",
+  "serverSkillId",
+  "serverSkillVersionId",
+  "serverId",
+  "serverLabel",
+  "skillUri",
+  "serverSkillVersionNumber",
+  "serverSkillCapturedAt",
+  "projectSkillVersionId",
+  "projectSkillVersionNumber",
+  "versionPinned",
+  "aggregateHash",
+  "modelRef",
+  "channels",
+] as const satisfies ReadonlyArray<keyof RunPinnedSkill>;
+
+/**
+ * A pin's metadata row, as a turn's `skillsAtTurn` records it. None without
+ * `sharing`, which the row requires and an older backend does not send.
+ */
+export function pinnedSkillMeta(
+  pin: RunPinnedSkill
+): Record<string, unknown> | undefined {
+  if (!pin.sharing) return undefined;
+  const row: Record<string, unknown> = {
+    name: pin.name,
+    description: pin.description,
+    contentHash: pin.contentHash,
+    sharing: pin.sharing,
+  };
+  for (const field of PINNED_SKILL_META_FIELDS) {
+    if (pin[field] !== undefined) row[field] = pin[field];
+  }
+  return row;
+}
+
+/**
  * Rebuild INS-3's attribution map from FROZEN records instead of a live probe.
  *
  * `fetchPluginRuntimeAttribution` exists because an interactive turn has to ask
@@ -235,7 +295,7 @@ function attributionFromSnapshot(args: {
 
 /** A downloaded pinned file's bytes, as `runPinnedSkillsToHarnessArtifacts`
  *  stored them (text inline, anything else base64). */
-function downloadedFileBytes(file: PinnedSkillArtifactFile): Uint8Array {
+export function downloadedFileBytes(file: PinnedSkillArtifactFile): Uint8Array {
   return typeof file.content === "string"
     ? new TextEncoder().encode(file.content)
     : new Uint8Array(Buffer.from(file.base64, "base64"));
@@ -323,10 +383,7 @@ export function buildRunCapabilitySet(args: {
         })),
       },
       skills: regularPins.map((pin) => ({
-        // A pre-BE-5 pin may carry no `skillId`. INS-3 keys attribution and
-        // collision reporting by it, so mint a stable stand-in from the ref
-        // rather than colliding every such pin on `undefined`.
-        skillId: pin.skillId ?? `pin:${pin.modelRef ?? pin.name}`,
+        skillId: pinnedSkillId(pin),
         name: pin.name,
         description: pin.description,
         content: pin.content,
@@ -363,6 +420,17 @@ export function buildRunCapabilitySet(args: {
             `This run's captured MCP server skill is missing immutable provenance metadata. The run was stopped rather than delivering an ambiguous skill.`
           );
         }
+        const { name, description, content } = pin;
+        // Match the backend's computeSkillHash for a captured server skill.
+        const envelopeHash = createHash("sha256")
+          .update(JSON.stringify({ schemaVersion: 1, name, description, content }))
+          .digest("hex");
+        if (envelopeHash !== pin.contentHash) {
+          throw new RunPluginSnapshotError(
+            pin.modelRef,
+            `Couldn't verify the captured MCP server skill "${pin.modelRef}". Its saved content doesn't match the snapshot. Start a new run with a verified capture.`
+          );
+        }
         return {
           serverSkillId: pin.serverSkillId,
           versionId: pin.serverSkillVersionId,
@@ -371,10 +439,10 @@ export function buildRunCapabilitySet(args: {
           serverLabel: pin.serverLabel,
           ref: pin.modelRef,
           skillUri: pin.skillUri,
-          name: pin.name,
-          description: pin.description,
-          content: pin.content,
-          contentSha256: pin.contentHash,
+          name,
+          description,
+          content,
+          contentSha256: createHash("sha256").update(content).digest("hex"),
           versionHash: pin.aggregateHash ?? pin.contentHash,
           versionNumber: pin.serverSkillVersionNumber,
           capturedAt: pin.serverSkillCapturedAt,
@@ -387,28 +455,6 @@ export function buildRunCapabilitySet(args: {
       pluginServers: args.pluginServers,
       pins: args.pins,
     })
-  );
-}
-
-/**
- * Does this run's pinned set need the ref-addressed skill surface?
- *
- * Body-only, bare-name pins — every eval run that existed before plugins — keep
- * the legacy pinned tool set byte for byte: same tool names, same prompt
- * stanza, no supporting-file tools to advertise for files that cannot exist.
- * Changing that surface for every eval user in order to serve plugin runs would
- * be a behaviour change nobody asked for, measured by suites that have been
- * running against the old one.
- *
- * A pin with a plugin ref or a supporting file cannot be served by that surface
- * at all, so those runs get INS-3's.
- */
-export function runNeedsEffectiveSkillSurface(
-  pins: readonly RunPinnedSkill[]
-): boolean {
-  return pins.some(
-    (pin) =>
-      isPluginPin(pin) || isServerSkillPin(pin) || (pin.files ?? []).length > 0
   );
 }
 

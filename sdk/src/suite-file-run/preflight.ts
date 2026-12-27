@@ -33,10 +33,18 @@ import {
 } from "../host-config/host-connection.js";
 import {
   HOST_TEMPLATE_IDS,
+  retiredTemplateError,
   seedHostTemplate,
   type HostTemplateId,
 } from "../host-config/templates/index.js";
-import type { HostConfigInputV2 } from "../host-config/types.js";
+import type {
+  HostConfigInputV2,
+  ModelVisibleMcpToolResults,
+} from "../host-config/types.js";
+import {
+  bundledHostCompatCatalog,
+  getCatalogHost,
+} from "../host-compat/catalog.js";
 import { checkRole } from "../predicates/index.js";
 import type { Predicate } from "../predicates/types.js";
 import { requiresRenderObservations } from "../predicates/types.js";
@@ -54,6 +62,7 @@ import {
   type ResolvedEvalSuiteFileCase,
   type SuiteFileLoadSuccess,
 } from "../suite-file-loader.js";
+import { clientGapProblems } from "./client-gaps.js";
 import { refusal, type SuiteFileRunProblem } from "./errors.js";
 import {
   assertLocalImportEligibility,
@@ -214,7 +223,7 @@ const TOOL_RESULT_OR_TIMING_KINDS: ReadonlySet<string> = new Set([
 function unsupportedInCase(
   testCase: ResolvedEvalSuiteFileCase
 ): SuiteFileRunProblem[] {
-  const problems: SuiteFileRunProblem[] = [];
+  const problems: SuiteFileRunProblem[] = clientGapProblems(testCase);
   if ((testCase.suppressedSuiteStandardCheckIds?.length ?? 0) > 0) {
     problems.push({
       caseId: testCase.id,
@@ -310,9 +319,31 @@ function unsupportedInCase(
   return problems;
 }
 
+/**
+ * Compiled templates carry no model-visibility policy, so a local run takes
+ * the catalog row's tool-result rule (KES-1007) and nothing else from it:
+ * every other local input stays as it was.
+ */
+export function withCatalogStructuredContentRule(
+  id: HostTemplateId,
+  seeded: ReturnType<typeof seedHostTemplate>,
+  catalog = bundledHostCompatCatalog()
+): ReturnType<typeof seedHostTemplate> {
+  const rule = getCatalogHost(catalog, id)?.modelVisibleMcpToolResults
+    ?.structuredContent;
+  if (!rule) return seeded;
+  const policy = (
+    seeded as { modelVisibleMcpToolResults?: ModelVisibleMcpToolResults }
+  ).modelVisibleMcpToolResults;
+  return {
+    ...seeded,
+    modelVisibleMcpToolResults: { ...policy, structuredContent: rule },
+  };
+}
+
 function resolveHost(hostTemplateId: string): ResolvedLocalHost {
   const id = hostTemplateId as HostTemplateId;
-  const seeded = seedHostTemplate(id);
+  const seeded = withCatalogStructuredContentRule(id, seedHostTemplate(id));
   const connection = hostConnectionProfile(
     seeded as unknown as Record<string, unknown>
   );
@@ -575,19 +606,19 @@ export function preflightSuiteFile(
   }
 
   let host: ResolvedLocalHost | undefined;
-  if (options.hostTemplateId !== undefined) {
-    if (
-      !(HOST_TEMPLATE_IDS as readonly string[]).includes(options.hostTemplateId)
-    ) {
+  const id = options.hostTemplateId;
+  if (id !== undefined) {
+    if (!(HOST_TEMPLATE_IDS as readonly string[]).includes(id)) {
       throw refusal({
         code: "HOST_TEMPLATE_UNKNOWN",
         phase: "validation",
         category: "usage",
-        summary: `Unknown host template "${options.hostTemplateId}". Valid hosts: ${HOST_TEMPLATE_IDS.join(", ")}.`,
+        summary: retiredTemplateError(id) ??
+          `Unknown host template "${id}". Valid hosts: ${HOST_TEMPLATE_IDS.join(", ")}.`,
         problems: [],
       });
     }
-    host = resolveHost(options.hostTemplateId);
+    host = resolveHost(id);
   }
 
   const modelProblems: SuiteFileRunProblem[] = [];

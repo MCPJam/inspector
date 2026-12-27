@@ -1,4 +1,49 @@
+import type { HeldConnectorList, HeldSendResult, SettleHeldSendBody } from "./held-connectors.js";
+import type { z } from "zod";
+import { exploreEvalGoalsSchema, reviewEvalGoalsSchema, decideEvalGoalSchema, goalReviewSchema } from "./goal-discovery.js";
+import { evalCoverageQuerySchema, type ProjectCoverageRow } from "./eval-coverage.js";
+import type { PlanEvalBenchmarkBody, RunEvalBenchmarkBody, PinEvalBenchmarkJourneyBody, PlatformBenchmarkPlan, PlatformBenchmarkRun } from "./eval-benchmarks.js";
+import type {
+  ChatApprovalDecision,
+  ChatMessageInput,
+  ChatTurnInputResponse,
+  PlatformChatApprovalState,
+  PlatformChatTurnInputState,
+} from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
+import { widgetSessionPath } from "./widget-session-types.js";
+import { getAuthBeforeDeadline } from "./request-auth.js";
+import { ReportClient } from "./report-client.js";
+import type {
+  EvalPersonaAccountScope,
+  EvalPersonaAccountChange,
+  PlatformEvalPersonaAccounts,
+} from "./eval-persona-accounts.js";
+import type {
+  EstimateEvalJourneyBody,
+  PlatformEvalJourneyEstimate,
+  RunEvalJourneyBody,
+  PlatformEvalJourneyRun,
+  AdoptEvalJourneyBody,
+  PlatformEvalJourneyHead,
+  PlatformEvalJourneyPin,
+  PlatformEvalJourneyRevision,
+  PlatformSavedEvalJourney,
+  SaveEvalJourneyBody,
+} from "./eval-journeys.js";
+import type { PlatformFeatureReport } from "./features.js";
+import type {
+  PlatformWidgetSessionTarget,
+  PlatformWidgetSessionCreateBody,
+  PlatformWidgetSessionCreated,
+  PlatformWidgetAction,
+  PlatformWidgetSessionActionResult,
+  PlatformWidgetSessionSnapshot,
+  PlatformWidgetSessionStepBody,
+  PlatformWidgetSessionStepResult,
+  PlatformWidgetSessionClosed,
+  PlatformWidgetRenderBody,
+} from "./widget-session-types.js";
 import type {
   JudgeBacktestRequest,
   JudgeBacktestReport,
@@ -13,17 +58,25 @@ import type {
   PlatformSessionBrowserResults,
 } from "./types.js";
 import type {
-  PlatformSessionBrowserInput,
   PlatformSessionBrowserOperation,
   PlatformSessionBrowserOpened,
   PlatformBrowserToolPolicy,
 } from "./types.js";
 import type {
-  ModelReasoningEffort,
   ModelSelection,
 } from "../host-config/model-selection.js";
+import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
+import {
+  rateLimitRetryDelayMs,
+  waitUnlessAborted,
+} from "./rate-limit-retry.js";
+import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
+import type {
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+} from "./goal-lineage.js";
 import type {
   PlatformScenarioSummary,
   PlatformScenarioDetail,
@@ -46,10 +99,10 @@ import type {
   PlatformChatSessionDetail,
   PlatformChatSessionTrace,
   PlatformChatTurn,
-  PlatformToolMode,
   PlatformWidgetRender,
   PlatformDoctorReport,
   PlatformEvalIteration,
+  PlatformEvalIterationOriginResult,
   PlatformEvalRun,
   PlatformEvalRunDecisionSummary,
   PlatformEvalRouteFacts,
@@ -59,6 +112,8 @@ import type {
   PlatformEvalRunGate,
   PlatformGateWaiverRead,
   PlatformGateWaiverWriteResult,
+  PlatformEvalRunFindingsBuildRequested,
+  PlatformEvalRunInsightsCanceled,
   PlatformEvalRunInsightsRequested,
   PlatformAdhocEnvironmentBody,
   PlatformAdhocEnvironmentEnsured,
@@ -168,10 +223,14 @@ import type {
   PlatformReadinessRun,
   PlatformReadinessRunReceipt,
   PlatformReadinessStartBody,
+  PlatformConformanceCheck,
   PlatformConformanceReport,
   PlatformConformanceRun,
   PlatformConformanceRunReceipt,
   PlatformConformanceSuiteKind,
+  PlatformServerRevision,
+  PlatformServerRevisionDiff,
+  PlatformServerRevisionSummary,
   PlatformCatalogServer,
   PlatformCatalogSourceStatus,
   PlatformDirectorySearchPage,
@@ -216,6 +275,12 @@ export interface PlatformApiClientOptions {
   fetch?: typeof fetch;
   /** Per-request timeout. */
   timeoutMs?: number;
+  /**
+   * Times a request the API refused with 429 and a short Retry-After is sent
+   * again after that wait. Defaults to waiting within the request deadline
+   * (at most two retries for subsecond delays). Set to 0 to disable retries.
+   */
+  rateLimitRetries?: number;
   /**
    * A token naming the calling PROGRAM, prefixed onto this client's own
    * `mcpjam-sdk/<version>` rather than replacing it — see
@@ -390,6 +455,10 @@ export const EVAL_VOCABULARY_HEADER = "x-mcpjam-eval-vocabulary";
  */
 export const API_VOCABULARY_HEADER = "x-mcpjam-api-vocabulary";
 
+/** Host-config keys this SDK understands, so a `/v1` server can return them. */
+export const HOST_CONFIG_FEATURES_HEADER = "x-mcpjam-host-config-features";
+export const HOST_CONFIG_FEATURES = "model-visible-structured-content";
+
 /**
  * `study` → `scenario`, the stored spelling, before a noun VALUE goes on the
  * wire.
@@ -462,7 +531,7 @@ function buildLaunchHeaders(
       MAX_LAUNCHER_FIELD_CHARS
     );
     const serialized = withinHeaderCap(
-      JSON.stringify({
+      asciiJson({
         kind,
         ...(client ? { client } : {}),
         ...(version ? { version } : {}),
@@ -566,6 +635,12 @@ function withFileSyncMarker(body: Record<string, unknown>): {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/**
+ * The least a generation request that searches the product's docs waits:
+ * the search adds time before the first model call, and a client that gives
+ * up does not stop the calls it started. Longer client timeouts still win.
+ */
+const DOCS_SEARCH_GENERATION_TIMEOUT_MS = 200_000;
 
 type QueryParams = Record<string, string | number | undefined>;
 
@@ -575,6 +650,12 @@ type QueryParams = Record<string, string | number | undefined>;
  */
 function pageQuery(params: { cursor?: string; limit?: number }): QueryParams {
   return { cursor: params.cursor, limit: params.limit };
+}
+
+function docsSearchWait(searchDocs: boolean | undefined) {
+  return searchDocs === true
+    ? { minTimeoutMs: DOCS_SEARCH_GENERATION_TIMEOUT_MS }
+    : {};
 }
 
 type RequestOptions = {
@@ -587,6 +668,11 @@ type ServerScope = {
   projectId: string;
   serverId: string;
 };
+
+function serverRevisionsPath(scope: ServerScope): string {
+  const { projectId, serverId } = scope;
+  return `/projects/${encodeURIComponent(projectId)}/servers/${encodeURIComponent(serverId)}/revisions`;
+}
 
 /**
  * Minimal fetch-based client for the MCPJam Platform API. Runtime-agnostic
@@ -691,11 +777,21 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
-export class PlatformApiClient {
+function personaAccountsPath(params: EvalPersonaAccountScope) {
+  const { projectId, suiteId, environmentId, personaId } = params;
+  return `/projects/${encodeURIComponent(projectId)}/eval-suites/${encodeURIComponent(suiteId)}/environments/${encodeURIComponent(environmentId)}/personas/${encodeURIComponent(personaId)}/accounts`;
+}
+
+function evalJourneyPinPath(params: { projectId: string; suiteId: string; caseId: string }) {
+  return `/projects/${encodeURIComponent(params.projectId)}/eval-suites/${encodeURIComponent(params.suiteId)}/cases/${encodeURIComponent(params.caseId)}/journey`;
+}
+
+export class PlatformApiClient extends ReportClient {
   private readonly baseUrl: string;
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly rateLimitRetries?: number;
   private readonly userAgent?: string;
   private readonly extraHeaders?: Record<string, string>;
   /**
@@ -707,6 +803,8 @@ export class PlatformApiClient {
    * them.
    */
   private readonly launchHeaders?: Record<string, string>;
+  /** `x-mcpjam-client`, from the same launcher, for every request. */
+  private readonly clientHeaders?: Record<string, string>;
   /** The vocabulary every request declares; `1` sends no header. */
   private readonly evalVocabulary: 1 | 2;
   /** The noun-value vocabulary every request declares; `1` sends no header. */
@@ -718,6 +816,7 @@ export class PlatformApiClient {
   private readonly constructorOptions: PlatformApiClientOptions;
 
   constructor(options: PlatformApiClientOptions) {
+    super();
     this.constructorOptions = options;
     this.evalVocabulary = options.evalVocabulary ?? 1;
     this.apiVocabulary = options.apiVocabulary ?? 1;
@@ -730,12 +829,24 @@ export class PlatformApiClient {
     // client instance, which throws "Illegal invocation" in Workers/browsers.
     this.fetchFn = options.fetch ?? fetch.bind(globalThis);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const retries = options.rateLimitRetries;
+    if (retries !== undefined) {
+      if (!Number.isFinite(retries)) {
+        throw new RangeError(
+          "rateLimitRetries must be a finite number; 0 turns retries off."
+        );
+      }
+      this.rateLimitRetries = Math.max(0, Math.floor(retries));
+    }
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
       ? `${options.userAgent} ${DEFAULT_PLATFORM_USER_AGENT}`
       : DEFAULT_PLATFORM_USER_AGENT;
     this.launchHeaders = buildLaunchHeaders(options);
+    this.clientHeaders = clientDeclarationHeaders(
+      this.launchHeaders?.[RUN_LAUNCH_HEADERS.launcher]
+    );
     // Lower-cased at construction so `request` cannot end up with two spellings
     // of one header — HTTP names are case-insensitive, but a plain object's
     // keys are not, and `{Authorization, authorization}` would send both.
@@ -841,6 +952,39 @@ export class PlatformApiClient {
     options?: RequestOptions
   ): Promise<PlatformPage<PlatformOrganization>> {
     return this.request("GET", "/organizations", {}, options);
+  }
+
+  /**
+   * The gated features on for the caller, per organization. Surfaces read it
+   * to hide what the caller can't use; the backend still refuses each call
+   * on its own. See `featureAvailabilityFromReport`.
+   */
+  getMyFeatures(options?: RequestOptions): Promise<PlatformFeatureReport> {
+    return this.request("GET", "/me/features", {}, options);
+  }
+
+  listHeldConnectors(
+    { projectId }: { projectId: string },
+    options?: RequestOptions
+  ): Promise<HeldConnectorList> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/held-connectors`,
+      {},
+      options
+    );
+  }
+
+  settleHeldSend(
+    { projectId, body }: { projectId: string; body: SettleHeldSendBody },
+    options?: RequestOptions
+  ): Promise<HeldSendResult> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/held-connectors/settle`,
+      { body },
+      options
+    );
   }
 
   listProjects(
@@ -1295,29 +1439,39 @@ export class PlatformApiClient {
   ): Promise<PlatformSessionBrowserOpened> {
     return this.request("POST", "/chat-sessions/browser", { body }, options);
   }
-  sendChatMessage(
-    params: {
-      idempotencyKey: string;
-      message: string;
-      browser?: PlatformSessionBrowserInput;
-      projectId?: string;
-      sessionId?: string;
-      modelId?: string;
-      hostId?: string;
-      environmentId?: string;
-      serverIds?: string[];
-      systemPrompt?: string;
-      temperature?: number;
-      /** First turn only; pinned to the session. Excludes `temperature`. */
-      reasoningEffort?: ModelReasoningEffort;
-      maxSteps?: number;
-      toolMode?: PlatformToolMode;
-      allowedServerIds?: string[];
-      allowedTools?: string[];
-      maxToolCalls?: number;
-    },
+  getChatTurnApprovals(turnId: string, options?: RequestOptions): Promise<PlatformChatApprovalState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, {}, options);
+  }
+
+  respondToChatTurnApproval(
+    turnId: string,
+    decision: ChatApprovalDecision,
     options?: RequestOptions
-  ): Promise<PlatformChatTurn> {
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`, { body: decision }, options);
+  }
+
+  getChatTurnInputs(turnId: string, options?: RequestOptions): Promise<PlatformChatTurnInputState> {
+    return this.request("GET", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, {}, options);
+  }
+
+  respondToChatTurnInput(
+    turnId: string,
+    input: ChatTurnInputResponse,
+    options?: RequestOptions,
+  ): Promise<PlatformChatTurn | PlatformChatTurnInputState | PlatformChatApprovalState> {
+    return this.request("POST", `/chat-sessions/turns/${encodeURIComponent(turnId)}/inputs`, { body: input }, options);
+  }
+
+  sendChatMessage(
+    params: ChatMessageInput & { interactionMode: "durable" },
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState>;
+  sendChatMessage(params: ChatMessageInput, options?: RequestOptions): Promise<PlatformChatTurn>;
+  sendChatMessage(
+    params: ChatMessageInput & { interactionMode?: "durable" },
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState | PlatformChatTurnInputState> {
     // Built field by field rather than forwarded wholesale. The route's body
     // schema is STRICT, so any extra key a caller happens to carry on its own
     // params object would turn a valid request into a 400 — and forwarding an
@@ -1328,6 +1482,7 @@ export class PlatformApiClient {
       "/chat-sessions/messages",
       {
         body: {
+          ...(params.interactionMode ? { interactionMode: params.interactionMode } : {}),
           idempotencyKey: params.idempotencyKey,
           message: params.message,
           ...(params.browser !== undefined ? { browser: params.browser } : {}),
@@ -1420,6 +1575,8 @@ export class PlatformApiClient {
       afterPromptIndex?: number;
       limit?: number;
       includeSpans?: boolean;
+      includeAppRecording?: boolean;
+      openingToolCallId?: string;
     },
     options?: RequestOptions
   ): Promise<PlatformChatSessionTrace> {
@@ -1432,6 +1589,8 @@ export class PlatformApiClient {
           turnId: params.turnId,
           afterPromptIndex: params.afterPromptIndex,
           limit: params.limit,
+          includeAppRecording: params.includeAppRecording === true ? "true" : undefined,
+          openingToolCallId: params.openingToolCallId,
           // Serialized explicitly: the query builder takes string|number, and
           // `false` is the value that MATTERS here (it selects the cheap
           // summary), so it must not be dropped as falsy.
@@ -2258,6 +2417,26 @@ export class PlatformApiClient {
     );
   }
 
+  async launchClimbRound(
+    params: { projectId: string; climbId: string; experiment: PlatformExperimentLaunch; launch: Record<string, unknown> },
+    options?: RequestOptions
+  ): Promise<PlatformEvalRunCreated & { number: number }> {
+    const { projectId, climbId, ...body } = params;
+    const send = () => this.request<PlatformEvalRunCreated & { number: number }>(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/climbs/${encodeURIComponent(climbId)}/launch`,
+      { body, declareLaunch: true },
+      options
+    );
+    try {
+      return await send();
+    } catch (error) {
+      if (options?.signal?.aborted || !(error instanceof PlatformApiError) ||
+          (error.status !== 0 && error.status < 500)) throw error;
+      return send();
+    }
+  }
+
   /**
    * `POST /projects/{p}/eval-runs` — validates and creates the run, then
    * detaches execution and responds 202. Poll `getEvalRun` until terminal.
@@ -2374,12 +2553,9 @@ export class PlatformApiClient {
    * environments, or attached named hosts) under a single server-minted group
    * id, and respond 202 with a per-target receipt.
    *
-   * The ONLY endpoint with grouped-launch semantics: the server bounds the
-   * fan-out, validates every target before launching any of them, and holds
-   * ONE organization concurrency slot for the whole group. `createEvalRun`
-   * accepts a `runGroupId` too, but purely as a display label — it gives N
-   * separate launches no group treatment, which is why a fan-out has to come
-   * through here.
+   * The server bounds the fan-out and validates every target before launching
+   * any of them. Separate `createEvalRun` calls with the same `runGroupId`
+   * do not get this up-front validation.
    *
    * A per-target failure does not abort its siblings, so read `outcome` rather
    * than treating the 202 as "everything started".
@@ -2773,9 +2949,9 @@ export class PlatformApiClient {
   }
 
   /**
-   * Request (or with `force`, regenerate) the eval run's insights —
-   * serverQuality behind the common envelope. SPENDS the org's model budget;
-   * poll `getEvalRun().insights` rather than re-requesting.
+   * Start (or with `force`, rerun) the run's findings analysis, the one the
+   * app's run page runs. Included with MCPJam; counts against the daily
+   * insight quota. Poll `getEvalRun().insights` rather than re-requesting.
    */
   requestEvalRunInsights(
     params: { projectId: string; runId: string; force?: boolean },
@@ -2786,6 +2962,36 @@ export class PlatformApiClient {
       `/projects/${encodeURIComponent(
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/insights`,
+      { body: params.force ? { force: true } : {} },
+      options
+    );
+  }
+
+  /** Cancel a running analysis; a 409 when none is running. */
+  cancelEvalRunInsights(
+    params: { projectId: string; runId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalRunInsightsCanceled> {
+    return this.request(
+      "DELETE",
+      `/projects/${encodeURIComponent(
+        params.projectId
+      )}/eval-runs/${encodeURIComponent(params.runId)}/insights`,
+      {},
+      options
+    );
+  }
+
+  /** Build (or with `force`, rebuild) the findings an analysis explains. */
+  buildEvalRunFindings(
+    params: { projectId: string; runId: string; force?: boolean },
+    options?: RequestOptions
+  ): Promise<PlatformEvalRunFindingsBuildRequested> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(
+        params.projectId
+      )}/eval-runs/${encodeURIComponent(params.runId)}/findings/build`,
       { body: params.force ? { force: true } : {} },
       options
     );
@@ -2978,6 +3184,156 @@ export class PlatformApiClient {
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/iterations`,
       { query: { cursor: params.cursor, limit: params.limit } },
+      options
+    );
+  }
+
+  exploreEvalGoals(
+    params: { projectId: string; body: z.infer<typeof exploreEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<{requestId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/explore`,
+      { body: exploreEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  reviewEvalGoals(
+    params: { projectId: string; body: z.infer<typeof reviewEvalGoalsSchema> },
+    options?: RequestOptions
+  ): Promise<z.infer<typeof goalReviewSchema>> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/review`,
+      { body: reviewEvalGoalsSchema.parse(params.body) }, options);
+  }
+
+  decideEvalGoal(
+    params: { projectId: string; body: z.infer<typeof decideEvalGoalSchema> },
+    options?: RequestOptions
+  ): Promise<{goalId?:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-goals/decide`,
+      { body: decideEvalGoalSchema.parse(params.body) }, options);
+  }
+
+  getEvalPersonaAccounts(
+    params: EvalPersonaAccountScope,
+    options?: RequestOptions
+  ): Promise<PlatformEvalPersonaAccounts> {
+    return this.request("GET", personaAccountsPath(params), {}, options);
+  }
+
+  setEvalPersonaAccount(
+    params: EvalPersonaAccountScope & EvalPersonaAccountChange,
+    options?: RequestOptions
+  ): Promise<{ updated: true }> {
+    const { serverId, connectionId } = params;
+    return this.request("PUT", personaAccountsPath(params), {
+      body: { serverId, connectionId },
+    }, options);
+  }
+
+  getEvalCoverage(
+    params: { projectId: string; benchmarkIds?: string[]; cursor?: string; limit?: number },
+    options?: RequestOptions
+  ): Promise<PlatformPage<ProjectCoverageRow>> {
+    const { projectId, ...input } = params;
+    const { benchmarkIds, ...page } = evalCoverageQuerySchema.parse(input);
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/eval-coverage`,
+      { query: { ...pageQuery(page), benchmarkIds: benchmarkIds?.length ? benchmarkIds.join(",") : undefined } },
+      options
+    );
+  }
+
+  listEvalJourneys(
+    params: { projectId: string; cursor?: string; limit?: number },
+    options?: RequestOptions
+  ): Promise<PlatformPage<PlatformEvalJourneyHead>> {
+    return this.request("GET", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`, {
+      query: { cursor: params.cursor, limit: params.limit },
+    }, options);
+  }
+
+  getEvalJourneyRevision(
+    params: { projectId: string; revisionId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRevision> {
+    return this.request("GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/revisions/${encodeURIComponent(params.revisionId)}`,
+      {}, options);
+  }
+
+  saveEvalJourney(
+    params: { projectId: string; body: SaveEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformSavedEvalJourney> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys`,
+      { body: params.body }, options);
+  }
+
+  getEvalJourneyPin(
+    params: { projectId: string; suiteId: string; caseId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyPin> {
+    return this.request("GET", evalJourneyPinPath(params), {}, options);
+  }
+
+  estimateEvalJourney(
+    params: { projectId: string; body: EstimateEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyEstimate> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/estimate`,
+      { body: params.body }, options);
+  }
+
+  planEvalBenchmark(
+    params: { projectId: string; body: PlanEvalBenchmarkBody },
+    options?: RequestOptions
+  ): Promise<PlatformBenchmarkPlan> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/plan`,
+      { body: params.body }, options);
+  }
+
+  runEvalBenchmark(
+    params: { projectId: string; body: RunEvalBenchmarkBody },
+    options?: RequestOptions
+  ): Promise<PlatformBenchmarkRun> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/run`,
+      { body: params.body, declareLaunch: true }, options);
+  }
+
+  pinEvalBenchmarkJourney(
+    params: { projectId: string; body: PinEvalBenchmarkJourneyBody },
+    options?: RequestOptions
+  ): Promise<{caseId:string}> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-benchmarks/pin`,
+      { body: params.body }, options);
+  }
+
+  runEvalJourney(
+    params: { projectId: string; body: RunEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyRun> {
+    return this.request("POST", `/projects/${encodeURIComponent(params.projectId)}/eval-journeys/run`,
+      { body: params.body, declareLaunch: true }, options);
+  }
+
+  adoptEvalJourney(
+    params: { projectId: string; suiteId: string; caseId: string; body: AdoptEvalJourneyBody },
+    options?: RequestOptions
+  ): Promise<PlatformEvalJourneyPin> {
+    return this.request("PUT", evalJourneyPinPath(params), { body: params.body }, options);
+  }
+
+  /** Verified source of the imported case used by one saved iteration. */
+  getEvalIterationOrigin(
+    params: { projectId: string; runId: string; iterationId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalIterationOriginResult> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-runs/${encodeURIComponent(
+        params.runId
+      )}/iterations/${encodeURIComponent(params.iterationId)}/origin`,
+      {},
       options
     );
   }
@@ -3291,6 +3647,25 @@ export class PlatformApiClient {
   }
 
   /**
+   * Run again a run that stopped on the server and was re-queued, which a
+   * read reports as `resumable`. Only the person who started it can: the
+   * server is authorized again with their credentials. Poll the run after.
+   */
+  resumeReadinessRun(
+    params: { projectId: string; runId: string },
+    options?: RequestOptions
+  ): Promise<PlatformReadinessRunReceipt> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(
+        params.projectId
+      )}/readiness-runs/${encodeURIComponent(params.runId)}/resume`,
+      {},
+      options
+    );
+  }
+
+  /**
    * The full report: every finding, with its class, provenance, citation and
    * remediation.
    *
@@ -3329,6 +3704,8 @@ export class PlatformApiClient {
       idempotencyKey?: string;
       protocolVersion?: string;
       engineVersion?: string;
+      /** `saved`, the default, runs the server's saved conformance settings. */
+      settings?: "saved" | "none";
     },
     options?: RequestOptions
   ): Promise<PlatformConformanceRunReceipt> {
@@ -3339,18 +3716,21 @@ export class PlatformApiClient {
       idempotencyKey,
       protocolVersion,
       engineVersion,
+      settings,
     } = params;
     const body: Record<string, unknown> = {};
     if (suites !== undefined) body.suites = suites;
     if (idempotencyKey !== undefined) body.idempotencyKey = idempotencyKey;
     if (protocolVersion !== undefined) body.protocolVersion = protocolVersion;
     if (engineVersion !== undefined) body.engineVersion = engineVersion;
+    if (settings !== undefined) body.settings = settings;
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/servers/${encodeURIComponent(
         serverId
       )}/conformance-runs`,
-      { body },
+      // The launch headers say which client started the run, as for evals.
+      { body, declareLaunch: true },
       options
     );
   }
@@ -3388,7 +3768,7 @@ export class PlatformApiClient {
   }
 
   getConformanceReport(
-    params: { projectId: string; runId: string },
+    params: { projectId: string; runId: string; cursor?: string },
     options?: RequestOptions
   ): Promise<PlatformConformanceReport> {
     return this.request(
@@ -3396,7 +3776,29 @@ export class PlatformApiClient {
       `/projects/${encodeURIComponent(
         params.projectId
       )}/conformance-runs/${encodeURIComponent(params.runId)}/report`,
-      {},
+      params.cursor ? { query: { cursor: params.cursor } } : {},
+      options
+    );
+  }
+
+  /** One check of a stored run in full; `suite` only when an id is in two. */
+  getConformanceCheck(
+    params: {
+      projectId: string;
+      runId: string;
+      checkId: string;
+      suite?: string;
+    },
+    options?: RequestOptions
+  ): Promise<PlatformConformanceCheck> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(
+        params.projectId
+      )}/conformance-runs/${encodeURIComponent(
+        params.runId
+      )}/checks/${encodeURIComponent(params.checkId)}`,
+      params.suite ? { query: { suite: params.suite } } : {},
       options
     );
   }
@@ -3801,6 +4203,36 @@ export class PlatformApiClient {
     return this.serverOp(params, "export", options);
   }
 
+  /** A saved server's stored revisions, newest first. */
+  listServerRevisions(
+    params: ServerScope & { limit?: number; cursor?: string },
+    options?: RequestOptions
+  ): Promise<PlatformPage<PlatformServerRevisionSummary>> {
+    const query = pageQuery(params);
+    return this.request("GET", serverRevisionsPath(params), { query }, options);
+  }
+
+  getServerRevision(
+    params: ServerScope & { revisionNumber: number },
+    options?: RequestOptions
+  ): Promise<PlatformServerRevision> {
+    const path = `${serverRevisionsPath(params)}/${params.revisionNumber}`;
+    return this.request("GET", path, {}, options);
+  }
+
+  /** Compares `fromRevisionNumber` (default: the one before) with `revisionNumber`. */
+  diffServerRevisions(
+    params: ServerScope & {
+      revisionNumber: number;
+      fromRevisionNumber?: number;
+    },
+    options?: RequestOptions
+  ): Promise<PlatformServerRevisionDiff> {
+    const path = `${serverRevisionsPath(params)}/${params.revisionNumber}/diff`;
+    const query = { from: params.fromRevisionNumber };
+    return this.request("GET", path, { query }, options);
+  }
+
   listServerTools(
     params: ServerScope & { body?: Record<string, unknown> },
     options?: RequestOptions
@@ -3839,11 +4271,20 @@ export class PlatformApiClient {
    */
   callServerTool(
     params: ServerScope & {
-      body: { toolName: string; parameters?: Record<string, unknown> };
+      body: {
+        /** Saved account ID or name for this call. Defaults to the server's default account. */
+        account?: string;
+        toolName: string;
+        parameters?: Record<string, unknown>;
+        /** Makes a write to a mock's records safe to retry; sent as `_meta["mcpjam.com/operationKey"]`. */
+        operationKey?: string;
+      };
     },
     options?: RequestOptions
   ): Promise<Record<string, unknown>> {
-    return this.serverOp(params, "tools/call", options);
+    // Legacy servers strip unknown fields on tools/call and would use the default.
+    const path = params.body.account === undefined ? "tools/call" : "tools/call-with-account";
+    return this.serverOp(params, path, options);
   }
 
   /**
@@ -3858,14 +4299,7 @@ export class PlatformApiClient {
    */
   renderServerWidget(
     params: ServerScope & {
-      body: {
-        toolName: string;
-        parameters?: Record<string, unknown>;
-        includeSnapshot?: boolean;
-        includeScreenshot?: boolean;
-        injectOpenAiCompat?: boolean;
-        viewport?: { width: number; height: number };
-      };
+      body: PlatformWidgetRenderBody;
     },
     options?: RequestOptions
   ): Promise<PlatformWidgetRender> {
@@ -3874,6 +4308,53 @@ export class PlatformApiClient {
       "widgets/render",
       options
     ) as Promise<PlatformWidgetRender>;
+  }
+
+  /** Retain a widget on a local Inspector; hosted deployments return 404. */
+  createServerWidgetSession(
+    params: ServerScope & { body: PlatformWidgetSessionCreateBody },
+    options?: RequestOptions
+  ): Promise<PlatformWidgetSessionCreated> {
+    return this.serverOp(params, "widget-sessions", options);
+  }
+
+  /** Read the retained widget's current accessibility tree. */
+  getServerWidgetSessionSnapshot(
+    params: PlatformWidgetSessionTarget,
+    options?: RequestOptions
+  ): Promise<PlatformWidgetSessionSnapshot> {
+    const path = `${widgetSessionPath(params)}/snapshot`;
+    return this.request("GET", path, {}, options);
+  }
+
+  /** Apply one coordinate action to the original local widget session. */
+  executeServerWidgetSessionAction(
+    params: PlatformWidgetSessionTarget & {
+      body: { action: PlatformWidgetAction };
+    },
+    options?: RequestOptions
+  ): Promise<PlatformWidgetSessionActionResult> {
+    const path = `${widgetSessionPath(params)}/action`;
+    return this.request("POST", path, { body: params.body }, options);
+  }
+
+  /** Apply a semantic action or assertion to the original local session. */
+  executeServerWidgetSessionStep(
+    params: PlatformWidgetSessionTarget & {
+      body: PlatformWidgetSessionStepBody;
+    },
+    options?: RequestOptions
+  ): Promise<PlatformWidgetSessionStepResult> {
+    const path = `${widgetSessionPath(params)}/scripted-step`;
+    return this.request("POST", path, { body: params.body }, options);
+  }
+
+  /** Dispose the original owner's retained browser; closing is idempotent. */
+  closeServerWidgetSession(
+    params: PlatformWidgetSessionTarget,
+    options?: RequestOptions
+  ): Promise<PlatformWidgetSessionClosed> {
+    return this.request("DELETE", widgetSessionPath(params), {}, options);
   }
 
   /** `POST /projects/{p}/servers/{s}/prompts/get` — render one prompt. */
@@ -4166,7 +4647,7 @@ export class PlatformApiClient {
       hostIds?: string[];
       /** Omitted: the managed defaults. */
       judge?: PlatformGoalJudgeWrite;
-    },
+    } & PlatformGoalLineage,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, ...body } = params;
@@ -4200,7 +4681,7 @@ export class PlatformApiClient {
       setupWrites?: boolean;
       /** Fields named are changed; `null` clears the judge to the defaults. */
       judge?: PlatformGoalJudgeWrite | null;
-    },
+    } & PlatformGoalLineageUpdate,
     options?: RequestOptions
   ): Promise<PlatformGoal> {
     const { projectId, goalId, ...body } = params;
@@ -4247,6 +4728,8 @@ export class PlatformApiClient {
       environmentId?: string;
       goalCount?: number;
       description?: string;
+      /** Search the product's public docs first; waits at least 200 s. */
+      searchDocs?: boolean;
     },
     options?: RequestOptions
   ): Promise<PlatformGenerationDrafts> {
@@ -4254,7 +4737,7 @@ export class PlatformApiClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/goals/generate`,
-      { body },
+      { body, ...docsSearchWait(params.searchDocs) },
       options
     );
   }
@@ -4804,7 +5287,9 @@ export class PlatformApiClient {
       endpointUrl: string;
       headers?: Record<string, string>;
       resourceAttributes?: Record<string, string>;
-      sourceTypes?: Array<"eval" | "scenario" | "study" | "swarm" | "direct">;
+      sourceTypes?: Array<
+        "eval" | "scenario" | "study" | "swarm" | "direct" | "event"
+      >;
       includeContent?: boolean;
       projectIds?: string[];
       compression?: "gzip" | "none";
@@ -4843,7 +5328,9 @@ export class PlatformApiClient {
       endpointUrl?: string;
       headers?: Record<string, string>;
       resourceAttributes?: Record<string, string>;
-      sourceTypes?: Array<"eval" | "scenario" | "study" | "swarm" | "direct">;
+      sourceTypes?: Array<
+        "eval" | "scenario" | "study" | "swarm" | "direct" | "event"
+      >;
       includeContent?: boolean;
       projectIds?: string[];
       allProjects?: boolean;
@@ -5195,6 +5682,8 @@ export class PlatformApiClient {
       personaCount?: number;
       description?: string;
       existingPersonas?: Array<{ name: string; role: string }>;
+      /** Search the product's public docs first; waits at least 200 s. */
+      searchDocs?: boolean;
     },
     options?: RequestOptions
   ): Promise<PlatformGenerationDrafts> {
@@ -5202,7 +5691,7 @@ export class PlatformApiClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(projectId)}/personas/generate`,
-      { body },
+      { body, ...docsSearchWait(params.searchDocs) },
       options
     );
   }
@@ -6424,7 +6913,7 @@ export class PlatformApiClient {
   }
 
   private serverOp<T>(
-    params: ServerScope & { body?: Record<string, unknown> },
+    params: ServerScope & { body?: object },
     op: string,
     options?: RequestOptions
   ): Promise<T> {
@@ -6434,7 +6923,7 @@ export class PlatformApiClient {
     return this.request("POST", path, { body: params.body ?? {} }, options);
   }
 
-  private async request<T>(
+  protected async request<T>(
     // PUT is here for idempotent creates — `publishScenario` is the first:
     // publishing an environment that is already published returns the existing
     // scenario rather than minting a second, which is PUT's semantics and not
@@ -6455,9 +6944,15 @@ export class PlatformApiClient {
        * this is the header that says which client that was.
        */
       declareLaunch?: boolean;
+      /** Told a successful answer's status, for a route where it is the answer. */
+      onStatus?: (status: number) => void;
+      /** Wait at least this long for THIS request, whatever the client default. */
+      minTimeoutMs?: number;
     },
     options?: RequestOptions
   ): Promise<T> {
+    const timeoutMs = Math.max(this.timeoutMs, init.minTimeoutMs ?? 0);
+    const timeout = { ms: timeoutMs, at: Date.now() + timeoutMs };
     const url = resolvePlatformRequestUrl(`${this.baseUrl}${path}`);
     for (const [name, value] of Object.entries(init.query ?? {})) {
       if (value !== undefined) {
@@ -6469,7 +6964,7 @@ export class PlatformApiClient {
     // owns, and each must survive whatever the caller supplied.
     const headers: Record<string, string> = {
       ...(this.extraHeaders ?? {}),
-      authorization: `Bearer ${await this.getAuth()}`,
+      authorization: `Bearer ${await getAuthBeforeDeadline(this.getAuth, path, timeout, options?.signal)}`,
     };
     if (init.body !== undefined) {
       headers["content-type"] = "application/json";
@@ -6495,8 +6990,12 @@ export class PlatformApiClient {
     } else {
       delete headers[API_VOCABULARY_HEADER];
     }
+    // This SDK's canonicalizer understands these host-config keys; a server
+    // leaves them out of the configs it returns to a client that doesn't say so.
+    headers[HOST_CONFIG_FEATURES_HEADER] = HOST_CONFIG_FEATURES;
     // After `extraHeaders`, like every other header this client owns: an edge
     // authenticator's credential must not be able to relabel a run's origin.
+    if (this.clientHeaders) Object.assign(headers, this.clientHeaders);
     if (init.declareLaunch && this.launchHeaders) {
       Object.assign(headers, this.launchHeaders);
     }
@@ -6507,6 +7006,45 @@ export class PlatformApiClient {
       headers["idempotency-key"] = options.idempotencyKey;
     }
 
+    // Serialized once, so a retry sends the same bytes under the same key,
+    // and one deadline covers every try and every wait between them.
+    const sent = {
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      onStatus: init.onStatus,
+    };
+    for (let retries = 0; ; retries += 1) {
+      try {
+        return await this.send<T>(method, url, path, headers, sent, timeout, options);
+      } catch (error) {
+        const waitMs =
+          error instanceof PlatformApiError
+            ? rateLimitRetryDelayMs(error, retries, this.rateLimitRetries)
+            : undefined;
+        if (
+          waitMs === undefined ||
+          !Number.isFinite(timeout.at) ||
+          Date.now() + waitMs >= timeout.at
+        ) {
+          throw error;
+        }
+        await waitUnlessAborted(waitMs, options?.signal);
+        // A timer can fire late, and no try starts once the deadline has passed.
+        if (Date.now() >= timeout.at) throw error;
+      }
+    }
+  }
+
+  /** One try at a request `request` built: send it, read it, map a refusal. */
+  private async send<T>(
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    url: URL,
+    path: string,
+    headers: Record<string, string>,
+    init: { body?: string; onStatus?: (status: number) => void },
+    timeout: { ms: number; at: number },
+    options?: RequestOptions
+  ): Promise<T> {
+    const timeoutMs = timeout.ms;
     const controller = new AbortController();
     const externalSignal = options?.signal;
     const onExternalAbort = () => controller.abort(externalSignal?.reason);
@@ -6522,9 +7060,9 @@ export class PlatformApiClient {
     const timeoutHandle = setTimeout(
       () =>
         controller.abort(
-          new Error(`Request timed out after ${this.timeoutMs}ms`)
+          new Error(`Request timed out after ${timeoutMs}ms`)
         ),
-      this.timeoutMs
+      Math.max(0, timeout.at - Date.now())
     );
 
     // BOTH THE FETCH AND THE BODY READ ARE INSIDE THIS `try`, and that is the
@@ -6538,11 +7076,21 @@ export class PlatformApiClient {
     let response: Response;
     let raw: string;
     try {
+      externalSignal?.throwIfAborted();
+      // Synchronous work, including serialization, can exhaust the budget
+      // before the timer can run. A timed-out write must never be dispatched.
+      if (Date.now() >= timeout.at) {
+        throw new PlatformApiError(
+          `Request to ${path} timed out after ${timeoutMs}ms`,
+          "TIMEOUT",
+          { status: 0, endpoint: path }
+        );
+      }
       try {
         response = await this.fetchFn(url, {
           method,
           headers,
-          body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+          body: init.body,
           signal: controller.signal,
         });
       } catch (error) {
@@ -6553,7 +7101,7 @@ export class PlatformApiClient {
         const aborted = controller.signal.aborted;
         throw new PlatformApiError(
           aborted
-            ? `Request to ${path} timed out after ${this.timeoutMs}ms`
+            ? `Request to ${path} timed out after ${timeoutMs}ms`
             : `Failed to reach the MCPJam API at ${url.origin}: ${errorMessage(
                 error
               )}`,
@@ -6572,7 +7120,7 @@ export class PlatformApiClient {
         if (externalSignal?.aborted) throw error;
         if (controller.signal.aborted) {
           throw new PlatformApiError(
-            `Request to ${path} timed out after ${this.timeoutMs}ms`,
+            `Request to ${path} timed out after ${timeoutMs}ms`,
             "TIMEOUT",
             { status: 0, endpoint: path, cause: error }
           );
@@ -6622,6 +7170,7 @@ export class PlatformApiClient {
       );
     }
 
+    init.onStatus?.(response.status);
     // Empty success bodies (204 / no content) resolve to undefined.
     return parsed as T;
   }

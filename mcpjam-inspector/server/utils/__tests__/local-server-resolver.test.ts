@@ -64,6 +64,22 @@ describe("authorizeBatchLocal actor metadata parsing", () => {
     expect(result.results.server).not.toHaveProperty("internalLogContext");
   });
 
+  it("sends an exchanged API key's token instead of acting-as", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ results: {} }));
+    vi.stubGlobal("fetch", fetchMock);
+    await authorizeBatchLocal(context, "", "project-1", [], {
+      workosUserId: "user_1",
+      mcpjamOrganizationId: "org_1",
+      exchangedBearer: "exchanged-jwt",
+    });
+    const init = (fetchMock.mock.calls[0] as unknown[])[1] as {
+      headers: Record<string, string>;
+    };
+    expect(init.headers.Authorization).toBe("Bearer exchanged-jwt");
+    expect(init.headers).not.toHaveProperty("x-mcpjam-acting-as");
+    expect(init.headers).not.toHaveProperty("x-mcpjam-acting-in-org");
+  });
+
   it.each([
     [true, true],
     [false, false],
@@ -141,6 +157,19 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
     vi.unstubAllGlobals();
   });
 
+  it("requires a choice before using a server with no default", () => {
+    expect(() =>
+      toMCPServerConfig({
+        ...httpHostedOAuthAuth,
+        oauthUnavailableReason: "account_choice_required",
+      }),
+    ).toThrow(expect.objectContaining({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: expect.stringContaining("Choose an account"),
+    }));
+  });
+
   it("attaches onUnauthorized for hosted-OAuth HTTP servers when refreshContext is supplied", () => {
     const config: any = toMCPServerConfig(httpHostedOAuthAuth, {
       refreshContext: {
@@ -148,6 +177,7 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
         projectId: "project-1",
         serverId: "server-1",
         serverName: "Asana",
+        connectionId: "cred-1",
       },
     });
 
@@ -156,6 +186,20 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
       "X-Convex-Stored": "yes",
       Authorization: "Bearer old-hosted-token",
     });
+  });
+
+  it("does not attach onUnauthorized when the refresh would name no account", () => {
+    // Unpinned, a refresh after the server moved could return another
+    // account's token.
+    const config: any = toMCPServerConfig(httpHostedOAuthAuth, {
+      refreshContext: {
+        bearerToken: "bearer-token",
+        projectId: "project-1",
+        serverId: "server-1",
+        serverName: "Asana",
+      },
+    });
+    expect(config.onUnauthorized).toBeUndefined();
   });
 
   it("does not attach onUnauthorized when no refreshContext is supplied", () => {
@@ -212,10 +256,12 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
       expect(init?.headers).toEqual({
         "Content-Type": "application/json",
         Authorization: "Bearer bearer-token",
+        "x-mcpjam-delivery-contract": "2",
       });
       expect(JSON.parse(init?.body)).toEqual({
         projectId: "project-1",
         serverId: "server-1",
+        connectionId: "cred-1",
         // The local resolver runs on the user's own machine, so it declares
         // that — which is what lets the backend hand back the material to
         // refresh an authorization server it cannot reach itself.
@@ -234,6 +280,7 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
         projectId: "project-1",
         serverId: "server-1",
         serverName: "Asana",
+        connectionId: "cred-1",
       },
     });
 
@@ -268,6 +315,7 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
         projectId: "project-1",
         serverId: "server-1",
         serverName: "Asana",
+        connectionId: "cred-1",
       },
     });
 
@@ -366,6 +414,9 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
       secretsBoundOrigin?: string;
     };
     oauthAccessToken: string | null;
+    oauthCredentialId?: string;
+    /** More of the backend's per-server answer (reasons, credential id). */
+    extra?: Record<string, unknown>;
   }) {
     return new Response(
       JSON.stringify({
@@ -377,6 +428,10 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
             permissions: { chatOnly: false },
             serverConfig: payload.serverConfig,
             oauthAccessToken: payload.oauthAccessToken,
+            ...(payload.oauthCredentialId
+              ? { oauthCredentialId: payload.oauthCredentialId }
+              : {}),
+            ...payload.extra,
           },
         },
       }),
@@ -400,7 +455,11 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
       }
       if (url.endsWith("/web/oauth/force-refresh")) {
         return new Response(
-          JSON.stringify({ accessToken: "refreshed-token" }),
+          JSON.stringify({
+            accessToken: "refreshed-token",
+            credentialId: "cred-1",
+            boundOrigins: ["https://hosted.example.com"],
+          }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
       }
@@ -422,6 +481,253 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
     expect(config.onUnauthorized).toEqual(expect.any(Function));
     // Two outbound calls: authorize-batch-local, then force-refresh.
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a recovered token bound to another origin than the server's", async () => {
+    // The server moved between the authorize answer and the refresh: the
+    // refreshed token is for the new address and must not reach the old one.
+    const fetchMock = vi.fn(async (input: any) => {
+      const url = String(input);
+      if (url.endsWith("/web/authorize-batch-local")) {
+        return authorizeBatchLocalResponse({
+          serverId: "srv-1",
+          serverConfig: {
+            transportType: "http",
+            url: "https://hosted.example.com/mcp",
+            useOAuth: true,
+          },
+          oauthAccessToken: null,
+        });
+      }
+      if (url.endsWith("/web/oauth/force-refresh")) {
+        return Response.json({
+          accessToken: "moved-token",
+          credentialId: "cred-1",
+          boundOrigins: ["https://moved.example.com"],
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      resolveLocalServerForConnect(fakeContext, "bearer-xyz", "proj-1", "srv-1", {
+        serverDisplayName: "Excalidraw",
+      }),
+    ).rejects.toMatchObject({
+      status: 401,
+      message: expect.stringContaining('"Excalidraw" now points at another address'),
+    });
+  });
+
+  it("raises the backend's refusal for a shared account without spending a refresh", async () => {
+    const fetchMock = vi.fn(async (input: any) => {
+      const url = String(input);
+      if (url.endsWith("/web/authorize-batch-local")) {
+        return authorizeBatchLocalResponse({
+          serverId: "srv-shared",
+          serverConfig: {
+            transportType: "http",
+            url: "https://ctrl.example.com/mcp",
+            useOAuth: true,
+          },
+          oauthAccessToken: null,
+          extra: {
+            oauthUnavailableReason: "credential_export_denied",
+            oauthUnavailablePolicy: "hostedOnlyAccount",
+            oauthUnavailableCause: "client_upgrade_required",
+            oauthUnavailableMessage:
+              "Local runs aren't allowed yet for this server's shared sign-in.",
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      resolveLocalServerForConnect(
+        fakeContext,
+        "bearer-xyz",
+        "proj-1",
+        "srv-shared",
+        { serverDisplayName: "CTRL UAT" }
+      )
+    ).rejects.toMatchObject({
+      status: 403,
+      message: "Local runs aren't allowed yet for this server's shared sign-in.",
+      details: expect.objectContaining({
+        exportDenied: true,
+        policy: "hostedOnlyAccount",
+        cause: "client_upgrade_required",
+      }),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("raises the refusal for a discover-mode server too, without a refresh or a bare connect", async () => {
+    const fetchMock = vi.fn(async (input: any) => {
+      const url = String(input);
+      if (url.endsWith("/web/authorize-batch-local")) {
+        return authorizeBatchLocalResponse({
+          serverId: "srv-shared-auto",
+          serverConfig: {
+            transportType: "http",
+            url: "https://ctrl.example.com/mcp",
+            authMethod: "auto",
+          },
+          oauthAccessToken: null,
+          extra: {
+            oauthUnavailableReason: "credential_export_denied",
+            oauthUnavailablePolicy: "hostedOnlyAccount",
+            oauthUnavailableCause: "client_upgrade_required",
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      resolveLocalServerForConnect(
+        fakeContext,
+        "bearer-xyz",
+        "proj-1",
+        "srv-shared-auto",
+        { serverDisplayName: "CTRL UAT" }
+      )
+    ).rejects.toMatchObject({
+      status: 403,
+      details: expect.objectContaining({ cause: "client_upgrade_required" }),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("pins the account that answered for a later refresh", async () => {
+    const bodies: any[] = [];
+    const fetchMock = vi.fn(async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.endsWith("/web/authorize-batch-local")) {
+        return authorizeBatchLocalResponse({
+          serverId: "srv-shared",
+          serverConfig: {
+            transportType: "http",
+            url: "https://ctrl.example.com/mcp",
+            useOAuth: true,
+          },
+          oauthAccessToken: "shared-token",
+          extra: { oauthCredentialId: "conn-test-user-1" },
+        });
+      }
+      if (url.endsWith("/web/oauth/force-refresh")) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ accessToken: "next-token" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { config }: any = await resolveLocalServerForConnect(
+      fakeContext,
+      "bearer-xyz",
+      "proj-1",
+      "srv-shared",
+      { serverDisplayName: "CTRL UAT" }
+    );
+    await config.onUnauthorized();
+
+    expect(bodies).toEqual([
+      expect.objectContaining({
+        serverId: "srv-shared",
+        connectionId: "conn-test-user-1",
+      }),
+    ]);
+  });
+
+  it("reads an uploaded account's token again, once, when its refresh fails", async () => {
+    const authorizes: any[] = [];
+    const fetchMock = vi.fn(async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.endsWith("/web/authorize-batch-local")) {
+        authorizes.push(JSON.parse(String(init?.body)));
+        return authorizeBatchLocalResponse({
+          serverId: "srv-uploaded",
+          serverConfig: {
+            transportType: "http",
+            url: "https://lab.example.com/mcp",
+            useOAuth: true,
+          },
+          oauthAccessToken: authorizes.length === 1 ? "upload-1" : "upload-2",
+          extra: { oauthCredentialId: "conn-ci", oauthAccountKind: "uploaded" },
+        });
+      }
+      if (url.endsWith("/web/oauth/force-refresh")) {
+        return new Response(
+          JSON.stringify({ code: "refresh_token_unavailable" }),
+          { status: 401 }
+        );
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { config }: any = await resolveLocalServerForConnect(
+      { ...fakeContext, mcpClientManager: { disconnectServer: vi.fn() } },
+      "bearer-xyz",
+      "proj-1",
+      "srv-uploaded",
+      { serverDisplayName: "Lab" }
+    );
+    const rejected = Object.assign(new Error("HTTP 401"), { statusCode: 401 });
+
+    await expect(
+      config.onUnauthorized({ serverId: "Lab", error: rejected })
+    ).resolves.toEqual({
+      accessToken: "upload-2",
+      onRetryRejected: expect.any(Function),
+    });
+    expect(authorizes).toHaveLength(2);
+    expect(authorizes[1]).toMatchObject({
+      serverIds: ["srv-uploaded"],
+      connectionIds: { "srv-uploaded": "conn-ci" },
+    });
+    // The same token again is not a recovery: it asks for a fresh upload.
+    await expect(
+      config.onUnauthorized({ serverId: "Lab", error: rejected })
+    ).rejects.toThrow(/Upload a fresh token/);
+  });
+
+  it("does not send a recovered token whose origins the backend left out", async () => {
+    // The recovery names no account, so only the origins can tie the token
+    // to this connection; an answer without them is not trusted.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: any) =>
+        String(input).endsWith("/web/authorize-batch-local")
+          ? authorizeBatchLocalResponse({
+              serverId: "srv-1",
+              serverConfig: {
+                transportType: "http",
+                url: "https://hosted.example.com/mcp",
+                useOAuth: true,
+              },
+              oauthAccessToken: null,
+            })
+          : Response.json({ accessToken: "unplaced-token", credentialId: "cred-1" }),
+      ),
+    );
+
+    await expect(
+      resolveLocalServerForConnect(fakeContext, "bearer-xyz", "proj-1", "srv-1", {
+        serverDisplayName: "Excalidraw",
+      }),
+    ).rejects.toMatchObject({
+      status: 401,
+      message: expect.stringContaining("could not confirm which address"),
+    });
   });
 
   it("refreshes a private authorization server itself when the backend says it cannot", async () => {
@@ -658,6 +964,40 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
     });
   });
 
+  it.each([
+    ["bound to another origin", { boundOrigins: ["https://moved.example.com"] }],
+    ["with no origins", {}],
+  ])(
+    "discover (tokenless auto): a recovered token %s is refused, not swapped for a bare connect",
+    async (_label, origins) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: any) =>
+          String(input).endsWith("/web/authorize-batch-local")
+            ? authorizeBatchLocalResponse({
+                serverId: "srv-auto-4",
+                serverConfig: {
+                  transportType: "http",
+                  url: "https://open.example.com/mcp",
+                  authMethod: "auto",
+                },
+                oauthAccessToken: null,
+              })
+            : Response.json({ accessToken: "moved-token", ...origins }),
+        ),
+      );
+
+      await expect(
+        resolveLocalServerForConnect(fakeContext, "bearer-xyz", "proj-1", "srv-auto-4", {
+          serverDisplayName: "Open Server",
+        }),
+      ).rejects.toMatchObject({
+        status: 401,
+        details: expect.objectContaining({ originRefused: true }),
+      });
+    },
+  );
+
   it("discover (auto with a stored token): rides the oauth rails with the refresh hook", async () => {
     const fetchMock = vi.fn(async (input: any) => {
       const url = String(input);
@@ -670,6 +1010,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
             authMethod: "auto",
           },
           oauthAccessToken: "stored-token",
+          oauthCredentialId: "cred-1",
         });
       }
       throw new Error(`Unexpected fetch ${url}`);
@@ -1346,12 +1687,12 @@ describe("enterprise-managed authorization policy (xaaPolicy)", () => {
         },
         { xaaPolicy: POLICY }
       );
-      expect(config.clientCapabilities.extensions[EMA]).toEqual({});
+      expect(config.capabilities.extensions[EMA]).toEqual({});
     });
 
     it("advertises EMA on stdio servers under the policy (declare-support is host-wide)", () => {
       const config: any = toMCPServerConfig(stdioAuth, { xaaPolicy: POLICY });
-      expect(config.clientCapabilities.extensions[EMA]).toEqual({});
+      expect(config.capabilities.extensions[EMA]).toEqual({});
     });
 
     it("does not advertise EMA on non-XAA servers without the policy", () => {
@@ -1430,7 +1771,11 @@ describe("enterprise-managed authorization policy (xaaPolicy)", () => {
         }
         if (url.endsWith("/web/oauth/force-refresh")) {
           return new Response(
-            JSON.stringify({ accessToken: "refreshed-token" }),
+            JSON.stringify({
+              accessToken: "refreshed-token",
+              credentialId: "cred-1",
+              boundOrigins: ["https://oauth.example.com"],
+            }),
             { status: 200, headers: { "Content-Type": "application/json" } }
           );
         }
@@ -1451,7 +1796,7 @@ describe("enterprise-managed authorization policy (xaaPolicy)", () => {
       );
       // Host-wide declare-support rides along even on the override.
       expect(
-        config.clientCapabilities.extensions[
+        config.capabilities.extensions[
           "io.modelcontextprotocol/enterprise-managed-authorization"
         ]
       ).toEqual({});
@@ -1783,4 +2128,29 @@ describe("resolveLocalStdioServerConfig — web-route stdio divert", () => {
       }
     }
   });
+});
+
+
+it("keeps synthesized local defaults additive rather than pinning an exact set", () => {
+  const defaults = toMCPServerConfig(httpHeaderOnlyAuth);
+  expect(defaults.clientCapabilities).toBeUndefined();
+  expect(defaults.capabilities?.extensions).toHaveProperty("io.modelcontextprotocol/skills");
+  const exact = { elicitation: { form: {} } };
+  expect(toMCPServerConfig(httpHeaderOnlyAuth, { clientCapabilities: exact }).clientCapabilities).toMatchObject(exact);
+});
+
+it("follows the client's own Skills over MCP declaration when it passes capabilities", () => {
+  const skillsPath = ["extensions", "io.modelcontextprotocol/skills"];
+  const off = toMCPServerConfig(httpHeaderOnlyAuth, {
+    clientCapabilities: { elicitation: { form: {} } },
+  });
+  expect(off.clientCapabilities).not.toHaveProperty(skillsPath);
+  expect(off.capabilities).not.toHaveProperty(skillsPath);
+
+  const on = toMCPServerConfig(httpHeaderOnlyAuth, {
+    clientCapabilities: {
+      extensions: { "io.modelcontextprotocol/skills": {} },
+    },
+  });
+  expect(on.clientCapabilities).toHaveProperty(skillsPath);
 });

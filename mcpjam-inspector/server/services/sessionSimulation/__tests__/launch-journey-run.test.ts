@@ -17,19 +17,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * a replayed launch key must acknowledge the original and start NOTHING.
  */
 
-const { createRunMock, startRunMock, rolloutMock, queryMock, localMock, ensureMock } = vi.hoisted(() => ({
+const { createRunMock, startRunMock, rolloutMock, queryMock, localMock, ensureMock, finalizeMock } = vi.hoisted(() => ({
   createRunMock: vi.fn(),
   startRunMock: vi.fn(),
-  rolloutMock: vi.fn(), queryMock: vi.fn(), localMock: vi.fn(), ensureMock: vi.fn(),
+  rolloutMock: vi.fn(), queryMock: vi.fn(), localMock: vi.fn(), ensureMock: vi.fn(), finalizeMock: vi.fn(),
 }));
 
 vi.mock("../../swarm-agent.js", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
-  return { ...actual, createJourneyRun: createRunMock };
+  return { ...actual, createJourneyRun: createRunMock, finalizePendingAttempts: finalizeMock };
 });
 vi.mock("../swarm-runner.js", () => ({ startJourneyRun: startRunMock }));
+const authorizeMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../routes/web/auth.js", () => ({
-  createAuthorizedManager: vi.fn(),
+  createAuthorizedManager: authorizeMock,
 }));
 vi.mock("../../evals/route-helpers.js", () => ({
   createConvexClient: () => ({ query: queryMock }),
@@ -243,6 +244,28 @@ describe("launchJourneyRun", () => {
     expect(startRunMock).not.toHaveBeenCalled();
   });
 
+  it("announces authorized server names before listing finishes", async () => {
+    createRunMock.mockResolvedValue(created());
+    await launchJourneyRun(DEPS, INPUT);
+    await settle();
+    const listing = Promise.withResolvers<void>();
+    const onConnecting = vi.fn();
+    authorizeMock.mockResolvedValueOnce({
+      manager: { listTools: () => listing.promise },
+      serverNamesById: { opaque: "stateless" },
+    });
+    const pending = startRunMock.mock.calls[0]![0].managerFactory(
+      { hostId: "h1", targetId: "t1", serverIds: ["opaque"], modelId: "m" },
+      { onConnecting },
+    );
+    await settle();
+    expect(onConnecting).toHaveBeenCalledWith(["stateless"]);
+    listing.resolve();
+    await expect(pending).resolves.toMatchObject({
+      connectedServerIds: ["opaque"],
+    });
+  });
+
   it("hands the runner a THUNK, not a captured token", async () => {
     // The run outlives the JWT that authorized it — a delegated token lives
     // about two hours and a wide fan-out runs longer. A captured string here
@@ -350,6 +373,43 @@ describe("launchJourneyRun", () => {
     await settle();
 
     expect(result).toEqual({ runId: "run_1", deduped: true });
+    expect(startRunMock).not.toHaveBeenCalled();
+  });
+
+  it("binds the detached runner to the accepted run and never provisions a replay", async () => {
+    const execution = vi.fn(async () => "single-run-token");
+    const bindJourneyBearer = vi.fn(async () => execution);
+    const deps = { ...DEPS, bindJourneyBearer };
+    createRunMock.mockResolvedValueOnce(created()).mockResolvedValueOnce(created({ deduped: true }));
+    await launchJourneyRun(deps, INPUT);
+    await settle();
+    expect(bindJourneyBearer).toHaveBeenCalledWith({ projectId: "proj_1", runId: "run_1" });
+    expect(createRunMock.mock.calls[0]![1]).toBe("create-jwt");
+    expect(await startRunMock.mock.calls[0]![0].getBearer()).toBe("single-run-token");
+    await launchJourneyRun(deps, INPUT);
+    expect(bindJourneyBearer).toHaveBeenCalledTimes(1);
+    expect(startRunMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates a scoped cloud run without reading general journey or host configuration", async () => {
+    createRunMock.mockResolvedValue(created());
+    queryMock.mockRejectedValue(new Error("General configuration is unavailable"));
+    const bindJourneyBearer = vi.fn(async () => async () => "single-run-token");
+    await launchJourneyRun({ ...DEPS, bindJourneyBearer }, { ...INPUT, waveId: "swarm" });
+    await settle();
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(ensureMock).not.toHaveBeenCalled();
+    expect(createRunMock.mock.calls[0]?.[2]).toMatchObject({ runtimeVenue: "hosted" });
+    expect(startRunMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends an accepted run when permission for its runner cannot be established", async () => {
+    createRunMock.mockResolvedValue(created());
+    const bindJourneyBearer = vi.fn(async () => { throw new Error("Run grant unavailable"); });
+    await expect(launchJourneyRun({ ...DEPS, bindJourneyBearer }, INPUT)).rejects.toThrow("Run grant unavailable");
+    expect(finalizeMock).toHaveBeenCalledWith("https://convex.test", "run-jwt", expect.objectContaining({
+      projectId: "proj_1", runId: "run_1", terminalStatus: "failed", errorCode: "report_run_lease_unavailable",
+    }));
     expect(startRunMock).not.toHaveBeenCalled();
   });
 
@@ -631,6 +691,12 @@ describe("launchJourneyRun", () => {
       "a markup-bearing structured message",
       JSON.stringify({ message: "<script>alert(1)</script>" }),
     ],
+    // A string `error` is held to the same policy as an object's message.
+    ["an oversized string error", JSON.stringify({ error: "x".repeat(1000) })],
+    [
+      "a markup-bearing string error",
+      JSON.stringify({ error: "<script>alert(1)</script>" }),
+    ],
     [
       "a multi-line structured message",
       JSON.stringify({ error: { message: "boom\n  at thing" } }),
@@ -665,6 +731,26 @@ describe("launchJourneyRun", () => {
     await expect(launchJourneyRun(DEPS, INPUT)).rejects.toMatchObject({
       status: 400,
       message: "journey exceeds the maximum host count",
+    });
+  });
+
+  it("keeps the sentence of a body whose `error` is a plain string", async () => {
+    // The run route answers a refusal written as a bare string this way, and a
+    // member who creates a run for a stopped swarm run is told why.
+    createRunMock.mockRejectedValue(
+      new SwarmAgentError(
+        400,
+        JSON.stringify({
+          ok: false,
+          code: "invalid_request",
+          error: "This swarm run was stopped. Resume it to start the rest.",
+        }),
+        "nope"
+      )
+    );
+    await expect(launchJourneyRun(DEPS, INPUT)).rejects.toMatchObject({
+      status: 400,
+      message: "This swarm run was stopped. Resume it to start the rest.",
     });
   });
 
@@ -762,4 +848,79 @@ it("keeps a harness this runner cannot run unattended out of the local set", asy
   expect(createRunMock.mock.calls[0][2]).toMatchObject({ runtimeVenue: "local", localHarnessIds: ["claude-code"] });
   localMock.mockResolvedValue(true);
   await settle();
+});
+
+describe("frozen execution budgets", () => {
+  const FROZEN = {
+    turnTimeoutMs: 360_000,
+    unitTimeoutMs: 300_000,
+    runTimeoutMs: 7_200_000,
+    turnRetries: 2,
+    sources: {
+      turnTimeoutMs: "default",
+      unitTimeoutMs: "authored",
+      runTimeoutMs: "default",
+      turnRetries: "default",
+    },
+  };
+  const withBudgets = (executionBudgets: unknown) =>
+    created({
+      snapshot: { ...created().snapshot, executionBudgets },
+    });
+
+  it("hands the runner the budgets the backend froze, captured once", async () => {
+    const launched = withBudgets({ ...FROZEN });
+    createRunMock.mockResolvedValue(launched);
+
+    await launchJourneyRun(DEPS, INPUT);
+    await settle();
+    // Nothing after launch reaches a running run's clocks: the runner holds
+    // its own copy, and claims and heartbeats carry no budgets at all.
+    (launched.snapshot as { executionBudgets: { runTimeoutMs: number } })
+      .executionBudgets.runTimeoutMs = 1;
+
+    expect(startRunMock.mock.calls[0]![0].budgets).toEqual(FROZEN);
+  });
+
+  it("starts the runner on its own defaults when the backend froze none", async () => {
+    createRunMock.mockResolvedValue(created());
+
+    await launchJourneyRun(DEPS, INPUT);
+    await settle();
+
+    expect(startRunMock.mock.calls[0]![0]).not.toHaveProperty("budgets");
+  });
+
+  it("refuses unreadable budgets, closes the created run, and starts no runner", async () => {
+    createRunMock.mockResolvedValue(withBudgets({ ...FROZEN, unitTimeoutMs: 0 }));
+    finalizeMock.mockResolvedValue(undefined);
+
+    const error = await launchJourneyRun(DEPS, INPUT).catch((e) => e);
+    await settle();
+
+    expect(error).toMatchObject({ status: 409, code: "CONFLICT" });
+    expect(finalizeMock).toHaveBeenCalledWith("https://convex.test", "run-jwt", {
+      projectId: "proj_1",
+      runId: "run_1",
+      terminalStatus: "failed",
+      errorCode: "invalid_execution_budgets",
+      errorMessage: error.message,
+    });
+    expect(startRunMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["closing the run fails", DEPS, 1],
+    ["no run bearer can be minted", { ...DEPS, getRunBearer: () => Promise.reject(new Error("mint failed")) }, 0],
+  ])("still refuses when %s", async (_label, deps, closes) => {
+    createRunMock.mockResolvedValue(withBudgets({ ...FROZEN, extraClockMs: 1 }));
+    finalizeMock.mockRejectedValue(new Error("backend unavailable"));
+
+    await expect(launchJourneyRun(deps, INPUT)).rejects.toMatchObject({
+      status: 409,
+    });
+    await settle();
+    expect(finalizeMock).toHaveBeenCalledTimes(closes);
+    expect(startRunMock).not.toHaveBeenCalled();
+  });
 });

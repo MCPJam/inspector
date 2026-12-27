@@ -1,4 +1,8 @@
-import { authFetch } from "@/lib/session-token";
+import type {
+  AuthFetch,
+  TelemetrySink,
+} from "@/components/client-workspace/client-page-services";
+import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { ThreadAppScope } from "./thread-app-api";
 import type { WidgetHost } from "@mcpjam/widget-react";
 import {
@@ -8,6 +12,10 @@ import {
 } from "@/shared/plugin-message";
 import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 import type { ThreadAppHandle } from "./thread-app-api";
+import {
+  observeExtensionOperation,
+  type ExtensionOperationProfile,
+} from "@/lib/extension-operation-health";
 
 /** Host-supplied dispatch uses the normal composer/session gates, not a second session. */
 export function withAppMessages(
@@ -18,10 +26,12 @@ export function withAppMessages(
     /** A function is read when the request arrives (global Apps follow the current chat). */
     threadId: string | (() => string);
     isLive: () => boolean;
-    send: (
-      intent: PluginMessageIntent,
-      isLive: () => boolean,
-    ) => Promise<boolean>;
+    send: AppMessageSender;
+    signal?: AbortSignal;
+    /** Which client profile App messages are counted under. */
+    profile?: ExtensionOperationProfile | (() => ExtensionOperationProfile);
+    /** The page's sink, which counts them. */
+    telemetry: TelemetrySink;
   },
 ): WidgetHost {
   const allowed = (
@@ -41,17 +51,28 @@ export function withAppMessages(
             sendMessage: async (value: unknown) => {
               if (!port.isLive()) throw new Error("This App is closed");
               const params = parsePluginMessage(value);
-              const accepted = await port.send(
+              const intent = {
+                instanceToken: handle.instanceToken,
+                operationId: crypto.randomUUID(),
+                sourceThreadId:
+                  typeof port.threadId === "function"
+                    ? port.threadId()
+                    : port.threadId,
+                params,
+              };
+              const accepted = await observeExtensionOperation(
                 {
-                  instanceToken: handle.instanceToken,
-                  operationId: crypto.randomUUID(),
-                  sourceThreadId:
-                    typeof port.threadId === "function"
-                      ? port.threadId()
-                      : port.threadId,
-                  params,
+                  operation: "app_message",
+                  profile:
+                    typeof port.profile === "function"
+                      ? port.profile()
+                      : port.profile,
+                  applied: (result) =>
+                    typeof result === "object" ? result.applied : undefined,
+                  telemetry: port.telemetry,
                 },
-                port.isLive,
+                () => port.send(intent, port.isLive, port.signal),
+                (result) => result !== false,
               );
               if (!accepted && !pluginMessageSendMode(params).send) {
                 logPluginExtensionIssue({
@@ -98,6 +119,7 @@ export function withAppMessages(
 
 /** Called by usePluginMessage.prepareNew, before resetting the source chat. */
 export async function prepareNewAppMessage(
+  authFetch: AuthFetch,
   scope: ThreadAppScope,
   serverId: string,
   intent: PluginMessageIntent,

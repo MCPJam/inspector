@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ElicitationDialog } from "../ElicitationDialog";
+import {
+  ELICITATION_EXPIRED_MESSAGE,
+  ElicitationDialog,
+} from "../ElicitationDialog";
 import type { DialogElicitation } from "../ToolsTab";
 
 const onResponse = vi.fn(async () => {});
@@ -38,6 +41,26 @@ describe("ElicitationDialog", () => {
     expect(screen.getByRole("button", { name: /cancel/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /decline/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /accept/i })).toBeTruthy();
+  });
+
+  it("keeps an expired form visible and blocks its response actions", () => {
+    render(
+      <ElicitationDialog
+        elicitationRequest={request({
+          schema: { properties: { date: { type: "string" } } },
+        })}
+        onResponse={onResponse}
+        expired
+      />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      ELICITATION_EXPIRED_MESSAGE,
+    );
+    expect(screen.getByLabelText("date")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /accept/i })).toBeNull();
+    expect(screen.getByText("Close", { selector: "button" })).toBeTruthy();
+    expect(onResponse).not.toHaveBeenCalled();
   });
 
   describe("labels", () => {
@@ -344,6 +367,40 @@ describe("ElicitationDialog", () => {
 
       // Validation never blocks decline/cancel.
       expect(screen.queryByText("name is required")).toBeNull();
+    });
+
+    it("answers cancel when the user closes the dialog with ×", async () => {
+      render(
+        <ElicitationDialog
+          elicitationRequest={request()}
+          onResponse={onResponse}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(onResponse).toHaveBeenCalledWith("cancel"));
+    });
+
+    it("answers cancel on Escape", async () => {
+      render(
+        <ElicitationDialog
+          elicitationRequest={request()}
+          onResponse={onResponse}
+        />
+      );
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      await waitFor(() => expect(onResponse).toHaveBeenCalledWith("cancel"));
+    });
+
+    it("ignores × while the actions are disabled", () => {
+      render(
+        <ElicitationDialog
+          elicitationRequest={request()}
+          onResponse={onResponse}
+          loading
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(onResponse).not.toHaveBeenCalled();
     });
 
     it("disables every action while loading", () => {

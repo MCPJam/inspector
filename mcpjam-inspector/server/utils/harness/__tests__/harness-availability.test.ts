@@ -14,6 +14,7 @@ import {
 import { HARNESS_REASONING_EFFORTS } from "@mcpjam/sdk/host-config/internal";
 import { MODEL_REASONING_EFFORTS } from "@mcpjam/sdk/browser";
 import { registeredHarnessIds } from "../registry";
+import { HARNESS_SURFACES, harnessSurfaceRefusal } from "@/shared/harness-descriptors";
 import { getHarnessAdapter, type HarnessId } from "../registry";
 
 // The capability-driven preflight that lets the chat-v2 routes fail closed with a
@@ -55,6 +56,7 @@ function args(
 ) {
   return {
     harnessId: "claude-code" as HarnessId,
+    surface: "playground" as const,
     requireToolApproval: false,
     hasSelectedMcpServers: false,
     // The RESOLVED model. Eligibility and the canonical id are derived from it
@@ -64,6 +66,62 @@ function args(
     ...overrides,
   };
 }
+
+describe("checkHarnessRuntimeAvailable surface support", () => {
+  const surfaces = HARNESS_SURFACES.filter(
+    (surface): surface is Exclude<typeof surface, "guests" | "local"> =>
+      surface !== "guests" && surface !== "local",
+  );
+  // Every registered runtime on every surface, local and hosted: a runtime
+  // added later is covered here without a new test.
+  for (const harnessId of registeredHarnessIds()) {
+    for (const surface of surfaces) {
+      for (const localExecution of [false, true]) {
+        it(`${harnessId} on ${surface}${localExecution ? " (local)" : ""}`, () => {
+          const declared =
+            harnessSurfaceRefusal(harnessId, surface) ??
+            (localExecution ? harnessSurfaceRefusal(harnessId, "local") : undefined);
+          const result = checkHarnessRuntimeAvailable(
+            args({ harnessId, surface, localExecution }),
+          );
+          if (declared) {
+            expect(result).toEqual({
+              ok: false,
+              kind: "surface-unsupported",
+              reason: declared,
+            });
+          } else {
+            expect(result.ok ? undefined : result.kind).not.toBe(
+              "surface-unsupported",
+            );
+          }
+        });
+      }
+    }
+  }
+
+  it("runs the dedicated GitHub Copilot CLI client with servers on every surface", () => {
+    // Where forwarding cannot open, its MCP client takes MCPJam's proxy.
+    const surfaces = ["playground", "api", "evals", "events", "swarms", "user-testing"] as const;
+    for (const surface of surfaces) {
+      for (const localExecution of [false, true]) {
+        const result = checkHarnessRuntimeAvailable(
+          args({ harnessId: "copilot-cli", surface, hasSelectedMcpServers: true, localExecution }),
+        );
+        expect(result.ok ? undefined : result.kind).not.toBe("surface-unsupported");
+      }
+    }
+  });
+
+  it("runs GitHub Copilot CLI in evals, swarms and User Testing", () => {
+    for (const surface of ["evals", "swarms", "user-testing"] as const) {
+      const result = checkHarnessRuntimeAvailable(
+        args({ harnessId: "copilot-cli", surface }),
+      );
+      expect(result.ok ? undefined : result.kind).not.toBe("surface-unsupported");
+    }
+  });
+});
 
 describe("checkHarnessRuntimeAvailable", () => {
   it.each([
@@ -116,13 +174,10 @@ describe("checkHarnessRuntimeAvailable", () => {
     if (!r.ok) expect(r.reason).toMatch(/isn’t supported/);
   });
 
-  // The gpt-5.6 line is hosted, Codex-mappable by the OLD `gpt-5` prefix rule,
-  // and equipped with ZERO tools by the pinned CLI (measured: gate P5 in
-  // `.spike-codex-appserver`). Left admitted it produces the worst outcome this
-  // gate exists to prevent — not an error, a confident chat-only answer from a
-  // host the user believes can act. The refusal has to come out as
-  // `model-unsupported` so eval admission keeps treating it as a re-decidable
-  // MODEL refusal rather than a host-level one.
+  // Codex 0.149.x equipped the gpt-5.6 line with zero tools. A newer CLI has
+  // not been measured, so the evidence table marks it unknown and this gate
+  // refuses it as `model-unverified`: a re-decidable model refusal, rather
+  // than a host the user believes can act answering with no tools.
   it.each([
     ["openai/gpt-5.6-terra"],
     ["openai/gpt-5.6-sol"],
@@ -336,22 +391,19 @@ describe("checkHarnessRuntimeAvailable", () => {
         expect(noDataPlane.kind).toBe("computers-unconfigured");
 
       setFullyAvailable();
-      // Approval: `supportsMcpToolApproval` is false pending a live check, so
-      // an approval host WITH servers is refused rather than run with some MCP
-      // calls unapproved.
-      const approvalWithServers = checkHarnessRuntimeAvailable(
-        args({
-          harnessId: "cursor" as HarnessId,
-          model: { id: "cursor/auto", provider: "cursor" },
-          requireToolApproval: true,
-          hasSelectedMcpServers: true,
-        }),
-      );
-      expect(approvalWithServers.ok).toBe(false);
-      if (!approvalWithServers.ok)
-        expect(approvalWithServers.kind).toBe("tool-approval");
+      // Approval: Cursor asks before every MCP call (measured), so an approval
+      // host WITH servers runs, as one without them does.
+      expect(
+        checkHarnessRuntimeAvailable(
+          args({
+            harnessId: "cursor" as HarnessId,
+            model: { id: "cursor/auto", provider: "cursor" },
+            requireToolApproval: true,
+            hasSelectedMcpServers: true,
+          }),
+        ),
+      ).toEqual({ ok: true });
 
-      // …but approval WITHOUT servers is fine: the native surface does pause.
       expect(
         checkHarnessRuntimeAvailable(
           args({
@@ -506,7 +558,8 @@ describe("harnessModelEligibleForRuntime", () => {
         const preflightModelRefusal =
           !preflight.ok &&
           (preflight.kind === "model-not-hosted" ||
-            preflight.kind === "model-unsupported");
+            preflight.kind === "model-unsupported" ||
+            preflight.kind === "model-unverified");
         expect(eligible, `${id} / ${model.modelId}`).toBe(
           !preflightModelRefusal,
         );
@@ -590,37 +643,9 @@ describe("harnessToolApprovalRefusalReason", () => {
     },
   );
 
-  // An eval or swarm has nobody to answer, so a runtime that CAN pause is
-  // refused there too: admitted, it failed at its first gated call (evals) or
-  // parked a pause nobody resumed (swarms).
-  it.each(["claude-code", "codex"] as const)(
-    "refuses %s under approval in an unattended run, servers or not",
-    (harnessId) => {
-      for (const hasSelectedMcpServers of [false, true]) {
-        expect(
-          harnessToolApprovalRefusalReason({
-            adapter: getHarnessAdapter(harnessId),
-            requireToolApproval: true,
-            hasSelectedMcpServers,
-            unattended: true,
-          }),
-        ).toMatch(/cannot wait for tool approval in evals or swarms/);
-      }
-    },
-  );
-
-  it("leaves an unattended run with approval off alone", () => {
-    expect(
-      harnessToolApprovalRefusalReason({
-        adapter: claudeCode,
-        requireToolApproval: false,
-        hasSelectedMcpServers: true,
-        unattended: true,
-      }),
-    ).toBeUndefined();
-  });
-
-  it("still admits Claude Code under approval when someone can answer", () => {
+  // Who answers is the approval policy's, not this gate's: in an eval, a swarm
+  // or an API turn MCPJam denies each request a runtime that can pause raises.
+  it("admits Claude Code under approval whoever answers", () => {
     expect(
       harnessToolApprovalRefusalReason({
         adapter: claudeCode,
@@ -973,6 +998,12 @@ describe("the effort a turn asked for", () => {
     ).toBe("low");
     expect(turnReasoningEffortOf({ extraBodyFields: {} })).toBeUndefined();
   });
+
+  it("reads an account selection the turn carries typed, and no other typed one", () => {
+    const settings = { reasoningEffort: "xhigh" };
+    expect(turnReasoningEffortOf({ modelSelection: { source: "account", settings } })).toBe("xhigh");
+    expect(turnReasoningEffortOf({ modelSelection: { source: "hosted", settings } })).toBeUndefined();
+  });
 });
 
 describe("every harness adapter either applies an effort or declares none", () => {
@@ -985,7 +1016,9 @@ describe("every harness adapter either applies an effort or declares none", () =
     );
     // An adapter that lists an effort must accept it through createHarness
     // (its own runtime option). Today every adapter lists none, so this proves
-    // itself the day one starts to.
+    // itself the day one starts to. A web client starts no runtime; its page
+    // module sets the effort in the chat (`claude-model-picker.test.ts`).
+    if (adapter.webAccount) return;
     for (const reasoningEffort of adapter.supportedReasoningEfforts) {
       expect(() =>
         adapter.createHarness({
@@ -1018,7 +1051,21 @@ describe("organization-key selections", () => {
     ],
     ["codex", "gpt-5", "openai", "openai/gpt-5", "ok"],
     [
+      "opencode",
+      "claude-haiku-4-5",
+      "anthropic",
+      "anthropic/claude-haiku-4.5",
+      "ok",
+    ],
+    [
       "claude-code",
+      "gpt-5",
+      "openai",
+      "openai/gpt-5",
+      "model-provider-unsupported",
+    ],
+    [
+      "opencode",
       "gpt-5",
       "openai",
       "openai/gpt-5",
@@ -1054,6 +1101,42 @@ describe("organization-key selections", () => {
       else expect(r).toMatchObject({ ok: false, kind: expected });
     },
   );
+
+  it("runs OpenCode on an organization Anthropic key", () => {
+    setFullyAvailable();
+    expect(
+      checkHarnessRuntimeAvailable(
+        args({
+          harnessId: "opencode",
+          model: { id: "claude-haiku-4-5", provider: "anthropic" },
+          selection: orgSel("anthropic/claude-haiku-4.5"),
+          purpose: "eval",
+        }),
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("leaves a gateway selection's API and model to lease start, whatever its name's prefix", () => {
+    setFullyAvailable();
+    const row = { id: "custom:litellm:gpt-5.5", provider: "custom" };
+    // The gateway's own names say nothing about the API it serves or the
+    // catalog model they map to: `/reserve` refuses with the backend's reason.
+    for (const harnessId of ["claude-code", "codex", "copilot-cli", "opencode"] as const) {
+      for (const modelId of [
+        "custom:litellm/gpt-5.5",
+        "custom:litellm/anthropic/claude-haiku-4-5",
+      ]) {
+        expect(
+          checkHarnessRuntimeAvailable(
+            args({ harnessId, model: row, selection: orgSel(modelId), purpose: "eval" }),
+          ),
+        ).toEqual({ ok: true });
+        expect(
+          runsHarness({ harness: harnessId, model: row, selection: orgSel(modelId) }),
+        ).toBe(true);
+      }
+    }
+  });
 
   it("an org row still answers to the evidence table: unverified is refused for evals", () => {
     setFullyAvailable();

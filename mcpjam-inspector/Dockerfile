@@ -8,7 +8,7 @@
 # fails on a fixable CRITICAL: this one for the Debian/Node base, and the npm
 # pin plus its overlays in the base stage for npm's bundled dependencies (the
 # node-tar fix for CVE-2026-59873 now comes from that npm pin).
-ARG NODE_VERSION=24.22.1
+ARG NODE_VERSION=24.22.3
 
 # Debian (glibc) base, not Alpine (musl): Playwright's Chromium is built
 # against glibc and will not launch on musl. Widget-probe rendering (synthetic
@@ -67,6 +67,7 @@ COPY design-system/package.json ./design-system/package.json
 COPY chat-ui/package.json ./chat-ui/package.json
 COPY widget-react/package.json ./widget-react/package.json
 COPY mcpjam-inspector/package.json ./mcpjam-inspector/package.json
+COPY mcpjam-inspector/scripts/patch-harness-approvals.mjs ./mcpjam-inspector/scripts/patch-harness-approvals.mjs
 
 COPY soundcheck/package.json ./soundcheck/package.json
 COPY mcp/package.json ./mcp/package.json
@@ -74,6 +75,8 @@ COPY slack-app/package.json ./slack-app/package.json
 COPY surface-core/package.json ./surface-core/package.json
 COPY discord-app/package.json ./discord-app/package.json
 COPY vitest/package.json ./vitest/package.json
+COPY testing/package.json ./testing/package.json
+COPY python/package.json ./python/package.json
 
 RUN npm ci --legacy-peer-deps
 
@@ -161,6 +164,7 @@ RUN npm run bundle:chatgpt -w @mcpjam/inspector && \
     npm run bundle:mcp-apps -w @mcpjam/inspector && \
     npm run bundle:sandbox-proxies -w @mcpjam/inspector && \
     npm run bundle:plugin-shim -w @mcpjam/inspector && \
+    npm run bundle:copilot-cli-bridge -w @mcpjam/inspector && \
     npm run bundle:codex-appserver-bridge -w @mcpjam/inspector && \
     npm run bundle:local-harness-layer -w @mcpjam/inspector
 
@@ -188,13 +192,30 @@ ARG MCPJAM_BUILD_SURFACE=web
 # debug IDs and, given Railway's SENTRY_AUTH_TOKEN, uploads its maps. Docker
 # Hub runs the uploader in this same stage with a runtime-only credential.
 RUN npm run bundle:browser-harness -w @mcpjam/inspector && \
-    npm run build:server -w @mcpjam/inspector
+    npm run build:server -w @mcpjam/inspector && \
+    npm run build:production-traffic-migration -w @mcpjam/inspector
 
 # Both releases inherit the verified server bytes; only this intermediate
 # stage retains maps. They stay out of the published image and npm tarball.
 FROM server-build AS build
 RUN rm mcpjam-inspector/dist/server/*.map
+# The Jamroom runner on main passes flag answers, not Vite switches. Only
+# expose the boolean opt-in to the client, never the full map.
+ARG RAILWAY_PROJECT_ID
+ARG RAILWAY_ENVIRONMENT_NAME
+ARG RAILWAY_SERVICE_NAME
+ARG MCPJAM_FEATURE_FLAGS
 RUN if [ -n "$VITE_STRIPE_PUBLISHABLE_KEY" ]; then export VITE_STRIPE_PUBLISHABLE_KEY; fi; \
+    if [ "$VITE_MCPJAM_HOSTED_MODE" = true ] && [ "$VITE_ENVIRONMENT" = preview ] && \
+       [ "$RAILWAY_PROJECT_ID" = d22e50d2-c900-42bd-b10a-8bb405cfbd59 ] && \
+       node -e 'const room = /^jr-[a-z0-9][a-z0-9-]{1,29}-[0-9a-f]{8}$/; \
+         const { RAILWAY_ENVIRONMENT_NAME, RAILWAY_SERVICE_NAME, MCPJAM_FEATURE_FLAGS } = process.env; \
+         if (!room.test(RAILWAY_ENVIRONMENT_NAME) && !room.test(RAILWAY_SERVICE_NAME)) process.exit(1); \
+         try { process.exitCode = JSON.parse(MCPJAM_FEATURE_FLAGS)?.["evals-preview"] === true ? 0 : 1; } \
+         catch { process.exitCode = 1; }'; then \
+        export VITE_MCPJAM_PRIVATE_EVAL_AUTHORING=true VITE_MCPJAM_EVAL_SOURCE_SESSION=true; \
+    fi; \
+    unset MCPJAM_FEATURE_FLAGS; \
     if [ -n "$VITE_MCPJAM_HOSTED_MODE" ]; then export VITE_MCPJAM_HOSTED_MODE; fi; \
     if [ -n "$VITE_ENVIRONMENT" ]; then export VITE_ENVIRONMENT; fi; \
     if [ -n "$VITE_MCPJAM_NONPROD_LOCKDOWN" ]; then export VITE_MCPJAM_NONPROD_LOCKDOWN; fi; \

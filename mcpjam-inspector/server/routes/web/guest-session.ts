@@ -1,5 +1,10 @@
 import { Hono } from "hono";
-import { sanitizeGuestSessionFailureDetails } from "@/shared/guest-session-failure";
+import {
+  GUEST_ACCESS_DISABLED_CODE,
+  GUEST_SESSION_REFUSAL_HEADER,
+  GUEST_SESSION_REVOKED_CODE,
+  sanitizeGuestSessionFailureDetails,
+} from "@/shared/guest-session-failure";
 import type { Context } from "hono";
 import {
   fetchGuestPromotionProof,
@@ -10,6 +15,7 @@ import {
   type GuestSessionRequestBody,
 } from "../../utils/guest-session-source.js";
 import { getSpendClientIp } from "../../utils/client-ip.js";
+import { verifiedStagingAttempt } from "../../utils/staging-guest.js";
 import { hashGuestSpendIp } from "../../utils/guest-spend-ip.js";
 import {
   applyScopedCookieWrites,
@@ -42,6 +48,8 @@ const MAX_LEGACY_TOKEN_LENGTH = 4096;
 export const GUEST_SESSION_REFUSED_MESSAGE =
   "Too many guest sessions from your network today. Sign in to continue.";
 const GUEST_SESSION_REFUSED_RETRY_AFTER_S = 600;
+export const GUEST_ACCESS_DISABLED_MESSAGE =
+  "Guest access is off on this deployment. Sign in to continue.";
 
 function parseRequestBody(raw: unknown): GuestSessionRequestBody {
   if (!raw || typeof raw !== "object") return {};
@@ -88,7 +96,12 @@ guestSession.post("/", async (c) => {
       429
     );
   }
-  const rateLimitKey = ip ?? "local-dev";
+  const proof = c.req.header("x-mcpjam-staging-proof");
+  const stagingAttempt = proof && verifiedStagingAttempt(proof);
+  if (proof !== undefined && (!stagingAttempt || usesScopedSessionCookies(c))) {
+    return c.body(null, 403);
+  }
+  const rateLimitKey = stagingAttempt ? "staging-smoke" : (ip ?? "local-dev");
 
   // Check rate limit (shared singleton — see guest-session-shared.ts). The
   // client records every 429 as a refusal until Retry-After, so name when this
@@ -150,6 +163,7 @@ guestSession.post("/", async (c) => {
   } else {
     const context: GuestSessionFetchContext = {
       ...base,
+      ...(stagingAttempt ? { stagingAttempt } : {}),
       cookie: extractGuestSessionCookie(c.req.header("cookie")),
       body,
     };
@@ -160,14 +174,38 @@ guestSession.post("/", async (c) => {
   }
 
   if (result.kind === "session") {
+    if (stagingAttempt) c.header("x-mcpjam-staging-attempt", stagingAttempt);
     return c.json(result.session);
   }
 
   if (result.kind === "miss") {
-    return c.body(null, 204);
+    // The browser drops a guest's promotion marker on a 204, so an upstream
+    // 404 (possibly a misrouted or redeploying upstream) answers as a failure.
+    if (result.upstreamStatus === undefined) return c.body(null, 204);
+    result = {
+      kind: "error",
+      status: 503,
+      setCookies: result.setCookies,
+      reason: "upstream_status",
+      upstreamStatus: result.upstreamStatus,
+    };
   }
 
-  if (result.status === 403) {
+  if (result.status === 403 && result.guestAccessDisabled) {
+    c.header(GUEST_SESSION_REFUSAL_HEADER, GUEST_ACCESS_DISABLED_CODE);
+    return c.json(
+      {
+        code: ErrorCode.GUEST_ACCESS_DISABLED,
+        message: GUEST_ACCESS_DISABLED_MESSAGE,
+      },
+      403
+    );
+  }
+
+  // The browser drops a guest's promotion marker on this answer, so any other
+  // 403 (a mismatched shared secret, an edge refusal) falls through to the 503.
+  if (result.status === 403 && result.guestRevoked) {
+    c.header(GUEST_SESSION_REFUSAL_HEADER, GUEST_SESSION_REVOKED_CODE);
     return c.json(
       {
         code: ErrorCode.FORBIDDEN,

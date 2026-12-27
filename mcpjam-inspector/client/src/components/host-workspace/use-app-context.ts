@@ -24,11 +24,21 @@ import {
 import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 import { describePluginError } from "@/lib/plugin-diagnostics";
 import { removeAllAppContext } from "./context-remove-all";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 const EMPTY: PluginContextSnapshot = { revision: 0, sequence: 0, state: null };
 const REMOVE_ALL = "*";
 
 type ContextItem = ReturnType<typeof pluginContextAttachments>[number];
+
+function appContextGroupTitle(item: ContextItem): string {
+  const group = item.block?._meta?.["openai/group"];
+  if (group && typeof group === "object" && "title" in group &&
+      typeof group.title === "string" && group.title.trim()) {
+    return group.title.trim();
+  }
+  return "Context";
+}
 
 function plainJson(text: string) {
   const trimmed = text.trim();
@@ -144,10 +154,11 @@ export function useAppContext(
   });
   const [error, setError] = useState<string>();
   const [removing, setRemoving] = useState<string>();
+  const services = useClientPageServices();
   const owned = useMemo(() => {
     const lifetime = new AbortController();
     const latest = { snapshot: handle.contextSnapshot ?? EMPTY };
-    const api = createThreadAppApi(scope, routePrefix);
+    const api = createThreadAppApi(services, scope, routePrefix);
     let initializing = true;
     const controller = createModelContextController({
       requireLive: () => lifetime.signal.throwIfAborted(),
@@ -204,7 +215,7 @@ export function useAppContext(
     controller.restore(handle.contextSnapshot ?? EMPTY);
     initializing = false;
     return { lifetime, controller, latest, mounted: 0 };
-  }, [key]);
+  }, [key, services]);
   useEffect(() => {
     owned.mounted++;
     return () => {
@@ -289,8 +300,8 @@ export function useAppContext(
         );
     };
     const group = {
-      id: handle.instanceId,
-      title: handle.toolTitle,
+      appTitle: handle.toolTitle ?? "App",
+      removeAllLabel: `Remove all ${handle.toolTitle ?? "App"} context`,
       serverName,
       ...(pluginIcons ? { icons: pluginIcons } : {}),
       ...(serverIcons?.length ? { serverIcons } : {}),
@@ -300,11 +311,16 @@ export function useAppContext(
       const updateId = snapshot.state!.updateId;
       const id = `${handle.instanceId}:${updateId}:${item.index}`;
       const shown = appContextBlock(item);
+      const groupTitle = appContextGroupTitle(item);
       return {
         id,
         title: shown.title,
         description: handle.toolTitle,
-        group,
+        group: {
+          ...group,
+          id: JSON.stringify([handle.instanceId, groupTitle]),
+          title: groupTitle,
+        },
         block: shown.block,
         removing: removing === REMOVE_ALL,
       };

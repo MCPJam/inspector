@@ -4,12 +4,17 @@ The public documentation at [docs.mcpjam.com](https://docs.mcpjam.com), built
 with [Mintlify](https://mintlify.com). Pages are `.mdx`; navigation lives in
 `docs.json`.
 
-> **Everything in this directory is PUBLISHED, including this file.** Mintlify
-> serves every `.md`/`.mdx` here at its path; `docs.json` controls navigation
-> and search, not reachability. A file with no nav entry is unlisted, not
-> private — the URL still resolves. Do not write anything here you would not
-> put on the marketing site: no unreleased product names, no feature-flag keys,
-> no customer names, no internal hostnames.
+> **Everything in this directory is published.** Mintlify serves every
+> `.md`/`.mdx` here at its path unless `.mintignore` excludes it; `docs.json`
+> controls navigation and search, not reachability. A file with no nav entry
+> still has a working URL. Do not write anything here you would not put on the
+> marketing site: no unreleased product names, no feature-flag keys, no
+> customer names, no internal hostnames, no references to the backend repo.
+>
+> Notes for MCPJam engineers (design docs, plans, runbooks, architecture) go in
+> [`internal-docs/`](../internal-docs) at the repo root, which Mintlify never
+> reads. The GitHub repo is public, so that folder is off the docs site, not
+> private.
 
 ## Local preview
 
@@ -30,43 +35,35 @@ per-organization view of it, so **a feature that is enforced per organization
 must not be documented until the flag comes off.** Documenting it early means
 telling most readers about something they will get an error from.
 
-So a beta whose availability is decided per organization gets no page until
-that decision goes away. Its API routes are correspondingly kept out of
+So a beta whose availability is decided per organization gets no listed page
+until that decision goes away. If the organizations in it need a page, publish
+it as a [hidden page](https://www.mintlify.com/docs/organize/hidden-pages):
+`hidden: true` in its frontmatter, and `feature:` naming the beta's key from the
+SDK's `PLATFORM_FEATURE_KEYS`. A hidden page is left out of navigation, search
+and the sitemap, but anyone with its URL can read it without signing in, so
+share the link only with organizations in the beta. Never set
+`searchable: true` on one, or `seo.indexing: all` in `docs.json`: either lists
+it again. `docs-feature-pages.test.ts` in the Inspector fails for a `feature:`
+page that isn't hidden, or whose key the SDK no longer has, so shipping the
+beta prompts someone to list its pages. Its API routes are correspondingly kept out of
 `reference/openapi.json` and listed in the Inspector's `KNOWN_UNDOCUMENTED`
 baseline, where the reason is written down. Look there — not here — for which
 surfaces are currently in that state: the baseline is version-controlled next
 to the routes, whereas naming them in this file would publish the answer.
 
-For a feature that IS live but only enabled for some accounts, use an
-availability `<Note>` at the top of the page — `inspector/plugins.mdx` and
-`inspector/skills.mdx` both carry one. Say what is
-gated and what the reader would see if it is not on for them.
+The same applies to a feature behind a feature flag that is on only for
+MCPJam staff or a few accounts. Document it when it is on for everyone the
+page is for.
 
-### `contributing/` is deliberately not in the nav
+Pages describe what a user can do and observe. How MCPJam is built (module
+paths, storage, design rationale, contributor steps) belongs in
+`internal-docs/`.
 
-Those nine pages are architecture notes — how the eval pipeline is put
-together, how the MCP client manager works, how OAuth flows through the app.
-They are written for someone changing MCPJam, not someone using it, so keeping
-them out of the nav keeps implementation detail out of a customer's search
-results and out of a support conversation.
+### Every page needs a nav entry
 
-Keeping them **unlisted is not keeping them private** — see the note at the
-top. They are still served, and they are written on that basis. That is fine
-for architecture prose and would not be fine for anything you actually need
-kept back; a genuine secret does not belong in this directory at all.
-
-They stay in this repo because they render nicely and are easy to link from a
-PR. If one becomes genuinely useful to a user, the fix is to rewrite it for
-that audience and add it to the nav — not to add it as-is.
-
-**Everything else with no nav entry is a bug**, not a policy — with one more
-exception, this file. `docs/README.md` is for whoever edits this directory, is
-published like everything else here (see the note at the top), and belongs in
-no customer's navigation. A page outside `contributing/` that no `docs.json`
-entry points at is _unlisted_: absent from navigation and search, so only
-someone who already has the URL will ever reach it. Four pages sat in that state — multi-server connections, tracing &
-debugging, the docs MCP server, and contributing a host preset — all current,
-all effectively invisible.
+A page that no `docs.json` entry points at is absent from navigation and
+search, so only someone who already has the URL will reach it. Add the nav
+entry in the same change as the page. A beta's hidden page is the one exception (see above).
 
 ## The API reference is generated from a checked-in spec
 

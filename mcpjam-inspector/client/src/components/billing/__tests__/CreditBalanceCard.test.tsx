@@ -46,6 +46,17 @@ vi.mock("@/hooks/use-swarm-sponsorship-allowance", () => ({
   useSwarmSponsorshipAllowance: () => allowanceState,
 }));
 
+let nativeTrialState: { remaining: number; granted: number } | null = null;
+let nativeHarnessEnabled = true;
+vi.mock("@/hooks/use-native-harness-trial", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-native-harness-trial")>()),
+  useNativeHarnessTrial: (organizationId: string | null | undefined) =>
+    organizationId ? nativeTrialState : null,
+}));
+vi.mock("@/hooks/useNativeHarnessEnabled", () => ({
+  useNativeHarnessEnabled: () => nativeHarnessEnabled,
+}));
+
 vi.mock("@/hooks/useCreditBalance", () => ({
   useCreditBalance: () => ({
     balance: balanceState,
@@ -123,7 +134,37 @@ describe("CreditBalanceCard", () => {
     evalQuotaState = undefined;
     evalQuotaLoadingState = false;
     allowanceState = null;
+    nativeTrialState = null;
+    nativeHarnessEnabled = true;
     window.location.hash = "";
+  });
+
+  it("shows the native harness turns left while the trial applies", () => {
+    nativeTrialState = { remaining: 12, granted: 20 };
+    render(<CreditBalanceCard organizationId="org-1" />);
+
+    const row = screen.getByTestId("usage-native-harness-turns");
+    expect(row).toHaveTextContent("Native harness turns");
+    expect(row).toHaveTextContent("12 / 20 remaining");
+    expect(
+      within(row).getByRole("progressbar", {
+        name: "Native harness turns remaining",
+      }),
+    ).toHaveAttribute(
+      "aria-valuetext",
+      "12 of 20 native harness turns remaining",
+    );
+  });
+
+  it("omits the native harness row for a paid plan or someone who can run no native harness", () => {
+    const { unmount } = render(<CreditBalanceCard organizationId="org-1" />);
+    expect(screen.queryByTestId("usage-native-harness-turns")).toBeNull();
+    unmount();
+
+    nativeTrialState = { remaining: 12, granted: 20 };
+    nativeHarnessEnabled = false;
+    render(<CreditBalanceCard organizationId="org-1" />);
+    expect(screen.queryByTestId("usage-native-harness-turns")).toBeNull();
   });
 
   it("shows the remaining sponsored swarm conversations beside the credit meters", () => {
@@ -369,6 +410,57 @@ describe("CreditBalanceCard", () => {
       screen.queryByRole("button", { name: "Buy credits" }),
     ).not.toBeInTheDocument();
   });
+  it("keeps usage visible without offering purchases on an install with no billing", () => {
+    balanceState = {
+      ...balanceState!,
+      billingModel: "monthly_flat",
+      monthlyAllowanceTotal: 10_000,
+      monthlyAllowanceRemaining: 0,
+      topUpEligible: true,
+    };
+    window.history.replaceState({}, "", "/?topup=open");
+    render(
+      <CreditBalanceCard
+        organizationId="org-1"
+        canManageCredits
+        billingConfigured={false}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "See Usage" })).toBeVisible();
+    expect(screen.getByLabelText("Monthly credits remaining")).toBeVisible();
+    expect(screen.getByTestId("usage-monthly-exhausted")).not.toHaveTextContent(
+      /top up to keep going/,
+    );
+    expect(screen.queryByRole("region", { name: "Buy Credits" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Auto-reload" })).toBeNull();
+    expect(screen.queryByText(/Compare plans for more monthly/)).toBeNull();
+    expect(screen.queryByTestId("topup-dialog")).toBeNull();
+    expect(window.location.search).toBe("");
+  });
+
+  it("waits for configured billing before opening a top-up link", () => {
+    window.history.replaceState({}, "", "/?topup=open");
+    const usage = (configured: boolean) => (
+      <CreditBalanceCard
+        organizationId="org-1"
+        canManageCredits
+        billingConfigured={configured}
+      />
+    );
+    const { rerender } = render(usage(false));
+    expect(screen.queryByTestId("topup-dialog")).toBeNull();
+
+    rerender(usage(true));
+    expect(screen.getByTestId("topup-dialog")).toHaveAttribute(
+      "data-source",
+      "limit_modal",
+    );
+    expect(screen.getByRole("region", { name: "Auto-reload" })).toBeVisible();
+    rerender(usage(false));
+    expect(screen.queryByTestId("topup-dialog")).toBeNull();
+  });
+
   it("keeps eligible Pro purchase controls available", () => {
     balanceState = {
       ...balanceState!,

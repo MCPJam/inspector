@@ -664,8 +664,8 @@ export function UserTestingTab({
           ) : null}
         </div>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-          Create a study with real users or internal testers, then read what
-          happened in their sessions.
+          Share your MCP server for feedback from QA teams &amp; beta testers,
+          with full session insights.
         </p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 sm:px-8">

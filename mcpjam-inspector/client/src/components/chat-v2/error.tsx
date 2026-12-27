@@ -1,20 +1,36 @@
 import {
   CircleAlert,
-  ChevronDown,
-  ChevronRight,
   RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import { useState } from "react";
+import { LimitNotice } from "@/components/billing/LimitNotice";
+import { useLimitNoticeActionHandler } from "@/components/billing/use-limit-notice-actions";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@mcpjam/design-system/collapsible";
-import { JsonEditor } from "@/components/ui/json-editor";
+  buildAutoTopupDeclinedRefusal,
+  buildPlatformCapacityRefusal,
+  buildSpendBudgetRefusal,
+  extractLimitRefusal,
+} from "@/lib/limit-refusal-adapter";
+import type { LimitRefusal, LimitViewerContext } from "@/shared/limit-refusal";
+import { ErrorDetailsPanel } from "./error-details-panel";
 import {
+  formatCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
+import {
+  describeContextLengthExceeded,
+  isContextLengthExceededCode,
+} from "@/lib/context-length-exceeded";
+import {
+  describeRequestBodyTooLarge,
+  extractLimitBytesFromDetails,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
+import {
+  AUTO_TOPUP_DECLINED_CODE,
+  AUTO_TOPUP_DECLINED_MESSAGE,
   isMCPJamModelLimitError,
   isSpendBudgetReachedCode,
   SPEND_BUDGET_REACHED_MESSAGE,
@@ -31,12 +47,20 @@ import {
   orgKeysRefusalCodeOf,
 } from "@/lib/org-keys-refusal";
 import { cn } from "@/lib/utils";
+import { trackBillingErrorAction } from "@/lib/billing-error-telemetry";
+import type { BillingErrorAction, BillingErrorCode } from "@/shared/billing-error-event";
 import { useModelPickerIntentStore } from "@/stores/model-picker-intent-store";
 
 interface ErrorBoxProps {
   message: string;
   errorDetails?: string;
   onResetChat?: () => void;
+  /** Restore the rejected last user turn into the composer and drop it from
+   * history so the user can shorten or remove attachments without wiping chat. */
+  onEditLastMessage?: () => void;
+  /** Whether prior conversation/tool history already exceeds the request cap,
+   * so editing only the latest message would fail again. */
+  requestTooLargeHistoryExceeded?: boolean;
   // New props for enhanced error display
   code?: string;
   statusCode?: number;
@@ -46,6 +70,9 @@ interface ErrorBoxProps {
   canTopUp?: boolean;
   onTopUp?: () => void;
   creditActionLabel?: string;
+  /** What the `onTopUp` button offers, for `billing_error_action`. Unset, the
+   * free allowance banner buys credits and the free-tier banner upgrades. */
+  creditAction?: BillingErrorAction;
   /** When top-up is the relevant fix but the current user lacks permission
    * to buy credits, render an "ask org admin" hint instead of the button. */
   askAdminToTopUp?: boolean;
@@ -57,6 +84,8 @@ interface ErrorBoxProps {
   /** Raw retry hint in milliseconds. Used by the concurrency banner to render
    * second-level granularity ("Retry in N seconds"). */
   retryAfterMs?: number;
+  /** A spend budget's raise-budget step (`FormattedError.recovery`). */
+  recovery?: CreditRecovery;
   /**
    * Open the client's MCP Protocol settings.
    *
@@ -74,6 +103,40 @@ interface ErrorBoxProps {
    * organization admin.
    */
   onManageOrgProviders?: () => void;
+  /** True inside a User Testing scenario chat, where `billing_error_shown` is
+   * skipped and the tester is not the paying organization. */
+  isScenarioSession?: boolean;
+  /**
+   * Claude web or ChatGPT web on this computer, after the site signed out:
+   * opens the sign-in window and sends the last message again.
+   */
+  onSignInAndSend?: () => void;
+  organizationId?: string | null;
+  limitViewerContext?: Partial<LimitViewerContext>;
+  onAskOwner?: (
+    refusal?: LimitRefusal | null,
+  ) => void | boolean | Promise<boolean | void>;
+}
+
+/** The recovery sentence, with its link (when it has one) clickable. */
+function RecoveryStep({ recovery }: { recovery: CreditRecovery }) {
+  const sentence = formatCreditRecovery(recovery);
+  const at = recovery.url ? sentence.lastIndexOf(recovery.url) : -1;
+  if (!recovery.url || at < 0) return <>{sentence}</>;
+  return (
+    <>
+      {sentence.slice(0, at)}
+      <a
+        className="underline hover:no-underline"
+        href={recovery.url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {recovery.url}
+      </a>
+      {sentence.slice(at + recovery.url.length)}
+    </>
+  );
 }
 
 const parseErrorDetails = (details: string | undefined) => {
@@ -90,6 +153,8 @@ export function ErrorBox({
   message,
   errorDetails,
   onResetChat,
+  onEditLastMessage,
+  requestTooLargeHistoryExceeded,
   code,
   statusCode: _statusCode,
   isRetryable,
@@ -98,14 +163,20 @@ export function ErrorBox({
   canTopUp,
   onTopUp,
   creditActionLabel = "Buy credits to keep chatting",
+  creditAction,
   askAdminToTopUp,
   walletLocked,
   limitKind,
   retryAfterMs,
+  recovery,
   onChangeProtocolVersion,
   onManageOrgProviders,
+  isScenarioSession,
+  onSignInAndSend,
+  organizationId,
+  limitViewerContext,
+  onAskOwner,
 }: ErrorBoxProps) {
-  const [isErrorDetailsOpen, setIsErrorDetailsOpen] = useState(false);
   // Only a mounted `ModelSelector` acts on the providers-tab nonce. Hosted
   // study chats run in minimal mode without one, so there the button would
   // do nothing.
@@ -115,6 +186,69 @@ export function ErrorBox({
   const errorDetailsJson = parseErrorDetails(errorDetails);
 
   const refusalCode = code ?? errorDetailsJson?.code;
+  const structuredLimitRefusal = extractLimitRefusal(errorDetailsJson);
+  const parsedRetryAfterMs =
+    typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs)
+      ? retryAfterMs
+      : typeof errorDetailsJson?.retryAfterMs === "number" &&
+          Number.isFinite(errorDetailsJson.retryAfterMs)
+        ? errorDetailsJson.retryAfterMs
+        : undefined;
+  const recoveryTargetUrl =
+    typeof errorDetailsJson?.recovery?.targetUrl === "string"
+      ? errorDetailsJson.recovery.targetUrl
+      : undefined;
+  let activeLimitRefusal: LimitRefusal | null = structuredLimitRefusal;
+  if (!activeLimitRefusal) {
+    if (refusalCode === AUTO_TOPUP_DECLINED_CODE) {
+      activeLimitRefusal = buildAutoTopupDeclinedRefusal({
+        summary: message || AUTO_TOPUP_DECLINED_MESSAGE,
+        targetUrl: recoveryTargetUrl,
+      });
+    } else if (isSpendBudgetReachedCode(refusalCode)) {
+      activeLimitRefusal = buildSpendBudgetRefusal({
+        summary: message || SPEND_BUDGET_REACHED_MESSAGE,
+        targetUrl: recoveryTargetUrl,
+      });
+    } else if (refusalCode === "mcpjam_rate_limit") {
+      activeLimitRefusal = buildPlatformCapacityRefusal({
+        retryAfterMs: parsedRetryAfterMs,
+        summary: message || undefined,
+      });
+    }
+  } else if (
+    parsedRetryAfterMs !== undefined &&
+    activeLimitRefusal.facts?.retryAfterMs === undefined
+  ) {
+    activeLimitRefusal = {
+      ...activeLimitRefusal,
+      facts: {
+        ...activeLimitRefusal.facts,
+        retryAfterMs: parsedRetryAfterMs,
+      },
+    };
+  }
+  const handleLimitNoticeMove = useLimitNoticeActionHandler({
+    organizationId,
+    refusal: activeLimitRefusal,
+    plan: limitViewerContext?.plan,
+    onRetry,
+    onUseByok: canOpenProvidersTab
+      ? () => useModelPickerIntentStore.getState().requestOpenProvidersTab()
+      : onManageOrgProviders,
+    onSignIn: onSignInAndSend,
+    onBuyCredits: onTopUp,
+    onAskOwner,
+  });
+  // The billing banners' buttons report the person's next step, then act.
+  const reported =
+    (errorCode: BillingErrorCode, action: BillingErrorAction, run?: () => void) =>
+    () => {
+      if (!isScenarioSession) {
+        trackBillingErrorAction({ errorCode, action, activity: "chat" });
+      }
+      run?.();
+    };
   if (refusalCode === "account_suspended") {
     return <div role="alert" className="rounded border border-warning bg-warning/20 p-4 text-warning-foreground">
       Account suspended. <a className="underline" href="mailto:founders@mcpjam.com">Contact support</a> to request a review.
@@ -126,8 +260,8 @@ export function ErrorBox({
       <p>MCPJam&apos;s shared free allowance is currently unavailable.</p>
       {typeof resetAt === "number" && Number.isFinite(resetAt) && <p>Resets {new Date(resetAt).toLocaleString()}.</p>}
       <div className="flex gap-2">
-        <Button variant="outline" onClick={() => useModelPickerIntentStore.getState().requestOpenProvidersTab()}>Use your own API key</Button>
-        {canTopUp && onTopUp && <Button variant="outline" onClick={onTopUp}>{creditActionLabel}</Button>}
+        <Button variant="outline" onClick={reported("platform_free_budget_exhausted", "use_own_key", () => useModelPickerIntentStore.getState().requestOpenProvidersTab())}>Use your own API key</Button>
+        {canTopUp && onTopUp && <Button variant="outline" onClick={reported("platform_free_budget_exhausted", creditAction ?? "buy_credits", onTopUp)}>{creditActionLabel}</Button>}
       </div>
     </div>;
   }
@@ -144,12 +278,12 @@ export function ErrorBox({
         </p>
         <div className="flex flex-wrap gap-2">
           {canTopUp && onTopUp && (
-            <Button variant="outline" onClick={onTopUp}>
+            <Button variant="outline" onClick={reported("free_tier_model_restricted", creditAction ?? "upgrade", onTopUp)}>
               Compare plans
             </Button>
           )}
           {onManageOrgProviders && (
-            <Button variant="outline" onClick={onManageOrgProviders}>
+            <Button variant="outline" onClick={reported("free_tier_model_restricted", "use_own_key", onManageOrgProviders)}>
               {MANAGE_AI_PROVIDERS}
             </Button>
           )}
@@ -160,16 +294,26 @@ export function ErrorBox({
     );
   }
 
-  const orgKeysCode = orgKeysRefusalCodeOf(refusalCode);
-  if (orgKeysCode) {
+  // /stream/org uses provider_auth_error when the upstream provider rejects
+  // the organization's key. Other 401s can be session or MCP server errors.
+  const orgKeysCode = refusalCode === "provider_auth_error"
+    ? "provider_auth_failed"
+    : orgKeysRefusalCodeOf(refusalCode);
+  const missingSharedModel = refusalCode === "shared_models_unconfigured";
+  if (orgKeysCode || missingSharedModel) {
     // The organization requires its own provider keys (or its provider
     // refused). Configuration, not credits: never a top-up, and a retry only
     // for the two refusals that lift on their own.
     const canManage = !!onManageOrgProviders;
-    const described = describeOrgKeysRefusal(
-      orgKeysCode,
-      canManage ? "admin" : "member",
-    );
+    const described = missingSharedModel
+      ? {
+          title: "Choose an organization model",
+          body: canManage
+            ? "Choose an organization model or add a provider in AI providers."
+            : "Choose an organization model or ask an organization admin to add a provider.",
+          remediation: "choose_org_model",
+        }
+      : describeOrgKeysRefusal(orgKeysCode, canManage ? "admin" : "member");
     const retryable = isRetryableOrgKeysRefusal(orgKeysCode);
     const memberCanAskAdmin =
       !canManage &&
@@ -184,7 +328,7 @@ export function ErrorBox({
       <div
         role="alert"
         data-testid="chat-error-org-keys"
-        data-refusal-code={orgKeysCode}
+        data-refusal-code={orgKeysCode ?? refusalCode}
         className="flex flex-col gap-3 rounded border border-warning bg-warning/20 p-4 text-warning-foreground"
       >
         {/* The actions wrap under the text once both no longer fit on one
@@ -289,6 +433,117 @@ export function ErrorBox({
     );
   }
 
+  if (
+    isRequestBodyTooLargeError({
+      code: refusalCode,
+      message,
+      statusCode: _statusCode,
+    })
+  ) {
+    const described = describeRequestBodyTooLarge({
+      historyExceedsLimit: requestTooLargeHistoryExceeded,
+      limitBytes: extractLimitBytesFromDetails(errorDetails),
+    });
+    return (
+      <div
+        role="alert"
+        data-testid="chat-error-request-too-large"
+        className="flex flex-col gap-3 rounded border border-warning bg-warning/20 p-4 text-warning-foreground"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert className="h-6 w-6 flex-shrink-0 text-warning" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium leading-6">{described.title}</p>
+            <p className="text-sm leading-6 opacity-90">{described.oneLine}</p>
+            {described.nextSteps.length > 0 ? (
+              <ul className="mt-1 list-disc pl-5 text-xs leading-5 opacity-90">
+                {described.nextSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+          <div className="ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
+            {!requestTooLargeHistoryExceeded && onEditLastMessage ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onEditLastMessage}
+              >
+                Edit message
+              </Button>
+            ) : null}
+            {onResetChat ? (
+              <Button type="button" variant="outline" onClick={onResetChat}>
+                Start new chat
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {errorDetails ? (
+          <ErrorDetailsPanel
+            details={errorDetails}
+            detailsJson={errorDetailsJson}
+            tone="warning"
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  if (isContextLengthExceededCode(refusalCode)) {
+    // The chat no longer fits the model's context window. Retrying sends the
+    // same chat into the same refusal, so the banner offers only the fixes.
+    const described = describeContextLengthExceeded(errorDetails);
+    return (
+      <div
+        role="alert"
+        data-testid="chat-error-context-length-exceeded"
+        className="flex flex-col gap-3 rounded border border-warning bg-warning/20 p-4 text-warning-foreground"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert className="h-6 w-6 flex-shrink-0 text-warning" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium leading-6">{described.title}</p>
+            <p className="text-sm leading-6 opacity-90">{described.oneLine}</p>
+            <ul className="mt-1 list-disc pl-5 text-xs leading-5 opacity-90">
+              {described.nextSteps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
+            {/* The pickers that answer the providers-tab intent answer this
+                one too, so their count says whether one can open. */}
+            {canOpenProvidersTab ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  useModelPickerIntentStore.getState().requestOpenModelPicker()
+                }
+              >
+                Choose another model
+              </Button>
+            ) : null}
+            {onResetChat ? (
+              <Button type="button" variant="outline" onClick={onResetChat}>
+                Reset chat
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {errorDetails ? (
+          <ErrorDetailsPanel
+            details={errorDetails}
+            detailsJson={errorDetailsJson}
+            tone="warning"
+          />
+        ) : null}
+      </div>
+    );
+  }
+
   // Three priority states for the rate-limit-adjacent variants. Order
   // matters: walletLocked is the highest-priority terminal state (no
   // self-serve recovery), then the concurrency throttle (transient,
@@ -320,7 +575,7 @@ export function ErrorBox({
   // daily-limit errors; the inline banner stays out of their way. The
   // concurrency carve-out is already handled above via its dedicated
   // transient banner.
-  if (isMCPJamModelLimit) {
+  if (isMCPJamModelLimit && !structuredLimitRefusal) {
     return null;
   }
 
@@ -332,18 +587,6 @@ export function ErrorBox({
     : "border-destructive bg-destructive/20 text-destructive";
 
   const iconClasses = isPlatformError ? "text-warning" : "text-destructive";
-
-  const triggerClasses = isPlatformError
-    ? "text-warning hover:text-warning/80"
-    : "text-destructive hover:text-destructive/80";
-
-  const borderClasses = isPlatformError
-    ? "border-warning/30"
-    : "border-destructive/30";
-
-  const preClasses = isPlatformError
-    ? "text-warning-foreground"
-    : "text-destructive";
 
   const isAuthError = code === "auth_error";
 
@@ -390,30 +633,35 @@ export function ErrorBox({
     );
   }
 
-  if (isSpendBudgetReached) {
-    // An owner or admin capped what this organization may spend per billing
-    // window, and the window is spent. Buying credits does not clear it and
-    // retrying sends the same request into the same cap, so this banner
-    // offers neither — it names the one thing that does work.
+  // A declined card stopped auto-reload, a spend cap paused org spending,
+  // or MCPJam's shared gateway hit a temporary 429. Route all of them (and
+  // any structured LimitRefusal v2 payload) through LimitNotice so users get
+  // role/plan-aware recovery instead of a bare Reset chat dead end.
+  if (activeLimitRefusal) {
+    const resolvedContext: LimitViewerContext = {
+      ...limitViewerContext,
+      plan: limitViewerContext?.plan ?? "free",
+      role: limitViewerContext?.role ?? (askAdminToTopUp ? "member" : "owner"),
+      activity: limitViewerContext?.activity ?? "playground",
+      organizationId:
+        limitViewerContext?.organizationId ?? organizationId ?? undefined,
+      topUpEligible: limitViewerContext?.topUpEligible ?? canTopUp,
+    };
     return (
-      <div className="flex flex-col gap-3 border rounded p-4 border-warning bg-warning/20 text-warning-foreground">
-        <div className="flex items-start gap-3">
-          <ShieldAlert className="h-6 w-6 flex-shrink-0 text-warning" />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium leading-6">Spend budget reached</p>
-            <p className="text-sm leading-6 opacity-90">
-              {SPEND_BUDGET_REACHED_MESSAGE}
-            </p>
-          </div>
-          {onResetChat ? (
-            <div className="ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" onClick={onResetChat}>
-                Reset chat
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      </div>
+      <>
+        <LimitNotice
+          surface="inline"
+          refusal={activeLimitRefusal}
+          viewer={resolvedContext}
+          onAction={handleLimitNoticeMove}
+        />
+        {/* The notice's buttons reach support or an owner, not the budget. */}
+        {recovery?.action === "raise_budget" ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            <RecoveryStep recovery={recovery} />
+          </p>
+        ) : null}
+      </>
     );
   }
 
@@ -485,6 +733,11 @@ export function ErrorBox({
           )}
         </div>
         <div className="ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
+          {onSignInAndSend ? (
+            <Button type="button" size="sm" onClick={onSignInAndSend}>
+              Sign in and send
+            </Button>
+          ) : null}
           {canTopUp && onTopUp ? (
             <Button type="button" onClick={onTopUp}>
               {creditActionLabel}
@@ -529,54 +782,11 @@ export function ErrorBox({
         </div>
       </div>
       {errorDetails && (
-        <Collapsible
-          open={isErrorDetailsOpen}
-          onOpenChange={setIsErrorDetailsOpen}
-        >
-          <CollapsibleTrigger
-            className={cn(
-              "flex items-center gap-1.5 text-xs transition-colors",
-              triggerClasses
-            )}
-          >
-            <span>More details</span>
-            {isErrorDetailsOpen ? (
-              <ChevronDown className="h-3 w-3" />
-            ) : (
-              <ChevronRight className="h-3 w-3" />
-            )}
-          </CollapsibleTrigger>
-          <CollapsibleContent className="mt-2">
-            <div
-              className={cn(
-                "rounded border bg-background/50 p-2",
-                borderClasses
-              )}
-            >
-              {errorDetailsJson ? (
-                <JsonEditor
-                  height="100%"
-                  value={errorDetailsJson}
-                  readOnly
-                  showToolbar={false}
-                />
-              ) : (
-                <pre
-                  className={cn(
-                    // Bounded: `errorDetails` carries raw upstream payloads
-                    // (a gateway's HTML error page, for one), and an
-                    // unbounded `<pre>` grows the card until it owns the
-                    // viewport.
-                    "text-xs font-mono whitespace-pre-wrap overflow-x-auto max-h-64 overflow-y-auto",
-                    preClasses
-                  )}
-                >
-                  {errorDetails}
-                </pre>
-              )}
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
+        <ErrorDetailsPanel
+          details={errorDetails}
+          detailsJson={errorDetailsJson}
+          tone={isPlatformError ? "warning" : "destructive"}
+        />
       )}
     </div>
   );

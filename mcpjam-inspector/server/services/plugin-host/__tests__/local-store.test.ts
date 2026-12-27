@@ -1,3 +1,4 @@
+import { activationOpen } from "../activation-replacement.js";
 import { describe, expect, it, vi } from "vitest";
 import { LocalPluginControlStore, pluginLocalStoresEnabled } from "../local-store.js";
 import { createPluginInstanceControlPort } from "../instance-store.js";
@@ -98,6 +99,147 @@ describe("local installs keep App controls in-process", () => {
       ),
     ).rejects.toThrow("INSTANCE_UNAVAILABLE");
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("replaces a retained App once and fences its context and stale requests", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    const open = (hostRevision: string) =>
+      activationOpen((attempt) =>
+        registry.openActivationPersistent(
+          actor,
+          { ...binding, hostRevision },
+          signal(),
+          port,
+          attempt,
+        ),
+      )();
+    const first = await open("codex");
+    const lifetime = registry.signal(first.token, actor);
+    const [winner, concurrent] = await Promise.all([open("mcpjam"), open("mcpjam")]);
+    expect(winner.token).toBe(concurrent.token);
+    expect(winner.replacedInstanceId).toBe(first.instance.owner.instanceId);
+    expect(winner.instance.activation.operationId).not.toBe(
+      first.instance.activation.operationId,
+    );
+    expect(lifetime.aborted).toBe(true);
+    await expect(port.read(first.token, signal())).rejects.toThrow(
+      "INSTANCE_UNAVAILABLE",
+    );
+    await expect(
+      port.renew!(first.token, { expiresAt: Date.now() + 60000 }, signal()),
+    ).rejects.toThrow("INSTANCE_UNAVAILABLE");
+    expect(await port.contexts!(signal())).toEqual([winner.token]);
+    await port.close(first.token, signal());
+    expect((await open("mcpjam")).token).toBe(winner.token);
+  });
+
+  it("re-admits a losing tab and reads the winner without replacing it again", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    await registry.openActivationPersistent(actor, binding, signal(), port);
+    const latest = { ...binding, hostRevision: "latest" };
+    const other = new PluginInstanceRegistry();
+    let winner: string | undefined;
+    const opened = await activationOpen(async (attempt) => {
+      if (attempt.mode === "replace") {
+        winner = (
+          await activationOpen((race) =>
+            other.openActivationPersistent(actor, latest, signal(), port, race),
+          )()
+        ).token;
+      }
+      return registry.openActivationPersistent(
+        actor,
+        attempt.mode === "read" ? latest : { ...binding, hostRevision: "stale" },
+        signal(),
+        port,
+        attempt,
+      );
+    })();
+    expect(winner).toBeDefined();
+    expect(opened.token).toBe(winner);
+  });
+
+  it("opens afresh when the original disappears before replacement", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    const original = await registry.openActivationPersistent(actor, binding, signal(), port);
+    const latest = { ...binding, hostRevision: "new" };
+    const modes: string[] = [];
+    const opened = await activationOpen(async (attempt) => {
+      modes.push(attempt.mode);
+      if (attempt.mode === "replace")
+        await registry.closePersistent(original.token, actor, signal(), port);
+      return registry.openActivationPersistent(actor, latest, signal(), port, attempt);
+    })();
+    expect(modes).toEqual(["open", "replace", "open"]);
+    expect(opened.token).not.toBe(original.token);
+    expect(opened.instance.hostRevision).toBe("new");
+  });
+
+  it("leaves the winner live after a lost replacement response", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    await registry.openActivationPersistent(actor, binding, signal(), port);
+    const latest = { ...binding, hostRevision: "new" };
+    let committed: string | undefined;
+    await expect(
+      activationOpen(async (attempt) => {
+        const opened = await registry.openActivationPersistent(
+          actor,
+          latest,
+          signal(),
+          port,
+          attempt,
+        );
+        committed = opened.token;
+        throw new Error("lost reply");
+      })(),
+    ).rejects.toThrow("lost reply");
+    const retry = await new PluginInstanceRegistry().openActivationPersistent(
+      actor,
+      latest,
+      signal(),
+      port,
+    );
+    expect(retry.token).toBe(committed);
+  });
+
+  it("a close on one replica ends the copy on every replica, and the next open is fresh", async () => {
+    const port = createPluginInstanceControlPort(identity, {
+      env: {},
+      hosted: false,
+    })!;
+    const closing = new PluginInstanceRegistry();
+    const other = new PluginInstanceRegistry();
+    const opened = await closing.openActivationPersistent(
+      identity,
+      { ...binding, hostRevision: "replicas" },
+      signal(),
+      port,
+    );
+    await other.getPersistent(opened.token, identity, signal(), port);
+    const retained = other.signal(opened.token, identity);
+    await closing.closePersistent(opened.token, identity, signal(), port);
+    await expect(
+      other.getPersistent(opened.token, identity, signal(), port),
+    ).rejects.toThrow("INSTANCE_UNAVAILABLE");
+    expect(retained.aborted).toBe(true);
+    const reopened = await other.openActivationPersistent(
+      identity,
+      { ...binding, hostRevision: "replicas" },
+      signal(),
+      port,
+    );
+    expect(reopened.token).not.toBe(opened.token);
+    expect(reopened.instance.activation.operationId).not.toBe(
+      opened.instance.activation.operationId,
+    );
   });
 
   it("enforces expiry, renewal limits and the context version contract", async () => {
@@ -322,5 +464,132 @@ describe("local installs keep App controls in-process", () => {
     await expect(
       request({ action: "read", identityHash, controlHash }, signal()),
     ).resolves.toMatchObject({ control: { expiresAt: now + 30 * 60_000 } });
+  });
+  it("keeps a suspended model form above the backend's limit only on a local install", async () => {
+    const { localPluginControls } = await import("../local-store.js");
+    let seed = 0;
+    const issue = (
+      request: ReturnType<LocalPluginControlStore["handler"]>,
+      snapshot: unknown,
+    ) => {
+      seed++;
+      return request(
+        {
+          action: "issue",
+          identityHash: "a".repeat(64),
+          controlHash: seed.toString(16).padStart(64, "0"),
+          ownerHash: (seed + 100).toString(16).padStart(64, "0"),
+          snapshotJson: JSON.stringify(snapshot),
+          expiresAt: Date.now() + 60_000,
+        },
+        signal(),
+      );
+    };
+    const drawing = "x".repeat(200 * 1024);
+    const local = localPluginControls.handler(
+      PLUGIN_INSTANCE_CONTROL_PATH,
+      "UNAVAILABLE",
+    );
+    await issue(local, { kind: "model-form", params: { drawing } });
+    // Only model forms get the room; any other row keeps the backend's limit.
+    await expect(issue(local, { kind: "form-source", drawing })).rejects.toThrow(
+      "INVALID_INSTANCE_CONTROL",
+    );
+    // A store under the backend's rules refuses the same form.
+    const backendRules = new LocalPluginControlStore().handler(
+      PLUGIN_INSTANCE_CONTROL_PATH,
+      "UNAVAILABLE",
+    );
+    await expect(
+      issue(backendRules, { kind: "model-form", params: { drawing } }),
+    ).rejects.toThrow("INVALID_INSTANCE_CONTROL");
+  });
+  it("keeps, discovers, renews and closes model Apps like the backend", async () => {
+    let now = 1_000_000;
+    const store = new LocalPluginControlStore(() => now);
+    const request = store.handler(PLUGIN_INSTANCE_CONTROL_PATH, "UNAVAILABLE");
+    const identityHash = "a".repeat(64);
+    const controlHash = "b".repeat(64);
+    const threadHash = "c".repeat(64);
+    const token = "m".repeat(43);
+    const model = {
+      action: "issue",
+      identityHash,
+      controlHash,
+      ownerHash: "d".repeat(64),
+      snapshotJson: JSON.stringify({ version: 1, kind: "model-app" }),
+      expiresAt: now + 60_000,
+      contextToken: token,
+      modelToken: token,
+      modelThreadHash: threadHash,
+    };
+    const list = () =>
+      request({ action: "list-models", identityHash, threadHash }, signal());
+    // Discovery fields come together, well formed, and never with an activation.
+    await expect(
+      request({ ...model, modelThreadHash: undefined }, signal()),
+    ).rejects.toThrow("INVALID_INSTANCE_CONTROL");
+    await expect(
+      request({ ...model, modelToken: "short" }, signal()),
+    ).rejects.toThrow("INVALID_INSTANCE_CONTROL");
+    await expect(
+      request(
+        {
+          ...model,
+          activation: {
+            token,
+            anchorHash: "e".repeat(64),
+            bindingHash: "f".repeat(64),
+            renewable: true,
+          },
+        },
+        signal(),
+      ),
+    ).rejects.toThrow("INVALID_INSTANCE_CONTROL");
+    await request(model, signal());
+    await expect(
+      request({ ...model, modelThreadHash: "e".repeat(64) }, signal()),
+    ).rejects.toThrow("INSTANCE_CONTROL_CHANGED");
+    expect(await list()).toEqual({ tokens: [token] });
+    // Renewal extends the same row past its original deadline.
+    now += 50_000;
+    await request(
+      { action: "renew", identityHash, controlHash, expiresAt: now + 60_000 },
+      signal(),
+    );
+    now += 50_000;
+    await expect(
+      request({ action: "read", identityHash, controlHash }, signal()),
+    ).resolves.toMatchObject({ control: { expiresAt: now + 10_000 } });
+    await request({ action: "close", identityHash, controlHash }, signal());
+    expect(await list()).toEqual({ tokens: [] });
+    await expect(
+      request(
+        { action: "renew", identityHash, controlHash, expiresAt: now + 60_000 },
+        signal(),
+      ),
+    ).rejects.toThrow("INSTANCE_UNAVAILABLE");
+    // A model row whose snapshot is not a model App's has no lease to renew.
+    await request(
+      {
+        ...model,
+        controlHash: "9".repeat(64),
+        ownerHash: "8".repeat(64),
+        snapshotJson: JSON.stringify({ exact: true }),
+        expiresAt: now + 30_000,
+      },
+      signal(),
+    );
+    await expect(
+      request(
+        {
+          action: "renew",
+          identityHash,
+          controlHash: "9".repeat(64),
+          expiresAt: now + 60_000,
+        },
+        signal(),
+      ),
+    ).rejects.toThrow("INVALID_INSTANCE_CONTROL");
   });
 });

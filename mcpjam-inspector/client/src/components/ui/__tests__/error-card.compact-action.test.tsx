@@ -101,6 +101,33 @@ describe("ErrorCard compact action face", () => {
     expect(screen.getByTestId("error-card-copy")).toBeInTheDocument();
   });
 
+  it("keeps the bordered card and shows the action when the caller asks for card density", () => {
+    const onClick = vi.fn();
+    render(
+      <ErrorCard
+        error={consent()}
+        density="card"
+        action={{ label: "Reconnect", onClick }}
+      />,
+    );
+
+    // The sentence stays on the face, so nothing has to be opened to read it.
+    expect(screen.getByRole("alert")).not.toHaveAttribute("data-compact");
+    expect(screen.getByRole("alert")).toHaveAttribute("data-slot", "alert");
+    expect(
+      screen.getByText(
+        "This server needs your permission before it can connect.",
+      ),
+    ).toHaveAttribute("data-slot", "alert-description");
+    expect(
+      screen.getByText(
+        "This server needs your permission before it can connect.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("error-card-action"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
   it("compacts a diagnostic card when the caller asks for row density", () => {
     render(
       <ErrorCard
@@ -110,8 +137,29 @@ describe("ErrorCard compact action face", () => {
     );
 
     expect(screen.getByRole("alert")).toHaveAttribute("data-compact");
+    expect(screen.getByRole("alert")).toHaveAttribute("data-slot", "alert");
+    expect(screen.getByTestId("error-card-details")).toHaveAttribute(
+      "data-slot",
+      "button",
+    );
     expect(screen.queryByText("STDIO blocked")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("error-card-details"));
     expect(screen.getByText("STDIO blocked")).toBeInTheDocument();
+  });
+
+  it("disables the action button when action.disabled is true", () => {
+    const onClick = vi.fn();
+    render(
+      <ErrorCard
+        error={describeAsSlug("auth/consent_required")}
+        density="row"
+        action={{ label: "Signing in…", onClick, disabled: true }}
+      />,
+    );
+
+    const actionButton = screen.getByTestId("error-card-action");
+    expect(actionButton).toBeDisabled();
+    fireEvent.click(actionButton);
+    expect(onClick).not.toHaveBeenCalled();
   });
 });

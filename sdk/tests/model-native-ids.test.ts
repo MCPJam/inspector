@@ -93,6 +93,7 @@ describe("nativeModelIdFor", () => {
   it.each([
     ["openai", "openai/gpt-5-mini", "gpt-5-mini"],
     ["openai", "openai/gpt-6-astra", "gpt-6-astra"],
+    ["openai", "openai/gpt-6.3-astra", "gpt-6.3-astra"],
     ["anthropic", "anthropic/claude-sonnet-4.5", "claude-sonnet-4-5"],
     ["google", "google/gemini-2.5-pro", "gemini-2.5-pro"],
   ])("looks up %s model %s", (provider, canonical, native) => {

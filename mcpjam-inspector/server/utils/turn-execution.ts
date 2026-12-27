@@ -1,7 +1,9 @@
 /**
  * `runUnifiedAssistantTurn` — the single front door for executing one assistant
- * turn. Chat, playground, and the eval runners call this; it dispatches to one
- * of two existing engines and returns a normalized result.
+ * turn. The eval drivers, the agent and chat-session routes and the swarm runner
+ * call this; chat and playground still reach the engines directly (the
+ * exceptions in `scripts/check-turn-entry-point.mjs`). It dispatches to one of
+ * two existing engines and returns a normalized result.
  *
  * Design: ONE public turn API, TWO engine adapters, MULTIPLE sinks. It does NOT
  * merge the engine internals.
@@ -16,8 +18,12 @@
  * those stay at the route / eval layers that call this.
  */
 
-import type { ModelMessage, AssistantModelMessage, ToolModelMessage } from "ai";
-import type { createLlmModel } from "./chat-helpers";
+import type {
+  AssistantModelMessage,
+  LanguageModel,
+  ModelMessage,
+  ToolModelMessage,
+} from "ai";
 import {
   runAssistantTurn,
   type RunAssistantTurnOptions,
@@ -28,8 +34,17 @@ import {
   runDirectChatTurn,
   consumeDirectChatTurnHeadless,
   stampMcpToolOriginProviderOptions,
+  type DirectChatTurnTraceEvents,
+  type RunDirectChatTurnHandle,
   type RunDirectChatTurnOptions,
 } from "./direct-chat-turn";
+import {
+  consumeDirectChatTurnFullStream,
+  type DirectChatTurnFullStreamResult,
+  type DirectFullStreamPart,
+} from "./direct-chat-turn-full-stream";
+import type { TurnModelCall } from "./call-cost/local-usage-cost.js";
+import { buildTurnResult } from "./turn-result";
 
 /** Hosted engine: where/how to execute + auth-adjacent routing, made explicit. */
 export type HostedRuntime = {
@@ -47,15 +62,18 @@ export type HostedRuntime = {
 /** Direct engine: the resolved local model handle. */
 export type DirectRuntime = {
   kind: "direct";
-  llmModel: ReturnType<typeof createLlmModel>;
+  llmModel: LanguageModel;
   modelId: string;
   provider?: string;
+  toolNameProvider?: string;
   /**
    * Provider options the run's saved settings resolve to on this rail (a
    * reasoning effort). Belongs to the runtime, not the turn: it is decided
    * where the rail is (`resolveTurnRuntime`).
    */
   providerOptions?: RunDirectChatTurnOptions["providerOptions"];
+  /** Set for personal keys; see {@link RunDirectChatTurnOptions.priceStepCall}. */
+  priceStepCall?: RunDirectChatTurnOptions["priceStepCall"];
 };
 
 export type TurnRuntime = HostedRuntime | DirectRuntime;
@@ -69,11 +87,20 @@ export type UnifiedTurnResult = RunAssistantTurnResult & {
   newMessages: ModelMessage[];
   /**
    * True when the turn was cancelled mid-flight (the direct engine's
-   * `headless.aborted`). Callers MUST drop/skip-persist an aborted turn rather
-   * than record partial state as completed. Always `false` on the hosted path
-   * (Convex handles cancellation internally; `runAssistantTurn` exposes no flag).
+   * `turnResult.state === "cancelled"`). Callers MUST drop/skip-persist an
+   * aborted turn rather than record partial state as completed.
    */
   aborted: boolean;
+  /**
+   * Only for a direct turn consumed part by part (`onStreamPart`): the AI SDK's
+   * step records and total usage, and the model id the provider reported.
+   */
+  direct?: Pick<
+    DirectChatTurnFullStreamResult,
+    "steps" | "totalUsage" | "upstreamModel"
+  >;
+  /** A direct turn's provider requests, for the per-call usage writeback. */
+  modelCalls?: TurnModelCall[];
 };
 
 /** Hosted options = `runAssistantTurn`'s, with routing lifted into `runtime`. */
@@ -100,8 +127,7 @@ export type DirectTurnOptions = {
    * engine does NOT throw), and the chat local-org wrapper gates persistence on
    * it. Forward it so a migrated direct caller can't record a mid-stream engine
    * failure as a successful turn. (Eval additionally detects this via the error
-   * span in `turnTrace.spans`.) Full cross-runtime callback normalization —
-   * onToolCall/onToolResult mapping for eval SSE — lands with PR 3/PR 5.
+   * span in `turnTrace.spans`.) The eval SSE rides `onStreamPart` instead.
    */
   onLiveTextDelta?: RunDirectChatTurnOptions["onLiveTextDelta"];
   onStepFinish?: RunDirectChatTurnOptions["onStepFinish"];
@@ -121,12 +147,21 @@ export type DirectTurnOptions = {
   onToolCallChunk?: NonNullable<
     RunDirectChatTurnOptions["traceEvents"]
   >["onToolCallChunk"];
-  // TODO(PR 3 — local eval migration): local STREAMING eval still depends on the
-  // direct engine's `traceEvents` (`onStepSnapshot`, `onToolResultChunk`) to emit
-  // its SSE. Before PR 3 deletes `stream-adapter.ts`, expose normalized
-  // `onToolCall`/`onToolResult` (+ snapshot) callbacks here and prove byte-shape
-  // parity against `stream-adapter.test.ts`. This facade is NOT yet the full eval
-  // streaming turn API.
+  /** Each step's request, uncapped (`turnTrace` keeps only capped copies). */
+  onRequestPayload?: DirectChatTurnTraceEvents["onRequestPayload"];
+  /** After each step settles: the trace history and this turn's spans so far. */
+  onStepSnapshot?: DirectChatTurnTraceEvents["onStepSnapshot"];
+  /** The live trace context, before the stream is consumed: a turn that then
+   * throws still leaves its caller the spans to finalize. */
+  onTraceContext?: (
+    traceContext: RunDirectChatTurnHandle["traceContext"],
+  ) => void;
+  /**
+   * Opt-in: hand each `fullStream` part over as it arrives instead of draining
+   * with `consumeStream()`. A throw then propagates as the stream raised it
+   * (its typed `error` part reached this callback first).
+   */
+  onStreamPart?: (part: DirectFullStreamPart) => void;
 } & Pick<
   RunDirectChatTurnOptions,
   | "systemPrompt"
@@ -134,12 +169,14 @@ export type DirectTurnOptions = {
   | "tools"
   | "toolChoice"
   | "abortSignal"
+  | "maxRetries"
   | "maxSteps"
   | "traceStartedAt"
   | "progressivePlan"
   | "discoveryState"
   | "prepareAdvertisedTools"
   | "experimentalTelemetry"
+  | "toolTraceContext"
 >;
 
 export type RunUnifiedAssistantTurnOptions = HostedTurnOptions | DirectTurnOptions;
@@ -182,7 +219,7 @@ export async function runUnifiedAssistantTurn(
       assistantMessages: extractAssistantMessages(newMessages),
       toolCalls: extractToolCalls(newMessages),
       toolResults: extractToolResults(newMessages),
-      aborted: false,
+      aborted: result.turnResult?.state === "cancelled",
     };
   }
 
@@ -198,44 +235,51 @@ export async function runUnifiedAssistantTurn(
   }
 
   const { runtime } = opts;
+  const traceEvents: DirectChatTurnTraceEvents = {
+    ...(opts.onRequestPayload
+      ? { onRequestPayload: opts.onRequestPayload }
+      : {}),
+    ...(opts.onStepSnapshot ? { onStepSnapshot: opts.onStepSnapshot } : {}),
+    ...(opts.onToolCallChunk ? { onToolCallChunk: opts.onToolCallChunk } : {}),
+    ...(opts.onToolResultChunk
+      ? { onToolResultChunk: opts.onToolResultChunk }
+      : {}),
+  };
   const handle = runDirectChatTurn({
     llmModel: runtime.llmModel,
     modelId: runtime.modelId,
     provider: runtime.provider,
+    toolNameProvider: runtime.toolNameProvider,
     ...(runtime.providerOptions
       ? { providerOptions: runtime.providerOptions }
       : {}),
+    ...(runtime.priceStepCall ? { priceStepCall: runtime.priceStepCall } : {}),
     messageHistory: opts.messages,
     systemPrompt: opts.systemPrompt,
     temperature: opts.temperature,
     tools: opts.tools,
     toolChoice: opts.toolChoice,
     abortSignal: opts.abortSignal,
+    ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     maxSteps: opts.maxSteps,
     traceStartedAt: opts.traceStartedAt,
     progressivePlan: opts.progressivePlan,
     discoveryState: opts.discoveryState,
     prepareAdvertisedTools: opts.prepareAdvertisedTools,
     experimentalTelemetry: opts.experimentalTelemetry,
+    toolTraceContext: opts.toolTraceContext,
     onLiveTextDelta: opts.onLiveTextDelta,
     onStepFinish: opts.onStepFinish,
     onEngineError: opts.onEngineError,
-    // PR 3a: only forward `traceEvents` when the caller wired a chunk hook, so
-    // callers that don't set it stay byte-identical (no traceEvents object).
-    ...(opts.onToolResultChunk || opts.onToolCallChunk
-      ? {
-          traceEvents: {
-            ...(opts.onToolCallChunk
-              ? { onToolCallChunk: opts.onToolCallChunk }
-              : {}),
-            ...(opts.onToolResultChunk
-              ? { onToolResultChunk: opts.onToolResultChunk }
-              : {}),
-          },
-        }
-      : {}),
+    // Only forward `traceEvents` when the caller wired a hook, so callers that
+    // don't set one stay byte-identical (no traceEvents object).
+    ...(Object.keys(traceEvents).length > 0 ? { traceEvents } : {}),
   });
-  const headless = await consumeDirectChatTurnHeadless(handle);
+  opts.onTraceContext?.(handle.traceContext);
+  const full = opts.onStreamPart
+    ? await consumeDirectChatTurnFullStream(handle, opts.onStreamPart)
+    : undefined;
+  const headless = full ?? (await consumeDirectChatTurnHeadless(handle));
   // Direct's `response.messages` IS this turn's response slice. Stamp the
   // mcp-tool-origin serverId onto its tool parts — the hosted engine does this
   // internally, and the local-BYOK persistence path (session viewer replay via
@@ -246,18 +290,57 @@ export async function runUnifiedAssistantTurn(
     opts.tools,
   );
   const messages = [...opts.messages, ...newMessages];
+  const toolCalls = extractToolCalls(newMessages);
+  const toolResults = extractToolResults(newMessages);
+  const unresolvedToolCall = toolCalls.some(
+    (call) => !toolResults.some((result) => result.toolCallId === call.toolCallId),
+  );
+  const failed = headless.streamError !== undefined;
+  const turnResult = buildTurnResult({
+    completed: !failed && !headless.aborted && !unresolvedToolCall,
+    failed,
+    cancelled: headless.aborted,
+    backgroundDrainEnded: false,
+    dispatch: unresolvedToolCall
+      ? "unknown"
+      : toolResults.length > 0
+        ? "confirmed"
+        : "not-started",
+    ...(unresolvedToolCall
+      ? {
+          awaiting: {
+            reason: "tool-result" as const,
+            resumable: false,
+            dispatch: "unknown" as const,
+          },
+        }
+      : {}),
+  });
   return {
     messages,
     newMessages,
     assistantMessages: extractAssistantMessages(newMessages),
-    toolCalls: extractToolCalls(newMessages),
-    toolResults: extractToolResults(newMessages),
+    toolCalls,
+    toolResults,
     turnTrace: headless.turnTrace,
     usage: headless.turnTrace.usage,
     finishReason: headless.finishReason ?? undefined,
     // Surface the cancellation signal (don't throw) so callers keep the existing
     // "check flag → return cancelled" pattern instead of try/catch.
     aborted: headless.aborted,
+    turnResult,
+    ...(handle.traceTurn?.turnCalls
+      ? { modelCalls: [...handle.traceTurn.turnCalls] }
+      : {}),
+    ...(full
+      ? {
+          direct: {
+            steps: full.steps,
+            totalUsage: full.totalUsage,
+            upstreamModel: full.upstreamModel,
+          },
+        }
+      : {}),
   };
 }
 

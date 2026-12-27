@@ -10,6 +10,7 @@ import {
 import {
   LEGACY_TASK_ID,
   LEGACY_TASK_TOOL_NAME,
+  RELATED_TASK_META_KEY,
   serveLegacyTasksFixture,
 } from "../../sdk/tests/support/legacy-tasks-fixture.js";
 import { errorOf, httpTarget, jsonOf, runCli } from "./support/task-cli-harness.js";
@@ -133,6 +134,7 @@ test("watch drives a legacy task to completed and fetches the result via tasks/r
     assert.equal(payload.outcome, "completed");
     assert.equal(payload.wire, "legacy");
     assert.deepEqual(payload.task.result, {
+      _meta: { [RELATED_TASK_META_KEY]: { taskId: LEGACY_TASK_ID } },
       content: [{ type: "text", text: "legacy done" }],
     });
     assert.ok(

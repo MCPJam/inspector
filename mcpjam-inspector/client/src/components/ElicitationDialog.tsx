@@ -1,3 +1,4 @@
+import { useFormDialogFocus } from "./elicitation/use-form-dialog-focus";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   PluginFormFields,
@@ -12,7 +13,9 @@ import {
 } from "@/shared/plugin-extensions/form-plan";
 import { PluginDescribedError } from "@/shared/plugin-operation";
 import { SchemaFormFieldControl } from "./schema-form/SchemaFormFieldControl";
+import { localDateTime, rfc3339, validLocalDateTime } from "./schema-form/date-time";
 import { Button } from "@mcpjam/design-system/button";
+import { Alert, AlertDescription } from "@mcpjam/design-system/alert";
 import { Label } from "@mcpjam/design-system/label";
 import { Badge } from "@mcpjam/design-system/badge";
 import {
@@ -34,6 +37,9 @@ import {
   validateField,
 } from "./elicitation/schema";
 
+export const ELICITATION_EXPIRED_MESSAGE =
+  "This request expired. Your answers are still visible. Run the tool again to open a new form.";
+
 interface ElicitationDialogProps {
   elicitationRequest: DialogElicitation | null;
   onResponse: (
@@ -41,6 +47,11 @@ interface ElicitationDialogProps {
     parameters?: Record<string, any>,
   ) => Promise<void>;
   loading?: boolean;
+  paneLabel?: string;
+  expired?: boolean;
+  standardMrtr?: boolean;
+  focusWorkspaceId?: string;
+  canRestoreFocus?: () => boolean;
   /** Explicit trusted extension composition. Ordinary MCP forms retain their controller. */
   pluginForm?: {
     profile: PluginFormProfile;
@@ -69,7 +80,12 @@ export function ElicitationDialog({
   elicitationRequest,
   onResponse,
   loading = false,
+  expired = false,
+  standardMrtr = false,
+  focusWorkspaceId,
+  canRestoreFocus,
   pluginForm,
+  paneLabel,
 }: ElicitationDialogProps) {
   const requestId = elicitationRequest?.requestId;
   const schema = elicitationRequest?.schema;
@@ -104,6 +120,12 @@ export function ElicitationDialog({
     // same schema.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [requestId],
+  );
+  const returnFocus = useFormDialogFocus(
+    focusWorkspaceId ?? (requestId ? `request:${requestId}` : undefined),
+    focusWorkspaceId,
+    !!elicitationRequest,
+    canRestoreFocus,
   );
   const [values, setValues] = useState<Record<string, unknown>>(emptyFieldMap);
   const [errors, setErrors] = useState<Record<string, string>>(emptyFieldMap);
@@ -148,6 +170,7 @@ export function ElicitationDialog({
   };
 
   const handleResponse = async (action: "accept" | "decline" | "cancel") => {
+    if (expired) return;
     if (pluginForm) {
       if (loading || pluginAnswered || responding.current) return;
       let content: Record<string, unknown> | undefined;
@@ -189,8 +212,20 @@ export function ElicitationDialog({
     // prototype, leaving Object.keys empty — the error would vanish and the
     // submit would go through unvalidated.
     const nextErrors: Record<string, string> = emptyFieldMap();
+    const submittedValues = Object.assign(emptyFieldMap(), values);
     for (const field of fields) {
-      const error = validateField(field, values[field.name]);
+      if (standardMrtr && field.format === "date-time") {
+        const value = values[field.name];
+        if (!validLocalDateTime(value)) {
+          nextErrors[field.name] = `${fieldLabel(field)} must be a valid date and time`;
+          continue;
+        }
+        submittedValues[field.name] =
+          typeof value === "string" && /([Zz]|[+-]\d{2}:\d{2})$/.test(value)
+            ? value
+            : rfc3339(value);
+      }
+      const error = validateField(field, submittedValues[field.name]);
       if (error) nextErrors[field.name] = error;
     }
 
@@ -201,12 +236,24 @@ export function ElicitationDialog({
     }
 
     setErrors(emptyFieldMap());
-    await onResponse(action, buildElicitationContent(fields, values));
+    await onResponse(action, buildElicitationContent(fields, submittedValues));
   };
 
+  const actionsDisabled = loading || pluginPending || pluginAnswered || expired;
+
   return (
-    <Dialog open={!!elicitationRequest} onOpenChange={() => {}}>
+    <Dialog
+      open={!!elicitationRequest}
+      // × and Escape answer like Cancel, except an expired request closes locally.
+      onOpenChange={(open) => {
+        if (!open && expired) void onResponse("cancel");
+        else if (!open && !actionsDisabled) void handleResponse("cancel");
+      }}
+    >
       <DialogContent
+        // A stray click outside must not discard what the user typed.
+        onInteractOutside={(event) => event.preventDefault()}
+        onCloseAutoFocus={returnFocus}
         data-plugin-form-request-id={requestId}
         className="flex max-h-[80dvh] flex-col overflow-hidden sm:max-w-2xl"
       >
@@ -218,6 +265,14 @@ export function ElicitationDialog({
           <DialogDescription className="max-h-24 overflow-y-auto text-md font-bold [overflow-wrap:anywhere]">
             {elicitationRequest?.message}
           </DialogDescription>
+          {paneLabel && <p className="text-sm text-muted-foreground">Pane: {paneLabel}</p>}
+          {expired && (
+            <Alert variant="warning">
+              <AlertDescription>
+                {ELICITATION_EXPIRED_MESSAGE}
+              </AlertDescription>
+            </Alert>
+          )}
         </DialogHeader>
 
         <div className="min-h-0 min-w-0 space-y-6 overflow-y-auto py-4">
@@ -228,7 +283,7 @@ export function ElicitationDialog({
                 plan={pluginPlan}
                 values={values}
                 errors={errors}
-                disabled={loading || pluginPending || pluginAnswered}
+                disabled={loading || pluginPending || pluginAnswered || expired}
                 ports={pluginForm.ports}
                 onChange={updateFieldValue}
               />
@@ -245,6 +300,7 @@ export function ElicitationDialog({
                 field.title && field.title !== field.name,
               );
               const error = errors[field.name];
+              const dateTime = standardMrtr && field.format === "date-time";
               return (
                 <div key={field.name}>
                   <div className="flex items-start justify-between mb-2">
@@ -289,9 +345,11 @@ export function ElicitationDialog({
                     <SchemaFormFieldControl
                       field={field}
                       id={`elicitation-field-${field.name}`}
-                      value={values[field.name]}
+                      value={
+                        dateTime ? localDateTime(values[field.name]) : values[field.name]
+                      }
                       error={error}
-                      disabled={loading}
+                      disabled={loading || expired}
                       onChange={(value) => updateFieldValue(field.name, value)}
                     />
                   }
@@ -316,37 +374,45 @@ export function ElicitationDialog({
 
         {pluginForm?.presentation}
         <DialogFooter className="flex shrink-0 gap-2">
-          <Button
-            variant="outline"
-            onClick={() => handleResponse("cancel")}
-            disabled={loading || pluginPending || pluginAnswered}
-          >
-            <X className="h-4 w-4 mr-2" />
-            Cancel
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => handleResponse("decline")}
-            disabled={loading || pluginPending || pluginAnswered}
-          >
-            Decline
-          </Button>
-          <Button
-            onClick={() => handleResponse("accept")}
-            disabled={
-              loading ||
-              pluginPending ||
-              pluginAnswered ||
-              (!!pluginForm && !pluginPlan)
-            }
-          >
-            {loading ? (
-              <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-            ) : (
-              <Check className="h-4 w-4 mr-2" />
-            )}
-            Accept
-          </Button>
+          {expired ? (
+            <Button variant="outline" onClick={() => void onResponse("cancel")}>
+              Close
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => handleResponse("cancel")}
+                disabled={loading || pluginPending || pluginAnswered}
+              >
+                <X className="h-4 w-4 mr-2" />
+                Cancel
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => handleResponse("decline")}
+                disabled={loading || pluginPending || pluginAnswered}
+              >
+                Decline
+              </Button>
+              <Button
+                onClick={() => handleResponse("accept")}
+                disabled={
+                  loading ||
+                  pluginPending ||
+                  pluginAnswered ||
+                  (!!pluginForm && !pluginPlan)
+                }
+              >
+                {loading ? (
+                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4 mr-2" />
+                )}
+                Accept
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -19,6 +19,12 @@
  * write surface have their own `SCHEDULED_EVALS_ENABLED` gate).
  */
 
+import {
+  loadEvalRunAccountPlan,
+  loadSuiteConnectionIdSets,
+  openEvalAccountGroups,
+} from "./evals/suite-account-choices.js";
+import type { ConnectionIdSets } from "../utils/oauth-account-sets.js";
 import { WEB_CALL_TIMEOUT_MS } from "../config.js";
 import { logger } from "../utils/logger";
 import { abortableSleep } from "../utils/run-supervisor/backoff.js";
@@ -32,7 +38,10 @@ import {
 } from "../routes/shared/evals.js";
 import { fetchSuiteRunServerSelection } from "../routes/v1/evals.js";
 import { createConvexClient } from "./evals/route-helpers.js";
+import { loadSuiteHostConfig } from "./evals/compat-runtime.js";
 import { isPlatformFeeRefusal } from "./evals/platform-fee-refusal.js";
+import { xaaPolicyFromMcpProfile } from "../utils/effective-auth.js";
+import { resolveConfiguredXaaIssuer } from "./xaa-configured-issuer.js";
 import {
   environmentServerIds,
   environmentServerNames,
@@ -42,6 +51,13 @@ import {
   type ResolvedEnvironmentForLaunch,
 } from "./environments/resolve.js";
 import { getServiceCredential } from "./service-credential.js";
+import { startJobBearer, type JobBearer } from "./scheduled-eval-job-bearer.js";
+import {
+  BEARER_REFUSED_PREFIX,
+  bearerNow,
+  followBearer,
+  type RunBearer,
+} from "../utils/run-bearer.js";
 import { serverDrain } from "./lifecycle/drain.js";
 
 const POLL_INTERVAL_MS = 15_000;
@@ -67,6 +83,13 @@ type ClaimedScheduledRun = {
    * backend that predates the field.
    */
   environmentId?: string | null;
+  /**
+   * The run's job token for the schedule's owner, and the lease token that
+   * renews it. Absent from a backend that predates them: the worker then mints
+   * the owner's token itself, as before.
+   */
+  credentials?: { bearer: string; bearerExpiresAt: number };
+  leaseToken?: string;
 };
 
 export function isScheduledEvalsWorkerEnabled(): boolean {
@@ -181,6 +204,7 @@ export function classifyFailure(error: unknown): string {
   if (/delegated token exchange failed \(40[13]\)/i.test(message)) {
     return "auth";
   }
+  if (message.startsWith(BEARER_REFUSED_PREFIX)) return message.slice(0, 160);
   return `run_create_failed: ${message.slice(0, 160)}`;
 }
 
@@ -193,7 +217,8 @@ export async function executeClaimedRun(
     suiteId: claimed.suiteId,
     suiteName: claimed.suiteName,
   };
-  if (!claimed.projectId) {
+  const { projectId, environmentId } = claimed;
+  if (!projectId) {
     await reportComplete({
       triggerId: claimed.triggerId,
       ok: false,
@@ -202,14 +227,28 @@ export async function executeClaimedRun(
     return;
   }
 
+  let closeAccounts: (() => Promise<void>) | undefined;
   let manager:
     Awaited<ReturnType<typeof createAuthorizedManager>>["manager"] | null =
     null;
+  let jobBearer: JobBearer | null = null;
   try {
-    const bearer = await getConvexBearerForDelegation(
-      claimed.createdByExternalId,
-      claimed.organizationId,
-    );
+    const bearer: RunBearer =
+      claimed.credentials && claimed.leaseToken
+        ? (jobBearer = startJobBearer({
+            triggerId: claimed.triggerId,
+            leaseToken: claimed.leaseToken,
+            bearer: claimed.credentials.bearer,
+            bearerExpiresAt: claimed.credentials.bearerExpiresAt,
+            renew: (body) =>
+              postServiceRoute("/internal/v1/scheduled-eval-runs/renew", body),
+          }))
+        : await getConvexBearerForDelegation(
+            claimed.createdByExternalId,
+            claimed.organizationId,
+          );
+    const convex = createConvexClient(bearerNow(bearer));
+    followBearer(bearer, (token) => convex.setAuth(token));
     // Environment claims connect the environment's authoritatively resolved
     // closed set, not the suite's saved selection — the saved selection
     // predates (or ignores) the pinned environment. The SAME resolution is
@@ -221,14 +260,14 @@ export async function executeClaimedRun(
       serverIds: string[];
       serverNames: string[];
       resolvedEnvironment?: ResolvedEnvironmentForLaunch;
-    } = claimed.environmentId
+    } = environmentId
       ? await (async () => {
           const resolved = await resolveEnvironmentForLaunch(
-            createConvexClient(bearer),
+            convex,
             {
               serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-              projectId: claimed.projectId!,
-              environmentId: claimed.environmentId!,
+              projectId,
+              environmentId,
             },
           );
           return {
@@ -238,32 +277,60 @@ export async function executeClaimedRun(
           };
         })()
       : await fetchSuiteRunServerSelection(
-          bearer,
+          bearerNow(bearer),
           claimed.suiteId,
           undefined,
           "authorized",
         );
 
+    // The host the run executes under, resolved as `prepareEvalRun` resolves
+    // it: the pinned environment's host, else the suite's own config. Its
+    // enterprise-managed authorization policy governs this connection as it
+    // does an API launch of the same suite, so a monitor takes the auth path
+    // a real run takes, and an unconfigured `auto` server is refused rather
+    // than connected through the discover path, on the schedule creator's own
+    // OAuth grant when one is stored. A failed read stops this window's run:
+    // the default host it would fall back to carries no policy.
+    const hostConfig = await loadSuiteHostConfig(
+      convex,
+      claimed.suiteId,
+      selection.resolvedEnvironment?.hostId,
+      { failClosed: true },
+    );
+
+    const accountPlan = await loadEvalRunAccountPlan(convex, {
+      suiteId: claimed.suiteId,
+      serverIds: selection.serverIds,
+    });
     // Empty caller context = plain-JWT caller (locked by caller-context
-    // contract test); the delegated JWT is the principal.
-    //
-    // NO xaaIssuer/xaaPolicy here: the worker has no request Context to
-    // derive the issuer from, and the scheduled-suite selection carries no
-    // host-persona input, so there is no enterprise policy to enforce. A
-    // per-server XAA (`useXaa`) server in a scheduled suite fails closed in
-    // the manager builder ("Missing XAA issuer") — the pre-existing behavior
-    // on this surface. Lifting it needs an env-derived public issuer URL.
-    const authorized = await createAuthorizedManager(
+    // contract test); the delegated JWT is the principal. There is no request
+    // to read the XAA issuer from, so it comes from the deployment's public
+    // origin; without one, a `useXaa` server fails closed in the builder.
+    const open = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
       {},
       bearer,
-      claimed.projectId,
+      projectId,
       selection.serverIds,
       WEB_CALL_TIMEOUT_MS,
       undefined,
       undefined,
-      { serverNames: selection.serverNames },
+      {
+        serverNames: selection.serverNames,
+        pluginComputerRuntime: false,
+        ...(connectionIdSets ? { connectionIdSets } : {}),
+        xaaIssuer: resolveConfiguredXaaIssuer(),
+        xaaPolicy: xaaPolicyFromMcpProfile(hostConfig.mcpProfile),
+      },
     );
-    manager = authorized.manager;
+    const connectionIdSets = await loadSuiteConnectionIdSets(convex, {
+      suiteId: claimed.suiteId,
+      serverIds: selection.serverIds,
+    });
+    const groups = accountPlan
+      ? await openEvalAccountGroups(accountPlan, async (sets) => (await open(sets)).manager, connectionIdSets)
+      : undefined;
+    closeAccounts = groups?.close;
+    manager = groups?.first ?? (await open(connectionIdSets)).manager;
 
     let prepared: PreparedEvalRun;
     try {
@@ -277,6 +344,9 @@ export async function executeClaimedRun(
         convexAuthToken: bearer,
         suiteRerun: true,
         source: "schedule",
+        ...(groups && accountPlan ? {
+          evalAccounts: { plan: accountPlan, managerForCase: groups.forCase },
+        } : {}),
         ...(claimed.environmentId
           ? { environmentId: claimed.environmentId }
           : {}),
@@ -306,16 +376,15 @@ export async function executeClaimedRun(
       return;
     }
 
-    // The trigger id IS this run's idempotency key, so a redelivered trigger
-    // replays the run it already started. If that run has finished, there is
-    // nothing left to do — executing would re-run the suite and bill the
-    // organization a second time for a scheduled run it only asked for once.
+    // A redelivered trigger adopts the original worker's run. Acknowledge the
+    // launch receipt; the run lifecycle owns completion and failure reporting.
     if (shouldSkipExecution(prepared)) {
       logger.info("[scheduled-evals] trigger already ran — not re-executing", {
         ...logContext,
         runId: prepared.runId,
         status: prepared.status,
       });
+      await reportComplete({ triggerId: claimed.triggerId, ok: true, runId: prepared.runId });
       return;
     }
 
@@ -350,7 +419,10 @@ export async function executeClaimedRun(
       failureReason: classifyFailure(translateEnvironmentResolveError(error)),
     });
   } finally {
-    if (manager) {
+    jobBearer?.stop();
+    if (closeAccounts) {
+      await closeAccounts();
+    } else if (manager) {
       await manager.disconnectAllServers().catch(() => {});
     }
   }

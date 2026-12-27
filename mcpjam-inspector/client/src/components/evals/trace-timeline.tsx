@@ -1,3 +1,4 @@
+import { projectChatTraceRanges } from "./projected-trace-ranges";
 import { PluginWorkspaceEvents } from "@/components/plugin-workspace/PluginWorkspaceEvents";
 import {
   useCallback,
@@ -13,6 +14,7 @@ import {
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { track } from "@/lib/analytics";
+import type { LiveChatTraceTurnSummary } from "@/shared/live-chat-trace";
 import {
   AlertCircle,
   Bot,
@@ -34,6 +36,8 @@ import type {
   EvalTraceSpanCategory,
 } from "@/shared/eval-trace";
 import { mcpErrorCodeLabel } from "@/shared/eval-trace";
+import { mockAnswerOf } from "@/shared/mock-answer-span";
+import { isExchangeSpan } from "@/shared/eval-input-exchange";
 import {
   BrowserStepDetail,
   browserStepLabel,
@@ -51,10 +55,28 @@ import {
 import { ScrollArea } from "@mcpjam/design-system/scroll-area";
 import { extractTextFromToolResult } from "@/components/chat-v2/shared/tool-result-text";
 import { cn } from "@/lib/utils";
+import { useSpanAccountName } from "./run-accounts-context";
+import {
+  useTraceDetailDirection,
+  type TraceDetailPlacement,
+} from "./use-trace-detail-direction";
+import { ToolCallAccountTag } from "@/components/chat-v2/thread/tool-call-account";
 import {
   RecordedTraceToolbar,
   type TimelineFilter,
 } from "./recorded-trace-toolbar";
+import { selectRowCost, type RowCost } from "./trace-cost/cost-view";
+import { TraceEventSection, TraceEventTestBadge } from "./trace-event-section";
+import { eventPromptLabel, type LiveChatTraceTurnEvent } from "./trace-turn-event";
+import type { IterationCostContext } from "./trace-cost/iteration-model-calls";
+import { useTraceCostEnabled } from "@/hooks/useTraceCostEnabled";
+import {
+  TraceCostChips,
+  TraceCostHoverBlock,
+  TraceCostInline,
+  TraceCostSummary,
+  useTraceCostSpans,
+} from "./trace-cost/trace-cost-display";
 
 const ALL_AXIS_TICK_PERCENTS = [0, 25, 50, 75, 100] as const;
 
@@ -191,19 +213,20 @@ type TraceTurnRuntime = {
   harness?: string;
 };
 
-function aggregateLlmTokenTotals(spans: EvalTraceSpan[]): {
+type TraceTokenTotals = {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
-} {
-  const llm = spans.filter((s) => s.category === "llm");
+};
+
+function aggregateTokenTotals(usages: TraceTokenTotals[]): TraceTokenTotals {
   let inputSum = 0;
   let inputN = 0;
   let outputSum = 0;
   let outputN = 0;
   let totalSum = 0;
   let totalN = 0;
-  for (const s of llm) {
+  for (const s of usages) {
     if (typeof s.inputTokens === "number") {
       inputSum += s.inputTokens;
       inputN++;
@@ -425,6 +448,7 @@ function extractToolData(
   messages: TranscriptMessage[],
   toolCallId?: string,
   toolName?: string,
+  projectedSpan?: EvalTraceSpan,
 ): {
   input?: unknown;
   output?: unknown;
@@ -432,6 +456,11 @@ function extractToolData(
 } {
   if (!toolCallId && !toolName) {
     return {};
+  }
+  if (projectedSpan) {
+    if (!toolCallId || projectedSpan.messageStartIndex === undefined ||
+        projectedSpan.messageEndIndex === undefined) return {};
+    messages = messages.slice(projectedSpan.messageStartIndex, projectedSpan.messageEndIndex + 1);
   }
 
   let input: unknown;
@@ -443,7 +472,7 @@ function extractToolData(
       const matchesToolCallId =
         typeof toolCallId === "string" && part.toolCallId === toolCallId;
       const matchesToolName =
-        !matchesToolCallId &&
+        !toolCallId &&
         typeof toolName === "string" &&
         partToolName(part) === toolName;
 
@@ -475,12 +504,13 @@ function extractToolData(
 function spanIndicatesTranscriptFailure(
   span: EvalTraceSpan,
   messages: TranscriptMessage[],
+  projectedMessages = false,
 ): boolean {
   if (span.category === "error") return true;
   if (span.status === "error") return true;
   if (span.category === "tool") {
     return Boolean(
-      extractToolData(messages, span.toolCallId, span.toolName ?? span.name)
+      extractToolData(messages, span.toolCallId, span.toolName ?? span.name, projectedMessages ? span : undefined)
         .errorText,
     );
   }
@@ -519,7 +549,7 @@ function getSpanRowTranscriptRange(row: SpanRow): TranscriptRange | undefined {
 function getSourceIndicesForRange(
   range: TranscriptRange | undefined,
 ): number[] {
-  if (!range) return [];
+  if (!range || range.startIndex < 0) return [];
   const indices: number[] = [];
   for (let index = range.startIndex; index <= range.endIndex; index += 1) {
     indices.push(index);
@@ -768,6 +798,13 @@ export function collectStepSpanIdsWithChildren(
       if (node.span.category === "step" && node.children.length > 0) {
         ids.add(node.span.id);
       }
+      // A question a server asked opens with the tool call that asked it.
+      if (
+        node.span.category === "tool" &&
+        node.children.some((child) => isExchangeSpan(child.span))
+      ) {
+        ids.add(node.span.id);
+      }
       walk(node.children);
     }
   }
@@ -1007,7 +1044,9 @@ function partMatchesToolSpan(
     return true;
   }
   const spanToolName = span.toolName?.trim() || span.name?.trim();
-  return Boolean(spanToolName && partToolName(part) === spanToolName);
+  return Boolean(
+    !span.toolCallId && spanToolName && partToolName(part) === spanToolName,
+  );
 }
 
 function findToolFocusSourceIndex(
@@ -1099,11 +1138,13 @@ function getSpanRevealSelection(
 function toolSubtitleFromTranscript(
   messages: TranscriptMessage[],
   span: EvalTraceSpan,
+  projectedMessages = false,
 ): string | undefined {
   const data = extractToolData(
     messages,
     span.toolCallId,
     span.toolName ?? span.name,
+    projectedMessages ? span : undefined,
   );
   if (data.input == null) return undefined;
   const s = summarizeValue(data.input);
@@ -1141,6 +1182,14 @@ function CategoryGlyph({
       // Unknown category: still draw a row rather than rendering nothing.
       return <ListTree className={iconClass} aria-hidden />;
   }
+}
+
+/** A span that stands for a model call: an llm span, or the step holding one. */
+function isModelCallSpan(span: EvalTraceSpan): boolean {
+  return (
+    span.category === "llm" ||
+    (span.category === "step" && !isExchangeSpan(span))
+  );
 }
 
 function findStepLlmTokenStats(
@@ -1201,11 +1250,7 @@ function getRowTokenStats(
     typeof base.inputTokens === "number" ||
     typeof base.outputTokens === "number" ||
     typeof base.totalTokens === "number";
-  if (
-    hasAny ||
-    !recordedSpans?.length ||
-    (row.span.category !== "llm" && row.span.category !== "step")
-  ) {
+  if (hasAny || !recordedSpans?.length || !isModelCallSpan(row.span)) {
     return base;
   }
   const inherited = findStepLlmTokenStats(recordedSpans, row.span);
@@ -1253,6 +1298,9 @@ function getTraceStartAnchorMs({
 function deriveSpanLabel(
   row: SpanRow,
   transcriptMessages: TranscriptMessage[],
+  projectedMessages = false,
+  /** The account a tool call ran on, named after the tool. */
+  accountName?: string,
 ): {
   title: string;
   subtitle?: string;
@@ -1263,7 +1311,7 @@ function deriveSpanLabel(
     : undefined;
   const rawName = span.name?.trim() ?? "";
 
-  if (span.category === "step") {
+  if (span.category === "step" && !isExchangeSpan(span)) {
     const stepNumber =
       typeof span.stepIndex === "number" ? span.stepIndex + 1 : undefined;
     const defaultTitle =
@@ -1316,8 +1364,8 @@ function deriveSpanLabel(
 
   if (span.category === "tool") {
     const name = (span.toolName ?? span.name).trim() || "tool";
-    const title = `Tool · ${name}`;
-    const toolSub = toolSubtitleFromTranscript(transcriptMessages, span);
+    const title = `Tool · ${name}${accountName ? ` · ${accountName}` : ""}`;
+    const toolSub = toolSubtitleFromTranscript(transcriptMessages, span, projectedMessages);
     // Skip trivial subtitles like "{}" for empty tool inputs
     const isTrivialSub = !toolSub || toolSub === "{}" || toolSub === "None";
     if (toolSub && !isTrivialSub) {
@@ -1329,6 +1377,7 @@ function deriveSpanLabel(
         transcriptMessages,
         span.toolCallId,
         span.toolName ?? span.name,
+        projectedMessages ? span : undefined,
       );
       if (data.output != null) {
         const outputPreview = summarizeValue(data.output);
@@ -1428,7 +1477,7 @@ function PayloadPreview({ value }: { value: unknown }) {
     const body =
       format === "markdown" ? (
         <div className="max-h-44 overflow-auto rounded-md border border-border/60 bg-muted/10 p-3 text-xs leading-relaxed text-foreground">
-          <MemoizedMarkdown content={value} />
+          <MemoizedMarkdown content={value} hideFromReplay />
         </div>
       ) : (
         <pre className="max-h-44 overflow-auto rounded-md border border-border/60 bg-muted/20 p-3 text-xs whitespace-pre-wrap break-words">
@@ -1497,15 +1546,24 @@ function turnRuntimeLabel(runtime: TraceTurnRuntime): string {
 
 function TimelineDetailPane({
   row,
+  recordedSpans,
+  projectedMessages,
   transcriptMessages,
   onRevealInTranscript,
   turnRuntimeByPromptIndex,
+  turnEvent,
 }: {
   row: TimelineRow | undefined;
+  recordedSpans?: EvalTraceSpan[] | null;
+  projectedMessages?: boolean;
   transcriptMessages: TranscriptMessage[];
   onRevealInTranscript?: (selection: TraceRevealSelection) => void;
   turnRuntimeByPromptIndex?: Map<number, TraceTurnRuntime>;
+  /** The event that started the selected prompt row's turn, if one did. */
+  turnEvent?: LiveChatTraceTurnEvent;
 }) {
+  const spanAccount = useSpanAccountName();
+  const costEnabled = useTraceCostEnabled();
   if (!row) {
     return (
       <div
@@ -1541,32 +1599,32 @@ function TimelineDetailPane({
           transcriptMessages,
           row.span.toolCallId,
           row.span.toolName ?? row.span.name,
+          projectedMessages ? row.span : undefined,
         )
       : {};
   const { durationMs } = getRowTiming(row);
   const spanLabel =
-    row.kind === "span" ? deriveSpanLabel(row, transcriptMessages) : null;
+    row.kind === "span" ? deriveSpanLabel(row, transcriptMessages, projectedMessages, spanAccount(row.span)) : null;
   const title = row.kind === "prompt" ? row.label : spanLabel!.title;
   const status =
     row.kind === "prompt"
       ? row.hasAnyFailure
         ? "error"
         : "ok"
-      : spanIndicatesTranscriptFailure(row.span, transcriptMessages)
+      : spanIndicatesTranscriptFailure(row.span, transcriptMessages, projectedMessages)
         ? "error"
         : "ok";
   const detailGlyphCategory: EvalTraceSpanCategory | "prompt" =
     row.kind === "prompt"
       ? "prompt"
       : row.span.category === "tool" &&
-          spanIndicatesTranscriptFailure(row.span, transcriptMessages)
+          spanIndicatesTranscriptFailure(row.span, transcriptMessages, projectedMessages)
         ? "error"
         : row.span.category;
   const turnRuntime = turnRuntimeByPromptIndex?.get(row.promptIndex);
 
   const llmIo =
-    row.kind === "span" &&
-    (row.span.category === "llm" || row.span.category === "step")
+    row.kind === "span" && isModelCallSpan(row.span)
       ? extractLlmTranscriptIo(
           transcriptMessages,
           row.span.messageStartIndex,
@@ -1585,8 +1643,7 @@ function TimelineDetailPane({
       ? null
       : isToolIoSpan
         ? toolData.input
-        : row.kind === "span" &&
-            (row.span.category === "llm" || row.span.category === "step")
+        : row.kind === "span" && isModelCallSpan(row.span)
           ? llmIo.input
           : row.kind === "span" && row.span.category === "error"
             ? null
@@ -1597,8 +1654,7 @@ function TimelineDetailPane({
       ? null
       : isToolIoSpan
         ? toolData.output
-        : row.kind === "span" &&
-            (row.span.category === "llm" || row.span.category === "step")
+        : row.kind === "span" && isModelCallSpan(row.span)
           ? llmIo.output
           : row.kind === "span" && row.span.category === "error"
             ? row.span.name
@@ -1630,6 +1686,7 @@ function TimelineDetailPane({
     row.kind === "span" && toolData.errorText ? toolData.errorText : null;
 
   const showRevealInChat = Boolean(revealSelection && onRevealInTranscript);
+  const rowCost = costEnabled ? selectRowCost(row, recordedSpans) : undefined;
 
   return (
     <div
@@ -1717,7 +1774,9 @@ function TimelineDetailPane({
                     : ""}
                 </>
               ) : null}
+              <TraceCostInline cost={rowCost} />
             </div>
+            <TraceCostChips cost={rowCost} />
 
             {row.kind === "span"
               ? (() => {
@@ -1727,6 +1786,16 @@ function TimelineDetailPane({
                       ? spanThroughputPerSec(span.outputTokens, durationMs)
                       : null;
                   const items: Array<{ label: string; value: string }> = [];
+                  // Who answered a call a mock handled; the model never sees this.
+                  const mockAnswer =
+                    span.category === "tool"
+                      ? mockAnswerOf(span, recordedSpans)
+                      : undefined;
+                  if (mockAnswer)
+                    items.push({
+                      label: "Answered by",
+                      value: `the mock: ${mockAnswer}`,
+                    });
                   if (span.provider)
                     items.push({ label: "Provider", value: span.provider });
                   if (span.finishReason)
@@ -1792,13 +1861,19 @@ function TimelineDetailPane({
         ) : null}
       </div>
 
+      {row.kind === "prompt" && turnEvent ? <TraceEventSection turnEvent={turnEvent} /> : null}
+
       {row.kind === "prompt" && promptUserMessage ? (
         <div className="min-h-0 max-h-[min(60vh,28rem)] flex-1 overflow-auto rounded-md border border-border/50 bg-muted/10 px-3 py-2 text-xs leading-relaxed text-foreground">
           {promptUserMessage}
         </div>
       ) : null}
 
-      {row.kind === "span" ? (
+      {projectedMessages && row.kind === "span" && row.span.messageStartIndex === undefined ? (
+        <p className="text-xs text-muted-foreground">
+          Message details are unavailable for this span. Read the conversation in Chat.
+        </p>
+      ) : row.kind === "span" ? (
         <div className="space-y-4">
           <div className="space-y-2">
             <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -1843,6 +1918,7 @@ function TimelineDetailPane({
 }
 
 export interface TraceTimelineProps {
+  turnSummaries?: LiveChatTraceTurnSummary[];
   recordedSpans?: EvalTraceSpan[] | null;
   /**
    * Widget "Interact" steps (app-side eval artifacts). Rendered as leaf rows
@@ -1853,6 +1929,7 @@ export interface TraceTimelineProps {
   estimatedDurationMs?: number | null;
   transcriptMessageCount?: number;
   transcriptMessages?: TranscriptMessage[];
+  projectedMessages?: boolean;
   traceStartedAtMs?: number | null;
   traceEndedAtMs?: number | null;
   onRevealInTranscript?: (selection: TraceRevealSelection) => void;
@@ -1868,12 +1945,20 @@ export interface TraceTimelineProps {
   viewportMaxMs?: number;
   /** Runtime used for each live chat turn, keyed by promptIndex. */
   turnRuntimeByPromptIndex?: Map<number, TraceTurnRuntime>;
+  /** The MCP event that started each turn an event started, keyed by promptIndex. */
+  turnEventByPromptIndex?: Map<number, LiveChatTraceTurnEvent>;
   /** When true, timeline fills a flex parent (e.g. run detail) instead of using viewport-based max height alone. */
   fillContent?: boolean;
+  /** "auto" puts the span detail beside the waterfall when there is room. */
+  detailPlacement?: TraceDetailPlacement;
+  /** An eval iteration's stored cost total and harness calls, for the summary. */
+  iterationCost?: IterationCostContext;
 }
 
 export function TraceTimeline({
-  recordedSpans,
+  recordedSpans: sourceSpans,
+  turnSummaries,
+  projectedMessages = false,
   interactionSteps,
   estimatedDurationMs,
   transcriptMessageCount = 0,
@@ -1890,9 +1975,36 @@ export function TraceTimeline({
   onExpandedStepIdsChange,
   viewportMaxMs: viewportMaxMsProp,
   turnRuntimeByPromptIndex,
+  turnEventByPromptIndex,
   fillContent = false,
+  detailPlacement = "below",
+  iterationCost,
 }: TraceTimelineProps) {
+  const { containerRef, direction } = useTraceDetailDirection(detailPlacement);
+  const beside = direction === "horizontal";
+  const projected = useMemo(
+    () => projectedMessages
+      ? projectChatTraceRanges(sourceSpans ?? [], transcriptMessages)
+      : undefined,
+    [projectedMessages, sourceSpans, transcriptMessages],
+  );
+  const recordedSpans = projected?.spans ?? sourceSpans;
+  // Cost reads these: a harness llm span carries its matched call's cost.
+  const traceCost = useTraceCostSpans(recordedSpans, iterationCost);
+  const costSpans = traceCost.spans;
   const shouldReduceMotion = useReducedMotion();
+  const spanAccount = useSpanAccountName();
+  const costEnabled = useTraceCostEnabled();
+  // Spans with cost evidence, their own or a matched harness call's.
+  const costedSpanIds = useMemo(
+    () =>
+      new Set(
+        costEnabled
+          ? (costSpans ?? []).filter((span) => span.cost).map((span) => span.id)
+          : [],
+      ),
+    [costEnabled, costSpans],
+  );
   const mode =
     recordedSpans && recordedSpans.length > 0
       ? "recorded"
@@ -1900,8 +2012,14 @@ export function TraceTimeline({
         ? "estimated"
         : "none";
   const groups = useMemo(
-    () => (recordedSpans?.length ? buildPromptGroups(recordedSpans) : []),
-    [recordedSpans],
+    () => (recordedSpans?.length ? buildPromptGroups(recordedSpans).map(
+      (group) => projected ? {
+        ...group,
+        messageStartIndex: projected.userIndices[group.promptIndex] ?? -1,
+        messageEndIndex: projected.userIndices[group.promptIndex] ?? -1,
+      } : group,
+    ) : []),
+    [recordedSpans, projected],
   );
   // Interaction steps grouped by the tool call whose widget they drove, so the
   // flatten step can nest them under the matching tool span row.
@@ -2003,7 +2121,8 @@ export function TraceTimeline({
     const ro = new ResizeObserver(readWidth);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+    // A direction change remounts the panel group and its axis header.
+  }, [direction]);
 
   const axisTicks = useMemo(
     () => selectAxisTickPercents(axisColumnWidthPx),
@@ -2046,7 +2165,7 @@ export function TraceTimeline({
     function rowSelfVisible(span: EvalTraceSpan): boolean {
       if (filter === "all") return true;
       if (filter === "error") {
-        return spanIndicatesTranscriptFailure(span, transcriptMessages);
+        return spanIndicatesTranscriptFailure(span, transcriptMessages, projectedMessages);
       }
       return span.category === filter;
     }
@@ -2059,7 +2178,10 @@ export function TraceTimeline({
       hasVisibleContent: boolean;
       rows: TimelineRow[];
     } {
-      const isStep = node.span.category === "step";
+      // A question a server asked is `step`-category, but it is a record of
+      // the call above it and keeps its own row.
+      const isStep =
+        node.span.category === "step" && !isExchangeSpan(node.span);
       // Steps are hidden — their children inherit the step's depth level
       const childDepth = isStep ? depth : depth + 1;
       const childResults = node.children.map((child) =>
@@ -2078,9 +2200,12 @@ export function TraceTimeline({
         };
       }
 
-      // Skip overhead LLM spans (framework routing/dispatch, no actual generation)
+      // Skip overhead LLM spans (framework routing/dispatch, no actual
+      // generation). A call with cost evidence is billed, so it stays
+      // selectable while the totals count it.
       const isOverheadLlm =
         node.span.category === "llm" &&
+        !costedSpanIds.has(node.span.id) &&
         typeof node.span.totalTokens !== "number" &&
         typeof node.span.inputTokens !== "number" &&
         typeof node.span.outputTokens !== "number" &&
@@ -2139,7 +2264,9 @@ export function TraceTimeline({
         promptIndex,
         depth,
         span: node.span,
-        hasChildren: node.children.length > 0,
+        // Only children that draw a row: a mock's mark under a tool call is
+        // shown in the call's details, so it gives the call nothing to open.
+        hasChildren: visibleChildRows.length > 0,
         isExpanded: expandedStepIds.has(node.span.id),
       };
 
@@ -2166,7 +2293,7 @@ export function TraceTimeline({
       }
 
       const hasAnyFailure = group.spans.some((span) =>
-        spanIndicatesTranscriptFailure(span, transcriptMessages),
+        spanIndicatesTranscriptFailure(span, transcriptMessages, projectedMessages),
       );
 
       const userPreview = promptPreviewForRange(
@@ -2175,14 +2302,25 @@ export function TraceTimeline({
         group.messageEndIndex,
       );
 
-      const aggTokens = aggregateLlmTokenTotals(group.spans);
+      const reportedTurnUsage = turnSummaries?.flatMap((turn) =>
+        turn.promptIndex === group.promptIndex && turn.usage ? [turn.usage] : [],
+      );
+      const aggTokens = aggregateTokenTotals(
+        reportedTurnUsage?.length
+          ? reportedTurnUsage
+          : group.spans.filter((span) => span.category === "llm"),
+      );
+      const turnEvent = turnEventByPromptIndex?.get(group.promptIndex);
 
       nextRows.push({
         kind: "prompt",
         key: group.key,
         promptIndex: group.promptIndex,
         label: group.label,
-        conversationLabel: userPreview ? `User: "${userPreview}"` : undefined,
+        // A turn an event started reads as that event, not as its stored prompt text.
+        conversationLabel: turnEvent
+          ? eventPromptLabel(turnEvent.event)
+          : userPreview ? `User: "${userPreview}"` : undefined,
         startMs: group.startMs,
         endMs: group.endMs,
         messageStartIndex: group.messageStartIndex,
@@ -2209,6 +2347,10 @@ export function TraceTimeline({
     interactionsByToolCallId,
     mode,
     transcriptMessages,
+    projectedMessages,
+    costedSpanIds,
+    turnEventByPromptIndex,
+    turnSummaries,
   ]);
 
   const fullyExpandedStepIds = useMemo(
@@ -2284,10 +2426,10 @@ export function TraceTimeline({
     const { startMs, endMs } = getRowTiming(hoveredRow);
     const spanShowsFailure =
       hoveredRow.kind === "span" &&
-      spanIndicatesTranscriptFailure(hoveredRow.span, transcriptMessages);
+      spanIndicatesTranscriptFailure(hoveredRow.span, transcriptMessages, projectedMessages);
     const derivedLabel =
       hoveredRow.kind === "span"
-        ? deriveSpanLabel(hoveredRow, transcriptMessages)
+        ? deriveSpanLabel(hoveredRow, transcriptMessages, projectedMessages, spanAccount(hoveredRow.span))
         : null;
     const label =
       hoveredRow.kind === "prompt"
@@ -2313,8 +2455,9 @@ export function TraceTimeline({
       rowEndTimestamp:
         traceStartAnchorMs !== null ? traceStartAnchorMs + endMs : null,
       glyphCategory,
+      cost: costEnabled ? selectRowCost(hoveredRow, costSpans) : undefined,
     };
-  }, [hoveredRow, recordedSpans, traceStartAnchorMs, transcriptMessages]);
+  }, [hoveredRow, recordedSpans, costSpans, traceStartAnchorMs, transcriptMessages, projectedMessages, spanAccount, costEnabled]);
 
   const handleWaterfallKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
@@ -2362,17 +2505,36 @@ export function TraceTimeline({
     ],
   );
 
+  // Shown in every timing mode: an iteration with no recorded spans still has
+  // its stored total, and a harness's calls are listed as unmatched.
+  const costSummary = (overlapsTimeline = false) => (
+    <>
+      {traceCost.loader}
+      <TraceCostSummary
+        spans={costSpans}
+        iteration={iterationCost}
+        unmatched={traceCost.unmatched}
+        // Its bottom divider is the timeline's top border, not a second line.
+        className={overlapsTimeline ? "-mb-px" : undefined}
+      />
+    </>
+  );
+
   if (mode === "none") {
     return (
-      <div className="text-xs text-muted-foreground">
-        No timing data recorded for this iteration.
-      </div>
+      <>
+        {costSummary()}
+        <div className="p-4 text-xs text-muted-foreground">
+          No timing data recorded for this iteration.
+        </div>
+      </>
     );
   }
 
   if (mode === "estimated") {
     return (
       <div className="space-y-3">
+        {costSummary()}
         <div className="flex items-center gap-2">
           <Badge className="border-warning/50 bg-warning/50 text-foreground">
             Estimated total only
@@ -2481,17 +2643,20 @@ export function TraceTimeline({
           </div>
         </div>
       ) : null}
+      {costSummary(true)}
 
       <div
+        ref={containerRef}
         className={cn(
           "@container/trace-timeline min-w-0",
           fillContent && "flex min-h-0 flex-1 flex-col",
         )}
       >
         <ResizablePanelGroup
-          direction="vertical"
+          key={direction}
+          direction={direction}
           className={cn(
-            "rounded-lg border border-border/50 bg-background",
+            "border-y border-border/50 bg-background",
             fillContent
               ? "min-h-0 flex-1 overflow-hidden"
               : "min-h-[min(25rem,calc(100dvh-8rem))]",
@@ -2499,7 +2664,7 @@ export function TraceTimeline({
           style={fillContent ? undefined : { height: "auto" }}
         >
           <ResizablePanel
-            defaultSize={65}
+            defaultSize={beside ? 62 : 65}
             minSize={0}
             className="min-h-0 min-w-0 overflow-hidden"
           >
@@ -2620,6 +2785,7 @@ export function TraceTimeline({
                       spanIndicatesTranscriptFailure(
                         row.span,
                         transcriptMessages,
+                        projectedMessages,
                       );
                     const rowGlyphCategory:
                       EvalTraceSpanCategory | "prompt" | "interaction" =
@@ -2634,7 +2800,7 @@ export function TraceTimeline({
                       row.kind === "interaction" && row.status === "error";
                     const derivedLabel =
                       row.kind === "span"
-                        ? deriveSpanLabel(row, transcriptMessages)
+                        ? deriveSpanLabel(row, transcriptMessages, projectedMessages)
                         : null;
                     const label =
                       row.kind === "prompt"
@@ -2811,6 +2977,9 @@ export function TraceTimeline({
                               <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
                                 {label}
                               </span>
+                              {row.kind === "prompt" ? <TraceEventTestBadge event={turnEventByPromptIndex?.get(row.promptIndex)?.event} /> : null}
+                              {/* The tool's name truncates first: the account stays readable. */}
+                              <ToolCallAccountTag name={row.kind === "span" ? spanAccount(row.span) : undefined} />
                               {row.kind === "prompt" && row.hasAnyFailure ? (
                                 <span
                                   className="inline-block h-2 w-2 shrink-0 rounded-full bg-destructive"
@@ -2882,8 +3051,8 @@ export function TraceTimeline({
           </ResizablePanel>
           <ResizableHandle withHandle />
           <ResizablePanel
-            defaultSize={35}
-            minSize={20}
+            defaultSize={beside ? 38 : 35}
+            minSize={beside ? 25 : 20}
             className="min-h-0 min-w-0 overflow-hidden"
           >
             <div
@@ -2891,10 +3060,13 @@ export function TraceTimeline({
               className="h-full min-h-0 min-w-0 max-h-full overflow-y-auto"
             >
               <TimelineDetailPane
+                projectedMessages={projectedMessages}
                 row={selectedRow}
+                recordedSpans={costSpans}
                 transcriptMessages={transcriptMessages}
                 onRevealInTranscript={onRevealInTranscript}
                 turnRuntimeByPromptIndex={turnRuntimeByPromptIndex}
+                turnEvent={selectedRow?.kind === "prompt" ? turnEventByPromptIndex?.get(selectedRow.promptIndex) : undefined}
               />
             </div>
           </ResizablePanel>
@@ -2924,6 +3096,7 @@ type HoveredRowInfo = {
   rowStartTimestamp: number | null;
   rowEndTimestamp: number | null;
   glyphCategory: EvalTraceSpanCategory | "prompt" | "interaction";
+  cost?: RowCost;
 };
 
 function HoveredRowInspector({
@@ -2983,7 +3156,10 @@ function HoveredRowInspector({
         transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         className="w-[19rem] overflow-hidden rounded-md border border-border/60 bg-popover text-popover-foreground shadow-xl"
       >
-        <div data-testid="trace-row-hover-card" className="space-y-3 p-3">
+        <div
+          data-testid="trace-row-hover-card"
+          className="divide-y divide-border/60 p-3 [&>*+*]:pt-2.5 [&>*:not(:last-child)]:pb-2.5"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <CategoryGlyph category={info.glyphCategory} />
             <span className="min-w-0 flex-1 truncate text-xs font-semibold text-popover-foreground">
@@ -2991,7 +3167,7 @@ function HoveredRowInspector({
             </span>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
+            <div className="text-xs font-semibold text-popover-foreground">
               Time
             </div>
             <div className="space-y-1 text-xs">
@@ -3018,7 +3194,7 @@ function HoveredRowInspector({
             </div>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
+            <div className="text-xs font-semibold text-popover-foreground">
               Tokens
             </div>
             <div className="space-y-1 text-xs">
@@ -3057,6 +3233,7 @@ function HoveredRowInspector({
               </div>
             </div>
           </div>
+          <TraceCostHoverBlock cost={info.cost} />
         </div>
       </motion.div>
     </div>,

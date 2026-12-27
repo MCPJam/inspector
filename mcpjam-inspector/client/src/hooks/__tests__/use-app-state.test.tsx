@@ -1,6 +1,11 @@
+import type { Dispatch } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { initialAppState } from "@/state/app-types";
+import {
+  initialAppState,
+  type AppAction,
+  type AppState,
+} from "@/state/app-types";
 import { buildDisconnectedRuntimeServers, useAppState } from "../use-app-state";
 
 const {
@@ -30,7 +35,6 @@ const {
     effectiveProjects: {},
     setConvexActiveProjectId: vi.fn(),
     clearConvexActiveProjectSelection: vi.fn(),
-    useLocalFallback: false,
     remoteProjects: [],
     isLoadingRemoteProjects: false,
     effectiveActiveProjectId: "none",
@@ -187,7 +191,6 @@ describe("useAppState active organization recovery", () => {
     convexAuthState.isLoading = false;
     Object.assign(projectStateValue, {
       effectiveProjects: {},
-      useLocalFallback: false,
       remoteProjects: [],
       isLoadingRemoteProjects: false,
       isLoadingProjects: false,
@@ -195,41 +198,6 @@ describe("useAppState active organization recovery", () => {
     });
     useProjectStateMock.mockReturnValue(projectStateValue);
     useServerStateMock.mockReturnValue(serverStateValue);
-  });
-
-  it("reports actual WorkOS identity, not guest Convex authentication", () => {
-    const record = vi.fn();
-    window.electronAPI = { diagnostics: { record } } as any;
-    const props = {
-      currentUserId: null as string | null,
-      isWorkOsLoading: true,
-      currentActorKey: "guest",
-      hasOrganizations: false,
-      isLoadingOrganizations: false,
-      validOrganizations: [],
-    };
-    const hook = renderHook((p) => useAppState(p), { initialProps: props });
-    try {
-      expect(record).toHaveBeenLastCalledWith(
-        expect.objectContaining({ auth: "loading" }),
-      );
-      hook.rerender({ ...props, isWorkOsLoading: false });
-      expect(record).toHaveBeenLastCalledWith(
-        expect.objectContaining({ auth: "guest" }),
-      );
-      hook.rerender({
-        ...props,
-        isWorkOsLoading: false,
-        currentUserId: "private-user",
-      });
-      expect(record).toHaveBeenLastCalledWith(
-        expect.objectContaining({ auth: "signed_in" }),
-      );
-      expect(JSON.stringify(record.mock.calls)).not.toContain("private-user");
-    } finally {
-      hook.unmount();
-      delete window.electronAPI;
-    }
   });
 
   it("keeps OAuth membership IDs stable until the membership query changes", () => {
@@ -264,7 +232,7 @@ describe("useAppState active organization recovery", () => {
     ).toBeUndefined();
   });
 
-  it("recovers a stale stored org to the first owned organization", async () => {
+  it("recovers a stale stored org to the first owner in local mode even with a session hint", async () => {
     localStorage.setItem("active-organization-id:user-1", "org-stale");
 
     const { result } = renderHook(() =>
@@ -275,7 +243,7 @@ describe("useAppState active organization recovery", () => {
         hasOrganizations: true,
         isLoadingOrganizations: false,
         validOrganizations: [
-          { _id: "org-member", myRole: "member" },
+          { _id: "org-member", myRole: "member", isSessionOrganization: true },
           { _id: "org-owned", myRole: "owner" },
         ],
       }),
@@ -408,7 +376,6 @@ describe("useAppState active organization recovery", () => {
     });
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
-      useLocalFallback: false,
     });
 
     const hookProps = {
@@ -440,10 +407,45 @@ describe("useAppState active organization recovery", () => {
     await waitFor(() => {
       expect(serverStateValue.handleDisconnect).toHaveBeenCalledWith(
         "demo-server",
+        { projectClosed: true },
       );
     });
     expect(disconnectAllRuntimeServersMock).toHaveBeenCalled();
   });
+
+  it.each(["connected", "connecting"] as const)(
+    "disconnects a %s server before opening another project",
+    async (connectionStatus) => {
+      convexAuthState.isAuthenticated = false;
+      Object.assign(projectStateValue, {
+        effectiveProjects: { second: { id: "second", name: "Second" } },
+      });
+      const { result } = renderHook(() =>
+        useAppState({
+          currentUserId: null,
+          currentActorKey: null,
+          hasOrganizations: false,
+          isLoadingOrganizations: false,
+          validOrganizations: [],
+        }),
+      );
+      const { dispatch } = useServerStateMock.mock.lastCall?.[0];
+      const server = {
+        name: "demo",
+        config: { url: "https://first.example/mcp" },
+        lastConnectionTime: new Date(0),
+        connectionStatus,
+        retryCount: 0,
+      };
+      act(() => dispatch({ type: "UPSERT_SERVER", name: "demo", server }));
+
+      await act(() =>
+        result.current.handleSwitchProject("second", { silent: true }),
+      );
+
+      expect(serverStateValue.handleDisconnect).toHaveBeenCalledWith("demo");
+    },
+  );
 
   it("does not disconnect runtime servers while the initial guest scope resolves", async () => {
     let capturedDispatch:
@@ -490,7 +492,6 @@ describe("useAppState active organization recovery", () => {
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
       isLoadingProjects: false,
-      useLocalFallback: false,
     });
     rerender({
       ...hookProps,
@@ -505,6 +506,61 @@ describe("useAppState active organization recovery", () => {
     });
     expect(serverStateValue.handleDisconnect).not.toHaveBeenCalled();
     expect(disconnectAllRuntimeServersMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["direct", "via none"])("clears old servers (%s)", async (route) => {
+    let state: AppState | undefined;
+    let dispatch: Dispatch<AppAction> | undefined;
+    useServerStateMock.mockImplementation(
+      (args: { appState: AppState; dispatch: Dispatch<AppAction> }) => {
+        ({ appState: state, dispatch } = args);
+        return serverStateValue;
+      },
+    );
+    Object.assign(projectStateValue, {
+      effectiveActiveProjectId: "project-1",
+      isLoadingProjects: false,
+    });
+    const hookProps = {
+      currentUserId: "user-1",
+      currentActorKey: "user-1",
+      routeOrganizationId: undefined,
+      hasOrganizations: true,
+      isLoadingOrganizations: false,
+      validOrganizations: [{ _id: "org-1", myRole: "owner" }],
+    };
+    const { rerender } = renderHook((props) => useAppState(props), {
+      initialProps: hookProps,
+    });
+    const config = (url: string) => ({ type: "http" as const, url });
+    act(() =>
+      dispatch?.({
+        type: "CONNECT_SUCCESS",
+        name: "demo",
+        config: config("https://one.example/mcp"),
+        tokens: { access_token: "one", token_type: "Bearer" },
+      }),
+    );
+
+    if (route === "via none") {
+      projectStateValue.effectiveActiveProjectId = "none";
+      rerender(hookProps);
+    }
+    projectStateValue.effectiveActiveProjectId = "project-2";
+    rerender(hookProps);
+    await waitFor(() => expect(state?.servers).toEqual({}));
+    act(() =>
+      dispatch?.({
+        type: "RECONNECT_REQUEST",
+        name: "demo",
+        config: config("https://two.example/mcp"),
+      }),
+    );
+
+    expect(state?.servers.demo?.config).toEqual(
+      config("https://two.example/mcp"),
+    );
+    expect(state?.servers.demo?.oauthTokens).toBeUndefined();
   });
 
   it("clears runtime servers when the last project disappears after hydration", async () => {
@@ -522,7 +578,6 @@ describe("useAppState active organization recovery", () => {
     Object.assign(projectStateValue, {
       effectiveActiveProjectId: "project-1",
       isLoadingProjects: false,
-      useLocalFallback: false,
     });
     const hookProps = {
       currentUserId: "user-1",
@@ -553,6 +608,7 @@ describe("useAppState active organization recovery", () => {
     await waitFor(() => {
       expect(serverStateValue.handleDisconnect).toHaveBeenCalledWith(
         "demo-server",
+        { projectClosed: true },
       );
     });
     expect(disconnectAllRuntimeServersMock).toHaveBeenCalled();

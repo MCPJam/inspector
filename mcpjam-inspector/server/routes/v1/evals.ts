@@ -1,5 +1,11 @@
 import { logLegacyEvalRequest } from "../../services/evals/legacy-eval-telemetry.js";
 import {
+  loadEvalRunAccountPlan,
+  loadSuiteConnectionIdSets,
+  openEvalAccountGroups,
+} from "../../services/evals/suite-account-choices.js";
+import type { ConnectionIdSets } from "../../utils/oauth-account-sets.js";
+import {
   captureToolSnapshotForEvalAuthoring,
   requireConvexHttpUrl,
 } from "../../services/evals/route-helpers.js";
@@ -7,11 +13,17 @@ import {
   mintCaseId,
   evalAuthoringDraftSchema,
   authoringDraftCheckReason,
+  parseCreditRecovery,
+  creditRecoveryOfIterations,
+  type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import {
   suiteJudgeSettingsSchema,
   caseJudgeSettingsSchema,
   judgeRubricSchema,
+  codeEvaluatorsSchema,
+  suiteGradingSchema,
+  suiteScriptsSchema,
   suppressedSuiteStandardCheckIdsSchema,
 } from "@mcpjam/sdk/contract";
 /**
@@ -32,8 +44,16 @@ import {
  * project reads as NOT_FOUND.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
+import { resolveRoundTarget, verifyRoundTarget } from "./climb-target.js";
+import { hostedRunBearer } from "../../services/evals/hosted-run-bearer.js";
+import type { RunBearer } from "../../utils/run-bearer.js";
+import { readRoundLaunch, registerRound } from "./climb-launch.js";
+import { gatedFeatureRefusal } from "./gated-feature-errors.js";
+import type { RoundLaunch } from "../../services/evals/recorder.js";
 import { z } from "zod";
 import {
   toRunScoreIntegrity,
@@ -41,13 +61,22 @@ import {
 } from "./eval-score-projection.js";
 import { toStageProjection } from "./eval-stage-projection.js";
 import { toInfraErrorProjection } from "./eval-infra-error-projection.js";
+import { toGoalJudgeResultProjection } from "./goal-judge-result-projection.js";
 import {
   toFrictionSignalsProjection,
   toSuspectedConditionProjection,
 } from "./eval-friction-projection.js";
 import { toExecutionProjection } from "./eval-execution-projection.js";
+import { toCodeGradingProjection } from "./eval-code-grading-projection.js";
+import {
+  accountSelectionsForRead,
+  accountSelectionsForStorage,
+  runAccountsSchema,
+  toRunAccountsProjection,
+} from "./eval-run-accounts.js";
 import {
   buildEvalRunDecisionSummaryResponse,
+  DECISION_SUMMARY_MAX_LIMIT,
   decisionSummaryPageIsComplete,
   parseDecisionSummaryLimit,
 } from "./eval-decision-summary-projection.js";
@@ -59,7 +88,6 @@ import {
   toRunCompareDto,
   type RunCompareBaseline,
 } from "./eval-compare-projection.js";
-import { ConvexHttpClient } from "convex/browser";
 import { isRequiredRole } from "@mcpjam/sdk/predicates";
 import { type RequestedModelSelection } from "@mcpjam/sdk";
 import {
@@ -104,6 +132,7 @@ import {
   type CountFieldNames,
 } from "./eval-case-vocabulary-2.js";
 import { createAuthorizedManager, callerContextFromHono } from "../web/auth.js";
+import { rethrowMockSignInRunRefusal } from "./mock-sign-in-refusal.js";
 import {
   readLaunchContext,
   type LaunchContext,
@@ -124,7 +153,7 @@ import {
   readIdempotencyKey,
 } from "../../utils/idempotency.js";
 import {
-  caseSourceSchema,
+  caseCreateSourceSchema,
   caseIntentSchema,
   caseIntentUpdateSchema,
   descriptionExperimentReportSchema,
@@ -134,7 +163,10 @@ import {
   evalStageAnalyticsSchema,
   evalSuiteFileCaseImportSchema,
   evalExecutionBudgetsSchema,
+  evalRunModeSchema,
   IMPORT_MAPPING_STATUSES,
+  inputAnswersSchema,
+  toolApprovalsSchema,
   isEvalVerdictPolicyV2,
   opaqueIdSchema,
   parseSuiteGatePolicyForAuthoring,
@@ -149,9 +181,23 @@ import type {
   SuiteGatePolicyV1,
   SuiteGateReportV1,
 } from "@mcpjam/sdk/contract";
-import { checkEvalHarnessStaticAdmission } from "../../services/evals/harness-admission.js";
+import { checkEvalHarnessStaticAdmission, harnessOfHostConfig } from "../../services/evals/harness-admission.js";
+import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
+import { shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
+import { isAppHarness } from "@mcpjam/sdk/host-config/internal";
+import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
+import { resumeSourceNotFoundError } from "../../services/evals/resume-refusal.js";
+import {
+  readResumeSource,
+  resumeKeyStartedRunId,
+} from "../../services/evals/resume-source.js";
+import {
+  keyedResumeReceipt,
+  readRunResumeFields,
+  resumeTargetFor,
+} from "./eval-resume.js";
 import {
   applyHostConformanceKnobs,
   applyHostParamMirroring,
@@ -164,9 +210,9 @@ import {
   hostClientCapabilities,
 } from "../../services/host-connection-pins.js";
 import {
-  TERMINAL_ITERATION_STATUSES,
-  TERMINAL_RUN_STATUSES,
-} from "../../services/evals/run-status.js";
+  isEvalIterationTerminalStatus,
+  isEvalRunTerminalStatus,
+} from "@mcpjam/sdk/contract";
 import { detachPreparedEvalRun } from "../../services/evals/detached-run.js";
 import {
   createEvalCasesInBatches,
@@ -181,6 +227,7 @@ import {
   prepareEvalRun,
   authorEvalSuite,
   createConvexClients,
+  evalLaunchWritesSuite,
   resolveServerIdsOrThrow,
   type PreparedEvalRun,
   type RunEvalsRequest,
@@ -228,13 +275,23 @@ import {
 import { logger } from "../../utils/logger.js";
 import { v1Error, v1PageJson, v1Resource } from "./envelope.js";
 import {
+  assertSuiteWritableViaApi,
+  declaredSuiteIdOf,
+  fileSyncArg,
+  fileSyncBodyShape,
+  isCiOwnedSuiteDoc,
+} from "./ci-owned-suite.js";
+import {
   translateConvexWriteError as translateConvexError,
   translateImportIneligibleError,
 } from "./convex-errors.js";
 import {
+  ConvexHttpStatusError,
   classifyConvexReadError,
   translateConvexReadError,
+  translateConvexStatusError,
 } from "./convex-read-errors.js";
+import { createConvexClient } from "./convex-client.js";
 import {
   requireConvexIdParam,
   requireConvexIdShape,
@@ -253,6 +310,13 @@ import {
 } from "@/shared/types";
 import { classifyModelIdProvider } from "@/shared/model-provider";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
+import {
+  failsOnToolError,
+  ownsToolCheck,
+  withToolCheck,
+  withFailOnToolError,
+} from "@/shared/tool-error-policy";
 import {
   judgeModelIdInputSchema,
   judgeModelIdSchema,
@@ -429,6 +493,7 @@ function withImplicitRenderAssertForSingleToolCall(
     return normalized;
   }
   const call = normalized[0]!;
+  if (call.approval === "deny") return normalized;
   return [
     call,
     {
@@ -667,6 +732,7 @@ const createEvalRunSchema = RunEvalsRequestSchema.omit({
     // Inline tests are optional on the public surface: a bare `suiteId`
     // rerun is the simplest possible call.
     tests: z.array(publicInlineTestSchema).max(MAX_V1_TESTS).default([]),
+    accounts: runAccountsSchema.optional(),
     hosts: z
       .array(
         z.object({
@@ -776,6 +842,8 @@ const createEvalSuiteSchema = z.strictObject({
           // query; `toolCalledWith` asserts are the expected tool calls; a
           // single model-free `toolCall` step is a render-check.
           steps: stepsSchema.min(1),
+          inputAnswers: inputAnswersSchema.optional(),
+          toolApprovals: toolApprovalsSchema.optional(),
           runs: z.number().int().min(1).max(10).optional(),
           model: z.string().optional(),
           provider: z.string().optional(),
@@ -783,6 +851,7 @@ const createEvalSuiteSchema = z.strictObject({
           isNegativeTest: z.boolean().optional(),
           scenario: z.string().optional(),
           intent: caseIntentSchema.optional(),
+          failOnToolError: z.boolean().optional(),
           advancedConfig: z
             .object({
               system: z.string().optional(),
@@ -798,6 +867,8 @@ const createEvalSuiteSchema = z.strictObject({
           predicates: casePredicatesSchema.optional(),
           suppressedSuiteStandardCheckIds:
             suppressedSuiteStandardCheckIdsSchema.optional(),
+          // Create only: carried past the run schema by index (see the route).
+          source: caseCreateSourceSchema.optional(),
           ...inlineTestAliasShape,
           ...inlineTestUnsupportedShape,
         })
@@ -836,6 +907,10 @@ const syncFileOwnedSuiteSchema = z
       .safeExtend({ model: judgeModelIdSchema.optional() })
       .nullable()
       .optional(),
+    // EFTW-90: `null` clears, as for `judge`.
+    codeEvaluators: codeEvaluatorsSchema.nullable().optional(),
+    scripts: suiteScriptsSchema.nullable().optional(),
+    grading: suiteGradingSchema.nullable().optional(),
     declaredSuiteId: opaqueIdSchema,
     name: z.string().trim().min(1).max(200),
     description: z.string().optional(),
@@ -947,6 +1022,8 @@ function normalizeCreateTestsToRunTests(
       runs,
       model,
       provider,
+      ...(test.inputAnswers !== undefined ? { inputAnswers: test.inputAnswers } : {}),
+      ...(test.toolApprovals !== undefined ? { toolApprovals: test.toolApprovals } : {}),
       expectedToolCalls: derived.expectedToolCalls ?? [],
       ...(test.expectedOutput !== undefined
         ? { expectedOutput: test.expectedOutput }
@@ -956,9 +1033,10 @@ function normalizeCreateTestsToRunTests(
         : {}),
       ...(test.scenario !== undefined ? { scenario: test.scenario } : {}),
       ...(test.intent !== undefined ? { intent: test.intent } : {}),
-      ...(test.advancedConfig !== undefined
-        ? { advancedConfig: test.advancedConfig }
-        : {}),
+      ...advancedConfigWithToolErrorSetting(
+        test.advancedConfig,
+        test.failOnToolError,
+      ),
       ...(test.matchOptions !== undefined
         ? { matchOptions: toInternalMatchOptions(test.matchOptions) }
         : {}),
@@ -979,6 +1057,21 @@ function normalizeCreateTestsToRunTests(
         : {}),
     };
   });
+}
+
+/**
+ * A suite-create item's `advancedConfig` with its top-level `failOnToolError`
+ * applied, which wins over the same key inside `advancedConfig`.
+ */
+function advancedConfigWithToolErrorSetting(
+  advancedConfig: Record<string, unknown> | undefined,
+  failOnToolError: boolean | undefined,
+): { advancedConfig?: Record<string, unknown> } {
+  const next =
+    failOnToolError === undefined
+      ? advancedConfig
+      : withFailOnToolError(advancedConfig, failOnToolError);
+  return next !== undefined ? { advancedConfig: next } : {};
 }
 
 // ── Model validation ─────────────────────────────────────────────────
@@ -1042,95 +1135,6 @@ export function assertInlineTestModelsValid(
   }
 }
 
-// ── Concurrency gate ─────────────────────────────────────────────────
-
-// Per-org cap on detached runs in THIS process. Railway runs a single
-// Inspector instance today; if that changes this becomes per-instance,
-// which is acceptable (the backend run/iteration quotas remain global).
-//
-// Exported for tests. A malformed env value (`Number("bad")` → NaN) must
-// fall back to the default rather than disabling the gate: every `>=`
-// comparison against NaN is false, which would admit unlimited runs.
-export function parseMaxConcurrentRuns(raw: string | undefined): number {
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 2;
-}
-const MAX_CONCURRENT_RUNS = parseMaxConcurrentRuns(
-  process.env.V1_MAX_CONCURRENT_EVAL_RUNS,
-);
-const activeRunsByOrg = new Map<string, number>();
-
-function orgConcurrencyKey(c: any): string {
-  const orgOrUser = c.get("mcpjamOrganizationId") ?? c.get("workosUserId");
-  if (orgOrUser) {
-    return orgOrUser;
-  }
-  // Only the API-key middleware sets WorkOS/org context; JWT callers would
-  // otherwise all share one "anonymous" bucket. Key them by a digest of the
-  // bearer instead — per-caller, without holding the raw token in the map.
-  const authHeader = c.req.header("authorization");
-  return authHeader
-    ? createHash("sha256").update(authHeader).digest("hex")
-    : "anonymous";
-}
-
-function tryAcquireRunSlot(key: string): boolean {
-  const active = activeRunsByOrg.get(key) ?? 0;
-  if (active >= MAX_CONCURRENT_RUNS) {
-    return false;
-  }
-  activeRunsByOrg.set(key, active + 1);
-  return true;
-}
-
-function releaseRunSlot(key: string): void {
-  const active = activeRunsByOrg.get(key) ?? 0;
-  if (active <= 1) {
-    activeRunsByOrg.delete(key);
-  } else {
-    activeRunsByOrg.set(key, active - 1);
-  }
-}
-
-/**
- * ONE slot for a whole fan-out, refcounted across its sibling runs.
- *
- * A grouped launch is one intent, so it costs one slot. Charging N would make
- * a 3-target fan-out unlaunchable under the default cap of 2; charging ZERO
- * would let a caller run unbounded work by wrapping it in a group. The slot is
- * held until the LAST sibling settles, so a group can never release it while it
- * still has runs in flight.
- *
- * `remaining` starts at the target count and every target decrements it EXACTLY
- * ONCE, through one of two paths: a target that reaches background execution
- * decrements in its `.finally`; a target whose launch throws before that never
- * gets a `.finally`, so the launch loop's catch decrements for it. Missing the
- * second path is how an all-failed group leaks its slot and bricks the
- * organization's quota until the process restarts.
- */
-interface RunGroupSlot {
-  key: string;
-  remaining: number;
-  released: boolean;
-}
-
-function tryAcquireRunGroupSlot(
-  key: string,
-  targetCount: number,
-): RunGroupSlot | null {
-  if (!tryAcquireRunSlot(key)) return null;
-  return { key, remaining: targetCount, released: false };
-}
-
-/** Drop one reference; release the org slot when the last one goes. */
-function releaseRunGroupSlotRef(slot: RunGroupSlot): void {
-  if (slot.released) return;
-  slot.remaining -= 1;
-  if (slot.remaining > 0) return;
-  slot.released = true;
-  releaseRunSlot(slot.key);
-}
-
 /**
  * Upper bound on a single fan-out. Deliberately the same number as a suite's
  * environment cap: the attachments ARE the targets, so a larger bound could
@@ -1139,28 +1143,18 @@ function releaseRunGroupSlotRef(slot: RunGroupSlot): void {
  */
 export const MAX_RUN_GROUP_TARGETS = 10;
 
-// ── Convex read client ───────────────────────────────────────────────
-
-function createConvexReadClient(convexAuthToken: string): ConvexHttpClient {
-  const convexUrl = process.env.CONVEX_URL;
-  if (!convexUrl) {
-    throw new WebRouteError(
-      500,
-      ErrorCode.INTERNAL_ERROR,
-      "Server missing CONVEX_URL configuration",
-    );
-  }
-  const client = new ConvexHttpClient(convexUrl);
-  client.setAuth(convexAuthToken);
-  return client;
-}
-
 /**
  * Convex throws generic Errors from queries; the common authorization
  * failures ("not found", "unauthorized", "Not a member") all mean the same
  * thing to a v1 caller: this run/suite is not visible to you.
+ *
+ * Never a `ConvexHttpStatusError`: that answer came from Convex's HTTP layer
+ * before the function ran, so it cannot be a refusal, and its body ("401
+ * Unauthorized", "404 Not Found") would otherwise read as one. The read
+ * translator answers it from its status instead.
  */
 function isConvexNotVisibleError(error: unknown): boolean {
+  if (error instanceof ConvexHttpStatusError) return false;
   const message = error instanceof Error ? error.message : String(error);
   return /not found|unauthorized|not a member/i.test(message);
 }
@@ -1187,6 +1181,16 @@ function scopedEvalReadOptions(
     redactedIsRefusal: phase === "preflight",
   } as const;
 }
+
+/**
+ * For a catch that answers through the write translator or rethrows: a
+ * status error there still reads by its status. See
+ * `translateConvexStatusError`.
+ */
+const EVAL_RUN_STATUS_READ = {
+  scope: "v1.evals",
+  notFoundMessage: "Eval run not found",
+} as const;
 
 /**
  * Every id parameter on this surface is a Convex document id, so each one is
@@ -1279,7 +1283,7 @@ async function readSuiteInProject(
   });
   let suite: SuiteDoc | null;
   try {
-    suite = await createConvexReadClient(convexAuthToken).query(
+    suite = await createConvexClient(convexAuthToken).query(
       "testSuites:getTestSuite" as any,
       { suiteId },
     );
@@ -1314,7 +1318,7 @@ async function describeAttachedEnvironments(
   let rows: Array<Record<string, unknown>> = [];
   try {
     rows =
-      ((await createConvexReadClient(convexAuthToken).query(
+      ((await createConvexClient(convexAuthToken).query(
         "projectEnvironments:listEnvironments" as any,
         { projectId, includeArchived: true },
       )) as Array<Record<string, unknown>> | null) ?? [];
@@ -1377,7 +1381,7 @@ async function assertEphemeralEnvironmentLaunchable(
     notFoundMessage: "Environment not found",
   });
   requireProjectIdShape(projectId);
-  const convex = createConvexReadClient(convexAuthToken);
+  const convex = createConvexClient(convexAuthToken);
   let row: {
     environmentId?: string;
     projectId?: string;
@@ -1568,7 +1572,7 @@ export async function fetchSuiteRunServerSelection(
       notFoundMessage: "Host not found",
     });
   }
-  const convex = createConvexReadClient(convexAuthToken);
+  const convex = createConvexClient(convexAuthToken);
   let selection: {
     serverIds?: unknown;
     serverNames?: unknown;
@@ -1623,8 +1627,52 @@ export async function fetchSuiteRunServerSelection(
 
 // ── DTO mapping ──────────────────────────────────────────────────────
 
-type RunDoc = Record<string, any>;
+export type RunDoc = Record<string, any>;
 type IterationDoc = Record<string, any>;
+
+/** A run in the path's project, read with the caller's token. */
+async function readSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  runId: string,
+): Promise<RunDoc> {
+  let sourceRun: RunDoc | null;
+  try {
+    sourceRun = await createConvexClient(convexAuthToken).query(
+      "testSuites:getTestSuiteRun" as any,
+      { runId },
+    );
+  } catch (error) {
+    throw translateConvexReadError(
+      error,
+      scopedEvalReadOptions("Eval run not found"),
+    );
+  }
+  requireProjectMatch(sourceRun, projectId, "Eval run");
+  return sourceRun!;
+}
+
+/**
+ * The run a resume names, read like any source run but answered with the
+ * backend's non-disclosing `RESUME_SOURCE_NOT_FOUND` when it is missing, not
+ * the caller's, or from another suite.
+ */
+async function readResumeSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  suiteId: string,
+  runId: string,
+): Promise<RunDoc> {
+  const sourceRun = await readSourceRun(convexAuthToken, projectId, runId).catch(
+    (error: unknown) => {
+      throw error instanceof WebRouteError && error.status === 404
+        ? resumeSourceNotFoundError()
+        : error;
+    },
+  );
+  if (String(sourceRun.suiteId) !== suiteId) throw resumeSourceNotFoundError();
+  return sourceRun;
+}
 
 /**
  * Which project environment a run actually executed against, read from the
@@ -1785,6 +1833,12 @@ function toRunJudgesDto(run: RunDoc) {
   };
 }
 
+/** The validated `creditRecovery` field for a run DTO, or nothing. */
+function creditRecoveryProjection(value: unknown) {
+  const recovery = parseCreditRecovery(value);
+  return recovery ? { creditRecovery: recovery } : {};
+}
+
 /**
  * NO RUN-LEVEL `cost` BLOCK HERE, deliberately.
  *
@@ -1843,6 +1897,9 @@ function toRunDto(run: RunDoc) {
           },
         }
       : {}),
+    // Which account the run used on each server, as the API key's owner may
+    // see it. Omitted when the run recorded none. See `toRunAccountsProjection`.
+    ...toRunAccountsProjection(run.accountsAtRun),
     notes: run.notes ?? null,
     environment: toRunEnvironmentDto(run),
     ...(run.client
@@ -1873,6 +1930,10 @@ function toRunDto(run: RunDoc) {
     ...(run.rerunScope === "failed_cases"
       ? { rerunScope: run.rerunScope as "failed_cases" }
       : {}),
+    // The recovery a credit stop recorded on the run, so a reader gets the step
+    // without walking iterations. Re-parsed, not forwarded raw: a stored value
+    // that is malformed or carries an off-origin URL is dropped, never emitted.
+    ...creditRecoveryProjection(run.creditRecovery),
     ...(typeof run.effectiveModelId === "string"
       ? { effectiveModelId: run.effectiveModelId }
       : {}),
@@ -2062,10 +2123,19 @@ function toIterationDto(
   // with the trial, so its duration is measurable (a setup failure has a real
   // elapsed time) and withholding it would report `durationMs: null` for the
   // one class of failure an operator is trying to time.
-  const isTerminal = TERMINAL_ITERATION_STATUSES.has(iteration.status);
+  const isTerminal = isEvalIterationTerminalStatus(iteration.status);
   const durationMs =
     isTerminal && startedAt !== null && typeof iteration.updatedAt === "number"
-      ? Math.max(iteration.updatedAt - startedAt, 0)
+      ? Math.max(
+          iterationFinishedAt({
+            finishedAt:
+              typeof iteration.finishedAt === "number"
+                ? iteration.finishedAt
+                : undefined,
+            updatedAt: iteration.updatedAt,
+          }) - startedAt,
+          0,
+        )
       : null;
   return {
     id: String(iteration._id),
@@ -2100,7 +2170,7 @@ function toIterationDto(
     // OUR infrastructure failed this trial (a provider outage, a sandbox, an
     // account limit). It measured nothing about the server, and every score
     // excludes it. OMITTED on every trial without one.
-    ...toInfraErrorProjection(iteration.infraError),
+    ...toInfraErrorProjection(iteration.infraError, iteration.metadata),
     ...toScoreProjection(iteration.metadata, vocabulary),
     ...toStageProjection(iteration.metadata),
     // Observable patterns in this trial's tool calls — a report beside the
@@ -2115,6 +2185,10 @@ function toIterationDto(
     // the contract crosses this boundary. OMITTED on rows written before the
     // record existed (and on a malformed one) — "not recorded", never a guess.
     ...toExecutionProjection(iteration.execution),
+    ...toCodeGradingProjection(iteration.metadata),
+    // Where this iteration stands with the goal judge, as the platform
+    // decides it. The run's `judges.goalCompletion` is the grading job's.
+    ...toGoalJudgeResultProjection(iteration.judges),
   };
 }
 
@@ -2150,7 +2224,7 @@ function toStepResultDto(step: EvalStepReplay) {
     stepId: step.stepId,
     stepIndex: step.stepIndex,
     kind: step.kind,
-    status: step.status,
+    status: step.status === "not_applicable" ? "skipped" : step.status,
     reason: step.reason ?? null,
     ...(evidence && Object.keys(evidence).length > 0 ? { evidence } : {}),
   };
@@ -2285,9 +2359,15 @@ function toPublicCaseImportClaim(
   };
 }
 
-function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
+function toCaseDto(
+  testCase: CaseDoc,
+  vocabulary: EvalVocabulary,
+  suite: SuiteDoc | null,
+) {
   const importClaim = toPublicCaseImportClaim(testCase.import);
+  const accounts = accountSelectionsForRead(testCase.accounts);
   return {
+    ...(accounts ? { accounts } : {}),
     id: String(testCase._id),
     // The EFFECTIVE declared identity — what the case answers to in a suite
     // file, an import, or a CLI argument — so a caller can read back the id it
@@ -2380,6 +2460,16 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
       : {}),
     ...(testCase.source ? { source: testCase.source } : {}),
     ...(importClaim ? { import: importClaim } : {}),
+    ...(Array.isArray(testCase.inputAnswers)
+      ? { inputAnswers: testCase.inputAnswers }
+      : {}),
+    ...(Array.isArray(testCase.toolApprovals)
+      ? { toolApprovals: testCase.toolApprovals }
+      : {}),
+    failOnToolError:
+      suite?.defaultAcceptancePolicy === "expectedOutcome"
+        ? ownsToolCheck(testCase.predicates)
+        : failsOnToolError(testCase.advancedConfig),
     createdAt: testCase.createdAt ?? null,
     updatedAt: testCase.updatedAt ?? null,
   };
@@ -2387,7 +2477,12 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
 
 // ── Suite-detail DTO ─────────────────────────────────────────────────
 
-type SuiteDoc = Record<string, any>;
+export type SuiteDoc = Record<string, any>;
+const suiteForCase = makeFunctionReference<
+  "query",
+  { suiteId: string },
+  SuiteDoc | null
+>("testSuites:getTestSuite");
 
 /**
  * Judge slots a suite can store that this API does not write. A PATCH carries
@@ -2395,27 +2490,6 @@ type SuiteDoc = Record<string, any>;
  * reads to the platform as a deliberate clear of another judge.
  */
 const PUBLIC_UNWRITABLE_JUDGE_SLOTS = ["groundedness", "rubricChecks"] as const;
-
-/**
- * Whether the platform will refuse configuration writes to this suite.
- *
- * MIRRORS the backend's `isCiOwnedSuite`, deliberately and with the same two
- * clauses — a committed suite file's `declaredSuiteId`, or `source: 'sdk'` from
- * ingest. This copy is DESCRIPTIVE ONLY: Convex is the guard, and no route here
- * refuses anything on the strength of this predicate. Its whole job is to let
- * the DTO say so before the caller finds out from a 409.
- *
- * NOT `lastSdkRunAt`. CI reporting a result into a UI-authored suite does not
- * make that suite CI-owned, and saying otherwise here would advertise a lock
- * the platform does not apply.
- */
-function isCiOwnedSuiteDoc(suite: SuiteDoc): boolean {
-  const declared = suite.declaredSuiteId;
-  return (
-    (typeof declared === "string" && declared.length > 0) ||
-    suite.source === "sdk"
-  );
-}
 
 function toSuiteDetailDto(
   suite: SuiteDoc,
@@ -2425,7 +2499,9 @@ function toSuiteDetailDto(
 ) {
   const goal =
     suite.judgePolicy?.effective ?? suite.judgeConfig?.goalCompletion;
+  const accounts = accountSelectionsForRead(suite.accounts);
   return {
+    ...(accounts ? { accounts } : {}),
     id: String(suite._id),
     ...(typeof suite.declaredSuiteId === "string"
       ? { declaredId: suite.declaredSuiteId }
@@ -2439,10 +2515,12 @@ function toSuiteDetailDto(
      * without the whole answer the first sign that a suite is read-only was a
      * 409 on a write the caller had no way to know would be refused.
      *
-     * A CI-owned suite still RUNS from here. What it refuses is configuration:
-     * name, settings, environments, schedule, models, skills, host config and
-     * cases. Send `declaredSuiteId` to write as the file, or duplicate the
-     * suite for an editable copy.
+     * A CI-owned suite still RUNS from here as configured; a launch that would
+     * write it is refused (`evalLaunchWritesSuite`). What it refuses is
+     * configuration: name, settings, environments, schedule, models, skills,
+     * host config and cases. Its suite file writes as itself by sending
+     * `declaredSuiteId` on the routes that take it; an SDK-created suite has
+     * no file. Either can be duplicated in the app for an editable copy.
      */
     managedBy: isCiOwnedSuiteDoc(suite) ? "ci" : "app",
     name: suite.name ?? null,
@@ -2648,6 +2726,10 @@ function toSuiteDetailDto(
       // Live quality-gate policy. `null` when the suite has none — that is
       // `not_configured` at evaluate time, not an absent feature.
       qualityGate: toQualityGateDto(suite.gatePolicy),
+      // EFTW-90, as stored (the platform normalized them on write).
+      codeEvaluators: suite.codeEvaluators ?? [],
+      scripts: suite.scripts ?? null,
+      grading: suite.grading ?? null,
     },
     schedule: {
       enabled: suite.schedule?.enabled === true,
@@ -2709,6 +2791,7 @@ function hostConfigDtoToInput(dto: any): Record<string, unknown> {
     clientCapabilities: dto.clientCapabilities,
     hostContext: dto.hostContext,
     ...opt("progressiveToolDiscovery"),
+    ...opt("runUnloadedToolCalls"),
     ...opt("requireNativeToolDiscovery"),
     ...opt("respectToolVisibility"),
     ...opt("modelVisibleMcpToolResults"),
@@ -3063,6 +3146,19 @@ const publicCaseBodyShape = {
     })
     .nullable()
     .optional(),
+  /**
+   * What the run answers when a server asks a question mid-run. The SDK's own
+   * schema, so a suite file and this route accept the same replies. `null`
+   * clears them on PATCH; omitted leaves them; create ignores `null`.
+   */
+  inputAnswers: inputAnswersSchema.nullable().optional(),
+  /** What the run decides when the model calls a tool that needs approval. Same null rules as `inputAnswers`. */
+  toolApprovals: toolApprovalsSchema.nullable().optional(),
+  /**
+   * Whether a tool call that returns an error fails the case. On unless set
+   * to `false`; stored as `advancedConfig.failOnToolError`. Omitted leaves it.
+   */
+  failOnToolError: z.boolean().optional(),
 } as const;
 
 /**
@@ -3082,62 +3178,6 @@ const publicCaseBodyShape = {
  * that carries one is a 400, never a silently-stripped field.
  */
 const publicCaseImportSchema = evalSuiteFileCaseImportSchema;
-
-/**
- * The suite-file sync marker, on every write route a `mcpjam cloud eval run
- * --file` sync makes.
- *
- * A CI-owned suite (one with a `declaredSuiteId`, or created by SDK ingest) is
- * read-only from the app AND from this API — the platform refuses the write.
- * The file's own sync is the exception, and this is how it says so: by naming
- * the declared id, which only something holding the file can know. The platform
- * allows the write iff the id is the suite's own.
- *
- * NOT A CAPABILITY, and no route-level check. Naming an id you do not own gets
- * you nothing, and the guard is Convex's — a second copy of the ownership rule
- * here would be a copy that can disagree with the one that decides.
- *
- * ============================================================================
- * IT RIDES THE QUERY STRING, NOT THE BODY
- * ============================================================================
- *
- * Every body on these routes is `.strict()`, here and on every Inspector that
- * predates this change. A strict object REFUSES an unknown key, so a body field
- * is a 400 against an older deployment — the same reason the launcher rides a
- * header rather than the run-launch body.
- *
- * That matters far more here than it does for the launcher. A dropped launcher
- * costs a badge; a rejected `--file` sync costs the CLI's whole CI command,
- * against any self-hosted Inspector the user has not upgraded in lockstep with
- * their `@mcpjam/cli`. And the CLI sends this on EVERY file-sync write, so the
- * break would not be occasional. A query parameter is read by the deployments
- * that know it and ignored by the ones that do not, which is exactly the
- * degradation this needs: an Inspector with no lock has nothing to make an
- * exception to.
- *
- * The body shape below is kept so this server accepts either spelling. Nothing
- * has shipped sending the body form, but a route that refuses a marker it
- * understands would be its own compatibility break.
- */
-const fileSyncBodyShape = {
-  declaredSuiteId: z.string().min(1).max(128).optional(),
-} as const;
-
-/**
- * The `fileSync` mutation argument, or nothing.
- *
- * Nothing, rather than `fileSync: undefined`: a platform deployment that
- * predates the CI-owned lock does not know this argument and rejects the whole
- * call for an unknown field, so sending it unconditionally would break every
- * suite edit against an older backend.
- */
-function fileSyncArg(declaredSuiteId: string | undefined | null): {
-  fileSync?: { declaredSuiteId: string };
-} {
-  const trimmed =
-    typeof declaredSuiteId === "string" ? declaredSuiteId.trim() : "";
-  return trimmed.length > 0 ? { fileSync: { declaredSuiteId: trimmed } } : {};
-}
 
 /**
  * The vocabulary-2 case body: the same fields, with the legacy floor spelled
@@ -3166,11 +3206,13 @@ const createCaseExtras = {
   kind: z.enum(["capability", "regression"]).optional(),
   /** The converter's claim for this case. See {@link publicCaseImportSchema}. */
   import: publicCaseImportSchema.optional(),
-  source: caseSourceSchema.optional(),
+  /** A Markdown authoring source, or the session the case was compiled from. */
+  source: caseCreateSourceSchema.optional(),
 } as const;
 
 /** What a PATCH adds to the case body, in either vocabulary. */
 const updateCaseExtras = {
+  accounts: runAccountsSchema.nullable().optional(),
   ...fileSyncBodyShape,
   /**
    * The converter's CLAIM about this case, or `null` to remove one.
@@ -3309,11 +3351,16 @@ function parseCreateCasesBatchBody(
  * policy role), then the field spellings are renamed on top — one pipeline,
  * in that order. `vocabularyOf` has already appended `Vary`.
  */
-function caseResource(c: Context, doc: CaseDoc, status = 200) {
+function caseResource(
+  c: Context,
+  doc: CaseDoc,
+  suite: SuiteDoc | null,
+  status = 200,
+) {
   const vocabulary = vocabularyOf(c);
   return v1Resource(
     c,
-    projectCaseDto(toCaseDto(doc, vocabulary), vocabulary),
+    projectCaseDto(toCaseDto(doc, vocabulary, suite), vocabulary),
     status,
   );
 }
@@ -3441,6 +3488,10 @@ const suiteSettingsShape = {
   // capability advertises it. See the top-level refine for the required
   // revision precondition and reason.
   qualityGate: z.union([suiteGatePolicySchema, z.null()]).optional(),
+  // EFTW-90. `null` clears; an omitted field is left alone.
+  codeEvaluators: codeEvaluatorsSchema.nullable().optional(),
+  scripts: suiteScriptsSchema.nullable().optional(),
+  grading: suiteGradingSchema.nullable().optional(),
 } as const;
 
 /**
@@ -3498,6 +3549,7 @@ const suiteSettingsSchemaV2 = z
  * here. Nothing else should import it — the route is the only writer.
  */
 const updateSuiteShape = {
+  accounts: runAccountsSchema.nullable().optional(),
   ...fileSyncBodyShape,
   name: z.string().min(1).optional(),
   description: z.string().optional(),
@@ -3851,6 +3903,10 @@ function buildCaseMutationArgs(
     existingModels?: unknown;
     /** The persisted case's probeConfig, to merge a partial renderCheck PATCH onto. */
     existingProbeConfig?: any;
+    /** The persisted case's advancedConfig, so a PATCH keeps its other settings. */
+    existingAdvancedConfig?: Record<string, unknown>;
+    suite: SuiteDoc | null;
+    existingChecks?: z.infer<typeof casePredicatesSchema>;
     /**
      * What the request negotiated. Defaults to 1 — today's contract — so a
      * caller that forgets to thread it gets the conservative behaviour rather
@@ -3890,8 +3946,8 @@ function buildCaseMutationArgs(
         : { goalCompletion: body.judge };
 
   // The case body is the `steps` contract. Project it onto the internal case
-  // fields. The derived kind (render-check ⇔ a single model-free `toolCall`
-  // step) is IMMUTABLE after create — updateTestCase doesn't accept caseType,
+  // fields. The derived model-free or prompt kind is immutable after
+  // create — updateTestCase doesn't accept caseType,
   // so reject a real change on update and never forward caseType there.
   if (body.steps !== undefined) {
     const steps = normalizeStepRolesForVocabulary(
@@ -3901,9 +3957,8 @@ function buildCaseMutationArgs(
     ) as TestStep[];
     args.steps = steps;
     const derived = stepsToInternalCaseFields(steps);
-    isModelFreeStepsCase = derived.caseType === "widget_probe";
-    const derivedKind =
-      derived.caseType === "widget_probe" ? "render-check" : "prompt";
+    isModelFreeStepsCase = isModelFree(steps);
+    const derivedKind = isModelFreeStepsCase ? "render-check" : "prompt";
     // Recognize the persisted kind from EITHER the legacy `caseType` OR the
     // shape of the stored `steps` (a model-free case is render-check), so
     // step-native render-checks without a `caseType` aren't misread as prompt.
@@ -3956,6 +4011,17 @@ function buildCaseMutationArgs(
           : mergeMatchOptions(opts.existingMatchOptions, body.matchOptions);
   if (body.suppressedSuiteStandardCheckIds !== undefined)
     args.suppressedSuiteStandardCheckIds = body.suppressedSuiteStandardCheckIds;
+  // The backend's create item takes the list or nothing; only update clears.
+  if (
+    body.inputAnswers !== undefined &&
+    !(opts.forCreate && body.inputAnswers === null)
+  )
+    args.inputAnswers = body.inputAnswers;
+  if (
+    body.toolApprovals !== undefined &&
+    !(opts.forCreate && body.toolApprovals === null)
+  )
+    args.toolApprovals = body.toolApprovals;
   if (body.checks !== undefined && !(opts.forCreate && body.checks === null))
     args.predicates =
       body.checks === null
@@ -3985,6 +4051,32 @@ function buildCaseMutationArgs(
   // `undefined` is the only "leave it alone", exactly as the mutation reads it.
   if (body.import !== undefined) args.import = body.import;
   if (opts.forCreate && body.source !== undefined) args.source = body.source;
+  if (
+    body.failOnToolError !== undefined &&
+    opts.suite?.defaultAcceptancePolicy === "expectedOutcome"
+  ) {
+    let checks = opts.existingChecks;
+    if (body.checks !== undefined) {
+      const parsed = casePredicatesSchema.nullish().safeParse(args.predicates);
+      if (!parsed.success) {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          "Invalid checks: " + parsed.error.issues[0].message,
+        );
+      }
+      checks = parsed.data ?? undefined;
+    }
+    const updated = withToolCheck(checks, body.failOnToolError);
+    if (updated !== checks) args.predicates = updated;
+  } else if (body.failOnToolError !== undefined) {
+    // An update that leaves nothing sends `{}`: an absent advancedConfig
+    // reads as "leave it", which would keep a stored `false`.
+    args.advancedConfig =
+      withFailOnToolError(opts.existingAdvancedConfig, body.failOnToolError) ??
+      (opts.forCreate ? undefined : {});
+    if (args.advancedConfig === undefined) delete args.advancedConfig;
+  }
 
   return args;
 }
@@ -4079,6 +4171,14 @@ function translateConvexWriteError(
       `This MCPJam deployment does not serve ${feature}.`,
     );
   }
+  // A failure Convex's HTTP layer answered before the mutation ran reads by
+  // its status: the shared translator below reads an expired token's
+  // "Unauthorized" as a refusal (404) and a proxy's 500 as our own.
+  const statusError = translateConvexStatusError(error, {
+    scope: "v1.evals",
+    notFoundMessage: "Resource not found",
+  });
+  if (statusError) return statusError;
   const data = (error as { data?: unknown } | null | undefined)?.data;
   if (data && typeof data === "object" && !Array.isArray(data)) {
     const code = (data as { code?: unknown }).code;
@@ -4153,7 +4253,7 @@ function translateConvexWriteError(
  * be able to echo what it just set without a second read.
  */
 async function resolveComputerEnvironment(
-  readClient: ReturnType<typeof createConvexReadClient>,
+  readClient: ReturnType<typeof createConvexClient>,
   projectId: string,
   selector: string,
 ): Promise<{ id: string; name: string }> {
@@ -4284,6 +4384,7 @@ async function resolveHostAttachments(
 
 /** What a successful launch produced, in the shape both 202 receipts echo. */
 interface LaunchedEvalRun {
+  roundNumber?: number;
   runId: string;
   suiteId: string;
   /**
@@ -4311,19 +4412,14 @@ interface LaunchedEvalRun {
  * exactly the kind of duplicate that drifts silently — one route gains a
  * cleanup path the other never learns about, and the symptom is a stranded
  * `running` row nobody can explain.
- *
- * `onSettled` fires EXACTLY ONCE, when the detached execution finishes. It does
- * NOT fire when this function throws: a synchronous launch failure never
- * reaches background execution, so its caller owns that accounting. That split
- * is the whole reason release is a callback here rather than done inline — a
- * group holds one slot across N siblings and must release it only after the
- * last of them settles, however each of them ended.
  */
 async function launchEvalRun(params: {
+  stopRenewal?: () => void;
+  experiment?: RoundLaunch;
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
-  convexAuthToken: string;
+  convexAuthToken: RunBearer;
   /**
    * The vocabulary this request negotiated. Inline tests reach storage from
    * here, so they answer to the same refusal the case routes apply — without
@@ -4334,9 +4430,15 @@ async function launchEvalRun(params: {
   body: Record<string, unknown> & {
     tests: PublicInlineTest[];
     suiteId?: string;
+    caseIds?: string[];
+    resumeFromRunId?: string;
+    idempotencyKey?: string;
+    accounts?: z.infer<typeof runAccountsSchema>;
     matchOptionsOverride?: MatchOptionsInput;
   };
   suiteRerun: boolean;
+  resumeServerOverride?: boolean;
+  accountSource?: { runId?: string; caseIds?: string[] };
   environmentId: string | undefined;
   environmentLaunch: ResolvedEnvironmentForLaunch | undefined;
   serverIds: string[];
@@ -4361,7 +4463,6 @@ async function launchEvalRun(params: {
    * `utils/launch-context.ts`.
    */
   launchContext?: LaunchContext;
-  onSettled: () => void;
 }): Promise<LaunchedEvalRun> {
   const {
     projectId,
@@ -4372,8 +4473,12 @@ async function launchEvalRun(params: {
     environmentLaunch,
     serverIds,
     serverNames,
-    onSettled,
   } = params;
+
+  const reference = params.experiment?.journeyReference;
+  if (reference && (!HOSTED_MODE || serverIds.length !== 1 || serverIds[0] !== params.experiment?.request.mockServerId)) {
+    throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "Use the hosted Journey reference mock as the only round server.");
+  }
 
   // Manual connection lifecycle (mirrors the web stream-test-case route):
   // the manager must outlive this request — it is the background task's MCP
@@ -4381,6 +4486,7 @@ async function launchEvalRun(params: {
   // Connect AS the run's host. The v1 body carries no pins of its own (there
   // is no browser to send them), so everything here comes from the host the
   // dry run already resolved for this target.
+  if (params.experiment?.request.liveSkillsEnabled) checkSkillRunner(params.hostConfig);
   const hostPins = params.hostConfig
     ? buildHostConnectionPins(params.hostConfig, WEB_CALL_TIMEOUT_MS)
     : undefined;
@@ -4400,7 +4506,36 @@ async function launchEvalRun(params: {
         conformanceKnobsFromMcpProfile(params.hostConfig.mcpProfile),
       )
     : undefined;
-  const { manager } = await createAuthorizedManager(
+  if (body.accounts && !body.suiteId) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Save the suite before selecting run accounts.");
+  }
+  const { convexClient } = createConvexClients(convexAuthToken);
+  const resume = body.resumeFromRunId && body.suiteId
+    ? await readResumeSource(convexClient, {
+        runId: body.resumeFromRunId,
+        suiteId: body.suiteId,
+        idempotencyKey: body.idempotencyKey,
+      })
+    : undefined;
+  const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds ?? resume?.caseIds;
+  // Only inherited choices follow a changed target. Explicit choices must
+  // reach the planner unchanged so it can reject an out-of-scope server.
+  const inherited = resume?.runAccounts?.filter(({ serverId }) => serverIds.includes(serverId));
+  const runAccounts = body.accounts?.length
+    ? accountSelectionsForStorage(body.accounts) ?? undefined
+    : !params.accountSource?.runId && inherited?.length ? inherited : undefined;
+  const plan = body.suiteId
+    ? await loadEvalRunAccountPlan(convexClient, {
+        suiteId: body.suiteId,
+        ...(accountCaseIds?.length ? { caseIds: accountCaseIds } : {}),
+        ...(params.accountSource?.runId ? { sourceRunId: params.accountSource.runId } : {}),
+        serverIds,
+        ...(runAccounts ? { runAccounts } : {}),
+      })
+    : null;
+  const round = params.experiment;
+  const mockPin = round && resolveRoundTarget(round.request).mockPin;
+  const connect = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
     params.callerContext,
     convexAuthToken,
     projectId,
@@ -4409,7 +4544,13 @@ async function launchEvalRun(params: {
     undefined,
     params.hostConfig ? hostClientCapabilities(params.hostConfig) : undefined,
     {
+      // Eval setup has no iteration sandbox and cannot reserve a personal Computer.
+      pluginComputerRuntime: false,
+      ...(connectionIdSets ? { connectionIdSets } : {}),
       serverNames,
+      ...(mockPin && { mockPin }),
+      ...(reference && { journeyReferenceBase: reference }),
+      ...(params.experiment?.request.liveSkillsEnabled ? { advertiseSkillsExtension: true } : {}),
       // The issuer makes per-server XAA servers mint instead of failing with
       // 'Missing XAA issuer'. The enterprise policy now comes from the run's
       // own host, like every other launcher's.
@@ -4428,12 +4569,37 @@ async function launchEvalRun(params: {
         ? { requestTimeoutByServerId: hostPins.requestTimeoutByServerId }
         : {}),
     },
-  );
+    // A mock with sign-in refuses here, before the backend's own run refusal.
+  ).catch(rethrowMockSignInRunRefusal).then(async connection => {
+    if (params.experiment?.request.liveSkillsEnabled) {
+      await checkSkillConnection(connection.manager, params.experiment.request.mockServerId);
+    }
+    return connection;
+  });
+  const open = async (sets?: ConnectionIdSets) => {
+    const connection = await connect(sets);
+    if (round) {
+      try {
+        await verifyRoundTarget(round.request, connection.manager);
+      } catch (error) {
+        await connection.manager.disconnectAllServers();
+        throw error;
+      }
+    }
+    return connection;
+  };
+  const connectionIdSets = await loadSuiteConnectionIdSets(convexClient, { suiteId: body.suiteId, serverIds });
+  const groups = plan
+    ? await openEvalAccountGroups(plan, async (sets) => (await open(sets)).manager, connectionIdSets)
+    : undefined;
+  const manager = groups?.first ?? (await open(connectionIdSets)).manager;
+  const close = () => groups ? groups.close() : manager.disconnectAllServers();
 
   let prepared: PreparedEvalRun;
   try {
     prepared = await prepareEvalRun(manager, {
       ...(body as any),
+      ...(params.resumeServerOverride ? { resumeServerOverride: true } : {}),
       // Public → internal match-option vocabulary, resolved at the boundary so
       // nothing downstream learns there were ever two.
       ...(body.matchOptionsOverride !== undefined
@@ -4463,6 +4629,9 @@ async function launchEvalRun(params: {
       // re-select the same environment unpinned.
       environmentId,
       projectId,
+      ...(groups && plan ? {
+        evalAccounts: { plan, requested: runAccounts, managerForCase: groups.forCase },
+      } : {}),
       suiteRerun,
       convexAuthToken,
       // STAMPED, and deliberately unchanged. Everything that reaches this
@@ -4474,27 +4643,38 @@ async function launchEvalRun(params: {
       // the shared path resolve again — the run must be pinned to the
       // revision whose servers the manager just connected.
       ...(environmentLaunch ? { resolvedEnvironment: environmentLaunch } : {}),
+    }, round && {
+      ...round,
+      verifyFresh: async (confirm) => {
+        // Confirmation verifies the fresh catalog and installs its own guard.
+        const fresh = await connect(connectionIdSets);
+        try {
+          await confirm(fresh.manager);
+        } finally {
+          await fresh.manager.disconnectAllServers();
+        }
+      },
     });
   } catch (error) {
-    await manager.disconnectAllServers().catch(() => {});
+    await close();
     throw error;
   }
 
   // Detach: the runner owns terminal run status. A replay of a finished run
-  // executes nothing (see `detachPreparedEvalRun`), and the slot and the
-  // manager are settled either way.
+  // executes nothing, but still closes the manager.
   detachPreparedEvalRun({
     prepared,
     convexAuthToken,
     logPrefix: "[v1 evals]",
     logContext: { projectId },
     cleanup: () => {
-      onSettled();
-      return manager.disconnectAllServers();
+      params.stopRenewal?.();
+      return close();
     },
   });
 
   return {
+    roundNumber: prepared.recorder?.experiment?.number,
     runId: prepared.runId,
     suiteId: prepared.suiteId,
     // `running` for a launch or a replay still in flight; a replay of a
@@ -4544,6 +4724,8 @@ async function resolveLaunchServers(params: {
   requestedServerNames: string[] | undefined;
   ephemeralEnvironment?: boolean;
 }): Promise<{
+  /** The suite the selection read, for callers that check more than scope. */
+  suite: SuiteDoc | undefined;
   environmentId: string | undefined;
   environmentLaunch: ResolvedEnvironmentForLaunch | undefined;
   serverIds: string[];
@@ -4559,16 +4741,19 @@ async function resolveLaunchServers(params: {
   // `selectSuiteEnvironmentId` for the full rule. Inline-only runs (no suiteId)
   // have no attachments to consult, and the schema already forbids
   // `environmentId` without a `suiteId`.
-  const environmentId = suiteId
+  const suite = suiteId
+    ? await readSuiteInProject(
+        convexAuthToken,
+        projectId,
+        suiteId,
+        params.suiteReadPhase,
+      )
+    : undefined;
+  const environmentId = suite
     ? await selectSuiteEnvironmentId({
         convexAuthToken,
         projectId,
-        suite: await readSuiteInProject(
-          convexAuthToken,
-          projectId,
-          suiteId,
-          params.suiteReadPhase,
-        ),
+        suite,
         requestedEnvironmentId: params.requestedEnvironmentId,
         hasServerOverride: params.requestedServerIds.length > 0,
         serverField: "serverIds",
@@ -4589,7 +4774,7 @@ async function resolveLaunchServers(params: {
   let serverIds = params.requestedServerIds;
   let serverNames = params.requestedServerNames;
   if (environmentId) {
-    const convex = createConvexReadClient(convexAuthToken);
+    const convex = createConvexClient(convexAuthToken);
     try {
       environmentLaunch = await resolveEnvironmentForLaunch(convex, {
         serverSource: EVAL_LAUNCH_SERVER_SOURCE,
@@ -4615,7 +4800,7 @@ async function resolveLaunchServers(params: {
     serverNames = selection.serverNames;
   }
 
-  return { environmentId, environmentLaunch, serverIds, serverNames };
+  return { suite, environmentId, environmentLaunch, serverIds, serverNames };
 }
 
 /** A target in the caller's own words, for a per-target error message. */
@@ -4643,11 +4828,23 @@ function describeRunGroupTarget(target: {
 function describeLaunchFailure(error: unknown): {
   code: string;
   message: string;
+  recovery?: CreditRecovery;
+  idempotentReplay?: boolean;
 } {
   if (error instanceof WebRouteError) {
+    // A credit refusal's one next step rides on the entry, re-parsed so only a
+    // well-formed, on-origin recovery is echoed. Without it a fan-out target
+    // refused for credits reads like any other failure, and the caller cannot
+    // tell it apart from a fault.
+    const recovery = parseCreditRecovery(error.details?.recovery);
+    const idempotentReplay = error.details?.idempotentReplay;
     return {
       code: String(error.code ?? ErrorCode.INTERNAL_ERROR),
       message: error.message.slice(0, 500),
+      ...(recovery ? { recovery } : {}),
+      // Whether this target's key was already refused, so the caller can
+      // tell its own replay apart from a first refusal.
+      ...(typeof idempotentReplay === "boolean" ? { idempotentReplay } : {}),
     };
   }
   return {
@@ -4665,13 +4862,36 @@ function describeLaunchFailure(error: unknown): {
 // Create a suite run (existing suiteId rerun and/or inline tests) and start
 // executing it in the background. Responds 202 with the runId immediately;
 // poll GET /eval-runs/:runId for progress.
-evals.post("/projects/:projectId/eval-runs", async (c) => {
+evals.post("/projects/:projectId/eval-runs", async (c) =>
+  launchSingle(c, c.req.param("projectId"), await readJsonObjectBody(c)),
+);
+
+evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
   const projectId = c.req.param("projectId");
+  const { launch, experiment, serverId, journeyReference, reviewed } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
+  return launchSingle(c, projectId, launch, {
+    request: experiment,
+    reviewed,
+    serverId,
+    ...(journeyReference && { journeyReference }),
+  });
+});
+
+async function launchSingle(
+  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: Omit<RoundLaunch, "register">,
+) {
+  if (Object.hasOwn(rawBody, "scenarioSelection")) {
+    return v1Error(
+      c,
+      "FEATURE_NOT_SUPPORTED",
+      "Use the dedicated Evals Journey estimate and run endpoints for a pinned Journey.",
+      { reason: "JOURNEY_UNSUPPORTED_LAUNCH" },
+    );
+  }
   // Read WITHOUT injecting path params, so the strict schema sees only the
   // caller's fields. `projectId` is a declared key and is merged back in —
   // path wins over a body value, same as before.
-  const rawBody = await readJsonObjectBody(c);
-  const headerIdempotencyKey = readIdempotencyKey(c);
+  const headerIdempotencyKey = experiment ? undefined : readIdempotencyKey(c);
   const body = parseWithSchema(createEvalRunSchema, {
     ...rawBody,
     projectId,
@@ -4695,16 +4915,73 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
   // letting the detached run die later with an opaque stream error.
   assertInlineTestModelsValid(body.tests, body.modelApiKeys);
 
-  // Resolved once, synchronously: the background task captures this token
-  // in its closure (its TTL covers a capped run; see v1-convex-token.ts).
-  // It is ALSO the bearer handed to the manager: the manager's
-  // bearer-forwarding paths (hosted OAuth force-refresh, secret reveal)
-  // hit Convex's JWT-only surfaces, where an `sk_` API key is useless —
-  // same swap `runEphemeralConnection` does for the synchronous routes.
+  // Only a reviewed pair carries a renewing identity past the request.
   const convexAuthToken = await getConvexBearerForRequest(c);
 
-  const { environmentId, environmentLaunch, serverIds, serverNames } =
-    await resolveLaunchServers({
+  // Capture caller intent before resumeTargetFor fills in omitted servers.
+  const resumeServerOverride = Boolean(
+    body.resumeFromRunId && body.serverIds?.length && !body.namedHostId,
+  );
+
+  // A resume that names no target runs where the stopped run ran. Picked from
+  // the source run so this route neither refuses a multi-environment suite nor
+  // connects, and sends, an attachment the stopped run never used.
+  if (
+    body.resumeFromRunId &&
+    body.suiteId &&
+    !body.environmentId &&
+    !body.namedHostId &&
+    !body.serverIds?.length &&
+    !body.hosts?.length &&
+    body.ephemeralEnvironment !== true
+  ) {
+    const suiteId = body.suiteId;
+    const suite = await readSuiteInProject(
+      convexAuthToken,
+      projectId,
+      suiteId,
+      "preflight",
+    );
+    // A retry whose key already started a run gets that run. Looked up before
+    // the source and its target are checked: either may have changed since,
+    // and a refusal here would hide a run the caller is paying for.
+    const startedRunId = await resumeKeyStartedRunId(
+      createConvexClient(convexAuthToken),
+      body.idempotencyKey,
+      suiteId,
+    );
+    if (startedRunId) {
+      return v1Resource(
+        c,
+        keyedResumeReceipt(
+          await readSourceRun(convexAuthToken, projectId, startedRunId),
+        ),
+        202,
+      );
+    }
+    const sourceRun = await readResumeSourceRun(
+      convexAuthToken,
+      projectId,
+      suiteId,
+      body.resumeFromRunId,
+    );
+    Object.assign(
+      body,
+      resumeTargetFor(suite, sourceRun, suiteEnvironmentIds(suite)),
+    );
+  }
+
+  const reviewed = experiment?.reviewed;
+  const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
+    reviewed && experiment
+      ? {
+          suite: undefined,
+          environmentId: undefined,
+          environmentLaunch: undefined,
+          serverIds: [experiment.request.mockServerId],
+          serverNames: body.serverNames,
+        }
+      : await resolveLaunchServers({
       convexAuthToken,
       projectId,
       suiteId: body.suiteId,
@@ -4717,11 +4994,27 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
         ? { ephemeralEnvironment: true }
         : {}),
     });
+  if (experiment && !serverIds.includes(experiment.request.mockServerId)) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "The launch target must include the round's mock.");
+  }
+  // A launch that writes the suite meets the same refusal as the case routes
+  // (PLB-238), before any server connects. It takes no marker: the run path
+  // writes without one, so the platform would refuse it anyway.
+  if (
+    suite &&
+    evalLaunchWritesSuite({
+      suiteRerun,
+      refreshSnapshot: body.refreshSnapshot,
+      environmentLaunch: Boolean(environmentId),
+    })
+  ) {
+    assertSuiteWritableViaApi(suite);
+  }
 
   // Resolve all inline attachments before authoring, including server picks.
   const hostAttachments = body.hosts?.length
     ? await resolveHostAttachments(
-        createConvexReadClient(convexAuthToken),
+        createConvexClient(convexAuthToken),
         projectId,
         {
           environment: {
@@ -4765,58 +5058,46 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
   // its dry run; this single-run path has no dry run, so it loads its own.
   // `loadSuiteHostConfig` is never hostless — a suite with no attachment and no
   // config resolves to the default MCPJam host.
-  const runHostConfig = await loadSuiteHostConfig(
-    createConvexReadClient(convexAuthToken),
+  const runHostConfig = reviewed?.hostConfig ?? await loadSuiteHostConfig(
+    createConvexClient(convexAuthToken),
     body.suiteId,
     body.namedHostId ?? environmentLaunch?.hostId,
   );
 
-  const slotKey = orgConcurrencyKey(c);
-  if (!tryAcquireRunSlot(slotKey)) {
-    return v1Error(
-      c,
-      "RATE_LIMITED",
-      `Too many concurrent eval runs (max ${MAX_CONCURRENT_RUNS}). Wait for an active run to finish.`,
-      {
-        reason: "CONCURRENT_RUN_LIMIT",
-        maxConcurrentRuns: MAX_CONCURRENT_RUNS,
-      },
-    );
-  }
-
-  // Manual connection lifecycle (mirrors the web stream-test-case route):
-  // the manager must outlive this request — it is the background task's MCP
-  // transport — so `withManager`'s request-scoped teardown can't be used.
-  let released = false;
-  const releaseSlotOnce = () => {
-    if (!released) {
-      released = true;
-      releaseRunSlot(slotKey);
-    }
-  };
-
+  let renewal: Awaited<ReturnType<typeof hostedRunBearer>>;
   try {
+    if (experiment?.request.pair) {
+      renewal = await hostedRunBearer(c, projectId, convexAuthToken);
+    }
+    const runBearer = renewal ?? convexAuthToken;
     const launched = await launchEvalRun({
+      experiment: experiment && {
+        ...experiment,
+        ...(renewal && { admissionClient: createConvexClients(convexAuthToken).convexClient }),
+        register: (runId) => registerRound(c, experiment.request, runId, runBearer),
+      },
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,
-      convexAuthToken,
+      convexAuthToken: runBearer,
+      stopRenewal: renewal?.stop,
       vocabulary: vocabularyOf(c),
       hostConfig: runHostConfig,
       hostAttachments,
       launchContext: readLaunchContext(c),
-      body,
+      resumeServerOverride,
+      body: reviewed ? { ...body, caseIds: reviewed.caseIds, iterationOverride: reviewed.repetitions } : body,
       suiteRerun,
       environmentId,
       environmentLaunch,
       serverIds,
       serverNames,
-      onSettled: releaseSlotOnce,
     });
 
     return v1Resource(
       c,
       {
+        ...(experiment ? { number: launched.roundNumber } : {}),
         runId: launched.runId,
         suiteId: launched.suiteId,
         // The run's REAL status. A replay of a finished run reports what it
@@ -4828,35 +5109,28 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
         caseUpsert: launched.caseUpsert,
         servers: launched.servers,
         environment: launched.environment,
-        // Echoed as a LABEL, never as quota: a caller-supplied group id groups
-        // rows for display and does nothing else. Grouped-launch semantics —
-        // one org slot for a whole fan-out, validate-all-then-launch — live
-        // exclusively on POST /eval-run-groups, where the server mints the id
-        // itself. Honouring a client id here would let a caller claim group
-        // treatment for N independent single launches.
+        // Runs sharing this label also share their suite's maxConcurrentCases.
         ...(body.runGroupId ? { runGroupId: body.runGroupId } : {}),
       },
       202,
     );
   } catch (error) {
-    releaseSlotOnce();
+    renewal?.stop();
     // An import refusal is actionable BY THE CALLER — approve the case for this
     // run or exclude it — so it must not escape as a 500.
-    throw translateImportIneligibleError(error) ?? error;
+    throw (
+      (experiment ? gatedFeatureRefusal(error) : undefined) ??
+      translateImportIneligibleError(error) ??
+      error
+    );
   }
-});
+}
 
 // ── POST /v1/projects/:projectId/eval-run-groups ─────────────────────
 //
 // Launch ONE run per target (attached environments, or attached named hosts)
 // under a single server-minted group id.
-//
-// THE ONLY SURFACE WITH GROUPED-LAUNCH QUOTA SEMANTICS. `POST /eval-runs`
-// accepts a `runGroupId` as a display label and gives it no quota treatment
-// whatsoever, because a caller-supplied id is a claim about intent and this
-// route is the only place the server can verify one: it mints the id, bounds
-// the fan-out, validates every target before launching any of them, and holds
-// exactly one concurrency slot for the whole group.
+// Validate every target before launching any of them.
 const evalRunGroupTargetSchema = z.union([
   z.object({ environmentId: z.string().min(1) }).strict(),
   z.object({ namedHostId: z.string().min(1) }).strict(),
@@ -4871,6 +5145,7 @@ const evalRunGroupTargetSchema = z.union([
 const createEvalRunGroupSchema = z
   .object({
     suiteId: z.string().min(1),
+    accounts: runAccountsSchema.optional(),
     targets: z
       .array(evalRunGroupTargetSchema)
       .min(1)
@@ -4886,6 +5161,8 @@ const createEvalRunGroupSchema = z
     passCriteria: passCriteriaSchema.optional(),
     idempotencyKey: z.string().min(1).max(256).optional(),
     ephemeralEnvironment: z.boolean().optional(),
+    /** Every target runs in this mode; see `POST /eval-runs`. */
+    mode: evalRunModeSchema.optional(),
     /**
      * Per-run approval of `approximated` imported cases, by hosted case id.
      *
@@ -4923,14 +5200,10 @@ const createEvalRunGroupSchema = z
  * target that already started dedupes at the run level instead of launching a
  * second paid run — and the rebuilt receipt names the original run ids.
  *
- * An UNKEYED launch gets a random id, which is the honest answer: a request
- * with no replay identity has no replay semantics to offer.
+ * An unkeyed launch is given a random key first, which the receipt returns,
+ * so its refused targets can be replayed the same way.
  */
-function deriveRunGroupId(
-  suiteId: string,
-  idempotencyKey: string | undefined,
-): string {
-  if (!idempotencyKey) return randomUUID();
+function deriveRunGroupId(suiteId: string, idempotencyKey: string): string {
   return createHash("sha256")
     .update(`eval-run-group:${suiteId}:${idempotencyKey}`)
     .digest("hex")
@@ -5092,6 +5365,8 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     servers: Awaited<ReturnType<typeof resolveLaunchServers>>;
     hostConfig: Record<string, unknown>;
   }> = [];
+  // Whether each distinct harness runs on this machine, asked once per group.
+  const localVenues = new Map<string, Promise<boolean>>();
   for (const target of targets) {
     const servers = await resolveLaunchServers({
       convexAuthToken,
@@ -5115,7 +5390,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     // config carrying a harness would refuse a group of environments that
     // never referenced it.
     const hostConfig = await loadSuiteHostConfig(
-      createConvexReadClient(convexAuthToken),
+      createConvexClient(convexAuthToken),
       body.suiteId,
       // `ResolvedEnvironmentForLaunch.hostId` is the same host the run row will
       // freeze, so the dry run and the launch judge one configuration.
@@ -5127,38 +5402,52 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     // (and refuse one whose override fixes a host the harness can't run).
     const environmentModelOverride =
       servers.environmentLaunch?.modelId?.trim() || undefined;
+    // Judged in the venue this target's own launch will pick, so a harness
+    // that runs on this machine isn't refused as if it needed the cloud.
+    const app = [hostConfig.agentLoop, hostConfig.harness].find(isAppHarness);
+    if (app) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `${describeRunGroupTarget(target)}: ${HARNESS_DESCRIPTORS[app].unavailableOn.evals}`,
+        { reason: "HARNESS_UNAVAILABLE", harness: app },
+      );
+    }
+    const harness = harnessOfHostConfig(hostConfig);
+    if (harness && !localVenues.has(harness)) {
+      localVenues.set(harness, shouldUseLocalHarness(harness, convexAuthToken, projectId, { scope: "unattended" }));
+    }
     const admission = checkEvalHarnessStaticAdmission({
       hostConfig: environmentModelOverride
         ? { ...hostConfig, modelId: environmentModelOverride }
         : hostConfig,
       serverIds: servers.serverIds,
+      localExecution: harness ? await localVenues.get(harness) : false,
     });
     if (!admission.ok) {
+      const reason = await explainEvalHarnessRefusal({ admission, bearer: convexAuthToken, projectId });
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
-        `${describeRunGroupTarget(target)}: ${admission.reason}`,
+        `${describeRunGroupTarget(target)}: ${reason}`,
         { reason: "HARNESS_UNAVAILABLE", harness: admission.harness },
       );
     }
+    await loadEvalRunAccountPlan(createConvexClients(convexAuthToken).convexClient, {
+      suiteId: body.suiteId,
+      ...(body.caseIds ? { caseIds: body.caseIds } : {}),
+      serverIds: servers.serverIds,
+      ...(body.accounts ? { runAccounts: body.accounts.map(({ serverId, accountId }) => ({
+        serverId, connectionId: accountId,
+      })) } : {}),
+    });
     resolved.push({ target, servers, hostConfig });
   }
 
-  const slotKey = orgConcurrencyKey(c);
-  const slot = tryAcquireRunGroupSlot(slotKey, resolved.length);
-  if (!slot) {
-    return v1Error(
-      c,
-      "RATE_LIMITED",
-      `Too many concurrent eval runs (max ${MAX_CONCURRENT_RUNS}). Wait for an active run to finish.`,
-      {
-        reason: "CONCURRENT_RUN_LIMIT",
-        maxConcurrentRuns: MAX_CONCURRENT_RUNS,
-      },
-    );
-  }
-
-  const runGroupId = deriveRunGroupId(body.suiteId, body.idempotencyKey);
+  // Keyed even when the caller sent no key, so replaying the launch with the
+  // receipt's key starts only the targets that did not start the first time.
+  const groupKey = body.idempotencyKey ?? randomUUID();
+  const runGroupId = deriveRunGroupId(body.suiteId, groupKey);
   const callerContext = callerContextFromHono(c);
   const xaaIssuer = resolveXaaIssuer(c, HOSTED_MODE);
   // Read ONCE for the whole group: every sibling of a fan-out was launched by
@@ -5191,6 +5480,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
         body: {
           suiteId: body.suiteId,
           tests: [],
+          ...(body.accounts ? { accounts: body.accounts } : {}),
           runGroupId,
           ...(body.iterationOverride !== undefined
             ? { iterationOverride: body.iterationOverride }
@@ -5209,19 +5499,16 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
           ...(body.importApprovals
             ? { importApprovals: body.importApprovals }
             : {}),
+          ...(body.mode ? { mode: body.mode } : {}),
           // PER-TARGET run key derived from the group key. This is what makes a
           // replay after a crash mid-launch safe: each target dedupes at the
           // RUN level against the run the first attempt created, instead of
           // every sibling colliding on one key (which would return target 1's
           // run for every target) or sharing none (which would double-launch).
-          ...(body.idempotencyKey
-            ? {
-                idempotencyKey: deriveItemIdempotencyKey(
-                  `eval-run-group:${runGroupId}`,
-                  target.environmentId ?? target.namedHostId ?? "",
-                ),
-              }
-            : {}),
+          idempotencyKey: deriveItemIdempotencyKey(
+            `eval-run-group:${runGroupId}`,
+            target.environmentId ?? target.namedHostId ?? "",
+          ),
         },
         // A group launches persisted suites only — there are no inline tests to
         // upsert, so every target is a rerun.
@@ -5230,7 +5517,6 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
         environmentLaunch: servers.environmentLaunch,
         serverIds: servers.serverIds,
         serverNames: servers.serverNames,
-        onSettled: () => releaseRunGroupSlotRef(slot),
       });
       startedCount += 1;
       entries.push({
@@ -5250,9 +5536,6 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
         caseUpsert: launched.caseUpsert,
       });
     } catch (error) {
-      // This target never reached background execution, so its `.finally`
-      // will never run — decrement HERE or the group's slot outlives it.
-      releaseRunGroupSlotRef(slot);
       failedCount += 1;
       // Same translation as the single route: `describeLaunchFailure` keeps a
       // `WebRouteError`'s code and message and flattens everything else to
@@ -5281,6 +5564,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     {
       runGroupId,
       suiteId: body.suiteId,
+      idempotencyKey: groupKey,
       // DISCRIMINATED, not an optional-field soup: a caller decides severity
       // from one field instead of comparing counts and guessing.
       outcome:
@@ -5313,8 +5597,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
 // Author-only: CREATE a runnable eval suite (suite + test cases) WITHOUT
 // running it. Synchronous — validation/persistence errors surface here.
 // Responds 201 with the suiteId. Distinct from POST /eval-runs (which creates
-// AND detaches execution, responding 202 with a runId). No concurrency slot,
-// no recorder, no execution.
+// AND detaches execution, responding 202 with a runId).
 evals.post("/projects/:projectId/eval-suites", async (c) => {
   const projectId = c.req.param("projectId");
   const rawBody = await readJsonObjectBody(c);
@@ -5333,6 +5616,17 @@ evals.post("/projects/:projectId/eval-suites", async (c) => {
       vocabularyOf(c),
     ),
   );
+  // The run schema names no `source` and strips it, so each validated item's
+  // source goes back on its test here. `POST /eval-runs` takes none.
+  const authoredTests = normalizedTests.map((test, index) => {
+    const source = body.tests[index]?.source;
+    const failOnToolError = body.tests[index]?.failOnToolError;
+    return {
+      ...test,
+      ...(source !== undefined && { source }),
+      ...(failOnToolError !== undefined && { failOnToolError }),
+    };
+  });
 
   // Reject unrunnable models up front, with a pointer to valid ids — same
   // gate the async run path applies.
@@ -5404,7 +5698,7 @@ evals.post("/projects/:projectId/eval-suites", async (c) => {
         ? { environmentHostAttachments: preResolvedHosts }
         : {}),
       convexClient,
-      tests: normalizedTests,
+      tests: authoredTests,
       resolvedServerIds,
       persistedServerRefs: resolvedServerIds,
       serverNames,
@@ -5498,6 +5792,11 @@ evals.post("/projects/:projectId/eval-suites/from-file", async (c) => {
       {
         projectId,
         ...(body.judge !== undefined ? { judge: body.judge } : {}),
+        ...(body.codeEvaluators !== undefined
+          ? { codeEvaluators: body.codeEvaluators }
+          : {}),
+        ...(body.scripts !== undefined ? { scripts: body.scripts } : {}),
+        ...(body.grading !== undefined ? { grading: body.grading } : {}),
         declaredSuiteId: body.declaredSuiteId,
         name: body.name,
         ...(body.description !== undefined
@@ -5547,11 +5846,11 @@ evals.post("/projects/:projectId/eval-suites/from-file", async (c) => {
 
 // GET /v1/projects/:projectId/eval-runs/:runId
 // Run status + summary. Poll this until status is terminal
-// (completed | failed | cancelled).
+// (completed | failed | cancelled | timed_out).
 evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
   const projectId = c.req.param("projectId");
   const runId = evalIdParam(c, "runId", "Eval run");
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let run: RunDoc | null;
   try {
@@ -5568,15 +5867,43 @@ evals.get("/projects/:projectId/eval-runs/:runId", async (c) => {
   // to load it — including an authorization refusal for a caller who can see
   // the run but not its insights — omits the field rather than failing the
   // read: the run itself is the resource here.
-  const insights = await loadInsightsEnvelope("v1.evals", () =>
-    convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
-      suiteRunId: runId,
-    }),
-  );
+  const [insights, resumeFields] = await Promise.all([
+    loadInsightsEnvelope("v1.evals", () =>
+      convex.query("serverQuality:getEvalRunInsightsEnvelope" as any, {
+        suiteRunId: runId,
+      }),
+    ),
+    readRunResumeFields(convex, run!),
+  ]);
 
+  const tests = run?.configSnapshot?.tests;
+  const test = tests?.[0];
+  const pin = run?.reviewedJourneyPin;
+  const reviewedCell =
+    run?.benchmarkLaunch &&
+    tests?.length === 1 &&
+    pin &&
+    pin.testCaseId === (test.testCaseId ?? test._id) &&
+    pin.evalScenarioRevisionId === test.evalScenarioRevisionId;
+  const pinned =
+    run?.source === "api" && (run.scriptedJourneyRequestKey || reviewedCell)
+      ? test
+      : undefined;
+  const goal = pinned?.acceptancePolicy?.goalCompletion;
   return v1Resource(c, {
     ...toRunDto(run!),
+    ...(pinned?.evalScenarioRevisionId && goal && {
+      journey: {
+        caseId: pinned.testCaseId ?? pinned._id,
+        revisionId: pinned.evalScenarioRevisionId,
+        goalCompletion: { role: goal.role, threshold: goal.threshold },
+      },
+    }),
     ...(insights ? { insights } : {}),
+    // DETAIL only. The exact cases a resume of this terminal run would launch,
+    // so a preview of "what the resume reruns" is the backend's own selection,
+    // or why that launch would be refused.
+    ...resumeFields,
     // DETAIL only, like `insights` — a suite's run list stays compact. Always
     // present, so a caller can read `judges.goalCompletion.status` without
     // first proving the field exists; `null` there means never requested.
@@ -5658,7 +5985,7 @@ evals.get("/projects/:projectId/eval-runs/:runId/compare", async (c) => {
       "previewChars must be a number",
     );
   }
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   // Fetch the compare run FIRST so an unauthorized or cross-project caller
   // gets a 404 from the cheap read, before the action does any work.
@@ -5685,6 +6012,8 @@ evals.get("/projects/:projectId/eval-runs/:runId/compare", async (c) => {
     if (isConvexNotVisibleError(error)) {
       throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Eval run not found");
     }
+    // An undeployed action answers 422 whatever status carried the refusal.
+    if (isConvexFunctionMissing(error)) throw translateConvexWriteError(error);
     // Translated rather than rethrown. The action refuses a malformed
     // baseline selection with a structured `ConvexError` code, and a raw
     // rethrow would land on the v1 error boundary as a 500 + INTERNAL_ERROR
@@ -5693,12 +6022,15 @@ evals.get("/projects/:projectId/eval-runs/:runId/compare", async (c) => {
     // codes to 400 and keeps the message; anything it does not recognize
     // still answers 500, which is the honest outcome for a code we do not
     // know about.
-    throw translateConvexWriteError(error);
+    throw (
+      translateConvexStatusError(error, EVAL_RUN_STATUS_READ) ??
+      translateConvexWriteError(error)
+    );
   }
 
   const envelope = (result ?? {}) as Record<string, unknown>;
   if (envelope.status === "baseline_not_found") {
-    // 404 + a `details.reason`, following the CONCURRENT_RUN_LIMIT idiom.
+    // 404 with a machine-readable `details.reason`.
     //
     // NOT 422: the pinned error-status fixture maps 422 to
     // FEATURE_NOT_SUPPORTED, and minting a new error code is a cross-repo
@@ -5767,67 +6099,14 @@ evals.get("/projects/:projectId/eval-runs/:runId/compare", async (c) => {
       : {}),
   };
 
-  return v1Resource(c, toRunCompareDto(envelope.diff, baseline));
+  return v1Resource(
+    c,
+    toRunCompareDto(envelope.diff, baseline, envelope.environmentSummary),
+  );
 });
 
-// POST /v1/projects/:projectId/eval-runs/:runId/insights
-// Request (or with force, regenerate) the run's insights — serverQuality
-// behind the common envelope. SPENDS the org's model budget; 202 receipt,
-// poll the detail's `insights` envelope rather than re-requesting. Same
-// Convex mutation the in-app button uses, so role/limit/billing checks are
-// identical.
-evals.post("/projects/:projectId/eval-runs/:runId/insights", async (c) => {
-  const projectId = c.req.param("projectId");
-  const runId = evalIdParam(c, "runId", "Eval run");
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
-
-  let run: RunDoc | null;
-  try {
-    run = await convex.query("testSuites:getTestSuiteRun" as any, { runId });
-  } catch (error) {
-    throw translateConvexReadError(
-      error,
-      scopedEvalReadOptions("Eval run not found"),
-    );
-  }
-  requireProjectMatch(run, projectId, "Eval run");
-
-  // This endpoint SPENDS, so the body is validated rather than coerced. A
-  // bodyless POST is the common case and stays valid; malformed JSON is a 400
-  // rather than a silently-empty body that bills anyway, and `force` must be
-  // a real boolean — `{"force":"false"}` is a truthy string, and treating it
-  // as consent would charge for a regeneration nobody asked for.
-  const raw = await c.req.text();
-  // Only an ACTUALLY empty body is bodyless. Whitespace is malformed JSON,
-  // and a literal `null` is a value the schema should reject — treating
-  // either as "no body" would bill for a request nobody wrote.
-  let body: unknown = {};
-  if (raw.length > 0) {
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      throw new WebRouteError(
-        400,
-        ErrorCode.VALIDATION_ERROR,
-        "Request body must be valid JSON.",
-      );
-    }
-  }
-  const force = parseWithSchema(
-    z.object({ force: z.boolean().optional() }).strict(),
-    body,
-  ).force;
-
-  try {
-    await convex.mutation("serverQuality:requestServerQuality" as any, {
-      suiteRunId: runId,
-      ...(force === true ? { force: true } : {}),
-    });
-  } catch (error) {
-    throw translateConvexError(error, { resource: "Eval run insights" });
-  }
-  return v1Resource(c, { runId, projectId, status: "pending" }, 202);
-});
+// The run's insights routes (request, cancel, findings build) live in
+// `./eval-run-insights.ts`.
 
 // POST /v1/projects/:projectId/eval-runs/:runId/judge
 // Request (or with force, re-request) LLM-as-judge grading of a finished run.
@@ -5837,7 +6116,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/insights", async (c) => {
 evals.post("/projects/:projectId/eval-runs/:runId/judge", async (c) => {
   const projectId = c.req.param("projectId");
   const runId = evalIdParam(c, "runId", "Eval run");
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let run: RunDoc | null;
   try {
@@ -5903,7 +6182,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/cancel", async (c) => {
   const projectId = c.req.param("projectId");
   const runId = evalIdParam(c, "runId", "Eval run");
   const token = await getConvexBearerForRequest(c);
-  const readClient = createConvexReadClient(token);
+  const readClient = createConvexClient(token);
 
   let run: RunDoc | null;
   try {
@@ -5924,7 +6203,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/cancel", async (c) => {
     return v1Resource(c, toRunDto(run!));
   }
   // Completed/failed runs can't be cancelled — surface a clear 409.
-  if (TERMINAL_RUN_STATUSES.has(status)) {
+  if (isEvalRunTerminalStatus(status)) {
     throw new WebRouteError(
       409,
       ErrorCode.VALIDATION_ERROR,
@@ -6023,7 +6302,7 @@ async function readRerunPreview(
 ) {
   let preview: RunDoc | null;
   try {
-    preview = await createConvexReadClient(token).query(
+    preview = await createConvexClient(token).query(
       "testSuites:getRerunPreview" as any,
       { runId },
     );
@@ -6057,28 +6336,17 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
   // Same precedence as the run launch: the header wins over a body value.
   const idempotencyKey = headerIdempotencyKey ?? body.idempotencyKey;
   const token = await getConvexBearerForRequest(c);
-  const readClient = createConvexReadClient(token);
+  const readClient = createConvexClient(token);
 
-  // Refused at the door, before a server is connected or a slot is taken. The
+  // Refuse before connecting to a server. The
   // launch mutation makes the same decision again; this only spares the
   // caller a connection cycle for an answer that is already known.
   const preview = await readRerunPreview(token, runId, projectId);
   const refusal = rerunPreviewRefusal(preview);
   if (refusal) throw refusal;
 
-  let sourceRun: RunDoc | null;
-  try {
-    sourceRun = await readClient.query("testSuites:getTestSuiteRun" as any, {
-      runId,
-    });
-  } catch (error) {
-    throw translateConvexReadError(
-      error,
-      scopedEvalReadOptions("Eval run not found"),
-    );
-  }
-  requireProjectMatch(sourceRun, projectId, "Eval run");
-  const suiteId = String(sourceRun!.suiteId);
+  const sourceRun = await readSourceRun(token, projectId, runId);
+  const suiteId = String(sourceRun.suiteId);
 
   // The servers the SOURCE run executed against — the same derivation the
   // description-experiment arms use for their snapshot replays.
@@ -6109,26 +6377,6 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
     namedHostId ?? servers.environmentLaunch?.hostId,
   );
 
-  const slotKey = orgConcurrencyKey(c);
-  if (!tryAcquireRunSlot(slotKey)) {
-    return v1Error(
-      c,
-      "RATE_LIMITED",
-      `Too many concurrent eval runs (max ${MAX_CONCURRENT_RUNS}). Wait for an active run to finish.`,
-      {
-        reason: "CONCURRENT_RUN_LIMIT",
-        maxConcurrentRuns: MAX_CONCURRENT_RUNS,
-      },
-    );
-  }
-  let released = false;
-  const releaseSlotOnce = () => {
-    if (!released) {
-      released = true;
-      releaseRunSlot(slotKey);
-    }
-  };
-
   try {
     const launched = await launchEvalRun({
       callerContext: callerContextFromHono(c),
@@ -6149,11 +6397,14 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
         ...(idempotencyKey ? { idempotencyKey } : {}),
       },
       suiteRerun: true,
+      accountSource: {
+        runId: sourceRun!.accountsAtRun?.some((entry: { cases?: unknown[] }) => entry.cases?.length) ? runId : undefined,
+        caseIds: preview.selectedCaseIds.length ? preview.selectedCaseIds : undefined,
+      },
       environmentId: servers.environmentId,
       environmentLaunch: servers.environmentLaunch,
       serverIds: servers.serverIds,
       serverNames: servers.serverNames,
-      onSettled: releaseSlotOnce,
     });
 
     return v1Resource(
@@ -6171,7 +6422,6 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
       202,
     );
   } catch (error) {
-    releaseSlotOnce();
     // The rerun refusals are already route errors (`startSuiteRunWithRecorder`
     // translates them); an import refusal is the caller's to fix as well.
     throw translateImportIneligibleError(error) ?? error;
@@ -6288,7 +6538,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/gate-waivers", async (c) => {
     await readJsonObjectBody(c),
   );
   const token = await getConvexBearerForRequest(c);
-  const readClient = createConvexReadClient(token);
+  const readClient = createConvexClient(token);
 
   let run: RunDoc | null;
   try {
@@ -6337,7 +6587,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/gate-waivers", async (c) => {
 evals.get("/projects/:projectId/eval-runs/:runId/gate-waivers", async (c) => {
   const projectId = c.req.param("projectId");
   const runId = evalIdParam(c, "runId", "Eval run");
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let run: RunDoc | null;
   try {
@@ -6363,7 +6613,10 @@ evals.get("/projects/:projectId/eval-runs/:runId/gate-waivers", async (c) => {
     // and the write translator is the only thing that knows how to read the
     // backend's `kind: 'forbidden'` shape. Nothing is written on this path;
     // the name is about which error vocabulary it speaks, not about the verb.
-    throw translateConvexError(error, GATE_WAIVER_TRANSLATE_OPTIONS);
+    throw (
+      translateConvexStatusError(error, EVAL_RUN_STATUS_READ) ??
+      translateConvexError(error, GATE_WAIVER_TRANSLATE_OPTIONS)
+    );
   }
 
   return v1Resource(c, { waiver: toGateWaiverDto(waiver) });
@@ -6386,7 +6639,7 @@ evals.delete(
       notFoundMessage: GATE_WAIVER_NOT_FOUND_FOR_RUN,
     });
     const token = await getConvexBearerForRequest(c);
-    const readClient = createConvexReadClient(token);
+    const readClient = createConvexClient(token);
 
     let run: RunDoc | null;
     try {
@@ -6471,22 +6724,52 @@ evals.get(
     // request that carried a cursor has already skipped rows, so whatever it gets
     // back cannot be the run's complete failure list however short it is.
     const cursor = c.req.query("cursor") ?? null;
-    const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
 
     let run: RunDoc | null;
     let page: { page: IterationDoc[]; isDone: boolean; continueCursor: string };
+    let creditRecovery: CreditRecovery | undefined;
     let scopeVerified = false;
     try {
       run = await convex.query("testSuites:getTestSuiteRun" as any, { runId });
       requireProjectMatch(run, projectId, "Eval run");
       scopeVerified = true;
-      page = await convex.query(
-        "testSuites:listTestSuiteRunIterations" as any,
-        {
+      const readPage = (numItems: number, pageCursor: string | null) =>
+        convex.query("testSuites:listTestSuiteRunIterations" as any, {
           runId,
-          paginationOpts: { numItems: limit, cursor },
-        },
-      );
+          paginationOpts: { numItems, cursor: pageCursor },
+        });
+      page = await readPage(limit, cursor);
+      // A credit stop records its step only on the refused trial, and the run
+      // record has no recovery field. A page of skipped trials without that
+      // trial reads the run's first page for it, as `readEvalRunCreditRecovery`
+      // does, so its next action does not depend on where the page split.
+      const recoveryOf = (docs: IterationDoc[]) =>
+        creditRecoveryOfIterations(
+          docs.map((doc) =>
+            toInfraErrorProjection(doc.infraError, doc.metadata),
+          ),
+        );
+      const pageDocs = page.page ?? [];
+      if (
+        pageDocs.some((doc) => doc.status === "skipped") &&
+        !recoveryOf(pageDocs)
+      ) {
+        // The requested page is already loaded and scoped, so a failed lookup
+        // costs only the credit step; the trial keeps its default next action.
+        try {
+          const firstPage: { page: IterationDoc[] } = await readPage(
+            DECISION_SUMMARY_MAX_LIMIT,
+            null,
+          );
+          creditRecovery = recoveryOf(firstPage.page ?? []);
+        } catch (error) {
+          logger.warn("[v1.evals] credit recovery lookup failed", {
+            scope: "v1.evals",
+            detail: redactForLog(error),
+          });
+        }
+      }
     } catch (error) {
       throw translateConvexReadError(error, {
         ...scopedEvalReadOptions("Eval run not found"),
@@ -6516,6 +6799,7 @@ evals.get(
           complete,
           ...(page.isDone ? {} : { nextCursor: page.continueCursor }),
         },
+        ...(creditRecovery ? { creditRecovery } : {}),
       }),
     );
   },
@@ -6531,7 +6815,7 @@ evals.get("/projects/:projectId/eval-runs/:runId/iterations", async (c) => {
     200,
   );
   const cursor = c.req.query("cursor") ?? null;
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let run: RunDoc | null;
   let page: { page: IterationDoc[]; isDone: boolean; continueCursor: string };
@@ -6560,6 +6844,35 @@ evals.get("/projects/:projectId/eval-runs/:runId/iterations", async (c) => {
   );
 });
 
+const evalIterationOriginQuery = makeFunctionReference<
+  "query",
+  { projectId: string; runId: string; iterationId: string },
+  { sourceSessionId: string; journeyRunId: string; personaName: string; goal: string } | null
+>("testSuites:getPublicEvalIterationOrigin");
+
+evals.get(
+  "/projects/:projectId/eval-runs/:runId/iterations/:iterationId/origin",
+  async (c) => {
+    const projectId = evalIdParam(c, "projectId", "Project");
+    const runId = evalIdParam(c, "runId", "Eval run");
+    const iterationId = evalIdParam(c, "iterationId", "Eval iteration");
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
+    try {
+      const saved = await convex.query(evalIterationOriginQuery, { projectId, runId, iterationId });
+      return v1Resource(c, {
+        origin: saved && {
+          sourceSessionId: saved.sourceSessionId,
+          goalRunId: saved.journeyRunId,
+          personaName: saved.personaName,
+          goal: saved.goal,
+        },
+      });
+    } catch (error) {
+      throw translateConvexReadError(error, scopedEvalReadOptions("Eval iteration not found"));
+    }
+  },
+);
+
 // GET /v1/projects/:projectId/eval-runs/:runId/iterations/:iterationId/trace
 // Full trace envelope (messages + spans) for one iteration.
 evals.get(
@@ -6571,7 +6884,7 @@ evals.get(
     // Held rather than inlined: the same bearer authorizes the read AND names
     // the human in the audit row below (see services/eval-trace-access-audit).
     const convexAuthToken = await getConvexBearerForRequest(c);
-    const convex = createConvexReadClient(convexAuthToken);
+    const convex = createConvexClient(convexAuthToken);
 
     let trace: unknown;
     let scopeVerified = false;
@@ -6595,6 +6908,20 @@ evals.get(
       trace = await convex.action("testSuites:getTestIterationBlob" as any, {
         iterationId,
       });
+      // The iteration owns the execution snapshot. A blob may be read after
+      // the client switches profiles or a different Inspector release ships.
+      if (trace && typeof trace === "object" && !Array.isArray(trace)) {
+        const metadata = (iteration as IterationDoc).metadata;
+        trace = {
+          ...trace,
+          ...(typeof metadata?.runUnloadedToolCalls === "boolean"
+            ? { runUnloadedToolCalls: metadata.runUnloadedToolCalls }
+            : {}),
+          ...(typeof metadata?.engineVersion === "string"
+            ? { engineVersion: metadata.engineVersion }
+            : {}),
+        };
+      }
     } catch (error) {
       throw translateConvexReadError(error, {
         ...scopedEvalReadOptions("Eval iteration not found"),
@@ -6642,7 +6969,7 @@ evals.get(
     const runId = evalIdParam(c, "runId", "Eval run");
     const iterationId = evalIdParam(c, "iterationId", "Eval iteration");
     const convexAuthToken = await getConvexBearerForRequest(c);
-    const convex = createConvexReadClient(convexAuthToken);
+    const convex = createConvexClient(convexAuthToken);
 
     let iteration: IterationDoc | null;
     try {
@@ -6723,7 +7050,7 @@ evals.get(
         failure.kind !== "invalid-argument" &&
         failure.kind !== "redacted"
       ) {
-        throw error;
+        throw translateConvexStatusError(error, { scope: "v1.evals" }) ?? error;
       }
       // Counted, not silent: this is now the branch that hides a broken blob
       // loader, so it needs the same rate-alertable footprint the id gate has.
@@ -6773,7 +7100,7 @@ evals.get("/projects/:projectId/eval-suites/:suiteId/runs", async (c) => {
     Math.max(Number(c.req.query("limit") ?? 25) || 25, 1),
     100,
   );
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let runs: RunDoc[];
   let suite: { projectId?: unknown } | null;
@@ -6862,7 +7189,7 @@ evals.get("/projects/:projectId/eval-suites/:suiteId/revisions", async (c) => {
   });
   const limit = query.limit ?? 25;
   const cursor = query.cursor ?? null;
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let page: {
     page: Array<Record<string, any>>;
@@ -6984,7 +7311,7 @@ evals.get(
     // `null`, never `undefined`: Convex pagination requires an explicit null
     // first cursor, and `undefined` would be dropped from the args object.
     const cursor = query.cursor ?? null;
-    const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
 
     let page: {
       page: unknown[];
@@ -7117,7 +7444,7 @@ evals.get(
       scope: "v1.evals",
       notFoundMessage: RUN_ANALYTICS_NOT_FOUND,
     });
-    const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
 
     let document: unknown;
     let runSuiteId: string | undefined;
@@ -7240,7 +7567,7 @@ evals.get("/projects/:projectId/eval-runs/:runId/gate", async (c) => {
     scope: "v1.evals",
     notFoundMessage: RUN_GATE_NOT_FOUND,
   });
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let document: unknown;
   let scopeVerified = false;
@@ -7335,7 +7662,7 @@ evals.get("/projects/:projectId/eval-runs/:runId/route-facts", async (c) => {
     scope: "v1.evals",
     notFoundMessage: RUN_ROUTE_FACTS_NOT_FOUND,
   });
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let document: unknown;
   let runSuiteId: string | undefined;
@@ -7436,7 +7763,7 @@ evals.get("/projects/:projectId/eval-runs/:runId/server-facts", async (c) => {
     scope: "v1.evals",
     notFoundMessage: RUN_SERVER_FACTS_NOT_FOUND,
   });
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
 
   let document: unknown;
   let runSuiteId: string | undefined;
@@ -7598,12 +7925,6 @@ function toDescriptionExperimentDto(
   };
 }
 
-function releaseRemainingGroupSlot(slot: RunGroupSlot): void {
-  while (!slot.released) {
-    releaseRunGroupSlotRef(slot);
-  }
-}
-
 async function markDescriptionExperimentFailed(
   convexAuthToken: string,
   experimentId: string,
@@ -7661,7 +7982,7 @@ async function readBackDescriptionExperimentArms(
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
     try {
-      const current = (await createConvexReadClient(convexAuthToken).query(
+      const current = (await createConvexClient(convexAuthToken).query(
         "descriptionExperiments:getDescriptionExperiment" as any,
         { experimentId },
       )) as Record<string, unknown> | null;
@@ -7817,7 +8138,7 @@ evals.get(
   async (c) => {
     const projectId = c.req.param("projectId");
     const runId = evalIdParam(c, "runId", "Eval run");
-    const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
 
     let run: RunDoc | null;
     try {
@@ -7845,7 +8166,7 @@ evals.get(
       if (isConvexNotVisibleError(error)) {
         throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Eval run not found");
       }
-      throw error;
+      throw translateConvexStatusError(error, EVAL_RUN_STATUS_READ) ?? error;
     }
 
     const items = (Array.isArray(rows) ? rows : []).map((row) => {
@@ -7889,7 +8210,7 @@ evals.post(
       await readJsonObjectBody(c),
     );
     const token = await getConvexBearerForRequest(c);
-    const readClient = createConvexReadClient(token);
+    const readClient = createConvexClient(token);
 
     let run: RunDoc | null;
     try {
@@ -7926,9 +8247,12 @@ evals.post(
       if (isConvexNotVisibleError(error)) {
         throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Eval run not found");
       }
-      throw translateConvexError(error, {
-        resource: "Eval description experiment",
-      });
+      throw (
+        translateConvexStatusError(error, EVAL_RUN_STATUS_READ) ??
+        translateConvexError(error, {
+          resource: "Eval description experiment",
+        })
+      );
     }
 
     return v1Resource(c, toDescriptionExperimentDto(experiment ?? {}), 202);
@@ -7950,7 +8274,7 @@ evals.post(
       await readJsonObjectBody(c),
     );
     const token = await getConvexBearerForRequest(c);
-    const readClient = createConvexReadClient(token);
+    const readClient = createConvexClient(token);
     const { convexClient } = createConvexClients(token);
 
     let experiment: Record<string, unknown> | null;
@@ -7999,10 +8323,7 @@ evals.post(
       );
     }
 
-    // The source run is read HERE, before the slot and before the experiment
-    // leaves `proposed`: a run that is not visible, or a tool two of its
-    // servers share (see propose), is a refusal at the door with nothing to
-    // release or mark. The same document serves the launch below.
+    // Validate visibility and tool ownership before leaving `proposed`.
     let sourceRun: RunDoc | null;
     try {
       sourceRun = await readClient.query("testSuites:getTestSuiteRun" as any, {
@@ -8023,24 +8344,6 @@ evals.post(
       String(experiment.toolName),
     );
 
-    // The concurrency slot is taken BEFORE the experiment leaves `proposed`:
-    // a rate-limited start is a retry, not a reason to make the developer
-    // pay for a second proposal. One org slot for the pair — the two arms
-    // are one intent, the same accounting a run group gets.
-    const slotKey = orgConcurrencyKey(c);
-    const slot = tryAcquireRunGroupSlot(slotKey, 2);
-    if (!slot) {
-      return v1Error(
-        c,
-        "RATE_LIMITED",
-        `Too many concurrent eval runs (max ${MAX_CONCURRENT_RUNS}). Wait for an active run to finish.`,
-        {
-          reason: "CONCURRENT_RUN_LIMIT",
-          maxConcurrentRuns: MAX_CONCURRENT_RUNS,
-        },
-      );
-    }
-
     let launching: Record<string, unknown>;
     try {
       launching = await convexClient.mutation(
@@ -8059,9 +8362,6 @@ evals.post(
         },
       );
     } catch (error) {
-      // Nothing launched, so the slot goes back whole.
-      slot.remaining = 1;
-      releaseRunGroupSlotRef(slot);
       if (isConvexNotVisibleError(error)) {
         throw new WebRouteError(
           404,
@@ -8069,9 +8369,15 @@ evals.post(
           DESCRIPTION_EXPERIMENT_NOT_FOUND,
         );
       }
-      throw translateConvexError(error, {
-        resource: "Eval description experiment",
-      });
+      throw (
+        translateConvexStatusError(error, {
+          scope: "v1.evals",
+          notFoundMessage: DESCRIPTION_EXPERIMENT_NOT_FOUND,
+        }) ??
+        translateConvexError(error, {
+          resource: "Eval description experiment",
+        })
+      );
     }
 
     const sourceRunId = String(launching.sourceRunId ?? experiment.sourceRunId);
@@ -8112,7 +8418,6 @@ evals.post(
         requestedServerNames: undefined,
       });
     } catch (error) {
-      releaseRemainingGroupSlot(slot);
       await markDescriptionExperimentFailed(
         token,
         experimentId,
@@ -8136,6 +8441,9 @@ evals.post(
       ...(caseIds ? { caseIds } : {}),
       ...(iterationOverride !== undefined ? { iterationOverride } : {}),
     };
+    const accountSource = sourceRun?.accountsAtRun?.some((entry: { cases?: unknown[] }) => entry.cases?.length)
+      ? { runId: sourceRunId }
+      : undefined;
 
     let original: LaunchedEvalRun | undefined;
     try {
@@ -8151,14 +8459,13 @@ evals.post(
           idempotencyKey: `${experimentId}:original`,
         },
         suiteRerun: true,
+        accountSource,
         environmentId: servers.environmentId,
         environmentLaunch: servers.environmentLaunch,
         serverIds: servers.serverIds,
         serverNames: servers.serverNames,
-        onSettled: () => releaseRunGroupSlotRef(slot),
       });
     } catch (error) {
-      releaseRemainingGroupSlot(slot);
       await markDescriptionExperimentFailed(
         token,
         experimentId,
@@ -8183,14 +8490,13 @@ evals.post(
           toolDescriptionOverride: { experimentId },
         },
         suiteRerun: true,
+        accountSource,
         environmentId: servers.environmentId,
         environmentLaunch: servers.environmentLaunch,
         serverIds: servers.serverIds,
         serverNames: servers.serverNames,
-        onSettled: () => releaseRunGroupSlotRef(slot),
       });
     } catch (error) {
-      releaseRunGroupSlotRef(slot);
       try {
         await convexClient.mutation("testSuites:cancelTestSuiteRun" as any, {
           runId: original.runId,
@@ -8321,7 +8627,7 @@ evals.get(
       "experimentId",
       "Eval description experiment",
     );
-    const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
 
     let document: unknown;
     try {
@@ -8414,7 +8720,7 @@ async function readSuiteDetail(
   vocabulary: EvalVocabulary,
   phase: EvalReadPhase,
 ) {
-  const convex = createConvexReadClient(convexAuthToken);
+  const convex = createConvexClient(convexAuthToken);
   let suite: SuiteDoc | null;
   try {
     suite = await convex.query("testSuites:getTestSuite" as any, { suiteId });
@@ -8461,7 +8767,7 @@ async function readSuiteDetail(
 
 /** Default execution models for a new case: the suite's configured model. */
 async function defaultCaseModels(
-  convex: ReturnType<typeof createConvexReadClient>,
+  convex: ReturnType<typeof createConvexClient>,
   suiteId: string,
 ): Promise<Array<{ model: string; provider: string }>> {
   try {
@@ -8503,7 +8809,7 @@ async function defaultCaseModels(
  * authorization only accepts IDs).
  */
 async function resolveProjectServerSelectors(
-  convex: ReturnType<typeof createConvexReadClient>,
+  convex: ReturnType<typeof createConvexClient>,
   projectId: string,
   selectors: string[],
 ): Promise<{ serverIds: string[]; serverNames: string[] }> {
@@ -8663,7 +8969,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
   const { convexClient } = createConvexClients(token);
 
   // Read first: project-scope guard + source for host/server-subset resolution.
-  const readClient = createConvexReadClient(token);
+  const readClient = createConvexClient(token);
   let suite: SuiteDoc | null;
   try {
     suite = await readClient.query("testSuites:getTestSuite" as any, {
@@ -8676,6 +8982,8 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
     );
   }
   requireProjectMatch(suite, projectId, "Eval suite");
+  const declaredSuiteId = declaredSuiteIdOf(c, body);
+  assertSuiteWritableViaApi(suite!, { declaredSuiteId });
 
   // Precheck the one environment rejection a caller is likely to hit, before
   // any of the edits below commit — this handler applies several mutations in
@@ -8700,6 +9008,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
   }
 
   const updateArgs: Record<string, unknown> = { suiteId };
+  if (body.accounts !== undefined) updateArgs.accounts = accountSelectionsForStorage(body.accounts);
   if (body.name !== undefined) updateArgs.name = body.name;
   if (body.description !== undefined) updateArgs.description = body.description;
   // An ENVIRONMENT suite's servers and image are its environments'. On a
@@ -8894,6 +9203,9 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
       updateArgs,
       countFieldNames(vocabularyOf(c)),
     );
+    for (const key of ["codeEvaluators", "scripts", "grading"] as const) {
+      if (s[key] !== undefined) updateArgs[key] = s[key];
+    }
   }
 
   // ONE revision group for the whole request.
@@ -8930,7 +9242,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
           ...revision,
           note: body.revisionNote,
         },
-        ...fileSyncArg(c.req.query("declaredSuiteId") ?? body.declaredSuiteId),
+        ...fileSyncArg(declaredSuiteId),
         ...takePrecondition(),
       });
     } catch (error) {
@@ -8944,7 +9256,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
       await convexClient.mutation("testSuites:updateTestSuite" as any, {
         ...updateArgs,
         revision,
-        ...fileSyncArg(c.req.query("declaredSuiteId") ?? body.declaredSuiteId),
+        ...fileSyncArg(declaredSuiteId),
         ...takePrecondition(),
       });
     } catch (error) {
@@ -8971,7 +9283,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
           body.hosts,
         ),
         revision,
-        ...fileSyncArg(c.req.query("declaredSuiteId") ?? body.declaredSuiteId),
+        ...fileSyncArg(declaredSuiteId),
         ...takePrecondition(),
       });
     } catch (error) {
@@ -9064,7 +9376,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
       await convexClient.mutation("hostConfigsV2:setSuiteConfig" as any, {
         suiteId,
         input,
-        ...fileSyncArg(c.req.query("declaredSuiteId") ?? body.declaredSuiteId),
+        ...fileSyncArg(declaredSuiteId),
       });
     } catch (error) {
       throw translateConvexWriteError(error);
@@ -9084,7 +9396,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId", async (c) => {
         suiteId,
         environmentIds: body.environmentIds,
         revision,
-        ...fileSyncArg(c.req.query("declaredSuiteId") ?? body.declaredSuiteId),
+        ...fileSyncArg(declaredSuiteId),
       });
     } catch (error) {
       throw translateConvexWriteError(error);
@@ -9142,7 +9454,15 @@ evals.post(
     // Scope check first: Convex enforces membership, and this makes a valid id
     // from another of the caller's projects read as NOT_FOUND rather than
     // leaking across the scope the path declares.
-    await readSuiteInProject(token, projectId, suiteId, "preflight");
+    const suite = await readSuiteInProject(
+      token,
+      projectId,
+      suiteId,
+      "preflight",
+    );
+    // No marker to stand aside for: `attachEnvironment` takes no `fileSync`,
+    // so a file sync cannot write here either.
+    assertSuiteWritableViaApi(suite);
 
     const { convexClient } = createConvexClients(token);
     let result: { attached?: boolean; environmentIds?: unknown };
@@ -9181,7 +9501,7 @@ evals.delete("/projects/:projectId/eval-suites/:suiteId", async (c) => {
   const projectId = c.req.param("projectId");
   const suiteId = evalIdParam(c, "suiteId", "Eval suite");
   const token = await getConvexBearerForRequest(c);
-  const readClient = createConvexReadClient(token);
+  const readClient = createConvexClient(token);
   let suite: SuiteDoc | null;
   try {
     suite = await readClient.query("testSuites:getTestSuite" as any, {
@@ -9194,12 +9514,15 @@ evals.delete("/projects/:projectId/eval-suites/:suiteId", async (c) => {
     );
   }
   requireProjectMatch(suite, projectId, "Eval suite");
+  // No CI-owned pre-check: deleting is lifecycle, not configuration, and the
+  // backend allows it on a CI-owned suite (`suite.delete` is not a locked
+  // action), so there is no refusal to move out of Convex.
   const { convexClient } = createConvexClients(token);
   try {
     await convexClient.mutation("testSuites:deleteTestSuite" as any, {
       suiteId,
       // Query param, for the same reason the case delete uses one.
-      ...fileSyncArg(c.req.query("declaredSuiteId")),
+      ...fileSyncArg(declaredSuiteIdOf(c)),
     });
   } catch (error) {
     throw translateConvexWriteError(error);
@@ -9229,7 +9552,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId/schedule", async (c) => {
     );
   }
   const token = await getConvexBearerForRequest(c);
-  const readClient = createConvexReadClient(token);
+  const readClient = createConvexClient(token);
   let suite: SuiteDoc | null;
   try {
     suite = await readClient.query("testSuites:getTestSuite" as any, {
@@ -9242,6 +9565,8 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId/schedule", async (c) => {
     );
   }
   requireProjectMatch(suite, projectId, "Eval suite");
+  const declaredSuiteId = declaredSuiteIdOf(c, body);
+  assertSuiteWritableViaApi(suite!, { declaredSuiteId });
   // Enabling reuses the suite's saved interval when none is supplied (one-click
   // re-enable after a disable). Only require an interval when there's no saved
   // one to fall back to.
@@ -9290,7 +9615,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId/schedule", async (c) => {
       ...(scheduleEnvironmentId
         ? { environmentId: scheduleEnvironmentId }
         : {}),
-      ...fileSyncArg(c.req.query("declaredSuiteId") ?? body.declaredSuiteId),
+      ...fileSyncArg(declaredSuiteId),
     });
   } catch (error) {
     throw translateConvexWriteError(error);
@@ -9311,7 +9636,7 @@ evals.patch("/projects/:projectId/eval-suites/:suiteId/schedule", async (c) => {
 evals.get("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
   const projectId = c.req.param("projectId");
   const suiteId = evalIdParam(c, "suiteId", "Eval suite");
-  const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+  const convex = createConvexClient(await getConvexBearerForRequest(c));
   let suite: SuiteDoc | null;
   let cases: CaseDoc[];
   let scopeVerified = false;
@@ -9332,14 +9657,17 @@ evals.get("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
     // Arrow, not a bare `.map(toCaseDto)`: `Array.prototype.map` passes the
     // INDEX as the second argument, which would have become the vocabulary.
     (cases ?? []).map((testCase) =>
-      projectCaseDto(toCaseDto(testCase, listVocabulary), listVocabulary),
+      projectCaseDto(
+        toCaseDto(testCase, listVocabulary, suite),
+        listVocabulary,
+      ),
     ),
   );
 });
 
 /** Load a case and assert it belongs to the given suite + project. */
 async function loadCaseInScope(
-  convex: ReturnType<typeof createConvexReadClient>,
+  convex: ReturnType<typeof createConvexClient>,
   projectId: string,
   suiteId: string,
   caseId: string,
@@ -9370,7 +9698,7 @@ evals.get(
     const projectId = c.req.param("projectId");
     const suiteId = evalIdParam(c, "suiteId", "Eval suite");
     const caseId = evalIdParam(c, "caseId", "Eval case");
-    const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
     const testCase = await loadCaseInScope(
       convex,
       projectId,
@@ -9378,7 +9706,11 @@ evals.get(
       caseId,
       "preflight",
     );
-    return caseResource(c, testCase);
+    return caseResource(
+      c,
+      testCase,
+      await convex.query(suiteForCase, { suiteId }),
+    );
   },
 );
 
@@ -9389,7 +9721,7 @@ evals.post("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
   const body = parseCreateCaseBody(c, await readJsonObjectBody(c));
   const title = assertCreatableCase(body);
   const token = await getConvexBearerForRequest(c);
-  const readClient = createConvexReadClient(token);
+  const readClient = createConvexClient(token);
   let suite: SuiteDoc | null;
   try {
     suite = await readClient.query("testSuites:getTestSuite" as any, {
@@ -9402,6 +9734,8 @@ evals.post("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
     );
   }
   requireProjectMatch(suite, projectId, "Eval suite");
+  const declaredSuiteId = declaredSuiteIdOf(c, body);
+  assertSuiteWritableViaApi(suite!, { declaredSuiteId });
   assertCasePolicyFieldsSupported(
     suite,
     body,
@@ -9414,6 +9748,7 @@ evals.post("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
       ? await defaultCaseModels(readClient, suiteId)
       : [];
   const args = buildCaseMutationArgs(body, {
+    suite,
     forCreate: true,
     defaultModels,
     vocabulary: vocabularyOf(c),
@@ -9431,7 +9766,7 @@ evals.post("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
     result = await createEvalCasesInBatches(convexClient, {
       suiteId,
       cases: [item],
-      ...fileSyncArg(c.req.query("declaredSuiteId") ?? body.declaredSuiteId),
+      ...fileSyncArg(declaredSuiteId),
     });
   } catch (error) {
     throw translateConvexWriteError(error);
@@ -9447,13 +9782,13 @@ evals.post("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
     );
   }
   const created = await loadCaseInScope(
-    createConvexReadClient(token),
+    createConvexClient(token),
     projectId,
     suiteId,
     String(committed.testCaseId),
     "authorized",
   );
-  return caseResource(c, created, 201);
+  return caseResource(c, created, suite, 201);
 });
 
 // POST /v1/projects/:projectId/eval-suites/:suiteId/cases/batch
@@ -9479,7 +9814,7 @@ evals.post(
     );
 
     const token = await getConvexBearerForRequest(c);
-    const readClient = createConvexReadClient(token);
+    const readClient = createConvexClient(token);
     let suite: SuiteDoc | null;
     try {
       suite = await readClient.query("testSuites:getTestSuite" as any, {
@@ -9492,6 +9827,8 @@ evals.post(
       );
     }
     requireProjectMatch(suite, projectId, "Eval suite");
+    const declaredSuiteId = declaredSuiteIdOf(c, body);
+    assertSuiteWritableViaApi(suite!, { declaredSuiteId });
     // Checked for EVERY case before any of them is authored, like
     // `assertCreatableCase` above: rejecting case 42 after 41 siblings landed
     // leaves the caller reconciling a partial write it cannot retry cleanly.
@@ -9533,6 +9870,7 @@ evals.post(
     const items = withMintedCaseIds<EvalCaseBatchItem>(
       body.cases.map((testCase, index) => {
         const args = buildCaseMutationArgs(testCase, {
+          suite,
           forCreate: true,
           defaultModels,
           vocabulary: batchVocabulary,
@@ -9563,7 +9901,7 @@ evals.post(
           ? { duplicatePolicy: body.duplicatePolicy }
           : {}),
         ...(body.overrideReason ? { overrideReason: body.overrideReason } : {}),
-        ...fileSyncArg(c.req.query("declaredSuiteId") ?? body.declaredSuiteId),
+        ...fileSyncArg(declaredSuiteId),
       });
     } catch (error) {
       throw translateConvexWriteError(error);
@@ -9616,27 +9954,37 @@ evals.patch(
     const body = parseUpdateCaseBody(c, await readJsonObjectBody(c));
     const token = await getConvexBearerForRequest(c);
     const existing = await loadCaseInScope(
-      createConvexReadClient(token),
+      createConvexClient(token),
       projectId,
       suiteId,
       caseId,
       "preflight",
     );
-    // The CASE was loaded above; the SUITE was not. Both create paths already
-    // read it for their scope guard, so a PATCH was the one door through which
-    // an inert `repetitions` could still reach storage.
-    //
-    // Read only when the body actually carries a policy field, so an ordinary
-    // title edit does not pay for a second round trip.
+    // The CASE was loaded above; the SUITE was not. It is read for the
+    // CI-owned pre-check, which needs it even for a file sync (a marker on an
+    // SDK-created suite can never succeed), and for the policy-field check
+    // (both create paths already read it for their scope guard, so a PATCH was
+    // the one door through which an inert `repetitions` could still reach
+    // storage).
+    const declaredSuiteId = declaredSuiteIdOf(c, body);
+    const suite = await readSuiteInProject(
+      token,
+      projectId,
+      suiteId,
+      "authorized",
+    );
+    assertSuiteWritableViaApi(suite, { declaredSuiteId });
     if (body.repetitions !== undefined || body.passThreshold !== undefined) {
       assertCasePolicyFieldsSupported(
-        await readSuiteInProject(token, projectId, suiteId, "authorized"),
+        suite,
         body,
         "",
         countFieldNames(vocabularyOf(c)),
       );
     }
     const args = buildCaseMutationArgs(body, {
+      suite,
+      existingChecks: existing.predicates,
       forCreate: false,
       existingCaseType:
         typeof existing.caseType === "string" ? existing.caseType : undefined,
@@ -9644,6 +9992,7 @@ evals.patch(
       existingMatchOptions: existing.matchOptions,
       existingModels: existing.models,
       existingProbeConfig: existing.probeConfig,
+      existingAdvancedConfig: existing.advancedConfig,
       vocabulary: vocabularyOf(c),
     });
     const { convexClient } = createConvexClients(token);
@@ -9654,10 +10003,11 @@ evals.patch(
         {
           testCaseId: caseId,
           changeSource: "manual",
+          ...(body.accounts !== undefined ? {
+            accounts: accountSelectionsForStorage(body.accounts),
+          } : {}),
           ...args,
-          ...fileSyncArg(
-            c.req.query("declaredSuiteId") ?? body.declaredSuiteId,
-          ),
+          ...fileSyncArg(declaredSuiteId),
         },
       );
     } catch (error) {
@@ -9667,14 +10017,14 @@ evals.patch(
     // returns void so we never call toCaseDto on undefined (→ 500).
     if (!updated) {
       updated = await loadCaseInScope(
-        createConvexReadClient(token),
+        createConvexClient(token),
         projectId,
         suiteId,
         caseId,
         "authorized",
       );
     }
-    return caseResource(c, updated);
+    return caseResource(c, updated, suite);
   },
 );
 
@@ -9687,20 +10037,25 @@ evals.delete(
     const caseId = evalIdParam(c, "caseId", "Eval case");
     const token = await getConvexBearerForRequest(c);
     await loadCaseInScope(
-      createConvexReadClient(token),
+      createConvexClient(token),
       projectId,
       suiteId,
       caseId,
       "preflight",
     );
+    // A QUERY PARAM, not a body: this DELETE reads no body at all, and giving
+    // one route a body-carrying delete while its siblings have none is a shape
+    // callers get wrong.
+    const declaredSuiteId = declaredSuiteIdOf(c);
+    assertSuiteWritableViaApi(
+      await readSuiteInProject(token, projectId, suiteId, "authorized"),
+      { declaredSuiteId },
+    );
     const { convexClient } = createConvexClients(token);
     try {
       await convexClient.mutation("testSuites:deleteTestCase" as any, {
         testCaseId: caseId,
-        // A QUERY PARAM, not a body: this DELETE reads no body at all, and
-        // giving one route a body-carrying delete while its siblings have none
-        // is a shape callers get wrong.
-        ...fileSyncArg(c.req.query("declaredSuiteId")),
+        ...fileSyncArg(declaredSuiteId),
       });
     } catch (error) {
       throw translateConvexWriteError(error);
@@ -9743,7 +10098,7 @@ evals.post(
     const idempotencyKey = readAnyIdempotencyKey(c) ?? body.idempotencyKey;
 
     // Project-scope guard.
-    const readClient = createConvexReadClient(token);
+    const readClient = createConvexClient(token);
     let suite: SuiteDoc | null;
     try {
       suite = await readClient.query("testSuites:getTestSuite" as any, {
@@ -9756,6 +10111,9 @@ evals.post(
       );
     }
     requireProjectMatch(suite, projectId, "Eval suite");
+    // Authoring takes no file-sync marker, so a CI-owned suite is refused
+    // here, before tool discovery connects its servers.
+    assertSuiteWritableViaApi(suite!);
 
     // Which environment (if any) this generation reads tools from — the same
     // attachment-authoritative rule the run route applies, evaluated BEFORE
@@ -9866,7 +10224,7 @@ evals.post(
     // dropped key means paying to author the same document twice.
     const idempotencyKey = readAnyIdempotencyKey(c) ?? body.idempotencyKey;
 
-    const readClient = createConvexReadClient(token);
+    const readClient = createConvexClient(token);
     let suite: SuiteDoc | null;
     try {
       suite = await readClient.query("testSuites:getTestSuite" as any, {
@@ -9879,6 +10237,8 @@ evals.post(
       );
     }
     requireProjectMatch(suite, projectId, "Eval suite");
+    // Same refusal and reason as `cases/generate`.
+    assertSuiteWritableViaApi(suite!);
 
     const environmentId = await selectSuiteEnvironmentId({
       convexAuthToken: token,
@@ -9969,7 +10329,7 @@ evals.post(
 evals.get(
   "/projects/:projectId/eval-suites/:suiteId/authoring/:jobId",
   async (c) => {
-    const convex = createConvexReadClient(await getConvexBearerForRequest(c));
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
     let job: Record<string, unknown> | null;
     try {
       job = await convex.query("evalAuthoringState:status" as any, {
@@ -9997,9 +10357,8 @@ evals.get(
 evals.post(
   "/projects/:projectId/eval-suites/:suiteId/authoring/:jobId/commit",
   async (c) => {
-    const { convexClient: convex } = createConvexClients(
-      await getConvexBearerForRequest(c),
-    );
+    const token = await getConvexBearerForRequest(c);
+    const { convexClient: convex } = createConvexClients(token);
     let job: Record<string, unknown> | null;
     try {
       job = await convex.query("evalAuthoringState:status" as any, {
@@ -10029,6 +10388,18 @@ evals.post(
     const commit = parseWithSchema(
       commitAuthoringJobSchema,
       await readJsonObjectBody(c),
+    );
+    // Defense in depth: the backend refuses a CI-owned suite when the job
+    // starts, and the status read above refuses one with a `declaredSuiteId`
+    // (not an SDK-owned one), so none reaches this line today. This keeps a
+    // later change to those checks from saving drafts into one.
+    assertSuiteWritableViaApi(
+      await readSuiteInProject(
+        token,
+        c.req.param("projectId"),
+        suiteId,
+        "authorized",
+      ),
     );
     return completeGeneratedAuthoringJob(c, convex, job, suiteId, commit);
   },
@@ -10082,7 +10453,7 @@ async function startAuthoringJobAndAwait(
   c: Context,
   args: {
     token: string;
-    readClient: ReturnType<typeof createConvexReadClient>;
+    readClient: ReturnType<typeof createConvexClient>;
     projectId: string;
     serverIds: string[];
     suiteId: string;
@@ -10302,6 +10673,7 @@ async function completeGeneratedAuthoringJob(
       ...saved.committed.map((entry) => entry.testCaseId),
     ]),
   ];
+  const createdSuite = await convex.query(suiteForCase, { suiteId });
   const reads = await Promise.allSettled(
     ids.map((testCaseId) =>
       convex.query("testSuites:getTestCase" as any, { testCaseId }),
@@ -10323,7 +10695,7 @@ async function completeGeneratedAuthoringJob(
     status: job.status,
     generationModel: "anthropic/claude-haiku-4.5",
     created: docs.map((doc) =>
-      projectCaseDto(toCaseDto(doc, vocabulary), vocabulary),
+      projectCaseDto(toCaseDto(doc, vocabulary, createdSuite), vocabulary),
     ),
     counts: {
       normal: docs.filter((doc) => !doc.isNegativeTest).length,

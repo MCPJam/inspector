@@ -70,7 +70,9 @@ export class UnsupportedModelSelectionError extends Error {
           ? "an organization provider connection"
           : source === "local"
             ? "a local provider"
-            : "your own provider key only"
+            : source === "account"
+              ? "the client runtime's own account"
+              : "your own provider key only"
       }), which it cannot honour. Run this client from MCPJam, or save it with a hosted model.`
     );
     this.name = "UnsupportedModelSelectionError";
@@ -136,11 +138,10 @@ export async function createSavedClientRunner(
     (Array.isArray(config.builtInToolIds) && config.builtInToolIds.length) ||
     (config.skillSelection as { skillIds?: unknown[] } | undefined)?.skillIds
       ?.length ||
-    config.progressiveToolDiscovery ||
     config.requireToolApproval
   ) {
     throw new Error(
-      "This client requires a runtime feature unsupported by runWithClient (computer/browser, built-in tools, saved skills, progressive discovery, or interactive approval). Use a client configured for code-connected MCP servers."
+      "This client requires a runtime feature unsupported by runWithClient (computer/browser, built-in tools, saved skills, or interactive approval). Use a client configured for code-connected MCP servers."
     );
   }
   // The saved selection says whose credentials serve the model. It gets the
@@ -253,6 +254,9 @@ export async function createSavedClientRunner(
         ? { reasoningEffort: savedSettings.reasoningEffort }
         : { temperature: savedSettings?.temperature ?? host.temperature }),
       tools,
+      // A saved client left on Auto stores no value, and hosted runs of it
+      // apply the Auto thresholds; read it the same way here.
+      progressiveToolDiscoveryWhenUnset: "auto",
       apiKey: input.apiKey,
       mcpClientManager: input.manager,
       mcpjamProject: input.projectId,

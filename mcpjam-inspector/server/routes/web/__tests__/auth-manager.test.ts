@@ -1,6 +1,10 @@
-import { getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
+import { admitWarmChatManager, isWarmChatManager, warmApprovalBindings } from "../../../utils/harness/warm-approval-binding";
+import { assertPendingPolicy, nativePolicyDigest, stampNativeForwardingPolicy } from "../../../utils/harness/forwarding/native-policy";
+import { managerServerLabel, getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
 import { taskOwnerScope } from "../../../../shared/task-owner.js";
 import { taskConnectionKey } from "../../../utils/task-connection-key.js";
+import { mockTransportOf } from "../../../utils/mock-servers.js";
+import { registerMockInProcessHandler, type MockInProcessHandler } from "../../../services/mock/registry.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -17,7 +21,10 @@ const {
   mintXaaMock: vi.fn(),
 }));
 
-vi.mock("../../../utils/mcp-backpressure.js", () => ({ hostedMcpBackpressureFetch: admissionMock }));
+vi.mock("../../../utils/mcp-backpressure.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/mcp-backpressure.js")>()),
+  hostedMcpBackpressureFetch: admissionMock,
+}));
 
 // The authorization-server round trip belongs to local-oauth-refresh's own
 // tests; here it is mocked so these are about the connect path.
@@ -55,7 +62,8 @@ import {
   callerContextFromHono,
 } from "../auth.js";
 import { ErrorCode, WebRouteError } from "../errors.js";
-import { parseChallengeHeader } from "@mcpjam/sdk";
+import { SAVED_ACCOUNT_UNAVAILABLE } from "../../../utils/oauth-account-sets.js";
+import { parseChallengeHeader, XAA_MCP_EXTENSION } from "@mcpjam/sdk";
 import { __resetPrivateAuthorizationServerMaterialCacheForTests } from "../../../utils/hosted-oauth-refresh.js";
 import { buildHostConnectionPins } from "../../../services/host-connection-pins.js";
 
@@ -83,6 +91,135 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("uses the renewed member for a pinned Experiment mock and stops on revocation", async () => {
+    global.fetch = vi.fn(async () => Response.json({
+      results: {
+        mock: {
+          ok: true, role: "member", accessLevel: "project_member", permissions: { chatOnly: false },
+          oauthAccessToken: "stored-token",
+          serverConfig: {
+            transportType: "http", url: "https://fixture.example/mock", useOAuth: true,
+            mock: { mockId: "mock", version: 3, contentHash: "a".repeat(64) },
+          },
+        },
+      },
+    }));
+    const caller = { authMethod: "authkit_jwt" as const, workosUserId: "member" };
+    const current = vi.fn(() => "initial");
+    const bearer = { current, last: () => "initial", onRenew: vi.fn() };
+    const handler = vi.fn<MockInProcessHandler>(async () => Response.json({}));
+    registerMockInProcessHandler(handler);
+    try {
+      const result = await createAuthorizedManager(caller, bearer, "project", ["mock"], 1_000, undefined, undefined, {
+        lazyConnect: true, mockPin: { mockServerId: "mock", mockVersion: 3 },
+      });
+      const dispatch = mockTransportOf(result.authorizedServerConfigs?.mock ?? {});
+      if (!dispatch) throw new Error("Expected an in-process mock");
+      const request = () => dispatch("https://fixture.example/mock", { method: "POST", body: "{}" });
+      await request();
+      current.mockReturnValue("fresh");
+      await request();
+      expect(handler.mock.calls.map(([, , door]) => door.bearerToken)).toEqual(["initial", "fresh"]);
+      for (const [, , door] of handler.mock.calls) {
+        expect(door).toMatchObject({ caller, projectId: "project", pinnedVersion: 3 });
+        expect(door).not.toHaveProperty("journeyRun");
+      }
+      current.mockImplementation(() => { throw new Error("revoked"); });
+      await expect(request()).rejects.toThrow("revoked");
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      registerMockInProcessHandler(undefined);
+    }
+  });
+
+  it("forwards skill defaults only for an opted-in round on its verified mock version", async () => {
+    const authorize = (version: number, advertiseSkillsExtension = false, pinned = true) => {
+      global.fetch = vi.fn(async () => Response.json({
+        results: {
+          "server-1": {
+            ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
+            oauthAccessToken: "stored-token",
+            serverConfig: {
+              transportType: "http", url: "https://fixture.example/mock", useOAuth: true,
+              mock: { mockId: "server-1", version, contentHash: "a".repeat(64) },
+            },
+          },
+        },
+      }));
+      return createAuthorizedManager({}, "bearer", "project", ["server-1"], 1_000, undefined, undefined, {
+        lazyConnect: true, advertiseSkillsExtension,
+        ...(pinned ? { mockPin: { mockServerId: "server-1", mockVersion: 3 } } : {}),
+      });
+    };
+    await expect(authorize(4)).rejects.toThrow("verify the mock version");
+    const handler = vi.fn<MockInProcessHandler>(async () => Response.json({}));
+    registerMockInProcessHandler(handler);
+    try {
+      for (const [enabled, pinned] of [[false, true], [true, false], [true, true]]) {
+        const result = await authorize(3, enabled, pinned);
+        const dispatch = mockTransportOf(result.authorizedServerConfigs?.["server-1"] ?? {});
+        if (!dispatch) throw new Error("Expected an in-process mock");
+        await dispatch("https://fixture.example/mock", { method: "POST", body: "{}" });
+      }
+      const profiles = handler.mock.calls.map(([, , door]) => door.profile);
+      expect(profiles[0]).not.toHaveProperty("advertiseSkillsExtension");
+      expect(profiles[1]).not.toHaveProperty("advertiseSkillsExtension");
+      expect(profiles[2].advertiseSkillsExtension).toBe(true);
+      expect(profiles[2].clientCapabilities).toBeUndefined();
+    } finally {
+      registerMockInProcessHandler(undefined);
+    }
+  });
+
+  it("prevents a traffic-limited Swarm from connecting over legacy SSE", async () => {
+    const manager = async (httpVariant?: "sse") => {
+      global.fetch = vi.fn(async () =>
+        Response.json({
+          results: {
+            "server-1": {
+              ok: true,
+              role: "member",
+              accessLevel: "project_member",
+              permissions: { chatOnly: false },
+              serverConfig: {
+                transportType: "http",
+                url: "https://fixture.example/sse",
+                httpVariant,
+              },
+            },
+          },
+        }),
+      );
+      return createAuthorizedManager(
+        {}, "bearer", "project", ["server-1"], 1000, undefined, undefined,
+        {
+          lazyConnect: true,
+          swarmMcpTraffic: {
+            swarmRunId: "swarm-run",
+            swarmGeneration: 3,
+            requestsPerMinute: 6,
+          },
+        },
+      );
+    };
+    await expect(manager("sse")).rejects.toThrow("require Streamable HTTP");
+    const result = await manager();
+    // Sixteen slots at six per minute: waiting never eats the 1s call timeout.
+    expect(admissionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        swarmRunId: "swarm-run",
+        swarmGeneration: 3,
+        queueBudgetMs: 160_000,
+      }),
+    );
+    expect(result.authorizedServerConfigs?.["server-1"]).toMatchObject({
+      preferSSE: false,
+      disableSseFallback: true,
+      timeout: 1000,
+      admissionWaitMs: 160_000,
+    });
+  });
+
   it.each([false, true])("marks headers as reproducible only when the effective OAuth token is stored (stored=%s)", async stored => {
     global.fetch = vi.fn(async () => Response.json({results: {"server-1": {
       ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
@@ -95,6 +232,42 @@ describe("web auth manager batching", () => {
     expect(new Headers(config.requestInit?.headers).get("authorization")).toBe(`Bearer ${stored ? "stored" : "caller"}-token`);
     setManagerResourceHostConfig(result.manager, "host-config", "host");
     expect(getManagerResourceSnapshot(result.manager, "server-1")?.headersReconstructible).toBe(stored);
+  });
+
+  it("binds a paused approval to its actual authorized account even when the server name stays the same", async () => {
+    const digest = async (credentialId: string | undefined, token: string, authorizedAt = 7) => {
+      global.fetch = vi.fn(async () => Response.json({organizationId: "pilot-org", results: {"same-server": {
+        ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
+        ...(credentialId ? {oauthCredentialId: credentialId, oauthAccessToken: token, oauthCredentialAuthorizedAt: authorizedAt} : {}),
+        serverConfig: {updatedAt: 100, name: "Same label", transportType: "http", useOAuth: true, url: "https://fixture.example/mcp"},
+      }}}));
+      const {manager} = await createAuthorizedManager({}, "bearer", "project", ["same-server"], 1000,
+        {"same-server": token}, undefined, {lazyConnect: true});
+      const bindings = warmApprovalBindings(manager);
+      expect(bindings).toHaveLength(1);
+      expect(JSON.stringify(bindings)).not.toContain(token);
+      return nativePolicyDigest({}, bindings);
+    };
+    const original = stampNativeForwardingPolicy({data: {}}, await digest("account-a", "first-access-token"));
+    expect(() => assertPendingPolicy(original, "different-policy")).toThrow();
+    const refreshed = await digest("account-a", "rotated-access-token");
+    expect(() => assertPendingPolicy(original, refreshed)).not.toThrow();
+    for (const next of [await digest("account-b", "other-account-token"), await digest("account-a", "new-auth-token", 8)])
+      expect(() => assertPendingPolicy(original, next)).toThrow("policy has changed");
+    expect(await digest(undefined, "caller-token-a")).not.toBe(await digest(undefined, "caller-token-b"));
+  });
+
+  it("admits text-only Playground chats from the signed project and refuses a missing organization or servers it didn't authorize", async () => {
+    const {manager} = await createAuthorizedManager({}, "bearer", "project", [], 1000);
+    for (const projectOrg of [undefined, ""]) {
+      admitWarmChatManager(manager, projectOrg, false);
+      expect(isWarmChatManager(manager)).toBe(false);
+    }
+    // This manager's servers weren't authorized for the project's organization.
+    admitWarmChatManager(manager, "pilot-org", true);
+    expect(isWarmChatManager(manager)).toBe(false);
+    admitWarmChatManager(manager, "pilot-org", false);
+    expect(isWarmChatManager(manager)).toBe(true);
   });
 
   const originalFetch = global.fetch;
@@ -113,6 +286,70 @@ describe("web auth manager batching", () => {
     } else {
       process.env.CONVEX_HTTP_URL = originalConvexHttpUrl;
     }
+  });
+
+  it("preserves XAA augmentation when installing modern elicitation capabilities", async () => {
+    global.fetch = vi.fn(async () =>
+      Response.json({
+        results: {
+          "server-1": {
+            ok: true,
+            role: "member",
+            accessLevel: "project_member",
+            permissions: { chatOnly: false },
+            serverConfig: {
+              transportType: "http",
+              url: "https://fixture.example/mcp",
+              authMethod: "none",
+            },
+          },
+        },
+      }),
+    ) as typeof fetch;
+    mcpClientManagerMock.mockImplementationOnce(function () {
+      return {
+        disconnectAllServers: disconnectAllServersMock,
+        setMrtrInputCollector: vi.fn(),
+      };
+    });
+
+    const declaredCapabilities = {
+      extensions: { "vendor.example/claim": { enabled: true } },
+      elicitation: { form: {} },
+    };
+    await createAuthorizedManager(
+      {},
+      "bearer",
+      "project-1",
+      ["server-1"],
+      10_000,
+      undefined,
+      declaredCapabilities,
+      {
+        lazyConnect: true,
+        xaaPolicy: { idp: "mcpjam" },
+        xaaIssuer: "https://issuer.example",
+        markMrtrUnsupportedWithoutCollector: true,
+        mrtrInputCollectorForServer: () => async () => ({}),
+        modernClientCapabilitiesForServer: () => ({
+          extensions: { "vendor.example/claim": { enabled: true } },
+          elicitation: { form: {}, url: {} },
+        }),
+      },
+    );
+
+    const config = mcpClientManagerMock.mock.calls.at(-1)?.[0]?.["server-1"];
+    expect(config.clientCapabilities?.extensions).toMatchObject({
+      [XAA_MCP_EXTENSION]: {},
+      "vendor.example/claim": { enabled: true },
+    });
+    expect(config.modernClientCapabilities).toMatchObject({
+      extensions: {
+        [XAA_MCP_EXTENSION]: {},
+        "vendor.example/claim": { enabled: true },
+      },
+      elicitation: { form: {}, url: {} },
+    });
   });
 
   it.each([true, false])(
@@ -233,9 +470,11 @@ describe("web auth manager batching", () => {
     global.fetch = vi.fn(async () => Response.json({results: {"server-1": {
       ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
       oauthAccessToken: "selected-token", oauthCredentialId: returnedId, oauthCredentialAuthorizedAt: 42,
+      oauthAccountSet: "applied",
+      oauthConnections: returnedId ? [{connectionId: returnedId, isDefault: false, accessToken: "selected-token", credentialAuthorizedAt: 42}] : [],
       serverConfig: {updatedAt: 123, transportType: "http", url: "https://fixture.example/mcp", useOAuth: true},
     }}})) as typeof fetch;
-    const run = createAuthorizedManager({}, "bearer", "project", ["server-1"], 10_000, undefined, undefined, {lazyConnect: true, onlySelectedConnections: true, connectionIds: {"server-1": "saved-account"}});
+    const run = createAuthorizedManager({}, "bearer", "project", ["server-1"], 10_000, undefined, undefined, {lazyConnect: true, connectionIdSets: {"server-1": ["saved-account"]}, accountSetRefusal: SAVED_ACCOUNT_UNAVAILABLE});
     if (returnedId !== "saved-account") {
       await expect(run).rejects.toThrow("The account saved with this task is unavailable");
       expect(mcpClientManagerMock).not.toHaveBeenCalled();
@@ -243,7 +482,8 @@ describe("web auth manager batching", () => {
     }
     const result = await run;
     const key = result.connectionsByServerId?.["server-1"][0]?.key;
-    expect(key).toBe("server-1#saved-account");
+    // The pinned account is the server's only connection, so it owns the bare key.
+    expect(key).toBe("server-1");
     if (!key) throw Error("Missing selected connection");
     const config = result.authorizedServerConfigs?.[key];
     if (!config || !("url" in config)) throw Error("Missing selected HTTP config");
@@ -252,7 +492,9 @@ describe("web auth manager batching", () => {
     expect(getManagerResourceSnapshot(result.manager, key)?.credentialAuthorizedAt).toBe(42);
     const wireBody = vi.mocked(global.fetch).mock.calls[0][1]?.body;
     if (typeof wireBody !== "string") throw Error("Missing authorization request body");
-    expect(JSON.parse(wireBody)).toMatchObject({includeConnections: true, connectionIds: {"server-1": "saved-account"}});
+    const sent = JSON.parse(wireBody);
+    expect(sent).toMatchObject({connectionIdSets: {"server-1": ["saved-account"]}});
+    expect(sent.includeConnections).toBeUndefined();
   });
 
   it.each([
@@ -274,12 +516,18 @@ describe("web auth manager batching", () => {
               oauthCredentialId: "saved-credential",
               oauthCredentialAuthorizedAt: 42,
               internalLogContext: { userId: "resolved-owner" },
+              // A pinned request is answered with only the pinned account.
+              ...(connectionId ? { oauthAccountSet: "applied" } : {}),
               oauthConnections: [
-                {
-                  connectionId: "other-account",
-                  accessToken: "other-token",
-                  isDefault: true,
-                },
+                ...(connectionId
+                  ? []
+                  : [
+                      {
+                        connectionId: "other-account",
+                        accessToken: "other-token",
+                        isDefault: true,
+                      },
+                    ]),
                 {
                   connectionId: "saved-account",
                   accessToken: "saved-token",
@@ -319,8 +567,8 @@ describe("web auth manager batching", () => {
       const authorization = JSON.parse(
         String(vi.mocked(global.fetch).mock.calls[0][1]?.body),
       );
-      expect(authorization.connectionIds).toEqual(
-        connectionId ? { "server-1": connectionId } : undefined,
+      expect(authorization.connectionIdSets).toEqual(
+        connectionId ? { "server-1": [connectionId] } : undefined,
       );
       const [configs, options] = mcpClientManagerMock.mock.calls[0];
       expect(options.lazyConnect).toBe(lazyConnect ? true : undefined);
@@ -388,22 +636,16 @@ describe("web auth manager batching", () => {
                 url: "https://fixture.example/mcp",
                 useOAuth: true,
               },
-              oauthConnections: [
-                {
-                  connectionId: "default",
-                  accessToken: "default-token",
-                  isDefault: true,
-                },
-                ...(revoked
-                  ? [
-                      {
-                        connectionId: "saved-account",
-                        accessToken: "stale-token",
-                        needsReauth: true,
-                      },
-                    ]
-                  : []),
-              ],
+              oauthAccountSet: "applied",
+              oauthConnections: revoked
+                ? [
+                    {
+                      connectionId: "saved-account",
+                      accessToken: "stale-token",
+                      needsReauth: true,
+                    },
+                  ]
+                : [],
             },
           },
         }),
@@ -476,7 +718,7 @@ describe("web auth manager batching", () => {
     );
   });
 
-  it("surfaces the first batch failure in input order", async () => {
+  it.each([undefined, "server-a", "server-b"])("surfaces the first batch failure in input order with pin %s", async (pinned) => {
     global.fetch = vi.fn(async () => {
       return new Response(
         JSON.stringify({
@@ -508,12 +750,15 @@ describe("web auth manager batching", () => {
         "bearer-token",
         "project-1",
         ["server-b", "server-a"],
-        10_000
+        10_000,
+        undefined,
+        undefined,
+        pinned ? { mockPin: { mockServerId: pinned, mockVersion: 3 } } : undefined,
       )
     ).rejects.toMatchObject<WebRouteError>({
       status: 404,
       code: "NOT_FOUND",
-      message: '"server-b" couldn\'t connect: server-b failed. Check the server\'s settings on the Servers page.',
+      message: '"server-b" couldn\'t connect: server-b failed. Check the server\'s settings on the Connect tab.',
     });
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -569,12 +814,13 @@ describe("web auth manager batching", () => {
       { ...(callerNames ? { serverNames: ["A", "B", "C"] } : {}), tolerateServerRefusals: true },
     );
     expect(result.serverNamesById).toEqual({ "server-a": "A", "server-b": "B", "server-c": "C" });
+    expect(managerServerLabel(result.manager, "server-a")).toBe("A");
 
     // Each refusal is the error the server's own request would have thrown.
     expect(result.refusedServers?.["server-a"]).toMatchObject({
       status: 403,
       code: "FORBIDDEN",
-      message: '\"A\" couldn\'t connect: server-a failed. Check the server\'s settings on the Servers page.',
+      message: '\"A\" couldn\'t connect: server-a failed. Check the server\'s settings on the Connect tab.',
       details: { serverId: "server-a", serverName: "A" },
     });
     expect(result.refusedServers?.["server-c"]).toMatchObject({
@@ -590,6 +836,31 @@ describe("web auth manager batching", () => {
     expect(Object.keys(mcpClientManagerMock.mock.calls[0][0])).toEqual([
       "server-b",
     ]);
+  });
+
+  it("keeps healthy servers when a sibling needs an account choice only in tolerant mode", async () => {
+    const server = (name: string) => ({
+      ok: true,
+      role: "member",
+      accessLevel: "project_member",
+      permissions: { chatOnly: false },
+      serverConfig: { name, transportType: "http", url: "https://example.com/mcp" },
+    });
+    global.fetch = vi.fn(async () => Response.json({
+      results: {
+        a: { ...server("A"), oauthUnavailableReason: "account_choice_required" },
+        b: server("B"),
+      },
+    })) as typeof fetch;
+    const create = (tolerateServerRefusals: boolean) =>
+      createAuthorizedManager(
+        callerContextFromHono(mockContext), "bearer-token", "project-1", ["a", "b"],
+        10_000, undefined, undefined, { tolerateServerRefusals },
+      );
+    const refusal = { status: 400, code: "VALIDATION_ERROR" };
+    await expect(create(false)).rejects.toMatchObject(refusal);
+    expect((await create(true)).refusedServers?.a).toMatchObject(refusal);
+    expect(Object.keys(mcpClientManagerMock.mock.calls[0][0])).toEqual(["b"]);
   });
 
   it("keeps only the listed servers' refusals when given a list", async () => {
@@ -656,7 +927,7 @@ describe("web auth manager batching", () => {
     global.fetch = batch(true);
     await expect(run()).rejects.toMatchObject({
       status: 403,
-      message: '"srv-chosen" couldn\'t connect: srv-chosen failed. Check the server\'s settings on the Servers page.',
+      message: '"srv-chosen" couldn\'t connect: srv-chosen failed. Check the server\'s settings on the Connect tab.',
     });
   });
 
@@ -1015,6 +1286,119 @@ describe("web auth manager batching", () => {
     ]);
   });
 
+  it.each([
+    ["explicit OAuth", { useOAuth: true }],
+    ["discover", { authMethod: "auto" }],
+  ])("refuses a recovered token bound to another origin than the server's (%s)", async (_label, auth) => {
+    // Pass 1b recovers the token locally from material for the server's NEW
+    // address: the connection reads the old one, so the token is held back,
+    // and a discover server reports it instead of connecting bare.
+    global.fetch = vi.fn(async (input) => {
+      const url = fetchUrl(input);
+      if (url.endsWith("/web/authorize-batch")) {
+        return Response.json({
+          results: {
+            "server-private": {
+              ok: true,
+              role: "member",
+              accessLevel: "project_member",
+              permissions: { chatOnly: false },
+              oauthUnavailableReason: "private_authorization_server",
+              serverConfig: {
+                transportType: "http",
+                url: "http://localhost:8000/mcp",
+                headers: {},
+                ...auth,
+              },
+            },
+          },
+        });
+      }
+      if (url.endsWith("/web/oauth/force-refresh")) {
+        return Response.json(
+          {
+            success: false,
+            code: "private_authorization_server",
+            message: "Authorization server is on a private address.",
+            refresh: {
+              connectionId: "cred-1",
+              authorizationServerUrl: "http://localhost:9000",
+              serverUrl: "http://localhost:8001/mcp",
+              oauthResourceUrl: "http://localhost:8001",
+              clientId: "client-1",
+              refreshToken: "stored-refresh-token",
+            },
+          },
+          { status: 409 },
+        );
+      }
+      if (url.endsWith("/web/oauth/import-tokens")) {
+        return Response.json({ success: true });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    }) as typeof fetch;
+    localRefreshMock.mockResolvedValue({ access_token: "moved-token" });
+
+    await expect(
+      createAuthorizedManager(
+        callerContextFromHono(mockContext),
+        "bearer-token",
+        "project-1",
+        ["server-private"],
+        10_000,
+      ),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(localRefreshMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mcpClientManagerMock.mock.calls)).not.toContain(
+      "moved-token",
+    );
+  });
+
+  it("refuses a discover server's recovered token when the refresh names no origins", async () => {
+    // The recovery names no account, so a backend answer without origins
+    // cannot tie the token to this server; no manager is built.
+    global.fetch = vi.fn(async (input) => {
+      const url = fetchUrl(input);
+      if (url.endsWith("/web/authorize-batch")) {
+        return Response.json({
+          results: {
+            "server-private": {
+              ok: true,
+              role: "member",
+              accessLevel: "project_member",
+              permissions: { chatOnly: false },
+              oauthUnavailableReason: "private_authorization_server",
+              serverConfig: {
+                transportType: "http",
+                url: "http://localhost:8000/mcp",
+                headers: {},
+                authMethod: "auto",
+              },
+            },
+          },
+        });
+      }
+      if (url.endsWith("/web/oauth/force-refresh")) {
+        return Response.json({ success: true, accessToken: "unplaced-token" });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    }) as typeof fetch;
+
+    await expect(
+      createAuthorizedManager(
+        callerContextFromHono(mockContext),
+        "bearer-token",
+        "project-1",
+        ["server-private"],
+        10_000,
+      ),
+    ).rejects.toMatchObject({
+      status: 401,
+      details: expect.objectContaining({ originRefused: true }),
+    });
+    expect(mcpClientManagerMock).not.toHaveBeenCalled();
+  });
+
   it("does not report refusals unless asked to tolerate them", async () => {
     global.fetch = vi.fn(async () =>
       Response.json({
@@ -1135,6 +1519,246 @@ describe("web auth manager batching", () => {
     expect(
       result.connectionsByServerId?.["server-1"].map((c) => c.connectionId),
     ).toEqual([a, b]);
+  });
+
+  it("connects only a suite's chosen account, under the bare server key", async () => {
+    const dummy = "b".repeat(32);
+    const requests: Array<{ body: any }> = [];
+    global.fetch = vi.fn(async (_input, init) => {
+      requests.push({ body: JSON.parse(String(init?.body)) });
+      return Response.json({
+        results: {
+          "server-1": {
+            ok: true,
+            role: "member",
+            accessLevel: "project_member",
+            permissions: { chatOnly: false },
+            serverConfig: {
+              updatedAt: 123,
+              transportType: "http",
+              url: "https://example.com/mcp",
+              headers: {},
+              useOAuth: true,
+            },
+            oauthAccountSet: "applied",
+            oauthAccessToken: "token-dummy",
+            oauthCredentialId: dummy,
+            oauthConnections: [
+              {
+                connectionId: dummy,
+                isDefault: false,
+                label: "Dummy",
+                accessToken: "token-dummy",
+              },
+            ],
+          },
+        },
+      });
+    }) as typeof fetch;
+    mcpClientManagerMock.mockClear();
+
+    const result = await createAuthorizedManager(
+      callerContextFromHono(mockContext),
+      "bearer-token",
+      "project-1",
+      ["server-1"],
+      10_000,
+      undefined,
+      undefined,
+      { connectionIdSets: { "server-1": [dummy] } },
+    );
+
+    expect(requests[0].body.connectionIdSets).toEqual({ "server-1": [dummy] });
+    expect(requests[0].body.includeConnections).toBeUndefined();
+    const configs = mcpClientManagerMock.mock.calls[0][0];
+    expect(Object.keys(configs)).toEqual(["server-1"]);
+    expect(
+      new Headers(configs["server-1"].requestInit.headers).get("authorization"),
+    ).toBe("Bearer token-dummy");
+    expect(result.connectionsByServerId?.["server-1"]).toEqual([
+      expect.objectContaining({ connectionId: dummy, key: "server-1" }),
+    ]);
+  });
+
+  it("connects the project accounts a person chose on a shared server", async () => {
+    const first = "e".repeat(32);
+    const second = "f".repeat(32);
+    const requests: Array<{ body: any }> = [];
+    global.fetch = vi.fn(async (_input, init) => {
+      requests.push({ body: JSON.parse(String(init?.body)) });
+      return Response.json({
+        results: {
+          "server-1": {
+            ok: true,
+            role: "member",
+            accessLevel: "project_member",
+            permissions: { chatOnly: false },
+            serverConfig: {
+              updatedAt: 123,
+              transportType: "http",
+              url: "https://example.com/mcp",
+              headers: {},
+              useOAuth: true,
+            },
+            // A shared server answers a set the way a personal one does,
+            // with the project's chosen accounts.
+            oauthAccountSet: "applied",
+            oauthAccessToken: "token-1",
+            oauthCredentialId: first,
+            oauthConnections: [
+              {
+                connectionId: second,
+                isDefault: false,
+                label: "test-automation-2",
+                displayName: "test-automation-2",
+                accessToken: "token-2",
+              },
+              {
+                connectionId: first,
+                isDefault: true,
+                label: "test-automation-1",
+                displayName: "test-automation-1",
+                accessToken: "token-1",
+              },
+            ],
+          },
+        },
+      });
+    }) as typeof fetch;
+    mcpClientManagerMock.mockClear();
+
+    const result = await createAuthorizedManager(
+      callerContextFromHono(mockContext),
+      "bearer-token",
+      "project-1",
+      ["server-1"],
+      10_000,
+      undefined,
+      undefined,
+      { connectionIdSets: { "server-1": [second, first] } },
+    );
+
+    expect(requests[0].body.connectionIdSets).toEqual({
+      "server-1": [second, first],
+    });
+    const configs = mcpClientManagerMock.mock.calls[0][0];
+    expect(Object.keys(configs).sort()).toEqual(
+      ["server-1", `server-1#${second}`].sort(),
+    );
+    // The project's default owns the bare key; the other chosen account its own.
+    expect(
+      new Headers(configs["server-1"].requestInit.headers).get("authorization"),
+    ).toBe("Bearer token-1");
+    expect(
+      new Headers(configs[`server-1#${second}`].requestInit.headers).get(
+        "authorization",
+      ),
+    ).toBe("Bearer token-2");
+    expect(
+      result.connectionsByServerId?.["server-1"].map((c) => c.label),
+    ).toEqual(["test-automation-2", "test-automation-1"]);
+  });
+
+  describe("a member's only login", () => {
+    const credential = "c".repeat(32);
+    const single = (overrides: Record<string, unknown> = {}) => ({
+      ok: true,
+      role: "member",
+      accessLevel: "project_member",
+      permissions: { chatOnly: false },
+      serverConfig: {
+        updatedAt: 123,
+        name: "Lazy bench",
+        transportType: "http",
+        url: "https://example.com/mcp",
+        headers: {},
+        authMethod: "auto",
+      },
+      oauthAccessToken: "token-only",
+      oauthCredentialId: credential,
+      oauthCredentialAuthorizedAt: 11,
+      ...overrides,
+    });
+    const run = async (
+      result: Record<string, unknown>,
+      options: Record<string, unknown> = { multiConnection: true },
+    ) => {
+      const requests: Array<{ url: string; body: any }> = [];
+      global.fetch = vi.fn(async (input, init) => {
+        const url = fetchUrl(input);
+        requests.push({ url, body: JSON.parse(String(init?.body)) });
+        if (url.endsWith("/force-refresh"))
+          return Response.json({ success: true, accessToken: "fresh" });
+        return Response.json({ results: { "server-1": result } });
+      }) as typeof fetch;
+      const created = await createAuthorizedManager(
+        callerContextFromHono(mockContext),
+        "bearer-token",
+        "project-1",
+        ["server-1"],
+        10_000,
+        undefined,
+        undefined,
+        options,
+      );
+      return { created, requests };
+    };
+
+    it("is grouped as the implicit default under the bare server key", async () => {
+      const { created, requests } = await run(single());
+      expect(created.connectionsByServerId?.["server-1"]).toEqual([
+        {
+          serverId: "server-1",
+          connectionId: credential,
+          key: "server-1",
+          label: "Lazy bench",
+          profile: undefined,
+          isDefault: true,
+          implicit: true,
+        },
+      ]);
+      const configs = mcpClientManagerMock.mock.calls[0][0];
+      expect(Object.keys(configs)).toEqual(["server-1"]);
+      expect(
+        new Headers(configs["server-1"].requestInit.headers).get(
+          "authorization",
+        ),
+      ).toBe("Bearer token-only");
+      setManagerResourceHostConfig(created.manager, "host-config", "host");
+      expect(
+        getManagerResourceSnapshot(created.manager, "server-1")
+          ?.credentialAuthorizedAt,
+      ).toBe(11);
+      // A 401 refreshes the same credential the call was attributed to.
+      await configs["server-1"].onUnauthorized({});
+      expect(
+        requests.find((r) => r.url.endsWith("/force-refresh"))?.body
+          .connectionId,
+      ).toBe(credential);
+    });
+
+    it.each([
+      ["no account list was requested", single(), {}],
+      ["the caller is a shared-chat visitor", single({ accessLevel: "shared_chat" }), undefined],
+      ["the backend sent no credential id", single({ oauthCredentialId: undefined }), undefined],
+      ["there is no live token", single({ oauthAccessToken: null }), undefined],
+      [
+        "the server authenticates with a bearer header",
+        single({
+          serverConfig: {
+            name: "Lazy bench",
+            transportType: "http",
+            url: "https://example.com/mcp",
+            headers: {},
+            authMethod: "bearer",
+          },
+        }),
+        undefined,
+      ],
+    ])("is not grouped when %s", async (_case, result, options) => {
+      const { created } = await run(result, options);
+      expect(created.connectionsByServerId).toBeUndefined();
+    });
   });
 
   it("uses the request oauth token when the batch response does not include one", async () => {
@@ -1394,6 +2018,7 @@ describe("web auth manager batching", () => {
                 accessLevel: "project_member",
                 permissions: { chatOnly: false },
                 oauthAccessToken: "old-hosted-token",
+                oauthCredentialId: "cred-1",
                 serverConfig: {
                   transportType: "http",
                   url: "https://server-1.example.com/mcp",
@@ -1414,10 +2039,12 @@ describe("web auth manager batching", () => {
       expect(init?.headers).toEqual({
         "Content-Type": "application/json",
         Authorization: "Bearer bearer-token",
+        "x-mcpjam-delivery-contract": "2",
       });
       expect(JSON.parse(init?.body as string)).toEqual({
         projectId: "project-1",
         serverId: "server-1",
+        connectionId: "cred-1",
         // This builder is shared with the hosted /web routes, but in LOCAL
         // mode this process is the one that can reach a private authorization
         // server — so it declares that, exactly as the /api/mcp resolver does.
@@ -1477,7 +2104,7 @@ describe("web auth manager batching", () => {
     // an authorization server on the user's machine — so it reports why. Without
     // this pre-connect pass the fallback only ever covered a mid-session 401,
     // and the FIRST connect after expiry failed with "requires OAuth
-    // authentication. Please complete the OAuth flow first", to a user who had.
+    // authentication. Go to the Connect tab...", to a user who had.
     global.fetch = vi.fn(async (input, init) => {
       const url = fetchUrl(input);
       if (url.endsWith("/web/authorize-batch")) {
@@ -1516,6 +2143,7 @@ describe("web auth manager batching", () => {
               oauthResourceUrl: "http://localhost:8000",
               clientId: "client-1",
               refreshToken: "stored-refresh-token",
+              connectionId: "cred-1",
             },
           }),
           { status: 409, headers: { "Content-Type": "application/json" } }
@@ -1567,6 +2195,7 @@ describe("web auth manager batching", () => {
                 accessLevel: "project_member",
                 permissions: { chatOnly: false },
                 oauthAccessToken: "old-hosted-token",
+                oauthCredentialId: "cred-1",
                 serverConfig: {
                   transportType: "http",
                   url: "https://server-1.example.com/mcp",
@@ -1669,7 +2298,7 @@ describe("web auth manager batching", () => {
       status: 401,
       code: "UNAUTHORIZED",
       message:
-        '"Asana" needs you to sign in. Sign in from the Servers page, then try again.',
+        '"Asana" needs you to sign in. Sign in from the Connect tab, then try again.',
       details: {
         oauthRequired: true,
         serverId: "server-1",
@@ -1753,7 +2382,7 @@ describe("web auth manager batching", () => {
         serverUrl: "https://server-1.example.com/mcp",
       },
     });
-    expect(error.message).not.toContain("complete the OAuth flow first");
+    expect(error.message).not.toContain("Go to the Connect tab");
   });
 
   it("names the organization's export policy instead of asking for a reauthorize", async () => {
@@ -1771,7 +2400,9 @@ describe("web auth manager batching", () => {
         serverName: "Asana",
       },
     });
-    expect(error.message).toContain("credential export policy");
+    expect(error.message).toContain(
+      "turn on Allow credential export in Organization settings under Security",
+    );
     // Authorizing again would mint a token the same policy withholds.
     expect(error.details?.oauthRequired).toBeUndefined();
   });
@@ -1820,7 +2451,7 @@ describe("web auth manager batching", () => {
         serverUrl: "https://server-1.example.com/mcp",
       },
     });
-    expect(error.message).not.toContain("complete the OAuth flow first");
+    expect(error.message).not.toContain("Go to the Connect tab");
     expect(error.details?.oauthRequired).toBeUndefined();
   });
 
@@ -1838,7 +2469,7 @@ describe("web auth manager batching", () => {
         'Credentials for "Asana" are being refreshed by another request. Try again in 5 seconds.',
     });
     expect(error.headers).toEqual({ "Retry-After": "5" });
-    expect(error.message).not.toContain("complete the OAuth flow first");
+    expect(error.message).not.toContain("Go to the Connect tab");
   });
 
   it("omits the retry delay when the backend sends no oauthRetryAfterMs", async () => {
@@ -1853,6 +2484,37 @@ describe("web auth manager batching", () => {
     expect(error.headers).toBeUndefined();
   });
 
+  it.each([
+    [
+      "refresh_token_unavailable",
+      'Your sign-in to "Asana" expired, and its server doesn\'t let MCPJam renew it. Reconnect "Asana" to continue.',
+    ],
+    [
+      "refresh_token_invalid",
+      '"Asana" rejected MCPJam\'s saved sign-in. Reconnect "Asana" to continue.',
+    ],
+    [
+      "some_future_reason",
+      'Server "Asana" requires OAuth authentication. Go to the Connect tab to complete the OAuth flow and try again.',
+    ],
+  ])("says why the %s sign-in is gone and asks for a reconnect", async (reason, message) => {
+    global.fetch = batchWithOAuthUnavailableReason(reason);
+
+    const error = await captureConnectError();
+
+    expect(error).toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message,
+      details: {
+        oauthRequired: true,
+        oauthUnavailableReason: reason,
+        serverId: "server-1",
+        serverName: "Asana",
+      },
+    });
+  });
+
   // A token in the request body is the caller's, not the saved credential the
   // backend withheld. Were it allowed to skip the refusal, every reason above
   // would be only as strong as a request that leaves the token out.
@@ -1861,6 +2523,8 @@ describe("web auth manager batching", () => {
     ["credential_export_denied", 403],
     ["authorization_server_unreachable", 503],
     ["refresh_in_progress", 429],
+    ["refresh_token_unavailable", 401],
+    ["refresh_token_invalid", 401],
   ])(
     "keeps the %s refusal when the request carries its own token",
     async (reason, status) => {
@@ -2040,6 +2704,7 @@ describe("web auth manager batching", () => {
               accessLevel: "project_member",
               permissions: { chatOnly: false },
               oauthAccessToken: "stored-token",
+              oauthCredentialId: "cred-1",
               serverConfig: {
                 transportType: "http",
                 url: "https://server-1.example.com/mcp",

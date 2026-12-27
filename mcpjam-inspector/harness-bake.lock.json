@@ -1,27 +1,57 @@
 {
   "comment": "Recipe identities the MCPJam computer template is expected to bake. Regenerate with `node scripts/harness-bake-context.mjs --write-lock`; a change here means the template must be rebuilt from this commit and rolled out (mcpjam-backend templates/computer/README.md).",
   "pins": {
-    "node": "24.20.0",
-    "pnpm": "12.8.1"
+    "node": "24.22.3",
+    "pnpm": "12.10.1"
   },
   "recipes": [
     {
       "harnessId": "claude-code",
       "bootstrapDir": ".harness-bootstrap/claude-code",
-      "identity": "a3c6110787fd6dc1",
-      "runtimeVersion": "2.1.245"
+      "identity": "348f235b334dd53e",
+      "runtimeVersion": "2.1.290"
+    },
+    {
+      "harnessId": "claude-code",
+      "bootstrapDir": ".harness-bootstrap/claude-code",
+      "identity": "b9decadd0d7234ea",
+      "runtimeVersion": "2.1.290"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "cf6f4025fcd1bf51",
+      "identity": "7ec408be0a77e7bd",
       "runtimeVersion": "0.163.0"
+    },
+    {
+      "harnessId": "codex",
+      "bootstrapDir": ".harness-bootstrap/codex-appserver",
+      "identity": "53e1c261e9b890f9",
+      "runtimeVersion": "0.163.0"
+    },
+    {
+      "harnessId": "copilot-cli",
+      "bootstrapDir": ".harness-bootstrap/copilot-cli",
+      "identity": "d6fad7deb6284b7e",
+      "runtimeVersion": "1.0.92"
+    },
+    {
+      "harnessId": "copilot-cli",
+      "bootstrapDir": ".harness-bootstrap/copilot-cli",
+      "identity": "292d7a970ed7892c",
+      "runtimeVersion": "1.0.92"
     },
     {
       "harnessId": "cursor",
       "bootstrapDir": ".harness-bootstrap/cursor",
-      "identity": "1e02a0aee92902b9",
-      "runtimeVersion": "2026.10.01-e373342"
+      "identity": "41129fb95e869104",
+      "runtimeVersion": "2026.11.05-86047df"
+    },
+    {
+      "harnessId": "opencode",
+      "bootstrapDir": ".harness-bootstrap/opencode",
+      "identity": "12c6c959ebbfc327",
+      "runtimeVersion": "1.18.34"
     }
   ]
 }

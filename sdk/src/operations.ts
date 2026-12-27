@@ -41,7 +41,18 @@ function cacheOptions(
 
 // ── Param types ─────────────────────────────────────────────────────
 
-export interface ListResourcesParams extends WithCacheMode {
+interface ListingOptions extends WithCacheMode {
+  onMethodUnavailable?: (error: unknown) => void;
+}
+
+function listingOptions(params: ListingOptions) {
+  const options = cacheOptions(params.cacheMode, params.signal);
+  return params.onMethodUnavailable
+    ? { ...options, onMethodUnavailable: params.onMethodUnavailable }
+    : options;
+}
+
+export interface ListResourcesParams extends ListingOptions {
   serverId: string;
   cursor?: string;
 }
@@ -51,7 +62,7 @@ export interface ReadResourceParams extends WithCacheMode {
   uri: string;
 }
 
-export interface ListPromptsParams extends WithCacheMode {
+export interface ListPromptsParams extends ListingOptions {
   serverId: string;
   cursor?: string;
 }
@@ -66,7 +77,7 @@ export interface GetPromptParams {
   arguments?: Record<string, unknown>;
 }
 
-export interface ListToolsParams extends WithCacheMode {
+export interface ListToolsParams extends ListingOptions {
   serverId: string;
   cursor?: string;
 }
@@ -107,6 +118,8 @@ export interface ListAllResourceTemplatesResult {
 
 export interface ListAllServerSkillsParams extends WithCacheMode {
   serverId: string;
+  /** Distinguish interrupted pagination from a failure before any response. */
+  onPage?: () => void;
 }
 
 export interface ListAllServerSkillsResult {
@@ -186,7 +199,7 @@ export async function listResources(
     params.serverId,
     // Presence, not truthiness: `""` is a valid continuation cursor.
     params.cursor !== undefined ? { cursor: params.cursor } : undefined,
-    cacheOptions(params.cacheMode, params.signal)
+    listingOptions(params)
   );
   return {
     resources: result.resources ?? [],
@@ -216,7 +229,7 @@ export async function listPrompts(
     params.serverId,
     // Presence, not truthiness: `""` is a valid continuation cursor.
     params.cursor !== undefined ? { cursor: params.cursor } : undefined,
-    cacheOptions(params.cacheMode, params.signal)
+    listingOptions(params)
   );
   return {
     prompts: result.prompts ?? [],
@@ -282,7 +295,7 @@ export async function listTools(
     params.serverId,
     // Presence, not truthiness: `""` is a valid continuation cursor.
     params.cursor !== undefined ? { cursor: params.cursor } : undefined,
-    cacheOptions(params.cacheMode, params.signal)
+    listingOptions(params)
   );
   return {
     tools: result.tools ?? [],
@@ -462,12 +475,17 @@ export async function listAllServerSkills(
     { skills: SkillEntry[]; nextCursor?: string }
   >(
     async (cursor) => {
-      const page = await manager.listServerSkills(
-        params.serverId,
-        // Presence, not truthiness: `""` is a valid continuation cursor.
-        cursor !== undefined ? { cursor } : undefined,
-        cacheOptions(params.cacheMode, params.signal)
+      params.signal?.throwIfAborted();
+      const page = await awaitWithSignal(
+        manager.listServerSkills(
+          params.serverId,
+          // Presence, not truthiness: `""` is a valid continuation cursor.
+          cursor !== undefined ? { cursor } : undefined,
+          cacheOptions(params.cacheMode, params.signal)
+        ),
+        params.signal
       );
+      params.onPage?.();
       if (page.ttlMs !== undefined) ttlMs = page.ttlMs;
       else omitted.add("ttlMs");
       if (page.cacheScope !== undefined) cacheScope = page.cacheScope;

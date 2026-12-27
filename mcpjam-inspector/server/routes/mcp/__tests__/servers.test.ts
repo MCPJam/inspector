@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { pointAtSharedProxy } from "../../../utils/shared-sign-in-proxy.js";
 import { Hono } from "hono";
 import servers from "../servers.js";
 import { rpcLogBus } from "../../../services/rpc-log-bus";
@@ -90,6 +91,80 @@ describe("GET /api/mcp/servers", () => {
       config: { command: "node", args: ["server1.js"] },
     });
     expect(data.servers[1].status).toBe("disconnected");
+  });
+
+  it("lists only the config fields the browser reads, never a credential", async () => {
+    mcpClientManager.getServerSummaries.mockReturnValue([
+      {
+        id: "oauth-server",
+        status: "connected",
+        config: {
+          url: new URL("https://mcp.example.com/mcp"),
+          // Where the SDK puts a token after a 401 refresh.
+          accessToken: "tok_EFTW41_SECRET_refreshed",
+          refreshToken: "tok_EFTW41_SECRET_refresh",
+          clientSecret: "tok_EFTW41_SECRET_client",
+          requestInit: {
+            headers: {
+              Authorization: "Bearer tok_EFTW41_SECRET_bearer",
+              "X-Api-Key": "tok_EFTW41_SECRET_header",
+            },
+          },
+          eventSourceInit: { headers: { Cookie: "tok_EFTW41_SECRET_cookie" } },
+          sessionId: "tok_EFTW41_SECRET_session",
+          credentialSource: "mcpjam-backend",
+          credentialHeaderNames: ["x-api-key"],
+          timeout: 30_000,
+          clientCapabilities: { elicitation: {} },
+          mcpProtocolVersion: "2025-11-25",
+        },
+      },
+      {
+        id: "stdio-server",
+        status: "disconnected",
+        config: {
+          command: "node",
+          args: ["server.js"],
+          env: { API_KEY: "tok_EFTW41_SECRET_env" },
+        },
+      },
+    ]);
+
+    const res = await app.request("/api/mcp/servers");
+
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).not.toContain("tok_EFTW41_SECRET");
+    expect(body).not.toContain("credentialSource");
+    const data = JSON.parse(body);
+    expect(data.servers[0].config).toEqual({
+      url: "https://mcp.example.com/mcp",
+      timeout: 30_000,
+      clientCapabilities: { elicitation: {} },
+      mcpProtocolVersion: "2025-11-25",
+      hasHeaders: true,
+      hasBearerToken: true,
+    });
+    expect(data.servers[1].config).toEqual({
+      command: "node",
+      args: ["server.js"],
+      hasEnv: true,
+    });
+  });
+
+  it("lists the server's own address for a shared sign-in, never the proxy's", async () => {
+    const url = "https://mcp.example.com/mcp";
+    const config = pointAtSharedProxy(
+      { url },
+      { projectId: "p", serverId: "s", serverName: "S", connectionId: "a" },
+      "bearer",
+    );
+    expect(config.url).not.toBe(url);
+    mcpClientManager.getServerSummaries.mockReturnValue([
+      { id: "shared-server", status: "connected", config },
+    ]);
+    const res = await app.request("/api/mcp/servers");
+    expect((await res.json()).servers[0].config.url).toBe(url);
   });
 
   it("returns empty list when no servers configured", async () => {

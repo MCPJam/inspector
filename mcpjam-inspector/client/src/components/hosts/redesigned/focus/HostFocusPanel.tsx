@@ -3,7 +3,6 @@ import { Button } from "@mcpjam/design-system/button";
 import { getScenarioHostLogo } from "@/lib/scenario-client-style";
 import { cn } from "@/lib/utils";
 import type { HostConfigInputV2 } from "@/lib/client-config-v2";
-import type { ThemeMode } from "@/types/preferences/theme";
 import type {
   HostAttentionIssue,
   HostFocusTabId,
@@ -17,6 +16,8 @@ import { BrowserTab } from "./BrowserTab";
 import { ComputerTab } from "./ComputerTab";
 import { ProtocolTab } from "./ProtocolTab";
 import { AppsExtensionTab } from "./AppsExtensionTab";
+import { HOSTED_MODE } from "@/lib/config";
+import { ClientEventsTab } from "./ClientEventsTab";
 import { HostFocusTabBar } from "./HostFocusTabBar";
 import {
   activeHostFocusTab,
@@ -24,7 +25,6 @@ import {
 } from "./host-focus-tab-defs";
 import { HostIdentityRow } from "./HostIdentityRow";
 import { UpdateHostToLatestButton } from "./UpdateHostToLatestButton";
-import { useAvailableModels } from "@/hooks/use-available-models";
 import { HostVerifiedAtStamp } from "./HostVerifiedAtStamp";
 import {
   hostFocusShellHeaderRowClass,
@@ -50,9 +50,7 @@ interface HostFocusPanelProps {
    */
   focusSubKey?: SandboxConfigSubKey;
   hostDisplayName: string;
-  savedHostDisplayName?: string;
   onHostDisplayNameChange: (value: string) => void;
-  themeMode?: ThemeMode;
   draft: HostConfigInputV2;
   savedDraft?: HostConfigInputV2;
   onDraftChange: (
@@ -61,6 +59,7 @@ interface HostFocusPanelProps {
   onSaveLatest: (name: string, draft: HostConfigInputV2) => Promise<boolean>;
   hostLoaded: boolean;
   saveInFlight: boolean;
+  readOnly: boolean;
   attention: ReadonlyArray<HostAttentionIssue>;
   onClose: () => void;
   // `availableServers`, `onAddServer`, and `initialSelectedServerId`
@@ -77,15 +76,14 @@ export function HostFocusPanel({
   onTabChange,
   focusSubKey,
   hostDisplayName,
-  savedHostDisplayName,
   onHostDisplayNameChange,
-  themeMode = "light",
   draft,
   savedDraft,
   onDraftChange,
   onSaveLatest,
   hostLoaded,
   saveInFlight,
+  readOnly,
   attention,
   onClose,
 }: HostFocusPanelProps) {
@@ -101,11 +99,6 @@ export function HostFocusPanel({
   // Guard against a tab being hidden out from under the user (e.g. detach +
   // flag off while on Computer) — render the clamped tab everywhere.
   const activeTab = activeHostFocusTab(tab, visibleTabs);
-  // Under the organization's key policy (or while it is still loading) a
-  // newer template must not bring its hosted model back.
-  const { requireOrgKeys, pending: modelPolicyPending } = useAvailableModels({
-    projectId,
-  });
 
   return (
     <div className={hostFocusShellRootClass} aria-busy={saveInFlight}>
@@ -116,6 +109,7 @@ export function HostFocusPanel({
           onHostDisplayNameChange={onHostDisplayNameChange}
           hasNameIssue={behaviorIssues.has("hostDisplayName")}
           logoSrc={logoSrc}
+          readOnly={readOnly}
           action={
             // The stamp sits left of the button on purpose: it says how old the
             // profile is, the button is what fixes that. No wrapper here —
@@ -123,20 +117,18 @@ export function HostFocusPanel({
             // when it wraps to its own line.
             <>
               <HostVerifiedAtStamp hostStyle={draft.hostStyle} />
-              <UpdateHostToLatestButton
-                hostId={hostId}
-                draft={draft}
-                savedDraft={savedDraft}
-                hostDisplayName={hostDisplayName}
-                savedHostDisplayName={savedHostDisplayName}
-                onHostDisplayNameChange={onHostDisplayNameChange}
-                themeMode={themeMode}
-                onDraftChange={onDraftChange}
-                onSaveLatest={onSaveLatest}
-                hostLoaded={hostLoaded}
-                saveInFlight={saveInFlight}
-                keepModel={requireOrgKeys || modelPolicyPending === true}
-              />
+              {!readOnly && (
+                <UpdateHostToLatestButton
+                  hostId={hostId}
+                  draft={draft}
+                  savedDraft={savedDraft}
+                  hostDisplayName={hostDisplayName}
+                  onDraftChange={onDraftChange}
+                  onSaveLatest={onSaveLatest}
+                  hostLoaded={hostLoaded}
+                  saveInFlight={saveInFlight}
+                />
+              )}
             </>
           }
         />
@@ -172,6 +164,7 @@ export function HostFocusPanel({
       >
         {activeTab === "behavior" ? (
           <BehaviorTab
+            readOnly={readOnly}
             draft={draft}
             onDraftChange={onDraftChange}
             attention={attention}
@@ -179,6 +172,7 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "tools" ? (
           <ToolsTab
+            readOnly={readOnly}
             projectId={projectId}
             draft={draft}
             onDraftChange={onDraftChange}
@@ -186,31 +180,50 @@ export function HostFocusPanel({
         ) : null}
         {activeTab === "browser" ? (
           <BrowserTab
+            savedDraft={savedDraft}
+            readOnly={readOnly}
+            showPersonalSettings
             projectId={projectId}
+            hostId={hostId}
             draft={draft}
             onDraftChange={onDraftChange}
           />
         ) : null}
         {activeTab === "computer" ? (
           <ComputerTab
+            readOnly={readOnly}
             projectId={projectId}
             draft={draft}
             onDraftChange={onDraftChange}
           />
         ) : null}
         {activeTab === "appearance" ? (
-          <AppearanceTab draft={draft} onDraftChange={onDraftChange} />
+          <fieldset disabled={readOnly} className="contents">
+            <AppearanceTab draft={draft} onDraftChange={onDraftChange} />
+          </fieldset>
         ) : null}
         {activeTab === "protocol" ? (
           <ProtocolTab
+            readOnly={readOnly}
             key={hostId}
             draft={draft}
             onDraftChange={onDraftChange}
             attention={attention}
           />
         ) : null}
+        {activeTab === "events" ? (
+          <ClientEventsTab
+            readOnly={readOnly}
+            key={hostId}
+            draft={draft}
+            onDraftChange={onDraftChange}
+            hosted={HOSTED_MODE}
+          />
+        ) : null}
         {activeTab === "apps" ? (
           <AppsExtensionTab
+            savedDraft={savedDraft}
+            readOnly={readOnly}
             key={hostId}
             draft={draft}
             onDraftChange={onDraftChange}

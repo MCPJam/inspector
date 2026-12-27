@@ -9,7 +9,11 @@
 // systems stay in the inspector by design, so the package can't import them).
 import type {
   BrowserStoragePolicy,
+  DisplayBehavior,
   ToolResultPolicy,
+  PrepareSandboxViewRequest,
+  PreparedSandboxView,
+  ReleaseSandboxViewRequest,
 } from "@mcpjam/sdk/widget-runtime";
 // Drift-safety is enforced by the inspector's `use-widget-host.ts` adapter:
 // it builds the host from the real stores/resolvers and returns it typed as this
@@ -146,6 +150,7 @@ export type ResolvedMcpAppsCapabilities = {
   openLinks: boolean;
   serverTools: boolean;
   serverResources: boolean;
+  serverResourcesList?: boolean;
   logging: boolean;
   updateModelContext: boolean;
   message: boolean;
@@ -162,6 +167,8 @@ export type ResolvedMcpAppsCapabilities = {
   resourcePrefersBorder: boolean;
   downloadFile: boolean;
   requestTeardown: boolean;
+  /** `false` when the host omits `hostContext.safeAreaInsets` entirely. */
+  safeAreaInsets?: boolean;
   widgetDisplayModeRequests: "accept" | "user-initiated-only" | "decline";
 };
 
@@ -240,14 +247,16 @@ export interface WidgetSurfaceInfo {
    */
   fixedDisplayMode?: DisplayMode;
   /**
-   * Apply OpenAI's display-mode rules (ChatGPT and Codex with the Display
-   * modes extension on): omitted resource modes mean every host mode, a
-   * preference picks the starting mode without narrowing, a resource that
-   * declares both inline and fullscreen starts fullscreen, and a fixed mode
-   * the initialized App says it cannot show refuses the App. Absent: modes are
-   * negotiated as before.
+   * How the client picks display modes while its Display modes extension is
+   * on. `hints` names the resource metadata the hints come from. `start:
+   * "hint-first"` is OpenAI's rules: omitted resource modes mean every host
+   * mode, a preference picks the starting mode without narrowing, a resource
+   * that declares both inline and fullscreen starts fullscreen, and a fixed
+   * mode the initialized App says it cannot show refuses the App.
+   * `"inline-then-move"` is Claude's: the App starts inline and moves once to
+   * the side panel. Absent: modes are negotiated as before.
    */
-  openAIDisplayModes?: boolean;
+  displayBehavior?: DisplayBehavior;
 }
 
 // --- Instrumentation ---------------------------------------------------------
@@ -416,7 +425,7 @@ export interface WidgetGlobals {
     insets: { top: number; bottom: number; left: number; right: number };
   };
   timeZone?: string;
-  deviceCapabilities?: { hover: boolean; touch: boolean };
+  deviceCapabilities?: { hover?: boolean; touch?: boolean };
   safeAreaInsets?: { top: number; bottom: number; left: number; right: number };
   userAgent?: {
     device: { type: string };
@@ -634,6 +643,13 @@ export interface WidgetHostEnvironmentInputs {
   profileKey: string;
   /** `mcpProfile.apps.sandbox` projection (host-policy sandbox overrides). */
   profileSandbox: WidgetHostProfileSandbox | undefined;
+  /**
+   * `mcpProfile.apps.appTools` projection: which ways of offering app-provided
+   * tools the client supports. Absent, or a leaf absent, = on.
+   */
+  profileAppTools?: { mcpApps?: boolean; webmcp?: boolean };
+  /** Local policy for widget calls to model-only tools. */
+  blockModelOnlyCalls?: boolean;
   /** `mcpProfile.apps.uiInitialize.hostInfo` projection (AppBridge identity override). */
   profileHostInfo: { name?: unknown; version?: unknown } | undefined;
   draftHostContext: ProjectHostContextDraft;
@@ -643,6 +659,12 @@ export interface WidgetHostEnvironmentInputs {
   playgroundDisplayMode: DisplayMode;
   playgroundCapabilities: DeviceCapabilities;
   playgroundSafeAreaInsets: SafeAreaInsets;
+  /**
+   * The user picked a device preset or typed custom insets in the playground.
+   * That simulates a phone, so the insets reach the widget even on a host
+   * that never sends `safeAreaInsets`.
+   */
+  playgroundSafeAreaOverride: boolean;
   playgroundDeviceType: DeviceType;
 }
 
@@ -710,7 +732,12 @@ export interface FetchWidgetContentRequest {
 }
 
 export interface FetchWidgetContentResponse {
+  sourceReceipt?: string;
   resourceDisplayHints?: import("@mcpjam/sdk/widget-runtime").ResourceDisplayHints;
+  /** `_meta.ui` display hints, read under `displayBehavior.hints: "ui"`. */
+  uiDisplayHints?: import("@mcpjam/sdk/widget-runtime").ResourceDisplayHints;
+  /** A `_meta.ui.preferredDisplayMode` that isn't a mode, as JSON; ignored. */
+  ignoredPreferredDisplayMode?: string;
   html: string;
   csp?: McpUiResourceCsp;
   permissions?: McpUiResourcePermissions;
@@ -756,6 +783,10 @@ export type ListResourcesResult = {
  * HOSTED_MODE / web-managed guard before calling the raw api.
  */
 export interface WidgetHostServices {
+  showRecoveryToast?: (message: string, retry: () => void) => () => void;
+  reportRecovery?: (outcome: "attempt" | "approved" | "denied" | "timeout" | "retry" | "unavailable") => void;
+  prepareSandboxView?: (request: PrepareSandboxViewRequest, signal?: AbortSignal) => Promise<PreparedSandboxView>;
+  releaseSandboxView?: (request: ReleaseSandboxViewRequest) => Promise<void>;
   /** Host-admitted plugin navigation, never arbitrary external navigation. */
   openAppLink?: (url: string) => Promise<void>;
   sendMessage?: (params: unknown) => Promise<Record<string, unknown>>;

@@ -30,7 +30,7 @@ export function describeServerRefusal(input: {
   if (input.oauthRequired || input.status === 401) {
     return {
       reason: "needs_sign_in",
-      message: `${name} needs you to sign in. Sign in from the Servers page, then try again.`,
+      message: `${name} needs you to sign in. Sign in from the Connect tab, then try again.`,
     };
   }
   if (
@@ -44,7 +44,7 @@ export function describeServerRefusal(input: {
   }
   return {
     reason: "other",
-    message: `${name} couldn't connect: ${input.message.replace(/\.+$/, "")}. Check the server's settings on the Servers page.`,
+    message: `${name} couldn't connect: ${input.message.replace(/\.+$/, "")}. Check the server's settings on the Connect tab.`,
   };
 }
 

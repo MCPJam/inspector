@@ -53,6 +53,7 @@ export const ORGANIZATION_ROUTE_SECTIONS = [
   "sharing",
   "audit-log",
   "data-management",
+  "security",
   "api-keys",
   "plans",
   "integrations",
@@ -79,6 +80,7 @@ export function parseOrganizationSection(
     segment === "sharing" ||
     segment === "audit-log" ||
     segment === "data-management" ||
+    segment === "security" ||
     segment === "integrations"
   )
     return segment;
@@ -96,12 +98,16 @@ export const routePaths = {
   root: "/",
   home: "/home",
   servers: "/servers",
+  evalsPreview: "/evaluate/preview",
+  evalsPreviewPersonas: "/evaluate/preview/personas",
   hosts: "/hosts",
   hostCompare: "/host-compare",
   /** Chrome-less host-compare for vanity domains (caniuse.dev) — no sidebar/nav, bypasses NUX. */
   embedHostCompare: "/embed/host-compare",
+  caniuseCompare: "/compare",
   /** Chrome-less conformance-score runner for score.mcpjam.com. */
   embedScore: "/embed/score",
+  upgrade: "/upgrade",
   /** Chrome-less Connector Bench runner. `/<runId>` resumes an in-flight run. */
   embedBench: "/embed/bench",
   /** Result of one score run, addressable only by its secret link token. */
@@ -115,6 +121,7 @@ export const routePaths = {
   resources: "/resources",
   prompts: "/prompts",
   tasks: "/tasks",
+  events: "/events",
   auth: "/auth",
   skills: "/skills",
   learning: "/learning",
@@ -124,6 +131,7 @@ export const routePaths = {
   /** Revocable read-only share of a conformance run. The token IS the credential. */
   conformanceShared: "/conformance/shared",
   compatibility: "/compatibility",
+  readiness: "/readiness",
   oauthFlow: "/oauth-flow",
   xaaFlow: "/xaa-flow",
   tracing: "/tracing",
@@ -134,7 +142,10 @@ export const routePaths = {
   swarms: "/swarms",
   environments: "/environments",
   sessions: "/sessions",
+  climbs: "/climbs",
+  reports: "/reports",
   playground: "/playground",
+  triggers: "/triggers",
   support: "/settings/support",
   settings: "/settings",
   profile: "/profile",
@@ -148,11 +159,11 @@ export const routePaths = {
   callback: "/callback",
   billing: "/billing",
   evals: "/evals",
-  /** Legacy Runs mode, available behind evaluate-enabled. */
+  /** Saved Runs bookmarks redirect to Evaluate. */
   evalsRuns: "/evals/runs",
   /** Redeem-based read-only share of an eval run. */
   evalsShared: "/evals/shared",
-  /** Public Evaluate; legacy Evaluate lives at /evals. */
+  /** Public Evaluate; /evals is retained for saved bookmarks. */
   evaluate: "/evaluate",
   organizations: "/organizations",
 } as const;
@@ -401,32 +412,9 @@ export function parseSwarmDetailTab(search: string): SwarmDetailTab {
 }
 
 /**
- * Build a Swarms deep-link to one synthetic session. Unlike the scenario
- * Sessions tab (host-anchored), the Swarms surface is Persona → Journey → Run →
- * Session, so a link that only carried `host`/`session` couldn't restore the
- * persona + run selection the recipient needs to reach the session. This
- * encodes `persona` (personaRefId) and `run` (runId) alongside `host`/`session`
- * so `SwarmsTab` can restore the full selection chain on load.
- */
-export function buildSwarmSessionPath(args: {
-  personaRefId: string;
-  runId: string;
-  hostId: string;
-  threadId: string;
-}): string {
-  const search = new URLSearchParams({
-    persona: args.personaRefId,
-    run: args.runId,
-    host: args.hostId,
-    session: args.threadId,
-  });
-  return `${routePaths.swarms}?${search.toString()}`;
-}
-
-/**
- * Parse a Swarms session deep-link's selection params (see
- * {@link buildSwarmSessionPath}) from a search string. Every field is optional —
- * a bare `/swarms` visit returns all-undefined.
+ * Parse a Swarms session deep-link's selection params (`persona`, `run`,
+ * `host`, `session`) from a search string. Every field is optional — a bare
+ * `/swarms` visit returns all-undefined.
  */
 export function parseSwarmSessionParams(search: string): {
   personaRefId?: string;
@@ -451,7 +439,7 @@ export function parseSwarmSessionParams(search: string): {
  * Build a deep-link to the cross-surface Sessions page, optionally focused on
  * one session.
  *
- * Unlike {@link buildSwarmSessionPath} this carries no selection chain: the
+ * Unlike a Swarms session link this carries no selection chain: the
  * Sessions detail pane loads by `threadId` alone (`ShareUsageThreadDetail`
  * subscribes per-thread), so a link never has to describe how to page a list
  * to the row. That is what lets the backend mint `/sessions?session=…` as the
@@ -485,6 +473,7 @@ export function buildOrganizationPath(
     section === "sharing" ||
     section === "audit-log" ||
     section === "data-management" ||
+    section === "security" ||
     section === "integrations"
   )
     return `/organizations/${orgId}/${section}`;
@@ -530,6 +519,19 @@ export function buildEvaluatePath(route: EvalRoute): string {
   return buildEvalRoutePath(routePaths.evaluate, route);
 }
 
+/** The query key Evaluate reads to open a suite's run review on arrival. */
+export const EVAL_RUN_PARAM = "run";
+
+/**
+ * Evaluate, told to open `suiteId`'s run review as its Run does; starting
+ * the run then opens its run page. The page drops the key once it opens.
+ */
+export function buildEvaluateSuiteRunPath(suiteId: string): string {
+  return `${routePaths.evaluate}?${new URLSearchParams({
+    [EVAL_RUN_PARAM]: suiteId,
+  })}`;
+}
+
 /** Retired Evaluate URLs preserve artifact context; commits open the plain run table. */
 export function legacyEvalPathToEvaluatePath(
   pathname: string,
@@ -567,7 +569,7 @@ function buildEvalRoutePath(prefix: EvalRoutePrefix, route: EvalRoute): string {
     case "create":
       return `${prefix}/create`;
     case "eval-server":
-      // The first-run preview is Evaluate (New) only. /evals has no home
+      // The first-run preview is only available at /evaluate. /evals has no home
       // for it, so degrade to that prefix's list the same way commit-detail
       // degrades on /evaluate.
       if (prefix !== routePaths.evaluate) return prefix;
@@ -584,14 +586,26 @@ function buildEvalRoutePath(prefix: EvalRoutePrefix, route: EvalRoute): string {
     }
     case "run-detail": {
       const params = new URLSearchParams();
+      const result = route.resultPage;
+      if (result?.target) params.set("target", result.target);
+      if (result?.tab) params.set("tab", result.tab);
       if (route.iteration) params.set("iteration", route.iteration);
       if (route.testCaseId) params.set("case", route.testCaseId);
       if (route.insightsFocus) params.set("insights", "1");
+      if (route.view) params.set("view", route.view);
       if (route.compareToRunId) params.set("compareTo", route.compareToRunId);
       const query = params.toString();
       return `${prefix}/suite/${encodeURIComponent(
         route.suiteId,
-      )}/runs/${encodeURIComponent(route.runId)}${route.comparison ? "/compare" : ""}${query ? `?${query}` : ""}`;
+      )}/runs/${encodeURIComponent(route.runId)}${route.comparison ? "/compare" : ""}${
+        result
+          ? `/cases/${encodeURIComponent(result.caseKey)}${
+              result.iterationId
+                ? `/iterations/${encodeURIComponent(result.iterationId)}`
+                : ""
+            }`
+          : ""
+      }${query ? `?${query}` : ""}`;
     }
     case "test-detail": {
       const params = new URLSearchParams();
@@ -616,7 +630,7 @@ function buildEvalRoutePath(prefix: EvalRoutePrefix, route: EvalRoute): string {
       }`;
     }
     case "suite-edit":
-      return `${prefix}/suite/${encodeURIComponent(route.suiteId)}/edit${route.fromCaseChecks ? `?fromCaseChecks=${encodeURIComponent(route.fromCaseChecks)}` : ""}`;
+      return `${prefix}/suite/${encodeURIComponent(route.suiteId)}/settings${route.tab === "evaluators" ? "/evaluators" : ""}${route.fromCaseChecks ? `?fromCaseChecks=${encodeURIComponent(route.fromCaseChecks)}` : ""}`;
     case "commit-detail": {
       // Commits are a Runs-mode lens: Suites mode has no cross-suite SHA view,
       // so a commit route built there degrades to that mode's list.
@@ -642,6 +656,8 @@ export interface AppNavigateOptions {
    * failed to open". Everything else wants the inheritance.
    */
   unscoped?: boolean;
+  /** State for the new history entry; read it with `useCurrentLocationState`. */
+  state?: unknown;
 }
 
 /**
@@ -695,7 +711,10 @@ export function navigateApp(to: string, options?: AppNavigateOptions): void {
   const target = options?.unscoped ? to : scopeNavigationTarget(to);
   const router = getAppRouter();
   if (router) {
-    void router.navigate(target, { replace: options?.replace });
+    void router.navigate(target, {
+      replace: options?.replace,
+      state: options?.state,
+    });
     return;
   }
   if (
@@ -704,10 +723,11 @@ export function navigateApp(to: string, options?: AppNavigateOptions): void {
     )
   )
     return;
+  const state = options?.state ?? {};
   if (options?.replace) {
-    window.history.replaceState({}, "", target);
+    window.history.replaceState(state, "", target);
   } else {
-    window.history.pushState({}, "", target);
+    window.history.pushState(state, "", target);
   }
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
@@ -732,9 +752,9 @@ export function useAppNavigate() {
         : scopeNavigationTarget(to, pathname);
       if (navigator) {
         if (options?.replace) {
-          navigator.replace(target);
+          navigator.replace(target, options.state);
         } else {
-          navigator.push(target);
+          navigator.push(target, options?.state);
         }
         return;
       }
@@ -831,6 +851,13 @@ export function useCurrentLocationParts(): AppLocationParts {
   };
 }
 
+/** The current history entry's state, router-first. */
+export function useCurrentLocationState(): unknown {
+  const locationContext = useContext(UNSAFE_LocationContext);
+  if (locationContext) return locationContext.location.state;
+  return typeof window === "undefined" ? undefined : window.history.state;
+}
+
 function getWindowFallbackLocationParts(): AppLocationParts {
   if (typeof window === "undefined") {
     return { pathname: "/", search: "", hash: "" };
@@ -920,6 +947,13 @@ export function buildConformanceRunServerPath(serverName: string): string {
   return `${routePaths.conformance}?${new URLSearchParams({
     [CONFORMANCE_RUN_PARAM]: serverName,
   })}`;
+}
+
+/** The query key that opens the Conformance setup steps on arrival. */
+export const CONFORMANCE_SETUP_PARAM = "setup";
+
+export function buildConformanceSetupPath(): string {
+  return `${routePaths.conformance}?${CONFORMANCE_SETUP_PARAM}=1`;
 }
 
 export function buildConformanceSharePath(token: string): string {

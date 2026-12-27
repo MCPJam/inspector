@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
-import type { ThreadAppApi, ThreadAppDeclaration } from "./thread-app-api";
+import {
+  ThreadAppError,
+  type ThreadAppApi,
+  type ThreadAppDeclaration,
+} from "./thread-app-api";
+import { PLUGIN_ERROR_DESCRIPTIONS } from "../../../../shared/plugin-diagnostics";
 import { logExtensionEvent } from "./extension-log";
 
 export interface DiscoveryServer {
@@ -23,10 +28,13 @@ export interface DiscoveredServer {
   name?: string;
 }
 
+export const STDIO_APPROVAL_REQUIRED = "STDIO_COMMAND_APPROVAL_REQUIRED";
+type DiscoveryError = boolean | typeof STDIO_APPROVAL_REQUIRED;
+
 export interface ExtensionDiscovery {
   entries: Record<string, ThreadAppDeclaration[]>;
   servers: Record<string, DiscoveredServer>;
-  errors: Record<string, boolean>;
+  errors: Record<string, DiscoveryError>;
   /** Bumped per server each time a fresh read lands after the first. */
   revisions: Record<string, number>;
   retry: (serverId: string) => Promise<void>;
@@ -53,7 +61,7 @@ export function useExtensionDiscovery(
     api: ThreadAppApi | null;
     entries: Record<string, ThreadAppDeclaration[]>;
     servers: Record<string, DiscoveredServer>;
-    errors: Record<string, boolean>;
+    errors: Record<string, DiscoveryError>;
     revisions: Record<string, number>;
   }>({ api: null, entries: {}, servers: {}, errors: {}, revisions: {} });
   const owner = useRef<AbortController | null>(null);
@@ -101,16 +109,25 @@ export function useExtensionDiscovery(
                   : old.revisions,
               },
         );
-      } catch {
+      } catch (error) {
         if (signal.aborted || owner.current !== discovery) return;
+        const refusal = error instanceof ThreadAppError && error.fromHost &&
+          error.code === STDIO_APPROVAL_REQUIRED ? STDIO_APPROVAL_REQUIRED : true;
         setState((old) =>
           old.api !== current
             ? old
-            : { ...old, errors: { ...old.errors, [serverId]: true } },
+            : { ...old, errors: { ...old.errors, [serverId]: refusal } },
         );
         const server = serversRef.current.find(
           (item) => item.serverId === serverId,
         );
+        const refusalCode =
+          error instanceof ThreadAppError &&
+          typeof error.code === "string" &&
+          error.code.length <= 96 &&
+          Object.hasOwn(PLUGIN_ERROR_DESCRIPTIONS, error.code)
+            ? error.code
+            : undefined;
         logExtensionEvent({
           serverId,
           serverName: server?.name,
@@ -118,6 +135,14 @@ export function useExtensionDiscovery(
           level: "error",
           message:
             "Couldn't read this server's App entrypoints. Its Apps are hidden until discovery succeeds.",
+          ...(refusalCode
+            ? {
+                detail: {
+                  refusalCode,
+                  refusalDescription: PLUGIN_ERROR_DESCRIPTIONS[refusalCode],
+                },
+              }
+            : {}),
         });
       } finally {
         if (perServer.current.get(serverId) === request)

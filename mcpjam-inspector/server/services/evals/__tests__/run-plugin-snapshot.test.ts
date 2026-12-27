@@ -9,13 +9,13 @@ import {
   RunPluginSnapshotError,
   assertPinnedSkillFilesReachable,
   buildRunCapabilitySet,
-  runNeedsEffectiveSkillSurface,
   runPluginVersions,
   type RunPinnedSkill,
 } from "../run-plugin-snapshot.js";
 import { runPinnedSkillsToHarnessArtifacts } from "../run-pinned-harness-skills.js";
 import type { RunPluginServer } from "../../plugins/run-plugin-servers.js";
 import { getEffectiveSkillToolsAndPrompt } from "../../../utils/computers/effective-skill-tools.js";
+import { serverPin } from "../../../test/support/skill-delivery.js";
 import type { PinnedSkillArtifact } from "../../../../shared/skill-types.js";
 
 const ACME = {
@@ -127,52 +127,11 @@ describe("assertPinnedSkillFilesReachable", () => {
   });
 });
 
-describe("runNeedsEffectiveSkillSurface", () => {
-  it("switches surfaces for a captured MCP-server skill", () => {
-    expect(
-      runNeedsEffectiveSkillSurface([
-        pin({ serverSkillId: "server_skill_1", channels: ["mcp-server"] }),
-      ])
-    ).toBe(true);
-  });
-
-  it("keeps the legacy bare-name surface for body-only pins", () => {
-    expect(runNeedsEffectiveSkillSurface([pin(), pin({ skillId: "sk2" })])).toBe(
-      false
-    );
-  });
-
-  it("switches surfaces for a plugin ref (a bare name cannot identify one)", () => {
-    expect(
-      runNeedsEffectiveSkillSurface([pin({ modelRef: "acme/summarize" })])
-    ).toBe(true);
-  });
-
-  it("switches surfaces for supporting files (no bare-name tool reads them)", () => {
-    expect(
-      runNeedsEffectiveSkillSurface([
-        pin({
-          files: [
-            { path: "scripts/run.py", contentHash: "f1", size: 1, url: "u" },
-          ],
-        }),
-      ])
-    ).toBe(true);
-  });
-
-  // Deploy skew: a plugin-channel pin from a backend that predates `modelRef`.
-  it("switches surfaces on the plugin channel alone", () => {
-    expect(runNeedsEffectiveSkillSurface([pin({ channels: ["plugin"] })])).toBe(
-      true
-    );
-  });
-});
-
 describe("buildRunCapabilitySet", () => {
   it("keeps captured MCP-server pins out of plugin attribution", () => {
     const set = buildRunCapabilitySet({
       pins: [
-        pin({
+        serverPin({
           serverSkillId: "server_skill_1",
           serverSkillVersionId: "version_1",
           serverId: "server_1",

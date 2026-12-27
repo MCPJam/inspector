@@ -17,6 +17,14 @@ const srv = (
   proxyToken = "tok",
 ): HarnessProxyServerInput => ({ name, proxyUrl, proxyToken });
 
+it("keeps long server keys distinct within the host prefix budget", () => {
+  const key = "x".repeat(64);
+  expect(harnessServerKeyToName([{ name: key }, { name: key + "y" }], 64)).toEqual({
+    [key]: key,
+    [key.slice(0, 62) + "_2"]: key + "y",
+  });
+});
+
 describe("buildHarnessProxyMcpJson", () => {
   it("points every entry at its proxy URL with ONLY the proxy token (no upstream headers)", () => {
     const out = buildHarnessProxyMcpJson([
@@ -61,6 +69,21 @@ describe("buildHarnessProxyMcpJson", () => {
       url: "https://t/api/mcp/adapter-http/local?k=1",
     });
     expect(out.mcpServers.local.headers).toBeUndefined();
+  });
+
+  it("asks for a new connection per request when the entry says so", () => {
+    const json = buildHarnessProxyMcpJson([
+      {
+        name: "srv",
+        proxyUrl: "https://inspector.test/api/web/harness-mcp/srv",
+        sealedProxyToken: "envelope",
+        closeConnection: true,
+      },
+    ]);
+    expect(json.mcpServers.srv!.headers).toEqual({
+      Connection: "close",
+      "X-MCPJam-Proxy-Token": "envelope",
+    });
   });
 
   it("carries the opaque scope-step-up correlation on the local plane", () => {

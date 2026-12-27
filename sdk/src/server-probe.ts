@@ -1,28 +1,41 @@
-import { discoverOAuthProtectedResourceMetadata } from "@modelcontextprotocol/client";
-import { buildResourceMetadataUrl } from "./oauth/state-machines/shared/urls.js";
 import {
-  hasBearerChallenge,
-  parseBearerAuthenticateParameters,
-} from "./oauth/state-machines/shared/challenges.js";
-import {
-  assertOutboundOAuthUrlAllowed,
-  isLoopbackOAuthUrl,
-} from "./oauth/ssrf-guard.js";
-import { resolveRegistrationStrategies } from "./oauth/authorization-plan.js";
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  PROTOCOL_VERSION_META_KEY,
+  SERVER_INFO_META_KEY,
+  ProtocolErrorCode,
+  isJSONRPCErrorResponse,
+  isJSONRPCResultResponse,
+  specTypeSchemas,
+} from "@modelcontextprotocol/client";
 import {
   type RetryPolicy,
   isRetryableTransientError,
   retryWithPolicy,
 } from "./retry.js";
+import { hasBearerChallenge } from "./oauth/state-machines/shared/challenges.js";
 import {
-  isSensitiveHeaderName,
-  redactSensitiveTraceValue,
-} from "./oauth/state-machines/trace-redaction.js";
+  discoverAuthorizationMetadata,
+  type ProbeOAuthDetails,
+} from "./oauth/metadata-discovery.js";
+import {
+  normalizeHeaders,
+  normalizeProtocolVersion,
+  performRequest,
+  redactAttemptCredentials,
+  type ParsedHttpResponse,
+  type ProbeHttpAttempt,
+} from "./probe-http.js";
 import type { OAuthProtocolVersion } from "./oauth/state-machines/types.js";
+import { isStatelessProtocolVersion } from "./mcp-client-manager/mcp-protocol-version.js";
+
+export type { ProbeHttpAttempt } from "./probe-http.js";
+export type { ProbeOAuthDetails } from "./oauth/metadata-discovery.js";
 
 export interface ProbeMcpServerConfig {
   url: string;
-  protocolVersion?: OAuthProtocolVersion;
+  /** Auto tries server/discover first. Omit to use the legacy 2025-11-25 probe. */
+  protocolVersion?: OAuthProtocolVersion | "auto";
   headers?: Record<string, string>;
   accessToken?: string;
   clientCapabilities?: Record<string, unknown>;
@@ -40,48 +53,6 @@ export interface ProbeMcpServerConfig {
   allowPrivateNetwork?: boolean;
 }
 
-export interface ProbeHttpAttempt {
-  name:
-    | "streamable_initialize"
-    | "sse_probe"
-    | "resource_metadata"
-    | "authorization_server_metadata";
-  request: {
-    method: string;
-    url: string;
-    headers: Record<string, string>;
-    body?: unknown;
-  };
-  response?: {
-    status: number;
-    statusText: string;
-    headers: Record<string, string>;
-    body?: unknown;
-    contentType?: string;
-  };
-  error?: string;
-  durationMs: number;
-}
-
-export interface ProbeOAuthDetails {
-  required: boolean;
-  optional: boolean;
-  wwwAuthenticate?: string;
-  resourceMetadataUrl?: string;
-  resourceMetadata?: Record<string, unknown>;
-  authorizationServerMetadataUrl?: string;
-  authorizationServerMetadata?: Record<string, unknown>;
-  registrationStrategies: Array<"preregistered" | "dcr" | "cimd">;
-  discoveryError?: string;
-  /**
-   * The status the challenge arrived on, when MCP does not allow it there.
-   * Absent for a compliant 401 — set means the probe accepted a challenge the
-   * spec says should not have been delivered this way, so callers reporting
-   * conformance can say so rather than presenting the server as clean.
-   */
-  nonCompliantChallengeStatus?: number;
-}
-
 export interface ProbeInitializeInfo {
   protocolVersion?: string;
   serverInfo?: unknown;
@@ -94,281 +65,31 @@ export interface ProbeTransportResult {
   attempts: ProbeHttpAttempt[];
 }
 
+export interface ProbeDiscoverInfo {
+  supportedVersions: string[];
+  serverInfo?: unknown;
+  capabilities: unknown;
+  contentType?: string;
+}
+
 export interface ProbeMcpServerResult {
   url: string;
   protocolVersion: OAuthProtocolVersion;
   status: "ready" | "oauth_required" | "reachable" | "error";
   transport: ProbeTransportResult;
   initialize?: ProbeInitializeInfo;
+  discover?: ProbeDiscoverInfo;
   oauth: ProbeOAuthDetails;
   error?: string;
 }
 
-type ParsedHttpResponse = {
-  status: number;
-  statusText: string;
-  headers: Record<string, string>;
-  body?: unknown;
-  contentType?: string;
+const STATELESS_PROBE_VERSION = "2026-07-28";
+// The upstream ProtocolErrorCode enum does not include HeaderMismatch.
+const HEADER_MISMATCH = -32020;
+
+type ResolvedProbeConfig = Omit<ProbeMcpServerConfig, "protocolVersion"> & {
+  protocolVersion: OAuthProtocolVersion;
 };
-
-function normalizeProtocolVersion(
-  value: OAuthProtocolVersion | undefined
-): OAuthProtocolVersion {
-  return value ?? "2025-11-25";
-}
-
-function normalizeHeaders(
-  headers: Headers | HeadersInit | undefined
-): Record<string, string> {
-  if (!headers) {
-    return {};
-  }
-
-  const normalized: Record<string, string> = {};
-  new Headers(headers).forEach((value, key) => {
-    normalized[key] = value;
-  });
-  return normalized;
-}
-
-function lowerCaseHeaders(
-  headers: Record<string, string>
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value])
-  );
-}
-
-/**
- * Drop every credential-shaped header, not just `Authorization`.
- *
- * Discovery dials hosts the *target* names in its own `WWW-Authenticate`
- * challenge, so the user never chose them. Filtering a single header name left
- * `X-Api-Key` and friends — anything the user stored against the server — going
- * to a host of the target's choosing. Metadata endpoints are unauthenticated by
- * definition, so over-stripping here costs nothing and under-stripping egresses
- * a credential.
- */
-function removeCredentialHeaders(
-  headers: Record<string, string>
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(headers).filter(([key]) => !isSensitiveHeaderName(key))
-  );
-}
-
-function initializeProtocolVersion(
-  protocolVersion: OAuthProtocolVersion
-): string {
-  switch (protocolVersion) {
-    case "2025-03-26":
-    case "2025-06-18":
-      return "2024-11-05";
-    case "2025-11-25":
-      return "2025-11-25";
-    case "2026-07-28":
-      return "2026-07-28";
-    default: {
-      const exhaustive: never = protocolVersion;
-      return exhaustive;
-    }
-  }
-}
-
-function buildAuthServerMetadataUrls(
-  protocolVersion: OAuthProtocolVersion,
-  authServerUrl: string
-): string[] {
-  const url = new URL(authServerUrl);
-  const urls: string[] = [];
-
-  // 2025-11-25 and 2026-07-28 share the same AS-metadata discovery: OAuth
-  // path-insertion, then OIDC path-insertion / path-appending, with NO root
-  // fallback for path-containing issuers (the older branch below keeps it).
-  if (protocolVersion === "2025-11-25" || protocolVersion === "2026-07-28") {
-    if (url.pathname === "/" || url.pathname === "") {
-      urls.push(
-        new URL(
-          "/.well-known/oauth-authorization-server",
-          url.origin
-        ).toString()
-      );
-      urls.push(
-        new URL("/.well-known/openid-configuration", url.origin).toString()
-      );
-      return urls;
-    }
-
-    const pathname = url.pathname.endsWith("/")
-      ? url.pathname.slice(0, -1)
-      : url.pathname;
-    urls.push(
-      new URL(
-        `/.well-known/oauth-authorization-server${pathname}`,
-        url.origin
-      ).toString()
-    );
-    urls.push(
-      new URL(
-        `/.well-known/openid-configuration${pathname}`,
-        url.origin
-      ).toString()
-    );
-    urls.push(
-      new URL(
-        `${pathname}/.well-known/openid-configuration`,
-        url.origin
-      ).toString()
-    );
-    return urls;
-  }
-
-  if (url.pathname === "/" || url.pathname === "") {
-    urls.push(
-      new URL("/.well-known/oauth-authorization-server", url.origin).toString()
-    );
-    return urls;
-  }
-
-  const pathname = url.pathname.endsWith("/")
-    ? url.pathname.slice(0, -1)
-    : url.pathname;
-  urls.push(
-    new URL(
-      `/.well-known/oauth-authorization-server${pathname}`,
-      url.origin
-    ).toString()
-  );
-  urls.push(
-    new URL("/.well-known/oauth-authorization-server", url.origin).toString()
-  );
-  return urls;
-}
-
-/**
- * Refuse a metadata destination the probed server chose for us. Both the RFC
- * 9728 `resource_metadata` pointer and the authorization server it advertises
- * come from upstream, so without this a hostile challenge steers the probe —
- * which runs in MCPJam's hosted backend, reachable on a guest-allowed doctor
- * route — at cloud metadata or a service on the private network.
- *
- * Same origin as the configured server URL is always allowed: that is the
- * origin the caller already asked the probe to contact, so a loopback or LAN
- * MCP server keeps discovering its own metadata. Everything else goes through
- * the shared guard, with the loopback opt-in derived from the server URL so
- * local dev can host its authorization server on another loopback port while a
- * public server can never reach the user's.
- */
-function assertMetadataDestinationAllowed(
-  candidate: string,
-  serverUrl: string,
-  allowPrivateNetwork = false
-): void {
-  try {
-    const target = new URL(candidate);
-    const server = new URL(serverUrl);
-    // Compare scheme and host rather than `origin`. Every non-special scheme
-    // reports the origin `"null"`, and `blob:https://host/…` reports the origin
-    // of the URL it wraps with no host of its own — so an `origin` comparison
-    // lets a `blob:` pointer at the configured server's origin skip the guard
-    // entirely. Restricting the shortcut to the schemes the probe can actually
-    // dial keeps it to what it is for: the origin the caller already named.
-    if (
-      (target.protocol === "http:" || target.protocol === "https:") &&
-      target.protocol === server.protocol &&
-      target.host === server.host
-    ) {
-      return;
-    }
-  } catch {
-    // Unparseable: leave the rejection to the guard, which reports it uniformly.
-  }
-
-  assertOutboundOAuthUrlAllowed(candidate, {
-    allowLoopback: isLoopbackOAuthUrl(serverUrl),
-    allowPrivateNetwork,
-  });
-}
-
-function parseJsonBody(text: string): unknown {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    return text;
-  }
-}
-
-async function readResponseBody(
-  response: Response
-): Promise<{ body?: unknown; contentType?: string }> {
-  const contentType = response.headers.get("content-type") ?? undefined;
-  if (contentType?.includes("text/event-stream")) {
-    return { contentType };
-  }
-
-  const text = await response.text();
-  if (!text) {
-    return { body: undefined, contentType };
-  }
-
-  if (
-    contentType?.includes("application/json") ||
-    contentType?.includes("+json")
-  ) {
-    return {
-      body: parseJsonBody(text),
-      contentType,
-    };
-  }
-
-  return {
-    body: parseJsonBody(text),
-    contentType,
-  };
-}
-
-function withTimeoutSignal(timeoutMs: number | undefined): {
-  signal: AbortSignal | undefined;
-  cleanup: () => void;
-  didTimeout: () => boolean;
-} {
-  if (!timeoutMs) {
-    return {
-      signal: undefined,
-      cleanup: () => undefined,
-      didTimeout: () => false,
-    };
-  }
-
-  const controller = new AbortController();
-  let timedOut = false;
-  const handle = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  return {
-    signal: controller.signal,
-    cleanup: () => clearTimeout(handle),
-    didTimeout: () => timedOut,
-  };
-}
-
-function createTimeoutError(
-  timeoutMs: number | undefined
-): Error & { code: string } {
-  const error = new Error(
-    timeoutMs ? `Request timed out after ${timeoutMs}ms` : "Request timed out"
-  ) as Error & { code: string };
-  error.name = "TimeoutError";
-  error.code = "ETIMEDOUT";
-  return error;
-}
 
 /**
  * MCP requires 401 + `WWW-Authenticate` to signal that OAuth is needed, but a
@@ -404,103 +125,6 @@ function isRetryableProbeStatus(status: number): boolean {
     status === 429 ||
     (status >= 500 && status !== 501)
   );
-}
-
-/**
- * Replace credential values on a recorded attempt with their redacted display
- * form.
- *
- * `attempt.request.headers` is the same object `performRequest` hands to
- * `fetch`, and it ships to the caller inside `transport.attempts`. Redacting it
- * before the dial would break the request, so this runs once the dial is done.
- * The attempt record exists to show the *shape* of the request; the secret
- * value carries no diagnostic weight, and echoing it puts a live token into a
- * JSON body that reaches browser memory, HAR exports and support bundles.
- */
-const redactedAttempts = new WeakSet<ProbeHttpAttempt>();
-
-function redactAttemptCredentials(attempt: ProbeHttpAttempt): void {
-  // Runs twice on a dialled attempt — once in `performRequest`, once in the
-  // sweep at the end of `probeMcpServer` — so it has to be idempotent. The
-  // bookkeeping is out of band because the alternative, recognising an
-  // already-redacted value by its text, is decided by the header value: a
-  // stored credential containing "[redacted]" would read as already safe and
-  // ship verbatim.
-  if (redactedAttempts.has(attempt)) {
-    return;
-  }
-  redactedAttempts.add(attempt);
-
-  attempt.request.headers = Object.fromEntries(
-    Object.entries(attempt.request.headers).map(([key, value]) =>
-      isSensitiveHeaderName(key)
-        ? [key, redactSensitiveTraceValue(value)]
-        : [key, value]
-    )
-  );
-}
-
-async function performRequest(
-  fetchFn: typeof fetch,
-  attempt: ProbeHttpAttempt,
-  timeoutMs: number | undefined,
-  validateLandingUrl?: (url: string) => void
-): Promise<ParsedHttpResponse> {
-  const startedAt = Date.now();
-  const { signal, cleanup, didTimeout } = withTimeoutSignal(timeoutMs);
-
-  try {
-    const response = await fetchFn(attempt.request.url, {
-      method: attempt.request.method,
-      headers: attempt.request.headers,
-      body:
-        attempt.request.body === undefined
-          ? undefined
-          : JSON.stringify(attempt.request.body),
-      redirect: "follow",
-      signal,
-    });
-
-    // Where the response landed, checked before anything is read from it.
-    // Refusing to *use* a body fetched from a blocked host is not enough: this
-    // attempt is already in the array returned as `transport.attempts`, so
-    // recording the response would hand the caller the internal document the
-    // guard just rejected. Best-effort — a `fetchFn` that reports no URL leaves
-    // nothing to check, which is why the hosted path guards the dial itself.
-    if (validateLandingUrl && response.url) {
-      validateLandingUrl(response.url);
-    }
-
-    const parsedBody = await readResponseBody(response);
-    const normalizedHeaders = normalizeHeaders(response.headers);
-    attempt.durationMs = Date.now() - startedAt;
-    attempt.response = {
-      status: response.status,
-      statusText: response.statusText,
-      headers: normalizedHeaders,
-      body: parsedBody.body,
-      contentType: parsedBody.contentType,
-    };
-
-    return {
-      status: response.status,
-      statusText: response.statusText,
-      headers: lowerCaseHeaders(normalizedHeaders),
-      body: parsedBody.body,
-      contentType: parsedBody.contentType,
-    };
-  } catch (error) {
-    const requestError = didTimeout() ? createTimeoutError(timeoutMs) : error;
-    attempt.durationMs = Date.now() - startedAt;
-    attempt.error =
-      requestError instanceof Error
-        ? requestError.message
-        : String(requestError);
-    throw requestError;
-  } finally {
-    cleanup();
-    redactAttemptCredentials(attempt);
-  }
 }
 
 function extractInitializeInfo(
@@ -540,11 +164,17 @@ function extractInitializeInfo(
   return undefined;
 }
 
-function buildInitializeRequest(
-  config: ProbeMcpServerConfig
+function buildStreamableProbeRequest(
+  config: ResolvedProbeConfig,
+  method: "server/discover" | "initialize"
 ): ProbeHttpAttempt {
-  const protocolVersion = normalizeProtocolVersion(config.protocolVersion);
   const accessToken = config.accessToken?.trim();
+  const { protocolVersion } = config;
+  const clientInfo = {
+    name: config.clientName ?? "mcpjam-probe",
+    version: config.clientVersion ?? "1.0.0",
+  };
+  const capabilities = config.clientCapabilities ?? {};
   const headers: Record<string, string> = {
     ...normalizeHeaders(config.headers),
     "Content-Type": "application/json",
@@ -555,8 +185,28 @@ function buildInitializeRequest(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
+  const modern = method === "server/discover";
+  if (modern) {
+    headers["mcp-protocol-version"] = protocolVersion;
+    headers["mcp-method"] = method;
+  }
+  const params = modern
+    ? {
+        _meta: {
+          [PROTOCOL_VERSION_META_KEY]: protocolVersion,
+          [CLIENT_CAPABILITIES_META_KEY]: capabilities,
+          [CLIENT_INFO_META_KEY]: clientInfo,
+        },
+      }
+    : {
+        protocolVersion:
+          protocolVersion === "2025-11-25" ? protocolVersion : "2024-11-05",
+        capabilities,
+        clientInfo,
+      };
+
   return {
-    name: "streamable_initialize",
+    name: modern ? "stateless_server_discover" : "streamable_initialize",
     request: {
       method: "POST",
       url: config.url,
@@ -564,19 +214,70 @@ function buildInitializeRequest(
       body: {
         jsonrpc: "2.0",
         id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: initializeProtocolVersion(protocolVersion),
-          capabilities: config.clientCapabilities ?? {},
-          clientInfo: {
-            name: config.clientName ?? "mcpjam-probe",
-            version: config.clientVersion ?? "1.0.0",
-          },
-        },
+        method,
+        params,
       },
     },
     durationMs: 0,
   };
+}
+
+function extractDiscoverInfo(
+  response: ParsedHttpResponse
+): ProbeDiscoverInfo | undefined {
+  const { body, contentType } = response;
+  if (
+    response.status < 200 ||
+    response.status >= 300 ||
+    !isJSONRPCResultResponse(body) ||
+    body.id !== 1
+  ) {
+    return undefined;
+  }
+
+  const parsed = specTypeSchemas.DiscoverResult["~standard"].validate(
+    body.result
+  );
+  if (parsed.issues !== undefined) return undefined;
+  return {
+    supportedVersions: parsed.value.supportedVersions,
+    serverInfo: parsed.value._meta?.[SERVER_INFO_META_KEY],
+    capabilities: parsed.value.capabilities,
+    contentType,
+  };
+}
+
+function shouldTryLegacyProbe(
+  response: ParsedHttpResponse,
+  discover: ProbeDiscoverInfo | undefined
+): boolean {
+  // Treat access denial and transient failures as such, without downgrading.
+  if (response.status === 403 || isRetryableProbeStatus(response.status)) {
+    return false;
+  }
+
+  const error = isJSONRPCErrorResponse(response.body)
+    ? response.body.error
+    : undefined;
+  const versionRefused = error?.code === ProtocolErrorCode.UnsupportedProtocolVersion;
+  const data = error?.data;
+  const supported = discover?.supportedVersions ??
+    (versionRefused && data && typeof data === "object" && "supported" in data
+      ? data.supported
+      : undefined);
+  if (Array.isArray(supported)) {
+    return (
+      !supported.includes(STATELESS_PROBE_VERSION) &&
+      supported.some(
+        (version) => typeof version === "string" && !isStatelessProtocolVersion(version)
+      )
+    );
+  }
+  return (
+    !versionRefused &&
+    error?.code !== ProtocolErrorCode.MissingRequiredClientCapability &&
+    error?.code !== HEADER_MISMATCH
+  );
 }
 
 function buildSseProbeRequest(config: ProbeMcpServerConfig): ProbeHttpAttempt {
@@ -599,214 +300,6 @@ function buildSseProbeRequest(config: ProbeMcpServerConfig): ProbeHttpAttempt {
     },
     durationMs: 0,
   };
-}
-
-async function discoverOAuthDetails(
-  config: ProbeMcpServerConfig,
-  attempts: ProbeHttpAttempt[],
-  optional: boolean,
-  wwwAuthenticateHeader: string | undefined
-): Promise<ProbeOAuthDetails> {
-  const protocolVersion = normalizeProtocolVersion(config.protocolVersion);
-  const metadataHeaders = removeCredentialHeaders(
-    normalizeHeaders(config.headers)
-  );
-  // Read the pointer off the Bearer challenge rather than the raw header. A
-  // bare `resource_metadata="…"` match takes the value wherever it sits —
-  // including inside another scheme's challenge, or inside a quoted realm that
-  // only looks like one — which points discovery at a PRM URL the server never
-  // advertised for Bearer.
-  const resourceMetadataUrlFromHeader =
-    parseBearerAuthenticateParameters(wwwAuthenticateHeader)
-      .resource_metadata || undefined;
-  const resourceMetadataUrl =
-    resourceMetadataUrlFromHeader ?? buildResourceMetadataUrl(config.url);
-
-  const resourceMetadataAttempt: ProbeHttpAttempt = {
-    name: "resource_metadata",
-    request: {
-      method: "GET",
-      url: resourceMetadataUrl,
-      headers: metadataHeaders,
-    },
-    durationMs: 0,
-  };
-
-  try {
-    // Guard before recording the attempt: a refused pointer produces no request,
-    // so an attempt entry with no response would misreport what happened.
-    if (resourceMetadataUrlFromHeader) {
-      assertMetadataDestinationAllowed(
-        resourceMetadataUrlFromHeader,
-        config.url,
-        config.allowPrivateNetwork
-      );
-    }
-    attempts.push(resourceMetadataAttempt);
-
-    const loggingFetch: typeof fetch = async (input, init = {}) => {
-      const url = typeof input === "string" ? input : input.toString();
-      const mergedHeaders = {
-        ...metadataHeaders,
-        ...normalizeHeaders(init.headers),
-      };
-      const attempt =
-        resourceMetadataAttempt.request.url === url
-          ? resourceMetadataAttempt
-          : {
-              name: "resource_metadata" as const,
-              request: {
-                method: init.method ?? "GET",
-                url,
-                headers: mergedHeaders,
-              },
-              durationMs: 0,
-            };
-      if (attempt !== resourceMetadataAttempt) {
-        attempts.push(attempt);
-      } else {
-        resourceMetadataAttempt.request.headers = mergedHeaders;
-        resourceMetadataAttempt.request.method = init.method ?? "GET";
-      }
-
-      const response = await performRequest(
-        config.fetchFn ?? fetch,
-        attempt,
-        config.timeoutMs,
-        (landingUrl) =>
-          assertMetadataDestinationAllowed(
-            landingUrl,
-            config.url,
-            config.allowPrivateNetwork
-          )
-      );
-
-      return new Response(
-        response.body === undefined ? null : JSON.stringify(response.body),
-        {
-          status: response.status,
-          statusText: response.statusText,
-          headers: response.headers,
-        }
-      );
-    };
-
-    const metadata = await discoverOAuthProtectedResourceMetadata(
-      config.url,
-      resourceMetadataUrlFromHeader
-        ? { resourceMetadataUrl: resourceMetadataUrlFromHeader }
-        : undefined,
-      loggingFetch
-    );
-
-    const advertisedAuthServer = metadata.authorization_servers?.[0];
-    const authorizationServerUrl = advertisedAuthServer ?? config.url;
-    let authorizationServerMetadata: Record<string, unknown> | undefined;
-    let authorizationServerMetadataUrl: string | undefined;
-    let lastAuthError: string | undefined;
-    let authMetadataUrls: string[] = [];
-
-    try {
-      // Second hop, same problem: the PRM document that named this origin came
-      // from a pointer the server chose. Guard the origin once rather than each
-      // candidate — they share it by construction — and only when the document
-      // advertised one, so the `?? config.url` fallback never blocks a LAN or
-      // loopback server discovering its own metadata. This also keeps a
-      // malformed entry from aborting discovery inside `new URL()` below.
-      if (advertisedAuthServer) {
-        assertMetadataDestinationAllowed(
-          advertisedAuthServer,
-          config.url,
-          config.allowPrivateNetwork
-        );
-      }
-      authMetadataUrls = buildAuthServerMetadataUrls(
-        protocolVersion,
-        authorizationServerUrl
-      );
-    } catch (error) {
-      lastAuthError = error instanceof Error ? error.message : String(error);
-    }
-
-    for (const authMetadataUrl of authMetadataUrls) {
-      const authAttempt: ProbeHttpAttempt = {
-        name: "authorization_server_metadata",
-        request: {
-          method: "GET",
-          url: authMetadataUrl,
-          headers: metadataHeaders,
-        },
-        durationMs: 0,
-      };
-      attempts.push(authAttempt);
-
-      try {
-        const response = await performRequest(
-          config.fetchFn ?? fetch,
-          authAttempt,
-          config.timeoutMs,
-          (landingUrl) =>
-            assertMetadataDestinationAllowed(
-              landingUrl,
-              config.url,
-              config.allowPrivateNetwork
-            )
-        );
-
-        if (
-          response.status >= 200 &&
-          response.status < 300 &&
-          response.body &&
-          typeof response.body === "object"
-        ) {
-          authorizationServerMetadata = response.body as Record<
-            string,
-            unknown
-          >;
-          authorizationServerMetadataUrl = authMetadataUrl;
-          lastAuthError = undefined;
-          break;
-        }
-
-        lastAuthError = `HTTP ${response.status} ${response.statusText}`;
-      } catch (error) {
-        lastAuthError = error instanceof Error ? error.message : String(error);
-      }
-    }
-
-    return {
-      required: !optional,
-      optional,
-      wwwAuthenticate: wwwAuthenticateHeader,
-      resourceMetadataUrl,
-      resourceMetadata: metadata as Record<string, unknown>,
-      authorizationServerMetadataUrl,
-      authorizationServerMetadata,
-      registrationStrategies: resolveRegistrationStrategies(
-        protocolVersion,
-        authorizationServerMetadata
-      ),
-      ...(lastAuthError ? { discoveryError: lastAuthError } : {}),
-    };
-  } catch (error) {
-    if (optional) {
-      return {
-        required: false,
-        optional: false,
-        resourceMetadataUrl,
-        registrationStrategies: [],
-      };
-    }
-
-    return {
-      required: true,
-      optional: false,
-      wwwAuthenticate: wwwAuthenticateHeader,
-      resourceMetadataUrl,
-      registrationStrategies: ["preregistered"],
-      discoveryError: error instanceof Error ? error.message : String(error),
-    };
-  }
 }
 
 function baseOAuthResult(): ProbeOAuthDetails {
@@ -845,26 +338,28 @@ function createProbeErrorResult(
 }
 
 async function probeMcpServerOnce(
-  config: ProbeMcpServerConfig,
-  attempts: ProbeHttpAttempt[]
+  config: ResolvedProbeConfig,
+  attempts: ProbeHttpAttempt[],
+  auto = false
 ): Promise<ProbeMcpServerAttemptResult> {
-  const protocolVersion = normalizeProtocolVersion(config.protocolVersion);
-  const initializeAttempt = buildInitializeRequest(config);
-  attempts.push(initializeAttempt);
+  const { protocolVersion } = config;
+  const modern = protocolVersion === STATELESS_PROBE_VERSION;
+  const method = modern ? "server/discover" : "initialize";
+  const attempt = buildStreamableProbeRequest(config, method);
+  attempts.push(attempt);
 
   try {
-    const initializeResponse = await performRequest(
+    // Streamable HTTP can send the result in an event stream.
+    const response = await performRequest(
       config.fetchFn ?? fetch,
-      initializeAttempt,
-      config.timeoutMs
+      attempt,
+      config.timeoutMs,
+      undefined,
+      { firstEventStreamMessage: true }
     );
-    const initializeInfo = extractInitializeInfo(
-      initializeResponse.body,
-      initializeResponse.contentType
-    );
-    const wwwAuthenticate = initializeResponse.headers["www-authenticate"];
+    const wwwAuthenticate = response.headers["www-authenticate"];
 
-    if (isOAuthChallenge(initializeResponse)) {
+    if (isOAuthChallenge(response)) {
       return {
         result: {
           url: config.url,
@@ -874,26 +369,37 @@ async function probeMcpServerOnce(
             attempts,
           },
           oauth: withChallengeStatus(
-            await discoverOAuthDetails(
-              config,
+            await discoverAuthorizationMetadata(config, {
               attempts,
-              false,
-              wwwAuthenticate
-            ),
-            initializeResponse.status
+              optional: false,
+              wwwAuthenticate,
+            }),
+            response.status
           ),
         },
         retryable: false,
       };
     }
 
-    if (initializeResponse.status >= 200 && initializeResponse.status < 300) {
+    const discover = modern ? extractDiscoverInfo(response) : undefined;
+    if (modern && auto && shouldTryLegacyProbe(response, discover)) {
+      return probeMcpServerOnce(
+        { ...config, protocolVersion: normalizeProtocolVersion(undefined) },
+        attempts
+      );
+    }
+
+    if (response.status >= 200 && response.status < 300) {
       const oauth = config.accessToken
         ? baseOAuthResult()
-        : await discoverOAuthDetails(config, attempts, true, undefined).catch(
-            () => baseOAuthResult()
-          );
-      if (initializeInfo) {
+        : await discoverAuthorizationMetadata(config, {
+            attempts,
+            optional: true,
+          }).catch(() => baseOAuthResult());
+      const initialize = modern
+        ? undefined
+        : extractInitializeInfo(response.body, response.contentType);
+      if (initialize || discover?.supportedVersions.includes(protocolVersion)) {
         return {
           result: {
             url: config.url,
@@ -903,7 +409,7 @@ async function probeMcpServerOnce(
               selected: "streamable-http",
               attempts,
             },
-            initialize: initializeInfo,
+            ...(initialize ? { initialize } : { discover }),
             oauth,
           },
           retryable: false,
@@ -918,27 +424,25 @@ async function probeMcpServerOnce(
           transport: {
             attempts,
           },
+          ...(discover && { discover }),
           oauth,
-          error:
-            "Server responded to initialize but did not return a recognizable MCP initialize result.",
+          error: discover
+            ? `Server did not advertise support for ${protocolVersion} in server/discover.`
+            : `Server responded to ${method} but did not return a recognizable MCP ${method} result.`,
         },
         retryable: false,
       };
     }
 
     const shouldTrySse =
-      initializeResponse.status === 404 ||
-      initializeResponse.status === 405 ||
-      initializeResponse.status === 406 ||
-      initializeResponse.status === 415 ||
-      initializeResponse.status === 501;
+      !modern && [404, 405, 406, 415, 501].includes(response.status);
 
-    if (!shouldTrySse && isRetryableProbeStatus(initializeResponse.status)) {
+    if (!shouldTrySse && isRetryableProbeStatus(response.status)) {
       return createProbeErrorResult(
         config,
         protocolVersion,
         attempts,
-        `Server responded with HTTP ${initializeResponse.status} ${initializeResponse.statusText} to the initialize probe.`,
+        `Server responded with HTTP ${response.status} ${response.statusText} to the ${method} probe.`,
         true
       );
     }
@@ -963,12 +467,11 @@ async function probeMcpServerOnce(
               attempts,
             },
             oauth: withChallengeStatus(
-              await discoverOAuthDetails(
-                config,
+              await discoverAuthorizationMetadata(config, {
                 attempts,
-                false,
-                wwwAuthenticateSse
-              ),
+                optional: false,
+                wwwAuthenticate: wwwAuthenticateSse,
+              }),
               sseResponse.status
             ),
           },
@@ -983,9 +486,10 @@ async function probeMcpServerOnce(
       ) {
         const oauth = config.accessToken
           ? baseOAuthResult()
-          : await discoverOAuthDetails(config, attempts, true, undefined).catch(
-              () => baseOAuthResult()
-            );
+          : await discoverAuthorizationMetadata(config, {
+              attempts,
+              optional: true,
+            }).catch(() => baseOAuthResult());
         return {
           result: {
             url: config.url,
@@ -1024,7 +528,7 @@ async function probeMcpServerOnce(
           attempts,
         },
         oauth: baseOAuthResult(),
-        error: `Server responded with HTTP ${initializeResponse.status} ${initializeResponse.statusText} to the initialize probe.`,
+        error: `Server responded with HTTP ${response.status} ${response.statusText} to the ${method} probe.`,
       },
       retryable: false,
     };
@@ -1043,9 +547,15 @@ export async function probeMcpServer(
   config: ProbeMcpServerConfig
 ): Promise<ProbeMcpServerResult> {
   const attempts: ProbeHttpAttempt[] = [];
+  const auto = config.protocolVersion === "auto";
+  const protocolVersion =
+    config.protocolVersion === "auto"
+      ? STATELESS_PROBE_VERSION
+      : normalizeProtocolVersion(config.protocolVersion);
   const outcome = await retryWithPolicy({
     policy: config.retryPolicy,
-    operation: () => probeMcpServerOnce(config, attempts),
+    operation: () =>
+      probeMcpServerOnce({ ...config, protocolVersion }, attempts, auto),
     shouldRetryResult: (result) => result.retryable,
   });
   // An attempt refused before the dial never reaches `performRequest`'s
@@ -1053,3 +563,4 @@ export async function probeMcpServer(
   attempts.forEach(redactAttemptCredentials);
   return outcome.result;
 }
+

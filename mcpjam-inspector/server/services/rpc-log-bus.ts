@@ -1,9 +1,12 @@
 import { EventEmitter } from "events";
 import type { HttpExchangeLogEvent } from "@mcpjam/sdk";
+import { redactRpcMessageForLog } from "@mcpjam/sdk/events";
 import { logger } from "../utils/logger";
-import { nextRpcLogEventId } from "./rpc-log-event-id";
+import { compareRpcLogEventIds, nextRpcLogEventId } from "./rpc-log-event-id";
+import { scrubDeliveredSecretsDeep } from "../../shared/delivered-secret-registry";
 import {
   probeSerializedSize,
+  keepRpcEnvelope,
   truncateRpcPayload,
 } from "../../shared/rpc-log-truncation";
 
@@ -73,6 +76,18 @@ function stampEventId<E extends RpcLogEvent>(
   eventId: string,
 ): E & { eventId: string } {
   return { ...event, eventId };
+}
+
+function redactFrame(event: RpcMessageLogEvent): RpcMessageLogEvent {
+  let message: unknown;
+  try {
+    message = redactRpcMessageForLog(event.message);
+  } catch {
+    // A frame the redactor cannot walk is dropped to a marker rather than
+    // published unredacted.
+    message = { redacted: true, reason: "unredactable_frame" };
+  }
+  return message === event.message ? event : { ...event, message };
 }
 
 export function isRpcMessageLogEvent(
@@ -157,7 +172,21 @@ class RpcLogBus {
   private readonly bufferByServer = new Map<string, ServerBuffer>();
   private truncatedFrames = 0;
 
-  publish(event: RpcLogEvent): void {
+  publish(input: RpcLogEvent): void {
+    // Redaction backstop (contract C8). The SDK's logging transport already
+    // redacts webhook secrets before any logger sees a frame, but not every
+    // publisher goes through it — the harness MCP-proxy planes publish frames
+    // they relay themselves. Running the same stateless redactor here means a
+    // `delivery.secret` (or a `whsec_` value quoted back in an error) can never
+    // reach the replay buffer or a Logs subscriber from ANY path. It returns
+    // the frame itself when nothing needs redacting, so the common case costs
+    // one shallow check.
+    // Credentials the backend delivered to this process are replaced by
+    // exact value too: a server that echoes one would otherwise show it in
+    // the Logs panel.
+    const event: RpcLogEvent = scrubDeliveredSecretsDeep(
+      isRpcMessageLogEvent(input) ? redactFrame(input) : input,
+    );
     const probed = probeSerializedSize(
       isRpcMessageLogEvent(event) ? event.message : event.exchange,
       MAX_MESSAGE_BYTES,
@@ -177,7 +206,11 @@ class RpcLogBus {
       probed.exceeded && isRpcMessageLogEvent(event)
         ? {
             ...event,
-            message: truncateRpcPayload(event.message, MAX_MESSAGE_BYTES),
+            message: keepRpcEnvelope(
+              event.message,
+              truncateRpcPayload(event.message, MAX_MESSAGE_BYTES),
+              MAX_MESSAGE_BYTES,
+            ),
           }
         : event;
 
@@ -219,12 +252,20 @@ class RpcLogBus {
     serverIds: string[],
     listener: (event: DeliveredRpcLogEvent) => void,
     scopeIds?: Record<string, string>,
+    /**
+     * Further scopes this reader sees on any server, whether or not it is
+     * in `serverIds`: a web client turn's frames name the project's server,
+     * which the reader's own connections may not.
+     */
+    includeScope?: (scopeId: string) => boolean,
   ): () => void {
     const filter = new Set(serverIds);
     const handler = (event: DeliveredRpcLogEvent) => {
+      const included = event.scopeId !== undefined && includeScope?.(event.scopeId) === true;
       if (
-        (filter.size === 0 || filter.has(event.serverId)) &&
-        event.scopeId === scopeIds?.[event.serverId]
+        included ||
+        ((filter.size === 0 || filter.has(event.serverId)) &&
+          event.scopeId === scopeIds?.[event.serverId])
       ) {
         // Isolate subscribers: EventEmitter.emit re-throws synchronously, so
         // an unguarded listener would propagate into the PRODUCER — turning a
@@ -244,17 +285,27 @@ class RpcLogBus {
     return () => this.emitter.off("event", handler);
   }
 
-  getBuffer(serverIds: string[], limit: number): DeliveredRpcLogEvent[] {
+  getBuffer(
+    serverIds: string[],
+    limit: number,
+    /** Scoped events this reader sees on any server, as for `subscribe`. */
+    includeScope?: (scopeId: string) => boolean,
+  ): DeliveredRpcLogEvent[] {
     const filter = new Set(serverIds);
     const all: DeliveredRpcLogEvent[] = [];
     for (const [serverId, buf] of this.bufferByServer.entries()) {
-      if (filter.size > 0 && !filter.has(serverId)) continue;
+      const listed = filter.size === 0 || filter.has(serverId);
+      if (!listed && !includeScope) continue;
       for (const entry of buf.entries) {
-        if (entry.event.scopeId === undefined) all.push(entry.event);
+        const scope = entry.event.scopeId;
+        if (scope === undefined ? listed : includeScope?.(scope) === true) all.push(entry.event);
       }
     }
     // If limit is 0, return empty array (no replay)
     if (limit === 0) return [];
+    // Buckets are walked in the order their servers first published, so the
+    // tail is taken only once every bucket's events are back in publish order.
+    all.sort((a, b) => compareRpcLogEventIds(a.eventId, b.eventId));
     // If limit is not finite or negative, return all
     if (!Number.isFinite(limit) || limit < 0) return all;
     return all.slice(Math.max(0, all.length - limit));

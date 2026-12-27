@@ -79,9 +79,14 @@ const GUARDED_DIRS = [
 const ALLOWED = new Set(
   [
     join(serverDir, "routes", "web", "auth.ts"),
+    join(serverDir, "routes", "shared", "conformance-events.ts"),
     join(serverDir, "routes", "web", "mcpjam-agent.ts"),
     join(serverDir, "routes", "v1", "agent.ts"),
     join(serverDir, "services", "evals", "route-helpers.ts"),
+    // Anonymous live calls: a credential-free connection built from the
+    // address alone, so it cannot go through `createAuthorizedManager`.
+    join(serverDir, "services", "mock", "anonymous-forward.ts"),
+    join(serverDir, "services", "mock", "sign-in-capture.ts"),
   ].map((p) => resolve(p))
 );
 
@@ -153,8 +158,8 @@ const SELF_DIALING_ALLOWED = new Map(
     [
       ["routes", "shared", "conformance-connection.ts"],
       {
-        guard: /baseFetch:\s*(?:deadlineFetch\(\s*)?createConformanceFetch\(/,
-        why: "the temporary version check uses the conformance fetch guard",
+        guard: /baseFetch:[^,;]*createConformanceFetch\(/,
+        why: "the temporary version check uses the conformance fetch guard; only a mock's in-process transport stands in for it",
       },
     ],
     [

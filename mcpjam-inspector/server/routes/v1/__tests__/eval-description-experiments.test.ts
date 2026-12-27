@@ -2,8 +2,7 @@
  * Description-experiment HTTP (PR-E3): propose, start, get.
  *
  * Convex and the prepare/launch seam are stubbed. The claims under test are
- * the route's own decisions: project match, a single 404 message, slot
- * accounting that does not leave an experiment stuck in `launching`, two
+ * the route's own decisions: project match, a single 404 message, two
  * arms launched identical except the rewrite override, and a second-arm
  * failure that cancels the first.
  */
@@ -22,7 +21,6 @@ const {
   convexQueryMock,
   convexMutationMock,
 } = vi.hoisted(() => {
-  process.env.V1_MAX_CONCURRENT_EVAL_RUNS = "2";
   return {
     validateGuestTokenMock: vi.fn(),
     prepareEvalRunMock: vi.fn(),
@@ -66,6 +64,7 @@ vi.mock("convex/browser", () => ({
 }));
 
 import v1Routes from "../index.js";
+import { ConvexHttpStatusError } from "../convex-read-errors.js";
 import { isGuestAllowedV1Request } from "../guest-allowed-paths.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -256,6 +255,35 @@ describe("eval description experiments", () => {
   });
 
   describe("POST …/eval-runs/:runId/description-experiments", () => {
+    it.each([
+      ["a Convex 401", new ConvexHttpStatusError(401, "Unauthorized"), 401],
+      [
+        "a proxy's 500",
+        new ConvexHttpStatusError(500, "500 Internal Server Error"),
+        502,
+      ],
+      [
+        "a gateway's 504",
+        new ConvexHttpStatusError(504, "upstream request timeout"),
+        504,
+      ],
+    ])(
+      "answers %s on proposeDescriptionRewrite by its status",
+      async (_label, error, status) => {
+        mockConvex({
+          "descriptionExperiments:proposeDescriptionRewrite": () => {
+            throw error;
+          },
+        });
+        const res = await request(
+          "POST",
+          `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}/description-experiments`,
+          { toolName: "search" },
+        );
+        expect(res.status).toBe(status);
+      },
+    );
+
     it("returns 202 with the experiment DTO", async () => {
       const res = await request(
         "POST",
@@ -398,6 +426,36 @@ describe("eval description experiments", () => {
   });
 
   describe("POST …/eval-description-experiments/:e/start", () => {
+    it.each([
+      ["a Convex 401", new ConvexHttpStatusError(401, "Unauthorized"), 401],
+      [
+        "a proxy's 500",
+        new ConvexHttpStatusError(500, "500 Internal Server Error"),
+        502,
+      ],
+      [
+        "a gateway's 504",
+        new ConvexHttpStatusError(504, "upstream request timeout"),
+        504,
+      ],
+    ])(
+      "answers %s on markLaunching by its status",
+      async (_label, error, status) => {
+        mockConvex({
+          "descriptionExperiments:markLaunching": () => {
+            throw error;
+          },
+        });
+        const res = await request(
+          "POST",
+          `/projects/${PROJECT_ID}/eval-description-experiments/${EXPERIMENT_ID}/start`,
+          {},
+        );
+        expect(res.status).toBe(status);
+        expect(prepareEvalRunMock).not.toHaveBeenCalled();
+      },
+    );
+
     it("refuses a non-proposed experiment via markLaunching", async () => {
       convexMutationMock.mockImplementation(async (fn: string) => {
         if (fn === "descriptionExperiments:markLaunching") {
@@ -416,7 +474,7 @@ describe("eval description experiments", () => {
       expect(prepareEvalRunMock).not.toHaveBeenCalled();
     });
 
-    it("refuses when no slots remain and leaves the experiment proposed", async () => {
+    it("starts both arms while two runs are active", async () => {
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
         manager: { disconnectAllServers },
@@ -457,18 +515,8 @@ describe("eval description experiments", () => {
         `/projects/${PROJECT_ID}/eval-description-experiments/${EXPERIMENT_ID}/start`,
         {},
       );
-      expect(res.status).toBe(429);
-      expect(await res.json()).toMatchObject({
-        code: "RATE_LIMITED",
-        details: { reason: "CONCURRENT_RUN_LIMIT" },
-      });
-      expect(prepareEvalRunMock).not.toHaveBeenCalled();
-      // A rate limit is a retry, not a dead experiment: the slot is taken
-      // before the experiment leaves `proposed`, so nothing was marked.
-      expect(convexMutationMock).not.toHaveBeenCalledWith(
-        "descriptionExperiments:markLaunching",
-        expect.anything(),
-      );
+      expect(res.status).toBe(202);
+      expect(prepareEvalRunMock).toHaveBeenCalledTimes(2);
       expect(convexMutationMock).not.toHaveBeenCalledWith(
         "descriptionExperiments:markFailed",
         expect.anything(),
@@ -476,11 +524,11 @@ describe("eval description experiments", () => {
 
       for (const release of releaseGates.splice(0)) release();
       await vi.waitFor(() =>
-        expect(disconnectAllServers).toHaveBeenCalledTimes(2),
+        expect(disconnectAllServers).toHaveBeenCalledTimes(4),
       );
     });
 
-    it("refuses a tool two of the run's servers share before taking a slot or moving state", async () => {
+    it("refuses a tool two of the run's servers share before moving state", async () => {
       mockConvex({
         "testSuites:getTestSuiteRun": () => ({
           ...SOURCE_RUN,
@@ -503,7 +551,7 @@ describe("eval description experiments", () => {
       );
     });
 
-    it("refuses a partially captured catalog before taking a slot or moving state", async () => {
+    it("refuses a partially captured catalog before moving state", async () => {
       mockConvex({
         "testSuites:getTestSuiteRun": () => ({
           ...SOURCE_RUN,
@@ -531,7 +579,7 @@ describe("eval description experiments", () => {
       );
     });
 
-    it("refuses a harness source before taking a slot or moving state", async () => {
+    it("refuses a harness source before moving state", async () => {
       mockConvex({
         "descriptionExperiments:getDescriptionExperiment": () => ({
           ...EXPERIMENT_DOC,
@@ -896,6 +944,44 @@ describe("eval description experiments", () => {
       expect(((await res.json()) as { message?: string }).message).toBe(
         "Eval run not found",
       );
+    });
+
+    it.each([
+      [
+        "a refusal as 404",
+        new Error("Test suite run not found or unauthorized"),
+        404,
+      ],
+      // The body reads as "not visible", but the function never ran.
+      [
+        "a Convex 401 as 401",
+        new ConvexHttpStatusError(401, "Unauthorized"),
+        401,
+      ],
+    ])("answers %s", async (_label, error, status) => {
+      mockConvex({
+        "testSuites:getTestSuiteRun": () => {
+          throw error;
+        },
+      });
+      const res = await request(
+        "GET",
+        `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}/description-experiments`,
+      );
+      expect(res.status).toBe(status);
+    });
+
+    it("answers a Convex 401 on the list read as 401", async () => {
+      mockConvex({
+        "descriptionExperiments:listDescriptionExperimentsForRun": () => {
+          throw new ConvexHttpStatusError(401, "Unauthorized");
+        },
+      });
+      const res = await request(
+        "GET",
+        `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}/description-experiments`,
+      );
+      expect(res.status).toBe(401);
     });
   });
 });

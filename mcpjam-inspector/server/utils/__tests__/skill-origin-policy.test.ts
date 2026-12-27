@@ -22,10 +22,22 @@ vi.mock("../skill-tools.js", () => ({
 
 import { prepareChatV2 } from "../chat-v2-orchestration.js";
 import type { EffectiveCapabilitySet } from "../../services/environments/effective-capabilities.js";
+import {
+  resolveTurnSkills,
+  turnSkillsFromLegacySource,
+  type LegacySkillsSource,
+} from "../../services/environments/turn-skills.js";
+import {
+  namePin,
+  preparedRunSkills,
+} from "../../test/support/skill-delivery.js";
 
 function mockManager(tools: Record<string, unknown> = {}) {
   return {
     getToolsForAiSdk: vi.fn(async () => tools),
+    // The turn asks each server for its log records, so a running tool call can show them.
+    setPerRequestLogLevel: vi.fn(),
+    onLogMessage: vi.fn(),
     listTools: vi.fn(async () => ({ tools: [] })),
     getSkillsSupport: vi.fn(() => ({
       declared: false,
@@ -36,19 +48,35 @@ function mockManager(tools: Record<string, unknown> = {}) {
   } as never;
 }
 
-/** A manager whose one connection has the skills extension mutually active. */
+/**
+ * A manager whose one connection has the skills extension mutually active,
+ * and which lists one skill.
+ */
 function liveSkillsManager() {
+  const uri = "skill://srv/refunds/SKILL.md";
   return {
     getToolsForAiSdk: vi.fn(async () => ({})),
+    setPerRequestLogLevel: vi.fn(),
+    onLogMessage: vi.fn(),
     listTools: vi.fn(async () => ({ tools: [] })),
     hasServer: vi.fn(() => true),
+    getInitializationInfo: vi.fn(() => undefined),
     getSkillsSupport: vi.fn(() => ({
       declared: true,
       advertised: true,
       directoryRead: false,
       active: true,
     })),
-  } as never;
+    listServerSkills: vi.fn(async () => ({
+      skills: [
+        {
+          uri,
+          frontmatter: { name: "refunds", description: "Handle refunds." },
+          resources: [{ uri, digest: `sha256:${"a".repeat(64)}` }],
+        },
+      ],
+    })),
+  };
 }
 
 function capabilities(
@@ -98,13 +126,13 @@ const base = {
 };
 
 async function prompt(
-  skillsSource: unknown,
+  source: LegacySkillsSource,
   extra: Record<string, unknown> = {}
 ): Promise<string> {
   const result = await prepareChatV2({
     ...base,
     mcpClientManager: mockManager(),
-    skillsSource,
+    skills: turnSkillsFromLegacySource(source),
     ...extra,
   } as never);
   return result.enhancedSystemPrompt;
@@ -155,56 +183,86 @@ describe("the origin matrix", () => {
     // turn — the exact thing `composeLiveServerSkills` is opt-in to prevent.
     // Asserted here because the flag's absence is invisible: a set that quietly
     // gained live skills would still look like a working environment turn.
+    const manager = liveSkillsManager();
     const result = await prepareChatV2({
       ...base,
       selectedServers: ["srv"],
-      mcpClientManager: liveSkillsManager(),
-      skillsSource: {
+      mcpClientManager: manager,
+      skills: turnSkillsFromLegacySource({
         kind: "resolved",
         capabilities: capabilities({ standaloneSkills: [PROJECT_SKILL] }),
-      },
+      }),
     } as never);
 
     expect(result.enhancedSystemPrompt).toContain("**code-review**");
-    expect(Object.keys(result.allTools)).not.toContain("listSkills");
+    expect(result.enhancedSystemPrompt).not.toContain("**srv/refunds**");
+    expect(manager.listServerSkills).not.toHaveBeenCalled();
+    expect(result.liveServerSkills).toBe(false);
+    expect(result.effectiveSkills?.delivered.map(({ ref }) => ref)).toEqual([
+      "code-review",
+    ]);
   });
 
   it("a live turn against the same server DOES compose it", async () => {
     // The control for the case above: same manager, same selection, and the
     // only difference is the flag. Without this pair, the assertion above
-    // would also pass if `withServerSkills` had simply stopped working.
+    // would also pass if live server skills had simply stopped working.
     const result = await prepareChatV2({
       ...base,
       selectedServers: ["srv"],
       mcpClientManager: liveSkillsManager(),
-      skillsSource: {
+      skills: turnSkillsFromLegacySource({
         kind: "resolved",
         capabilities: capabilities({ standaloneSkills: [PROJECT_SKILL] }),
         composeLiveServerSkills: true,
-      },
+      }),
     } as never);
 
-    expect(Object.keys(result.allTools)).toContain("listSkills");
+    // One skill list: the project's skill, then the server's.
+    expect(result.enhancedSystemPrompt).toContain("**code-review**");
+    expect(result.enhancedSystemPrompt).toContain(
+      '**srv/refunds** (MCP server "srv"): Handle refunds.',
+    );
+    expect(Object.keys(result.allTools)).not.toContain("listSkills");
+    expect(result.liveServerSkills).toBe(true);
+    // What the delivery event reports: the plan's skill, then the server's.
+    expect(result.effectiveSkills?.delivered.map(({ ref }) => ref)).toEqual([
+      "code-review",
+      "srv/refunds",
+    ]);
+  });
+
+  it("a live turn with no skills of its own still holds the server's", async () => {
+    const result = await prepareChatV2({
+      ...base,
+      selectedServers: ["srv"],
+      mcpClientManager: liveSkillsManager(),
+      skills: turnSkillsFromLegacySource(undefined),
+    } as never);
+
+    expect(result.effectiveSkills?.delivered.map(({ ref }) => ref)).toEqual([
+      "srv/refunds",
+    ]);
   });
 
   it("an eval run: pinned content only, and never under approval", async () => {
-    // Pinned is the ONLY kind that bypasses approval, because an eval run
-    // auto-denies and a paused approval would fail every iteration.
+    // An eval run auto-denies, so a skill tool that asked would fail every
+    // iteration. No skill tool asks, on any kind.
     const result = await prepareChatV2({
       ...base,
       mcpClientManager: mockManager(),
       requireToolApproval: true,
-      skillsSource: {
-        kind: "pinned",
-        skills: [
-          {
-            name: "frozen",
-            description: "Frozen for this run.",
-            content: "# Frozen",
-            contentHash: "h",
-          },
-        ],
-      },
+      skills: resolveTurnSkills({
+        source: (
+          await preparedRunSkills([
+            namePin("frozen", {
+              description: "Frozen for this run.",
+              content: "# Frozen",
+            }),
+          ])
+        ).pinnedSkillSource,
+        runtime: { kind: "agent" },
+      }),
     } as never);
     expect(result.enhancedSystemPrompt).toContain("frozen");
     expect(
@@ -223,14 +281,14 @@ describe("the origin matrix", () => {
         ...base,
         mcpClientManager: mockManager(),
         harness: "claude-code" as never,
-        skillsSource: {
+        skills: turnSkillsFromLegacySource({
           kind: "resolved",
           capabilities: capabilities({
             localSkills: [LOCAL_SKILL],
             standaloneSkills: [PROJECT_SKILL],
           }),
           composeLiveServerSkills: true,
-        },
+        }),
       } as never)
     ).rejects.toThrow(/deliberately disjoint/);
   });
@@ -240,7 +298,7 @@ describe("the origin matrix", () => {
       ...base,
       mcpClientManager: mockManager(),
       harness: "claude-code" as never,
-      skillsSource: { kind: "none" },
+      skills: turnSkillsFromLegacySource({ kind: "none" }),
     } as never);
     expect(Object.keys(result.allTools)).not.toContain("loadSkill");
     expect(result.enhancedSystemPrompt).toBe("Base prompt.");
@@ -263,13 +321,13 @@ describe("the origin matrix", () => {
     const result = await prepareChatV2({
       ...base,
       mcpClientManager: mockManager(),
-      skillsSource: {
+      skills: turnSkillsFromLegacySource({
         kind: "resolved",
         capabilities: capabilities({
           localSkills: [LOCAL_SKILL],
           standaloneSkills: [PROJECT_SKILL],
         }),
-      },
+      }),
     } as never);
     const loadSkill = (
       result.allTools as unknown as Record<
@@ -291,7 +349,7 @@ describe("the origin matrix", () => {
     const result = await prepareChatV2({
       ...base,
       mcpClientManager: mockManager(),
-      skillsSource: {
+      skills: turnSkillsFromLegacySource({
         kind: "resolved",
         capabilities: capabilities({
           localSkills: [LOCAL_SKILL],
@@ -309,7 +367,7 @@ describe("the origin matrix", () => {
             } as never,
           ],
         }),
-      },
+      }),
     } as never);
     const loadSkill = (
       result.allTools as unknown as Record<

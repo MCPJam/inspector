@@ -63,7 +63,6 @@ vi.mock("../e2b-sandbox-provider.js", () => ({
 }));
 
 vi.mock("../runtime-skills.js", () => ({
-  frontmatterSafeSkills: vi.fn((skills) => skills),
   fetchRuntimeSkills: vi.fn(async () => ({ ok: true, skills: [] })),
   skillsFingerprint: vi.fn(() => "empty-skills"),
 }));
@@ -92,13 +91,15 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
 });
 
 vi.mock("../harness-model-broker.js", () => ({
-  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
-  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
   revokeHarnessModelBroker: vi.fn(async () => {}),
   startHarnessModelBroker: vi.fn(async () => ({
     ok: true,
     proxyBaseUrl: "https://broker.example",
   })),
+}));
+vi.mock("../harness-box-reservation.js", () => ({
+  reserveHarnessBox: vi.fn(async () => ({ ok: true })),
+  releaseHarnessBoxReservation: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("../mcp-config.js", async (importOriginal) => {
@@ -124,6 +125,18 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
       content: [{ type: "text", text: "create a file called empty.txt" }],
     } as unknown as ModelMessage,
   ];
+  const evalOwner =
+    overrides.sourceType === undefined || overrides.sourceType === "eval"
+      ? {
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalHostConfigId: "host-config-1",
+          harnessSandboxBinding: {
+            sandboxRowId: "sandbox-row-1",
+            sandboxId: "sandbox-1",
+          },
+        }
+      : {};
 
   return {
     messages,
@@ -137,6 +150,7 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     requireToolApproval: false,
     sourceType: "eval",
     harness: "claude-code",
+    ...evalOwner,
     ...overrides,
   };
 }

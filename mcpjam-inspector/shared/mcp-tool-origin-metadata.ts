@@ -128,7 +128,10 @@ export function mergeMcpOriginalResult(
   result: unknown,
 ): McpToolOriginProviderMetadata | undefined {
   const base = toProviderMetadata(metadata);
-  if (!hasMcpResultPresentation(base) || result === undefined)
+  if (
+    (!hasMcpResultPresentation(base) && !readMcpToolOriginServerId(base)) ||
+    result === undefined
+  )
     return Object.keys(base).length ? base : undefined;
   return toProviderMetadata({
     ...base,
@@ -136,11 +139,37 @@ export function mergeMcpOriginalResult(
   });
 }
 
+export function hasMcpToolResultSignature(metadata: unknown): boolean {
+  return (
+    isRecord(metadata) &&
+    isRecord(metadata[MCPJAM_PROVIDER_METADATA_KEY]) &&
+    typeof metadata[MCPJAM_PROVIDER_METADATA_KEY].resultSig === "string" &&
+    metadata[MCPJAM_PROVIDER_METADATA_KEY].resultSig.length > 0
+  );
+}
+
+export function stripMcpOriginalResult(
+  metadata: unknown,
+): McpToolOriginProviderMetadata | undefined {
+  const copy = toProviderMetadata(metadata);
+  const mcpjam = copy[MCPJAM_PROVIDER_METADATA_KEY];
+  if (!isRecord(mcpjam) || !("originalResult" in mcpjam)) {
+    return Object.keys(copy).length ? copy : undefined;
+  }
+  const { originalResult: _originalResult, ...remaining } = mcpjam;
+  if (Object.keys(remaining).length) {
+    copy[MCPJAM_PROVIDER_METADATA_KEY] = remaining;
+  } else {
+    delete copy[MCPJAM_PROVIDER_METADATA_KEY];
+  }
+  return Object.keys(copy).length ? copy : undefined;
+}
+
 export function readMcpOriginalResult(metadata: unknown): unknown {
   if (
     !isRecord(metadata) ||
     !isRecord(metadata.mcpjam) ||
-    !hasMcpResultPresentation(metadata)
+    (!hasMcpResultPresentation(metadata) && !readMcpToolOriginServerId(metadata))
   )
     return;
   return metadata.mcpjam.originalResult;
@@ -315,13 +344,20 @@ export interface McpConnectionAttribution {
   connectionId: string;
   label: string;
   profileId?: string;
+  /**
+   * The server's only login (see `AuthorizedOAuthConnection.implicit`).
+   * Server-side bindings still see it; tool-call metadata never carries it.
+   */
+  implicit?: true;
 }
 export function mergeMcpToolConnectionMetadata(
   metadata: unknown,
   connection: McpConnectionAttribution | undefined,
 ) {
   const base = toProviderMetadata(metadata);
-  if (!connection || base.mcpjam?.connection)
+  // An implicit login is not an account choice: stamping it would mark every
+  // single-account call as "ran on a specific account" (and disable Run).
+  if (!connection || connection.implicit || base.mcpjam?.connection)
     return Object.keys(base).length ? base : undefined;
   return { ...base, mcpjam: { ...base.mcpjam, connection: { ...connection } } };
 }
@@ -337,12 +373,14 @@ export function toolConnectionAttribution(
           connectionId: string;
           label: string;
           profile?: { id: string };
+          implicit?: boolean;
         };
         _connectionForCall?: (id: string) => {
           serverId: string;
           connectionId: string;
           label: string;
           profile?: { id: string };
+          implicit?: boolean;
         };
       }
     | undefined;
@@ -356,6 +394,7 @@ export function toolConnectionAttribution(
         connectionId: c.connectionId,
         label: c.label,
         ...(c.profile ? { profileId: c.profile.id } : {}),
+        ...(c.implicit ? { implicit: true as const } : {}),
       }
     : undefined;
 }

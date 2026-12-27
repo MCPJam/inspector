@@ -28,10 +28,14 @@ import {
 import { useTrialBlobs } from "./use-trial-blobs";
 import { SuggestedFromRunCard } from "./suggested-from-run-card";
 
-/** A trial that never executed the case says nothing about it. */
+/**
+ * A trial that never executed the case says nothing about it, and one that
+ * left its recording ran a journey the case doesn't describe.
+ */
 const NON_RUNNING: ReadonlySet<EvalIteration["status"]> = new Set([
   "setup_failed",
   "skipped",
+  "left_recording",
 ]);
 
 /** Only the frozen inventory can establish which gates this trial ran. */

@@ -1,3 +1,4 @@
+import { retiredTemplateError } from "@mcpjam/sdk/host-config/templates";
 import { createElement, type ComponentType } from "react";
 import type {
   McpUiHostCapabilities,
@@ -150,6 +151,12 @@ export function isKnownHostStyleId(id: unknown): id is HostStyleId {
 /** Snapshot of all currently registered host styles, in registration order. */
 export function listHostStyles(): readonly HostStyleDefinition[] {
   return Array.from(registry.values());
+}
+
+export function listSelectableHostStyles(current?: string) {
+  return listHostStyles().filter(
+    ({ id }) => id === current || !retiredTemplateError(id),
+  );
 }
 
 /**

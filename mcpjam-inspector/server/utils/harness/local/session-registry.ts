@@ -25,11 +25,15 @@ export interface LocalHarnessSessionRecord {
   /** Opaque ids only — this record is read by telemetry and a stop-all route. */
   runtimeId: string;
   workspaceGrantId: string;
+  grantId?: string;
   userId?: string;
   projectId?: string;
   /** The broker run id, for revoking the lease server-side. */
   brokerRunId: string | null;
   gateway: LocalModelGateway | null;
+  /** The MCP relay of a session with no gateway to close it with (a runtime
+   *  login), held and closed on its own. */
+  relay?: { hold: () => void; close: () => Promise<void> };
   /**
    * Ends the supervised tree, and says whether it is actually down.
    *
@@ -81,6 +85,14 @@ const sessions = new Map<string, LocalHarnessSessionRecord>();
  */
 const unstopped = new Set<LocalHarnessSessionRecord>();
 
+type EndResult = { stopped: boolean; errors: string[] };
+
+/**
+ * Sessions being torn down now. They are in neither collection above, so that
+ * no second caller stops them, but their processes may still be running.
+ */
+const ending = new Map<LocalHarnessSessionRecord, Promise<EndResult>>();
+
 export function registerLocalHarnessSession(
   record: LocalHarnessSessionRecord,
 ): void {
@@ -110,10 +122,11 @@ export function forgetLocalHarnessSession(sessionId: string): void {
   sessions.delete(sessionId);
 }
 
-/** Test seam: both collections are module state. */
+/** Test seam: the collections are module state. */
 export function resetLocalHarnessRegistryForTests(): void {
   sessions.clear();
   unstopped.clear();
+  ending.clear();
 }
 
 /**
@@ -195,9 +208,15 @@ export async function endLocalHarnessSession(
  * map entry to look up, and re-deriving one by id is exactly the confusion this
  * module keeps paying for.
  */
-async function endRecord(
-  record: LocalHarnessSessionRecord,
-): Promise<{ stopped: boolean; errors: string[] }> {
+function endRecord(record: LocalHarnessSessionRecord): Promise<EndResult> {
+  const result = tearDown(record).finally(() => {
+    if (ending.get(record) === result) ending.delete(record);
+  });
+  ending.set(record, result);
+  return result;
+}
+
+async function tearDown(record: LocalHarnessSessionRecord): Promise<EndResult> {
   const sessionId = record.sessionId;
   const errors: string[] = [];
 
@@ -215,6 +234,12 @@ async function endRecord(
     await record.gateway?.close();
   } catch (error) {
     errors.push(`gateway close: ${messageOf(error)}`);
+  }
+  try {
+    record.relay?.hold();
+    await record.relay?.close();
+  } catch (error) {
+    errors.push(`relay close: ${messageOf(error)}`);
   }
   try {
     await record.revokeLease?.();
@@ -318,18 +343,51 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Includes escaped predecessors: deleting their workspace before stop is proven is unsafe. */
-export async function stopLocalHarnessWorkspace(workspaceGrantId: string): Promise<boolean> {
-  const records = new Set([...sessions.values(), ...unstopped].filter(record => record.workspaceGrantId === workspaceGrantId));
-  let stopped = true;
-  for (const record of records) {
-    if (claimRecord(record)) stopped = (await endRecord(record)).stopped && stopped;
-    else stopped = false;
-  }
-  return stopped;
+/**
+ * Includes escaped predecessors and sessions another caller is stopping:
+ * deleting their workspace before stop is proven is unsafe.
+ */
+export async function stopLocalHarnessWorkspace(
+  workspaceGrantId: string,
+): Promise<boolean> {
+  const records = [
+    ...new Set([...sessions.values(), ...unstopped, ...ending.keys()]),
+  ].filter((record) => record.workspaceGrantId === workspaceGrantId);
+  const results = await Promise.all(
+    records.map(
+      (record) =>
+        ending.get(record) ??
+        (claimRecord(record) ? endRecord(record) : { stopped: false }),
+    ),
+  );
+  return results.every((result) => result.stopped);
 }
 
-export async function stopLocalHarnessProject(userId: string, projectId?: string): Promise<void> {
-  const records = new Set([...sessions.values(), ...unstopped].filter(record => record.userId === userId && (projectId === undefined || record.projectId === projectId)));
+async function stopMemberSessions(
+  userId: string,
+  matches: (record: LocalHarnessSessionRecord) => boolean,
+): Promise<void> {
+  const records = new Set(
+    [...sessions.values(), ...unstopped].filter(
+      (record) => record.userId === userId && matches(record),
+    ),
+  );
   await Promise.all([...records].filter(claimRecord).map(endRecord));
+}
+
+export function stopLocalHarnessProject(
+  userId: string,
+  projectId?: string,
+): Promise<void> {
+  return stopMemberSessions(
+    userId,
+    (record) => projectId === undefined || record.projectId === projectId,
+  );
+}
+
+export function stopLocalHarnessGrant(
+  userId: string,
+  grantId: string,
+): Promise<void> {
+  return stopMemberSessions(userId, (record) => record.grantId === grantId);
 }

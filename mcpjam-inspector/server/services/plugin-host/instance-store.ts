@@ -1,3 +1,4 @@
+import { ActivationConflict } from "./activation-replacement.js";
 import type { PluginInstanceIdentity } from "./instances.js";
 import { PluginInvocationError } from "./invocation.js";
 import { pluginReceiptHash } from "./receipt-store.js";
@@ -46,10 +47,13 @@ export interface PluginInstanceControlPort {
       anchor: string;
       bindingHash: string;
       renewable: boolean;
+      expectedControlHash?: string | null;
       snapshotJson: string;
       ownerHash: string;
       expiresAt: number;
       contextToken?: string;
+      /** A Settings App: its row also keeps the versioned settings document. */
+      settings?: boolean;
     },
     signal: AbortSignal,
   ): Promise<{ token: string; control: DurablePluginInstanceControl }>;
@@ -81,6 +85,24 @@ export interface PluginInstanceControlPort {
     input: { expectedVersion: number; settingsJson: string },
     signal: AbortSignal,
   ): Promise<DurablePluginInstanceControl>;
+  /** An App opened from a Settings App action. The backend admits it only
+   * while the Settings App lives and its stored document lists the action;
+   * a retry with the same anchor gets the original handle. */
+  issueChild?(
+    childToken: string,
+    input: {
+      childAnchorHash: string;
+      childParentOwnerHash: string;
+      childParentScopeHash: string;
+      childSourceHash: string;
+      childBindingHash: string;
+      childSettingsAction: { name: string; revision: string };
+      ownerHash: string;
+      snapshotJson: string;
+      expiresAt: number;
+    },
+    signal: AbortSignal,
+  ): Promise<{ token: string; control: DurablePluginInstanceControl }>;
 }
 export const pluginInstanceIdentityHash = (identity: PluginInstanceIdentity) =>
   pluginReceiptHash([
@@ -139,25 +161,27 @@ export function createPluginInstanceControlPort(
     },
     issueActivation: async (
       token,
-      { anchor, bindingHash, renewable, ...input },
+      { anchor, bindingHash, renewable, expectedControlHash, ...input },
       signal,
-    ) =>
-      checkedActivation(
-        await request(
-          {
-            action: "issue",
-            ...key(token),
-            ...input,
-            activation: {
-              token,
-              anchorHash: activationHash(anchor),
-              bindingHash,
-              renewable,
-            },
+    ) => {
+      const result = await request(
+        {
+          action: "issue",
+          ...key(token),
+          ...input,
+          activation: {
+            token,
+            anchorHash: activationHash(anchor),
+            bindingHash,
+            renewable,
+            ...(expectedControlHash !== undefined ? { expectedControlHash } : {}),
           },
-          signal,
-        ),
-      ),
+        },
+        signal,
+      );
+      if (result?.conflict) throw new ActivationConflict(result.conflict);
+      return checkedActivation(result);
+    },
     markNavigation: async (token, signal) =>
       (await request({ action: "navigation", ...key(token) }, signal)).control,
     renew: async (token, input, signal) => {
@@ -174,6 +198,13 @@ export function createPluginInstanceControlPort(
     writeSettings: async (token, input, signal) =>
       (await request({ action: "settings", ...key(token), ...input }, signal))
         .control,
+    issueChild: async (childToken, input, signal) =>
+      checkedActivation(
+        await request(
+          { action: "issue-child", ...key(childToken), childToken, ...input },
+          signal,
+        ),
+      ),
     models: async (threadId, signal) =>
       (
         await request(

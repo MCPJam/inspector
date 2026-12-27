@@ -31,15 +31,21 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("../chat-v2-orchestration.js", () => ({
-  prepareChatV2: vi.fn(async () => ({
-    allTools: state.tools,
-    enhancedSystemPrompt: "You are helpful.",
-    resolvedTemperature: undefined,
-    scrubMessages: (messages: unknown[]) => messages,
-    progressivePlan: undefined,
-    discoveryState: undefined,
-    reservedAgainstPageTools: new Set<string>(),
-  })),
+  prepareChatV2: vi.fn(async (options: unknown) => {
+    const { populateColdToolMetadataCache } = await import(
+      "./web-chat-turn-history-helpers.js"
+    );
+    await populateColdToolMetadataCache(options);
+    return {
+      allTools: state.tools,
+      enhancedSystemPrompt: "You are helpful.",
+      resolvedTemperature: undefined,
+      scrubMessages: (messages: unknown[]) => messages,
+      progressivePlan: undefined,
+      discoveryState: undefined,
+      reservedAgainstPageTools: new Set<string>(),
+    };
+  }),
   buildWidgetModelContextSystemPrompt: vi.fn(() => ""),
   guardPageToolRefresh: vi.fn((refresh: unknown) => refresh),
 }));
@@ -47,7 +53,8 @@ vi.mock("../chat-v2-orchestration.js", () => ({
 vi.mock("../chat-ingestion.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   persistChatSessionToConvex: vi.fn(
-    async (args: { sessionMessages: unknown[] }) => {
+    async (args: { sessionMessages: unknown[]; authorizationFailure?: { status?: number } }) => {
+      if (args.authorizationFailure) return { outcome: "failed", failureKind: "http_error", status: args.authorizationFailure.status };
       state.persisted.push(args.sessionMessages);
       return { outcome: "saved" };
     },
@@ -105,6 +112,13 @@ vi.mock("@mcpjam/sdk/model-factory", async (importOriginal) => {
   };
 });
 
+vi.mock("../../services/chat-turn/direct-provider.js", async () => {
+  const { directProviderTestMock } = await import(
+    "./direct-provider-test-mock.js"
+  );
+  return directProviderTestMock();
+});
+
 const providerUsage = vi.hoisted(() => ({
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
   outputTokens: { total: 1, text: 1, reasoning: 0 },
@@ -131,6 +145,7 @@ import {
 import { logger } from "../logger";
 import { streamWebChatTurn } from "../web-chat-turn";
 import { HISTORY_NOTICE_DATA_PART_TYPE } from "@/shared/history-notice";
+import * as callbackHistory from "./web-chat-turn-history-helpers.js";
 import {
   applyWidgetStateUpdates,
   buildSkillContextMessages,
@@ -283,18 +298,18 @@ async function runTurn(
     abort?: AbortController;
     onChunk?: (chunk: any) => void;
     model?: Record<string, unknown>;
+    directProvider?: boolean;
+    selectedServerIds?: string[];
     chatSessionId?: string;
+    getAuthorization?: () => Promise<string>;
   } = {},
 ): Promise<any[]> {
   const response = await streamWebChatTurn({
-    manager: {
-      disconnectAllServers: vi.fn(async () => {}),
-      hasServer: () => false,
-      getAllToolsMetadata: () => ({}),
-    } as never,
+    manager: callbackHistory.coldToolMetadataManager(state.tools) as never,
     prepare: {
-      selectedServerIds: [],
+      selectedServerIds: options.selectedServerIds ?? [],
       modelDefinition: (options.model ?? HOSTED_MODEL) as never,
+      ...(options.directProvider ? { directProvider: {} } : {}),
       uiMessages,
     },
     persist: {
@@ -305,6 +320,7 @@ async function runTurn(
       originalMessages: uiMessages,
       selectedServerIds: [],
       captureToolSnapshot: false,
+      getAuthorization: options.getAuthorization,
     },
     runtime: {
       authHeader: "Bearer test-token",
@@ -1063,47 +1079,84 @@ describe("the local-runtime provider is sent only the history it can verify (MJ-
     expectValidToolPairing(state.providerPrompts[0] as any[]);
   });
 
-  it("passes a genuine signed turn through to the provider", async () => {
-    state.tools = {
-      list_issues: serverTool(() => ({ issues: "GENUINE_LOCAL_OUTPUT" })),
-    };
-    state.providerSteps = [
-      [
-        { type: "stream-start", warnings: [] },
-        {
-          type: "tool-call",
-          toolCallId: "call_local_1",
-          toolName: "list_issues",
-          input: JSON.stringify({ state: "open" }),
-        },
-        {
-          type: "finish",
-          finishReason: { unified: "tool-calls", raw: "tool_calls" },
-          usage: providerUsage,
-        },
-      ],
-      providerReply("GENUINE_LOCAL_REPLY"),
-    ];
-    const firstTurn = await runTurn([user("u1", "What's open?")], {
-      model: LOCAL_RUNTIME_MODEL,
-    });
-    const assistant = await browserMessageFrom(firstTurn);
-
-    state.providerPrompts = [];
-    await runTurn(
-      [user("u1", "What's open?"), assistant, user("u2", "Thanks")],
-      {
+  it.each(callbackHistory.webChatHistoryCallbackCases)(
+    "persists a signed turn through the $callback callback ($visibility metadata)",
+    async ({
+      directProvider,
+      toolMetadata,
+      structuredMarker,
+      structuredVisible,
+    }) => {
+      const turnOptions = {
         model: LOCAL_RUNTIME_MODEL,
-      },
-    );
+        selectedServerIds: ["srv-1"],
+        ...(directProvider ? { directProvider } : {}),
+      };
+      const rawResult = {
+        content: [{ type: "text", text: "GENUINE_LOCAL_OUTPUT" }],
+        structuredContent: { marker: structuredMarker },
+        _meta: { private: "owner-only result" },
+      };
+      state.tools = {
+        list_issues: Object.assign(serverTool(() => rawResult), {
+          _serverId: "srv-1",
+          _meta: toolMetadata,
+          toModelOutput: () =>
+            callbackHistory.localModelOutput(structuredVisible, structuredMarker),
+        }),
+      };
+      state.providerSteps = callbackHistory.localToolCallSteps(
+        providerUsage,
+        providerReply("GENUINE_LOCAL_REPLY"),
+      );
+      const firstTurn = await runTurn([user("u1", "What's open?")], turnOptions);
+      const liveAssistant = await browserMessageFrom(firstTurn);
+      callbackHistory.assertRawLiveToolOutput(
+        liveAssistant,
+        "call_local_1",
+        rawResult,
+      );
+      callbackHistory.assertOwnerPersistedResult(
+        state.persisted[0],
+        rawResult,
+        callbackHistory.localModelOutput(
+          structuredVisible,
+          structuredMarker,
+        ),
+      );
+      const assistant = callbackHistory.assistantFromPersistedOwnerSnapshot(
+        state.persisted[0],
+      );
 
-    expectValidToolPairing(state.providerPrompts[0] as any[]);
-    const prompt = JSON.stringify(state.providerPrompts[0]);
-    expect(prompt).toContain("GENUINE_LOCAL_OUTPUT");
-    expect(prompt).toContain("GENUINE_LOCAL_REPLY");
-    expect(prompt).toContain("call_local_1");
-    expect(prompt).not.toContain("Result unavailable");
-  });
+      await callbackHistory.runProjectedFollowup(
+        runTurn,
+        [user("u1", "What's open?"), assistant, user("u2", "Thanks")],
+        turnOptions,
+        state.providerPrompts,
+        structuredMarker,
+        structuredVisible,
+      );
+      const followupPrompt = state.providerPrompts[0];
+      if (!Array.isArray(followupPrompt)) {
+        throw new Error("Expected a local provider prompt");
+      }
+      expectValidToolPairing(followupPrompt);
+      callbackHistory.assertLastPersistedRawResult(
+        state.persisted,
+        rawResult,
+      );
+
+      await callbackHistory.runProjectedFollowup(
+        runTurn,
+        [user("u1", "What's open?"), liveAssistant, user("u3", "Continue")],
+        turnOptions,
+        state.providerPrompts,
+        structuredMarker,
+        structuredVisible,
+        true,
+      );
+    },
+  );
 });
 
 describe("App message presentation persistence", () => {
@@ -1137,4 +1190,30 @@ describe("App message presentation persistence", () => {
     expect(modelRequests.at(-1)!.raw).toContain("Underlying model instruction");
     expect(modelRequests.at(-1)!.raw).not.toContain("Visible App item");
   });
+});
+
+
+it("resolves authorization at final persistence without rerunning the completed model turn", async () => {
+  const getAuthorization = vi.fn(async () => {
+    expect(modelRequests).toHaveLength(1);
+    return "Bearer renewed-at-completion";
+  });
+  await runTurn([user("u1", "one reply")], { getAuthorization });
+  expect(getAuthorization).toHaveBeenCalledOnce();
+  expect(modelRequests).toHaveLength(1);
+  const { persistChatSessionToConvex } = await import("../chat-ingestion.js");
+  expect(vi.mocked(persistChatSessionToConvex)).toHaveBeenLastCalledWith(
+    expect.objectContaining({ authHeader: "Bearer renewed-at-completion" }),
+    expect.anything(),
+  );
+});
+
+it("returns a failed receipt when final save authorization is unavailable, without rerunning the turn", async () => {
+  const { WebRouteError, ErrorCode } = await import("../../routes/web/errors.js");
+  const getAuthorization = vi.fn(async () => { throw new WebRouteError(503, ErrorCode.SERVER_UNREACHABLE, "Session check unavailable"); });
+  const chunks = await runTurn([user("u1", "one reply")], { getAuthorization });
+  expect(getAuthorization).toHaveBeenCalledOnce();
+  expect(modelRequests).toHaveLength(1);
+  expect(state.persisted).toEqual([]);
+  expect(chunks).toContainEqual(expect.objectContaining({ type: "data-persist-receipt", data: expect.objectContaining({ outcome: "failed", failureKind: "http_error" }) }));
 });

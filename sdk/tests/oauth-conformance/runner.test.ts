@@ -1,5 +1,7 @@
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { deriveOAuthRunOutcome } from "../../src/oauth-conformance/runner.js";
+import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
+import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "../../src/oauth/state-machines/shared/initialize.js";
 import * as operations from "../../src/operations.js";
@@ -18,9 +20,10 @@ function jsonResponse(
   });
 }
 
-function createMcpInitializeResponse(protocolVersion: string): Response {
+function createMcpInitializeResponse(protocolVersion: string, id?: string | number): Response {
   return jsonResponse({
     jsonrpc: "2.0",
+    id,
     result: {
       protocolVersion,
       serverInfo: { name: "mock-server", version: "1.0.0" },
@@ -399,19 +402,24 @@ describe("OAuthConformanceTest", () => {
     ]);
   });
 
-  it("marks PKCE and authorization steps as skipped for client_credentials", async () => {
+  it.each(["legacy", "modern", "unavailable"])("verifies a client_credentials grant with %s wire negotiation", async (negotiation) => {
+    const negotiateModern = negotiation === "modern";
     const serverUrl = "https://mcp.example.com/mcp";
     const resourceMetadataUrl =
       "https://mcp.example.com/.well-known/oauth-protected-resource/mcp";
     const authServerUrl = "https://auth.example.com";
-    const initializeRequests: Array<Record<string, any>> = [];
+    const mcpRequests: Array<Record<string, any>> = [];
+    const resolveAuthenticatedVersion = jest.fn(async () => {
+      if (negotiation === "unavailable") throw new Error("version request failed");
+      return "2026-07-28" as const;
+    });
 
     const fetchFn: typeof fetch = jest.fn(async (input, init) => {
       const url = String(input);
       const headers = new Headers(init?.headers);
 
       if (url === serverUrl && init?.body) {
-        initializeRequests.push(JSON.parse(String(init.body)) as Record<string, any>);
+        mcpRequests.push(JSON.parse(String(init.body)) as Record<string, any>);
       }
 
       if (url === serverUrl && !headers.get("Authorization")) {
@@ -464,13 +472,18 @@ describe("OAuthConformanceTest", () => {
         url === serverUrl &&
         headers.get("Authorization") === "Bearer client-credentials-token"
       ) {
+        if (negotiateModern) {
+          expect(headers.get("mcp-protocol-version")).toBe("2026-07-28");
+          expect(JSON.parse(String(init?.body)).method).toBe("tools/list");
+          return jsonResponse({ jsonrpc: "2.0", id: 2, result: { tools: [] } });
+        }
         return createMcpInitializeResponse("2024-11-05");
       }
 
       return jsonResponse({ error: "unexpected" }, 404);
     }) as typeof fetch;
 
-    const test = new OAuthConformanceTest({
+    const config = {
       serverUrl,
       protocolVersion: "2025-06-18",
       registrationStrategy: "dcr",
@@ -480,11 +493,13 @@ describe("OAuthConformanceTest", () => {
         clientSecret: "unused-client-secret",
       },
       fetchFn,
-    });
+    } satisfies OAuthConformanceConfig;
+    const dependencies = negotiation === "legacy" ? {} : { resolveAuthenticatedVersion };
+    const test = new OAuthConformanceTest(config, dependencies);
 
     const result = await test.run();
 
-    expect(result.passed).toBe(true);
+    expect(result.outcome).toBe(negotiation === "unavailable" ? "incomplete" : "passed");
     expect(
       result.steps.find((step) => step.step === "generate_pkce_parameters")
         ?.status,
@@ -500,11 +515,26 @@ describe("OAuthConformanceTest", () => {
     expect(
       result.steps.find((step) => step.step === "token_request")?.httpAttempts,
     ).toHaveLength(1);
-    // Three, not two: the runner now opens with a tokenless `initialize` to
-    // decide whether this server requires authorization at all. It carries the
-    // same client_credentials capability as the rest, asserted below.
-    expect(initializeRequests).toHaveLength(3);
-    for (const requestBody of initializeRequests) {
+    if (negotiation === "unavailable") {
+      expect(result.passed).toBe(false);
+      expect(result.steps.find((step) => step.step === "authenticated_mcp_request")).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(result.summary).toContain("version was not confirmed");
+      expect(result.credentials?.accessToken).toBe("client-credentials-token");
+      expect(result.steps.find((step) => step.step === "received_access_token")?.warnings)
+        .toContain("Could not negotiate the authenticated MCP version. Continuing verification with 2025-06-18.");
+    }
+    // Two tokenless probes precede the authenticated verification.
+    expect(mcpRequests).toHaveLength(3);
+    if (negotiateModern) {
+      expect(resolveAuthenticatedVersion).toHaveBeenCalledTimes(1);
+      expect(resolveAuthenticatedVersion).toHaveBeenCalledWith("client-credentials-token");
+      expect(mcpRequests.at(-1)?.method).toBe("tools/list");
+    }
+    const legacyRequests = negotiateModern ? mcpRequests.slice(0, -1) : mcpRequests;
+    for (const requestBody of legacyRequests) {
       expect(requestBody).toMatchObject({
         method: "initialize",
         params: {
@@ -515,6 +545,19 @@ describe("OAuthConformanceTest", () => {
             },
           },
         },
+      });
+    }
+    if (negotiation === "legacy") {
+      const checked = await new OAuthConformanceTest(
+        { ...config, oauthConformanceChecks: true },
+        dependencies,
+      ).run();
+      expect(checked.steps.find(
+        (step) => step.step === "oauth_authorization_response_single_code",
+      )).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+        error: { message: "Client credentials do not use an authorization callback." },
       });
     }
   });
@@ -737,7 +780,22 @@ describe("OAuthConformanceTest", () => {
     expect(result.steps.map((s) => s.step)).not.toContain("verify_list_tools");
   });
 
-  it("runs OAuth negative and token-format checks after a successful flow", async () => {
+  it.each([
+    [400, { error: "invalid_client" }, "passed", "passed"],
+    [401, { error: "invalid_client" }, "passed", "passed"],
+    [400, { error: "invalid_grant" }, "skipped", "incomplete"],
+    [400, { error: "invalid_request" }, "skipped", "incomplete"],
+    [403, { error: "invalid_grant" }, "skipped", "incomplete"],
+    [400, { access_token: "issued-token", error: "invalid_grant" }, "failed", "failed"],
+    [500, { error: "invalid_client" }, "failed", "failed"],
+    [403, { error: "invalid_client" }, "failed", "failed"],
+    [401, {}, "failed", "failed"],
+    [400, "invalid_client", "failed", "failed"],
+    [400, { error: 123 }, "failed", "failed"],
+    [200, { error: "invalid_client" }, "failed", "failed"],
+    [200, { access_token: "issued-token" }, "failed", "failed"],
+    [400, { access_token: "issued-token", error: "invalid_client" }, "failed", "failed"],
+  ] as const)("grades an invalid-client response of HTTP %i %j as %s", async (httpStatus, responseBody, checkStatus, runOutcome) => {
     const serverUrl = "https://mcp.example.com/mcp";
     const redirectUrl = "http://127.0.0.1:3333/callback";
     const resourceMetadataUrl =
@@ -809,7 +867,7 @@ describe("OAuthConformanceTest", () => {
         tokenBodies.push(body);
 
         if (body.includes("client_id=invalid-client-id")) {
-          return jsonResponse({ error: "invalid_client" }, 401);
+          return jsonResponse(responseBody, httpStatus);
         }
 
         if (
@@ -822,17 +880,22 @@ describe("OAuthConformanceTest", () => {
 
         return jsonResponse({
           access_token: "access-token",
-          refresh_token: "refresh-token",
+          // A public client's refresh gets a new refresh token (rotation).
+          refresh_token: body.includes("grant_type=refresh_token")
+            ? "refresh-token-2"
+            : "refresh-token",
           token_type: "Bearer",
           expires_in: 3600,
-        });
+        }, 200, { "Cache-Control": "no-store" });
       }
 
       if (
         url === serverUrl &&
         headers.get("Authorization") === "Bearer invalid-access-token"
       ) {
-        return jsonResponse({ error: "invalid_token" }, 401);
+        return jsonResponse({ error: "invalid_token" }, 401, {
+          "WWW-Authenticate": "Bearer",
+        });
       }
 
       if (url === serverUrl && headers.get("Authorization") === "Bearer access-token") {
@@ -853,9 +916,11 @@ describe("OAuthConformanceTest", () => {
         oauthConformanceChecks: true,
       },
       {
-        completeHeadlessAuthorization: jest.fn(async () => ({
-          code: "auth-code",
-        })),
+        completeHeadlessAuthorization: async (input) => {
+          input.recordCallbackCodeCount?.(1);
+          input.recordCallbackStateCount?.(1);
+          return { code: "auth-code" };
+        },
       },
     );
 
@@ -864,10 +929,23 @@ describe("OAuthConformanceTest", () => {
       result.steps.map((step) => [step.step, step.status]),
     );
 
-    expect(result.passed).toBe(true);
-    expect(tokenBodies).toHaveLength(3);
+    expect(result.outcome).toBe(runOutcome);
+    expect(result.passed).toBe(runOutcome === "passed");
+    const reported = toConformanceReport(result);
+    expect(reported.outcome).toBe(runOutcome);
+    const invalidClient = reported.groups[0].cases.find(
+      (entry) => entry.id === "oauth_invalid_client",
+    );
+    expect(invalidClient?.skipReason).toBe(
+      checkStatus === "skipped" ? "could-not-run" : undefined,
+    );
+    // Sign-in, invalid client, invalid redirect, the rotation refresh, the
+    // token audience check's refresh for another server, and its refresh
+    // back for this server.
+    expect(tokenBodies).toHaveLength(6);
+    expect(statuses.oauth_refresh_token_rotation).toBe("passed");
     expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
-    expect(statuses.oauth_invalid_client).toBe("passed");
+    expect(statuses.oauth_invalid_client).toBe(checkStatus);
     expect(statuses.oauth_invalid_authorize_redirect).toBe("passed");
     expect(statuses.oauth_invalid_token).toBe("passed");
     expect(statuses.oauth_invalid_redirect).toBe("skipped");
@@ -1207,7 +1285,18 @@ describe("OAuthConformanceTest", () => {
       },
     );
 
-    const result = await test.run();
+    // Verification runs right after sign-in, before the DCR check.
+    const withEphemeralClientSpy = jest
+      .spyOn(operations, "withEphemeralClient")
+      .mockImplementation(async (_config, fn) =>
+        fn(
+          { listTools: jest.fn().mockResolvedValue({ tools: [] }) } as never,
+          "__conformance_verify__",
+        ),
+      );
+    const result = await test
+      .run()
+      .finally(() => withEphemeralClientSpy.mockRestore());
     const dcrCheck = result.steps.find(
       (step) => step.step === "oauth_dcr_http_redirect_uri",
     );
@@ -1222,8 +1311,12 @@ describe("OAuthConformanceTest", () => {
         }),
       },
     });
-    expect(result.verification).toBeUndefined();
-    expect(result.steps.map((step) => step.step)).not.toContain("verify_list_tools");
+    // A failed check does not hide verification, and verification does not
+    // change the check's verdict.
+    expect(result.verification?.listTools?.passed).toBe(true);
+    expect(
+      result.steps.find((step) => step.step === "verify_list_tools")?.status,
+    ).toBe("passed");
   });
   it.each([
     "2025-03-26",
@@ -1237,12 +1330,16 @@ describe("OAuthConformanceTest", () => {
       const requestedUrls: string[] = [];
 
       // A server that requires no authorization at all: it serves the
-      // unauthenticated initialize and never challenges.
-      const fetchFn: typeof fetch = jest.fn(async (input) => {
+      // unauthenticated initialize or tools/list and never challenges.
+      const fetchFn: typeof fetch = jest.fn(async (input, init) => {
         const url = String(input);
         requestedUrls.push(url);
         if (url === serverUrl) {
-          return createMcpInitializeResponse("2025-06-18");
+          const { id, method }: { id: string | number; method: string } =
+            JSON.parse(String(init?.body));
+          return method === "tools/list"
+            ? jsonResponse({ jsonrpc: "2.0", id, result: { tools: [], resultType: "complete" } })
+            : createMcpInitializeResponse("2025-06-18", id);
         }
         return new Response(null, { status: 404 });
       }) as unknown as typeof fetch;
@@ -1335,6 +1432,117 @@ describe("OAuthConformanceTest", () => {
       expect(
         requestedUrls.some((url) => url.includes("oauth-protected-resource")),
       ).toBe(false);
+    },
+  );
+
+  it.each([
+    "2025-03-26",
+    "2025-06-18",
+    "2025-11-25",
+    "2026-07-28",
+  ] as const)(
+    "grades a server that requires sign-in when the caller passes its saved token as a custom header, on %s",
+    async (protocolVersion) => {
+      const serverUrl = "https://secured.example.com/mcp";
+      const serverRequests: Array<{ authorization: string | null; trace: string | null }> = [];
+
+      // The local Inspector hands the suite a connection's headers, which
+      // carry its saved sign-in. The server accepts that token and challenges
+      // a request without one, as every server requiring sign-in does.
+      const fetchFn: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        if (url !== serverUrl) {
+          return new Response(null, { status: 404 });
+        }
+        const headers = new Headers(init?.headers);
+        const authorization = headers.get("Authorization");
+        serverRequests.push({ authorization, trace: headers.get("X-Trace") });
+        if (authorization === "Bearer saved-token") {
+          return createMcpInitializeResponse(protocolVersion);
+        }
+        return new Response(null, {
+          status: 401,
+          headers: {
+            "WWW-Authenticate":
+              'Bearer resource_metadata="https://secured.example.com/.well-known/oauth-protected-resource/mcp"',
+          },
+        });
+      }) as unknown as typeof fetch;
+
+      const test = new OAuthConformanceTest({
+        serverUrl,
+        protocolVersion,
+        registrationStrategy: "dcr",
+        customHeaders: {
+          authorization: "Bearer saved-token",
+          "X-Trace": "kept",
+        },
+        fetchFn,
+      });
+
+      const result = await test.run();
+
+      expect(result.outcome).not.toBe("not-applicable");
+      expect(
+        result.steps.some((step) => step.skipReason === "not-applicable"),
+      ).toBe(false);
+      expect(serverRequests.length).toBeGreaterThan(0);
+      expect(
+        serverRequests.some(
+          (request) => request.authorization === "Bearer saved-token",
+        ),
+      ).toBe(false);
+      // Only the credential is dropped; the caller's other headers still go.
+      expect(serverRequests.every((request) => request.trace === "kept")).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each(["2025-06-18", "2025-11-25", "2026-07-28"] as const)(
+    "keeps grading a server whose pre-flight got 401 when the flow's probe gets 200, on %s",
+    async (protocolVersion) => {
+      const serverUrl = "https://secured.example.com/mcp";
+      const requestedUrls: string[] = [];
+      let tokenlessRequests = 0;
+
+      // The pre-flight is challenged, so sign-in is required; the flow's own
+      // probe then gets a 200. One 200 cannot undo the 401.
+      const fetchFn: typeof fetch = jest.fn(async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url !== serverUrl) {
+          return new Response(null, { status: 404 });
+        }
+        tokenlessRequests += 1;
+        if (tokenlessRequests === 1) {
+          return new Response(null, {
+            status: 401,
+            headers: { "WWW-Authenticate": "Bearer" },
+          });
+        }
+        return createMcpInitializeResponse(protocolVersion);
+      }) as unknown as typeof fetch;
+
+      const test = new OAuthConformanceTest({
+        serverUrl,
+        protocolVersion,
+        registrationStrategy: "dcr",
+        fetchFn,
+      });
+
+      const result = await test.run();
+
+      expect(result.outcome).not.toBe("not-applicable");
+      expect(
+        result.steps.some((step) => step.skipReason === "not-applicable"),
+      ).toBe(false);
+      expect(result.steps.map((step) => step.step)).toContain(
+        "received_401_unauthorized",
+      );
+      expect(
+        requestedUrls.some((url) => url.includes("oauth-protected-resource")),
+      ).toBe(true);
     },
   );
 
@@ -1552,11 +1760,12 @@ describe("OAuthConformanceTest", () => {
       "https://lazy.example.com/.well-known/oauth-protected-resource/mcp";
     const authServerUrl = "https://auth.example.com";
 
-    const fetchFn: typeof fetch = jest.fn(async (input) => {
+    const fetchFn: typeof fetch = jest.fn(async (input, init) => {
       const url = String(input);
       if (url === serverUrl) {
         // Anonymous AND authenticated requests are both served.
-        return createMcpInitializeResponse("2025-11-25");
+        const { id }: { id: string | number } = JSON.parse(String(init?.body));
+        return createMcpInitializeResponse("2025-11-25", id);
       }
       if (url === resourceMetadataUrl) {
         return jsonResponse({

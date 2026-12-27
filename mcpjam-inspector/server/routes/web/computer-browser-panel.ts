@@ -1,3 +1,4 @@
+import { desktopViewer, viewerInfo, type DesktopViewer } from "../../services/browserd/desktop-viewer.js";
 /**
  * Browser Panel data plane (`/api/web/computers/browser/*`).
  *
@@ -44,7 +45,7 @@ import {
   touchComputerActivity,
   wakeComputer as wakeComputerViaControlPlane,
   wakePlaygroundSandbox,
-  type ComputerStatus,
+  type ComputerSandboxInfo,
 } from "../../utils/computers/control-plane-client.js";
 import {
   lookupBrowserSession,
@@ -82,8 +83,10 @@ import {
   shouldTouchSessionCommand,
   shouldTouchSessionPanel,
 } from "../../utils/computers/activity-touch.js";
+import { browserBoxAwake } from "../../utils/computers/browser-box-awake.js";
 import { logger } from "../../utils/logger.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { registerBrowserInputPing } from "./computer-browser-input-ping.js";
 import { browserProfileArchiveResponse } from "../../../shared/browser-session-header.js";
 
 /** How long a panel's lease lives without a heartbeat. The panel beats every
@@ -120,7 +123,7 @@ type Claims = ComputerBrowserClaims;
 
 type AuthFailure = { status: 401 | 503; error: string };
 type AuthResult =
-  | { ok: true; claims: Claims; status: ComputerStatus }
+  | { ok: true; claims: Claims; viewer?: DesktopViewer; status: ComputerSandboxInfo["status"] }
   | ({ ok: false } & AuthFailure);
 
 /** Deps seam so the route is testable without E2B or a live Convex. */
@@ -189,7 +192,7 @@ export function createComputerBrowserPanelRoutes(
   deps: BrowserPanelDeps = {},
 ): Hono {
   const verifyToken = deps.verifyToken ?? verifyComputerBrowserToken;
-  const sandboxInfo = deps.sandboxInfo ?? getComputerSandboxInfo;
+  const sandboxInfo = deps.sandboxInfo ?? viewerInfo;
   const lookupSession = deps.lookupSession ?? lookupBrowserSession;
   const touchSession = deps.touchSession ?? touchBrowserSession;
   const touchActivity = deps.touchActivity ?? touchComputerActivity;
@@ -214,7 +217,7 @@ export function createComputerBrowserPanelRoutes(
       }));
 
   /** Verify the token and re-check live ownership of the named browser box. */
-  async function authorize(c: Context): Promise<AuthResult> {
+  async function authorize(c: Context, allowViewer = false): Promise<AuthResult> {
     if (!configured()) {
       return {
         ok: false,
@@ -231,7 +234,7 @@ export function createComputerBrowserPanelRoutes(
       error: "Invalid or expired browser token.",
     };
     if (!claims) return unauthorized;
-    const info = await sandboxInfo(browserTarget(claims));
+    const info = await sandboxInfo({ ...browserTarget(claims), browserSessionId: claims.sessionId });
     if (!info.ok) {
       return {
         ok: false,
@@ -244,6 +247,14 @@ export function createComputerBrowserPanelRoutes(
       info.value.projectId !== claims.projectId
     ) {
       return unauthorized;
+    }
+    if (info.value.provider === "agent-sandbox") {
+      if (!allowViewer || info.value.browserSessionId !== claims.sessionId || !claims.computerId ||
+          info.value.computerId !== claims.computerId) return unauthorized;
+      const viewer = desktopViewer(info.value);
+      if (!viewer)
+        return { ok: false, status: 503, error: "Desktop unavailable" };
+      return { ok: true, claims, viewer, status: info.value.status };
     }
     // The status rides along: `ensure=1` needs it to decide whether the box has
     // to be woken, and re-reading it would be a second control-plane round trip
@@ -333,7 +344,7 @@ export function createComputerBrowserPanelRoutes(
    */
   async function ensureComputerAwake(
     computerId: string,
-    current: ComputerStatus,
+    current: ComputerSandboxInfo["status"],
   ): Promise<boolean> {
     if (current === "ready") return true;
     if (current === "hibernating") {
@@ -360,15 +371,31 @@ export function createComputerBrowserPanelRoutes(
   }
 
   const app = new Hono();
+  registerBrowserInputPing(app, {
+    authorize,
+    currentSession: (claims) =>
+      currentSession(browserTarget(claims), claims.sessionId),
+    touchSession,
+    touchActivity,
+  });
 
   app.get("/session", async (c) => {
-    const auth = await authorize(c);
+    const auth = await authorize(c, true);
     if (!auth.ok) return c.json({ ok: false, error: auth.error }, auth.status);
     const { userId } = auth.claims;
     const target = browserTarget(auth.claims);
     const id = targetId(auth.claims);
 
     try {
+      if (auth.viewer) {
+        const status = await (await auth.viewer.client()).status();
+        if (status.kind !== "ok") return c.json({ ok: false, error: "browser_unavailable" }, 503);
+        return c.json({
+          ok: true, computerId: auth.claims.computerId, bootId: status.bootId,
+          sessionId: status.bootId, contextMode: "persistent", viewOnly: true, desktopControl: true,
+          lease: { state: "unknown" }, yours: false, asleep: false,
+        });
+      }
       const ensure = c.req.query("ensure") === "1";
       if (ensure && "sandboxRowId" in target) {
         const woke = await wakeSandbox({
@@ -433,7 +460,11 @@ export function createComputerBrowserPanelRoutes(
       // browser now watches through `/computers/browser/stream`, which
       // authenticates upstream on the server with a password that never
       // leaves it.
-      if ("sandboxRowId" in target) {
+      //
+      // A paused box answers without its daemon, which is not running. A
+      // paused pane reads `asleep` to notice that something else woke it.
+      const asleep = !ensure && !browserBoxAwake(target, auth.status);
+      if (!asleep && "sandboxRowId" in target) {
         const readiness = await createClient(session).status();
         if (readiness.kind !== "ok" || readiness.bootId !== session.bootId) {
           return c.json(
@@ -447,7 +478,9 @@ export function createComputerBrowserPanelRoutes(
           );
         }
       }
-      const lease = await readLease(session);
+      const lease = asleep
+        ? { state: "unknown" as const }
+        : await readLease(session);
       return c.json({
         ok: true,
         ...(auth.claims.computerId
@@ -461,6 +494,8 @@ export function createComputerBrowserPanelRoutes(
         contextMode: session.contextMode,
         lease,
         yours: heldByCaller(lease, userId),
+        asleep,
+        ...(session.idleMs !== undefined ? { idleMs: session.idleMs } : {}),
       });
     } catch (error) {
       reportRouteFailure("browser panel session lookup failed", error, {
@@ -518,11 +553,10 @@ export function createComputerBrowserPanelRoutes(
         action,
         took: outcome.took,
       });
-      // HOLDING THE BROWSER IS BEING HERE. The pane beats this every ~30s
-      // while visible, which is the only presence signal on the VNC tier (no
-      // frame socket, so no pings) and the strongest one anywhere: somebody
-      // mid-login or mid-2FA is typing into this machine. Reclaiming it under
-      // them is the failure this guards.
+      // Holding the browser keeps the session row fresh, but it is not use:
+      // the backend answers `counted: false`, so the desktop still pauses five
+      // minutes after the last input. Typing over VNC reaches the backend as
+      // `/input-ping`, which does count.
       if (outcome.took && shouldTouchSessionPanel(session.sessionId)) {
         void touchSession({ sessionId: session.sessionId, kind: "panel" })
           .then(({ counted }) => {
@@ -907,19 +941,20 @@ export function createComputerBrowserPanelRoutes(
   });
 
   app.post("/keepalive", async (c) => {
-    const auth = await authorize(c);
+    const auth = await authorize(c, true);
     if (!auth.ok) return c.json({ ok: false, error: auth.error }, auth.status);
     const target = browserTarget(auth.claims);
     const id = targetId(auth.claims);
 
     try {
+      if (auth.viewer) return c.json({ ok: true, counted: false });
       const session = await currentSession(target, auth.claims.sessionId);
       if (!session) {
         return c.json({ ok: false, error: "no_browser_session" }, 409);
       }
-      // The backend decides whether an open panel still counts — it stops
-      // counting once the browser has been idle of real commands for a while,
-      // so a tab left open over a weekend cannot hold a machine awake forever.
+      // The backend decides whether an open panel counts. Watching is not use,
+      // so it answers `counted: false` and the desktop pauses five minutes
+      // after the last command or input, however long the tab stays open.
       const { counted } = await touchSession({
         sessionId: session.sessionId,
         kind: "panel",
@@ -947,10 +982,14 @@ export function createComputerBrowserPanelRoutes(
   });
 
   app.post("/profile/export", async (c) => {
-    const auth = await authorize(c);
+    const auth = await authorize(c, true);
     if (!auth.ok) return c.json({ ok: false, error: auth.error }, auth.status);
     const target = browserTarget(auth.claims);
     try {
+      if (auth.viewer) {
+        const client = await auth.viewer.client("cdp");
+        return browserProfileArchiveResponse(await client.exportProfile(), auth.claims.sessionId);
+      }
       const session = await currentSession(target, auth.claims.sessionId);
       if (!session) {
         return c.json({ ok: false, error: "no_browser_session" }, 409);
@@ -1003,7 +1042,7 @@ export function createComputerBrowserPanelRoutes(
    * must not hold a metered box awake.
    */
   app.get("/page-tools", async (c) => {
-    const auth = await authorize(c);
+    const auth = await authorize(c, true);
     if (!auth.ok) return c.json({ ok: false, error: auth.error }, auth.status);
     const { userId } = auth.claims;
     const target = browserTarget(auth.claims);
@@ -1011,6 +1050,17 @@ export function createComputerBrowserPanelRoutes(
     const tabId = c.req.query("tabId");
 
     try {
+      if (auth.viewer) {
+        const client = await auth.viewer.client();
+        const status = await client.status();
+        if (status.kind !== "ok") return c.json({ ok: false, error: "unreachable" }, 502);
+        const outcome = await client.sendCommand(
+          webmcpToolsObserveCommand({ source: "inspector", ...(tabId ? { tabId } : {}) }),
+          status.bootId,
+        );
+        const mapped = pageToolsFromCommandResponse(outcome);
+        return c.json(mapped.body.ok ? { ...mapped.body, viewOnly: true } : mapped.body, mapped.status);
+      }
       const session = await currentSession(target, auth.claims.sessionId);
       if (!session) {
         return c.json({ ok: false, error: "no_browser_session" }, 409);

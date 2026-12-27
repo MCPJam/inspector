@@ -1,8 +1,8 @@
+import { AdmissionTransport } from "./admission-transport";
 import { useRef, useState, useEffect } from "react";
 import { SandboxedIframe, SandboxedIframeHandle } from "./sandboxed-iframe";
 import {
   AppBridge,
-  PostMessageTransport,
   type McpUiHostCapabilities,
   type McpUiHostContext,
   type McpUiResourceCsp,
@@ -133,7 +133,14 @@ export interface McpAppsModalProps {
   onCspApplied: (event: MessageEvent) => void;
 }
 
-export function McpAppsModal({
+export function McpAppsModal(props: McpAppsModalProps) {
+  const [attempt, setAttempt] = useState(0);
+  return <McpAppsModalAttempt key={attempt} {...props} retrying={attempt > 0} retryAdmission={() => setAttempt(n => n + 1)} />;
+}
+
+function McpAppsModalAttempt({
+  retryAdmission,
+  retrying,
   open,
   onOpenChange,
   title,
@@ -168,11 +175,13 @@ export function McpAppsModal({
   addUiLog,
   onCspViolation,
   onCspApplied,
-}: McpAppsModalProps) {
+}: McpAppsModalProps & { retryAdmission: () => void; retrying: boolean }) {
   const host = useWidgetHost();
   const appToolsRegistry = useAppToolsRegistryApi();
   const Modal = host.components?.Modal;
   const [modalHtml, setModalHtml] = useState<string | null>(null);
+  const [sourceReceipt, setSourceReceipt] = useState<string | undefined>();
+  const [sandboxSource, setSandboxSource] = useState({ serverId, resourceUri, toolCallId });
   const modalSandboxRef = useRef<SandboxedIframeHandle>(null);
   const modalBridgeRef = useRef<AppBridge | null>(null);
   // SEP-1865 App-Provided Tools: per-modal-bridge identity. Distinct
@@ -205,12 +214,14 @@ export function McpAppsModal({
         modalAppToolsBridgeIdRef.current = null;
       }
       setModalHtml(null);
+      setSourceReceipt(undefined);
       return;
     }
 
+    let active = true;
     const fetchModalHtml = async () => {
       try {
-        const { html } = await host.services.fetchWidgetContent({
+        const { html, sourceReceipt: receipt } = await host.services.fetchWidgetContent({
           serverId,
           forceWebEndpoint: webManagedServers,
           resourceUri,
@@ -225,13 +236,17 @@ export function McpAppsModal({
           viewMode: "modal",
           viewParams: params,
         });
+        if (!active) return;
         setModalHtml(html);
+        setSourceReceipt(receipt);
+        setSandboxSource({ serverId, resourceUri, toolCallId });
       } catch (err) {
         console.error("[MCP Apps] Failed to fetch modal HTML", err);
       }
     };
 
     fetchModalHtml();
+    return () => { active = false; };
   }, [
     appToolsRegistry,
     open,
@@ -344,7 +359,7 @@ export function McpAppsModal({
     const pendingRpcMethods = new Map<string | number, string>();
 
     const transport = new LoggingTransport(
-      new PostMessageTransport(iframe.contentWindow, iframe.contentWindow),
+      new AdmissionTransport(() => !modalSandboxRef.current || Boolean(modalSandboxRef.current?.blocked?.()), iframe.contentWindow),
       {
         onSend: (message) => {
           const request = message as { id?: string | number; method?: string };
@@ -490,6 +505,18 @@ export function McpAppsModal({
           <SandboxedIframe
             ref={modalSandboxRef}
             html={modalHtml}
+            onRetryAdmission={retryAdmission}
+            viewAdmission={host.services.prepareSandboxView ? {
+              retrying,
+              reportRecovery: host.services.reportRecovery,
+              services: host.services,
+              request: {
+                source: sandboxSource, sourceReceipt, html: modalHtml,
+                policy: { csp: widgetCsp, cspDirectives: widgetCspDirectives,
+                  cspSubtypePolicy: widgetCspSubtypePolicy, permissive: widgetPermissive },
+                mode: widgetPermissive || Object.keys(widgetCspDirectives ?? {}).length > 0 ? "debugger" : "declared",
+              },
+            } : undefined}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
             csp={widgetCsp}
             permissions={widgetPermissions}

@@ -165,6 +165,15 @@ export type MCPJamReportingConfig = {
     maxArtifactBytes?: number;
   };
   apiKey?: string;
+  /**
+   * Optional dynamic bearer token resolver (e.g. CLI OAuth session token).
+   * Used when no static `apiKey` is provided.
+   */
+  getAuth?: () => Promise<string>;
+  /** Optional extra headers sent on eval-ingest requests (never logged). */
+  headers?: Record<string, string>;
+  /** Suppress `[mcpjam/sdk] View run:` console logging (caller prints its own). */
+  suppressRunUrlLog?: boolean;
   baseUrl?: string;
   /**
    * MCPJam project id results are filed under (`MCPJAM_PROJECT_ID` env var
@@ -175,6 +184,12 @@ export type MCPJamReportingConfig = {
   serverNames?: string[];
   serverReplayConfigs?: MCPServerReplayConfig[];
   suiteName?: string;
+  /**
+   * Strict file-owned suite identity (`suite.id` from a versioned suite file).
+   * When set, backend resolves strictly by `(projectId, declaredSuiteId)` and
+   * never falls back to `suiteName` or creates a suite.
+   */
+  declaredSuiteId?: string;
   suiteDescription?: string;
   notes?: string;
   passCriteria?: {
@@ -182,8 +197,11 @@ export type MCPJamReportingConfig = {
   };
   strict?: boolean;
   /**
-   * When not `false`, auto-reported results fail if the trace shows tool
-   * execution errors. Default: strict tool outcomes (equivalent to `true`).
+   * When not `false`, a failed tool call or an iteration error fails the
+   * iteration, both locally and in MCPJam: their `platform:toolExecution` and
+   * `platform:iterationError` score rows are gating. With `false` the rows are
+   * advisory, so the errors stay visible without failing the iteration.
+   * Default: `true`.
    */
   failOnToolError?: boolean;
   externalRunId?: string;
@@ -274,7 +292,7 @@ export type EvalRunVerdictPolicyRequest = {
 };
 
 export type ReportEvalResultsInput = MCPJamReportingConfig & {
-  suiteName: string;
+  suiteName?: string;
   results: EvalResultInput[];
   agent?: {
     getServerReplayConfigs?: () => MCPServerReplayConfig[] | undefined;

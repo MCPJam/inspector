@@ -51,6 +51,10 @@ import {
   navigatePlaygroundEvalsRoute,
 } from "./evals/create-suite-navigation";
 import { SuiteIterationsView } from "./evals/suite-iterations-view";
+import {
+  buildQuickRunNavigationState,
+  getQuickRunNavigationAnchor,
+} from "./evals/quick-run-summary";
 import { ConfirmationDialogs } from "./evals/ConfirmationDialogs";
 import { useEvalQueries } from "./evals/use-eval-queries";
 import { useEvalMutations } from "./evals/use-eval-mutations";
@@ -58,6 +62,9 @@ import { useEvalHandlers } from "./evals/use-eval-handlers";
 import { isDraftTestCaseId } from "./evals/draft-test-case";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { createSuiteFromPayload } from "./evals/create-suite-from-payload";
+import { EVAL_CODE_EVALUATORS_FLAG } from "./evals/code-grading/code-grading-flags";
+import { useEvaluatorLibraryEnabled } from "./evals/evaluator-library/evaluator-library-flag";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { SuiteSwitcher } from "./evals/suite-switcher";
 import {
@@ -75,6 +82,7 @@ import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import { useSurfaceAgentBridge } from "@/lib/webmcp/use-surface-agent-bridge";
 import { createInspectorCommandClientError } from "@/lib/inspector-command-handlers";
+import { cancelEvalRunForAgent } from "./evals/agent-cancel-eval-run";
 import type {
   CancelEvalRunInspectorCommand,
   DeleteEvalSuiteInspectorCommand,
@@ -154,6 +162,9 @@ function EvalsTabContent({
   ensureServersReady,
   handleConnect,
 }: EvalsTabProps) {
+  const codeEvaluatorsFlagEnabled =
+    useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true;
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { user } = useAuth();
   // create-suite-dialog uses `hostsEnabled` as both a feature gate AND a
@@ -172,6 +183,7 @@ function EvalsTabContent({
     canDeleteRuns,
     availableModels,
     requireOrgKeys,
+    orgDefaultReady,
     onManageOrgProviders,
     onAddProvider,
   } = useEvalTabContext({
@@ -500,6 +512,8 @@ function EvalsTabContent({
           setSuiteEnvironments,
           oneCall:
             environmentCapabilities?.createSuiteWithEnvironments === true,
+          codeEvaluatorsFlagEnabled,
+          evaluatorLibraryEnabled,
         });
 
         toast.success("Suite created");
@@ -517,6 +531,8 @@ function EvalsTabContent({
       projectId,
       setSuiteEnvironments,
       environmentCapabilities,
+      codeEvaluatorsFlagEnabled,
+      evaluatorLibraryEnabled,
     ],
   );
 
@@ -725,7 +741,7 @@ function EvalsTabContent({
       if (intent === "edit_config" && isCiOwnedSuite(entry.suite)) {
         throw createInspectorCommandClientError(
           "invalid_request",
-          `Suite "${suiteDisplayName(entry.suite)}" is managed by CI — ${CI_OWNED_REASON_COPY}. Running and deleting it are still available.`,
+          `Suite "${suiteDisplayName(entry.suite)}": ${CI_OWNED_REASON_COPY} You can still run or delete it.`,
         );
       }
       return entry;
@@ -855,22 +871,10 @@ function EvalsTabContent({
       cancelEvalRun: async (command) => {
         requireAgentOperable();
         const { payload } = command as CancelEvalRunInspectorCommand;
-        const run = resolveRun(payload.runId);
-        if (run.status !== "pending" && run.status !== "running") {
-          return {
-            status: "already_finished",
-            runId: run._id,
-            runStatus: run.status,
-          };
-        }
-        if (latestHandlersRef.current.cancellingRunId) {
-          throw createInspectorCommandClientError(
-            "execution_failed",
-            "Another run cancellation is already in progress.",
-          );
-        }
-        await latestHandlersRef.current.handleCancelRun(run._id);
-        return { status: "cancel_requested", runId: run._id };
+        return cancelEvalRunForAgent(
+          resolveRun(payload.runId),
+          latestHandlersRef.current,
+        );
       },
       generateEvalTests: async (command) => {
         requireAgentOperable();
@@ -1294,6 +1298,7 @@ function EvalsTabContent({
           deletingRunId={deletingRunId}
           availableModels={availableModels}
           requireOrgKeys={requireOrgKeys}
+          orgDefaultReady={orgDefaultReady}
           onManageOrgProviders={onManageOrgProviders}
           onAddProvider={onAddProvider}
           route={route}
@@ -1316,10 +1321,7 @@ function EvalsTabContent({
                   iterationOverride: opts?.iterationOverride,
                 },
               );
-              const firstIterationId =
-                data?.iteration?._id ??
-                data?.runs?.find((run: any) => run?.iteration?._id)?.iteration
-                  ?._id;
+              const firstIterationId = getQuickRunNavigationAnchor(data);
               if (firstIterationId) {
                 playgroundNavigation.toTestEdit(
                   selectedSuite._id,
@@ -1327,6 +1329,10 @@ function EvalsTabContent({
                   {
                     openCompare: true,
                     iteration: firstIterationId,
+                    state: buildQuickRunNavigationState(
+                      data,
+                      firstIterationId,
+                    ),
                   },
                 );
               }

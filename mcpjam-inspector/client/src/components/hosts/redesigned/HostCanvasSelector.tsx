@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronsUpDown, Plus, Trash2 } from "lucide-react";
 import { useConvexAuth } from "convex/react";
 import { toast } from "@/lib/toast";
@@ -18,10 +18,12 @@ import {
   type HostListItem,
 } from "@/hooks/useClients";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
+import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
+import { pickableHosts } from "@/lib/web-accounts/clients";
 import { useHostCatalog } from "@/lib/host-compat/use-host-catalog";
 import { buildHostsPath, useAppNavigate } from "@/lib/app-navigation";
 import { getHostLogoSrc } from "@/lib/host-ui-metadata";
-import { resolveHostLogoByName } from "@/lib/host-logo";
+import { resolveHostLogo } from "@/lib/host-logo";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { track } from "@/lib/analytics";
 import { CreateHostDialog } from "@/components/hosts/CreateHostDialog";
@@ -63,7 +65,12 @@ export function HostCanvasSelector({
   const { isAuthenticated } = useConvexAuth();
   const catalogState = useHostCatalog();
   const themeMode = usePreferencesStore((s) => s.themeMode);
-  const { hosts, isLoading } = useHostList({ isAuthenticated, projectId });
+  const { hosts: listedHosts, isLoading } = useHostList({ isAuthenticated, projectId });
+  const webClientsEnabled = useWebClientsEnabled();
+  const hosts = useMemo(
+    () => pickableHosts(listedHosts, webClientsEnabled),
+    [listedHosts, webClientsEnabled],
+  );
   const { deleteHost } = useHostMutations();
   const [, setPreviewedHostId] = usePreviewedHostId(projectId);
   const [showCreate, setShowCreate] = useState(false);
@@ -90,6 +97,19 @@ export function HostCanvasSelector({
     [sortedHosts, activeHostId],
   );
   const active = activeIndex >= 0 ? sortedHosts[activeIndex] : null;
+  const hasActive = active !== null || listedHosts.some((host) => host.hostId === activeHostId);
+
+  // Entry step of the overlay → client_created funnel: once per mount, after
+  // the controls render, so a loading or empty selector is not an entrant.
+  const hasTrackedOpened = useRef(false);
+  useEffect(() => {
+    if (!hasActive || hasTrackedOpened.current) return;
+    hasTrackedOpened.current = true;
+    track("connect_host_overlay_opened", {
+      location: ANALYTICS_LOCATION,
+      host_count: hosts.length,
+    });
+  }, [hasActive, hosts.length]);
 
   const switchTo = (hostId: string) => {
     if (hostId === activeHostId) return;
@@ -166,7 +186,7 @@ export function HostCanvasSelector({
     }
   };
 
-  const logoFor = (name: string) => resolveHostLogoByName(name, themeMode);
+  const logoFor = (host: HostListItem) => resolveHostLogo(host, themeMode);
 
   if (isLoading) {
     return (
@@ -182,7 +202,7 @@ export function HostCanvasSelector({
   // showing nothing. `activeHostId` is nullable since the Servers view
   // started passing its previewed id straight through. An empty project says
   // whether its first client is on the way.
-  if (!active) {
+  if (!hasActive || hosts.length === 0) {
     return hosts.length === 0 ? (
       <ProjectClientInitNotice projectId={projectId} />
     ) : null;
@@ -268,17 +288,21 @@ export function HostCanvasSelector({
                 "focus-visible:ring-2 focus-visible:ring-ring/45",
               )}
             >
-              <img
-                src={logoFor(active.name)}
-                alt=""
-                className="size-4 shrink-0 object-contain"
-              />
+              {active && (
+                <img
+                  src={logoFor(active)}
+                  alt=""
+                  className="size-4 shrink-0 object-contain"
+                />
+              )}
               <span className="max-w-[10rem] truncate text-sm font-semibold">
-                {clientDisplayName(active)}
+                {active ? clientDisplayName(active) : "Choose a client"}
               </span>
-              <span className="shrink-0 rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                {activeIndex + 1} / {sortedHosts.length}
-              </span>
+              {active && (
+                <span className="shrink-0 rounded-full border border-border/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                  {activeIndex + 1} / {sortedHosts.length}
+                </span>
+              )}
               <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
             </button>
           </DropdownMenuTrigger>
@@ -290,7 +314,7 @@ export function HostCanvasSelector({
             className="min-w-[15rem]"
           >
             <DropdownMenuRadioGroup
-              value={active.hostId}
+              value={active?.hostId ?? ""}
               onValueChange={switchTo}
             >
               {sortedHosts.map((host) => (
@@ -304,7 +328,7 @@ export function HostCanvasSelector({
                   className="group gap-2.5 py-2 pr-1.5"
                 >
                   <img
-                    src={logoFor(host.name)}
+                    src={logoFor(host)}
                     alt=""
                     className="size-4 shrink-0 object-contain"
                   />

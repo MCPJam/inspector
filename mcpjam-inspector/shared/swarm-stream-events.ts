@@ -1,4 +1,5 @@
-import type { EvalTraceBlobV1 } from "./eval-trace";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
+import type { EvalTraceBlobV1, EvalTraceSpan } from "./eval-trace";
 import {
   isLiveBrowserFrame,
   type LiveBrowserFrame,
@@ -54,6 +55,7 @@ export type SwarmStreamTurnPayload =
       toolCallId: string;
       result: unknown;
       isError?: boolean;
+      refusalSpan?: EvalTraceSpan;
     }
   | {
       type: "step_finish";
@@ -123,8 +125,17 @@ export type SwarmStreamLifecyclePayload =
        * first, ahead of the attempt row landing.
        */
       errorCode?: string;
+      /** The credit refusal's structured step, as the attempt row stores it. */
+      recovery?: CreditRecovery;
     }
-  | { type: "run_complete" };
+  | { type: "run_complete" }
+  /**
+   * This server has no live stream for a run the backend has not reported as
+   * settled: another replica owns its runner, the runner has not started yet,
+   * or it was lost before the backend settled the run. Not a completion; the
+   * stream closes and the client keeps its durable view and may reconnect.
+   */
+  | { type: "run_remote" };
 
 export type SwarmStreamPayload =
   | SwarmStreamTurnPayload
@@ -161,6 +172,7 @@ export function swarmEventToEvalPayload(
         toolCallId: event.toolCallId,
         result: event.result,
         isError: event.isError,
+        ...(event.refusalSpan && { refusalSpan: event.refusalSpan }),
       };
     case "step_finish":
       return {
@@ -198,6 +210,7 @@ export function swarmEventToEvalPayload(
     case "session_complete":
     case "attempt_status":
     case "run_complete":
+    case "run_remote":
       return null;
   }
 }

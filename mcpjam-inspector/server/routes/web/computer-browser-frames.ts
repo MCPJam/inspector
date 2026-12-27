@@ -1,3 +1,5 @@
+import { DesktopControl, desktopFrames } from "../../services/browserd/desktop-control.js";
+import { desktopViewer, viewerInfo, DesktopViewer } from "../../services/browserd/desktop-viewer.js";
 import {
   jpegFrameLimit,
   SHARP_STREAM_FEATURE,
@@ -16,12 +18,11 @@ import {
  * 1024×768 observation viewport, which is what belongs in a rail beside the
  * local and Electron panes.
  *
- * THE HOLDER IS THE VERIFIED USER, NEVER THE CLIENT. The daemon's
+ * THE SERVER CHOOSES THE HOLDER, NEVER THE CLIENT. The daemon's
  * `watcherRefusal` lets a subscriber through when `holder === lease.holder`, so
  * a holder taken from the query string would let anyone who echoed the right id
  * watch somebody else's HELD session — a password field mid-typing. It comes
- * from the token's claims, exactly as `computer-browser-stream.ts` derives its
- * `viewerId`.
+ * from the token for E2B and is unique per authenticated Linux socket.
  *
  * WHY THE TWO HOPS SPEAK DIFFERENT LANGUAGES. Daemon → replica is the packed
  * binary format, because it crosses the sandbox boundary and carries every
@@ -50,6 +51,7 @@ import {
   shouldTouchActivity,
   shouldTouchSessionCommand,
 } from "../../utils/computers/activity-touch.js";
+import { browserBoxAwake } from "../../utils/computers/browser-box-awake.js";
 import {
   lookupBrowserSession,
   touchBrowserSession,
@@ -133,12 +135,13 @@ export interface BrowserFramesDeps {
   daemonStatus?: (session: BrowserSessionRecord) => Promise<BrowserdStatus>;
   /** Open the daemon's frame stream. Injected so tests need no sandbox. */
   openUpstream?: (args: {
-    session: BrowserSessionRecord;
+    session: BrowserSessionRecord | DesktopViewer;
     holder: string;
     tabId?: string;
     codec?: "jpeg" | "h264";
     sharp?: boolean;
     signal: AbortSignal;
+    onRefresh?: () => void;
     /**
      * One frame, as the DAEMON produced it — raw JPEG bytes, not base64.
      *
@@ -226,7 +229,7 @@ export function createComputerBrowserFramesWsHandler(
   deps: BrowserFramesDeps = {},
 ): MiddlewareHandler {
   const verifyToken = deps.verifyToken ?? verifyComputerBrowserToken;
-  const sandboxInfo = deps.sandboxInfo ?? getComputerSandboxInfo;
+  const sandboxInfo = deps.sandboxInfo ?? viewerInfo;
   const lookupSession = deps.lookupSession ?? lookupBrowserSession;
   const touchSession = deps.touchSession ?? touchBrowserSession;
   const touchActivity = deps.touchActivity ?? touchComputerActivity;
@@ -235,10 +238,12 @@ export function createComputerBrowserFramesWsHandler(
   const openUpstream =
     deps.openUpstream ??
     (async (args) =>
-      new BrowserdClient({
-        baseUrl: args.session.publicOrigin,
-        bearer: args.session.browserdToken,
-      }).streamFrames({
+      (args.session instanceof DesktopViewer
+        ? await args.session.client("stream", args.onRefresh)
+        : new BrowserdClient({
+            baseUrl: args.session.publicOrigin,
+            bearer: args.session.browserdToken,
+          })).streamFrames({
         holder: args.holder,
         ...(args.tabId ? { tabId: args.tabId } : {}),
         ...(args.codec ? { codec: args.codec } : {}),
@@ -325,8 +330,9 @@ export function createComputerBrowserFramesWsHandler(
     // code: once an upgrade has been requested there is no HTTP status left to
     // send. `createEvents` cannot reject.
     let refusal: { code: number; reason: string } | null = null;
-    let session: BrowserSessionRecord | null = null;
+    let session: BrowserSessionRecord | DesktopViewer | null = null;
     let viewerId = "";
+    let authorize: (() => Promise<boolean>) | undefined;
     /** Did the DAEMON say it can encode? Resolved before the socket opens. */
     let videoAgreed = false;
     const openedAt = killGeneration;
@@ -343,7 +349,7 @@ export function createComputerBrowserFramesWsHandler(
         const target = claims.computerId
           ? { computerId: claims.computerId }
           : { sandboxRowId: claims.sandboxRowId };
-        const info = await sandboxInfo(target);
+        const info = await sandboxInfo({ ...target, browserSessionId: claims.sessionId });
         if (!info.ok) {
           refusal = { code: CLOSE_UNAVAILABLE, reason: "computer unavailable" };
         } else if (
@@ -353,7 +359,7 @@ export function createComputerBrowserFramesWsHandler(
           info.value.projectId !== claims.projectId
         ) {
           refusal = { code: CLOSE_UNAUTHORIZED, reason: "invalid token" };
-        } else if (info.value.status !== "ready") {
+        } else if (!browserBoxAwake(target, info.value.status)) {
           // Free: the status came back in the read we already made for the
           // ownership check. A paused box has no daemon answering, so opening
           // the upstream would fail anyway — this just says WHY, so the pane
@@ -361,36 +367,50 @@ export function createComputerBrowserFramesWsHandler(
           refusal = { code: CLOSE_ASLEEP, reason: "computer asleep" };
         } else {
           viewerId = claims.userId;
-          const lookup = await lookupSession({
-            ...target,
-            ...(claims.sandboxRowId ? { watched: true } : {}),
-            expectedBundleHash: bundleHash(),
-            // `"any"`: a pane watches whatever browser this computer is
-            // running, which is the same question the panel's own lookup asks.
-            expectedContextMode: "any",
-          });
-          session = lookup.session;
-          if (!session) {
-            refusal = { code: CLOSE_NOT_FOUND, reason: "no_browser_session" };
-          } else if (
-            claims.sessionId &&
-            session.logicalSessionId !== claims.sessionId
-          ) {
-            refusal = { code: CLOSE_UNAUTHORIZED, reason: "invalid token" };
-          } else if (wantsVideo || wantsSharp) {
-            // ANNOUNCED, never assumed. A daemon too old to encode would answer
-            // an error stream, and a reader cannot tell that apart from a dead
-            // browser — so the relay asks first and simply serves JPEG when the
-            // answer is no.
-            const status = await daemonStatus(session).catch(() => null);
-            videoAgreed =
-              wantsVideo &&
-              status?.kind === "ok" &&
-              (status.features ?? []).includes("h264");
-            sharpAgreed =
-              wantsSharp &&
-              status?.kind === "ok" &&
-              (status.features ?? []).includes(SHARP_STREAM_FEATURE);
+          if (info.value.provider === "agent-sandbox") {
+            if (info.value.browserSessionId === claims.sessionId && claims.computerId && claims.computerId === info.value.computerId)
+              session = desktopViewer(info.value);
+            authorize = async () => {
+              const next = await sandboxInfo({ ...target, browserSessionId: claims.sessionId, signal: AbortSignal.timeout(5000) });
+              return next.ok && next.value.ownerUserId === claims.userId &&
+                next.value.projectId === claims.projectId &&
+                next.value.browserSessionId === claims.sessionId &&
+                next.value.computerId === info.value.computerId &&
+                next.value.providerComputerId === info.value.providerComputerId &&
+                next.value.pool === info.value.pool && !!desktopViewer(next.value);
+            };
+            if (!session) refusal = { code: CLOSE_UNAUTHORIZED, reason: "invalid token" };
+          } else {
+            const options: { expectedBundleHash: string; expectedContextMode: "any" } = {
+              expectedBundleHash: bundleHash(),
+              expectedContextMode: "any",
+            };
+            const lookup = claims.sandboxRowId !== undefined
+              ? await lookupSession({ sandboxRowId: claims.sandboxRowId, watched: true, ...options })
+              : await lookupSession({ computerId: claims.computerId, ...options });
+            session = lookup.session;
+            if (!session) {
+              refusal = { code: CLOSE_NOT_FOUND, reason: "no_browser_session" };
+            } else if (
+              claims.sessionId &&
+              session.logicalSessionId !== claims.sessionId
+            ) {
+              refusal = { code: CLOSE_UNAUTHORIZED, reason: "invalid token" };
+            } else if (wantsVideo || wantsSharp) {
+              // ANNOUNCED, never assumed. A daemon too old to encode would answer
+              // an error stream, and a reader cannot tell that apart from a dead
+              // browser — so the relay asks first and simply serves JPEG when the
+              // answer is no.
+              const status = await daemonStatus(session).catch(() => null);
+              videoAgreed =
+                wantsVideo &&
+                status?.kind === "ok" &&
+                (status.features ?? []).includes("h264");
+              sharpAgreed =
+                wantsSharp &&
+                status?.kind === "ok" &&
+                (status.features ?? []).includes(SHARP_STREAM_FEATURE);
+            }
           }
         }
       }
@@ -419,11 +439,13 @@ export function createComputerBrowserFramesWsHandler(
      * Reset by each touch and set by each ping, so a pane that goes quiet stops
      * deferring the idle sweep within one interval.
      */
+    let control: DesktopControl | undefined;
     let watched = false;
     let closed = false;
     const detach = () => {
       if (closed) return;
       closed = true;
+      void control?.close();
       // Hangs up the daemon stream, which unsubscribes its viewport and lets
       // the screencast stop.
       abort.abort();
@@ -465,6 +487,13 @@ export function createComputerBrowserFramesWsHandler(
         stats.setSubscribers(1);
         stats.start();
 
+        let followTab: ((id: string) => void) | undefined;
+        if (live instanceof DesktopViewer) {
+          control = new DesktopControl(live, () => {
+            detach();
+            ws.close(CLOSE_UNAVAILABLE, "control unavailable");
+          }, (id) => followTab?.(id));
+        }
         input = createRelayInputForwarder({
           dispatch: async ({ tabId: messageTab, events }) => {
             // THIS SOCKET'S tab when the message did not name one. The frame
@@ -473,16 +502,19 @@ export function createComputerBrowserFramesWsHandler(
             // clicking into the first one, at coordinates measured against a
             // picture of the second.
             const tabId = messageTab ?? tabIdParam;
-            const outcome = await sendInput({
-              session: live,
-              // NEVER from the client, exactly as `POST /input` derives it: the
-              // daemon admits input when `holder === lease.holder`, so a holder
-              // read off the wire would let anyone who echoed the right id type
-              // into somebody else's held session — a password field, mid-login.
-              holder: viewerId,
-              ...(tabId ? { tabId } : {}),
-              events: events as readonly ViewportInputEvent[],
-            });
+            const outcome =
+              live instanceof DesktopViewer
+                ? await control!.input(events, tabId)
+                : await sendInput({
+                    session: live,
+                    // NEVER from the client, exactly as `POST /input` derives it: the
+                    // daemon admits input when `holder === lease.holder`, so a holder
+                    // read off the wire would let anyone who echoed the right id type
+                    // into somebody else's held session — a password field, mid-login.
+                    holder: viewerId,
+                    ...(tabId ? { tabId } : {}),
+                    events: events as readonly ViewportInputEvent[],
+                  });
             if (outcome.ok) return { ok: true };
             return { ok: false, refused: refusalFor(outcome.status) };
           },
@@ -511,14 +543,19 @@ export function createComputerBrowserFramesWsHandler(
             // leading-edge, so the first input after a pause writes at once and
             // nothing is slept out from under somebody who just came back.
             if (closed) return;
-            if (shouldTouchSessionCommand(live.sessionId)) {
+            if (
+              !(live instanceof DesktopViewer) &&
+              shouldTouchSessionCommand(live.sessionId)
+            ) {
               void touchSession({
                 sessionId: live.sessionId,
                 kind: "command",
               }).catch(() => {});
             }
             const computerId =
-              live.target === "sandbox" ? undefined : live.computerId;
+              live instanceof DesktopViewer || live.target !== "sandbox"
+                ? live.computerId
+                : undefined;
             if (computerId && shouldTouchActivity(computerId)) {
               void touchActivity({ computerId }).catch(() => {});
             }
@@ -534,6 +571,7 @@ export function createComputerBrowserFramesWsHandler(
               type: "hello",
               features: [
                 "input",
+                ...(control ? ["desktopControl"] : []),
                 ...(sharpAgreed ? [SHARP_STREAM_FEATURE] : []),
               ],
               // What this stream will actually carry. `"h264"` appears only
@@ -554,14 +592,15 @@ export function createComputerBrowserFramesWsHandler(
 
         /**
          * A watching pane issues no COMMANDS, so nothing else keeps the session
-         * row fresh or the box awake — and the idle sweep would reap a browser
-         * somebody is looking at.
+         * row fresh. Whether watching keeps the box awake is the backend's call
+         * (it never does: a desktop pauses five minutes after the last input).
          */
         const touch = () => {
           watched = false;
+          if (live instanceof DesktopViewer) return;
           // THE BACKEND HAS THE LAST WORD, exactly as `/keepalive` lets it.
-          // `touchSession` answers `counted: false` once the browser has gone
-          // long enough without a real command, which is the ceiling that
+          // `touchSession` answers `counted: false` for watching, which is
+          // never use, and that answer is what
           // stops a pane left open over a weekend holding a metered box awake
           // forever. Firing `touchActivity` regardless discarded that answer
           // and bumped `lastActiveAt` anyway, so the idle sweep never came —
@@ -600,10 +639,10 @@ export function createComputerBrowserFramesWsHandler(
           touch();
         }, ACTIVITY_TOUCH_MS);
 
-        const started = await openUpstream({
+        const upstream: Parameters<typeof openUpstream>[0] = {
           session: live,
           // NEVER from the client: see the module docstring.
-          holder: viewerId,
+          holder: control?.holder ?? viewerId,
           ...(tabId ? { tabId } : {}),
           ...(videoAgreed ? { codec: "h264" as const } : {}),
           ...(sharpAgreed ? { sharp: true } : {}),
@@ -700,7 +739,10 @@ export function createComputerBrowserFramesWsHandler(
               /* already gone */
             }
           },
-        }).catch((error: unknown) => ({
+        };
+        const frames = authorize ? desktopFrames(openUpstream, upstream, authorize) : null;
+        followTab = frames?.follow;
+        const started = await (frames ? frames.start() : openUpstream(upstream)).catch((error: unknown) => ({
           ok: false as const,
           status: 0,
           error: error instanceof Error ? error.message : String(error),
@@ -710,7 +752,7 @@ export function createComputerBrowserFramesWsHandler(
           detach();
           logger.warn("[computers] browser frame stream refused", {
             browserTarget:
-              live.target === "computer" ? live.computerId : live.sandboxRowId,
+              live instanceof DesktopViewer || live.target === "computer" ? live.computerId : live.sandboxRowId,
             status: started.status,
           });
           ws.close(
@@ -726,16 +768,33 @@ export function createComputerBrowserFramesWsHandler(
         }
       },
       onMessage(event: MessageEvent, ws: WSContext) {
-        // The only inbound message is the pane's heartbeat. Unlike the local
-        // socket's, it does not need to re-ask the lease — the DAEMON does that
-        // on its own tick now, because a one-way stream has no ping to borrow.
-        // It still says somebody is watching.
         try {
           const parsed = JSON.parse(String(event.data)) as {
             type?: unknown;
             t?: unknown;
           };
           if (closed) return;
+          if (
+            parsed?.type === "desktop" &&
+            control &&
+            "id" in parsed &&
+            typeof parsed.id === "number"
+          ) {
+            const id = parsed.id;
+            void control
+              .request(parsed)
+              .then((result) => {
+                if (!closed)
+                  ws.send(JSON.stringify({ type: "desktop", id, result }));
+              })
+              .catch(() => {
+                if (!closed) {
+                  detach();
+                  ws.close(CLOSE_UNAVAILABLE, "control unavailable");
+                }
+              });
+            return;
+          }
           if (parsed?.type === "input") {
             const message = parseBrowserPaneInputMessage(parsed);
             if (!message.ok) {
@@ -762,7 +821,7 @@ export function createComputerBrowserFramesWsHandler(
               // Fire and forget: a tier that does not land leaves the picture
               // exactly as it was, which is a worse picture rather than a
               // broken one — and nothing about it is worth a banner.
-              if (session) {
+              if (session && !(session instanceof DesktopViewer)) {
                 void setQuality({ session, tier }).catch(() => {});
               }
             }

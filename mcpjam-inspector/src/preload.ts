@@ -1,4 +1,5 @@
 import type { DesktopActivity } from "../shared/desktop-diagnostics";
+import type { LocalHarnessId } from "../shared/harness-descriptors";
 import { contextBridge, ipcRenderer } from "electron";
 import {
   SENTRY_ACTOR_CHANNEL,
@@ -41,7 +42,7 @@ interface ElectronAPI {
    * if it could name one, anything that can drive the renderer could name `/`.
    */
   localHarness: {
-    pickWorkspace: () => Promise<{
+    pickWorkspace: (authorization: string, harnessId: LocalHarnessId) => Promise<{
       workspaceGrantId: string;
       displayRoot: string;
     } | null>;
@@ -84,13 +85,6 @@ interface ElectronAPI {
     maximize: () => void;
     close: () => void;
     isMaximized: () => Promise<boolean>;
-  };
-
-  // MCP operations (for future use)
-  mcp: {
-    connect: (config: any) => Promise<any>;
-    disconnect: (id: string) => Promise<void>;
-    listServers: () => Promise<any[]>;
   };
 
   // OAuth operations
@@ -141,7 +135,8 @@ const electronAPI: ElectronAPI = {
   },
 
   localHarness: {
-    pickWorkspace: () => ipcRenderer.invoke("local-harness:pick-workspace"),
+    pickWorkspace: (authorization, harnessId) =>
+      ipcRenderer.invoke("local-harness:pick-workspace", authorization, harnessId),
     keystoreAvailable: () =>
       ipcRenderer.invoke("local-harness:keystore-available"),
   },
@@ -158,12 +153,6 @@ const electronAPI: ElectronAPI = {
     maximize: () => ipcRenderer.send("window:maximize"),
     close: () => ipcRenderer.send("window:close"),
     isMaximized: () => ipcRenderer.invoke("window:is-maximized"),
-  },
-
-  mcp: {
-    connect: (config) => ipcRenderer.invoke("mcp:connect", config),
-    disconnect: (id) => ipcRenderer.invoke("mcp:disconnect", id),
-    listServers: () => ipcRenderer.invoke("mcp:list-servers"),
   },
 
   oauth: {

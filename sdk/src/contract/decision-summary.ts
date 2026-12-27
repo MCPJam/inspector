@@ -69,12 +69,23 @@ import {
   type FailureCategory,
   type UserValueStage,
 } from "./chain.js";
+import {
+  creditRecoveryOfIterations,
+  formatCreditRecovery,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "./credit-recovery.js";
+import { isEvalRunTerminalStatus } from "./eval-lifecycle.js";
 import { opaqueIdSchema } from "./identity.js";
 import {
   DECISION_SUMMARY_FALLBACK_NEXT_ACTION,
+  DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION,
+  DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION,
+  DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION,
   DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION,
   DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
+  NEXT_ACTION_BY_INFRA_CLASS,
 } from "./decision-labels.js";
 import {
   STAGE_ANALYZER_VERSION,
@@ -628,6 +639,13 @@ export type EvalRunDecisionIterationInput = {
   failureCategory?: unknown;
   stageAnalyzerVersion?: unknown;
   stageResultsUnverified?: unknown;
+  /** Present when MCPJam's own infrastructure failed the trial. */
+  infraError?: {
+    class?: unknown;
+    layer?: unknown;
+    code?: unknown;
+    recovery?: unknown;
+  } | null;
 };
 
 export type EvalRunDecisionAssemblyInput = {
@@ -641,28 +659,12 @@ export type EvalRunDecisionAssemblyInput = {
     complete: boolean;
     nextCursor?: string;
   };
+  /**
+   * The step the run's credit refusal named, for a page that does not hold the
+   * refused trial. The page's own refusal wins when it has one.
+   */
+  creditRecovery?: CreditRecovery;
 };
-
-/**
- * Statuses at which a run has stopped changing.
- *
- * Mirrors the CLI's `TERMINAL_RUN_STATUSES`; kept here because the summary is
- * assembled on the server too, and a server that read "still running" as
- * "no verdict" for a finished run would report `notEstablished` forever.
- *
- * `grading` IS DELIBERATELY ABSENT. A run held for its gating judge has
- * finished every trial but has not been decided: its `result` is `pending` and
- * `finalizeAfterJudge` is what will set it. Adding it here would let a reader
- * quote a stale `verdictSummary` — the one written before the judge's rows
- * landed — as the run's verdict, which is precisely the number the hold exists
- * to prevent anybody using.
- */
-const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
-  "completed",
-  "failed",
-  "cancelled",
-  "timed_out",
-]);
 
 /**
  * Terminal statuses at which a LEGACY run's stored summary describes the
@@ -712,7 +714,10 @@ export function assembleEvalRunDecisionSummary(
     undecided: { reason, ...(detail ? { detail } : {}) },
   });
 
-  if (!TERMINAL_RUN_STATUSES.has(run.status)) {
+  // A `grading` run is not terminal: the `verdictSummary` it carries was
+  // written before its judge's rows landed, and quoting it is precisely what
+  // the hold exists to prevent.
+  if (!isEvalRunTerminalStatus(run.status)) {
     return undecided("runNotTerminal");
   }
 
@@ -787,9 +792,16 @@ function legacyTrialCounts(
 function assembleDiagnostics(
   input: EvalRunDecisionAssemblyInput
 ): EvalRunDecisionDiagnostics {
+  // Only a credit refusal's step, as `infraNextAction` reads it.
+  const runRecovery =
+    creditRecoveryOfIterations(
+      input.iterations.filter(
+        (iteration) => iteration.infraError?.class === "account_limit"
+      )
+    ) ?? input.creditRecovery;
   const items = input.iterations
     .filter((iteration) => iteration.result !== "passed")
-    .map((iteration) => assembleDiagnostic(input, iteration));
+    .map((iteration) => assembleDiagnostic(input, iteration, runRecovery));
   return {
     items,
     complete: input.page.complete,
@@ -800,7 +812,8 @@ function assembleDiagnostics(
 
 function assembleDiagnostic(
   input: EvalRunDecisionAssemblyInput,
-  iteration: EvalRunDecisionIterationInput
+  iteration: EvalRunDecisionIterationInput,
+  runRecovery: CreditRecovery | undefined
 ): EvalRunDecisionDiagnostic {
   const chain = assembleChain(iteration);
   const category =
@@ -835,10 +848,63 @@ function assembleDiagnostic(
         }
       : {}),
     evidence: assembleEvidence(input, iteration, chain),
-    nextAction: category
-      ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
-      : uncategorisedNextAction(chain, iteration.result),
+    // A journey that changed says to update the case before any stage's fix.
+    // A trial a credit stop skipped never ran and has no trace to inspect:
+    // the step the refused trial named is what lets it run.
+    nextAction:
+      iteration.status === "left_recording"
+        ? DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION
+        : iteration.status === "skipped" && runRecovery
+          ? formatCreditRecovery(runRecovery)
+          : (infraNextAction(chain, iteration.infraError) ??
+          (category
+            ? NEXT_ACTION_BY_FAILURE_CATEGORY[category]
+            : uncategorisedNextAction(chain, iteration.result))),
   };
+}
+
+/**
+ * The action for a trial MCPJam's own infrastructure failed.
+ *
+ * Only for a `setup` category that no stage failed into: that is the shape a
+ * model-call failure or a stopped trial takes, where nothing was measured
+ * against the server. When a stage did fail, the chain measured the server
+ * and its own category stays the better guide. A credit refusal's step also
+ * stands for a trial with no recorded stages, which has nothing better to
+ * offer than "inspect the trace".
+ */
+function infraNextAction(
+  chain: EvalRunDecisionChain,
+  infraError: EvalRunDecisionIterationInput["infraError"]
+): string | undefined {
+  const infraClass = infraError?.class;
+  // A credit refusal that named its step: that step, link included, is the
+  // action; the class's generic sentence is for refusals that named none.
+  const recovery =
+    infraClass === "account_limit"
+      ? parseCreditRecovery(infraError?.recovery)
+      : undefined;
+  if (recovery && chain.status === "absent") {
+    return formatCreditRecovery(recovery);
+  }
+  if (
+    chain.status !== "verified" ||
+    chain.failureCategory !== "setup" ||
+    chain.firstFailedStage !== undefined
+  ) {
+    return undefined;
+  }
+  if (recovery) return formatCreditRecovery(recovery);
+  if (infraError?.code === "send_ambiguous") {
+    return DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION;
+  }
+  if (infraClass === "auth" && infraError?.layer === "platform") {
+    return DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION;
+  }
+  return typeof infraClass === "string" &&
+    Object.hasOwn(NEXT_ACTION_BY_INFRA_CLASS, infraClass)
+    ? NEXT_ACTION_BY_INFRA_CLASS[infraClass]
+    : undefined;
 }
 
 /**

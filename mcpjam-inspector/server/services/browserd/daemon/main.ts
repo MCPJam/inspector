@@ -14,8 +14,12 @@ import { createVideoEncoder } from "./video-encoder";
 import { createVideoRecorder } from "./video-recorder";
 import { ChromiumDriver } from "./chromium-driver";
 import { launchBrowserdContext } from "./chromium-launch";
+import { createPublicNetworkPolicy } from "./public-network";
 import { HandoffLease } from "./lease";
-import { prepareBrowserProfile } from "./prepare-browser-profile";
+import {
+  prepareBrowserProfile,
+  withProfileClaim,
+} from "./prepare-browser-profile";
 import { mkdirSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { displayGeometryFor, resizeHostedDisplay } from "./display-resize";
@@ -32,6 +36,12 @@ import {
   BROWSERD_PROTOCOL_VERSION,
 } from "../protocol";
 import { exportBrowserProfileArchive } from "../profile-archive";
+import { WorkspacePreviewRelay } from "./workspace-preview";
+import {
+  closeVolumeProfile,
+  reclaimVolumeProfile,
+  resetStaleCrash,
+} from "./volume-profile";
 
 function log(message: string): void {
   process.stderr.write(`[mcpjam-browserd] ${message}\n`);
@@ -55,7 +65,7 @@ function runShell(
       { timeout: 10_000 },
       (error, _stdout, stderr) => {
         resolve({
-          exitCode: error ? (error as { code?: number }).code ?? 1 : 0,
+          exitCode: error ? ((error as { code?: number }).code ?? 1) : 0,
           stderr: typeof stderr === "string" ? stderr : undefined,
         });
       },
@@ -86,15 +96,31 @@ function displayHeight(config: { deviceScaleFactor: number }): number {
 async function main(): Promise<void> {
   const config = readBrowserdConfig();
   const bundleHash = readBundleHash();
-  const profileImported = await prepareBrowserProfile(config);
-  const context = await launchBrowserdContext({
-    userDataDir: config.userDataDir,
-    profileImported,
-    headless: config.headless,
-    extraArgs: extraArgsFor(config),
-    contextMode: config.contextMode,
-    deviceScaleFactor: config.deviceScaleFactor,
-  });
+  // On an exclusive volume keep the claim even after Chromium releases its
+  // lock, so another daemon cannot reopen the profile before the snapshot.
+  const context = await withProfileClaim(
+    config.userDataDir,
+    async () => {
+      if (config.singleWriter) await reclaimVolumeProfile(config.userDataDir);
+      const profileImported = await prepareBrowserProfile(config);
+      if (config.singleWriter) await resetStaleCrash(config.userDataDir);
+      return launchBrowserdContext({
+        ...(config.singleWriter
+          ? { daemonHandlesSignals: true, channel: "chromium" }
+          : {}),
+        userDataDir: config.userDataDir,
+        profileImported,
+        headless: config.headless,
+        extraArgs: extraArgsFor(config),
+        contextMode: config.contextMode,
+        deviceScaleFactor: config.deviceScaleFactor,
+        ...(config.networkPolicy === "public"
+          ? { egressPolicy: createPublicNetworkPolicy() }
+          : {}),
+      });
+    },
+    config.singleWriter,
+  );
   // One lease, shared by the handler (which blocks commands while a person
   // holds the browser) and the driver (which makes the first observation after
   // they hand it back loud).
@@ -122,6 +148,7 @@ async function main(): Promise<void> {
   const driver = new ChromiumDriver(context, {
     lease,
     features: parseBrowserdFeatures(),
+    webOnly: config.networkPolicy === "public",
     viewport: {
       /**
        * The DAEMON's default is `fixed`, and the door widens it.
@@ -241,8 +268,25 @@ async function main(): Promise<void> {
     return { width, height };
   };
 
+  const preview = new WorkspacePreviewRelay();
+  let stopping: Promise<void> | undefined;
+  const stopBrowser = () => (stopping ??= stop());
+  async function stop(): Promise<void> {
+    stack.closeStreams();
+    try {
+      await recorder?.finalize({ graceMs: 2_000 });
+      video?.dispose();
+      await preview.close();
+      if (config.singleWriter)
+        await closeVolumeProfile(config.userDataDir, context);
+    } finally {
+      await driver.close();
+    }
+  }
   const stack = buildBrowserdStack(driver, {
+    ...(config.singleWriter ? { stopForSnapshot: stopBrowser } : {}),
     token: config.token,
+    preview,
     lease,
     // Read ONCE, at boot: the file cannot change under a running process in
     // any way that would make a later read more truthful, and hashing a
@@ -256,7 +300,17 @@ async function main(): Promise<void> {
     ...(recorder ? { recorder } : {}),
     ...(config.contextMode === "persistent"
       ? {
-          profileExport: async () => {
+          profileExport: async ({ excludeOrigins }) => {
+            // Cleared in the live browser, before the close: Chromium keeps a
+            // site's data across several stores and formats, and only the
+            // browser can remove all of it. An exclusion it can't honor stops
+            // the export rather than archive that site's session.
+            if (excludeOrigins.length > 0) {
+              if (!context.clearOriginData) {
+                throw new Error("profile_exclusions_unavailable");
+              }
+              await context.clearOriginData(excludeOrigins);
+            }
             // Closing Chromium flushes cookies/LevelDB before the archive is read.
             // The handler holds the export lease until the bytes are complete.
             await context.close();
@@ -290,20 +344,13 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
-    // Streams first: `server.close()` stops accepting and then waits on open
-    // connections, and a frame stream never ends on its own. Ending them says
-    // `shutting_down` in-band too, so a watcher knows the daemon went away
-    // rather than inferring it from a socket that stopped.
-    stack.closeStreams();
-    // The recording BEFORE the encoder and the server, and awaited: it is the
-    // only thing here whose value is a file on disk, and ffmpeg needs its
-    // SIGINT and a moment to write the last fragment. Bounded (SIGINT, then
-    // SIGKILL at the grace) because this is the exit path — waiting forever
-    // means the process never leaves and the box is never released.
-    await recorder?.finalize({ graceMs: 2_000 }).catch(() => {});
-    video?.dispose();
     stack.server.close();
-    await driver.close().catch(() => {});
+    try {
+      await stopBrowser();
+    } catch {
+      log("could not confirm clean browser shutdown");
+      process.exit(1);
+    }
     log(`shut down on ${signal}`);
     process.exit(0);
   };

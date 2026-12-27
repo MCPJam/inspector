@@ -40,7 +40,7 @@ telemetry exit, at every level, and never recorded at all. See
 | -------- | ------------------------------------------------------------------ | ---------------------------------------------------- |
 | `off`    | Nothing. No recorder runs.                                         | Unchanged on an `off` surface; masked when the backend answered `off` |
 | `masked` | Layout and interaction only (see [Masked profile](#masked-profile)) | Element text and attributes masked; names scrubbed from URLs |
-| `full`   | Layout and interaction, masked as at `masked`; network requests keep their path minus credentials | Unchanged                                            |
+| `full`   | Layout, interaction and interface text (`maskReplayTextFull`). Secret text is masked: annotated surfaces (chat messages, model replies and tool results among them), `pre`, `code`, `textarea`, `.font-mono` and editable text. Credential URLs are scrubbed. Inputs, media and attributes are masked as at `masked`; network requests keep their path minus credentials | Unchanged                                            |
 
 ## Who gets which level
 
@@ -205,7 +205,7 @@ masked-only extras are applied frame by frame (see below).
 | `maskAllInputs: true`                                 | Every input masked                                              |
 | `blockSelector`                                       | `img, picture, video, audio, canvas, svg image, iframe, object, embed` replaced by placeholders |
 | `captureCanvas: { recordCanvas: false }`              | No canvas frames                                                |
-| `maskAttributeFn`                                     | Masks every attribute except an allowlist that layout and styling need (`class`, `style`, `role`, SVG geometry, `aria-expanded` and other state, `data-state` and friends). `maskAllElementAttributes` would also mask `class` and `style`, which leaves a replay of unstyled boxes. A kept `style` has its `url(...)` and URL-like strings scrubbed and its other strings masked (`maskReplayStyle`). |
+| `maskAttributeFn`                                     | Masks every attribute except an allowlist that layout and styling need (`class`, `style`, `role`, SVG geometry, `aria-expanded` and other state, `data-state` and friends). `maskAllElementAttributes` would also mask `class` and `style`, which leaves a replay of unstyled boxes. rrweb's own `_cssText` (an inlined stylesheet's text) and the `rr_*` size, position and scroll placeholders stay; without `_cssText` the player draws unstyled HTML. Runtime CSS built from user data in the main document would be recorded with it. A kept `style` has its `url(...)` and URL-like strings scrubbed and its other strings masked (`maskReplayStyle`). |
 | `recordHeaders: false`, `recordBody: false`           | No network headers or bodies. A client `false` overrides the project's remote setting. |
 | `maskCapturedNetworkRequestFn`                        | posthog-js sends the recorded page URL and every network request through this. Names are scrubbed and headers and bodies dropped. |
 | `captureJsonLd: false`, `recordCrossOriginIframes: false` | Off                                                          |
@@ -467,10 +467,11 @@ monitor reports platform and version so those rows are told apart.
 
 ## Masking a secret
 
-PostHog replay masks every text node and input at every level. Secrets
-rendered as **text** still need an annotation for autocapture and Sentry
-Replay: OAuth access/refresh tokens in the flow diagram, the one-time API-key
-reveal, the SDK quickstart snippet.
+PostHog replay masks every input at every level, and every text node at
+`masked`. At `full` it also masks text inside `pre`, `code`, `textarea`,
+`.font-mono` and editable elements without an annotation
+(`SECRET_TEXT_SELECTOR`). Any other secret rendered as **text** needs the
+annotation, for PostHog replay at `full`, autocapture and Sentry Replay.
 
 There is **one** annotation for those, and it does double duty:
 
@@ -493,21 +494,32 @@ Annotate once, get all three. **Do not** introduce a second attribute for this.
 truth.
 
 Truncation is not masking: a truncated token prefix is still credential
-material. That is why `OAuthFlowProgress`'s token rows carry `sensitive: true`
-even though they display `truncateValue(...)`.
+material.
 
 ## Existing annotated surfaces
 
 - `client/src/components/settings/api-keys/RevealOnceDialog.tsx`: the one-time
   `sk_…` reveal.
+- `client/src/components/connection/shared/TokenValue.tsx`: revealed OAuth and
+  bearer tokens on the Auth tab and in server info.
+- `client/src/components/ui/json-editor/`: every JSON view and editor
+  (`JsonTreeView`, `JsonEditorEdit`, `CodeMirrorJsonEditor`), which covers the
+  OAuth and XAA debuggers' info logs, tool results and imported configs.
+- `client/src/components/oauth/HTTPHistoryEntry.tsx`: the OAuth and XAA
+  debuggers' HTTP history, headers and bodies included.
+- `client/src/components/tracing/HttpExchangeDetails.tsx`: HTTP exchanges in
+  traces and the logger.
 - `client/src/components/evals/copyable-code-block.tsx`: the `sensitive` prop.
 - `client/src/components/billing/PaymentsHistorySection.tsx`: invoice links.
-- `client/src/components/oauth/OAuthFlowProgressSimple.tsx`: the raw
-  `JSON.stringify(oauthTokens)` block. This is the one that matters: it is the
-  component `AuthTab` actually renders, and it prints the **untruncated** token
-  set.
-- `client/src/components/oauth/OAuthFlowProgress.tsx`: truncated access and
-  refresh token rows (`sensitive: true` on the detail shape).
+- `client/src/components/chat-v2/thread/parts/text-part.tsx` (through
+  `MemoizedMarkdown`'s `hideFromReplay`): the text of user messages, model
+  replies and plain-text tool results in chat, the Playground and Ask MCPJam.
+- `client/src/components/chat-v2/thread/parts/tool-part.tsx`: a tool call's
+  error text. Tool names, headers and buttons around it stay recorded.
+- `client/src/components/chat-v2/fullscreen-chat-overlay.tsx`: message bubbles
+  in a fullscreen app's chat, the user's own messages included.
+- `client/src/components/evals/trace-timeline.tsx` (through `hideFromReplay`):
+  string payloads in the eval trace's markdown view.
 
 ## Two recorders, one boundary
 

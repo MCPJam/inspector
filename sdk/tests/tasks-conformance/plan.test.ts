@@ -84,7 +84,7 @@ describe("Tasks execution plans", () => {
       inputResponses: { answer: true },
       checkIds: [...MCP_TASKS_TOOL_CHECK_IDS],
     });
-    expect(groups).toHaveLength(5);
+    expect(groups).toHaveLength(7);
     expect(
       groups.find((g) =>
         g.checkIds.includes("tasks-undeclared-capability-rejected")
@@ -93,10 +93,56 @@ describe("Tasks execution plans", () => {
       "tasks-undeclared-capability-rejected",
       "tasks-undeclared-capability-names-requirements",
     ]);
-    expect(groups.filter((g) => g.inputResponses)).toHaveLength(1);
-    expect(groups.find((g) => g.inputResponses)?.checkIds).toEqual([
-      "tasks-update-ack-shape",
+    expect(
+      groups.find((g) =>
+        g.checkIds.includes("tasks-listen-no-progress-or-log")
+      )?.checkIds
+    ).toEqual(["tasks-listen-no-progress-or-log"]);
+    expect(
+      groups.filter((g) => g.inputResponses).map((g) => g.checkIds)
+    ).toEqual([
+      [
+        "tasks-result-type-discipline",
+        "tasks-ttl-shape",
+        "tasks-inline-result",
+        "tasks-mcp-name-routing",
+        "tasks-status-payload-shape",
+        "tasks-ttl-integer-shape",
+        "tasks-created-task-readable",
+        "tasks-get-status-valid",
+        "tasks-input-request-key-not-reused",
+        "tasks-input-request-key-one-request",
+        "tasks-input-request-keys-unique",
+        "tasks-input-requests-complete",
+      ],
+      ["tasks-update-ack-shape"],
+      ["tasks-partial-update-keeps-unanswered"],
     ]);
+  });
+  it("keeps shared, custom, and unanswered polling setups separate for the same tool", () => {
+    const groups = planTasksConformance({
+      toolName: "job",
+      inputResponses: { name: "shared" },
+      checkIds: [
+        "tasks-inline-result",
+        "tasks-ttl-shape",
+        "tasks-status-payload-shape",
+      ],
+      checkOverrides: {
+        "tasks-ttl-shape": {
+          toolName: "job",
+          inputResponses: { name: "custom" },
+        },
+        "tasks-status-payload-shape": { toolName: "job" },
+      },
+    });
+    expect(groups.map((group) => group.inputResponses)).toEqual([
+      { name: "shared" },
+      { name: "custom" },
+      undefined,
+    ]);
+    for (const group of groups)
+      expect(planTasksConformance(group)).toEqual([group]);
   });
   it("does not send tool inputs for task-free selections or unselected overrides", () => {
     expect(
@@ -104,28 +150,20 @@ describe("Tasks execution plans", () => {
         toolName: "job",
         inputResponses: { a: 1 },
         checkOverrides: { "tasks-inline-result": { toolName: "unused" } },
-        checkIds: ["tasks-wire-resolvable", "tasks-invalid-task-id-rejected"],
+        checkIds: ["tasks-invalid-task-id-rejected"],
       })
     ).toEqual([
       {
-        checkIds: ["tasks-wire-resolvable", "tasks-invalid-task-id-rejected"],
+        checkIds: ["tasks-invalid-task-id-rejected"],
         readinessIds: undefined,
       },
     ]);
-  });
-  it("does not split a planned request again just to check declaration hygiene", () => {
-    const groups = planTasksConformance({
-      toolName: "job",
-      checkIds: ["tasks-inline-result", "tasks-declaration-hygiene"],
-    });
-    expect(groups).toHaveLength(1);
-    expect(planTasksConformance(groups[0]!)).toEqual(groups);
   });
   it.each([
     null,
     [],
     { unknown: { toolName: "job" } },
-    { "tasks-wire-resolvable": { toolName: "job" } },
+    { "tasks-invalid-task-id-rejected": { toolName: "job" } },
     { "tasks-inline-result": { toolName: " " } },
     { "tasks-inline-result": { toolName: "job", toolArguments: [] } },
   ])("rejects invalid override settings %j", (value) => {
@@ -184,7 +222,7 @@ describe("group report aggregation", () => {
   });
   it("preserves completed results when another group times out and grades each check once", () => {
     const first = taskGroupFailure(
-      ["tasks-ttl-shape", "tasks-declaration-hygiene"],
+      ["tasks-ttl-shape", "tasks-invalid-task-id-rejected"],
       "unused",
       "test"
     );
@@ -195,13 +233,13 @@ describe("group report aggregation", () => {
       error: undefined,
     }));
     const second = taskGroupFailure(
-      ["tasks-inline-result", "tasks-declaration-hygiene"],
+      ["tasks-inline-result", "tasks-invalid-task-id-rejected"],
       "Request timed out",
       "test"
     );
     const result = mergeTasksConformanceResults(
       [first, second],
-      ["tasks-ttl-shape", "tasks-inline-result", "tasks-declaration-hygiene"]
+      ["tasks-ttl-shape", "tasks-inline-result", "tasks-invalid-task-id-rejected"]
     );
     expect(result.outcome).toBe("incomplete");
     expect(result.checks).toHaveLength(3);
@@ -232,5 +270,43 @@ describe("group report aggregation", () => {
     expect(
       mergeTasksConformanceResults([first, second]).discovery
     ).not.toHaveProperty("createdTaskId");
+  });
+  it("gives the partial-update check its own task, with its answers", () => {
+    const id = "tasks-partial-update-keeps-unanswered";
+    const inputResponses = { name: { action: "accept" } };
+    const groups = planTasksConformance({
+      toolName: "job",
+      inputResponses,
+      checkIds: ["tasks-update-ack-shape", id, "tasks-inline-result"],
+    });
+    const own = groups.find((group) => group.checkIds.includes(id));
+    expect(own?.checkIds).toEqual([id]);
+    expect(own?.inputResponses).toEqual(inputResponses);
+    expect(
+      validateTaskOverrides({ [id]: { toolName: "job", inputResponses } })
+    ).toEqual({ [id]: { toolName: "job", inputResponses } });
+  });
+  it("puts the partial-update check on the shared task when it has no answers", () => {
+    // With no answers it can only skip, so a task of its own would call the
+    // tool again for nothing.
+    const id = "tasks-partial-update-keeps-unanswered";
+    const groups = planTasksConformance({
+      toolName: "job",
+      checkIds: ["tasks-ttl-shape", "tasks-update-ack-shape", id],
+    });
+    expect(groups.map((group) => group.checkIds)).toEqual([
+      ["tasks-ttl-shape", "tasks-update-ack-shape", id],
+    ]);
+  });
+  it("gives the listen check its own task", () => {
+    const id = "tasks-listen-no-progress-or-log";
+    const groups = planTasksConformance({
+      toolName: "job",
+      checkIds: ["tasks-ttl-shape", id, "tasks-inline-result"],
+    });
+    expect(groups.map((group) => group.checkIds)).toEqual([
+      ["tasks-ttl-shape", "tasks-inline-result"],
+      [id],
+    ]);
   });
 });

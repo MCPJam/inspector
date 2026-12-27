@@ -1,6 +1,37 @@
 import { messagePartPlainText } from "@/shared/plugin-message";
-import { looksLikeErrorPage } from "@/shared/error-page";
+import {
+  EMPTY_STEP_SENTINEL,
+  FAILED_TOOL_EMPTY_STEP,
+  FAILED_TOOL_NO_ANSWER,
+} from "@/shared/empty-step";
+import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 import { PROVIDER_NOT_ALLOWLISTED_CODE } from "@/lib/provider-not-allowlisted";
+import {
+  describeRequestBodyTooLarge,
+  isRequestBodyTooLargeError,
+  REQUEST_BODY_TOO_LARGE_CODE,
+} from "@/lib/chat-request-too-large";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
+import {
+  AUTO_TOPUP_DECLINED_CODE,
+  AUTO_TOPUP_DECLINED_MESSAGE,
+  isSpendBudgetReachedCode,
+} from "@/lib/mcpjam-limit";
+import {
+  creditRecoveryOfRefusal,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
+import { isDeclinedCardLimit } from "@/shared/credit-exhaustion";
+import {
+  opensWithDeclinedCardSentence,
+  parseJsonEnvelope,
+} from "@/shared/swarm-attempt-error";
+import {
+  formatMCPJamModelLimit,
+  MCPJAM_RATE_LIMIT_CODE,
+  RATE_LIMIT_CODES,
+  USER_RATE_LIMIT_CODE,
+} from "./credit-refusal-error";
 import {
   formatOrgKeysRefusalEnvelope,
   formatPrefixedOrgKeysRefusal,
@@ -107,14 +138,12 @@ export interface FormattedError {
    * minutes). Used by the concurrency-throttle banner.
    */
   retryAfterMs?: number;
+  /**
+   * A spend budget's raise-budget step, link included. Its banner shows this
+   * in place of the generic budget copy.
+   */
+  recovery?: CreditRecovery;
 }
-
-const USER_RATE_LIMIT_CODE = "user_rate_limit";
-const MCPJAM_RATE_LIMIT_CODE = "mcpjam_rate_limit";
-const RATE_LIMIT_CODES = new Set<string>([
-  USER_RATE_LIMIT_CODE,
-  MCPJAM_RATE_LIMIT_CODE,
-]);
 
 const MCPJAM_PLATFORM_CODES = [
   USER_RATE_LIMIT_CODE,
@@ -388,31 +417,15 @@ const isMCPJamModelLimit = (
   return false;
 };
 
-const formatMCPJamModelLimit = (
-  retryPhrase: string | null,
-  extras?: {
-    code?: string;
-    canTopUp?: boolean;
-    limitKind?: "total" | "concurrency";
-    retryAfterMs?: number;
-  },
-): FormattedError => ({
-  code: extras?.code ?? MCPJAM_RATE_LIMIT_CODE,
-  message: retryPhrase
-    ? `Add your own API key in Settings > LLM Providers to keep chatting now, or ${retryPhrase}.`
-    : "Add your own API key in Settings > LLM Providers to keep chatting now, or add credits from Billing.",
-  isRetryable: false,
-  isMCPJamPlatformError: true,
-  ...(extras?.canTopUp !== undefined ? { canTopUp: extras.canTopUp } : {}),
-  ...(extras?.limitKind !== undefined ? { limitKind: extras.limitKind } : {}),
-  ...(extras?.retryAfterMs !== undefined
-    ? { retryAfterMs: extras.retryAfterMs }
-    : {}),
-});
-
 function summarizeEmptyModelResponse(message: unknown): FormattedError | null {
-  const sentinel =
-    "Backend step returned no content (stream error or empty response)";
+  if (message === FAILED_TOOL_EMPTY_STEP) {
+    return {
+      message: FAILED_TOOL_NO_ANSWER,
+      code: "tool_failed_no_answer",
+      isRetryable: false,
+    };
+  }
+  const sentinel = EMPTY_STEP_SENTINEL;
   if (
     typeof message !== "string" ||
     !message.startsWith(sentinel) ||
@@ -433,8 +446,18 @@ function summarizeEmptyModelResponse(message: unknown): FormattedError | null {
   };
 }
 
+const DECLINED_CARD_ERROR: FormattedError = {
+  code: AUTO_TOPUP_DECLINED_CODE,
+  message: AUTO_TOPUP_DECLINED_MESSAGE,
+  isRetryable: false,
+  isMCPJamPlatformError: true,
+};
+
 export function formatErrorMessage(error: unknown): FormattedError | null {
   if (!error) return null;
+  if (error instanceof ContinuationChangedError) {
+    return { message: error.message, code: error.code, isRetryable: true };
+  }
 
   let errorString: string;
   if (typeof error === "string") {
@@ -493,6 +516,9 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
       );
       if (orgKeysRefusal) return orgKeysRefusal;
 
+      // A declined card, not a spent allowance: the top-up dialog would hide it.
+      if (isDeclinedCardLimit(parsed)) return DECLINED_CARD_ERROR;
+
       if (isMCPJamModelLimit(code, message, details)) {
         return formatMCPJamModelLimit(
           formatRetryAfter(parsed.retryAfter) ??
@@ -502,8 +528,25 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
             canTopUp,
             limitKind,
             retryAfterMs,
+            refusal: parsed,
           },
         );
+      }
+
+      if (
+        isRequestBodyTooLargeError({
+          code,
+          message,
+          statusCode: parsed.statusCode,
+        })
+      ) {
+        return {
+          message: describeRequestBodyTooLarge().oneLine,
+          details: details ?? errorString,
+          code: REQUEST_BODY_TOO_LARGE_CODE,
+          statusCode: parsed.statusCode ?? 413,
+          isRetryable: false,
+        };
       }
 
       const emptyResponse = summarizeEmptyModelResponse(message);
@@ -553,6 +596,9 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
         };
       }
 
+      const budgetRecovery = isSpendBudgetReachedCode(code)
+        ? creditRecoveryOfRefusal(parsed)
+        : undefined;
       return {
         message,
         details,
@@ -562,6 +608,9 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
         isMCPJamPlatformError: code
           ? MCPJAM_PLATFORM_CODES.includes(code)
           : false,
+        ...(budgetRecovery?.action === "raise_budget"
+          ? { recovery: budgetRecovery }
+          : {}),
         ...(canTopUp !== undefined ? { canTopUp } : {}),
         ...(walletLocked !== undefined ? { walletLocked } : {}),
         ...(limitKind !== undefined ? { limitKind } : {}),
@@ -572,8 +621,20 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
     // Return as-is
   }
 
+  // A stream error carries the backend's refusal as JSON behind a prefix, or as
+  // its sentence alone. A sentence quoted inside another error is not its cause.
+  const envelope = parseJsonEnvelope(errorString);
+  if (
+    envelope
+      ? isDeclinedCardLimit(envelope)
+      : opensWithDeclinedCardSentence(errorString)
+  )
+    return DECLINED_CARD_ERROR;
+
   if (isMCPJamModelLimit(undefined, errorString)) {
-    return formatMCPJamModelLimit(extractRetryPhrase(errorString));
+    return formatMCPJamModelLimit(extractRetryPhrase(errorString), {
+      refusal: envelope ?? errorString,
+    });
   }
 
   const prefixedOrgKeysRefusal = formatPrefixedOrgKeysRefusal(errorString);
@@ -581,6 +642,15 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
 
   const protocolPin = summarizeProtocolVersionPin(errorString);
   if (protocolPin) return protocolPin;
+
+  if (isRequestBodyTooLargeError({ message: errorString })) {
+    return {
+      message: describeRequestBodyTooLarge().oneLine,
+      details: errorString,
+      code: REQUEST_BODY_TOO_LARGE_CODE,
+      isRetryable: false,
+    };
+  }
 
   const emptyResponse = summarizeEmptyModelResponse(errorString);
   if (emptyResponse) return emptyResponse;
@@ -675,7 +745,7 @@ function summarizeProtocolVersionPin(raw: string): FormattedError | null {
  */
 function extractErrorPageStatus(html: string): number | undefined {
   const headings = [
-    html.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i)?.[1],
+    errorPageTitle(html),
     html.match(/<h1[^>]*>([\s\S]{0,200}?)<\/h1>/i)?.[1],
   ];
   for (const heading of headings) {

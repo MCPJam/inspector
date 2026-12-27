@@ -13,7 +13,11 @@ import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { CommandQueue } from "./command-queue";
 import { CommandLedger } from "./command-ledger";
-import { BrowserdRequestHandler, type DaemonResponse } from "./request-handler";
+import {
+  BrowserdRequestHandler,
+  type BrowserdHandlerDeps,
+  type DaemonResponse,
+} from "./request-handler";
 import {
   createFrameStreamHost,
   type FrameStreamHost,
@@ -123,6 +127,15 @@ export function createDaemonServer(
       return;
     }
 
+    const request = {
+      method: req.method ?? "GET",
+      path,
+      origin: headerValue(req.headers.origin),
+      authorization: headerValue(req.headers.authorization),
+      browserdToken: headerValue(req.headers["x-mcpjam-browserd-token"]),
+      query,
+    };
+
     // BEFORE the async block below, and deliberately so: that block's catch
     // ends the response, which for a stream that is already flowing would cut
     // it off mid-record for a reason that has nothing to do with it.
@@ -133,14 +146,7 @@ export function createDaemonServer(
       frames.handle({
         req,
         res,
-        daemonRequest: {
-          method: req.method ?? "GET",
-          path,
-          origin: headerValue(req.headers.origin),
-          authorization: headerValue(req.headers.authorization),
-          body: "",
-          query,
-        },
+        daemonRequest: { ...request, body: "" },
       });
       return;
     }
@@ -157,14 +163,7 @@ export function createDaemonServer(
           return;
         }
       }
-      const response = await handler.handle({
-        method: req.method ?? "GET",
-        path,
-        origin: headerValue(req.headers.origin),
-        authorization: headerValue(req.headers.authorization),
-        body,
-        query,
-      });
+      const response = await handler.handle({ ...request, body });
       writeResponse(res, response);
     })().catch(() => {
       if (!res.headersSent) writeResponse(res, { status: 500 });
@@ -214,7 +213,7 @@ export interface BrowserdStack {
 export function buildBrowserdStack(
   driver: BrowserDriver,
   config: {
-    token: string;
+    token: import("./desktop-pass").Credential;
     authority?: "lease" | "shared";
     bootId?: string;
     lease?: HandoffLease;
@@ -244,7 +243,10 @@ export function buildBrowserdStack(
      */
     captureTypedText?: boolean;
     /** Export the persistent profile while the command queue is drained. */
-    profileExport?: () => Promise<Uint8Array>;
+    profileExport?: BrowserdHandlerDeps["profileExport"];
+    stopForSnapshot?: BrowserdHandlerDeps["stopForSnapshot"];
+    /** Serves workspace ports on this box's loopback (hosted desktop only). */
+    preview?: BrowserdHandlerDeps["preview"];
   } & DaemonServerOptions,
 ): BrowserdStack {
   const bootId = config.bootId ?? randomUUID();
@@ -306,6 +308,8 @@ export function buildBrowserdStack(
       : {}),
     ...(config.recorder ? { recorder: config.recorder } : {}),
     ...(config.profileExport ? { profileExport: config.profileExport } : {}),
+    stopForSnapshot: config.stopForSnapshot,
+    ...(config.preview ? { preview: config.preview } : {}),
   });
   const { server, frames } = createDaemonServer(handler, {
     bodyLimitBytes: config.bodyLimitBytes,

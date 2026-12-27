@@ -1,5 +1,6 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { HOSTED_MODE } from "@/lib/config";
+import type { LocalHarnessId } from "@/shared/harness-descriptors";
 import { useHostedBrowserAvailable } from "./useHostedBrowserAvailability";
 
 /**
@@ -36,26 +37,12 @@ export function useComputersEnabled(): boolean {
   return useComputersEnabledState() === true;
 }
 
-/**
- * Dark-launch gate for the LOCAL computer engine ("This machine")
- * specifically — a second, narrower flag inside the machine
- * (`sandbox-images-enabled`) surface. It gates local-engine CANDIDACY in `useComputerEngine` (which
- * hides the Computer tab's Local⇄Cloud toggle and local face, the playground
- * rail's local shell body, the consent gate, and the local chat
- * transmission in one place) plus the bash run-location pill. Flag off ⇒ a
- * local inspector looks and behaves exactly as before the local engine
- * shipped. The server keeps the capability (`MCPJAM_LOCAL_COMPUTER_ENABLED`
- * remains the emergency stop), so flagging a user in needs no env var and
- * launching needs no release — just the PostHog rollout.
- *
- * `undefined` while flags load ⇒ off (`=== true`): fail-closed, same as
- * `useComputersEnabled`.
- */
-export const LOCAL_COMPUTER_FEATURE_FLAG = "local-computer-enabled";
-
-export function useLocalComputerEnabled(): boolean {
-  return useFeatureFlagEnabled(LOCAL_COMPUTER_FEATURE_FLAG) === true;
-}
+// Its own module, so the run-location pill reads the flag without the
+// hosted-browser hooks below, which ask the backend.
+export {
+  LOCAL_COMPUTER_FEATURE_FLAG,
+  useLocalComputerEnabled,
+} from "./use-local-computer-enabled";
 
 /**
  * Dark-launch gate for the LOCAL HARNESS target ("Native on this machine") —
@@ -80,6 +67,26 @@ export const LOCAL_HARNESS_FEATURE_FLAG = "local-harness-enabled";
 
 export function useLocalHarnessEnabled(): boolean {
   return useFeatureFlagEnabled(LOCAL_HARNESS_FEATURE_FLAG) === true;
+}
+
+/**
+ * Whether each local runtime is rolled out to this member, each on its own
+ * flag. Off while flags load (`=== true`).
+ *
+ * Typed against every local runtime, so a runtime that becomes local does not
+ * compile here until its flag is read. The keys are literals because the
+ * server evaluates only the keys in `shared/client-feature-flags.ts`, which a
+ * ratchet reads from these calls; `localHarnessRolloutFlag` is what each one
+ * must be, and a test holds them to it.
+ */
+export function useLocalHarnessRollouts(): Readonly<Record<LocalHarnessId, boolean>> {
+  return {
+    "claude-code": useFeatureFlagEnabled("local-harness-enabled") === true,
+    codex: useFeatureFlagEnabled("local-codex-enabled") === true,
+    "copilot-cli": useFeatureFlagEnabled("local-copilot-cli-enabled") === true,
+    cursor: useFeatureFlagEnabled("local-cursor-enabled") === true,
+    opencode: useFeatureFlagEnabled("local-opencode-enabled") === true,
+  };
 }
 
 /**
@@ -116,12 +123,6 @@ export function useBrowserWorkspaceEnabled(): boolean {
   return useBrowserWorkspaceEnabledState() === true;
 }
 
-/** Browser candidacy never depends on the shell cohort. */
-export const LOCAL_BROWSER_FEATURE_FLAG = "local-browser-enabled";
-export function useLocalBrowserEnabled(): boolean {
-  return useFeatureFlagEnabled(LOCAL_BROWSER_FEATURE_FLAG) === true;
-}
-
 export const HOSTED_BROWSER_FEATURE_FLAG = "hosted-browser-enabled";
 
 /**
@@ -137,17 +138,14 @@ export function useHostedBrowserEnabled(): boolean {
 }
 
 /**
- * Browser has two location rollouts, neither nested under Computers. In hosted
- * mode the browser on offer is the one the model drives, so it follows the
- * backend's answer for the `browser_*` tools.
+ * The local Browser is always on; only the cloud one is a rollout, and it is
+ * not nested under Computers. In hosted mode the browser on offer is the one
+ * the model drives, so it follows the backend's answer for the `browser_*`
+ * tools.
  */
 export function useBrowserEnabledState(): boolean | undefined {
-  const local = useFeatureFlagEnabled(LOCAL_BROWSER_FEATURE_FLAG);
-  const hostedFlag = useFeatureFlagEnabled(HOSTED_BROWSER_FEATURE_FLAG);
   const hostedTools = useHostedBrowserAvailable("tools");
-  if (HOSTED_MODE) return hostedTools;
-  if (local === true || hostedFlag === true) return true;
-  return local === undefined || hostedFlag === undefined ? undefined : false;
+  return HOSTED_MODE ? hostedTools : true;
 }
 
 export function useBrowserEnabled(): boolean {

@@ -31,6 +31,7 @@ import {
 } from "@/lib/apis/insufficient-scope";
 import type { ToolSecuritySchemeResolution } from "@mcpjam/sdk/browser";
 import { reportPossiblyOurFailure } from "@/lib/error-reporting";
+import { toolsSessionHeaders } from "@/lib/apis/tool-execution-session";
 
 /** SEP-2549 cache-serve provenance (§11.2) — present ONLY on an actual hit. */
 export type ServedFromCache = { ageMs: number };
@@ -69,6 +70,14 @@ export type ToolExecutionResponse =
        * Present only beside `authChallenge`.
        */
       toolSecuritySchemes?: ToolSecuritySchemeResolution;
+    }
+  | {
+      status: "failed";
+      error: string;
+      normalized?: NormalizedError;
+      durationMs?: number;
+      insufficientScope?: ToolInsufficientScopeChallenge;
+      authChallenge?: AuthChallengeSignal;
     }
   | {
       status: "elicitation_required";
@@ -113,7 +122,14 @@ export type ToolExecutionResponse =
       authChallenge?: AuthChallengeSignal;
       /** The HTTP status of the failed request, when one was received. */
       status?: number;
+      /** The server delivered a terminal tool failure in the response HTTP. */
+      terminalExecutionFailure?: boolean;
     };
+
+export type ToolExecutionResultResponse =
+  | Extract<ToolExecutionResponse, { status: "completed" | "failed" }>
+  | { status: "result_too_large"; maxBytes: number; durationMs: number }
+  | { status: "result_unavailable" };
 
 // SEP-2350 challenge plumbing now lives in the surface-agnostic
 // `insufficient-scope` module (shared by tools / resources / prompts). Re-export
@@ -419,7 +435,10 @@ export async function executeToolApi(
     local: async () => {
       const res = await authFetch("/api/mcp/tools/execute", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...toolsSessionHeaders(),
+        },
         body: JSON.stringify({
           serverId,
           toolName,
@@ -491,9 +510,11 @@ export async function callTool(
     // widget call's host chrome can react to them; the iframe still receives
     // an ordinary error.
     throw new McpRequestError(response.error, {
-      insufficientScope: response.insufficientScope,
-      authChallenge: response.authChallenge,
-      status: response.status,
+      insufficientScope:
+        "insufficientScope" in response ? response.insufficientScope : undefined,
+      authChallenge:
+        "authChallenge" in response ? response.authChallenge : undefined,
+      status: typeof response.status === "number" ? response.status : undefined,
     });
   }
 
@@ -547,13 +568,118 @@ export async function respondToElicitationApi(
     const insufficientScope = parseInsufficientScopeChallenge(
       body?.mcpError?.insufficientScope,
     );
+    const authChallenge = parseAuthChallenge(body?.mcpError?.authChallenge);
+    const terminalExecutionFailure =
+      res.headers.get("x-mcp-tools-terminal-failure") === "true";
     return {
       error: message,
       ...(normalized ? { normalized } : {}),
       ...(insufficientScope ? { insufficientScope } : {}),
+      ...(authChallenge ? { authChallenge } : {}),
+      ...(terminalExecutionFailure ? { terminalExecutionFailure: true } : {}),
+      status: res.status,
     } as ToolExecutionResponse;
   }
   return body as ToolExecutionResponse;
+}
+
+export async function getToolElicitationStatusApi(
+  executionId: string,
+  requestId: string,
+): Promise<{ pending: boolean }> {
+  if (isHostedMode()) return { pending: false };
+
+  const res = await authFetch(
+    `/api/mcp/tools/execution/${encodeURIComponent(executionId)}/elicitation/${encodeURIComponent(requestId)}/status`,
+    { headers: toolsSessionHeaders() },
+  );
+  if (!res.ok) {
+    throw new WebApiError(
+      res.status,
+      null,
+      "Couldn't check the tool request status. Reconnect to retry.",
+    );
+  }
+  const body = (await res.json()) as { pending?: unknown };
+  return { pending: body.pending === true };
+}
+
+export async function getToolExecutionResultApi(
+  executionId: string,
+  signal?: AbortSignal,
+): Promise<
+  | ToolExecutionResultResponse
+  | { status: "pending" }
+  | null
+> {
+  if (isHostedMode()) return null;
+
+  const res = await authFetch(
+    `/api/mcp/tools/execution/${encodeURIComponent(executionId)}/result`,
+    { headers: toolsSessionHeaders(), ...(signal ? { signal } : {}) },
+  );
+  if (res.status === 202) return { status: "pending" };
+  if (res.status === 404) return { status: "result_unavailable" };
+  if (!res.ok) {
+    throw new WebApiError(
+      res.status,
+      null,
+      "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
+    );
+  }
+  const invalidResultResponse = () =>
+    new WebApiError(
+      res.status,
+      null,
+      "Couldn't retrieve the tool result. The tool may have completed; reconnect to check the existing result.",
+    );
+  let response: unknown;
+  try {
+    response = await res.json();
+  } catch {
+    throw invalidResultResponse();
+  }
+  if (!response || typeof response !== "object" || !("status" in response)) {
+    throw invalidResultResponse();
+  }
+  const body = response as Record<string, unknown>;
+  if (body.status === "pending") return { status: "pending" };
+  if (body.status === "completed" && body.result && typeof body.result === "object") {
+    return narrowCompletedAuthChallenge(
+      body as ToolExecutionResponse,
+    ) as Extract<ToolExecutionResultResponse, { status: "completed" }>;
+  }
+  if (body.status === "failed" && typeof body.error === "string") {
+    const normalized = isNormalizedError(body.normalized)
+      ? body.normalized
+      : undefined;
+    const insufficientScope = parseInsufficientScopeChallenge(
+      body.insufficientScope,
+    );
+    const authChallenge = parseAuthChallenge(body.authChallenge);
+    return {
+      status: "failed",
+      error: body.error,
+      ...(typeof body.durationMs === "number"
+        ? { durationMs: body.durationMs }
+        : {}),
+      ...(normalized ? { normalized } : {}),
+      ...(insufficientScope ? { insufficientScope } : {}),
+      ...(authChallenge ? { authChallenge } : {}),
+    };
+  }
+  if (
+    body.status === "result_too_large" &&
+    typeof body.maxBytes === "number" &&
+    typeof body.durationMs === "number"
+  ) {
+    return {
+      status: "result_too_large",
+      maxBytes: body.maxBytes,
+      durationMs: body.durationMs,
+    };
+  }
+  throw invalidResultResponse();
 }
 
 export interface ToolsMetadataAggregate {

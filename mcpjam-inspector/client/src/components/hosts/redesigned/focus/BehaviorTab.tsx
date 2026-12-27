@@ -1,3 +1,8 @@
+import { appToolsEnabled } from "@/shared/app-resource-capability";
+import { hostSupportsWidgetRendering } from "@/lib/host-capabilities";
+import { UnloadedToolCallsField } from "./UnloadedToolCallsField";
+import { ToolResultStructuredContentField } from "./ToolResultStructuredContentField";
+import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import { useMemo, useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
 import { Slider } from "@mcpjam/design-system/slider";
@@ -44,10 +49,14 @@ import {
   savedModelRow,
 } from "@/components/chat-v2/shared/available-models";
 import { useAvailableModels } from "@/hooks/use-available-models";
-import { isRuntimeChosenModelSentinel } from "@/shared/model-provider";
+import { isVendorAccountModel } from "@/shared/model-provider";
 import { harnessPickerModels } from "@/lib/harness-model-locks";
 import { orgKeysSavableRows } from "@/lib/org-keys-model-target";
-import { FieldRow, FocusBlock } from "./primitives";
+import {
+  FieldRow,
+  FocusBlock,
+  TRI_SELECTOR_ACTIVE_CLASSES,
+} from "./primitives";
 import { fieldsWithIssues } from "./useHostDraftValidation";
 import type { HostAttentionIssue } from "../types";
 import { findModelForStoredChoice } from "@/components/chat-v2/shared/model-selection";
@@ -70,8 +79,6 @@ import {
 // states; "Auto" preserves `undefined` so the backend dedupe hash
 // stays distinct from an explicit on/off override.
 type ProgressiveTriState = "auto" | "on" | "off";
-const TRI_SELECTOR_ACTIVE_CLASSES =
-  "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground";
 
 function progressiveValueToTri(
   value: boolean | undefined,
@@ -202,6 +209,7 @@ export function BehaviorTab({
   readOnly = false,
 }: BehaviorTabProps) {
   const issues = fieldsWithIssues(attention, "behavior");
+  const selectedHarness = effectiveHarnessId(draft);
 
   // Same model source as the Playground picker (org providers in hosted
   // mode, local keys otherwise) so org-only providers like Bedrock and
@@ -212,23 +220,33 @@ export function BehaviorTab({
     requireOrgKeys,
     onManageOrgProviders,
     onAddProvider,
-  } = useAvailableModels();
+  } = useAvailableModels({
+    harnessTargets: selectedHarness ? [{ harnessId: selectedHarness }] : [],
+    savedModelIds: [draft.modelId],
+  });
   // A harness client lists only what its runtime can run — the same filter as
   // the Playground picker, so a Codex client cannot be saved on a Claude model.
   // Under the organization's key policy that is only organization models on
-  // the harness's own vendor that a pick can save with their selection.
+  // connections that serve the harness's API, saved with their selection.
   const availableModels = useMemo(
     () =>
       orgKeysSavableRows(
         harnessPickerModels(
           catalogModels,
-          draft.harness ? { harnessId: draft.harness } : null,
+          selectedHarness ? { harnessId: selectedHarness } : null,
           { requireOrgKeys },
         ),
         requireOrgKeys,
         HOST_MODEL_SELECTION_PURPOSE,
       ),
-    [catalogModels, draft.harness, requireOrgKeys],
+    [catalogModels, selectedHarness, requireOrgKeys],
+  );
+  const modelHarnessScope = useMemo(
+    () => ({
+      targets: [selectedHarness ? { harnessId: selectedHarness } : null],
+      purpose: "chat" as const,
+    }),
+    [selectedHarness],
   );
   // Under the policy a pick must save an organization selection, which a
   // deployment without stored selections cannot keep.
@@ -252,7 +270,7 @@ export function BehaviorTab({
     if (
       requireOrgKeys &&
       draft.modelId &&
-      !isRuntimeChosenModelSentinel(draft.modelId)
+      !isVendorAccountModel(draft.modelId)
     ) {
       return orgKeysDisallowedRow(savedModelRow(draft.modelId));
     }
@@ -277,6 +295,11 @@ export function BehaviorTab({
   const fTemp = hostConfigField("temperature");
   const fApproval = hostConfigField("requireToolApproval");
   const fVisibility = hostConfigField("respectToolVisibility");
+  const fWidgetVisibility = hostConfigField("blockModelOnlyCalls");
+  const widgetCallsEnabled =
+    hostSupportsWidgetRendering(draft.clientCapabilities, {
+      hostStyle: draft.hostStyle,
+    }) && appToolsEnabled(draft);
   const fDirectImages = hostConfigField(
     "modelVisibleMcpToolResults.directContent.image",
   );
@@ -314,9 +337,9 @@ export function BehaviorTab({
   // The MODEL is gated too, for one harness: Cursor authenticates with the
   // customer's own Cursor account and that account picks the model, so a
   // selection would persist onto the host and reach nothing.
-  const modelState = harnessControlState(draft.harness, "modelId");
-  const tempState = harnessControlState(draft.harness, "temperature");
-  const effortState = harnessControlState(draft.harness, "reasoningEffort");
+  const modelState = harnessControlState(draft.agentLoop ?? draft.harness, "modelId");
+  const tempState = harnessControlState(draft.agentLoop ?? draft.harness, "temperature");
+  const effortState = harnessControlState(draft.agentLoop ?? draft.harness, "reasoningEffort");
   // The row shows only when there is something to pick or a saved value to
   // see or clear (a harness that refuses efforts still shows, and lets the
   // user clear, one that was saved before).
@@ -327,7 +350,7 @@ export function BehaviorTab({
       reasoningEffortOptions(
         resolvedModelRow,
         reasoningEffortRouteForRow(resolvedModelRow),
-        draft.harness,
+        draft.agentLoop ?? draft.harness,
       ).length > 0);
   const [effortNotice, setEffortNotice] = useState<string | null>(null);
   /*
@@ -346,10 +369,10 @@ export function BehaviorTab({
    * takes a control away that the static map allowed.
    */
   const { capabilities: harnessCapabilities } = useHarnessCapabilities(
-    draft.harness ?? null,
+    draft.agentLoop ?? draft.harness ?? null,
   );
   const staticApprovalState = harnessControlState(
-    draft.harness,
+    draft.agentLoop ?? draft.harness,
     "requireToolApproval",
   );
   const approvalState =
@@ -358,11 +381,11 @@ export function BehaviorTab({
       ? ENFORCED_CONTROL
       : staticApprovalState;
   const visibilityState = harnessControlState(
-    draft.harness,
+    draft.agentLoop ?? draft.harness,
     "respectToolVisibility",
   );
   const progressiveState = harnessControlState(
-    draft.harness,
+    draft.agentLoop ?? draft.harness,
     "progressiveToolDiscovery",
   );
   const progressiveTriValue = progressiveState.enforced
@@ -390,6 +413,7 @@ export function BehaviorTab({
               <ModelSelector
                 currentModel={currentModel}
                 availableModels={availableModels}
+                harnessScope={modelHarnessScope}
                 requireOrgKeys={requireOrgKeys}
                 onManageOrgProviders={onManageOrgProviders}
                 onAddProvider={onAddProvider}
@@ -530,6 +554,35 @@ export function BehaviorTab({
         />
 
         <FieldRow
+          label={fWidgetVisibility.label}
+          description={
+            widgetCallsEnabled
+              ? fWidgetVisibility.description
+              : "Enable MCP Apps and server tools to allow widget tool calls."
+          }
+          control={
+            <Switch
+              checked={draft.mcpProfile?.apps?.blockModelOnlyCalls ?? true}
+              onCheckedChange={(checked) =>
+                onDraftChange((prev) => ({
+                  ...prev,
+                  mcpProfile: {
+                    profileVersion: 1,
+                    ...prev.mcpProfile,
+                    apps: {
+                      ...prev.mcpProfile?.apps,
+                      blockModelOnlyCalls: checked,
+                    },
+                  },
+                }))
+              }
+              aria-label={fWidgetVisibility.label}
+              disabled={readOnly || !widgetCallsEnabled}
+            />
+          }
+        />
+
+        <FieldRow
           label={
             <span className="inline-flex items-center gap-1.5">
               {fProgressive.label}
@@ -610,6 +663,24 @@ export function BehaviorTab({
             </ToggleGroup>
           }
         />
+
+        {progressiveState.enforced && (
+          <UnloadedToolCallsField
+            value={draft.runUnloadedToolCalls ?? true}
+            disabled={readOnly || progressiveTriValue === "off"}
+            discoveryOff={progressiveTriValue === "off"}
+            onChange={(value) => update({ runUnloadedToolCalls: value })}
+          />
+        )}
+
+        {/* Harness runs drop this rule and let the real CLI apply its own. */}
+        {selectedHarness ? null : (
+          <ToolResultStructuredContentField
+            policy={draft.modelVisibleMcpToolResults}
+            disabled={readOnly}
+            onChange={(next) => update({ modelVisibleMcpToolResults: next })}
+          />
+        )}
 
         <div className="space-y-2.5 border-t border-border/60 pt-2.5">
           <div className="min-w-0">

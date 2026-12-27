@@ -6,6 +6,7 @@ import { ExecutionControlError } from "../../../utils/harness/forwarding/executi
 import type { MrtrLegMiddleware } from "@mcpjam/sdk";
 
 const state = vi.hoisted(() => ({
+  sourceReceipt: vi.fn(async () => "signed-source"),
   userId: "user",
   scope: vi.fn(),
   control: vi.fn(),
@@ -22,6 +23,7 @@ const state = vi.hoisted(() => ({
   ask: vi.fn(),
   tools: [{ name: "write", _meta: { ui: { visibility: ["app"] } } }],
 }));
+vi.mock("../../../services/sandbox-view-source.js", () => ({ sandboxSourceReceipt: state.sourceReceipt }));
 vi.mock("../../../utils/harness/forwarding/retained-resources", async original => ({...await original<typeof import("../../../utils/harness/forwarding/retained-resources")>(), readRetainedResourceScope: state.retained, retainedProfileFingerprint: () => "legacy-profile"}));
 vi.mock("../../../utils/v1-convex-token.js", () => ({
   getConvexBearerForRequest: async () => "user-token",
@@ -206,6 +208,67 @@ it("does not dispatch a model-only tool from an App", async () => {
   expect(state.gate).not.toHaveBeenCalled();
   expect(state.dispatch).not.toHaveBeenCalled();
 });
+it.each([true, false])("still gates model-only calls with the block off and approval %s", async (approved) => {
+  state.tools = [{ name: "write", _meta: { ui: { visibility: ["model"] } } }];
+  state.scope.mockResolvedValue({
+    ...await state.scope(),
+    hostConfig: { hostStyle: "claude", mcpProfile: { apps: { blockModelOnlyCalls: false } } },
+  });
+  if (!approved) state.gate.mockRejectedValue(new ExecutionControlError("approval_denied"));
+  const text = await (await request()).text();
+  expect(text).toContain(approved ? '"type":"result"' : '"type":"error"');
+  expect(state.gate).toHaveBeenCalledTimes(1);
+  expect(state.dispatch).toHaveBeenCalledTimes(approved ? 1 : 0);
+});
+it("rechecks a newly enabled widget block after approval", async () => {
+  state.tools = [{ name: "write", _meta: { ui: { visibility: ["model"] } } }];
+  const scope = await state.scope();
+  state.scope.mockResolvedValue({
+    ...scope,
+    hostConfig: { hostStyle: "claude", mcpProfile: { apps: { blockModelOnlyCalls: false } } },
+  });
+  state.gate.mockImplementation(async ({ dispatch, operation }) => {
+    state.scope.mockResolvedValue(scope);
+    return dispatch(async () => {}, operation);
+  });
+  expect(await (await request()).text()).toContain('"type":"error"');
+  expect(state.gate).toHaveBeenCalledTimes(1);
+  expect(state.dispatch).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("rechecks widget blocking (%s) after continuation approval", async (block) => {
+  const scope = await state.scope();
+  const setBlock = (value: boolean) => state.scope.mockResolvedValue({
+    ...scope,
+    chatSessionId: "chat",
+    hostConfig: {
+      hostStyle: "claude",
+      clientCapabilities: { elicitation: { form: {} } },
+      mcpProfile: { apps: { blockModelOnlyCalls: value } },
+    },
+  });
+  setBlock(false);
+  state.tools = [{ name: "write", _meta: { ui: { visibility: ["model"] } } }];
+  const send = vi.fn(async () => ({ content: [] }));
+  state.inputGate.mockReturnValueOnce(async ({ send: approvedSend }: { send: () => Promise<unknown> }) => {
+    setBlock(block);
+    return approvedSend();
+  });
+  state.dispatch.mockImplementationOnce(async () => {
+    const aroundLeg: MrtrLegMiddleware = state.collect.mock.calls[0][2].aroundLeg;
+    return aroundLeg({
+      operationId: "widget",
+      round: 1,
+      request: { method: "tools/call", params: { name: "write" } },
+      send,
+    });
+  });
+  const text = await (await request(undefined, "1")).text();
+  expect(state.dispatch).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledTimes(block ? 0 : 1);
+  expect(text).toContain(block ? '"type":"error"' : '"type":"result"');
+});
+
 it("returns the unprojected App result only after the gate dispatches", async () => {
   const response = await request();
   expect(await response.text()).toContain('"_meta":{"private":"widget-only"}');
@@ -265,7 +328,7 @@ it("uses the original account and trusted host for resource reads", async () => 
   state.read.mockResolvedValue({ contents: [{ uri: "test://record", text: "original account" }] });
   const response = await boundResource({ method: "resources/read", uri: "test://record", _meta: { progressToken: "progress" } });
   expect(response.status).toBe(200);
-  expect(state.manager.mock.calls[0][7].connectionIds).toEqual({ server: "original-account" });
+  expect(state.manager.mock.calls[0][7].connectionIdSets).toEqual({ server: ["original-account"] });
   expect(state.manager.mock.calls[0][4]).toBe(4321);
   expect(state.read).toHaveBeenCalledWith("server", { uri: "test://record", _meta: { progressToken: "progress" } }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(state.scope).toHaveBeenCalledTimes(3);
@@ -333,6 +396,25 @@ it("does not return resource data after authority changes during a read", async 
   expect(await response.text()).not.toContain("private resource");
   expect(state.read).toHaveBeenCalledOnce();
 });
+it.each([true, false])("checks listing authority separately from reads (%s)", async (listing) => {
+  const scope = await state.scope();
+  state.scope.mockResolvedValue({
+    ...scope,
+    hostConfig: {
+      hostStyle: "claude",
+      mcpProfile: { apps: { mcpAppsOverrides: {
+        serverResources: !listing,
+        serverResourcesList: listing,
+      } } },
+    },
+  });
+  state.resources.mockResolvedValue({ resources: [] });
+  const response = await boundResource({ method: "resources/list", cursor: "next" });
+  expect(response.status).toBe(listing ? 200 : 409);
+  expect(state.resources).toHaveBeenCalledTimes(listing ? 1 : 0);
+  expect(state.read).not.toHaveBeenCalled();
+});
+
 it("loads initial widget HTML using the same bound resource route", async () => {
   const scope = await state.scope(); state.scope.mockClear();
   state.scope.mockResolvedValue({ ...scope, hostConfig: { hostStyle: "claude", mcpProfile: { apps: { mcpAppsOverrides: { serverResources: false } } } } });
@@ -340,8 +422,9 @@ it("loads initial widget HTML using the same bound resource route", async () => 
   state.resources.mockResolvedValue({ resources: [] });
   const response = await boundResource({ method: "widget/content", request: { serverId: "server", resourceUri: "ui://app", toolId: "call", toolName: "app", toolInput: {}, injectOpenAiCompat: true, cspMode: "permissive", template: "ui://app" } });
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ html: expect.stringContaining("Original App"), mimeTypeValid: true, injectedOpenAiCompat: true, permissive: true });
-  expect(state.manager.mock.calls[0][7].connectionIds).toEqual({ server: "original-account" });
+  expect(await response.json()).toMatchObject({ html: expect.stringContaining("Original App"), mimeTypeValid: true, injectedOpenAiCompat: true, permissive: true, sourceReceipt: "signed-source" });
+  expect(state.sourceReceipt).toHaveBeenCalledWith(expect.anything(), { serverId: "server", resourceUri: "ui://app", toolCallId: "call" }, expect.stringContaining("Original App"), expect.anything(), "project");
+  expect(state.manager.mock.calls[0][7].connectionIdSets).toEqual({ server: ["original-account"] });
 });
 
 function retainedProof(connectionCapabilities?: Record<string, unknown>) {
@@ -356,7 +439,7 @@ const retainedResource = (context: object) => harnessWidgets.request("/widget-re
 it("verifies the bridge presentation proof and uses only the original connection", async () => {
   const response = await retainedResource(retainedProof());
   expect(response.status).toBe(200);
-  expect(state.manager.mock.calls[0][7]).toMatchObject({connectionIds: {server: "original-account"}, onlySelectedConnections: true});
+  expect(state.manager.mock.calls[0][7]).toMatchObject({connectionIdSets: {server: ["original-account"]}});
   expect(state.retained).toHaveBeenCalledTimes(3);
   expect(state.retained.mock.calls.every(([, digest]) => digest === "original-digest")).toBe(true);
 });
@@ -411,7 +494,7 @@ it("routes a retained App button through the existing widget gate with its exact
   expect(response.status).toBe(200);
   expect(await response.text()).toContain('"type":"result"');
   expect(state.control).toHaveBeenCalledWith(expect.objectContaining({retainedParent:{toolCallId:"call",turnId:"real-turn",scopeDigest:"original-digest"}}));
-  expect(state.manager.mock.calls[0][7]).toMatchObject({connectionIds:{server:"original-account"},onlySelectedConnections:true});
+  expect(state.manager.mock.calls[0][7]).toMatchObject({connectionIdSets:{server:["original-account"]}});
   expect(state.gate).toHaveBeenCalledOnce();
   expect(state.dispatch).toHaveBeenCalledOnce();
 });

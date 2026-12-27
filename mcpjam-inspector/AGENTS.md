@@ -6,8 +6,13 @@
   `docs/server-error-reporting.md` for classification and capture policy.
 - `bin/start.js` uses its existing logging helpers. Browser console debugging
   is allowed. Never log credentials or access tokens.
+- Before adding an app feature that calls the backend, check
+  `server/routes/v1/__tests__/agent-parity/map.ts`: agents need the same
+  capability (v1 route → SDK method → operation → MCP and CLI) or a recorded
+  reason, and `agent-parity.test.ts` fails until one exists.
 - Tests live beside source in `__tests__/`. Reuse `client/src/test/factories.ts`,
   `client/src/test/mocks/`, and `server/routes/mcp/__tests__/helpers/`.
+- Choose the test before writing it. See "Property tests first" below.
 - For tests that depend on WorkOS behavior, use
   `server/test/support/workos-emulator.ts`. See the WorkOS contract tests
   section in `../CONTRIBUTING.md`.
@@ -20,3 +25,48 @@
 - Eval prompts must discover workspace data or establish fixtures before
   using them. Keep cases focused on the server behavior being tested and
   preserve required discovery steps and prerequisites.
+
+## Property tests first
+
+When code takes many inputs, orders or states (parsers, scrubbers, reducers,
+money, retries, replies that can arrive late), write the rule that must always
+hold and check it with `checkProperty` from `@mcpjam/testing/property`.
+For examples of random inputs, every order of events, and following branches,
+see `testing/src/__tests__/` at the repo root.
+
+- Pair each rule with its opposite. "No secret survives" also needs
+  "everything else stays as written", or code that deletes everything passes.
+- Count the interesting cases with `draw.saw()` and assert the count.
+- Break the code on purpose and see the test fail before trusting it.
+- For code that reads input we don't control, set `maxMs` to catch endless
+  loops and slow regular expressions. It only covers work done before the first
+  `await`. Run code that could loop later in a child process the test can stop.
+- When a bug could hide behind several conditions in a row, pass
+  `followBranches(...)` from `@mcpjam/testing/fuzz` as the `follow` option. It
+  costs about 0.5 ms per case, so keep it to a few thousand cases.
+- To choose when a reply arrives, use `deferred` from `@mcpjam/testing/unit`
+  instead of writing another one.
+
+Add an example test only when it does one of these:
+
+- pins a bug that happened, using the shortest case the property test printed
+- fixes an exact output others rely on: a payload, a stored key, user-facing copy
+- checks wiring or what a screen shows, with one case per path
+- covers an exception the rule leaves out, such as a reserved name
+
+Do not add an example that is one more input to a rule already checked. Delete
+an existing example only in the PR that adds or strengthens the rule, after
+breaking the code each way the example guards and seeing the property test
+catch it. List what you broke in the PR's Deleted section.
+
+## Proactive pop-ups
+
+- Use `AnnouncementDialog`, `AnnouncementSpotlight`, or `AnnouncementToast`
+  for unsolicited pop-ups. Custom surfaces such as guided tours use
+  `useAnnouncementSlot`. The Inspector shell pauses the shared queue during
+  onboarding. Don't persist "seen" until the popup gets its turn.
+- Keep required prompts, user-triggered dialogs, and action feedback out of
+  this queue. The client typecheck flags direct custom toasts, feature
+  spotlights, and raw dialogs/popovers that use `defaultOpen`. For openings
+  driven by state or effects, verify the trigger in review and test that new
+  announcements wait behind an existing one.

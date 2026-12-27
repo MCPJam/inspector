@@ -90,6 +90,29 @@ export type {
   DirectoryLazyAuthToolCall,
 } from "./directory-readiness/lazy-auth.js";
 
+/**
+ * Directory submission forms, so a page can draw the portal's steps and
+ * check answers as the API does. A wildcard on purpose: the flows barrel
+ * lists its exports by name and is pure data and functions by contract.
+ */
+export * from "./directory-readiness/flows/index.js";
+/** The decision scan, for the same reason: its barrel is pure by contract. */
+export * from "./directory-readiness/decisions/index.js";
+/** The reviewer path's fields and findings; its barrel is pure by contract. */
+export * from "./directory-readiness/reviewer/index.js";
+
+/**
+ * Directory test plans, so a page can draft, edit and check a plan and show
+ * per-tool outcomes as the API does. A wildcard: the barrel is pure by
+ * contract and its modules export only public names.
+ */
+export * from "./directory-readiness/test-plan/index.js";
+
+/** The handoff summary and export pack builders: pure, over the same flows. */
+export * from "./directory-readiness/handoff.js";
+export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
+
 export {
   CLAUDE_OBSERVATION_IDS,
   CLAUDE_OBSERVATION_KINDS,
@@ -407,6 +430,7 @@ export {
   RETRYABLE_NODE_ERROR_CODES,
   summarizeBearerChallenge,
   bodyKindFromContentType,
+  contextLengthCounts,
 } from "./error-describer/index.js";
 export type {
   BearerChallengeSummary,
@@ -500,6 +524,8 @@ export {
   evaluateResourceIndicator,
   resolveResourceIndicatorValue,
 } from "./oauth/resource-policy.js";
+export { RESOURCE_HTTP_SCHEME_LOG_ID } from "./oauth/state-machines/shared/logging.js";
+export { authorizationServerEndpoints } from "./oauth-conformance/checks/oauth-as-endpoints-https.js";
 export type {
   ResourceIndicatorDecision,
   ResourceIndicatorSource,
@@ -562,6 +588,7 @@ export {
   OAuthRedactedCredentialError,
 } from "./oauth/state-machines/factory.js";
 export type {
+  ProbeDiscoverInfo,
   ProbeHttpAttempt,
   ProbeInitializeInfo,
   ProbeMcpServerConfig,
@@ -680,6 +707,11 @@ export {
   type ToolSecuritySchemeSource,
   type UnauthorizedChallengeTrigger,
 } from "./mcp-client-manager/auth-challenge.js";
+export type { McpCallSpanFields } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
 // The unauthenticated probe's acceptance gate. Exported so the debugger UI
 // decides "is this exchange an expected challenge?" from the same rule the flow
 // advances on, rather than re-testing `status === 401` and painting an accepted
@@ -866,12 +898,15 @@ export type {
 // narrow the protocol list to the era a pinned version actually exercises.
 export {
   CHECK_ERAS,
+  CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./mcp-conformance/types.js";
 export type {
   MCPCheckEra,
@@ -896,6 +931,7 @@ export {
 export type {
   MCPOAuthReadinessId,
   OAuthConformanceCheckId,
+  OAuthInsufficientScopeProbe,
 } from "./oauth-conformance/types.js";
 
 // The shared verdict vocabulary and the score built on it. Both are pure data
@@ -925,6 +961,7 @@ export {
   pooledConformanceScore,
   scorableOAuthIds,
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
@@ -959,6 +996,22 @@ export type {
   ConformanceProfileStamp,
   ProfileCheckLike,
 } from "./conformance-profile.js";
+// Where the spec leaves a check's verdict open and MCPJam rules on it.
+export {
+  CONFORMANCE_RULINGS,
+  conformanceRuling,
+} from "./conformance-rulings.js";
+export type {
+  ConformanceRuling,
+  ConformanceRulingDecision,
+  ConformanceRulingId,
+} from "./conformance-rulings.js";
+// Checks a Lean model of the spec verifies, listed with each release.
+export {
+  VERIFIED_CONFORMANCE_CHECKS,
+  verifiedConformanceCheck,
+} from "./conformance-verified-checks.js";
+export type { VerifiedConformanceCheck } from "./conformance-verified-checks.js";
 
 // Redaction for reports that leave the machine that produced them (a stored,
 // shareable run). Structural drop of raw HTTP evidence plus a credential-shaped
@@ -974,6 +1027,7 @@ export {
 // strings on the check implementations by `tests/conformance-catalog.test.ts`.
 export {
   APPS_CHECK_CATALOG,
+  APPS_READINESS_CATALOG,
   PROTOCOL_CHECK_CATALOG,
   OAUTH_READINESS_CATALOG,
   READINESS_CATALOG,
@@ -981,6 +1035,21 @@ export {
   TASKS_READINESS_CATALOG,
 } from "./conformance-catalog.js";
 export type { ConformanceCheckInfo } from "./conformance-catalog.js";
+
+// The spec section each check tests, per protocol era, so a row can link to
+// the requirement it is graded against.
+export {
+  APPS_CHECK_SOURCES,
+  CONFORMANCE_CHECK_SOURCES,
+  OAUTH_CHECK_SOURCES,
+  PROTOCOL_CHECK_SOURCES,
+  TASKS_CHECK_SOURCES,
+  conformanceCheckSourceUrl,
+} from "./conformance-sources.js";
+export type {
+  ConformanceCheckSource,
+  ConformanceSourcedCheckId,
+} from "./conformance-sources.js";
 
 export {
   buildConformanceRunReport,
@@ -1052,6 +1121,7 @@ export {
   scanXMcpHeaderDeclarations,
   stripXMcpHeaderAnnotations,
 } from "./mcp-client-manager/mcp-header-mirror.js";
+export { absentParamHeaderDeclarations } from "./conformance-absent-param-header.js";
 export type {
   DecodedMcpHeaderValue,
   McpHeaderAssessment,
@@ -1116,6 +1186,12 @@ export type {
 // Pure and browser-safe: the Inspector client canonicalizes picker rows with
 // the same rows the SDK sends.
 export { ANTHROPIC_NATIVE_MODEL_IDS } from "./model-native-ids.js";
+/**
+ * Per-call model cost: normalize one request's usage, price it from a
+ * provider-reported amount or a recorded rate, and sum calls into a rollup
+ * that says how much of the total is known. Pure and browser-safe.
+ */
+export * from "./usage-cost/index.js";
 export type { NativeModelIdMapping } from "./model-native-ids.js";
 
 // Saved model selection (also at `@mcpjam/sdk/host-config`). Pure and
@@ -1252,6 +1328,39 @@ export type {
   TaskSurface,
 } from "./host-config/tasks-policy.js";
 
+// A host's MCP Events support (`com.mcpjam/events`, MCPJam policy, never
+// advertised) and the modes a subscription may use. Browser-safe.
+export {
+  MCPJAM_EVENTS_EXTENSION_ID,
+  EVENT_DELIVERY_MODES,
+  RUNTIME_EVENT_DELIVERY_MODES,
+  isEventDeliveryMode,
+  readEventsHostSetting,
+  resolveHostEventDeliveryModes,
+  setEventsHostSetting,
+  subscribableModes,
+  describeModeRefusal,
+  describeNoSubscribableMode,
+} from "./host-config/events-support.js";
+export type {
+  EventDeliveryMode,
+  EventsRuntime,
+  EventsSupportHost,
+  EventsHostSetting,
+  EventModeRefusal,
+  SubscribableModes,
+} from "./host-config/events-support.js";
+
+// Which Events error an `events/*` JSON-RPC error is (draft and Beta codes),
+// so the Events tab names a termination the same way the runtime does.
+// Browser-safe: pure predicates over the error object.
+export * from "./events/receiver.js";
+export { classifyEventsRpcError } from "./mcp-client-manager/events-ext-guards.js";
+export type {
+  ClassifiedEventsError,
+  EventsErrorKind,
+} from "./mcp-client-manager/events-ext-guards.js";
+
 // Skills over MCP (SEP-2640) — the browser-safe halves only. The dispatch
 // gate is pure predicates over capability objects, and the integrity helpers
 // are WebCrypto-backed by construction (never `node:crypto`), so the Skills
@@ -1306,7 +1415,10 @@ export { aiRequestHeaders } from "./ai-request-headers.js";
 /** Use the same validation before rendering embedded Task or MRTR input. */
 export { validateEmbeddedClientRequest } from "./mcp-client-manager/task-input-driver.js";
 export {
+  REMOVED_MCP_TASKS_CHECK_CATEGORIES,
+  REMOVED_MCP_TASKS_CHECK_IDS,
   RENAMED_MCP_TASKS_CHECK_IDS,
+  taskCheckUsesInput,
   MCP_TASKS_TOOL_CHECK_IDS,
   isTasksToolCheck,
 } from "./tasks-conformance/types.js";
@@ -1314,6 +1426,7 @@ export type {
   MCPTasksToolCheckId,
   MCPTasksToolSetup,
   MCPTasksCheckOverrides,
+  TaskPollCursor,
   MCPTasksRunOptions,
 } from "./tasks-conformance/types.js";
 export {
@@ -1322,6 +1435,25 @@ export {
 } from "./tasks-conformance/plan.js";
 export type { MCPTasksRunGroup } from "./tasks-conformance/plan.js";
 export {
+  combineTaskSteps,
+  unfinishedTaskChecks,
   mergeTasksConformanceResults,
   taskGroupFailure,
 } from "./tasks-conformance/report.js";
+
+// Server feature model for the server canvas (KES-886). Browser-safe.
+export * from "./server-features/index.js";
+
+export { EVENTS_CHECK_CATALOG, planEventsChecks } from "./events-conformance/catalog.js";
+// Pure Events conformance action preview & auto-selection (browser-safe).
+export {
+  previewEventsConformanceActions,
+  resolveAutoEventForMode,
+  type EventsCatalogEntryLike,
+} from "./events-conformance/triggers.js";
+export type {
+  EventsConformanceActionPreview,
+  EventsConformanceModeTarget,
+  EventsConformanceTargets,
+  EventsConformanceTrigger,
+} from "./events-conformance/types.js";

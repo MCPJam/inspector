@@ -7,6 +7,11 @@ import type {
   EvalTraceSpan,
 } from "@/shared/eval-trace";
 import { selectAxisTickPercents, TraceTimeline } from "../trace-timeline";
+import {
+  describeMockCall,
+  MOCK_ANSWER_SPAN_PREFIX,
+  type MockCallMark,
+} from "@/shared/mock-answer-span";
 
 const mockCapture = vi.fn();
 
@@ -218,6 +223,100 @@ describe("harness span metadata", () => {
     expect(codeEl.textContent).toContain("-32602");
     expect(codeEl.textContent).toContain("Invalid params");
     expect(codeEl.textContent).not.toContain("JSON-RPC error code");
+  });
+
+  describe("a tool call a mock handled", () => {
+    const sources: Array<[string, MockCallMark, string]> = [
+      ["its saved answer", { mockId: "m1", version: 2, tool: "echo", source: "saved" }, "its saved answer"],
+      ["a saved case", { mockId: "m1", version: 2, tool: "echo", source: "saved", caseIndex: 1 }, "its saved answer (case 2)"],
+      [
+        "a catch-all case",
+        { mockId: "m1", version: 2, tool: "echo", source: "saved", caseIndex: 0, catchAll: true },
+        "its catch-all answer (case 1, which matches any input)",
+      ],
+      ["its records", { mockId: "m1", version: 2, tool: "echo", source: "state" }, "its records"],
+      [
+        "a forward to the real tool",
+        { mockId: "m1", version: 2, tool: "echo", source: "forwarded", realServerId: "real1", realTool: "say" },
+        "forwarded to say on server real1",
+      ],
+      [
+        "a blocked forward",
+        { mockId: "m1", version: 2, tool: "echo", source: "blocked", realTool: "say", refusal: "blocked_by_policy" },
+        "a forward to say was refused (blocked_by_policy)",
+      ],
+      ["no saved answer", { mockId: "m1", version: 2, tool: "echo", source: "unmatched" }, "no saved answer matched"],
+    ];
+
+    const spansWith = (mark?: MockCallMark): EvalTraceSpan[] => [
+      { id: "step-0", name: "Step 1", category: "step", startMs: 0, endMs: 500, stepIndex: 0 },
+      { id: "tool-a", parentId: "step-0", name: "echo", category: "tool", startMs: 100, endMs: 300, stepIndex: 0, toolCallId: "a", toolName: "echo", toolOrigin: "mcp" },
+      ...(mark
+        ? [{ id: "mock-a", parentId: "tool-a", name: `${MOCK_ANSWER_SPAN_PREFIX}${describeMockCall(mark)}`, category: "step" as const, startMs: 100, endMs: 300, stepIndex: 0 }]
+        : []),
+    ];
+
+    const openEcho = () =>
+      fireEvent.click(
+        within(
+          screen.getAllByTestId("trace-row").find((el) => el.textContent?.includes("echo"))!,
+        ).getByTestId("trace-row-label-button"),
+      );
+
+    it.each(sources)("says who answered: %s", (_name, mark, phrase) => {
+      render(<TraceTimeline recordedSpans={spansWith(mark)} transcriptMessages={[]} />);
+      openEcho();
+      expect(screen.getByTestId("trace-span-metadata").textContent).toContain(
+        `Answered by: the mock: ${phrase} (mock m1, version 2)`,
+      );
+    });
+
+    it("says nothing on a call no mock handled", () => {
+      render(<TraceTimeline recordedSpans={spansWith()} transcriptMessages={[]} />);
+      openEcho();
+      expect(screen.queryByTestId("trace-span-metadata")).toBeNull();
+    });
+
+    it("gives the call nothing to open, since its details already say who answered", () => {
+      render(<TraceTimeline recordedSpans={spansWith(sources[0]![1])} transcriptMessages={[]} />);
+      expect(screen.queryByRole("button", { name: /(Expand|Collapse) Tool · echo/ })).toBeNull();
+    });
+  });
+
+  describe("a question a tool call asked", () => {
+    const question = 'Question: "Archive the QA item named kestrel-7731 for good?" -> accept';
+    // A hosted turn: the engine's step, plus the turn's own wrap of the same call,
+    // whose step span the engine never records.
+    const hostedSpans: EvalTraceSpan[] = [
+      { id: "eval-backend-prompt-0-step-0", name: "Step 1", category: "step", promptIndex: 0, stepIndex: 0, startMs: 0, endMs: 900 },
+      { id: "eval-backend-prompt-0-step-0-llm", parentId: "eval-backend-prompt-0-step-0", name: "LLM", category: "llm", promptIndex: 0, stepIndex: 0, startMs: 0, endMs: 400, inputTokens: 120, outputTokens: 30, totalTokens: 150 },
+      { id: "tool-c1", parentId: "prompt-0-step-0", name: "archive_item", category: "tool", promptIndex: 0, stepIndex: 0, toolCallId: "c1", toolName: "archive_item", startMs: 400, endMs: 800 },
+      { id: "ask-c1-0", parentId: "tool-c1", name: question, category: "step", promptIndex: 0, stepIndex: 0, messageStartIndex: 0, messageEndIndex: 1, status: "ok", startMs: 600, endMs: 600 },
+    ];
+    const transcript = [
+      { role: "user" as const, content: "Archive kestrel-7731 please" },
+      { role: "assistant" as const, content: "Archived it." },
+    ];
+
+    it("shows as an open row under the call, labelled with the question", () => {
+      render(<TraceTimeline recordedSpans={hostedSpans} transcriptMessages={transcript} />);
+      expect(screen.getByRole("button", { name: "Collapse Tool · archive_item" })).toBeTruthy();
+      const rows = screen.getAllByTestId("trace-row").map((row) => row.textContent ?? "");
+      const toolRow = rows.findIndex((text) => text.includes("Tool · archive_item"));
+      const questionRow = rows.findIndex((text) => text.includes(question));
+      expect(toolRow).toBeGreaterThanOrEqual(0);
+      expect(questionRow).toBe(toolRow + 1);
+    });
+
+    it("details the question, not the model call of its step", () => {
+      render(<TraceTimeline recordedSpans={hostedSpans} transcriptMessages={transcript} />);
+      const row = screen.getAllByTestId("trace-row").find((el) => el.textContent?.includes(question))!;
+      fireEvent.click(within(row).getByTestId("trace-row-label-button"));
+      const detail = screen.getByTestId("trace-detail-pane");
+      expect(detail.textContent).toContain(question);
+      expect(detail.textContent).not.toContain("Archive kestrel-7731 please");
+      expect(detail.textContent).not.toContain("Archived it.");
+    });
   });
 
   it("omits the error-code line when no mcpErrorCode is present", () => {
@@ -1771,5 +1870,58 @@ describe("TraceTimeline interaction rows", () => {
 
     const detail = screen.getByTestId("trace-detail-pane");
     expect(detail.textContent).toContain("Failed");
+  });
+});
+
+
+describe("combined chat transcript projection", () => {
+  it("uses prompt ordinals and exact tool IDs without inventing LLM segment details", async () => {
+    const user = userEvent.setup();
+    const onReveal = vi.fn();
+    render(<TraceTimeline projectedMessages expandedPromptIds={new Set(["prompt-0", "prompt-5"])} onRevealInTranscript={onReveal} recordedSpans={[
+      { id: "llm", category: "llm", name: "copilot-model", promptIndex: 0, startMs: 0, endMs: 100, messageStartIndex: 3, messageEndIndex: 3 },
+      { id: "allowed", category: "tool", name: "record_write", toolCallId: "allowed", promptIndex: 0, startMs: 10, endMs: 11, messageStartIndex: 4 },
+      { id: "legacy", category: "tool", name: "record_write", promptIndex: 0, startMs: 100, endMs: 110, messageStartIndex: 4 },
+      { id: "missing", category: "llm", name: "missing prompt", promptIndex: 5, startMs: 110, endMs: 220, messageStartIndex: 0 },
+    ]} transcriptMessages={[
+      { role: "user", content: "Write approved marker" },
+      { role: "assistant", content: [{ type: "tool-call", toolName: "record_write", toolCallId: "allowed", input: {} }] },
+      { role: "tool", content: [{ type: "tool-result", toolName: "record_write", toolCallId: "allowed", output: { type: "json", value: { result: "approved-output" } } }] },
+      { role: "user", content: "Write denied marker" },
+      { role: "assistant", content: [{ type: "tool-call", toolName: "record_write", toolCallId: "denied", input: { marker: "denied-marker" } }, { type: "text", text: "wrong-next-turn-answer" }] },
+      { role: "tool", content: [{ type: "tool-result", toolName: "record_write", toolCallId: "denied", output: { type: "json", value: { result: "denied-output" } } }] },
+      { role: "user", content: "A fresh runtime reuses a call ID" },
+      { role: "assistant", content: [{ type: "tool-call", toolName: "record_write", toolCallId: "allowed", input: { marker: "reused-marker" } }] },
+      { role: "tool", content: [{ type: "tool-result", toolName: "record_write", toolCallId: "allowed", output: { type: "json", value: { result: "reused-output" } } }] },
+    ]} />);
+    expect(screen.getByRole("button", { name: 'User: "Write approved marker"' })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /wrong-next-turn-answer/ })).not.toBeInTheDocument();
+    const toolRows = screen.getAllByTestId("trace-row").filter((row) => row.textContent?.includes("Tool · record_write"));
+    for (const row of toolRows) {
+      expect(row.textContent).not.toContain("denied-output");
+      expect(row.textContent).not.toContain("reused-output");
+    }
+    await user.click(getTraceRowLabelButtonContaining("model"));
+    let pane = screen.getByTestId("trace-detail-pane");
+    expect(within(pane).getByText(/Message details are unavailable/)).toBeInTheDocument();
+    expect(within(pane).queryByRole("button", { name: "Reveal in Chat" })).not.toBeInTheDocument();
+    expect(within(pane).queryByText("Input")).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Tool · record_write" })[0]);
+    pane = screen.getByTestId("trace-detail-pane");
+    expect(pane.textContent).toContain("{}");
+    expect(pane.textContent).toContain("approved-output");
+    expect(pane.textContent).not.toContain("denied-marker");
+    expect(pane.textContent).not.toContain("denied-output");
+    expect(pane.textContent).not.toContain("reused-output");
+    await user.click(within(pane).getByRole("button", { name: "Reveal in Chat" }));
+    expect(onReveal).toHaveBeenLastCalledWith({ focusSourceIndex: 1, highlightSourceIndices: [1, 2] });
+    await user.click(screen.getAllByRole("button", { name: "Tool · record_write" })[1]);
+    pane = screen.getByTestId("trace-detail-pane");
+    expect(within(pane).getByText(/Message details are unavailable/)).toBeInTheDocument();
+    expect(pane.textContent).not.toContain("denied-output");
+    await user.click(getTraceRowLabelButtonContaining("Prompt 6"));
+    pane = screen.getByTestId("trace-detail-pane");
+    expect(pane.textContent).not.toContain("Write approved marker");
+    expect(within(pane).queryByRole("button", { name: "Reveal in Chat" })).not.toBeInTheDocument();
   });
 });

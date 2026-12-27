@@ -1,24 +1,32 @@
 import { DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS } from "@/shared/conformance-timeout";
 import type {
+  EventsCheckId,
+  EventsConformanceResult,
+  EventsConformanceTargets,
   MCPConformanceResult,
   MCPAppsCheckId,
   MCPAppsConformanceResult,
   MCPCheckId,
-  MCPLogLevel,
   MCPOAuthReadinessId,
   MCPReadinessId,
+  TaskPollCursor,
   MCPTasksCheckId,
-  MCPTasksToolCheckId,
   MCPTasksCheckOverrides,
   MCPTasksReadinessId,
   MCPTasksConformanceResult,
   McpProtocolVersion,
+  OAuthInsufficientScopeProbe,
   ConformanceResult as OAuthConformanceResult,
 } from "@mcpjam/sdk";
 import { isHostedMode, runByMode } from "@/lib/apis/mode-client";
 import { buildServerRequest } from "@/lib/apis/web/context";
 import { webPost } from "@/lib/apis/web/base";
 import { localPost } from "@/lib/apis/local-post";
+import {
+  protocolProbeFields,
+  type ConformanceProbe,
+  type ConformanceProbes,
+} from "@/shared/conformance-settings";
 
 // ── Types ───────────────────────────────────────────────────────────────
 
@@ -69,46 +77,13 @@ export interface OAuthStartInput extends ConformanceRunBudget {
   callbackOrigin?: string;
   /** The advice to report; absent reports all of it, empty none. */
   readinessIds?: MCPOAuthReadinessId[];
+  /** The tool and scope for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
 }
 
 // ── Public API ──────────────────────────────────────────────────────────
 
-/** A tool named as safe for a protocol check to call, with its arguments. */
-export interface ConformanceProbe {
-  toolName: string;
-  arguments?: Record<string, unknown>;
-  /**
-   * `logProbe` and `logLevelOverride` only: the log level the log level
-   * filtering advice asks for. Absent means the SDK's default, `warning`.
-   */
-  level?: MCPLogLevel;
-  /**
-   * `tasksProbe` only: the answers `tasks/update` sends when the task asks
-   * for input, keyed by `inputRequests` key. Absent means the update
-   * acknowledgement check is not applicable.
-   */
-  inputResponses?: Record<string, unknown>;
-}
-
-/**
- * The tools the checks that must call one may use: `logProbe` for the logging
- * check and the log level filtering advice, `inputRequiredProbe` for the
- * undeclared-capability check, `toolCallProbe` for the output-schema check,
- * `tasksProbe` for the Tasks checks that need a created task.
- */
-export interface ConformanceProbes {
-  logProbe?: ConformanceProbe;
-  inputRequiredProbe?: ConformanceProbe;
-  toolCallProbe?: ConformanceProbe;
-  tasksProbe?: ConformanceProbe;
-  tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
-  /**
-   * The log level filtering advice's own tool, used instead of `logProbe`.
-   * Absent means the advice uses `logProbe`. Kept on this browser, like
-   * `tasksOverrides`.
-   */
-  logLevelOverride?: ConformanceProbe;
-}
+export type { ConformanceProbe, ConformanceProbes };
 
 export async function runProtocolConformance(
   serverNameOrId: string,
@@ -117,6 +92,7 @@ export async function runProtocolConformance(
     checkIds?: MCPCheckId[];
     /** The advice to run; absent runs all of it, empty runs none. */
     readinessIds?: MCPReadinessId[];
+    promptOverrides?: ConformanceProbes["promptOverrides"];
     probes?: ConformanceProbes;
   },
 ): Promise<{ success: boolean; result: MCPConformanceResult }> {
@@ -127,16 +103,10 @@ export async function runProtocolConformance(
       : {}),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
     ...(options?.readinessIds ? { readinessIds: options.readinessIds } : {}),
-    ...(options?.probes?.logProbe ? { logProbe: options.probes.logProbe } : {}),
-    ...(options?.probes?.logLevelOverride
-      ? { logLevelFilteringProbe: options.probes.logLevelOverride }
+    ...(options?.promptOverrides
+      ? { promptOverrides: options.promptOverrides }
       : {}),
-    ...(options?.probes?.inputRequiredProbe
-      ? { inputRequiredProbe: options.probes.inputRequiredProbe }
-      : {}),
-    ...(options?.probes?.toolCallProbe
-      ? { toolCallProbe: options.probes.toolCallProbe }
-      : {}),
+    ...protocolProbeFields(options?.probes),
   };
   return runByMode({
     local: () =>
@@ -159,11 +129,16 @@ export async function runAppsConformance(
   options?: ConformanceRunBudget & {
     checkIds?: MCPAppsCheckId[];
     protocolVersion?: McpProtocolVersion;
+    /** The UI tool `ui-tool-result-content-present` calls. */
+    uiToolResultProbe?: ConformanceProbe;
   },
 ): Promise<{ success: boolean; result: MCPAppsConformanceResult }> {
   const checkFields = {
     ...conformanceBudgetFields(options),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
+    ...(options?.uiToolResultProbe
+      ? { uiToolResultProbe: options.uiToolResultProbe }
+      : {}),
     ...(options?.protocolVersion
       ? { protocolVersion: options.protocolVersion }
       : {}),
@@ -193,6 +168,8 @@ export async function runTasksConformance(
   serverNameOrId: string,
   options?: ConformanceRunBudget & {
     protocolVersion?: McpProtocolVersion;
+    taskClaim?: {runId:string;version:number};
+    taskStep?: { resume?: TaskPollCursor };
     checkOverrides?: MCPTasksCheckOverrides;
     toolName?: string;
     toolArguments?: Record<string, unknown>;
@@ -209,6 +186,8 @@ export async function runTasksConformance(
       : {}),
     ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
     ...(options?.readinessIds ? { readinessIds: options.readinessIds } : {}),
+    ...(options?.taskClaim ? {taskClaim:options.taskClaim} : {}),
+    ...(options?.taskStep ? {taskStep: options.taskStep} : {}),
     ...(options?.checkOverrides
       ? { checkOverrides: options.checkOverrides }
       : {}),
@@ -245,6 +224,9 @@ export async function startOAuthConformance(
         oauthProfile: input.oauthProfile,
         callbackOrigin: input.callbackOrigin,
         ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+        ...(input.insufficientScopeProbe
+          ? { insufficientScopeProbe: input.insufficientScopeProbe }
+          : {}),
       }, ...(input.signal ? [{ signal: input.signal }] : [])),
     hosted: () => {
       const request = buildServerRequest(input.serverNameOrId);
@@ -254,6 +236,9 @@ export async function startOAuthConformance(
         oauthProfile: input.oauthProfile,
         callbackOrigin: input.callbackOrigin,
         ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+        ...(input.insufficientScopeProbe
+          ? { insufficientScopeProbe: input.insufficientScopeProbe }
+          : {}),
       }, ...(input.signal ? [{ signal: input.signal }] : []));
     },
   });
@@ -262,7 +247,10 @@ export async function startOAuthConformance(
 export async function submitOAuthConformanceCode(input: {
   sessionId: string;
   code: string;
+  codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
+  iss?: string;
 }, options?: { signal?: AbortSignal }): Promise<{ success: boolean }> {
   const path = isHostedMode()
     ? "/api/web/conformance/oauth/authorize"
@@ -292,5 +280,80 @@ export async function cancelOAuthConformance(sessionId: string): Promise<{ succe
   return runByMode({
     local: () => localPost("/api/mcp/conformance/oauth/cancel", { sessionId }),
     hosted: () => webPost("/api/web/conformance/oauth/cancel", { sessionId }),
+  });
+}
+
+export type HostedEventsReceipt = { success: true; runId: string; reused: boolean };
+export type EventsLaunch = HostedEventsReceipt | EventsConformanceResult;
+export type BrowserSuite = "protocol" | "apps" | "tasks" | "oauth";
+
+export interface RunEventsConformanceInput {
+  protocolVersion?: McpProtocolVersion;
+  launchId?: string;
+  otherSuites?: BrowserSuite[];
+  runTimeoutSeconds?: number;
+  profile?: "beta" | "draft" | "chatgpt";
+  checkInputs?: import("@mcpjam/sdk").EventsConformanceConfig["checkInputs"];
+  targets?: EventsConformanceTargets;
+  eventArguments?: Record<string, Record<string, unknown>>;
+  checkIds?: EventsCheckId[];
+  waitForEventMs?: number;
+  pushHeartbeatWaitMs?: number;
+  cleanupTimeoutMs?: number;
+  publicOrigin?: string;
+  modes?: Array<"webhook" | "poll" | "push">;
+  insecureLocalReceiver?: boolean;
+  signal?: AbortSignal;
+}
+
+export async function runEventsConformanceApi(
+  serverNameOrId: string,
+  options?: RunEventsConformanceInput,
+): Promise<{ success: boolean; result: EventsConformanceResult } | HostedEventsReceipt> {
+  const payload = {
+    ...(options?.protocolVersion ? { protocolVersion: options.protocolVersion } : {}),
+    ...(options?.profile ? { profile: options.profile } : {}),
+    ...(options?.modes ? { modes: options.modes } : {}),
+    ...(options?.checkInputs ? {checkInputs: options.checkInputs} : {}),
+    ...(options?.targets ? { targets: options.targets } : {}),
+    ...(options?.eventArguments
+      ? { eventArguments: options.eventArguments }
+      : {}),
+    ...(options?.checkIds ? { checkIds: options.checkIds } : {}),
+    ...(options?.waitForEventMs !== undefined
+      ? { waitForEventMs: options.waitForEventMs }
+      : {}),
+    ...(options?.pushHeartbeatWaitMs !== undefined
+      ? { pushHeartbeatWaitMs: options.pushHeartbeatWaitMs }
+      : {}),
+    ...(options?.cleanupTimeoutMs !== undefined
+      ? { cleanupTimeoutMs: options.cleanupTimeoutMs }
+      : {}),
+  };
+  return runByMode({
+    local: () =>
+      localPost(
+        "/api/mcp/conformance/events",
+        {
+          serverId: serverNameOrId,
+          ...payload,
+          ...(options?.publicOrigin ? { publicOrigin: options.publicOrigin } : {}),
+          ...(options?.insecureLocalReceiver ? { insecureLocalReceiver: true } : {}),
+        },
+        ...(options?.signal ? [{ signal: options.signal }] : []),
+      ),
+    hosted: () => {
+      const request = buildServerRequest(serverNameOrId);
+      return webPost(
+        "/api/web/conformance/events",
+        {
+          ...request, ...payload,
+          launchId: options?.launchId ?? crypto.randomUUID(),
+          otherSuites: options?.otherSuites ?? [],
+          runTimeoutSeconds: options?.runTimeoutSeconds,
+        },
+        ...(options?.signal ? [{ signal: options.signal }] : []),
+      );
+    },
   });
 }

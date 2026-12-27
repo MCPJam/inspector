@@ -1,0 +1,41 @@
+import { Canvas, Meta } from "@storybook/addon-docs/blocks";
+import * as Stories from "./status-pill.stories";
+
+<Meta of={Stories} name="Overview" />
+
+# Status pill
+
+A compact, rounded-full pill for inline counts and status indicators next to a
+heading or row title.
+
+**Use it** for small status counts or state summaries (`1 suggested`,
+`3 passed`, `2 failed`) where the color carries semantic meaning from
+`DESIGN.md`.
+
+**Don't use it** for interactive filters or actions (use `Button`), generic
+tags or "New" labels (use `Badge`), or multi-line notices (use `Alert` or
+`AppBanner`).
+
+## Color variants
+
+Each `tone` maps to a semantic design-system role token (`neutral`, `info`,
+`success`, `warning`, `pending`, `destructive`). Use `tabular-nums` counts with
+a clear noun so a collapsed section explains what is inside.
+
+<Canvas of={Stories.AllTones} />
+
+## With icons
+
+Icons passed as children are sized to `12px` automatically (`size-3`). Keep
+icons decorative with `aria-hidden="true"` when the label already states the
+outcome.
+
+<Canvas of={Stories.WithIcons} />
+
+## In a section header
+
+<Canvas of={Stories.InHeader} />
+
+## Light and dark
+
+<Canvas of={Stories.LightAndDark} />

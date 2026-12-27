@@ -1,5 +1,5 @@
-import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
+import type { AuthFetch } from "@/components/client-workspace/client-page-services";
 import { buildServerRequest } from "@/lib/apis/web/context";
 import {
   MCPJAM_AGENT_WIDGET_CONTENT_PATH,
@@ -64,7 +64,12 @@ export interface FetchMcpAppsWidgetContentRequest {
 }
 
 export interface FetchMcpAppsWidgetContentResponse {
+  sourceReceipt?: string;
   resourceDisplayHints?: import("@mcpjam/sdk/widget-runtime").ResourceDisplayHints;
+  /** `_meta.ui` display hints: `preferredDisplayMode` when it is a mode. */
+  uiDisplayHints?: import("@mcpjam/sdk/widget-runtime").ResourceDisplayHints;
+  /** A `_meta.ui.preferredDisplayMode` that isn't a mode, as JSON; ignored. */
+  ignoredPreferredDisplayMode?: string;
   html: string;
   csp?: McpUiResourceCsp;
   permissions?: McpUiResourcePermissions;
@@ -105,6 +110,7 @@ export interface FetchMcpAppsWidgetContentResponse {
 
 export async function fetchMcpAppsWidgetContent(
   request: FetchMcpAppsWidgetContentRequest,
+  authFetch: AuthFetch,
 ): Promise<FetchMcpAppsWidgetContentResponse> {
   const useWebEndpoint = HOSTED_MODE || request.forceWebEndpoint === true;
 

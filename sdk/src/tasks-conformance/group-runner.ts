@@ -1,16 +1,27 @@
 import { namesTasksExtension, errorCode } from "./metadata.js";
-import { isTasksToolCheck } from "./types.js";
+import { isTasksToolCheck, taskCheckUsesInput } from "./types.js";
+import { canDeclareTasksExtension } from "../mcp-client-manager/task-input-driver.js";
 
-import type { RpcLogEvent } from "../mcp-client-manager/index.js";
+import type { RpcLogEvent, RpcLogger } from "../mcp-client-manager/index.js";
+import { createDefaultRpcLogger } from "../mcp-client-manager/transport-utils.js";
 
 import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
 
 import { withTasksClient } from "./client-lifecycle.js";
 import {
   AUTHORIZATION_REQUIRED_MESSAGE,
-  authorizationRequiredDetails,
   isAuthorizationRefusal,
 } from "../conformance-authorization.js";
+import {
+  extractAuthChallenge,
+  getNumericStatus,
+} from "../mcp-client-manager/errors.js";
+import {
+  credentialsFromServerConfig,
+  loginRequiredDetails,
+} from "../conformance-login.js";
+import { needsSetupDetails, noTaskCreatedCopy } from "../conformance-input.js";
+import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 
 import {
   buildConformanceProfileStamp,
@@ -22,6 +33,7 @@ import {
   type MCPTasksCheckId,
   type MCPTasksCheckResult,
   type MCPTasksConformanceResult,
+  type MCPTasksPassedAdvice,
   type MCPTasksReadinessWarning,
   type MCPTasksUncheckedAdvice,
 } from "./types.js";
@@ -38,42 +50,76 @@ import {
   decideOutcome,
   toolTaskSupport,
   resolveProbeTool,
-  findDeclarationViolations,
+  type ProbeToolResolution,
 } from "./metadata.js";
 import { validateCreateTaskShape } from "./shapes.js";
 import {
   MISSING_REQUIRED_CLIENT_CAPABILITY,
   OBSOLETE_MISSING_REQUIRED_CLIENT_CAPABILITY,
   RawTaskResponse,
-  findRawTaskResponse,
+  readRawTaskResponse,
+  findToolCallResult,
+  isDeclaredNonTaskResult,
   describeUndiscriminatedTask,
+  rejectedOnWrongStatus,
   InputRequiredLeg,
 } from "./evidence.js";
 import { TaskOperations } from "./task-operations.js";
+import {
+  InputRequiredResultLeg,
+  answersNeedPin,
+  serverConfigForAnswers,
+  taskInputAnswersFor,
+} from "./input-required-result.js";
+import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
+import { listenCheckApplies } from "./listen-stream-check.js";
+import {
+  CREATED_TASK_READABLE_ID,
+  createdTaskReadableResult,
+  readCreatedTask,
+} from "./created-task-readable.js";
+import {
+  runInputRequestKeyChecks,
+  sameInputRequest,
+} from "./input-request-keys.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
     const selected = new Set<MCPTasksCheckId>(
       this.config.checkIds ?? MCP_TASKS_CHECK_IDS
     );
+    const resumed = this.step?.resume;
+    if (resumed) {
+      // These observations belong to creation. Keep the first verdict.
+      selected.delete("tasks-result-type-discipline");
+      selected.delete(CREATED_TASK_READABLE_ID);
+    }
     const checks: MCPTasksCheckResult[] = [];
     // The extension's SHOULDs, reported beside the verdict rather than as a
     // check's warnings.
     const readiness: MCPTasksReadinessWarning[] = [];
     const uncheckedAdvice: MCPTasksUncheckedAdvice[] = [];
+    const passedAdvice: MCPTasksPassedAdvice[] = [];
     const sent: unknown[] = [];
     // The RAW inbound bytes. Every task check that has to judge the
     // discriminator reads this, because by the time a result reaches the
     // manager the decoder has already made up its mind — see
-    // {@link findRawTaskResponse}. Captured once, used by both creation checks.
+    // {@link readRawTaskResponse}. Captured once, used by both creation checks.
     const received: unknown[] = [];
 
+    // The host's own logger, found the way `MCPClientManager` finds it, so a
+    // caller that only set `logJsonRpc` still gets its console log.
+    const hostRpcLogger: RpcLogger | undefined =
+      this.config.serverConfig.rpcLogger ??
+      (this.config.serverConfig.logJsonRpc
+        ? createDefaultRpcLogger()
+        : undefined);
     const captureRpc = (event: RpcLogEvent) => {
       if (event.direction === "send") sent.push(event.message);
       else received.push(event.message);
-      this.config.serverConfig.rpcLogger?.(event);
+      hostRpcLogger?.(event);
     };
 
     // Hoisted above the `try` so the connection-failure path can stamp it too.
@@ -81,35 +127,53 @@ export class TaskGroupRunner extends TaskOperations {
     // exists for: a reader comparing two runs must be able to tell whether they
     // asked the same questions, and "failed to connect" is still a run.
     const profile = conformanceProfile("mcp-tasks");
-
+    // 2025-11-25: the answers to the questions a server sends over
+    // `tasks/result`. Decided here because a client that answers has to say
+    // so in `initialize`. Only tasks-inline-result reads what the call brings,
+    // so a group without it does not answer: answering would drive a second
+    // real task to its side effect for a check that cannot use it. Every
+    // group still makes the call itself when the task asks for input, as a
+    // requestor SHOULD (tasks.mdx:449).
+    const legacyAnswersUsed = selected.has("tasks-inline-result");
+    const inputAnswers = legacyAnswersUsed
+      ? taskInputAnswersFor(resumed?.wire === "legacy" ? {
+        ...this.config,inputResponses:Object.fromEntries(Object.entries(this.config.inputResponses ?? {}).filter(([key])=>!resumed.answered.includes(key)))
+      } : this.config)
+      : undefined;
+    const resultLeg = new InputRequiredResultLeg(
+      inputAnswers,
+      legacyAnswersUsed && answersNeedPin(this.config)
+    );
+    // `captureRpc` must be the connection's logger. The client uses a logger
+    // on the config instead of its default one (CLI `--rpc` sets one), and
+    // then the checks would see no frame. `captureRpc` passes each frame on
+    // to the host's logger, so the host still gets every one.
+    const serverConfig = {
+      ...serverConfigForAnswers(this.config.serverConfig, inputAnswers),
+      rpcLogger: captureRpc,
+    };
     try {
       return await withTasksClient(
-        this.config.serverConfig,
+        serverConfig,
         async (manager, serverId) => {
           this.config.signal?.throwIfAborted();
           const support = manager.getTasksSupport(serverId);
           const wire = support.wire;
+          // A run with answers makes the call, as it always did: it is how
+          // those answers reach the server. A run without them makes it only
+          // when the server cannot ask for something nobody here answers.
+          // That is judged on what `initialize` advertised (an exact set
+          // loses `elicitation` with no handler), because a server may only
+          // ask for that (2025-11-25 `basic/lifecycle.mdx`). Asked and
+          // refused, a server may end the task.
+          const refusesQuestions = () =>
+            !inputAnswers &&
+            !canDeclareTasksExtension(
+              manager.getAdvertisedClientCapabilities(serverId),
+              {}
+            ).ok;
           const protocolVersion =
             manager.getNegotiatedProtocolVersion(serverId);
-
-          if (selected.has("tasks-wire-resolvable")) {
-            const stepStartedAt = Date.now();
-            // Listing the extension on 2025-11-25 is not judged: nothing
-            // forbids it, and SEP-2663 only forbids USING it there.
-            checks.push(
-              protocolVersion
-                ? passed("tasks-wire-resolvable", Date.now() - stepStartedAt, {
-                    protocolVersion,
-                    wire,
-                    support,
-                  })
-                : failed(
-                    "tasks-wire-resolvable",
-                    Date.now() - stepStartedAt,
-                    'server did not expose a negotiated protocol version; tasks dispatch fails closed to "none"'
-                  )
-            );
-          }
 
           const needsTool = [...selected].some(isTasksToolCheck);
           const tools = needsTool
@@ -119,28 +183,120 @@ export class TaskGroupRunner extends TaskOperations {
           const taskCapableTools = tools.filter(
             (tool) => toolTaskSupport(tool) !== undefined
           );
-          const probe = resolveProbeTool(wire, tools, this.config.toolName);
+          // A 2025-11-25 server reaches the legacy wire by declaring ANY of
+          // `tasks.list`/`cancel`/`requests`, so the wire alone does not mean
+          // it accepts tools called as tasks. Without
+          // `tasks.requests.tools.call` a client MUST NOT call any of its
+          // tools as a task, whatever the tool's own `taskSupport` says
+          // (2025-11-25 tasks.mdx:113). The CLI and the Tools tab apply the
+          // same gate before their task calls.
+          const probe: ProbeToolResolution =
+            wire === "legacy" && !support.toolCalls
+              ? {
+                  reason:
+                    "This server supports tasks but did not declare `tasks.requests.tools.call`, so its tools can't be called as tasks. Nothing to check.",
+                  blocking: false,
+                }
+              : resolveProbeTool(wire, tools, this.config.toolName);
           const probeTool = probe.tool;
-          /** The check verdict for "there is no probe tool", per resolution. */
+          /**
+           * The check verdict for "there is no probe tool", per resolution. A
+           * missing or unlisted tool is the caller's setup to fix, so it costs
+           * no point either way.
+           */
           const missingProbeTool = (id: MCPTasksCheckId) =>
-            (probe.blocking ? couldNotRun : notApplicable)(
-              id,
-              probe.reason ?? "no probe tool resolved",
-              probe.blocking && !this.config.toolName
-                ? { missingInput: "tasksProbe" }
-                : undefined
-            );
+            probe.blocking
+              ? couldNotRun(
+                  id,
+                  probe.reason ?? "no probe tool resolved",
+                  needsSetupDetails(
+                    "tasksProbe",
+                    probe.setupMessage ??
+                      (this.config.toolName
+                        ? `This server doesn't list the tool ${JSON.stringify(
+                            this.config.toolName
+                          )}, so there was no task to check. Select a listed tool in setup, then run again.`
+                        : undefined)
+                  )
+                )
+              : notApplicable(id, probe.reason ?? "no probe tool resolved");
+          /**
+           * Arguments the picked tool's own schema rejects are the caller's
+           * setup to fix, not a server fault. `undefined` when they fit, or
+           * when we cannot tell, so the server-side verdict stands.
+           */
+          const argsVerdict = probeTool
+            ? checkToolArgs(
+                probeTool.inputSchema,
+                this.config.toolArguments ?? {}
+              )
+            : undefined;
+          const badArgs = (
+            id: MCPTasksCheckId,
+            message?: string
+          ): MCPTasksCheckResult | undefined => {
+            if (!probeTool || argsVerdict?.verdict !== "invalid")
+              return undefined;
+            // A 401 is the login to report, and a task that came back without
+            // its discriminator is the server's violation: neither is about
+            // the caller's arguments, whatever they look like.
+            if (
+              creationResult instanceof Error &&
+              (isAuthorizationRefusal(creationResult) ||
+                getNumericStatus(creationResult) === 401)
+            )
+              return undefined;
+            if (rawCreation && !rawCreation.discriminated) return undefined;
+            const text =
+              message ??
+              badToolArgsMessage(probeTool.name, argsVerdict.message);
+            return couldNotRun(id, text, {
+              tool: probeTool.name,
+              argsProblem: argsVerdict.message,
+              ...needsSetupDetails("tasksProbe", text),
+            });
+          };
 
-          let createdTaskId: string | undefined;
+          /**
+           * A 401 on the task call is the login to fix, not a server fault:
+           * the checks it stopped are "Not run" at no cost.
+           */
+          const loginGap = (
+            id: MCPTasksCheckId
+          ): MCPTasksCheckResult | undefined =>
+            creationResult instanceof Error &&
+            (isAuthorizationRefusal(creationResult) ||
+              getNumericStatus(creationResult) === 401 ||
+              // An auth-provider 401 can arrive as a bare UnauthorizedError;
+              // its recorded challenge, not its name, says it was a 401 and
+              // not a 403 insufficient-scope.
+              extractAuthChallenge(creationResult)?.source === "http_401")
+              ? couldNotRun(
+                  id,
+                  AUTHORIZATION_REQUIRED_MESSAGE,
+                  loginRequiredDetails(
+                    creationResult,
+                    credentialsFromServerConfig(this.config.serverConfig)
+                  )
+                )
+              : undefined;
+
+          if (resumed && wire !== resumed.wire)
+            throw new Error("Task protocol changed while polling.");
+          let createdTaskId = resumed?.taskId;
           let creationResult: unknown;
           /** The creation response as it arrived, before decoding. */
           let rawCreation: RawTaskResponse | undefined;
 
           const needsTask = [...selected].some(
             (id) =>
-              isTasksToolCheck(id) && id !== "tasks-undeclared-creation-refused"
+              isTasksToolCheck(id) &&
+              id !== "tasks-undeclared-creation-refused" &&
+              (id !== "tasks-listen-no-progress-or-log" ||
+                listenCheckApplies(wire))
           );
-          if (needsTask && wire !== "none" && probeTool) {
+          if (!resumed && needsTask && wire !== "none" && probeTool) {
+            const sentBefore = sent.length;
             const receivedBefore = received.length;
             try {
               creationResult =
@@ -165,10 +321,43 @@ export class TaskGroupRunner extends TaskOperations {
             // Read the wire regardless of how decoding went: an
             // undiscriminated task both LOOKS like a plain result and can make
             // result decoding fail, and neither may be scored as conformance.
-            rawCreation = findRawTaskResponse(received.slice(receivedBefore));
+            const rawResult = findToolCallResult(
+              sent.slice(sentBefore),
+              received.slice(receivedBefore)
+            );
+            rawCreation = readRawTaskResponse(rawResult);
+            // A result labelled "complete" is the tool's standard result even
+            // if it carries a taskId member (tasks.md, Polymorphic Results).
+            if (
+              wire === "extension" &&
+              isDeclaredNonTaskResult(rawResult)
+            ) {
+              createdTaskId = undefined;
+            }
+            // The client refuses a malformed CreateTaskResult (a status
+            // outside the five, a ttlMs that is not a number), but the server
+            // made the task, and the wire names it. Those frames are what the
+            // payload checks grade (T6.F1, T10.F2), so the run keeps the task.
+            if (
+              wire === "extension" &&
+              createdTaskId === undefined &&
+              creationResult instanceof Error &&
+              rawCreation?.discriminated
+            ) {
+              createdTaskId = rawCreation.taskId;
+            }
           }
 
+          // tasks.md:300: the first tasks/get for a new task, sent before
+          // any other request can give the server time to store it.
+          const createdTaskRead =
+            selected.has(CREATED_TASK_READABLE_ID) &&
+            wire === "extension" &&
+            createdTaskId
+              ? await readCreatedTask(manager, serverId, createdTaskId, sent, received)
+              : undefined;
           this.config.signal?.throwIfAborted();
+          if (createdTaskRead?.outcome === "resolved" && this.step) this.firstObservation=createdTaskRead.task;
           if (selected.has("tasks-result-type-discipline")) {
             const stepStartedAt = Date.now();
             if (!probeTool) {
@@ -196,15 +385,17 @@ export class TaskGroupRunner extends TaskOperations {
               );
             } else if (creationResult instanceof Error) {
               checks.push(
-                failed(
-                  "tasks-result-type-discipline",
-                  Date.now() - stepStartedAt,
-                  `task-eligible tools/call failed: ${errorMessage(
+                loginGap("tasks-result-type-discipline") ??
+                  badArgs("tasks-result-type-discipline") ??
+                  failed(
+                    "tasks-result-type-discipline",
+                    Date.now() - stepStartedAt,
+                    `task-eligible tools/call failed: ${errorMessage(
+                      creationResult
+                    )}`,
+                    { tool: probeTool.name },
                     creationResult
-                  )}`,
-                  { tool: probeTool.name },
-                  creationResult
-                )
+                  )
               );
             } else if (createdTaskId === undefined) {
               // Server-decided: declining to produce a task is conformant, as
@@ -277,6 +468,7 @@ export class TaskGroupRunner extends TaskOperations {
                 manager,
                 serverId,
                 probeTool.name,
+                sent,
                 received
               );
               // A bad tool input must not be mistaken for a capability refusal.
@@ -296,6 +488,9 @@ export class TaskGroupRunner extends TaskOperations {
                 }
               }
               const stepDurationMs = Date.now() - stepStartedAt;
+              let declaredProbe:
+                | Awaited<ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>>
+                | undefined;
               if (creation.outcome === "created") {
                 checks.push(
                   failed(
@@ -335,15 +530,19 @@ export class TaskGroupRunner extends TaskOperations {
                 // capability. Blaming -32021 here would point the developer
                 // at a problem they do not have.
                 checks.push(
-                  couldNotRun(
+                  badArgs(
                     "tasks-undeclared-creation-refused",
-                    `the tools/call fails with ${creation.code} even with the tasks extension declared, so the undeclared refusal cannot be tied to the missing capability; check --tool-name and --tool-args`,
-                    {
-                      tool: probeTool.name,
-                      outcome: creation.outcome,
-                      undeclaredCreationCode: creation.code,
-                    }
-                  )
+                    "Your tool failed even with tasks turned on, so there was nothing to check. Check the tool and args in setup."
+                  ) ??
+                    couldNotRun(
+                      "tasks-undeclared-creation-refused",
+                      `the tools/call fails with ${creation.code} even with the tasks extension declared, so the undeclared refusal cannot be tied to the missing capability; check --tool-name and --tool-args`,
+                      {
+                        tool: probeTool.name,
+                        outcome: creation.outcome,
+                        undeclaredCreationCode: creation.code,
+                      }
+                    )
                 );
               } else if (
                 creation.outcome === "refused" &&
@@ -377,14 +576,61 @@ export class TaskGroupRunner extends TaskOperations {
                   failed(
                     "tasks-undeclared-creation-refused",
                     stepDurationMs,
-                    `the undeclared tools/call was rejected with -32021, but its error.data.requiredCapabilities does not name ${MCP_TASKS_EXTENSION_ID} under \`extensions\`; the refusal must indicate the required extension (tasks.md:63)`,
+                    `the undeclared tools/call was rejected with -32021, but its error.data.requiredCapabilities does not name ${MCP_TASKS_EXTENSION_ID} under \`extensions\`; the refusal must indicate the required extension (tasks.md:63)${
+                      // Both are wrong at once: say so, or the status would
+                      // only surface after this is fixed.
+                      rejectedOnWrongStatus(creation)
+                        ? `. It also came on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`
+                        : ""
+                    }`,
                     {
                       tool: probeTool.name,
                       outcome: creation.outcome,
                       undeclaredCreationCode: creation.code,
                       requiredCapabilities: creation.requiredCapabilities,
+                      ...(creation.httpStatus !== undefined
+                        ? { httpStatus: creation.httpStatus }
+                        : {}),
                     }
                   )
+                );
+              } else if (
+                creation.outcome === "refused" &&
+                rejectedOnWrongStatus(creation)
+              ) {
+                // 2026-07-28 basic/index.mdx:393: a -32021 on HTTP MUST be 400.
+                checks.push(
+                  failed(
+                    "tasks-undeclared-creation-refused",
+                    stepDurationMs,
+                    `the undeclared tools/call was rejected with -32021 on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`,
+                    { tool: probeTool.name, outcome: creation.outcome, httpStatus: creation.httpStatus }
+                  )
+                );
+              } else if (
+                creation.outcome === "answered" &&
+                (declaredProbe ??= await this.toolMakesTaskWhenDeclared(
+                  manager,
+                  serverId,
+                  probeTool.name,
+                  createdTaskId !== undefined,
+                  sent,
+                  received
+                )).outcome !== "task"
+              ) {
+                // A plain answer only shows the server kept a task back if the
+                // tool makes one when the extension IS declared (catalog T4.W1).
+                // Arguments that do not fit the tool come first: that is the
+                // setup to fix, not the tool to change.
+                checks.push(
+                  badArgs("tasks-undeclared-creation-refused") ??
+                    couldNotRun(
+                      "tasks-undeclared-creation-refused",
+                      declaredProbe.outcome === "errored"
+                        ? `the declared tools/call that checks whether ${JSON.stringify(probeTool.name)} makes a task did not complete (${declaredProbe.message}), so it is unknown whether the server kept a task back`
+                        : `${JSON.stringify(probeTool.name)} never makes a task, even with the tasks extension declared, so there was no task for the server to keep from an undeclared client; pass --tool-name (SDK: toolName) with a tool that creates a task`,
+                      { tool: probeTool.name, outcome: creation.outcome }
+                    )
                 );
               } else {
                 checks.push(
@@ -392,7 +638,12 @@ export class TaskGroupRunner extends TaskOperations {
                     tool: probeTool.name,
                     outcome: creation.outcome,
                     ...(creation.outcome === "refused"
-                      ? { undeclaredCreationCode: creation.code }
+                      ? {
+                          undeclaredCreationCode: creation.code,
+                          ...(creation.httpStatus !== undefined
+                            ? { httpStatus: creation.httpStatus }
+                            : {}),
+                        }
                       : {}),
                   })
                 );
@@ -407,17 +658,26 @@ export class TaskGroupRunner extends TaskOperations {
           // as parked before it stops — see the note there on why one frame is
           // not enough.
           this.config.signal?.throwIfAborted();
-          const needsPolling = [...selected].some((id) =>
-            [
-              "tasks-ttl-shape",
-              "tasks-inline-result",
-              "tasks-status-payload-shape",
-              "tasks-ttl-integer-shape",
-              "tasks-update-ack-shape",
-            ].includes(id)
+          // `tasks-partial-update-keeps-unanswered` grades the first read after
+          // its partial answer shows, so its poll waits while the task still
+          // lists any key this run answered.
+          const partialUpdate = selected.has(
+            "tasks-partial-update-keeps-unanswered"
           );
+          let inputRequiredTask: Record<string, unknown> | undefined = resumed?.inputKeys
+            ? { inputRequests: Object.fromEntries(resumed.inputKeys.map(key => [key, true])) }
+            : undefined;
+          let inputLeg: InputRequiredLeg | undefined;
+          const answered = new Set<string>(resumed?.answered);
+          if (resumed?.inputKeys && answered.size)
+            inputLeg = { outcome: "updated", requested: resumed.inputKeys, answered: [...answered] };
+          /** Each answered key, with the request it held when the answer went in. */
+          const answeredRequests = new Map<string, unknown>();
+          let changedInputKeys: string[] | undefined;
+          let rejectedInputLeg: InputRequiredLeg | undefined;
+          const inputSnapshots: Record<string, unknown>[] = [];
           const polled =
-            createdTaskId && needsPolling
+            createdTaskId && [...selected].some(taskCheckUsesInput)
               ? await this.pollToTerminal(
                   manager,
                   serverId,
@@ -425,34 +685,91 @@ export class TaskGroupRunner extends TaskOperations {
                   createdTaskId,
                   {
                     stopOnInputRequired: true,
+                    continueAfterInput: async (task, remainingMs) => {
+                      inputRequiredTask ??= task;
+                      // 2025-11-25 answers over `tasks/result`, not `tasks/update`.
+                      if (wire !== "extension") {
+                        if (wire !== "legacy" || refusesQuestions()) return false;
+                        const next = await resultLeg.run(
+                          manager,
+                          serverId,
+                          createdTaskId,
+                          remainingMs
+                        );
+                        // Polling goes on past this frame: keep it, so the
+                        // checks that grade every frame still see it.
+                        if (next) inputSnapshots.push(task);
+                        return next;
+                      }
+                      const leg = await this.runInputRequiredLeg(
+                        manager,
+                        serverId,
+                        createdTaskId,
+                        task,
+                        received,
+                        answered
+                      );
+                      if (
+                        leg.outcome === "no-responses-configured" ||
+                        leg.outcome === "no-matching-responses"
+                      ) {
+                        inputLeg ??= leg;
+                        // An answered key that now holds another request has
+                        // broken the key rule for good, and this run never
+                        // answers a key twice: waiting on would only spend the
+                        // poll budget before the same verdict.
+                        const shown = isRecord(task.inputRequests)
+                          ? task.inputRequests
+                          : {};
+                        const changed = leg.requested.filter(
+                          (key) =>
+                            answeredRequests.has(key) &&
+                            !sameInputRequest(answeredRequests.get(key), shown[key])
+                        );
+                        if (changed.length > 0) {
+                          changedInputKeys = changed;
+                          return false;
+                        }
+                        // The server can repeat acknowledged keys until the update takes effect.
+                        return leg.requested.length > 0 &&
+                          (partialUpdate
+                            ? leg.requested.some((key) => answered.has(key))
+                            : leg.requested.every((key) => answered.has(key)));
+                      }
+                      // T12 grades actual acknowledgments. A later rejection cannot erase one.
+                      if (
+                        inputLeg?.outcome !== "updated" ||
+                        leg.ackVerdict?.violations.length
+                      )
+                        inputLeg = leg;
+                      // The key checks still need to know why the run stopped.
+                      if (inputLeg !== leg && leg.outcome === "update-rejected")
+                        rejectedInputLeg = leg;
+                      if (leg.outcome !== "updated") return false;
+                      inputSnapshots.push(task);
+                      for (const key of leg.answered ?? []) {
+                        answered.add(key);
+                        answeredRequests.set(
+                          key,
+                          isRecord(task.inputRequests)
+                            ? task.inputRequests[key]
+                            : undefined
+                        );
+                      }
+                      return true;
+                    },
                   }
                 )
               : {};
 
-          // The isolated input-required update leg. Opt-in on
-          // `inputResponses` for the same reason the protocol suite's fixtures
-          // are: what a task asks for is server-defined, and inventing an
-          // answer submits arbitrary content into somebody's workflow.
-          const inputRequiredTask = polled.inputRequired
-            ? polled.task
-            : undefined;
-          let inputLeg: InputRequiredLeg | undefined;
-          if (
-            selected.has("tasks-update-ack-shape") &&
-            inputRequiredTask &&
-            createdTaskId &&
-            wire === "extension"
-          ) {
-            inputLeg = await this.runInputRequiredLeg(
-              manager,
-              serverId,
-              createdTaskId,
-              inputRequiredTask,
-              received
-            );
-          }
-
           const finalTask = polled.task;
+          const pendingKeys =
+            polled.timedOut && finalTask?.status === "input_required" &&
+            finalTask !== inputSnapshots.at(-1) && isRecord(finalTask.inputRequests)
+              ? Object.keys(finalTask.inputRequests)
+              : [];
+          const repeatedInputKeys = pendingKeys.length && pendingKeys.every(key => answered.has(key))
+            ? pendingKeys : undefined;
           // Distinguishes "there was never a task" from "polling the task
           // failed", so no dependent check skips under a message that hides a
           // broken read. Every branch here leaves the check UNEXERCISED, so the
@@ -464,21 +781,48 @@ export class TaskGroupRunner extends TaskOperations {
             // A thrown call is not "a normal result": say the call failed, so
             // the app's setup advice does not hide the real error.
             if (!createdTaskId && creationResult instanceof Error) {
-              return couldNotRun(
-                id,
-                `calling ${JSON.stringify(
-                  probeTool.name
-                )} failed, so there was no task to check: ${errorMessage(
-                  creationResult
-                )}`
+              return (
+                loginGap(id) ??
+                badArgs(id) ??
+                couldNotRun(
+                  id,
+                  `calling ${JSON.stringify(
+                    probeTool.name
+                  )} failed, so there was no task to check: ${errorMessage(
+                    creationResult
+                  )}`
+                )
               );
             }
             if (!createdTaskId) {
+              // A tool error is not "no task": with arguments that fit, the
+              // tool itself failed, which is the server's to answer for.
+              if (isRecord(creationResult) && creationResult.isError === true) {
+                return (
+                  badArgs(id) ??
+                  couldNotRun(
+                    id,
+                    `${JSON.stringify(
+                      probeTool.name
+                    )} returned a tool error instead of a task, so there was nothing to check`,
+                    { tool: probeTool.name, toolError: true }
+                  )
+                );
+              }
+              // The server may decline to make a task; picking a tool that
+              // makes one is the caller's setup, so this costs no point.
               return couldNotRun(
                 id,
                 `${JSON.stringify(
                   probeTool.name
-                )} returned a normal result instead of a task, so there was nothing to check; pass --tool-name (SDK: toolName) with a tool that creates a task, or --tool-args (SDK: toolArguments) that make this one create a task`
+                )} returned a normal result instead of a task, so there was nothing to check; pass --tool-name (SDK: toolName) with a tool that creates a task, or --tool-args (SDK: toolArguments) that make this one create a task`,
+                {
+                  tool: probeTool.name,
+                  ...needsSetupDetails(
+                    "tasksProbe",
+                    noTaskCreatedCopy(probeTool.name)
+                  ),
+                }
               );
             }
             return couldNotRun(
@@ -491,11 +835,35 @@ export class TaskGroupRunner extends TaskOperations {
             );
           };
 
+          if (selected.has(CREATED_TASK_READABLE_ID)) {
+            checks.push(
+              createdTaskReadableResult({
+                wire,
+                toolName: probeTool?.name,
+                creationResult,
+                createdTaskId,
+                read: createdTaskRead,
+                serverConfig: this.config.serverConfig,
+                noTask,
+              })
+            );
+          }
+
           const context = {
             operations: this,
+            legacyCreatedTask:
+              wire === "legacy" &&
+              isRecord(creationResult) &&
+              isRecord(creationResult.task)
+                ? creationResult.task
+                : undefined,
             wire,
             finalTask,
+            inputSnapshots,
+            repeatedInputKeys,
+            changedInputKeys,
             createdTaskId,
+            creationResult,
             noTask,
             selected,
             checks,
@@ -503,35 +871,33 @@ export class TaskGroupRunner extends TaskOperations {
             serverId,
             inputRequiredTask,
             inputLeg,
+            rejectedInputLeg,
+            answeredInputKeys: [...answered],
+            resultLeg,
+            pollError: polled.error,
             received,
             sent,
             rawCreation,
             readiness,
             uncheckedAdvice,
+            passedAdvice,
           };
           this.config.signal?.throwIfAborted();
           await runReadChecks(context);
           this.config.signal?.throwIfAborted();
-          await runMutationChecks(context);
+          // Before the mutation checks: `tasks-cancel-ack-shape` cancels the
+          // task, and a cancelled task no longer shows its input requests.
+          await runInputRequestKeyChecks(context);
           this.config.signal?.throwIfAborted();
-          if (selected.has("tasks-declaration-hygiene")) {
-            const stepStartedAt = Date.now();
-            const violations = findDeclarationViolations(wire, sent);
-            checks.push(
-              violations.length === 0
-                ? passed(
-                    "tasks-declaration-hygiene",
-                    Date.now() - stepStartedAt,
-                    { inspectedRequests: sent.length, wire }
-                  )
-                : failed(
-                    "tasks-declaration-hygiene",
-                    Date.now() - stepStartedAt,
-                    `${violations.length} declaration hygiene violation(s)`,
-                    { violations }
-                  )
-            );
+          if (this.step?.next) {
+            for(const entry of inputAnswers?.log ?? []) if(entry.key) answered.add(entry.key);
+            this.step.next.answered = [...answered];
+            if (isRecord(inputRequiredTask?.inputRequests))
+              this.step.next.inputKeys = Object.keys(inputRequiredTask.inputRequests);
+          } else {
+            await runMutationChecks(context);
           }
+          this.config.signal?.throwIfAborted();
 
           // Which of these the `mcp-tasks` profile scores. A check outside the
           // frozen manifest still ran and still shows its verdict in `checks`,
@@ -559,6 +925,9 @@ export class TaskGroupRunner extends TaskOperations {
           const pickedUnchecked = uncheckedAdvice.filter(
             (entry) => !pickedAdvice || pickedAdvice.includes(entry.id)
           );
+          const pickedPassed = passedAdvice.filter(
+            (entry) => !pickedAdvice || pickedAdvice.includes(entry.id)
+          );
 
           for (const check of checks) {
             if (isTasksToolCheck(check.id))
@@ -572,6 +941,7 @@ export class TaskGroupRunner extends TaskOperations {
           }
           return {
             passed: verdict.outcome === "passed",
+            ...(this.step?.next ? { nextPoll: this.step.next } : {}),
             outcome: verdict.outcome,
             ...(verdict.incompleteReason
               ? { incompleteReason: verdict.incompleteReason }
@@ -584,6 +954,7 @@ export class TaskGroupRunner extends TaskOperations {
             ...(pickedUnchecked.length > 0
               ? { uncheckedAdvice: pickedUnchecked }
               : {}),
+            ...(pickedPassed.length > 0 ? { passedAdvice: pickedPassed } : {}),
             summary:
               pending.length > 0
                 ? `${buildSummary(scored)}, ${pending.length} pending (unscored by profile ${profile.id}@${profile.version})`
@@ -614,6 +985,13 @@ export class TaskGroupRunner extends TaskOperations {
           rpcLogger: captureRpc,
           signal: this.config.signal,
           onRequest: this.requestHeaders.observe,
+          onResponse: this.responseStatuses.observe,
+          ...(inputAnswers
+            ? {
+                beforeConnect: (manager, serverId) =>
+                  manager.setElicitationHandler(serverId, inputAnswers.handler),
+              }
+            : {}),
         }
       );
     } catch (error) {
@@ -622,12 +1000,21 @@ export class TaskGroupRunner extends TaskOperations {
       // could not run — `incomplete`, not `failed`. Each one is reported, so
       // the run names what it was asked rather than one stand-in check.
       const results: MCPTasksCheckResult[] = isAuthorizationRefusal(error)
-        ? [...selected].map((id) =>
-            couldNotRun(
-              id,
-              AUTHORIZATION_REQUIRED_MESSAGE,
-              authorizationRequiredDetails(error)
-            )
+        ? [...selected].map(
+            (id) =>
+              notApplicableOnPinnedVersion(
+                id,
+                this.config.serverConfig,
+                error
+              ) ??
+              couldNotRun(
+                id,
+                AUTHORIZATION_REQUIRED_MESSAGE,
+                loginRequiredDetails(
+                  error,
+                  credentialsFromServerConfig(this.config.serverConfig)
+                )
+              )
           )
         : [...selected].map((id) =>
             failed(

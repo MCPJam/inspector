@@ -3,18 +3,20 @@
 //
 //   node scripts/write-conformance-evidence.mjs --harness codex --target linux-x64 \
 //     --runtime "$RUNNER_TEMP/conformance/runtime/codex" --out "$RUNNER_TEMP/evidence" \
-//     [--pack-version 1.0.1] [--scenarios attended,attended-off]
+//     [--pack-version 1.0.1] [--scenarios attended,attended-off] [--start-retries 1]
 //
 // Written only by a workflow step that runs AFTER the leg's scenarios passed,
 // and uploaded as an artifact. `check-local-harness-release.mjs --evidence`
 // then requires a record for every (harness × pack it may select × advertised
-// target) at this commit's layer digest, and folds them into the attested
-// `runtime-contract.json` a release carries. This replaces the
-// `lifecycleConformanceVersion` stamp that used to be typed in by hand.
+// target) at this commit's layer digest — recorded at this commit, or at an
+// earlier one whose conformance inputs digest is the same — and folds them
+// into the attested `runtime-contract.json` a release carries. This replaces
+// the `lifecycleConformanceVersion` stamp that used to be typed in by hand.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tsImport } from "tsx/esm/api";
+import { computeConformanceInputsDigest } from "./conformance-inputs-digest.mjs";
 import { computeInspectorLayerDigests } from "./inspector-layer-digests.mjs";
 
 export const EVIDENCE_SCHEMA = "mcpjam.local-harness-conformance/1";
@@ -34,6 +36,19 @@ function parseArgs(argv) {
   return args;
 }
 
+/**
+ * How many times the leg ran again because its harness never started
+ * (`conformance/start-failure.ts`). A leg that passed only on a rerun says so
+ * in its record.
+ */
+export function parseStartRetries(value) {
+  if (value === undefined) return 0;
+  if (typeof value !== "string" || !/^(0|[1-9]\d*)$/.test(value)) {
+    throw new Error("--start-retries must be a whole number");
+  }
+  return Number(value);
+}
+
 /** The file name a record is written and uploaded under. */
 export function evidenceFileName({ harnessId, target, treeDigest }) {
   // The FULL digest: two packs merged into one artifact directory (a
@@ -50,6 +65,7 @@ async function main() {
   if (typeof args.runtime !== "string" || typeof args.out !== "string") {
     throw new Error("--runtime and --out are required");
   }
+  const startRetries = parseStartRetries(args["start-retries"]);
   const { computeTreeDigest } = await tsImport("../server/utils/harness/local/tree-digest.ts", {
     parentURL: import.meta.url,
     tsconfig: false,
@@ -78,12 +94,16 @@ async function main() {
     // then pinned by the pack digest alone.
     layerDigest: layers[harnessId] ?? null,
     commit: process.env.GITHUB_SHA ?? null,
+    // Everything else the leg could have loaded. A later commit with the same
+    // digest may present this record as its own (see the release gate).
+    conformanceInputs: computeConformanceInputsDigest(),
     run:
       process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
         ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
         : null,
     scenarios: typeof args.scenarios === "string" ? args.scenarios.split(",").filter(Boolean) : [],
     result: "passed",
+    startRetries,
     recordedAt: new Date().toISOString(),
   };
   await mkdir(resolve(args.out), { recursive: true });

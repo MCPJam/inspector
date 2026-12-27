@@ -1,7 +1,9 @@
+import { SAVED_ACCOUNT_UNAVAILABLE } from "../../utils/oauth-account-sets.js";
+import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
 import { retainedResourceProofSchema, readRetainedResourceSource } from "@/shared/retained-app-resources";
 import { retainedProfileFingerprint, retainedResourceLegGate, readRetainedResourceScope } from "../../utils/harness/forwarding/retained-resources";
 import { historyProvenanceContextFor, verifyToolResult, verifyAppResourceSource } from "../../utils/history-provenance";
-import { appResourcesEnabled, appToolsEnabled } from "@/shared/app-resource-capability";
+import { appResourceListingEnabled, appResourcesEnabled, appToolsEnabled, blocksModelOnlyCalls } from "@/shared/app-resource-capability";
 import { buildMcpAppsWidgetContent, mcpAppsWidgetContentSchema } from "./apps";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -26,7 +28,7 @@ import {
   buildHostConnectionPins,
   hostClientCapabilities,
 } from "../../services/host-connection-pins.js";
-import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
+import { isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import { createNativeRpcLogger } from "../../utils/harness/forwarding/native-rpc-logs.js";
 import { isEnhancedMcpProfile } from "../../utils/harness/harness-connection-profile.js";
@@ -72,7 +74,8 @@ async function authorizeWidgetConnection(c: Context, context: z.infer<typeof req
     const revalidateScope = source ? async () => {
       const current = await readRetainedResourceScope(source.owner, source.digest);
       if (current.binding.owner.userId !== user._id || current.binding.projectId !== source.projectId || current.binding.chatSessionId !== source.chatSessionId) throw new Error("App source changed");
-    } : async () => { await control.widgetScope(); };
+      return current.hostConfig;
+    } : async () => (await control.widgetScope()).hostConfig;
     const retained = source ? await readRetainedResourceScope(source.owner, source.digest) : undefined;
     if (retained && (retained.binding.projectId !== source?.projectId || retained.binding.chatSessionId !== source?.chatSessionId)) throw new Error("App source changed");
     const scope = retained ? {...retained.binding, organizationId: retained.organizationId, hostConfig: retained.hostConfig, expiresAt: retained.expiresAt, turnId: source?.turnId ?? source?.toolCallId ?? ""} : await control.widgetScope();
@@ -118,7 +121,9 @@ async function authorizeWidgetConnection(c: Context, context: z.infer<typeof req
       undefined,
       capabilities,
       {
+        pluginComputerRuntime: !!scope.hostConfig.computer,
         lazyConnect: true,
+        observeFeatures: true,
         ...(input ? { elicitationCallback: input.host.callback } : {}),
         initializePins,
         mcpProtocolVersionsByServerId: pins.mcpProtocolVersionsByServerId,
@@ -130,7 +135,7 @@ async function authorizeWidgetConnection(c: Context, context: z.infer<typeof req
           organizationId: scope.organizationId,
         }),
         ...(owner.connectionId
-          ? { connectionIds: { [owner.serverId]: owner.connectionId }, onlySelectedConnections: true }
+          ? { connectionIdSets: { [owner.serverId]: [owner.connectionId] }, accountSetRefusal: SAVED_ACCOUNT_UNAVAILABLE }
           : {}),
       },
     );
@@ -194,20 +199,47 @@ harnessWidgets.post("/widget", async (c) => {
         const config = authorized.authorizedServerConfigs?.[serverKey];
         if (!config || !("url" in config))
           throw new Error("App connection unavailable");
-        if (input)
+        const checkWidgetTool = async (name: string) => {
+          await revalidateScope();
+          const current = await authorized.manager.listTools(serverKey, undefined, {
+            signal: abort.signal,
+            cacheMode: "bypass",
+          });
+          const tool = current.tools.find((entry) => entry.name === name);
+          const host = await revalidateScope();
+          if (
+            !tool ||
+            !appToolsEnabled(host) ||
+            isWidgetToolBlocked(tool._meta, blocksModelOnlyCalls(host))
+          ) throw new Error("App tool unavailable");
+          abort.signal.throwIfAborted();
+        };
+        if (input) {
+          const gate = createForwardingMrtrGate({
+            control,
+            approval,
+            turnId: scope.turnId,
+            expiresAt: Math.min(scope.expiresAt, Date.now() + 300_000),
+            signal: abort.signal,
+          });
           authorized.manager.setMrtrInputCollector(
             serverKey,
             input.host.collectMrtrForServer(owner.serverId),
             {
-              aroundLeg: createForwardingMrtrGate({
-                control,
-                approval,
-                turnId: scope.turnId,
-                expiresAt: Math.min(scope.expiresAt, Date.now() + 300_000),
-                signal: abort.signal,
+              // The host can change while each continuation awaits approval.
+              aroundLeg: (leg) => gate({
+                ...leg,
+                send: async () => {
+                  if (leg.round > 0 && leg.request.method === "tools/call") {
+                    await checkWidgetTool(z.string().parse(leg.request.params.name));
+                    leg.signal?.throwIfAborted();
+                  }
+                  return leg.send();
+                },
               }),
             },
           );
+        }
         await authorized.manager.connectToServer(serverKey, config, {
           signal: abort.signal,
         });
@@ -223,7 +255,8 @@ harnessWidgets.post("/widget", async (c) => {
         const tool = catalog.tools.find(
           (entry) => entry.name === body.toolName,
         );
-        if (!tool || isVisibleToModelOnly(tool._meta))
+        const blockModelOnlyCalls = blocksModelOnlyCalls(scope.hostConfig);
+        if (!tool || isWidgetToolBlocked(tool._meta, blockModelOnlyCalls))
           throw new Error("App tool unavailable");
         const result = await executeForwardedOperation({
           control,
@@ -245,12 +278,7 @@ harnessWidgets.post("/widget", async (c) => {
                 arguments: z.record(z.string(), z.unknown()),
               })
               .parse(snapshot.params);
-            await revalidateScope();
-            const currentTools = await authorized.manager.listTools(serverKey, undefined, {signal: abort.signal, cacheMode: "bypass"});
-            const currentTool = currentTools.tools.find(entry => entry.name === params.name);
-            if (!currentTool || isVisibleToModelOnly(currentTool._meta)) throw new Error("App tool unavailable");
-            await revalidateScope();
-            abort.signal.throwIfAborted();
+            await checkWidgetTool(params.name);
             const result = await authorized.manager.executeTool(
               serverKey,
               params.name,
@@ -355,13 +383,16 @@ harnessWidgets.post("/widget-resources", async c => {
     connection = await authorizeWidgetConnection(c, body.context);
     if (connection instanceof Response) return connection;
     const { owner, authorized, input, scope, revalidateScope, resourceOnly, serverKey } = connection;
-    if (body.operation.method !== "widget/content" && !appResourcesEnabled(scope.hostConfig)) throw new Error("App resources unavailable");
+    const allowsResource = body.operation.method === "resources/list"
+      ? appResourceListingEnabled
+      : appResourcesEnabled;
+    if (body.operation.method !== "widget/content" && !allowsResource(scope.hostConfig)) throw new Error("App resources unavailable");
     const signal = c.req.raw.signal;
     const config = authorized.authorizedServerConfigs?.[serverKey];
     if (!config || !("url" in config)) throw new Error("App connection unavailable");
     if (input) authorized.manager.setMrtrInputCollector(serverKey, input.host.collectMrtrForServer(owner.serverId), {
       // Resource reads have parent authority but no dispatched tool frame.
-      aroundLeg: retainedResourceLegGate(revalidateScope, signal),
+      aroundLeg: retainedResourceLegGate(async () => { await revalidateScope(); }, signal),
     });
     await authorized.manager.connectToServer(serverKey, config, { signal });
     if (resourceOnly ? !("claim" in body.context) || retainedProfileFingerprint(authorized.manager, serverKey) !== readRetainedResourceSource(body.context.claim.output)?.profile : !isEnhancedMcpProfile(authorized.manager, serverKey, !!input)) throw new Error("App connection no longer matches its producing profile");
@@ -378,6 +409,13 @@ harnessWidgets.post("/widget-resources", async c => {
           : await authorized.manager.listResourceTemplates(serverKey, operation.cursor !== undefined ? { cursor: operation.cursor } : undefined, { signal, cacheMode: "bypass" });
     await revalidateScope();
     signal.throwIfAborted();
+    if (operation.method === "widget/content" && "html" in result && typeof result.html === "string") {
+      return c.json({ ...result, sourceReceipt: await sandboxSourceReceipt(c, {
+        serverId: owner.serverId,
+        resourceUri: operation.request.template || operation.request.resourceUri,
+        toolCallId: operation.request.toolId,
+      }, result.html, "csp" in result ? result.csp : undefined, scope.projectId) });
+    }
     return c.json(result);
 
   } catch (error) {

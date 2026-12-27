@@ -23,7 +23,11 @@ function normalizeCheckIds(
     return undefined;
   }
 
-  const normalized = Array.from(new Set(checkIds));
+  const selected = new Set(checkIds);
+  if (selected.has("ui-tools-present")) {
+    console.warn("Skipping retired Apps check ui-tools-present. UI tool counts are available in discovery.");
+  }
+  const normalized = Array.from(selected).filter((id) => id !== "ui-tools-present");
   for (const checkId of normalized) {
     if (!MCP_APPS_CHECK_IDS.includes(checkId)) {
       throw new Error(`Unknown MCP Apps conformance check id: ${checkId}`);
@@ -31,6 +35,35 @@ function normalizeCheckIds(
   }
 
   return normalized;
+}
+
+/**
+ * The operator's safe-to-call tools. A blank name or arguments that are not
+ * an object are refused, not dropped: a fixture that vanished would turn its
+ * check into a skip that reads as "the server has nothing to test".
+ */
+function normalizeFixtures(
+  fixtures: MCPAppsConformanceConfig["fixtures"],
+): NormalizedMCPAppsConformanceConfig["fixtures"] {
+  const toolCalls = (fixtures?.toolCalls ?? []).map((entry, index) => {
+    const toolName =
+      typeof entry?.toolName === "string" ? entry.toolName.trim() : "";
+    if (!toolName) {
+      throw new Error(
+        `MCP Apps conformance fixtures.toolCalls[${index}] requires a non-empty toolName`,
+      );
+    }
+    if (entry.arguments !== undefined && !isPlainObject(entry.arguments)) {
+      throw new Error(
+        `MCP Apps conformance fixtures.toolCalls[${index}].arguments must be an object`,
+      );
+    }
+    return {
+      toolName,
+      ...(entry.arguments ? { arguments: entry.arguments } : {}),
+    };
+  });
+  return { toolCalls };
 }
 
 function deriveTarget(config: MCPServerConfig): string {
@@ -82,7 +115,15 @@ function ensureUiCapability(config: MCPServerConfig): MCPServerConfig {
 export function normalizeMCPAppsConformanceConfig(
   config: MCPAppsConformanceConfig,
 ): NormalizedMCPAppsConformanceConfig {
-  const { checkIds, signal, ...serverConfig } = config;
+  // The usage-ping flag is the runner's, not the client's: keep it out of
+  // the server config every connection is built from.
+  const {
+    checkIds,
+    fixtures,
+    signal,
+    __suppressTelemetry: _suppressTelemetry,
+    ...serverConfig
+  } = config;
   const normalizedServerConfig = ensureUiCapability(
     serverConfig as MCPServerConfig
   );
@@ -98,5 +139,6 @@ export function normalizeMCPAppsConformanceConfig(
     target,
     timeout: normalizedServerConfig.timeout ?? 30_000,
     checkIds: normalizeCheckIds(checkIds),
+    fixtures: normalizeFixtures(fixtures),
   };
 }

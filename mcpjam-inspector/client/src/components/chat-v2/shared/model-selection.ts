@@ -1,3 +1,5 @@
+import { isClaudeWebModelId } from "@/shared/claude-web-models";
+import { isRuntimeAccountModel } from "@/shared/model-provider";
 /**
  * Picker row → saved {@link ModelSelection}.
  *
@@ -88,7 +90,8 @@ export function providerKeyForModelDefinition(model: ModelDefinition): string {
  * and again under an org OpenRouter connection (or two org connections), and
  * a picker keyed by id checks, highlights and toggles both rows as one. The
  * source and connection part keeps them apart. `source` is `hosted` for
- * MCPJam rows, `org` for rows stamped with an org provider, else `local`;
+ * MCPJam rows, `org` for rows stamped with an org provider, `account` for a
+ * Claude web row, else `local`;
  * the connection is the org provider row id when the stamp carries one, else
  * the provider key (`custom:<slug>` for custom providers).
  */
@@ -97,7 +100,9 @@ export function modelRowKey(model: ModelDefinition): string {
     ? "hosted"
     : model.orgProvider
       ? "org"
-      : "local";
+      : isClaudeWebModelId(String(model.id))
+        ? "account"
+        : "local";
   const connection =
     model.orgProvider?.id?.trim() || providerKeyForModelDefinition(model);
   return `${source}:${connection}:${String(model.id)}`;
@@ -112,6 +117,16 @@ export function canonicalSelectionModelId(
 ): string | null {
   let raw = String(model.id ?? "").trim();
   if (!raw) return null;
+  const provider = String(model.provider ?? "").toLowerCase();
+  // Before the `provider/` rule: a gateway's own model name may contain `/`
+  // (`custom:litellm:anthropic/claude-haiku-4-5`), which names no vendor.
+  if (provider === "custom" && !isHostedRow(model)) {
+    const name = model.customProviderName;
+    if (!name) return null;
+    const prefix = `custom:${name}:`;
+    const native = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+    return native ? `custom:${name.toLowerCase()}/${native}` : null;
+  }
   if (isHostedRow(model)) {
     raw = getCanonicalModelId(raw, String(model.provider));
   }
@@ -120,14 +135,6 @@ export function canonicalSelectionModelId(
     return `${canonicalPrefix(raw.slice(0, slash))}${raw.slice(slash)}`;
   }
   if (isHostedRow(model)) return null;
-  const provider = String(model.provider ?? "").toLowerCase();
-  if (provider === "custom") {
-    const name = model.customProviderName;
-    if (!name) return null;
-    const prefix = `custom:${name}:`;
-    const native = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
-    return native ? `custom:${name.toLowerCase()}/${native}` : null;
-  }
   if (provider === "ollama") return `ollama/${raw}`;
   return canonicalModelIdForNative(provider, raw);
 }
@@ -190,7 +197,16 @@ export function modelSelectionFromDefinition(
   purpose: ModelSelectionPurpose,
 ): ModelSelection | null {
   const modelId = canonicalSelectionModelId(model);
-  if (!modelId) return null;
+  if (!modelId || isRuntimeAccountModel(modelId)) return null;
+  // claude.ai's own model, on the project's web account: no connection, and
+  // no other account could stand in for it.
+  if (isClaudeWebModelId(modelId)) {
+    return {
+      modelId,
+      source: "account",
+      fallback: { provider: "none", model: "none" },
+    };
+  }
   const fallback = defaultFallbackForPurpose(purpose);
 
   let candidate: ModelSelection;

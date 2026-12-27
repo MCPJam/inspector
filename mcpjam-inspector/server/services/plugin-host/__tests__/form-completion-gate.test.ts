@@ -38,6 +38,7 @@ import {
   type PluginInvocationPorts,
   type ResolvedInvocationContext,
 } from "../invocation.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 const schema = (name: string) => ({
   type: "object",
@@ -47,14 +48,6 @@ const schema = (name: string) => ({
 const legacyRequest = (name: string) => ({
   params: { mode: "form", message: `Choose ${name}`, requestedSchema: schema(name) },
 });
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 describe("legacy openai/elicitation/create gate", () => {
   function legacy() {
     const forms = createOwnedPluginLegacyForms({
@@ -195,10 +188,12 @@ describe("modern MRTR gate", () => {
       getInitializationInfo: () => ({ protocolVersion: "2026-07-28" }),
       getServerConfig: () => ({ url: "https://disposable.invalid" }),
     }) as never;
-  const service = (current = manager()) =>
+  const service = (current = manager(), getAuthorization?: () => Promise<string>) =>
     createOwnedPluginMrtr({
+      identity: { actorId: "actor", projectId: "project", workspaceId: "workspace", subject: "subject" },
       c: {} as never,
       bearer: "disposable",
+      getAuthorization,
       projectId: "project",
       serverId: "server",
       sourceBinding: { hostId: "host", hostRevision: "host-revision" },
@@ -223,7 +218,7 @@ describe("modern MRTR gate", () => {
       parent: { kind: "mrtr", id: "continuation", round, inputRequestKey: key },
       requestedSchema: schema(key),
       expiresAt: Date.now() + 60_000,
-    });
+    }, "subject");
   const answer = (round: number, key: string, response: unknown) =>
     seams.resume.mockImplementationOnce(async (options) => {
       const prepared = await options.prepareLeg(
@@ -239,7 +234,7 @@ describe("modern MRTR gate", () => {
         },
         { [key]: response },
       );
-      prepared.commit();
+      await prepared.commit();
       return round === 1
         ? {
             outcome: "input_required",
@@ -285,6 +280,20 @@ describe("modern MRTR gate", () => {
     await expect(resume(2)).resolves.toEqual({
       content: [{ type: "text", text: "done" }],
     });
+  });
+
+  it("resolves authorization for the new continuation leg and refuses before dispatch when revoked", async () => {
+    bindRound(2, "size");
+    answer(2, "size", { action: "accept", content: { size: "M5" } });
+    const getAuthorization = vi.fn(async () => "renewed-token");
+    await expect(service(manager(), getAuthorization).resume(authorization, "operation", { name: "tool" },
+      { continuationId: "continuation", round: 2, responsesBlobId: "r2" }, new AbortController().signal)).resolves.toMatchObject({ content: [{ text: "done" }] });
+    expect(seams.resume.mock.calls[0][0].bearer).toBe("renewed-token");
+    seams.resume.mockClear();
+    getAuthorization.mockRejectedValueOnce(new Error("Authorization revoked"));
+    await expect(service(manager(), getAuthorization).resume(authorization, "operation", { name: "tool" },
+      { continuationId: "continuation", round: 2, responsesBlobId: "r2" }, new AbortController().signal)).rejects.toThrow("Authorization revoked");
+    expect(seams.resume).not.toHaveBeenCalled();
   });
 
   it("refuses an accept that does not satisfy the schema before the wire", async () => {

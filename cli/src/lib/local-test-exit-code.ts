@@ -3,6 +3,7 @@ import type {
   SuiteFileRunErrorCategory,
   SuiteFileRunResult,
 } from "@mcpjam/sdk";
+import { recordCommandOutcome } from "./command-outcome.js";
 import { worstOf } from "./eval-run-exit-code.js";
 
 /**
@@ -17,7 +18,8 @@ import { worstOf } from "./eval-run-exit-code.js";
  *   | 3    | Missing or rejected model/platform credentials, including a        |
  *   |      | credential rejected during execution                               |
  *   | 4    | Setup, connect, catalog, binding, interpolation or billing failure,|
- *   |      | or an artifact that could not be written                           |
+ *   |      | an artifact that could not be written, or an explicit `--upload`   |
+ *   |      | that did not upload                                                |
  *   | 5    | Inconclusive, aborted, integrity/capture failure, or no complete   |
  *   |      | valid verdict                                                      |
  *
@@ -74,7 +76,10 @@ export function localTestExitCodeForError(
  */
 export function localTestExitCodeForResult(
   result: Pick<SuiteFileRunResult, "verdict" | "issues">,
-  observed: { artifactWriteFailed?: boolean } = {}
+  observed: {
+    artifactWriteFailed?: boolean;
+    explicitUploadFailed?: boolean;
+  } = {}
 ): number {
   const codes: number[] = [];
   switch (result.verdict) {
@@ -101,5 +106,25 @@ export function localTestExitCodeForResult(
     // Observer and cleanup issues are reported, never a changed outcome.
   }
   if (observed.artifactWriteFailed) codes.push(LOCAL_TEST_EXIT.setup);
+  if (observed.explicitUploadFailed) codes.push(LOCAL_TEST_EXIT.setup);
   return worstOf(codes);
+}
+
+/**
+ * Telemetry for a finished local run. Only a failed verdict is a check
+ * result; credential, setup and not-established exits are errors, even when
+ * the verdict passed (a report that could not be written, for example).
+ */
+export function recordLocalTestOutcome(exitCode: number): void {
+  if (exitCode === LOCAL_TEST_EXIT.passed || exitCode === LOCAL_TEST_EXIT.failed) {
+    return;
+  }
+  recordCommandOutcome(
+    "error",
+    exitCode === LOCAL_TEST_EXIT.credentials
+      ? "AUTH_FAILED"
+      : exitCode === LOCAL_TEST_EXIT.usage
+        ? "USAGE_ERROR"
+        : undefined,
+  );
 }

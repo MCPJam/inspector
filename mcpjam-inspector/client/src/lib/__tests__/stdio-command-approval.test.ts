@@ -12,6 +12,7 @@ vi.mock("@/lib/session-token", () => ({
 import {
   askStdioCommandApprovalForChatError,
   obtainStdioCommandApproval,
+  reviewStdioCommandApproval,
   readStdioCommandApprovalTerms,
   useStdioCommandApprovalStore,
 } from "../stdio-command-approval";
@@ -301,4 +302,47 @@ describe("askStdioCommandApprovalForChatError", () => {
     await asked;
     expect(toastMock.error).toHaveBeenCalledWith("disk full");
   });
+});
+
+describe("review skipped plugin command", () => {
+  beforeEach(() => { authFetchMock.mockReset(); toastMock.success.mockClear(); toastMock.error.mockClear(); });
+  it("fetches fresh terms and cancellation neither approves, connects nor replays", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(REFUSAL));
+    const answer = answerNextPrompt(false);
+    await reviewStdioCommandApproval("proj-1", "srv-1", "Files");
+    expect(await answer).toEqual(TERMS);
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    expect(authFetchMock.mock.calls[0][0]).toBe("/api/mcp/servers/command-approval");
+    expect(toastMock.success).not.toHaveBeenCalled();
+  });
+  it("approval uses reviewed fingerprint but never retries the original operation", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(REFUSAL)).mockResolvedValueOnce(jsonResponse({ success: true }));
+    const answer = answerNextPrompt(true);
+    await reviewStdioCommandApproval("proj-1", "srv-1", "Files");
+    await answer;
+    expect(authFetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/mcp/servers/command-approval", "/api/mcp/servers/approve-command",
+    ]);
+    expect(JSON.parse(authFetchMock.mock.calls[1][1].body).fingerprint).toBe(TERMS.fingerprint);
+  });
+  it("tells Apps to rediscover only after the shown command is approved", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(REFUSAL));
+    let answer = answerNextPrompt(false);
+    expect(await reviewStdioCommandApproval("proj-1", "srv-1", "Files", "apps")).toBe(false);
+    await answer;
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    authFetchMock.mockResolvedValueOnce(jsonResponse(REFUSAL)).mockResolvedValueOnce(jsonResponse({ success: true }));
+    answer = answerNextPrompt(true);
+    expect(await reviewStdioCommandApproval("proj-1", "srv-1", "Files", "apps")).toBe(true);
+    await answer;
+    expect(JSON.parse(authFetchMock.mock.calls[2][1].body).fingerprint).toBe(TERMS.fingerprint);
+    expect(toastMock.success).not.toHaveBeenCalled();
+  });
+  it("does not approve another server's returned command", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(REFUSAL));
+    expect(await reviewStdioCommandApproval("proj-1", "different", "Files", "apps")).toBe(false);
+    expect(useStdioCommandApprovalStore.getState().queue).toEqual([]);
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+  });
+
 });

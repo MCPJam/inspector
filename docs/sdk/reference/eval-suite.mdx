@@ -37,7 +37,7 @@ new EvalSuite(options?: EvalSuiteConfig)
 </Note>
 
 <Note>
-When an API key is available — via `mcpjam.apiKey` or the `MCPJAM_API_KEY` environment variable — all test results are consolidated into a single run and saved to MCPJam after the suite completes. Individual `EvalTest` auto-saves are suppressed to avoid duplicate uploads. Set `mcpjam.enabled: false` to disable.
+When an API key is available, via `mcpjam.apiKey` or the `MCPJAM_API_KEY` environment variable, all test results are consolidated into a single run and saved to MCPJam after the suite completes. Individual `EvalTest` auto-saves are suppressed to avoid duplicate uploads. Set `mcpjam.enabled: false` to disable.
 </Note>
 
 ### Example
@@ -106,15 +106,16 @@ Later edits, renames, and deletion do not change previously saved results.
 Set `mcpjam.enabled: false` to run without uploading results.
 
 `runWithClient` uses MCPJam inference for Anthropic Claude and OpenAI GPT-5 models, billed to
-that project. It requires a backend that returns saved client versions. The
-optional `baseUrl` is the MCPJam app origin for a custom deployment.
+that project. The optional `baseUrl` is the MCPJam app origin for a custom deployment.
 
 Your code owns server connections, credentials, and MCP connection settings;
 the client's saved server IDs and connection overrides are not applied to those
-connections. The first release does not launch cloud computers, browsers, saved
-skills, built-in tools, progressive tool discovery, or interactive approvals.
-Clients requiring these features fail before tests execute. Existing
-`run(executor)` calls keep their current behavior.
+connections. A client that needs built-in tools, interactive approvals, or
+other hosted resources fails before tests execute. Existing `run(executor)` calls keep their
+current behavior.
+
+The client's **Progressive tools** setting applies as it does in hosted runs. See
+[progressive tool discovery](/sdk/reference/host-runner#progressive-tool-discovery).
 
 #### Several clients at once
 
@@ -144,10 +145,8 @@ result.failures; // clients whose setup or run threw
   `"<client> / <test>"`.
 - `mcpjam.externalRunId` becomes a prefix: each client's run is
   `<id>:<client>`, so a retry lands on the same runs.
-- An MCPJam backend that predates run groups stores the runs without grouping
-  them.
 
-A single string keeps today's single-client result: no `clients`, `failures` or `runGroupId`, and setup errors throw as before.
+A single string returns a single-client result: no `clients`, `failures` or `runGroupId`, and setup errors throw.
 
 ### add()
 
@@ -171,7 +170,7 @@ suite.add(new EvalTest({
   name: "addition",
   test: async (agent) => {
     const r = await agent.run("Add 2 and 3");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 }));
 
@@ -210,6 +209,7 @@ run(executor: HostExecutor, options: EvalTestRunOptions): Promise<EvalSuiteResul
 | `concurrency` | `number` | No | `5` | Parallel runs per test |
 | `retries` | `number` | No | `0` | Retry failed tests |
 | `timeoutMs` | `number` | No | `30000` | Timeout per test (ms) |
+| `onEvent` | `(event: EvalRunEvent) => void \| Promise<void>` | No | - | Ordered streaming observer for `run()` and `runWithClient()` emitting `runStart`, `caseStart`, `iterationStart`, `executionFinish`, `iterationFinish`, `caseFinish`, and `runFinish`. Callback failures are recorded on `observerErrors` without changing results, and callbacks drain for up to 10 seconds at run end. Python SDK: `on_event` (`mcpjam.eval_run_events`). |
 | `onProgress` | `ProgressCallback` | No | - | Progress callback (tracks total across all tests) |
 | `onFailure` | `(report: string) => void` | No | - | Called per test with a failure report if any iterations fail |
 | `mcpjam` | [`MCPJamReportingConfig`](/sdk/reference/eval-reporting) | No | - | Override suite-level MCPJam config |
@@ -225,6 +225,7 @@ run(executor: HostExecutor, options: EvalTestRunOptions): Promise<EvalSuiteResul
 | `aggregate.accuracy` | `number` | Overall accuracy (0.0 - 1.0) |
 | `aggregate.tokenUsage` | `{ total, perTest[] }` | Token usage |
 | `aggregate.latency` | `{ e2e, llm, mcp }` | Latency stats with p50/p95 |
+| `observerErrors` | `EvalObserverError[]` | Set whenever `onEvent` is supplied (empty array if none fail); records callbacks that throw, reject, or time out during the 10-second end-of-run drain |
 
 #### Example
 
@@ -363,7 +364,7 @@ precision(): number
 ```
 
 <Warning>
-  **Changed in 3.0.** These returned `accuracy()` — the suite's pass rate —
+  **Changed in 3.0.** These returned `accuracy()`, the suite's pass rate,
   under all three names. They now aggregate real tool-call counts and **throw**
   when no test in the suite declared `expectedToolCalls`. Tests without
   expectations are skipped in the aggregate rather than counted as perfect. See
@@ -396,7 +397,7 @@ unexpectedToolCallRate(): number
 ### falsePositiveRate()
 
 <Warning>
-  **Deprecated in 3.0** — use [`unexpectedToolCallRate()`](#unexpectedtoolcallrate).
+  **Deprecated in 3.0**: use [`unexpectedToolCallRate()`](#unexpectedtoolcallrate).
   It returned `failures / iterations`, which is the failure rate. Suites with no
   `expectedToolCalls` still get that legacy value; suites with expectations now
   delegate to `unexpectedToolCallRate()`.
@@ -440,7 +441,7 @@ async function main() {
   const manager = new MCPClientManager({
     everything: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
     },
   });
   await manager.connectToServer("everything");
@@ -462,9 +463,9 @@ async function main() {
   });
 
   suite.add(new EvalTest({
-    id: "c_add",
-    name: "add",
-    test: async (a) => (await a.run("Add 2+3")).hasToolCall("add"),
+    id: "c_get_sum",
+    name: "get-sum",
+    test: async (a) => (await a.run("Add 2+3")).hasToolCall("get-sum"),
   }));
 
   suite.add(new EvalTest({
@@ -474,9 +475,12 @@ async function main() {
   }));
 
   suite.add(new EvalTest({
-    id: "c_longrunningoperation",
-    name: "longRunningOperation",
-    test: async (a) => (await a.run("Run a long operation")).hasToolCall("longRunningOperation"),
+    id: "c_trigger_long_running_operation",
+    name: "trigger-long-running-operation",
+    test: async (a) =>
+      (await a.run("Run a long operation")).hasToolCall(
+        "trigger-long-running-operation",
+      ),
   }));
 
   // Run
@@ -537,8 +541,8 @@ console.log("✅ All quality gates passed");
 
 ### CI gate on per-case pass rates
 
-A per-test threshold asks the OTHER question — the one a hosted suite's
-**per-case pass rate** asks — and the two do not agree. Nine of ten tests
+A per-test threshold asks the OTHER question, the one a hosted suite's
+**per-case pass rate** asks, and the two do not agree. Nine of ten tests
 always passing and one always failing gives a suite accuracy of 0.9, which
 clears the gate above, while the tenth test's own rate is 0. Gate on whichever
 question you actually mean; a fraction is not a percentage of the other one.

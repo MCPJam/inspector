@@ -41,6 +41,7 @@ describe("forceRefreshHostedOAuthAccessToken", () => {
       expect(init?.headers).toEqual({
         "Content-Type": "application/json",
         Authorization: "Bearer bearer-token",
+        "x-mcpjam-delivery-contract": "2",
       });
       expect(JSON.parse(init?.body)).toEqual({
         projectId: "project-1",
@@ -136,6 +137,46 @@ describe("forceRefreshHostedOAuthAccessToken", () => {
     });
     expect(error.details.oauthRequired).toBeUndefined();
   });
+
+  it.each([
+    ["message", "credentialExportPolicy", "Export policy is deny."],
+    ["message", "hostedOnlyAccount", "This account is for hosted runs only."],
+    // A hosted-only refusal keeps the backend's sentence in either field.
+    ["error", "hostedOnlyAccount", "This account is for hosted runs only."],
+    ["error", "credentialExportPolicy", "OAuth refresh failed (403)"],
+  ])(
+    "shows the backend's sentence from `%s` for a %s refusal",
+    async (field, policy, expected) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json(
+            {
+              success: false,
+              code: "export_denied",
+              exportDenied: true,
+              policy,
+              [field]:
+                policy === "hostedOnlyAccount"
+                  ? "This account is for hosted runs only."
+                  : "Export policy is deny.",
+            },
+            { status: 403 },
+          ),
+        ),
+      );
+      const error = await forceRefreshHostedOAuthAccessToken(
+        "bearer-token",
+        "project-1",
+        "server-1",
+      ).catch((caught) => caught);
+      expect(error).toMatchObject({
+        status: 403,
+        message: expected,
+        details: { exportDenied: true, policy },
+      });
+    },
+  );
 
   it("forwards the server's refusal on refresh_token_invalid", async () => {
     vi.stubGlobal(
@@ -711,6 +752,66 @@ describe("private authorization server fallback", () => {
     expect(importBody.tokens.access_token).toBe("locally-refreshed-token");
   });
 
+  it("scrubs the refresh material and reports the account it refreshed", async () => {
+    localRefreshMock.mockResolvedValue({
+      access_token: "locally-refreshed-token",
+      refresh_token: "rotated-refresh-token-0001",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: any) =>
+        String(input).endsWith("/web/oauth/force-refresh")
+          ? privateAuthServer409({
+              refresh: { ...REFRESH_MATERIAL, connectionId: "cred-1" },
+            })
+          : new Response(JSON.stringify({ success: true }), { status: 200 }),
+      ),
+    );
+    const delivered: unknown[] = [];
+    await refreshHostedOAuthAccessTokenWithLocalFallback(
+      "bearer-token",
+      "project-1",
+      "server-1",
+      { onDelivered: (facts) => delivered.push(facts) },
+    );
+    expect(delivered).toEqual([
+      { credentialId: "cred-1", boundOrigins: ["http://localhost:8001"] },
+    ]);
+    const { scrubDeliveredSecrets } = await import(
+      "../../../shared/delivered-secret-registry.js"
+    );
+    expect(
+      scrubDeliveredSecrets("stored-refresh-token rotated-refresh-token-0001"),
+    ).not.toMatch(/stored-refresh-token|rotated-refresh-token/);
+  });
+
+  it("refuses a locally refreshed token for a server that moved", async () => {
+    localRefreshMock.mockResolvedValue({ access_token: "locally-refreshed-token" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: any) =>
+        String(input).endsWith("/web/oauth/force-refresh")
+          ? privateAuthServer409({
+              refresh: { ...REFRESH_MATERIAL, connectionId: "cred-1" },
+            })
+          : new Response(JSON.stringify({ success: true }), { status: 200 }),
+      ),
+    );
+    const onDelivered = vi.fn();
+    await expect(
+      refreshHostedOAuthAccessTokenWithLocalFallback(
+        "bearer-token",
+        "project-1",
+        "server-1",
+        { onDelivered, targetOrigin: "http://localhost:8002" },
+      ),
+    ).rejects.toMatchObject({
+      status: 401,
+      message: expect.stringContaining("now points at another address"),
+    });
+    expect(onDelivered).not.toHaveBeenCalled();
+  });
+
   it("keeps the existing refresh token when the authorization server omits one", async () => {
     // RFC 6749 §6: omitting refresh_token means "keep the one you have".
     // Storing the raw response would drop it, and the NEXT expiry would fail
@@ -781,6 +882,145 @@ describe("private authorization server fallback", () => {
         "server-1"
       )
     ).resolves.toBe("locally-refreshed");
+  });
+
+  it("retries once against the current credential when import-tokens returns 409 CONFLICT", async () => {
+    localRefreshMock
+      .mockResolvedValueOnce({
+        access_token: "stale-access",
+        refresh_token: "stale-refresh",
+      })
+      .mockResolvedValueOnce({
+        access_token: "fresh-access",
+        refresh_token: "fresh-refresh",
+      });
+    let forceRefreshCalls = 0;
+    let importCalls = 0;
+    const fetchMock = vi.fn(async (input: any) => {
+      if (String(input).endsWith("/web/oauth/force-refresh")) {
+        forceRefreshCalls += 1;
+        return privateAuthServer409({
+          refresh:
+            forceRefreshCalls === 1
+              ? {
+                  ...REFRESH_MATERIAL,
+                  connectionId: "cred-1",
+                  expectedVaultObjectId: "vault-1",
+                }
+              : {
+                  ...REFRESH_MATERIAL,
+                  connectionId: "cred-1",
+                  expectedVaultObjectId: "vault-2",
+                  refreshToken: "winner-refresh",
+                },
+        });
+      }
+      importCalls += 1;
+      if (importCalls === 1) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            code: "CONFLICT",
+            error: "Credential generation changed",
+          }),
+          { status: 409, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ success: true, vaultObjectId: "vault-3" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      refreshHostedOAuthAccessTokenWithLocalFallback(
+        "bearer-token",
+        "project-1",
+        "server-1"
+      )
+    ).resolves.toBe("fresh-access");
+
+    expect(localRefreshMock).toHaveBeenCalledTimes(2);
+    expect(localRefreshMock.mock.calls[1][0]).toMatchObject({
+      expectedVaultObjectId: "vault-2",
+      refreshToken: "winner-refresh",
+    });
+    const importBodies = fetchMock.mock.calls
+      .filter(([input]) => String(input).endsWith("/web/oauth/import-tokens"))
+      .map(([, init]) => JSON.parse((init as any).body));
+    expect(importBodies).toHaveLength(2);
+    expect(importBodies[0].expectedVaultObjectId).toBe("vault-1");
+    expect(importBodies[1].expectedVaultObjectId).toBe("vault-2");
+  });
+
+  it("fails instead of looping when import-tokens returns 409 CONFLICT twice", async () => {
+    localRefreshMock.mockResolvedValue({
+      access_token: "stale-access",
+      refresh_token: "stale-refresh",
+    });
+    const fetchMock = vi.fn(async (input: any) =>
+      String(input).endsWith("/web/oauth/force-refresh")
+        ? privateAuthServer409({
+            refresh: {
+              ...REFRESH_MATERIAL,
+              connectionId: "cred-1",
+              expectedVaultObjectId: "vault-1",
+            },
+          })
+        : new Response(
+            JSON.stringify({
+              success: false,
+              code: "CONFLICT",
+              error: "Credential generation changed",
+            }),
+            { status: 409, headers: { "Content-Type": "application/json" } }
+          )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      refreshHostedOAuthAccessTokenWithLocalFallback(
+        "bearer-token",
+        "project-1",
+        "server-1"
+      )
+    ).rejects.toThrow("import-tokens responded 409");
+    expect(localRefreshMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry non-409 import-tokens failures when expectedVaultObjectId is set", async () => {
+    localRefreshMock.mockResolvedValue({
+      access_token: "locally-refreshed",
+      refresh_token: "rotated-refresh",
+    });
+    const fetchMock = vi.fn(async (input: any) =>
+      String(input).endsWith("/web/oauth/force-refresh")
+        ? privateAuthServer409({
+            refresh: {
+              ...REFRESH_MATERIAL,
+              connectionId: "cred-1",
+              expectedVaultObjectId: "vault-1",
+            },
+          })
+        : new Response(
+            JSON.stringify({
+              success: false,
+              error: "Internal server error",
+            }),
+            { status: 500, headers: { "Content-Type": "application/json" } }
+          )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      refreshHostedOAuthAccessTokenWithLocalFallback(
+        "bearer-token",
+        "project-1",
+        "server-1"
+      )
+    ).rejects.toThrow("import-tokens responded 500");
+    expect(localRefreshMock).toHaveBeenCalledTimes(1);
   });
 
   it("maps an invalid_grant from the authorization server onto the reconnect prompt", async () => {
@@ -1254,5 +1494,112 @@ describe("private authorization server fallback", () => {
     await expect(
       local({ serverId: "server-1", error: new Error("HTTP 401") })
     ).resolves.toEqual({ accessToken: "locally-refreshed" });
+  });
+});
+
+describe("a refreshed token's account and origins", () => {
+  beforeEach(() => {
+    process.env.CONVEX_HTTP_URL = "https://example.convex.site";
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_CONVEX_HTTP_URL === undefined) {
+      delete process.env.CONVEX_HTTP_URL;
+    } else {
+      process.env.CONVEX_HTTP_URL = ORIGINAL_CONVEX_HTTP_URL;
+    }
+    vi.unstubAllGlobals();
+  });
+
+  const answer = (extra: Record<string, unknown>) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ success: true, accessToken: "next-token", ...extra }),
+      ),
+    );
+
+  it("reports which account and origins the backend refreshed", async () => {
+    answer({
+      credentialId: "cred-1",
+      boundOrigins: ["https://mcp.example.test"],
+    });
+    const delivered: unknown[] = [];
+    await forceRefreshHostedOAuthAccessToken("bearer", "project-1", "server-1", {
+      onDelivered: (facts) => delivered.push(facts),
+    });
+    expect(delivered).toEqual([
+      { credentialId: "cred-1", boundOrigins: ["https://mcp.example.test"] },
+    ]);
+  });
+
+  it("refuses a token the backend bound to another origin than the caller's", async () => {
+    answer({ credentialId: "cred-1", boundOrigins: ["https://moved.example.test"] });
+    const onDelivered = vi.fn();
+    await expect(
+      forceRefreshHostedOAuthAccessToken("bearer", "project-1", "server-1", {
+        serverName: "Lab server",
+        targetOrigin: "https://mcp.example.test",
+        onDelivered,
+      }),
+    ).rejects.toMatchObject({
+      status: 401,
+      message: expect.stringContaining('"Lab server" now points at another address'),
+      details: expect.objectContaining({ oauthRequired: true }),
+    });
+    expect(onDelivered).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token tied to no account or origin when the caller sends it somewhere", async () => {
+    answer({});
+    await expect(
+      forceRefreshHostedOAuthAccessToken("bearer", "project-1", "server-1", {
+        targetOrigin: "https://mcp.example.test",
+      }),
+    ).rejects.toMatchObject({
+      status: 401,
+      message: expect.stringContaining("could not confirm which address"),
+    });
+    // A refresh pinned to an account is tied to it by the account.
+    await expect(
+      forceRefreshHostedOAuthAccessToken("bearer", "project-1", "server-1", {
+        connectionId: "cred-1",
+        targetOrigin: "https://mcp.example.test",
+      }),
+    ).resolves.toBe("next-token");
+  });
+
+  const handler = () =>
+    buildHostedOAuthUnauthorizedHandler({
+      bearerToken: "bearer",
+      projectId: "project-1",
+      serverId: "server-1",
+      serverName: "Lab server",
+      connectionId: "cred-1",
+      targetOrigin: "https://mcp.example.test",
+    });
+
+  it("refuses a refreshed token bound to another origin after a move", async () => {
+    answer({ boundOrigins: ["https://moved.example.test"] });
+    await expect(
+      handler()({ serverId: "server-1", error: new Error("HTTP 401") }),
+    ).rejects.toMatchObject({
+      status: 401,
+      message: expect.stringContaining("now points at another address"),
+    });
+  });
+
+  it("returns a refreshed token bound to the connection's own origin", async () => {
+    answer({ boundOrigins: ["https://mcp.example.test"] });
+    await expect(
+      handler()({ serverId: "server-1", error: new Error("HTTP 401") }),
+    ).resolves.toEqual({ accessToken: "next-token" });
+  });
+
+  it("returns the token when the backend names no origins", async () => {
+    answer({});
+    await expect(
+      handler()({ serverId: "server-1", error: new Error("HTTP 401") }),
+    ).resolves.toEqual({ accessToken: "next-token" });
   });
 });

@@ -49,6 +49,9 @@ type Schema = {
   required?: string[];
   properties?: Record<string, Schema>;
   items?: Schema;
+  minItems?: number;
+  maxItems?: number;
+  prefixItems?: Schema[];
   enum?: unknown[];
   $ref?: string;
   description?: string;
@@ -69,22 +72,50 @@ const spec = JSON.parse(readFileSync(SPEC_PATH, "utf8")) as {
  * everything.
  */
 const PAIRS: Readonly<Record<string, string>> = {
+  WidgetViewport: "PlatformWidgetViewport",
+  WidgetSessionCreateRequest: "PlatformWidgetSessionCreateBody",
+  WidgetSessionCreated: "PlatformWidgetSessionCreated",
+  WidgetAction: "PlatformWidgetAction",
+  WidgetToolCall: "PlatformWidgetToolCall",
+  WidgetSessionActionResult: "PlatformWidgetSessionActionResult",
+  WidgetSessionSnapshot: "PlatformWidgetSessionSnapshot",
+  WidgetSessionStepRequest: "PlatformWidgetSessionStepBody",
+  WidgetSessionStepResult: "PlatformWidgetSessionStepResult",
+  WidgetSessionClosed: "PlatformWidgetSessionClosed",
   Me: "PlatformMe",
   Organization: "PlatformOrganization",
   Project: "PlatformProject",
   ProjectServer: "PlatformProjectServer",
   ChatSession: "PlatformChatSession",
   ChatTurn: "PlatformChatTurn",
+  ChatTurnToolCall: "PlatformTurnToolCall",
+  ChatMessage: "PlatformChatMessage",
+  TruncatedField: "PlatformTruncatedField",
   ChatSessionDetail: "PlatformChatSessionDetail",
   ChatSessionTrace: "PlatformChatSessionTrace",
+  ChatSessionTraceTurn: "PlatformChatSessionTraceTurn",
+  ChatSessionTraceEvent: "PlatformChatSessionTraceEvent",
+  // `SessionExportRequested` is `SessionExport` plus `reused`, an `allOf` this
+  // file does not flatten, so it is unpaired like `ServerRevision`.
+  SessionExport: "PlatformSessionExport",
+  SessionExportPart: "PlatformSessionExportPart",
+  SessionExportSkip: "PlatformSessionExportSkip",
+  SessionExportError: "PlatformSessionExportError",
+  ToolErrors: "PlatformToolErrors",
+  ToolErrorGroup: "PlatformToolErrorGroup",
+  ToolErrorClient: "PlatformToolErrorClient",
+  ToolErrorArgument: "PlatformToolErrorArgument",
+  ToolErrorExample: "PlatformToolErrorExample",
+  ToolErrorCoverage: "PlatformToolErrorCoverage",
   EvalRun: "PlatformEvalRun",
   EvalRunEnvironment: "PlatformEvalRunEnvironment",
+  EvalRunAccount: "PlatformEvalRunAccount",
+  EvalRunAccountIdentity: "PlatformEvalRunAccountIdentity",
   EvalRunCreated: "PlatformEvalRunCreated",
   EvalRunGroupCreated: "PlatformEvalRunGroupCreated",
   EvalSuiteCreated: "PlatformEvalSuiteCreated",
   EvalSuite: "PlatformEvalSuite",
   EvalSuiteSchedule: "PlatformEvalSuiteSchedule",
-  EvalSuiteComputerEnvironment: "PlatformEvalSuiteComputerEnvironment",
   EvalSuiteDetail: "PlatformEvalSuiteDetail",
   // The grading configuration, extracted out of `EvalSuiteDetail.settings`
   // into a named schema so this ratchet can reach it at all. It could not
@@ -104,6 +135,10 @@ const PAIRS: Readonly<Record<string, string>> = {
   EvalSuiteRevision: "PlatformEvalSuiteRevision",
   EvalSuiteFromFileSynced: "PlatformFileOwnedEvalSuiteSynced",
   EvalIteration: "PlatformEvalIteration",
+  // `GoalJudgeResult` and its variants are unpaired: the SDK twin is the
+  // zod-inferred union in `sdk/src/contract/goal-judge-result.ts`, which this
+  // parser does not read, as with `SuiteGatePolicyV1`.
+  JudgeResults: "PlatformJudgeResults",
   EvalCase: "PlatformEvalCase",
   // The vocabulary-2 twins: what a client constructed with `evalVocabulary: 2`
   // reads back. Paired so the canonical spellings the route projects and the
@@ -125,14 +160,9 @@ const PAIRS: Readonly<Record<string, string>> = {
   EvalSuiteEnvironmentAttached: "PlatformEvalSuiteEnvironmentAttached",
   ProjectEnvironmentCapabilities: "PlatformEnvironmentCapabilities",
   ProjectEnvironmentResolved: "PlatformEnvironmentResolved",
-  Plugin: "PlatformPlugin",
-  PluginVersion: "PlatformPluginVersion",
-  SandboxImage: "PlatformImage",
-  SandboxImageBuild: "PlatformImageBuild",
-  SandboxImageDeleted: "PlatformImageDeleted",
-  SandboxImageBuildStarted: "PlatformImageBuildStarted",
-  ComputerAttached: "PlatformComputerAttached",
-  ComputerReset: "PlatformComputerReset",
+  // Plugin and sandbox-image schemas are out of the spec until those features
+  // are on for everyone (see KNOWN_UNDOCUMENTED in openapi-drift.test.ts).
+  // Add their pairs back when their routes are documented again.
   StudyLink: "PlatformStudyLink",
   StudyServer: "PlatformStudyServer",
   StudySummary: "PlatformStudySummary",
@@ -151,6 +181,9 @@ const PAIRS: Readonly<Record<string, string>> = {
   PersonaDeleted: "PlatformPersonaDeleted",
   PersonaDraft: "PlatformPersonaDraft",
   Goal: "PlatformGoal",
+  GoalSource: "PlatformGoalSource",
+  FrozenGoal: "PlatformFrozenGoal",
+  FrozenGoalCriterion: "PlatformFrozenGoalCriterion",
   GoalArchived: "PlatformGoalArchived",
   Swarm: "PlatformSwarm",
   SwarmArchived: "PlatformSwarmArchived",
@@ -174,6 +207,46 @@ const PAIRS: Readonly<Record<string, string>> = {
   SwarmRunInsights: "PlatformSwarmRunInsights",
   SwarmRunInsightsRequested: "PlatformSwarmRunInsightsRequested",
   SwarmRunInsightsCanceled: "PlatformSwarmRunInsightsCanceled",
+  SwarmOverviewSwarmRun: "PlatformSwarmOverviewSwarmRun",
+
+  // ── One swarm run, from `swarm-run-read-types.ts` ─────────────────────
+  //
+  // `SwarmRunSession` is unpaired: it is `GoalRunSession` with three fields
+  // required, written as `allOf`, so it has no properties of its own to compare.
+  SwarmRun: "PlatformSwarmRun",
+  SwarmRunTotals: "PlatformSwarmRunTotals",
+  SwarmRunSessionCounts: "PlatformSwarmRunSessionCounts",
+  SwarmRunGradingCounts: "PlatformSwarmRunGradingCounts",
+  SwarmRunGoalScoreCounts: "PlatformSwarmRunGoalScoreCounts",
+  SwarmRunGoalRun: "PlatformSwarmRunGoalRun",
+  SwarmRunGoalRunGrading: "PlatformSwarmRunGoalRunGrading",
+  SwarmRunLaunch: "PlatformSwarmRunLaunch",
+  SwarmRunLaunchGoal: "PlatformSwarmRunLaunchGoal",
+  SwarmRunLaunchError: "PlatformSwarmRunLaunchError",
+  RunLaunchFailures: "PlatformRunLaunchFailures",
+  RunLaunchFailureReason: "PlatformRunLaunchFailureReason",
+
+  // ── Launching a swarm run, from `swarm-run-launch-types.ts` ───────────
+  SwarmRunGoalInput: "PlatformSwarmRunGoalInput",
+  SwarmRunPlanRequest: "PlatformSwarmRunPlanBody",
+  SwarmRunLaunchRequest: "PlatformSwarmRunLaunchBody",
+  SwarmRunFunding: "PlatformSwarmRunFunding",
+  SwarmRunLaunchedGoal: "PlatformSwarmRunLaunchedGoal",
+  SwarmRunLaunchedPlan: "PlatformSwarmRunLaunchedPlan",
+  SwarmRunLaunched: "PlatformSwarmRunLaunched",
+  SwarmRunPlanProblem: "PlatformSwarmRunPlanProblem",
+  SwarmRunPlannedGoal: "PlatformSwarmRunPlannedGoal",
+  SwarmRunPlan: "PlatformSwarmRunPlan",
+  JudgeSpendEstimate: "PlatformJudgeSpendEstimate",
+  SwarmRunStoppedRun: "PlatformSwarmRunStoppedRun",
+  SwarmRunStopped: "PlatformSwarmRunStopped",
+
+  // ── Grading a swarm run again, from `swarm-run-judge-types.ts` ────────
+  SwarmRunJudgeRequest: "PlatformSwarmRunJudgeBody",
+  SwarmRunJudgeRequested: "PlatformSwarmRunJudgeRequested",
+  SwarmRunJudgeSkip: "PlatformSwarmRunJudgeSkip",
+  SwarmJudgeRetry: "PlatformSwarmJudgeRetry",
+  SessionGoalScore: "PlatformSessionGoalScore",
 
   // ── A4: User testing ──────────────────────────────────────────────────
   //
@@ -236,11 +309,29 @@ const PAIRS: Readonly<Record<string, string>> = {
  * cost of an exemption is that the one axis it silences is the one nothing
  * will ever check again.
  *
- * EMPTY, and worth keeping that way. It held `EvalRun.insights` and
- * `JourneyRun.insights` while the envelope was undocumented; both came off in
- * the same change that documented it, which is what the note there promised.
+ * Entries are for fields of features that are not yet on for everyone, and
+ * come off in the change that documents the feature.
  */
-const FIELD_EXEMPTIONS: Readonly<Record<string, Readonly<string[]>>> = {};
+const FIELD_EXEMPTIONS: Readonly<Record<string, Readonly<string[]>>> = {
+  // Plugin pins and sandbox images are not on for everyone, so the public spec
+  // leaves these fields out while the SDK still types them for flagged-in
+  // organizations. Drop each entry when its feature is documented.
+  ProjectEnvironment: ["pluginVersionIds", "sandboxImageId"],
+  AdhocEnvironment: ["pluginVersionIds", "sandboxImageId"],
+  ProjectEnvironmentResolved: ["pluginVersions", "sandboxImageId"],
+  // Code evaluators and grading settings are behind the `eval-code-evaluators`
+  // flag, and setup and cleanup scripts behind `eval-setup-cleanup-scripts`, so
+  // the spec leaves them out the same way.
+  EvalSuiteSettings: ["codeEvaluators", "scripts", "grading"],
+  EvalSuiteSettingsV2: ["codeEvaluators", "scripts", "grading"],
+  // Eval Journeys are behind `evals-preview`, so the spec leaves out the run's
+  // `journey` pin along with the routes that launch one.
+  EvalRun: ["journey"],
+  // Export destinations are behind `export-destinations`: a destination
+  // export's fields, and the `private_session` skip only it produces.
+  SessionExport: ["destinationId", "manifestKey"],
+  SessionExportSkip: ["reason"],
+};
 // ── SDK type extraction ─────────────────────────────────────────────────────
 
 type SdkField = {
@@ -252,6 +343,7 @@ type SdkField = {
   /** `PlatformFoo` when the type (or its array element) is an interface ref. */
   refName: string | null;
   isArray: boolean;
+  tuple?: { length: number; itemTypes: Array<string | undefined> };
 };
 
 type SdkInterface = {
@@ -298,7 +390,15 @@ const unresolvedHeritage: string[] = [];
 function parseSdkInterfaces(): Map<string, SdkInterface> {
   const source = ts.createSourceFile(
     TYPES_PATH,
-    [TYPES_PATH, resolve(dirname(TYPES_PATH), "readiness-start-types.ts")]
+    [TYPES_PATH, resolve(dirname(TYPES_PATH), "readiness-start-types.ts"),
+      resolve(dirname(TYPES_PATH), "widget-session-types.ts"),
+      resolve(dirname(TYPES_PATH), "eval-run-account-types.ts"),
+      resolve(dirname(TYPES_PATH), "session-export-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-judge-types.ts"),
+      resolve(dirname(TYPES_PATH), "tool-errors-types.ts"),
+      resolve(dirname(TYPES_PATH), "goal-lineage.ts")]
       .map(path => readFileSync(path, "utf8"))
       .join("\n"),
     ts.ScriptTarget.Latest,
@@ -306,6 +406,30 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
   );
 
   const out = new Map<string, SdkInterface>();
+
+  // `type PlatformFooKind = "a" | "b"`, by name. A field typed with such an
+  // alias is a reference node, so without this it reads as no enum at all and
+  // its values are never compared. Only string-literal unions are expanded:
+  // an alias of an object or a ref keeps comparing by name.
+  const literalAliases = new Map<string, ts.TypeNode[]>();
+  ts.forEachChild(source, (node) => {
+    if (!ts.isTypeAliasDeclaration(node)) return;
+    const root = unwrapTypeNode(node.type);
+    const members = ts.isUnionTypeNode(root)
+      ? root.types.map(unwrapTypeNode)
+      : [root];
+    if (
+      members.every(
+        (t) => ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal)
+      )
+    ) {
+      literalAliases.set(node.name.text, members);
+    }
+  });
+  const expandLiteralAlias = (t: ts.TypeNode): ts.TypeNode[] =>
+    ts.isTypeReferenceNode(t) && !t.typeArguments
+      ? (literalAliases.get(t.typeName.getText()) ?? [t])
+      : [t];
 
   const describeType = (
     node: ts.TypeNode
@@ -344,6 +468,7 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
         return true;
       });
     }
+    members = members.flatMap(expandLiteralAlias);
 
     // A union of string literals is an enum.
     const literals = members.filter(
@@ -358,11 +483,25 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
 
     let isArray = false;
     let refName: string | null = null;
+    let tuple: SdkField["tuple"];
     for (const member of members) {
       let target = unwrapTypeNode(member);
       if (ts.isArrayTypeNode(target)) {
         isArray = true;
         target = unwrapTypeNode(target.elementType);
+      }
+      if (ts.isTupleTypeNode(target)) {
+        isArray = true;
+        if (target.elements.every(element => !ts.isOptionalTypeNode(element)
+          && !ts.isRestTypeNode(element)
+          && (!ts.isNamedTupleMember(element) || (!element.questionToken && !element.dotDotDotToken)))) {
+          tuple = { length: target.elements.length, itemTypes: target.elements.map(element => {
+            const item = unwrapTypeNode(ts.isNamedTupleMember(element) ? element.type : element);
+            return item.kind === ts.SyntaxKind.NumberKeyword ? "number"
+              : item.kind === ts.SyntaxKind.StringKeyword ? "string"
+                : item.kind === ts.SyntaxKind.BooleanKeyword ? "boolean" : undefined;
+          }) };
+        }
       }
       if (ts.isTypeReferenceNode(target)) {
         const name = target.typeName.getText();
@@ -379,7 +518,7 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
       }
     }
 
-    return { nullable, enumValues, refName, isArray };
+    return { nullable, enumValues, refName, isArray, tuple };
   };
 
   const visit = (node: ts.Node): void => {
@@ -753,6 +892,16 @@ describe("openapi.json ↔ sdk/src/platform/types.ts parity", () => {
               schemaIsArray(prop) ? "is" : "is not"
             } an array, SDK ${sdkField.isArray ? "is" : "is not"}`
           );
+        }
+        if (sdkField.tuple) {
+          const { length, itemTypes } = sdkField.tuple;
+          if (prop.minItems !== length || prop.maxItems !== length)
+            problems.push(`${schemaName}.${field}: tuple length must be ${length}`);
+          itemTypes.forEach((type, index) => {
+            const item = prop.prefixItems?.[index] ?? prop.items;
+            if (type && item?.type !== type)
+              problems.push(`${schemaName}.${field}[${index}]: tuple item must be ${type}`);
+          });
         }
 
         const specRef = schemaRefName(prop);

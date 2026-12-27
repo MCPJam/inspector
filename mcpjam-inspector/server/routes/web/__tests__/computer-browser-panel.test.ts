@@ -845,6 +845,7 @@ it("refuses an awake sandbox with an unhealthy or different daemon", async () =>
             ownerUserId: CLAIMS.userId,
             projectId: CLAIMS.projectId,
             providerComputerId: "box",
+            status: "live",
           },
         }) as never,
       lookupSession: async () =>
@@ -862,6 +863,48 @@ it("refuses an awake sandbox with an unhealthy or different daemon", async () =>
     expect(response.status).toBe(503);
     expect(attachSession).not.toHaveBeenCalled();
   }
+});
+
+it("answers a paused sandbox as asleep without asking its daemon", async () => {
+  // The daemon is not running, so asking it would fail. A paused pane reads
+  // this answer to notice a desktop something else woke.
+  const status = vi.fn(async () => ({ kind: "unreachable" }));
+  const lease = vi.fn();
+  const { call } = build({
+    verifyToken: async () =>
+      ({
+        userId: CLAIMS.userId,
+        projectId: CLAIMS.projectId,
+        sandboxRowId: "box-row",
+      }) as never,
+    sandboxInfo: async () =>
+      ({
+        ok: true,
+        value: {
+          ownerUserId: CLAIMS.userId,
+          projectId: CLAIMS.projectId,
+          providerComputerId: "box",
+          status: "sleeping",
+        },
+      }) as never,
+    lookupSession: async () =>
+      ({
+        reachable: true,
+        session: { ...SESSION, computerId: undefined, sandboxRowId: "box-row" },
+      }) as never,
+    createClient: () => ({ status, lease }) as never,
+  });
+  const response = await call("/session");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    ok: true,
+    bootId: "boot-1",
+    asleep: true,
+    lease: { state: "unknown" },
+    yours: false,
+  });
+  expect(status).not.toHaveBeenCalled();
+  expect(lease).not.toHaveBeenCalled();
 });
 
 /**
@@ -925,6 +968,38 @@ describe("browser panel — ensure wakes a sleeping box", () => {
     await panel.call("/session");
 
     expect(panel.wakeComputer).not.toHaveBeenCalled();
+  });
+
+  it("says a parked box is asleep, without reaching its daemon or waking it", async () => {
+    const panel = withStatuses(["hibernating"]);
+
+    const res = await panel.call("/session");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      asleep: true,
+      lease: { state: "unknown" },
+      yours: false,
+    });
+    expect(panel.lease).not.toHaveBeenCalled();
+    expect(panel.wakeComputer).not.toHaveBeenCalled();
+    expect(panel.attachSession).not.toHaveBeenCalled();
+  });
+
+  it("says an awake box is not asleep, read with or without ensure", async () => {
+    for (const path of ["/session", "/session?ensure=1"]) {
+      const panel = withStatuses(["ready"]);
+      const res = await panel.call(path);
+      expect(await res.json()).toMatchObject({
+        asleep: false,
+        lease: { state: "free" },
+      });
+    }
+    // A box ensure just woke is awake, whatever authorize read before it.
+    const woken = withStatuses(["hibernating", "ready"]);
+    expect(await (await woken.call("/session?ensure=1")).json()).toMatchObject({
+      asleep: false,
+    });
   });
 
   it("waits for a wake already in flight rather than asking twice", async () => {
@@ -1033,4 +1108,54 @@ describe("browser panel — holding the browser is being here", () => {
 
     expect(panel.touchSession).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each([undefined, "conversation"])("serves a view-only Linux session without consulting E2B or admitting control (%s)", async (sessionId) => {
+  let bound = true;
+  const { call, lookupSession, leaseAction, sendInput } = build({
+    verifyToken: async () => ({ ...CLAIMS, sessionId }),
+    sandboxInfo: async ({ browserSessionId }) => ({
+      ok: true,
+      value: {
+        ...CLAIMS,
+        browserSessionId: bound ? browserSessionId : "other",
+        ownerUserId: CLAIMS.userId,
+        providerComputerId: "desktop",
+        pool: "test",
+        provider: "agent-sandbox",
+        status: "ready",
+      },
+    }),
+  });
+  const { DesktopViewer } = await import("../../../services/browserd/desktop-viewer");
+  const grant = vi.spyOn(DesktopViewer.prototype, "grant").mockResolvedValue({
+    provider: "agent-sandbox",
+    providerComputerId: "desktop",
+    pool: "test",
+    viewerUrl: "https://viewer.example",
+    access: { scope: "status", pass: "private-pass", refreshAt: Date.now()+30000, expiresAt: Date.now()+60000 },
+  });
+  const fetchStatus = vi.fn(async () => Response.json({ bootId: "linux" }));
+  vi.stubGlobal("fetch", fetchStatus);
+  try {
+    const response = await call("/session?ensure=1");
+    const body = await response.json();
+    expect(body).toMatchObject({ viewOnly: true, bootId: "linux", yours: false });
+    expect(JSON.stringify(body)).not.toContain("private-pass");
+    for (const path of ["/lease", "/input", "/state", "/viewport", "/pane-command"]) {
+      expect((await call(path, {method: path === "/state" ? "GET" : "POST"})).status).toBe(401);
+    }
+    const archive = await call("/profile/export", { method: "POST" });
+    expect(archive.status).toBe(200);
+    expect(archive.headers.get("x-browser-session-id")).toBe(sessionId ?? null);
+    bound = false;
+    expect((await call("/session")).status).toBe(401);
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
+    expect(lookupSession).not.toHaveBeenCalled();
+    expect(leaseAction).not.toHaveBeenCalled();
+    expect(sendInput).not.toHaveBeenCalled();
+  } finally {
+    grant.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

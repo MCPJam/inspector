@@ -5,10 +5,11 @@
  *
  * Token delivery methods:
  * 1. Header: X-MCP-Session-Auth: Bearer <token> (preferred for fetch API)
- * 2. Query param: ?_token=<token> (required for SSE/EventSource)
+ * 2. Query param: ?_token=<token> (SSE/EventSource routes only)
  *
- * The query parameter fallback is necessary because the EventSource API
- * does not support custom headers.
+ * The query parameter fallback exists because the EventSource API does not
+ * support custom headers. Anywhere else a token in the URL is a token in
+ * history, logs and `Referer`, so other routes refuse it.
  *
  * SECURITY NOTE: When adding new routes, consider whether they should be protected.
  * Only add routes to UNPROTECTED_* if they:
@@ -32,6 +33,8 @@ const UNPROTECTED_ROUTES = [
   "/health", // Health check - no sensitive data
   "/api/mcp/health", // Health check - no sensitive data
   "/api/apps/health", // Health check - no sensitive data
+  // Only the sandbox document loads in an iframe. The host uses authFetch for widget content.
+  "/api/apps/mcp-apps/sandbox-proxy",
   "/api/session-token", // Credential confirmation endpoint; validates its own header
   // Public model catalog proxy: guests fetch it to populate the picker. It
   // forwards no auth and returns only the keyless backend /v1/models (no
@@ -61,7 +64,13 @@ const UNPROTECTED_PREFIXES = [
   // non-/api bypass: analytics must flow before any session exists. It must
   // never be moved under /api/ or it would silently gain session auth.
   "/assets/", // Static assets (JS, CSS, images) - no sensitive data
-  "/api/apps/mcp-apps/", // MCP Apps widgets - loaded in sandboxed iframes, can't send headers
+  // Web account sign-in, save and handback, for Claude web and ChatGPT web.
+  // Like /api/web/*, these hosted routes verify the caller's AuthKit bearer
+  // themselves, and a hosted browser never holds a session token. The local
+  // Inspector's own `/api/web-clients/local-connectors` is not listed: it
+  // stays behind the session token.
+  "/api/web-clients/accounts/",
+  "/api/web-clients/reconnect/",
   // Widget file DOWNLOAD only. The download URL is fetched directly from
   // inside the sandboxed iframe (img/script/fetch) and can't carry auth
   // headers, so it must be public. Upload is intentionally NOT in this
@@ -118,6 +127,19 @@ const UNPROTECTED_PREFIXES = [
   // `/api/internal/chat-stage/derivation-requested`.
   "/api/internal/chat-stage/",
   "/api/internal/agent-turns/",
+  // MCP Events. The callers are the inbox Worker (`/enqueue`, authenticated
+  // by its own `x-events-inbox-token`, constant-time, fail-closed) and the
+  // backend (`/dispatch`, `internalServiceAuthMiddleware()`); neither has a
+  // browser session. Authorization is NOT waived — the router's own gates
+  // answer instead. Trailing slash for the same `startsWith` reason as above.
+  "/api/internal/events/",
+  // The LOCAL development webhook receiver (`routes/mcp/events.ts`): an MCP
+  // server POSTs events here and cannot present a session token. Every
+  // delivery is Standard-Webhooks signature-verified against the slot's
+  // secret before anything is journalled, and the route exists only in local
+  // mode (`/api/mcp/*` is not mounted hosted). Only the hooks sub-path is
+  // exempt — every other `/api/mcp/events/*` route keeps session auth.
+  "/api/mcp/events/hooks/",
   // Backend→Inspector hourly hosted-browser check. Same caller and same guard:
   // the router mounts `internalServiceAuthMiddleware()`, so this carve-out
   // only lets the backend's token reach it. Trailing slash for the
@@ -145,19 +167,23 @@ export function scrubTokenFromUrl(url: string): string {
   return scrubCredentialsInText(url);
 }
 
-// Routes that typically use query param auth (SSE endpoints)
+// Routes an EventSource opens, the only ones that may take `?_token=`. An
+// entry ending in "/" is a prefix: the bridges' SSE streams and the message
+// URLs they hand their clients.
 const SSE_ROUTES = [
   "/api/mcp/servers/rpc/stream",
+  "/api/mcp/events/stream",
   "/api/mcp/elicitation/stream",
+  "/api/mcp/subscriptions/stream",
+  "/api/mcp/subscribe",
   "/api/mcp/adapter-http/",
   "/api/mcp/manager-http/",
 ];
 
-/**
- * Check if a path is an SSE route (for better error messaging)
- */
 function isSSERoute(path: string): boolean {
-  return SSE_ROUTES.some((route) => path.startsWith(route));
+  return SSE_ROUTES.some((route) =>
+    route.endsWith("/") ? path.startsWith(route) : path === route,
+  );
 }
 
 /**
@@ -234,8 +260,7 @@ export async function sessionAuthMiddleware(
     token = authHeader.substring(7);
   }
 
-  // Fall back to query parameter (required for SSE/EventSource)
-  if (!token) {
+  if (!token && isSSERoute(path)) {
     token = c.req.query("_token") ?? undefined;
   }
 

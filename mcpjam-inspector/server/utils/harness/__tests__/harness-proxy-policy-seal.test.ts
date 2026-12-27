@@ -1,3 +1,4 @@
+import { createDecipheriv, hkdfSync } from "node:crypto";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
 import {
@@ -6,10 +7,18 @@ import {
   isHarnessProxyPolicySealAvailable,
   isSealedHarnessProxyToken,
   sealHarnessProxyToken,
+  sealHarnessSessionEnvelope,
   unsealHarnessProxyToken,
 } from "../harness-proxy-policy-seal.js";
 import { verifyHarnessProxyToken } from "../harness-proxy-token.js";
+import { harnessConnectionProfileSchema } from "../harness-connection-profile.js";
+import { sessionPolicyDigest } from "../session-mcp-config.js";
 import { signTestProxyToken } from "./sign-test-token.js";
+import {
+  evalCaseApprovalForTurn,
+  withEvalNativeModelApprovals,
+  withModelToolApprovals,
+} from "../../../services/evals/model-tool-approvals.js";
 
 const SECRET = "test-harness-proxy-secret-32-chars-min";
 
@@ -45,6 +54,73 @@ afterEach(() => {
 });
 
 describe("harness proxy policy seal", () => {
+  it("binds swarm admission to both hosted proxy modes", () => {
+    const swarmMcpTraffic = { swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account" };
+    const turn = { laneId: "lane", leaseId: "lease" };
+    const token = seal({ swarmMcpTraffic, turn, scopeTurn: "scope-step-up" });
+    expect(isSealedHarnessProxyToken(token)).toBe(true);
+    expect(token).toMatch(/^mcpjps8\./);
+    expect(unsealHarnessProxyToken(token, "srv-a")).toMatchObject({
+      swarmMcpTraffic,
+      turn,
+      scopeTurn: "scope-step-up",
+    });
+    expect(unsealHarnessProxyToken(token, "srv-b")).toBeNull();
+    const profile = { timeout: 17_000 };
+    const harnessEvidence = { captureEnabled: true, gradingSource: "evidence" } as const;
+    const session = sealHarnessSessionEnvelope({
+      handle: "session",
+      serverId: "srv-a",
+      policy: snapshot,
+      swarmMcpTraffic,
+      profile,
+      delivery: "bridge",
+      correlationKey: "call-id",
+      harnessEvidence,
+    });
+    expect(isSealedHarnessProxyToken(session)).toBe(true);
+    expect(session).toMatch(/^mcpjps9\./);
+    expect(unsealHarnessProxyToken(session, "srv-a")).toMatchObject({
+      swarmMcpTraffic,
+      session: true,
+      profile,
+      delivery: "bridge",
+      correlationKey: "call-id",
+      harnessEvidence,
+    });
+  });
+
+  it("keeps a bridge without a correlation key, and refuses an out-of-range rate", () => {
+    const profile = { timeout: 17_000 };
+    const swarmMcpTraffic = { swarmRunId: "sr_fixture", requestsPerMinute: 6 };
+    const session = (traffic: {
+      swarmRunId: string;
+      requestsPerMinute: number;
+    }) =>
+      sealHarnessSessionEnvelope({
+        handle: "session",
+        serverId: "srv-a",
+        policy: snapshot,
+        swarmMcpTraffic: traffic,
+        profile,
+        delivery: "bridge",
+      });
+    expect(
+      unsealHarnessProxyToken(session(swarmMcpTraffic), "srv-a"),
+    ).toMatchObject({
+      swarmMcpTraffic,
+      delivery: "bridge",
+      profile,
+    });
+    for (const requestsPerMinute of [0, 601, 1.5])
+      expect(
+        unsealHarnessProxyToken(
+          session({ ...swarmMcpTraffic, requestsPerMinute }),
+          "srv-a",
+        ),
+      ).toBeNull();
+  });
+
   it("binds a versioned connection profile without exposing it or changing v1 reads", () => {
     const profile = {
       clientCapabilities: {
@@ -182,5 +258,264 @@ describe("harness proxy policy seal", () => {
     expect(verifyHarnessProxyToken(opened!.token, "srv-a")).toMatchObject({
       externalId: "u_ext",
     });
+  });
+});
+
+describe("sealHarnessSessionEnvelope (one value for a whole session)", () => {
+  const session = (overrides: Partial<Parameters<typeof sealHarnessSessionEnvelope>[0]> = {}) =>
+    sealHarnessSessionEnvelope({
+      handle: "lane-session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      profile: { clientCapabilities: {}, timeout: 60_000 },
+      ...overrides,
+    });
+
+  it("is deterministic, so a fingerprinting runtime sees no change between turns", () => {
+    expect(session()).toBe(session());
+    expect(session()).toMatch(/^mcpjps4\./);
+    expect(isSealedHarnessProxyToken(session())).toBe(true);
+  });
+
+  it("changes whenever the handle, policy or profile does", () => {
+    const base = session();
+    expect(session({ handle: "another-handle" })).not.toBe(base);
+    expect(session({ policy: { ...snapshot, unknownTool: "allow" } })).not.toBe(base);
+    expect(session({ profile: { clientCapabilities: {}, timeout: 10_000 } })).not.toBe(base);
+  });
+
+  it("opens as a session with no expiry, for its server only", () => {
+    const opened = unsealHarnessProxyToken(session(), "srv-a", {
+      nowMs: Date.now() + 365 * 24 * 60 * 60 * 1000,
+    });
+    expect(opened).toMatchObject({
+      session: true,
+      token: "lane-session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      profile: { clientCapabilities: {}, timeout: 60_000 },
+    });
+    expect(unsealHarnessProxyToken(session(), "srv-b")).toBeNull();
+  });
+
+  it("seals a bridged server as its own version, which only opens with its profile", () => {
+    const bridged = session({ delivery: "bridge" });
+    // An instance that predates the version refuses it instead of reading a
+    // pass-through envelope.
+    expect(bridged).toMatch(/^mcpjps5\./);
+    expect(bridged).toBe(session({ delivery: "bridge" }));
+    expect(unsealHarnessProxyToken(bridged, "srv-a")).toMatchObject({
+      session: true,
+      delivery: "bridge",
+      profile: { clientCapabilities: {}, timeout: 60_000 },
+    });
+    expect(unsealHarnessProxyToken(session(), "srv-a")).not.toHaveProperty("delivery");
+    expect(() => session({ delivery: "bridge", profile: undefined })).toThrow(
+      "needs its connection profile",
+    );
+  });
+
+  it("seals a runtime's correlation key as its own version, bridged or not", () => {
+    const keyed = session({ correlationKey: "mcpjam/toolCallId" });
+    // An instance that predates it would neither strip the key nor bind the
+    // call to its approval, so it refuses the envelope.
+    expect(keyed).toMatch(/^mcpjps6\./);
+    expect(keyed).toBe(session({ correlationKey: "mcpjam/toolCallId" }));
+    const opened = unsealHarnessProxyToken(keyed, "srv-a");
+    expect(opened).toMatchObject({
+      session: true,
+      correlationKey: "mcpjam/toolCallId",
+      profile: { clientCapabilities: {}, timeout: 60_000 },
+    });
+    expect(opened).not.toHaveProperty("delivery");
+    const bridged = session({ correlationKey: "callId", delivery: "bridge" });
+    expect(bridged).toMatch(/^mcpjps6\./);
+    expect(unsealHarnessProxyToken(bridged, "srv-a")).toMatchObject({
+      session: true,
+      delivery: "bridge",
+      correlationKey: "callId",
+    });
+    // Without a key the envelope keeps its earlier version, so a runtime that
+    // stamps none (Cursor CLI) sees no change.
+    expect(session()).toMatch(/^mcpjps4\./);
+    expect(unsealHarnessProxyToken(session(), "srv-a")).not.toHaveProperty(
+      "correlationKey",
+    );
+  });
+
+  it("seals the backend-frozen Eval evidence decision with the session handle", () => {
+    const harnessEvidence = { captureEnabled: true, gradingSource: "evidence" } as const;
+    const sealed = session({ harnessEvidence });
+    expect(sealed).toMatch(/^mcpjps7\./);
+    expect(session({ harnessEvidence })).toBe(sealed);
+    expect(unsealHarnessProxyToken(sealed, "srv-a")?.harnessEvidence).toEqual(
+      harnessEvidence,
+    );
+    expect(
+      unsealHarnessProxyToken(
+        session({
+          harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+        }),
+        "srv-a",
+      )?.harnessEvidence,
+    ).toEqual({ captureEnabled: false, gradingSource: "narration" });
+  });
+
+  it("refuses a tampered envelope", () => {
+    const [prefix, iv, body] = session().split(".");
+    const flipped = body!.slice(0, -2) + (body!.endsWith("A") ? "BB" : "AA");
+    expect(unsealHarnessProxyToken(`${prefix}.${iv}.${flipped}`, "srv-a")).toBeNull();
+    // A per-turn envelope cannot be relabelled as a session one.
+    const perTurn = seal({}).split(".");
+    expect(unsealHarnessProxyToken(`mcpjps4.${perTurn[1]}.${perTurn[2]}`, "srv-a")).toBeNull();
+  });
+});
+
+describe("a profile's negotiation across a mixed fleet", () => {
+  /** The profile schema of an instance that predates the negotiation. */
+  const preNegotiationSchema = harnessConnectionProfileSchema.omit({
+    versionNegotiation: true,
+  });
+  /** The plaintext an instance opens, with the seal's own key derivation. */
+  const plaintext = (sealed: string) => {
+    const [, iv, body] = sealed.split(".");
+    const bytes = Buffer.from(body!, "base64url");
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      Buffer.from(
+        hkdfSync(
+          "sha256",
+          SECRET,
+          "mcpjam-harness-mcp-proxy-policy-seal",
+          "harness-mcp-proxy-policy-seal.v1",
+          32,
+        ),
+      ),
+      Buffer.from(iv!, "base64url"),
+    );
+    decipher.setAuthTag(bytes.subarray(bytes.byteLength - 16));
+    return JSON.parse(
+      Buffer.concat([
+        decipher.update(bytes.subarray(0, bytes.byteLength - 16)),
+        decipher.final(),
+      ]).toString("utf8"),
+    ) as { profile?: unknown; vn?: unknown };
+  };
+  const profile = {
+    clientCapabilities: {},
+    timeout: 300_000,
+    versionNegotiation: "legacy-first" as const,
+  };
+
+  it.each([
+    [
+      "a session envelope",
+      () =>
+        sealHarnessSessionEnvelope({
+          handle: "lane-handle",
+          serverId: "srv-a",
+          policy: snapshot,
+          profile,
+        }),
+    ],
+    ["a per-turn token", () => seal({ profile })],
+  ])("keeps %s open under the older schema, and whole here", (_kind, make) => {
+    const sealed = make();
+    const opened = plaintext(sealed);
+    expect(preNegotiationSchema.safeParse(opened.profile).success).toBe(true);
+    expect(opened.vn).toBe("legacy-first");
+    expect(unsealHarnessProxyToken(sealed, "srv-a")?.profile).toEqual(profile);
+  });
+
+  it("binds the turn to the digest an older instance computes", () => {
+    const { versionNegotiation: _outside, ...older } = profile;
+    expect(sessionPolicyDigest("srv-a", snapshot, profile)).toBe(
+      sessionPolicyDigest("srv-a", snapshot, older),
+    );
+    expect(sessionPolicyDigest("srv-a", snapshot, profile)).not.toBe(
+      sessionPolicyDigest("srv-a", snapshot, { ...older, timeout: 60_000 }),
+    );
+  });
+
+  it("round-trips chatSessionId on both per-turn and deterministic session envelopes", () => {
+    const perTurn = sealHarnessProxyToken({
+      token: "proxy-token",
+      serverId: "srv-a",
+      policy: snapshot,
+      expiresAtMs: Date.now() + 60_000,
+      chatSessionId: "chat-session-123",
+    });
+    expect(unsealHarnessProxyToken(perTurn, "srv-a")?.chatSessionId).toBe(
+      "chat-session-123",
+    );
+
+    const sessionA = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      chatSessionId: "chat-session-123",
+    });
+    const sessionB = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      chatSessionId: "chat-session-123",
+    });
+    expect(sessionA).toBe(sessionB);
+    expect(unsealHarnessProxyToken(sessionA, "srv-a")?.chatSessionId).toBe(
+      "chat-session-123",
+    );
+  });
+
+  it("seals a compact reference when Eval case rules carry large argument matchers", () => {
+    const largeRules = [0, 1, 2].map((index) => ({
+      server: "fixture",
+      tool: "create_item",
+      arguments: { payload: `${index}-${"x".repeat(3000)}` },
+      action: index === 0 ? ("deny" as const) : ("approve" as const),
+      times: 1,
+    }));
+    const scoped = withModelToolApprovals(
+      {
+        rules: largeRules,
+        selectedServerIds: ["srv-a", "srv-b"],
+        serverName: (id) => (id === "srv-a" ? "fixture" : "other"),
+        requireToolApproval: false,
+        browser: undefined,
+      },
+      () =>
+        withEvalNativeModelApprovals(0, () => {
+          const approval = evalCaseApprovalForTurn()!;
+          return {
+            matching: approval.proxyScope("srv-a"),
+            unrelated: approval.proxyScope("srv-b"),
+          };
+        }),
+    );
+
+    expect(scoped.matching).toBeDefined();
+    const caseToolScope = {
+      ...scoped.matching!,
+      iterationId: "iteration_large_rules",
+      attemptId: "attempt_1",
+    };
+
+    const perTurn = seal({ caseToolScope });
+    expect(perTurn).toMatch(/^mcpjps12\./);
+    expect(unsealHarnessProxyToken(perTurn, "srv-a")?.caseToolScope).toEqual(
+      caseToolScope,
+    );
+
+    const sessionToken = sealHarnessSessionEnvelope({
+      handle: "session-handle",
+      serverId: "srv-a",
+      policy: snapshot,
+      caseToolScope,
+    });
+    expect(sessionToken).toMatch(/^mcpjps13\./);
+    expect(
+      unsealHarnessProxyToken(sessionToken, "srv-a")?.caseToolScope,
+    ).toEqual(caseToolScope);
+    expect(scoped.unrelated).toBeUndefined();
   });
 });

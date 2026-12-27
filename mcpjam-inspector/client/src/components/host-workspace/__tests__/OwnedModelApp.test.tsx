@@ -1,18 +1,23 @@
+import { StrictMode, type ReactElement } from "react";
 import {
-  renderHook,
-  render,
+  renderHook as renderBareHook,
+  render as renderBare,
   screen,
   waitFor,
   act,
+  type RenderHookOptions,
 } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   invoke: vi.fn(),
   close: vi.fn(async () => {}),
   renderer: vi.fn(),
+  track: vi.fn(),
   host: { environment: { draftHostContext: {} } },
 }));
+vi.mock("@/lib/analytics", () => ({ track: mocks.track }));
 vi.mock("@/lib/session-token", () => ({ authFetch: mocks.fetch }));
 vi.mock("../../chat-v2/thread/mcp-apps/use-widget-host", () => ({
   useWidgetHost: () => mocks.host,
@@ -28,6 +33,7 @@ vi.mock("../thread-app-api", () => ({
   createThreadAppApi: () => ({ invoke: mocks.invoke, close: mocks.close }),
 }));
 vi.mock("@mcpjam/widget-react", () => ({
+  UIType: { MCP_APPS: "mcp-apps", OPENAI_SDK: "openai-sdk" },
   WidgetHostProvider: ({ children }: any) => children,
   MCPAppsRenderer: (props: any) => {
     mocks.renderer(props);
@@ -40,6 +46,14 @@ import {
   OwnedModelAppPortsProvider,
   useOwnedModelAppWorkspace,
 } from "../OwnedModelApp";
+
+// The Inspector's pages send their requests through the services it provides.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
+const renderHook = <Result, Props>(
+  hook: (props: Props) => Result,
+  options?: RenderHookOptions<Props>,
+) => renderBareHook(hook, { wrapper: InspectorPageServices, ...options });
 const marker = {
   instanceToken: "a".repeat(43),
   projectId: "p",
@@ -68,6 +82,85 @@ beforeEach(() => {
   mocks.invoke.mockResolvedValue({ content: [] });
 });
 describe("owned model App boundary", () => {
+  const saved = {
+    ...marker,
+    replay: { toolName: "pickFile", revision: "v1", signature: "c".repeat(64) },
+  };
+  it("keeps the live instance when its own chat hydrates", async () => {
+    const view = render(<OwnedModelApp marker={saved} renderProps={props} />);
+    const widget = await screen.findByText("Owned App ready");
+    view.rerender(<OwnedModelApp marker={{ ...saved }} renderProps={props} replay />);
+    await act(async () => {});
+    expect(screen.getByText("Owned App ready")).toBe(widget);
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.close).not.toHaveBeenCalled();
+  });
+
+  it("opens, invokes and closes only the fresh instance on chat replay", async () => {
+    const fresh = { ...marker, instanceToken: "b".repeat(43) };
+    mocks.fetch.mockImplementation(async (path: string) =>
+      Response.json(path.endsWith("/replay") ? fresh : { ...handle, ...fresh }),
+    );
+    const view = render(
+      <StrictMode>
+        <OwnedModelApp marker={saved} renderProps={props} replay />
+      </StrictMode>,
+    );
+    await screen.findByText("Owned App ready");
+    view.rerender(
+      <StrictMode>
+        <OwnedModelApp
+          marker={{ ...saved }}
+          renderProps={{ ...props, chatSessionId: "saved-chat" }}
+          replay
+        />
+      </StrictMode>,
+    );
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.fetch.mock.calls.filter(([path]) => path.endsWith("/replay"))).toHaveLength(1);
+    expect(mocks.fetch.mock.calls[0][0]).toMatch(/model\/replay$/);
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toMatchObject({ replay: saved.replay });
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).not.toHaveProperty("instanceToken");
+    for (const [path, init] of mocks.fetch.mock.calls.slice(1)) {
+      expect(path).toMatch(/model\/open$/);
+      expect(JSON.parse(init.body).instanceToken).toBe(fresh.instanceToken);
+    }
+    await mocks.renderer.mock.calls.at(-1)![0].onCallTool("cad.listParts", {});
+    expect(mocks.invoke.mock.calls[0][0].instanceToken).toBe(fresh.instanceToken);
+    view.unmount();
+    await waitFor(() => expect(mocks.close).toHaveBeenCalledOnce());
+    expect(mocks.close).toHaveBeenCalledWith(
+      expect.objectContaining({ instanceToken: fresh.instanceToken }),
+      expect.any(AbortSignal),
+    );
+  });
+  it("closes the fresh instance when unmounted during open", async () => {
+    const fresh = { ...marker, instanceToken: "b".repeat(43) };
+    mocks.fetch.mockResolvedValueOnce(Response.json(fresh)).mockReturnValueOnce(
+      new Promise<Response>(() => {}),
+    );
+    const view = render(<OwnedModelApp marker={saved} renderProps={props} replay />);
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    const [, request] = mocks.fetch.mock.calls[1];
+    view.unmount();
+    await waitFor(() => expect(mocks.close).toHaveBeenCalledOnce());
+    expect(request.signal.aborted).toBe(true);
+    expect(mocks.close).toHaveBeenCalledWith(
+      expect.objectContaining({ instanceToken: fresh.instanceToken }),
+      expect.any(AbortSignal),
+    );
+    expect(mocks.renderer).not.toHaveBeenCalled();
+  });
+
+  it("never opens the saved token after a refused replay", async () => {
+    mocks.fetch.mockResolvedValue(new Response("denied", { status: 403 }));
+    render(<OwnedModelApp marker={saved} renderProps={props} replay />);
+    await screen.findByRole("alert");
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.renderer).not.toHaveBeenCalled();
+    expect(mocks.close).not.toHaveBeenCalled();
+  });
+
   it("waits for authenticated loading and overrides ordinary calls with the owned API", async () => {
     let resolve!: (response: Response) => void;
     mocks.fetch.mockReturnValue(
@@ -335,4 +428,62 @@ it("keeps the inline preparation source stable across equivalent marker renders"
     ...intent,
     preparationToken: "b".repeat(43),
   });
+});
+
+function LaunchHealthFixture({ visible = true }: { visible?: boolean }) {
+  const workspace = useOwnedModelAppWorkspace(async () => true, { ...marker, key: "owner" }, true, false, "codex");
+  return <OwnedModelAppPortsProvider value={workspace.value}>
+    {visible && <OwnedModelApp marker={marker} renderProps={props} />}
+  </OwnedModelAppPortsProvider>;
+}
+
+it("counts model App readiness once across remounting a retained marker", async () => {
+  mocks.fetch.mockImplementation(async () => new Response(JSON.stringify(handle)));
+  const ui = render(<StrictMode><LaunchHealthFixture /></StrictMode>);
+  await screen.findByText("Owned App ready");
+  expect(mocks.track).not.toHaveBeenCalled();
+  act(() => mocks.renderer.mock.calls.at(-1)![0].onInitialRenderOutcome("ready"));
+  ui.rerender(<StrictMode><LaunchHealthFixture visible={false} /></StrictMode>);
+  ui.rerender(<StrictMode><LaunchHealthFixture /></StrictMode>);
+  await screen.findByText("Owned App ready");
+  act(() => mocks.renderer.mock.calls.at(-1)![0].onInitialRenderOutcome("ready"));
+  expect(mocks.track).toHaveBeenCalledOnce();
+  expect(mocks.track.mock.calls[0]).toEqual(["extension_launch_completed", {
+    launch_kind: "thread", host_profile: "codex", outcome: "success", failure_stage: "none", location: "host_workspace",
+  }]);
+  expect(JSON.stringify(mocks.track.mock.calls)).not.toContain(marker.instanceToken);
+});
+
+it("counts a model App rendering error and excludes explicit policy denial", async () => {
+  const ui = render(<LaunchHealthFixture />);
+  await screen.findByText("Owned App ready");
+  act(() => mocks.renderer.mock.calls.at(-1)![0].onInitialRenderOutcome("error"));
+  expect(mocks.track.mock.calls[0][1].failure_stage).toBe("rendering");
+  ui.unmount();
+  mocks.track.mockClear();
+  mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ code: "PLUGIN_EXTENSION_DISABLED" }), { status: 403 }));
+  render(<LaunchHealthFixture />);
+  await screen.findByRole("alert");
+  expect(mocks.track).not.toHaveBeenCalled();
+});
+
+it("keeps an in-flight App call and its instance when workspace presentation changes", async () => {
+  let finish!: (result: { content: [] }) => void;
+  mocks.invoke.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const send = async () => true;
+  function Root({ revision }: { revision: number }) {
+    const workspace = useOwnedModelAppWorkspace(send, { ...marker, key: "actor" });
+    return <OwnedModelAppPortsProvider value={{ ...workspace.value, canInvoke: () => revision === 1 }}>
+      <OwnedModelApp marker={marker} renderProps={props} />
+    </OwnedModelAppPortsProvider>;
+  }
+  const view = render(<Root revision={1} />);
+  await screen.findByText("Owned App ready");
+  const call = mocks.renderer.mock.calls.at(-1)![0].onCallTool("cad.reviewForm", {});
+  view.rerender(<Root revision={2} />);
+  expect(mocks.fetch).toHaveBeenCalledOnce();
+  expect(mocks.close).not.toHaveBeenCalled();
+  finish({ content: [] });
+  await expect(call).resolves.toEqual({ content: [] });
+  expect(mocks.invoke).toHaveBeenCalledOnce();
 });

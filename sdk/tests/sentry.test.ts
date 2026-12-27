@@ -8,6 +8,8 @@ import {
   captureEvalReportingFailure,
   captureException,
 } from "../src/sentry";
+import { rebuildSentryEvent } from "../src/internal/telemetry";
+import { readSdkVersion } from "../src/sdk-version";
 
 type MockSentryScope = {
   addBreadcrumb: jest.Mock;
@@ -142,6 +144,18 @@ describe("sdk sentry wrapper", () => {
     expect(client.init).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a release Sentry accepts and the event boundary keeps", async () => {
+    const { module } = createMockSentryModule();
+    __setSentryModuleLoaderForTests(jest.fn().mockResolvedValue(module));
+
+    await captureException(new Error("ignored"));
+
+    // Sentry drops a release containing "/" from the event at ingest.
+    const { release } = module.NodeClient.mock.calls[0][0];
+    expect(release).toBe(`mcpjam-sdk@${readSdkVersion()}`);
+    expect(rebuildSentryEvent({}, { release })).toMatchObject({ release });
+  });
+
   it("does not initialize when MCPJAM_TELEMETRY_DISABLED is set", async () => {
     const { client, module } = createMockSentryModule();
     const loader = jest.fn().mockResolvedValue(module);
@@ -172,6 +186,24 @@ describe("sdk sentry wrapper", () => {
     ).resolves.toBeUndefined();
 
     expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports Anthropic tool name errors once without the raw message", async () => {
+    const { module, captureScopes } = createMockSentryModule();
+    __setSentryModuleLoaderForTests(jest.fn().mockResolvedValue(module));
+    await import("../src/internal/tool-name-reporter-node.js");
+    const { reportToolNameRejection } = await import("../src/internal/tool-name-rejection.js");
+    await reportToolNameRejection(
+      new Error("tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'"),
+      "anthropic"
+    );
+    expect(captureScopes).toHaveLength(1);
+    expect(captureScopes[0].captureMessage).toHaveBeenCalledExactlyOnceWith(
+      "MCPJam tool name rejected",
+      "error"
+    );
+    expect(captureScopes[0].setTag).toHaveBeenCalledWith("surface", "tool_naming");
+    expect(captureScopes[0].setTag).toHaveBeenCalledWith("tool_restriction", "characters");
   });
 
   it("lazy initializes only once", async () => {

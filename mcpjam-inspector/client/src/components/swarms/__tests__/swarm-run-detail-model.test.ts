@@ -5,7 +5,10 @@ import {
   fallbackColumnsFromWave,
   launchedRunsFromWave,
   resolveSwarmRunDetailTab,
+  swarmRunLiveProgress,
+  swarmRunScope,
 } from "../swarm-run-detail-model";
+import { swarmRunViewOf, waveOf } from "./swarm-run-fixtures";
 
 const run = (overrides: Partial<SwarmOverviewRun> = {}): SwarmOverviewRun => ({
   runId: "run-1",
@@ -156,5 +159,134 @@ describe("fallbackColumnsFromWave", () => {
       [{ hostId: "host-claude", name: "Claude" }],
     );
     expect(columns).toHaveLength(1);
+  });
+});
+
+describe("swarmRunLiveProgress", () => {
+  const viewOf = (
+    runs: SwarmOverviewRun[],
+    options?: Parameters<typeof swarmRunViewOf>[2],
+  ) =>
+    swarmRunViewOf(
+      runs.map((member) => ({ ...member, swarmRunGroupId: "sr_1" })),
+      "sr_1",
+      options,
+    )!;
+
+  it("counts every terminal session while at least one run is live", () => {
+    const view = viewOf([
+      run({
+        runId: "a",
+        status: "running",
+        summary: { total: 5, succeeded: 1, failed: 0, rateLimited: 0 },
+      }),
+      run({
+        runId: "b",
+        status: "completed",
+        summary: { total: 5, succeeded: 2, failed: 1, rateLimited: 1 },
+      }),
+    ]);
+    expect(swarmRunLiveProgress(view)).toEqual({ done: 5, total: 10 });
+  });
+
+  it("is null once every run is terminal, and live while its fan-out is not known", () => {
+    expect(
+      swarmRunLiveProgress(viewOf([run({ status: "completed" })])),
+    ).toBeNull();
+    // A run that has not published its fan-out yet is starting, not finished.
+    expect(
+      swarmRunLiveProgress(
+        viewOf([
+          run({
+            status: "running",
+            summary: { total: 0, succeeded: 0, failed: 0, rateLimited: 0 },
+          }),
+        ]),
+      ),
+    ).toEqual({ done: 0, total: 0 });
+  });
+
+  it("is live while the launch is still starting goals, with every run it started done", () => {
+    const view = viewOf(
+      [
+        run({
+          status: "completed",
+          summary: { total: 4, succeeded: 4, failed: 0, rateLimited: 0 },
+        }),
+      ],
+      { state: "launching" },
+    );
+    expect(swarmRunLiveProgress(view)).toEqual({ done: 4, total: 4 });
+  });
+
+  it("is null for a launch that stopped, with nothing running", () => {
+    const view = viewOf([run({ status: "completed" })], { state: "stopped" });
+    expect(swarmRunLiveProgress(view)).toBeNull();
+  });
+});
+
+describe("swarmRunScope", () => {
+  // Three goal runs of one swarm run; the overview holds only the newest.
+  const runs = [
+    run({ runId: "run-3", journeyRefId: "goal-3", journeyName: "Three", createdAt: 3 }),
+    run({ runId: "run-2", journeyRefId: "goal-2", journeyName: "Two", createdAt: 2 }),
+    run({
+      runId: "run-1",
+      journeyRefId: "goal-1",
+      journeyName: "One",
+      journeyArchived: true,
+      createdAt: 1,
+    }),
+  ].map((r) => ({ ...r, swarmRunGroupId: "sr_a" }));
+  const view = swarmRunViewOf(runs, "sr_a")!;
+
+  it("takes every run and goal name from the server's view, so a run the overview dropped is still in scope", () => {
+    const scope = swarmRunScope(view, waveOf([runs[0]!]));
+
+    expect(scope.runIds).toEqual(["run-1", "run-2", "run-3"]);
+    expect(Object.fromEntries(scope.runLabels)).toEqual({
+      "run-1": "One",
+      "run-2": "Two",
+      "run-3": "Three",
+    });
+    expect(Object.fromEntries(scope.goalLabels)).toEqual({
+      "goal-1": "One",
+      "goal-2": "Two",
+      "goal-3": "Three",
+    });
+  });
+
+  it("says the overview's rows are missing when it holds fewer runs than the view", () => {
+    expect(swarmRunScope(view, waveOf([runs[0]!])).rowsMissing).toBe(true);
+    expect(swarmRunScope(view, waveOf([runs[0]!, runs[1]!])).rowsMissing).toBe(
+      true,
+    );
+  });
+
+  it("has no rows missing when the overview holds every run, or the swarm run has none", () => {
+    expect(swarmRunScope(view, waveOf(runs)).rowsMissing).toBe(false);
+    const started = swarmRunViewOf([], "sr_none", {
+      launch: {
+        swarmRunId: "sr_none",
+        swarmId: null,
+        sourceSwarmRunId: null,
+        state: "launching",
+        createdAt: 1,
+        goals: [],
+        canResume: false,
+      },
+    })!;
+    expect(
+      swarmRunScope(started, { ...waveOf(runs), runs: [] }).rowsMissing,
+    ).toBe(false);
+  });
+
+  it("offers the goals to run again: the overview's unarchived ones, and the view's for runs it dropped", () => {
+    // run-1's goal is archived on the row the overview holds.
+    const all = swarmRunScope(view, waveOf(runs));
+    expect(all.goalIds).toEqual(["goal-3", "goal-2"]);
+
+    const dropped = swarmRunScope(view, waveOf([runs[0]!]));
+    expect(dropped.goalIds).toEqual(["goal-3", "goal-1", "goal-2"]);
   });
 });

@@ -64,6 +64,13 @@ export type PlatformApiErrorOptions = SdkErrorOptions & {
   requestId?: string;
 };
 
+/**
+ * Each SDK entry bundles its own copy of this class, so `instanceof` misses an
+ * error thrown by another entry's client. The brand is registered globally, so
+ * every copy recognizes every other copy's errors.
+ */
+const PLATFORM_API_ERROR_BRAND = Symbol.for("@mcpjam/sdk/PlatformApiError");
+
 export class PlatformApiError extends SdkError {
   public readonly status: number;
   public readonly details?: Record<string, unknown>;
@@ -101,6 +108,7 @@ export class PlatformApiError extends SdkError {
   constructor(message: string, code: string, options: PlatformApiErrorOptions) {
     super(message, code, options);
     this.name = "PlatformApiError";
+    Object.defineProperty(this, PLATFORM_API_ERROR_BRAND, { value: true });
     this.status = options.status;
     this.details = options.details;
     this.retryAfter = options.retryAfter;
@@ -111,7 +119,12 @@ export class PlatformApiError extends SdkError {
 }
 
 export function isPlatformApiError(error: unknown): error is PlatformApiError {
-  return error instanceof PlatformApiError;
+  return (
+    error instanceof PlatformApiError ||
+    (typeof error === "object" &&
+      error !== null &&
+      Reflect.get(error, PLATFORM_API_ERROR_BRAND) === true)
+  );
 }
 
 /**
@@ -161,16 +174,34 @@ export interface PlatformRefusal {
   retryable?: boolean;
   /** Seconds until retrying can succeed, from `Retry-After` or the envelope. */
   retryAfterSeconds?: number;
+  /** Structured v2 recovery action from `details.refusal.recovery`, when present. */
+  primaryAction?: string;
+  /** Direct resolution URL from `details.refusal.recovery.targetUrl`, when present. */
+  targetUrl?: string;
+  /** Who can lift the limit (`caller | owner_or_admin | time | support`). */
+  actor?: string;
+  /** Support email from `details.refusal.recovery.supportEmail`, when present. */
+  supportEmail?: string;
 }
 
-const REFUSAL_REASON_PATTERN = /^[a-z0-9_]{1,64}$/;
+const REFUSAL_REASON_PATTERN = /^[a-z0-9_]{1,64}$/i;
 
 export function describePlatformRefusal(
   error: unknown
 ): PlatformRefusal | undefined {
   if (!isPlatformApiError(error)) return undefined;
-  if (error.status !== 429 && error.code !== "RATE_LIMITED") return undefined;
   const details = error.details ?? {};
+  const structured =
+    details.refusal &&
+    typeof details.refusal === "object" &&
+    !Array.isArray(details.refusal)
+      ? (details.refusal as Record<string, unknown>)
+      : undefined;
+  const isRefusalStatus =
+    error.status === 429 ||
+    error.code === "RATE_LIMITED" ||
+    ((error.status === 402 || error.status === 403) && structured !== undefined);
+  if (!isRefusalStatus) return undefined;
   const text = (key: string): string | undefined => {
     const value = details[key];
     return typeof value === "string" && REFUSAL_REASON_PATTERN.test(value)
@@ -179,17 +210,29 @@ export function describePlatformRefusal(
   };
   const flag = (key: string): boolean | undefined =>
     typeof details[key] === "boolean" ? (details[key] as boolean) : undefined;
-  const retryAfterMs = details.retryAfterMs;
+  const structuredFacts =
+    structured?.facts &&
+    typeof structured.facts === "object" &&
+    !Array.isArray(structured.facts)
+      ? (structured.facts as Record<string, unknown>)
+      : undefined;
+  const retryAfterMs = details.retryAfterMs ?? structuredFacts?.retryAfterMs;
   const retryAfterSeconds =
     error.retryAfter !== undefined
       ? error.retryAfter
       : typeof retryAfterMs === "number" &&
           Number.isFinite(retryAfterMs) &&
-          retryAfterMs >= 0
+          retryAfterMs > 0
         ? Math.ceil(retryAfterMs / 1000)
         : undefined;
   const refusal: PlatformRefusal = { status: error.status, code: error.code };
-  const reason = text("code");
+  const reason =
+    text("code") ??
+    text("reason") ??
+    (typeof structured?.code === "string" &&
+    REFUSAL_REASON_PATTERN.test(structured.code)
+      ? structured.code
+      : undefined);
   if (reason) refusal.reason = reason;
   const gatedBy = text("gatedBy");
   if (gatedBy) refusal.gatedBy = gatedBy;
@@ -199,15 +242,51 @@ export function describePlatformRefusal(
   if (retryable !== undefined) refusal.retryable = retryable;
   if (retryAfterSeconds !== undefined)
     refusal.retryAfterSeconds = retryAfterSeconds;
+  const recovery =
+    structured?.recovery &&
+    typeof structured.recovery === "object" &&
+    !Array.isArray(structured.recovery)
+      ? (structured.recovery as Record<string, unknown>)
+      : undefined;
+  if (typeof recovery?.primaryAction === "string") {
+    refusal.primaryAction = recovery.primaryAction;
+  }
+  if (typeof recovery?.targetUrl === "string") {
+    refusal.targetUrl = recovery.targetUrl;
+  }
+  if (typeof recovery?.actor === "string") {
+    refusal.actor = recovery.actor;
+  }
+  if (typeof recovery?.supportEmail === "string") {
+    refusal.supportEmail = recovery.supportEmail;
+  }
   return refusal;
 }
 
 /**
  * One sentence telling a reader what to do about a refusal: when to come
- * back, and — when the server said so — that credits will not help. Never
- * suggests a top-up, another identity, or a retry loop.
+ * back, or the direct resolution URL when the server emitted structured
+ * recovery. Never suggests a top-up, another identity, or a retry loop.
  */
 export function platformRefusalHint(refusal: PlatformRefusal): string {
+  if (refusal.targetUrl) {
+    return refusal.actor === "owner_or_admin"
+      ? `Whoever manages billing for your organization can resolve this at ${refusal.targetUrl}.`
+      : `Resolve this at ${refusal.targetUrl}.`;
+  }
+  if (
+    refusal.primaryAction === "contact_support" ||
+    refusal.actor === "support"
+  ) {
+    if (refusal.actor === "owner_or_admin") {
+      return refusal.supportEmail
+        ? `Ask whoever manages billing for your organization to contact support at ${refusal.supportEmail}.`
+        : "Ask whoever manages billing for your organization to contact support.";
+    }
+    return refusal.supportEmail
+      ? `Contact support at ${refusal.supportEmail}.`
+      : "Contact support.";
+  }
   const when =
     refusal.retryAfterSeconds !== undefined
       ? `Retry after ${refusal.retryAfterSeconds}s, not sooner.`

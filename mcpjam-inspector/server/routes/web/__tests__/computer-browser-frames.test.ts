@@ -7,6 +7,7 @@
  * closes with its own retryable code rather than looking like an error; and a
  * watching pane keeps the box awake, since it issues no commands to do it.
  */
+import { DesktopViewer } from "../../../services/browserd/desktop-viewer.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createComputerBrowserFramesWsHandler,
@@ -221,6 +222,43 @@ describe("browser frames socket — who may watch", () => {
     expect(ws.closed?.code).toBe(4401);
     expect(f.upstreamCalls).toHaveLength(0);
   });
+
+  it.each(["live", "sleeping", "waking", "provisioning", "retiring", "reaping", "released", "leaked"] as const)(
+    "streams only a live conversation sandbox (%s)",
+    async (status) => {
+      const f = build({
+        verifyToken: async () => ({
+          userId: CLAIMS.userId,
+          projectId: CLAIMS.projectId,
+          sandboxRowId: "sandbox-row-1",
+          sessionId: "logical-1",
+        }),
+        sandboxInfo: async () => ({
+          ok: true,
+          value: {
+            provider: "e2b",
+            sandboxRowId: "sandbox-row-1",
+            providerComputerId: "sbx_1",
+            ownerUserId: CLAIMS.userId,
+            projectId: CLAIMS.projectId,
+            status,
+          },
+        }),
+        lookupSession: (async () => ({
+          reachable: true,
+          session: { ...SESSION, logicalSessionId: "logical-1" },
+        })) as BrowserFramesDeps["lookupSession"],
+      });
+      const { ws } = await f.connect();
+      if (status === "live") {
+        expect(ws.closed).toBeUndefined();
+        expect(f.upstreamCalls).toHaveLength(1);
+      } else {
+        expect(ws.closed).toMatchObject({ code: 4410 });
+        expect(f.upstreamCalls).toHaveLength(0);
+      }
+    },
+  );
 
   it("closes 4410 — not 4503 — when the box has been reclaimed", async () => {
     // A hosted browser is hibernated within a couple of minutes of nobody
@@ -527,6 +565,112 @@ describe("browser frames socket — input on the socket", () => {
       ws,
     );
   }
+
+  it("releases Linux control on disconnect and never sends unleased commands", async () => {
+    const f = build({
+      verifyToken: async () => ({ ...CLAIMS, sessionId: "logical" }),
+      sandboxInfo: async () => ({
+        ok: true,
+        value: {
+          ownerUserId: CLAIMS.userId,
+          projectId: CLAIMS.projectId,
+          provider: "agent-sandbox",
+          providerComputerId: "desktop",
+          computerId: CLAIMS.computerId,
+          pool: "test",
+          browserSessionId: "logical",
+          status: "ready",
+        },
+      }),
+    });
+    const { ws, events } = await f.connect();
+    const { holder } = f.upstreamCalls[0];
+    expect(holder).not.toBe(CLAIMS.userId);
+    const grant = vi.spyOn(DesktopViewer.prototype, "grant").mockResolvedValue({
+      provider: "agent-sandbox",
+      providerComputerId: "desktop",
+      pool: "test",
+      viewerUrl: "https://example.test",
+      access: {
+        scope: "cdp",
+        pass: "cdp-only",
+        refreshAt: Date.now() + 30000,
+        expiresAt: Date.now() + 60000,
+      },
+    });
+    const calls: string[] = [];
+    let held = false;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      expect(new Headers(init.headers).get("X-MCPJam-Browserd-Token")).toBe(
+        "cdp-only",
+      );
+      const body = JSON.parse(String(init.body ?? "{}"));
+      if (init.method === "POST") expect(body.holder).toBe(holder);
+      if (new URL(url).pathname === "/v1/state")
+        return Response.json({ tabs: [{ id: "second" }], activeTabId: "second", seq: 1 });
+      calls.push(body.action ?? new URL(url).pathname);
+      if (body.action) held = body.action === "acquire";
+      return Response.json({
+        lease: held ? { state: "held", holder } : { state: "free" },
+        bootId: "boot",
+      });
+    });
+    try {
+      const request = async (id: number, action: string) => {
+        say(events, ws, {
+          type: "desktop",
+          id,
+          action,
+          command: { op: "create_tab" },
+          holder: "forged",
+        });
+        await vi.waitFor(() =>
+          expect(
+            ws.sent.some((raw) => String(raw).includes('"id":' + id)),
+          ).toBe(true),
+        );
+      };
+      const input = {
+        type: "input",
+        seq: 1,
+        events: [{ type: "mouse_move", x: 4, y: 5 }],
+      };
+      say(events, ws, input);
+      await request(1, "command");
+      expect(calls).toEqual([]);
+      await request(2, "acquire");
+      say(events, ws, { ...input, seq: 2 });
+      await vi.waitFor(() => expect(calls).toContain("/v1/input"));
+      await request(3, "command");
+      expect(calls).toContain("/v1/pane-command");
+      const frame = { jpeg: JPEG_BYTES, deviceWidth: 1024, deviceHeight: 768, scale: 1, ts: 5 };
+      f.upstreamCalls[0].onFrame({ ...frame, seq: 90 });
+      await request(7, "state");
+      expect(f.upstreamCalls[0].signal.aborted).toBe(true);
+      expect(f.upstreamCalls[1]).toMatchObject({ holder, tabId: "second" });
+      f.upstreamCalls[0].onEnd("closed");
+      f.upstreamCalls[1].onFrame({ ...frame, seq: 1 });
+      expect(ws.sent.map((raw) => JSON.parse(String(raw)).frame?.seq).filter(Boolean)).toEqual([1, 2]);
+      expect(held).toBe(true);
+      f.upstreamCalls[1].onRefresh?.();
+      f.upstreamCalls[1].onEnd("closed");
+      await vi.waitFor(() => expect(f.upstreamCalls[2]).toMatchObject({ holder, tabId: "second" }));
+      expect(held).toBe(true);
+      await request(4, "resume");
+      await request(5, "command");
+      expect(calls.filter((path) => path === "/v1/pane-command")).toHaveLength(
+        1,
+      );
+      await request(6, "acquire");
+      events.onClose();
+      await vi.waitFor(() => expect(held).toBe(false));
+      expect(calls.at(-1)).toBe("resume");
+      expect(f.inputCalls).toEqual([]);
+    } finally {
+      grant.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("advertises what it can do before the pane has to guess", async () => {
     const f = build();

@@ -31,7 +31,9 @@ const mocks = vi.hoisted(() => {
 const { FakeCommandExitError } = mocks;
 const sandboxState = mocks;
 
-vi.mock("../../computers/attach-sandbox.js", () => {
+vi.mock("../../computers/attach-sandbox.js", async (importOriginal) => {
+  const { SandboxAttachmentError } =
+    await importOriginal<typeof import("../../computers/attach-sandbox.js")>();
   const connection = (id: string) => ({
         sandboxId: id,
         commands: { run: mocks.run },
@@ -39,6 +41,7 @@ vi.mock("../../computers/attach-sandbox.js", () => {
         getHost: (p: number) => `host-${p}.e2b.dev`,
       });
   return {
+    SandboxAttachmentError,
     attachRunningSandbox: async (id: string, opts?: Record<string, unknown>) => {
       await mocks.connect(id, opts);
       return connection(id);
@@ -56,7 +59,10 @@ vi.mock("e2b", () => ({
   SandboxNotFoundError: mocks.FakeSandboxNotFoundError,
 }));
 
+import { SandboxAttachmentError } from "../../computers/attach-sandbox.js";
+import { BOX_MEMORY_COMMAND } from "../box-memory.js";
 import { reapHarnessBridgesCommand } from "../bridge-reaper.js";
+import { runtimeReadAheadCommand } from "../runtime-read-ahead.js";
 import { logger } from "../../logger.js";
 import {
   createBridgeStderrRedactor,
@@ -84,6 +90,38 @@ afterEach(() => {
 
 const provider = () => createE2BHarnessSandboxProvider({ sandboxId: "sbx_1" });
 
+describe("optional runtime read-ahead", () => {
+  it("does not add a read-ahead call to a resumed session", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    await createE2BHarnessSandboxProvider({ sandboxId: "sbx_1", harnessId: "codex" }).resumeSession!({ sessionId: "existing" });
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+    expect(mocks.run).toHaveBeenCalledWith(harnessPnpmGuardCommand(), expect.any(Object));
+  });
+
+  it("starts the immutable hint beside the guard, without waiting for it or delivering session credentials", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    let finishHint!: () => void;
+    const hint = new Promise<void>((resolve) => { finishHint = resolve; });
+    mocks.run.mockImplementation(async (command: string) => {
+      if (command === runtimeReadAheadCommand("codex")) await hint;
+      return { stdout: '{"outcome":"cached","bytes":0,"durationMs":1}' };
+    });
+    const delivered = vi.fn();
+    let ready = false;
+    const connecting = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1", harnessId: "codex", sessionEnv: { SECRET: "fixture-only" },
+      onSessionEnvUsed: delivered,
+    }).createSession().then(() => { ready = true; });
+    await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(2));
+    expect(mocks.run).toHaveBeenCalledWith(runtimeReadAheadCommand("codex"), { timeoutMs: 5000 });
+    // The session is ready while the hint is still reading.
+    await connecting;
+    expect(ready).toBe(true);
+    expect(delivered).not.toHaveBeenCalled();
+    finishHint();
+  });
+});
+
 describe("broker-prepared connection", () => {
   it("selects the shortcut only after the caller records broker success", async () => {
     let ready = false;
@@ -97,6 +135,35 @@ describe("broker-prepared connection", () => {
     expect(sandboxState.connect).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a settings outage as a sandbox setup failure", async () => {
+    sandboxState.brokerConnect.mockRejectedValueOnce(
+      new SandboxAttachmentError("sandbox_attach_failed", "unavailable", 503),
+    );
+    const provider = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      connectionPreparedByBroker: () => true,
+    });
+    await expect(provider.createSession()).rejects.toMatchObject({
+      name: "HarnessInfraSetupError",
+      evidence: { source: "sandbox_setup", httpStatus: 503 },
+    });
+  });
+
+  it("reports a sleeping broker box as sandbox setup without a second wake", async () => {
+    sandboxState.brokerConnect.mockRejectedValueOnce(
+      new SandboxAttachmentError("sandbox_asleep", "paused"),
+    );
+    const provider = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      connectionPreparedByBroker: () => true,
+    });
+    await expect(provider.createSession()).rejects.toMatchObject({
+      name: "HarnessInfraSetupError",
+      evidence: { source: "sandbox_setup", code: "sandbox_asleep" },
+    });
+    expect(sandboxState.connect).not.toHaveBeenCalled();
+  });
+
   it("does not fall back to a wake when an acknowledged box disappears", async () => {
     sandboxState.brokerConnect.mockRejectedValueOnce(new mocks.FakeSandboxNotFoundError("gone"));
     const p = createE2BHarnessSandboxProvider({ sandboxId: "sbx_1", connectionPreparedByBroker: () => true });
@@ -107,6 +174,55 @@ describe("broker-prepared connection", () => {
 });
 
 describe("the pnpm guard", () => {
+  it("overlaps resume checks but exposes no session until both finish", async () => {
+    let finishGuard!: () => void;
+    let finishSockets!: () => void;
+    const guard = new Promise<void>((resolve) => { finishGuard = resolve; });
+    const sockets = new Promise<void>((resolve) => { finishSockets = resolve; });
+    sandboxState.run.mockImplementation(async (command: string) => {
+      await (command.includes("pnpm") ? guard : sockets);
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const p = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      proxyUrl: () => "https://example.convex.site",
+    });
+    let ready = false;
+    const pending = p.resumeSession!({ sessionId: "session" }).then(() => { ready = true; });
+    await vi.waitFor(() => expect(sandboxState.run).toHaveBeenCalledTimes(2));
+    finishGuard();
+    await Promise.resolve();
+    expect(ready).toBe(false);
+    finishSockets();
+    await pending;
+    expect(ready).toBe(true);
+    expect(sandboxState.run).toHaveBeenCalledWith(
+      expect.stringContaining("ss -K"),
+      expect.objectContaining({ user: "root" }),
+    );
+  });
+
+  it("still refuses resume when the package guard fails", async () => {
+    let finishSockets!: () => void;
+    const sockets = new Promise<void>((resolve) => { finishSockets = resolve; });
+    sandboxState.run.mockImplementation(async (command: string) => {
+      if (command.includes("pnpm")) throw new FakeCommandExitError(1, "", "offline");
+      await sockets;
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const p = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      proxyUrl: () => "https://example.convex.site",
+    });
+    let settled = false;
+    const pending = p.resumeSession!({ sessionId: "session" }).finally(() => { settled = true; });
+    const refusal = expect(pending).rejects.toThrow(/pnpm is missing/);
+    await vi.waitFor(() => expect(sandboxState.run).toHaveBeenCalledTimes(2));
+    expect(settled).toBe(false);
+    finishSockets();
+    await refusal;
+  });
+
   it("explains itself when pnpm is missing and installing it fails", async () => {
     // This is the failure that cost a full debugging session: E2B's raw
     // `CommandExitError` carries only "exit status 1", so a turn that died
@@ -172,6 +288,15 @@ describe("the pnpm guard", () => {
     });
   });
 
+  it("leaves the guard to a caller that runs it fenced (a box preparation)", async () => {
+    await createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      skipPnpmGuard: true,
+    }).createSession();
+    expect(sandboxState.connect).toHaveBeenCalledTimes(1);
+    expect(sandboxState.run).not.toHaveBeenCalled();
+  });
+
   it("installs the template's pinned pnpm, never whatever is current", async () => {
     // A custom image or an old template has no pnpm, and the fallback used to
     // be a bare `npm install -g pnpm` — which is how pnpm 11 reached hosted
@@ -201,6 +326,27 @@ describe("abort plumbing", () => {
     expect(sandboxState.run).toHaveBeenCalledWith(
       expect.stringContaining("pnpm"),
       expect.objectContaining({ signal: controller.signal }),
+    );
+  });
+
+  it("trusts the E2B proxy CA while preserving explicit certificate configuration", async () => {
+    const session = await provider().createSession();
+    sandboxState.run.mockClear();
+    await session.run({ command: "node client.mjs" });
+    expect(sandboxState.run).toHaveBeenLastCalledWith(
+      "node client.mjs",
+      expect.objectContaining({ envs: expect.objectContaining({
+        NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
+      }) }),
+    );
+    await session.run({ command: "node custom.mjs", env: {
+      NODE_EXTRA_CA_CERTS: "/etc/custom-ca.pem",
+    } });
+    expect(sandboxState.run).toHaveBeenLastCalledWith(
+      "node custom.mjs",
+      expect.objectContaining({ envs: expect.objectContaining({
+        NODE_EXTRA_CA_CERTS: "/etc/custom-ca.pem",
+      }) }),
     );
   });
 
@@ -353,6 +499,14 @@ describe("bridge spawn", () => {
       `--bridge-state-dir '${STATE_DIR}'`,
     env: { BRIDGE_WS_PORT: "0", BRIDGE_CHANNEL_TOKEN: "t" },
   };
+
+  it("starts the Node bridge with the sandbox's system CA bundle", async () => {
+    const session = await provider().createSession();
+    await session.spawn(bridgeSpawn);
+    expect(sandboxState.run.mock.calls.at(-1)?.[1]).toMatchObject({
+      envs: { NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" },
+    });
+  });
 
   it("lets each bridge bind a port of its own", async () => {
     // A bridge outlives its turn. On one fixed port, a chat whose bridge is
@@ -512,6 +666,76 @@ describe("exec result normalization", () => {
       stdout: "out",
       stderr: "err",
     });
+  });
+
+  it("says why E2B stopped a command it reports as exit -1", async () => {
+    const session = await provider().createSession();
+    const killed = new FakeCommandExitError(-1, "Downloading", "");
+    Object.assign(killed, { error: "signal: killed" });
+    sandboxState.run.mockImplementation(async (command: string) => {
+      if (command === BOX_MEMORY_COMMAND) {
+        return { stdout: "MemTotal: 484444 kB\noom_kill 1\n" };
+      }
+      throw killed;
+    });
+
+    const result = await session.run({ command: "pnpm install" });
+    expect(result).toMatchObject({ exitCode: -1, stdout: "Downloading" });
+    expect(result.stderr).toMatch(
+      /killed this command \(signal: killed\).*likely ran out of memory.*473 MiB/s,
+    );
+  });
+});
+
+describe("box memory", () => {
+  const opencode = () =>
+    createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      harnessId: "opencode",
+    });
+
+  it("refuses OpenCode on a box under 1 GiB without starting the pnpm guard", async () => {
+    // The guard installs pnpm when it is missing, for up to its timeout: the
+    // refusal must not wait on it.
+    sandboxState.run.mockImplementation(async (command: string) => {
+      if (command === BOX_MEMORY_COMMAND) {
+        return { stdout: "MemTotal: 484444 kB\n" };
+      }
+      if (command === harnessPnpmGuardCommand()) {
+        return new Promise(() => {});
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const failure = await Promise.resolve(opencode().createSession()).catch(
+      (error: unknown) => error,
+    );
+    expect(harnessFailureEvidenceOf(failure)).toEqual({
+      source: "sandbox_setup",
+      code: "box_memory_too_small",
+    });
+    expect(sandboxState.run).not.toHaveBeenCalledWith(
+      harnessPnpmGuardCommand(),
+      expect.anything(),
+    );
+  });
+
+  it("starts OpenCode on a 1 GiB box, and never checks on resume", async () => {
+    sandboxState.run.mockImplementation(async (command: string) => ({
+      exitCode: 0,
+      stdout: command === BOX_MEMORY_COMMAND ? "MemTotal: 999424 kB\n" : "",
+      stderr: "",
+    }));
+    const p = opencode();
+    await p.createSession();
+    expect(sandboxState.run).toHaveBeenCalledWith(BOX_MEMORY_COMMAND, {
+      timeoutMs: 5000,
+    });
+    sandboxState.run.mockClear();
+    await p.resumeSession!({ sessionId: "session" });
+    expect(sandboxState.run).not.toHaveBeenCalledWith(
+      BOX_MEMORY_COMMAND,
+      expect.anything(),
+    );
   });
 });
 

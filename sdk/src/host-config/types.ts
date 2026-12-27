@@ -31,8 +31,10 @@ import type {
   ToolResultAuthChallengeTrigger,
   UnauthorizedChallengeTrigger,
 } from "../mcp-client-manager/auth-challenge.js";
+import type { VersionNegotiationPreference } from "../mcp-client-manager/version-negotiation.js";
 
 import type { ModelSelection } from "./model-selection.js";
+import type { HostConfigPluginExtensionBehaviorV1 } from "./plugin-extension-behavior.js";
 
 export type { McpProtocolVersion };
 
@@ -51,6 +53,10 @@ export type HostConfigStyle = string;
  * host styles via the client's `lib/host-styles` registry without an SDK or
  * backend deploy). Don't "tighten" this to `'mcpjam' | 'claude' | 'chatgpt'`;
  * it would break BYO hosts.
+ *
+ * The MCP Apps rendering style. A client's protocol behavior and capabilities
+ * live in `mcpProfile`; read them through their feature's resolver, not by
+ * comparing styles.
  */
 export type HostStyleId = HostConfigStyle;
 
@@ -63,28 +69,56 @@ export type ServerId = string;
 
 export const HOST_CONFIG_SCHEMA_VERSION_V2 = 2;
 
-/**
- * Every harness id the persistence layer accepts. This is the portable
- * **persistence-contract source of truth**: the inspector's server registry and
- * the backend's hand-mirrored validator each assert parity with this list (so the
- * copies can't silently drift), and the canonicalizer rejects anything not in it.
- * Adding a runtime is a one-line addition here + a registry adapter + tests —
- * never a schema migration (absent ⇒ emulated still hashes byte-identically).
- */
-export const HARNESS_IDS = ["claude-code", "codex", "cursor"] as const;
+/** Runtimes with Inspector adapters. The registry must match this list. */
+export const RUNNABLE_HARNESS_IDS = [
+  "claude-code",
+  "codex",
+  "cursor",
+  "copilot-cli",
+  "opencode",
+  "claude-web",
+  "chatgpt-web",
+] as const;
+
+/** Persistable app targets, not executable adapters or published templates. */
+export const APP_HARNESS_IDS = [
+  "claude-macos-app",
+  "chatgpt-macos-app",
+  "claude-windows-app",
+  "chatgpt-windows-app",
+  "claude-android-app",
+  "chatgpt-android-app",
+  "claude-ios-app",
+  "chatgpt-ios-app",
+] as const;
+
+/** The persistence contract. Recognizing a saved ID does not authorize a run. */
+export const HARNESS_IDS = [...RUNNABLE_HARNESS_IDS, ...APP_HARNESS_IDS] as const;
+export type RunnableHarness = (typeof RUNNABLE_HARNESS_IDS)[number];
+export type AppHarness = (typeof APP_HARNESS_IDS)[number];
+
+export function isAppHarness(value: unknown): value is AppHarness {
+  return APP_HARNESS_IDS.some((id) => id === value);
+}
 
 /**
- * Which real agent **harness** runs a host's turn. Absent ⇒ the MCPJam
+ * Runtime identity stored on a host, including unavailable apps. Only
+ * RunnableHarness IDs can run a turn. Absent ⇒ the MCPJam
  * **emulated** loop — the only historical behavior, so pre-feature rows hash
  * byte-identically (the key is simply never written). `"claude-code"` runs the
  * turn inside a real Claude Code runtime via the AI SDK harness; `"codex"` runs
- * OpenAI Codex; `"cursor"` runs the Cursor CLI (`cursor-agent`) over ACP.
+ * OpenAI Codex; `"cursor"` runs the Cursor CLI (`cursor-agent`) over ACP;
+ * `"opencode"` runs OpenCode through the published AI SDK adapter, with MCPJam
+ * host-executed tools and a platform-brokered Anthropic lease.
+ * `"claude-web"` and `"chatgpt-web"` drive the vendor's own website in a
+ * browser on a project's web account; the vendor's MCP client reaches the
+ * servers through MCPJam's forwarding endpoint.
  * Extensible to additional runtimes (e.g. `"pi"`) later without a schema
  * migration.
  */
 export type Harness = (typeof HARNESS_IDS)[number];
 
-/** Type guard — the single membership check every layer routes through. */
+/** Checks persisted identity, not whether an adapter exists. */
 export function isHarness(value: unknown): value is Harness {
   return (
     typeof value === "string" &&
@@ -320,6 +354,8 @@ export const CONFORMANCE_PROFILE_KEYS = [
   "unauthorizedChallengeTrigger",
   "toolResultAuthChallenge",
   "toolResultAuthChallengeTrigger",
+  "versionNegotiation",
+  "webmcp",
 ] as const;
 
 /**
@@ -347,14 +383,15 @@ export type PluginExtensionCapabilityKey =
 
 /**
  * Per-client "OpenAI plugin extensions" setting. `enabled` is the master
- * switch. `capabilities` is sparse: an absent key means "on whenever the
- * master switch is on", so only switched-off extensions need to be stored.
- * The whole object absent means "use the client style's default" (on for
- * ChatGPT and Codex, off for everything else).
+ * switch. `capabilities` and `behavior` are sparse: an absent key means the
+ * client style's default (`PLUGIN_EXTENSION_STYLE_DEFAULTS`), so only choices
+ * that differ from it need to be stored. The whole object absent means "use
+ * the client style's default" for the master switch too.
  */
 export type HostConfigPluginExtensionsV1 = {
-  enabled: boolean;
+  behavior?: HostConfigPluginExtensionBehaviorV1;
   capabilities?: Partial<Record<PluginExtensionCapabilityKey, boolean>>;
+  enabled: boolean;
 };
 
 /**
@@ -390,6 +427,11 @@ export type HostConfigMcpProfileV1 = {
   // concrete revisions pin that exact wire era. Per-server pins live on
   // serverConnectionOverrides and win over this default.
   mcpProtocolVersion?: McpProtocolVersion | "auto";
+  // How the client negotiates while `mcpProtocolVersion` is absent, in place
+  // of Auto: `"legacy-first"` is Cursor CLI's measured handshake (see
+  // `version-negotiation.ts`). Inert beside any `mcpProtocolVersion`, an
+  // explicit `"auto"` included. Absent = Auto, omitted from canonical output.
+  versionNegotiation?: VersionNegotiationPreference;
   // Whether the simulated client mirrors `x-mcp-header` tool arguments into
   // `Mcp-Param-*` request headers (SEP-2243). Absent → `"mirror"`, the
   // spec-conforming default; `"omit"` simulates a non-conforming client so a
@@ -404,6 +446,12 @@ export type HostConfigMcpProfileV1 = {
   // Whether the client drives MRTR retry rounds at all. WHICH elicitation
   // modes it fulfills stays in `clientCapabilities.elicitation`.
   mrtrSupport?: MrtrSupport;
+  // Whether the chat model may use a web page's own WebMCP tools (the
+  // Browser's page tools and the `browser_webmcp_*` verbs). Not an MCP
+  // capability: WebMCP is a browser API. Absent -> on, as MCPJam does today;
+  // only an explicit `false` turns it off. An explicit `true` is a measured
+  // fact, kept distinct from "not yet tested" (absent).
+  webmcp?: boolean;
   // Whether cancelling an in-flight tool call reaches the server, or only ends
   // the turn locally while the server runs it to completion.
   //
@@ -489,6 +537,16 @@ export type HostConfigMcpProfileV1 = {
     clientInfo?: Record<string, unknown>;
   };
   apps?: {
+    // App-provided tools (SEP-1865): tools an MCP App's view offers the model.
+    // One leaf per way the view offers them, measured separately:
+    //   mcpApps — the view declares `appCapabilities.tools` and answers
+    //             `tools/list` / `tools/call` over the MCP Apps bridge.
+    //   webmcp  — the view registers tools through WebMCP inside its iframe.
+    // Absent per leaf -> on, as MCPJam does today; only `false` turns it off.
+    appTools?: {
+      mcpApps?: boolean;
+      webmcp?: boolean;
+    };
     sandbox?: {
       csp?: {
         mode?: "host-default" | "declared" | "relaxed";
@@ -571,9 +629,14 @@ export type HostConfigMcpProfileV1 = {
     // OpenAI plugin extensions (sidebar Apps, file viewers, forms, …) this
     // client offers. Absent → the client style's default.
     pluginExtensions?: HostConfigPluginExtensionsV1;
+    // Host policy only. Omitted profiles block widget calls to model-only tools.
+    blockModelOnlyCalls?: boolean;
     // Budgets for plugin App context. Absent → MCPJam's defaults.
     modelContextPolicy?: HostConfigModelContextPolicyV1;
   };
+  // MCPJam host policy keyed by id, never advertised to a server:
+  // `com.mcpjam/tasks` (tasks-policy.ts) and `com.mcpjam/events`, the
+  // delivery modes the host receives MCP Events by (events-support.ts).
   extensions?: Record<string, unknown>;
 };
 
@@ -649,9 +712,22 @@ export type McpAppsCapabilities = {
   openLinks?: boolean;
   serverTools?: boolean;
   serverResources?: boolean;
+  /** Allow widget resources/list. Older profiles follow the resource read capability. */
+  serverResourcesList?: boolean;
   logging?: boolean;
   updateModelContext?: boolean;
+  /** Pass accepted widget context to the model. Omit for legacy delivery
+   * behavior or when the catalog has no contextDelivery.delivered result. */
+  contextDelivery?: boolean;
   message?: boolean;
+  /** Content types advertised in hostCapabilities.message. */
+  messageContent?: {
+    text?: boolean;
+    image?: boolean;
+    audio?: boolean;
+    resource?: boolean;
+    resourceLink?: boolean;
+  };
   sandboxPermissions?: boolean;
   cspFrameDomains?: boolean;
   cspBaseUriDomains?: boolean;
@@ -835,8 +911,7 @@ export type OAuthSpecVersionClaim =
  * Discriminated so "pinned" cannot be recorded without the pinned value.
  */
 export type OAuthProtocolVersionPinning =
-  | { mode: "pinned"; version: OAuthSpecRevision }
-  | { mode: "negotiated" };
+  { mode: "pinned"; version: OAuthSpecRevision } | { mode: "negotiated" };
 
 /**
  * The exact identity a client asserts at Dynamic Client Registration.
@@ -977,8 +1052,7 @@ export type HostConfigOAuthProfileV2 = {
 
 /** Either profile version. V1 rows stay V1 — there is no auto-upgrade. */
 export type HostConfigOAuthProfile =
-  | HostConfigOAuthProfileV1
-  | HostConfigOAuthProfileV2;
+  HostConfigOAuthProfileV1 | HostConfigOAuthProfileV2;
 
 // Personal cloud workstation attached to a host: one machine per
 // (project, user), surfaced through computer-backed built-in tools (e.g.
@@ -1046,8 +1120,7 @@ export type HostConfigComputerInput = {
  *                                     and hashes distinctly from absent.
  */
 export type HostConfigSkillSelection =
-  | { mode: "all-visible" }
-  | { mode: "explicit"; skillIds: string[] };
+  { mode: "all-visible" } | { mode: "explicit"; skillIds: string[] };
 
 /**
  * Canonical-side skill selection. Only the explicit variant survives
@@ -1068,7 +1141,24 @@ export type McpToolResultBlobVisibility = {
   otherBinary?: boolean;
 };
 
+/**
+ * Which of a tool result's two representations the emulated client shows its
+ * model. The MCP spec leaves this to each client, so each catalog row records
+ * what the real client was measured to do.
+ *
+ * - `fallback`: the content blocks; structuredContent only when content has no
+ *   blocks (Claude Desktop).
+ * - `preferred`: structuredContent when present, otherwise the content blocks
+ *   (Claude Code, Codex CLI).
+ * - `both`: the content blocks, then structuredContent (ChatGPT's docs).
+ *
+ * Any value also keeps result and block `_meta` out of the model's input.
+ * Unset keeps the projection every host had before the setting existed.
+ */
+export type ModelVisibleStructuredContent = "fallback" | "preferred" | "both";
+
 export type ModelVisibleMcpToolResults = {
+  structuredContent?: ModelVisibleStructuredContent;
   directContent?: {
     text?: boolean;
     image?: boolean;
@@ -1098,9 +1188,7 @@ export type ModelVisibleMcpToolResults = {
  * `toolAllowlist` names individual tools (and page-tool names) it may call.
  */
 export type HostConfigBrowserToolPolicyMode =
-  | "allow_all"
-  | "read_only"
-  | "allowlist";
+  "allow_all" | "read_only" | "allowlist";
 
 export type HostConfigBrowserToolPolicy = {
   mode: HostConfigBrowserToolPolicyMode;
@@ -1139,6 +1227,7 @@ export type HostConfigInputV2 = {
   // `false` → show every tool (faithful to hosts that don't implement
   // SEP-1865). `undefined` → "use the spec default" (filter).
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   // Personal computer opt-in (resource only; capabilities ride
   // `builtInToolIds`). Optional + absent ⇒ no computer, hashing
   // byte-identically to pre-feature rows (the `progressiveToolDiscovery`
@@ -1247,6 +1336,7 @@ export type CanonicalHostConfigV2 = {
   // Mirrors HostConfigInputV2.respectToolVisibility. Same undefined-vs-set
   // policy.
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   // Mirrors HostConfigInputV2.computer with input `null` collapsed to
   // undefined, so the canonical JSON for "no computer" is byte-identical to
   // pre-feature rows.
@@ -1299,5 +1389,10 @@ export type CanonicalHostConfigV2 = {
 
 /** Saved automatic eligibility and the source of the applied text. */
 export type SystemPromptDefault = {
-  source?: { catalogEntryId: string; revision: string; sourceUrl: string; publisher?: string };
+  source?: {
+    catalogEntryId: string;
+    revision: string;
+    sourceUrl: string;
+    publisher?: string;
+  };
 };

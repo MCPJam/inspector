@@ -25,8 +25,9 @@ import {
   TOOL_RESULT_AUTH_CHALLENGE_TRIGGERS,
   UNAUTHORIZED_CHALLENGE_TRIGGERS,
 } from "../mcp-client-manager/auth-challenge.js";
+import { VERSION_NEGOTIATION_PREFERENCES } from "../mcp-client-manager/version-negotiation.js";
 import {
-  HARNESS_IDS,
+  RUNNABLE_HARNESS_IDS,
   HOST_CONFIG_SCHEMA_VERSION_V2,
   isHarness,
   OAUTH_AUTH_MODELS,
@@ -61,6 +62,7 @@ import {
   type McpToolResultBlobVisibility,
   type McpToolResultImageRenderingPolicy,
   type ModelVisibleMcpToolResults,
+  type ModelVisibleStructuredContent,
   type OpenAiAppsCapabilities,
   type ServerId,
 } from "./types.js";
@@ -74,6 +76,7 @@ import {
   MODEL_CONTEXT_POLICY_KEYS,
   type ModelContextPolicyKey,
 } from "./model-context-policy.js";
+import { canonicalizePluginExtensionBehavior } from "./plugin-extension-behavior.js";
 
 // Allowed keys on `openaiAppsOverrides`. Centralized so the canonicalizer's
 // typo-rejection stays in sync with the type — if you add a method to
@@ -115,12 +118,15 @@ const MCP_APPS_CAPABILITY_KEYS = [
   "openLinks",
   "serverTools",
   "serverResources",
+  "serverResourcesList",
   "logging",
   "updateModelContext",
+  "contextDelivery",
   "message",
   "sandboxPermissions",
   "cspFrameDomains",
   "cspBaseUriDomains",
+  "messageContent",
   "cspConnectDomains",
   "cspResourceDomains",
   "resourceCacheTtl",
@@ -277,6 +283,18 @@ function canonicalizeResourceVisibility(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function readModelVisibleStructuredContent(
+  value: unknown
+): ModelVisibleStructuredContent | undefined {
+  if (value === undefined) return undefined;
+  if (value === "fallback" || value === "preferred" || value === "both") {
+    return value;
+  }
+  throw new Error(
+    'hostConfigV2: modelVisibleMcpToolResults.structuredContent must be "fallback", "preferred" or "both"'
+  );
+}
+
 function canonicalizeModelVisibleMcpToolResults(
   value: unknown
 ): ModelVisibleMcpToolResults | undefined {
@@ -289,10 +307,18 @@ function canonicalizeModelVisibleMcpToolResults(
   const record = value as Record<string, unknown>;
   assertOnlyKnownKeys(
     record,
-    new Set(["directContent", "embeddedResources", "linkedResources"]),
+    new Set([
+      "structuredContent",
+      "directContent",
+      "embeddedResources",
+      "linkedResources",
+    ]),
     "modelVisibleMcpToolResults"
   );
 
+  const structuredContent = readModelVisibleStructuredContent(
+    record.structuredContent
+  );
   const directContent = canonicalizeBooleanLeaves(
     record.directContent,
     DIRECT_CONTENT_VISIBILITY_KEYS,
@@ -306,10 +332,13 @@ function canonicalizeModelVisibleMcpToolResults(
     record.linkedResources,
     "modelVisibleMcpToolResults.linkedResources"
   );
+  // Key order is part of the hash (JSON.stringify of this object), so the
+  // backend's canonicalizer must emit the same order.
   const out = {
     ...(directContent !== undefined ? { directContent } : {}),
     ...(embeddedResources !== undefined ? { embeddedResources } : {}),
     ...(linkedResources !== undefined ? { linkedResources } : {}),
+    ...(structuredContent !== undefined ? { structuredContent } : {}),
   };
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -942,6 +971,7 @@ function canonicalizeMcpProfile(
     ["unauthorizedChallengeTrigger", UNAUTHORIZED_CHALLENGE_TRIGGERS],
     ["toolResultAuthChallenge", AUTH_CHALLENGE_ACTIONS],
     ["toolResultAuthChallengeTrigger", TOOL_RESULT_AUTH_CHALLENGE_TRIGGERS],
+    ["versionNegotiation", VERSION_NEGOTIATION_PREFERENCES],
   ] as const;
   for (const [key, modes] of conformanceKnobs) {
     const value = input[key];
@@ -1040,6 +1070,16 @@ function canonicalizeMcpProfile(
     if (Object.keys(listChanged).length > 0) {
       out.toolListChanged = listChanged;
     }
+  }
+
+  // Per-client WebMCP switch. Like `sameOriginAppIframe`, an explicit `true`
+  // is kept: it is a measured fact, distinct from "not yet tested" (absent).
+  const webmcp: unknown = input.webmcp;
+  if (webmcp !== undefined) {
+    if (typeof webmcp !== "boolean") {
+      throw new Error("hostConfigV2: mcpProfile.webmcp must be a boolean");
+    }
+    out.webmcp = webmcp;
   }
 
   // A legacy pin must be one of the versions accepted by initialize. Derive a
@@ -1443,6 +1483,13 @@ function canonicalizeMcpProfile(
             MCP_APPS_DISPLAY_MODE_VALUES.filter((m) =>
               seen.has(m)
             ) as McpAppsCapabilities["availableDisplayModes"];
+        } else if (key === "messageContent") {
+          const content = canonicalBooleanCapabilityRecord(
+            "mcpProfile.apps.mcpAppsOverrides.messageContent",
+            value,
+            ["text", "image", "audio", "resource", "resourceLink"]
+          );
+          if (Object.keys(content).length) mcpAppsOverridesOut.messageContent = content;
         } else if (key === "cspConnectDomains") {
           const domains = canonicalBooleanCapabilityRecord(
             "mcpProfile.apps.mcpAppsOverrides.cspConnectDomains",
@@ -1548,6 +1595,23 @@ function canonicalizeMcpProfile(
         (input.apps as { pluginExtensions?: unknown }).pluginExtensions
       );
     }
+    const appToolsIn: unknown = input.apps.appTools;
+    if (appToolsIn !== undefined) {
+      const appTools = canonicalBooleanCapabilityRecord(
+        "mcpProfile.apps.appTools",
+        appToolsIn,
+        ["mcpApps", "webmcp"]
+      );
+      if (Object.keys(appTools).length > 0) appsOut.appTools = appTools;
+    }
+    const blockModelOnlyCalls = readOptionalBoolean(
+      input.apps,
+      "blockModelOnlyCalls",
+      "mcpProfile.apps"
+    );
+    if (blockModelOnlyCalls !== undefined) {
+      appsOut.blockModelOnlyCalls = blockModelOnlyCalls;
+    }
     const modelContextPolicy = (input.apps as { modelContextPolicy?: unknown })
       .modelContextPolicy;
     if (modelContextPolicy !== undefined) {
@@ -1594,8 +1658,9 @@ const PLUGIN_EXTENSION_CAPABILITY_KEY_SET: ReadonlySet<string> = new Set(
  * extensions switch. `enabled` is required whenever the object is present
  * (absence of the whole object is what means "use the style default").
  * `capabilities` keeps both `true` and `false` entries verbatim, sorted, and
- * collapses to absent when empty. Unknown keys are rejected at both levels so
- * a typo can't silently read back as "on".
+ * collapses to absent when empty; `behavior` is canonicalized by its own
+ * module. Unknown keys are rejected at every level so a typo can't silently
+ * read back as the default.
  */
 function canonicalizePluginExtensions(
   value: unknown
@@ -1606,7 +1671,7 @@ function canonicalizePluginExtensions(
     );
   }
   for (const key of Object.keys(value)) {
-    if (key !== "enabled" && key !== "capabilities") {
+    if (key !== "enabled" && key !== "capabilities" && key !== "behavior") {
       throw new Error(
         `hostConfigV2: mcpProfile.apps.pluginExtensions has unknown key "${key}"`
       );
@@ -1617,7 +1682,15 @@ function canonicalizePluginExtensions(
       "hostConfigV2: mcpProfile.apps.pluginExtensions.enabled must be a boolean"
     );
   }
-  const out: HostConfigPluginExtensionsV1 = { enabled: value.enabled };
+  const behavior =
+    value.behavior === undefined
+      ? undefined
+      : canonicalizePluginExtensionBehavior(value.behavior);
+  // Sorted keys: `behavior`, `capabilities`, then `enabled`.
+  const out: HostConfigPluginExtensionsV1 = {
+    ...(behavior ? { behavior } : {}),
+    enabled: value.enabled,
+  };
   if (value.capabilities !== undefined) {
     if (!isPlainObject(value.capabilities)) {
       throw new Error(
@@ -1641,8 +1714,8 @@ function canonicalizePluginExtensions(
       capabilities[key] = value.capabilities[key] as boolean;
     }
     if (Object.keys(capabilities).length > 0) {
-      // Sorted keys: `capabilities` before `enabled`.
       return {
+        ...(behavior ? { behavior } : {}),
         capabilities: capabilities as HostConfigPluginExtensionsV1["capabilities"],
         enabled: value.enabled,
       };
@@ -2676,7 +2749,7 @@ export function canonicalizeHostConfigV2(
   // normalizer.
   if (input.harness !== undefined && !isHarness(input.harness)) {
     throw new Error(
-      `hostConfigV2: harness must be one of ${HARNESS_IDS.map(
+      `hostConfigV2: harness must be one of ${RUNNABLE_HARNESS_IDS.map(
         (h) => `"${h}"`
       ).join(", ")} when set`
     );
@@ -2801,5 +2874,6 @@ export function canonicalizeHostConfigV2(
               }
             : {},
         }),
+    ...(input.runUnloadedToolCalls === undefined ? {} : { runUnloadedToolCalls: input.runUnloadedToolCalls }),
   };
 }

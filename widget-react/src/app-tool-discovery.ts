@@ -1,4 +1,5 @@
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { appToolPresentation } from "./app-tool-presentation";
 import {
   appToolSourceFor,
   discoverViewAppTools,
@@ -18,8 +19,21 @@ export interface AppToolDiscoveryOptions {
   isLive: () => boolean;
 }
 
+/**
+ * Which ways of offering app-provided tools the emulated client supports
+ * (`mcpProfile.apps.appTools`). `false` turns that way off for the client.
+ */
+export interface AppToolsPolicy {
+  mcpApps: boolean;
+  webmcp: boolean;
+}
+
+const ALL_APP_TOOLS_ON: AppToolsPolicy = { mcpApps: true, webmcp: true };
+
 interface DiscoveryState {
   source: AppToolSource;
+  /** Whether WebMCP tools may be listed, as the source or as a fallback. */
+  webmcpEnabled: boolean;
   attempted: boolean;
   listed: boolean;
   dirty: boolean;
@@ -31,9 +45,11 @@ export function createAppToolDiscovery(config: {
   registry: { getState: () => AppToolsRegistryState };
   context: () => Pick<
     AppInstance,
-    "chatSessionId" | "parentToolCallId" | "serverId"
+    "chatSessionId" | "getModelChatSessionId" | "parentToolCallId" | "serverId" | "presentation"
   >;
   onError: (error: unknown) => void;
+  /** Read once per bridge. Absent: every way is on, as before. */
+  policy?: () => AppToolsPolicy;
 }) {
   const states = new WeakMap<AppBridge, DiscoveryState>();
   return function refresh(
@@ -41,10 +57,22 @@ export function createAppToolDiscovery(config: {
     bridgeId: string,
     options: AppToolDiscoveryOptions,
   ): Promise<void> {
+    const readContext = () => {
+      const context = config.context();
+      return options.getIframeElement ? {
+        ...context,
+        presentation: appToolPresentation(context.presentation?.label, options.getIframeElement()),
+      } : context;
+    };
     let state = states.get(bridge);
     if (!state) {
+      const policy = config.policy?.() ?? ALL_APP_TOOLS_ON;
+      const declared = appToolSourceFor(bridge.getAppCapabilities());
       state = {
-        source: appToolSourceFor(bridge.getAppCapabilities()),
+        // A client without the MCP Apps path never sends `tools/list` to the
+        // view; it can still see tools the view registers through WebMCP.
+        source: declared === "mcp-apps" && !policy.mcpApps ? "webmcp" : declared,
+        webmcpEnabled: policy.webmcp,
         attempted: false,
         listed: false,
         dirty: false,
@@ -56,6 +84,12 @@ export function createAppToolDiscovery(config: {
       return state.pending;
     }
     if (state.listed && !options.force) return Promise.resolve();
+    if (state.source === "webmcp" && !state.webmcpEnabled) {
+      // The client supports neither way this view offers tools: list nothing.
+      state.listed = true;
+      config.registry.getState().unregisterInstance(bridgeId);
+      return Promise.resolve();
+    }
     const current = state;
     const legacy = async () => {
       const tools: AppToolDescriptor[] = [];
@@ -89,7 +123,12 @@ export function createAppToolDiscovery(config: {
           const initial = !current.attempted;
           current.attempted = true;
           const result = initial
-            ? await discoverViewAppTools(bridge, current.source, true, legacy)
+            ? await discoverViewAppTools(
+                bridge,
+                current.source,
+                current.webmcpEnabled,
+                legacy,
+              )
             : {
                 source: current.source,
                 tools:
@@ -103,7 +142,7 @@ export function createAppToolDiscovery(config: {
           if (result.source === "webmcp" && result.tools.length === 0) {
             config.registry.getState().unregisterInstance(bridgeId);
           } else {
-            const context = config.context();
+            const context = readContext();
             const version = bridge.getAppVersion();
             await config.registry.getState().registerInstance({
               ...context,
@@ -119,6 +158,7 @@ export function createAppToolDiscovery(config: {
             });
             if (!options.isLive())
               config.registry.getState().unregisterInstance(bridgeId);
+            else config.registry.getState().updatePresentation(bridgeId, readContext().presentation ?? {});
           }
         } while (current.dirty && options.isLive());
       } catch (error) {

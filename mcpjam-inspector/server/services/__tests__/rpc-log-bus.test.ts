@@ -252,8 +252,11 @@ describe("rpcLogBus", () => {
     });
 
     const [buffered] = rpcLogBus.getBuffer([serverId], -1);
-    // Not the 20,000 preserved scalars — the whole point of the cap.
+    // Not the 20,000 preserved scalars — the whole point of the cap. Only the
+    // envelope that says which exchange it was.
     expect(messageOf(buffered)).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
       _truncated: true,
       limitBytes: 1024 * 1024,
     });
@@ -340,5 +343,69 @@ describe("rpcLogBus", () => {
       stop();
     }
     expect(new Set(seen.map((e) => e.eventId)).size).toBe(2);
+  });
+
+  it("replays the newest frames across an included scope's bucket and a listed server's", () => {
+    const listed = `listed-${crypto.randomUUID()}`;
+    const unlisted = `unlisted-${crypto.randomUUID()}`;
+    const scopeId = `web-client:${crypto.randomUUID()}`;
+    // The unlisted server's bucket is created first, so it is walked first.
+    rpcLogBus.publish({ ...event(unlisted, 1), scopeId });
+    rpcLogBus.publish(event(listed, 2));
+    rpcLogBus.publish({ ...event(unlisted, 3), scopeId });
+    const replay = (limit: number) =>
+      rpcLogBus.getBuffer([listed], limit, (scope) => scope === scopeId).map(idOf);
+    expect(replay(1)).toEqual([3]);
+    expect(replay(-1)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("rpcLogBus webhook-secret redaction backstop (C8)", () => {
+  const SECRET = `whsec_${"A".repeat(43)}=`;
+
+  it("redacts delivery.secret on frames published outside the SDK transport", () => {
+    const serverId = `redact-${crypto.randomUUID()}`;
+    const seen: RpcLogEvent[] = [];
+    const stop = rpcLogBus.subscribe([serverId], (e) => seen.push(e));
+    try {
+      const original = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "events/subscribe",
+        params: { name: "x", delivery: { url: "https://hooks.test/i/a/s/b", secret: SECRET } },
+      };
+      rpcLogBus.publish({
+        serverId,
+        direction: "send",
+        timestamp: new Date().toISOString(),
+        message: original,
+      });
+      const buffered = JSON.stringify(rpcLogBus.getBuffer([serverId], -1));
+      expect(buffered).not.toContain(SECRET);
+      expect(JSON.stringify(seen)).not.toContain(SECRET);
+      expect(buffered).toContain("whsec_<redacted>");
+      // The publisher's own object is untouched.
+      expect(original.params.delivery.secret).toBe(SECRET);
+    } finally {
+      stop();
+    }
+  });
+
+  it("redacts a secret a server quotes back in an error", () => {
+    const serverId = `redact-err-${crypto.randomUUID()}`;
+    rpcLogBus.publish({
+      serverId,
+      direction: "receive",
+      timestamp: new Date().toISOString(),
+      message: { jsonrpc: "2.0", id: 2, error: { code: -32602, message: `bad secret ${SECRET}` } },
+    });
+    expect(JSON.stringify(rpcLogBus.getBuffer([serverId], -1))).not.toContain(SECRET);
+  });
+
+  it("passes ordinary frames through as the same object", () => {
+    const serverId = `redact-plain-${crypto.randomUUID()}`;
+    const message = { jsonrpc: "2.0", id: 3, method: "tools/list" };
+    rpcLogBus.publish({ serverId, direction: "send", timestamp: "t", message });
+    expect(messageOf(rpcLogBus.getBuffer([serverId], -1)[0]!)).toBe(message);
   });
 });

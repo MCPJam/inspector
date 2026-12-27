@@ -1,4 +1,9 @@
-import { auth, selectResourceURL } from "../../src/oauth/browser-auth.js";
+import { vi } from "vitest";
+import {
+  auth,
+  refreshAuthorization,
+  selectResourceURL,
+} from "../../src/oauth/browser-auth.js";
 
 const SERVER_URL = "https://mcp.example.com/api/mcp";
 const ADVERTISED_RESOURCE = "HTTPS://MCP.EXAMPLE.COM:443/api/";
@@ -111,5 +116,30 @@ describe("browser auth resource wire value", () => {
     );
 
     expect(resource).toBeInstanceOf(URL);
+  });
+});
+
+describe("refreshAuthorization", () => {
+  it("reads a grant rejection from fetch after the server replaces global Response", async () => {
+    const nativeResponse = Response;
+    const rejectedGrant = nativeResponse.json(
+      { error: "invalid_grant" },
+      { status: 400 }
+    );
+    // Hono's Node adapter replaces the global constructor, while native fetch
+    // still returns a response from the original constructor.
+    vi.stubGlobal("Response", class extends nativeResponse {});
+    try {
+      expect(rejectedGrant).not.toBeInstanceOf(Response);
+      await expect(
+        refreshAuthorization("https://auth.example.com", {
+          clientInformation: { client_id: "test-client" },
+          refreshToken: "test-refresh-token",
+          fetchFn: async () => rejectedGrant,
+        })
+      ).rejects.toMatchObject({ code: "invalid_grant" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

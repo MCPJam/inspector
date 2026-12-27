@@ -5,8 +5,15 @@
 
 import { useState, type ReactNode } from "react";
 import { Check, ChevronRight, Loader2, Minus, X } from "lucide-react";
-import type { ConformanceScore } from "@mcpjam/sdk/browser";
+import {
+  isAuthorizationRequiredCheck,
+  isTimedOutCheck,
+  isUnrunCheck,
+  type ConformanceScore,
+  type OutcomeCheckLike,
+} from "@mcpjam/sdk/browser";
 import { cn } from "@/lib/utils";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 
 /** What each suite covers, in the rows' subtitle. */
 export const SUITE_COPY = {
@@ -29,7 +36,45 @@ export const SUITE_COPY = {
     description:
       "The authorization flow, from discovery to an authorized call.",
   },
+  events: {
+    title: "Events",
+    description:
+      "Webhook, polling, and push event delivery, signatures, and cleanup.",
+  },
 } as const;
+
+/**
+ * The subtitle of a suite that applied to nothing on this server, the same on
+ * a live run and a saved one. OAuth on a server that answered without a token
+ * says so.
+ */
+export function notApplicableSubtitle(title: string, noLogin = false): string {
+  return noLogin
+    ? `${title} doesn't apply: this server needs no login.`
+    : `${title} doesn't apply to this server.`;
+}
+
+/**
+ * The same subtitle for a saved suite. A saved OAuth report that ran and
+ * scored nothing is the no-login case; a skipped one never reached the server.
+ * A reason the report saved speaks for it.
+ */
+export function savedNotApplicableSubtitle(
+  report: {
+    suiteKind: string;
+    status: string;
+    incompleteReason: string | null;
+  },
+  title: string,
+): string {
+  return (
+    report.incompleteReason ??
+    notApplicableSubtitle(
+      title,
+      report.suiteKind === "oauth" && report.status !== "skipped",
+    )
+  );
+}
 
 /**
  * Animates open and closed by transitioning the grid row from 0fr to 1fr, so
@@ -121,6 +166,13 @@ export function VerdictBadge({
   tone: VerdictTone;
   spinning?: boolean;
 }) {
+  if (tone === "success" || (tone === "danger" && label === "FAILED")) {
+    return (
+      <ResultBadge tone={tone === "success" ? "passed" : "failed"}>
+        {label}
+      </ResultBadge>
+    );
+  }
   return (
     <span
       className={cn(
@@ -261,18 +313,77 @@ export type ScoreSummary = Pick<
   ConformanceScore,
   "score" | "outcome" | "applicable" | "passed" | "failed" | "couldNotRun"
 > &
-  Partial<Pick<ConformanceScore, "notApplicable" | "advisories" | "pending">> & {
+  Partial<
+    Pick<ConformanceScore, "notApplicable" | "advisories" | "pending">
+  > & {
     /** A saved run's advice count, where there is no advisories list. */
     advisoryCount?: number;
   };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** A sentence after the verdict: "11 could not run and 15 not applicable." */
+/** A sentence after the verdict: "11 checks could not run and 15 checks not applicable." */
 function exceptionSentence(parts: string[]): string {
   if (parts.length <= 1) return `${parts[0] ?? ""}.`;
   if (parts.length === 2) return `${parts[0]} and ${parts[1]}.`;
   return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}.`;
+}
+
+/** The unscored checks that could not run, and how many of those for each cause. */
+export type UnscoredStops = {
+  couldNotRun: number;
+  blockedBySignIn: number;
+  timedOut: number;
+};
+
+/**
+ * The score counts unscored checks by ID alone, so it cannot tell one that
+ * passed or failed from one a 401 or a timeout stopped. This reads that from
+ * the checks themselves.
+ */
+export function unscoredStops(
+  ...suites: Array<
+    | {
+        checks?: readonly OutcomeCheckLike[];
+        profile?: { pendingCheckIds?: string[] };
+      }
+    | undefined
+  >
+): UnscoredStops {
+  const stopped = suites.flatMap((suite) => {
+    const unscored = new Set(suite?.profile?.pendingCheckIds ?? []);
+    return (suite?.checks ?? []).filter(
+      (check) => unscored.has(check.id) && isUnrunCheck(check),
+    );
+  });
+  return {
+    couldNotRun: stopped.length,
+    blockedBySignIn: stopped.filter(isAuthorizationRequiredCheck).length,
+    timedOut: stopped.filter(isTimedOutCheck).length,
+  };
+}
+
+/** Every check in the run or suite is left out of the score. */
+function noScoredChecks(score: ScoreSummary | undefined): boolean {
+  return (
+    score !== undefined &&
+    score.score === null &&
+    (score.pending ?? 0) > 0 &&
+    score.passed + score.failed + score.couldNotRun === 0
+  );
+}
+
+/**
+ * Every check in the run or suite is left out of the score and none of them
+ * was stopped: the checks finished, but there is nothing to score, so
+ * "incomplete" would misread it.
+ */
+export function onlyUnscoredChecks(
+  score: ScoreSummary | undefined,
+  /** How many of the unscored checks could not run. */
+  unscoredCouldNotRun = 0,
+): boolean {
+  return noScoredChecks(score) && unscoredCouldNotRun === 0;
 }
 
 /**
@@ -287,10 +398,11 @@ export function OverallScoreCard({
   version,
   isRunning = false,
   progress,
-  oauthNotScored = false,
   blockedBySignIn = 0,
   timedOut = 0,
+  unscoredStopped,
   action,
+  note,
 }: {
   score: ScoreSummary | undefined;
   serverName: string;
@@ -300,7 +412,6 @@ export function OverallScoreCard({
   isRunning?: boolean;
   /** How many suites have finished, while the run is going. */
   progress?: { done: number; total: number };
-  oauthNotScored?: boolean;
   /**
    * How many checks were refused for credentials. A run blocked that way says
    * nothing definitive about the server, so the verdict names the sign-in
@@ -314,8 +425,19 @@ export function OverallScoreCard({
    * names the timeout; clamped to `couldNotRun` like `blockedBySignIn`.
    */
   timedOut?: number;
+  /**
+   * The unscored checks that could not run. The score leaves them out of
+   * `couldNotRun`, so a run of only unscored checks reads its verdict from
+   * these instead.
+   */
+  unscoredStopped?: UnscoredStops;
   /** Shown at the end of the verdict line, e.g. a link to the saved run. */
   action?: ReactNode;
+  /**
+   * Why the run ended early, e.g. "Run stopped before every requested suite
+   * settled". It sits under the verdict it explains, inside the card.
+   */
+  note?: string | null;
 }) {
   // No number while the run is going: it moves as each suite lands (a clean
   // first suite reads 100% before a later one fails), so it would claim a
@@ -323,20 +445,49 @@ export function OverallScoreCard({
   const scored =
     !isRunning && score && score.score !== null ? score : undefined;
   const missingInputs = score
-    ? Math.max(0, score.passed + score.failed + score.couldNotRun - score.applicable)
+    ? Math.max(
+        0,
+        score.passed + score.failed + score.couldNotRun - score.applicable,
+      )
     : 0;
+  // A run of only unscored checks has no `couldNotRun` to read, so the
+  // checks that stopped come from `unscoredStopped`.
+  const stops = noScoredChecks(score) ? unscoredStopped : undefined;
+  const couldNotRun = stops?.couldNotRun ?? score?.couldNotRun ?? 0;
+  const signInBlocked = Math.min(
+    stops?.blockedBySignIn ?? blockedBySignIn,
+    couldNotRun,
+  );
+  const unrunVerdict = (unrun: number, late: number) =>
+    late === 0
+      ? `Incomplete. ${plural(unrun, "check")} could not run.`
+      : [
+          `Incomplete. ${plural(late, "check")} could not run because the server did not answer in time.`,
+          unrun > late ? `${unrun - late} more could not run.` : null,
+        ]
+          .filter(Boolean)
+          .join(" ");
+  // A check a 401 stopped is a setup gap too, and the sign-in sentence already
+  // counts it; the setup sentence counts only the rest.
+  const setupGaps =
+    signInBlocked > 0
+      ? Math.max(0, missingInputs - signInBlocked)
+      : missingInputs;
+  const inputSentence =
+    setupGaps > 0
+      ? `${plural(setupGaps, "check")} need${setupGaps === 1 ? "s" : ""} a setup change. Each one says what to change, then run again.`
+      : null;
 
   const verdict = (() => {
-    // A partial score is no verdict: a clean Protocol would read "Fully
-    // conformant." until a suite still running fails.
+    // A partial score is no verdict: a clean Protocol would read
+    // "Conformant." until a suite still running fails.
     if (isRunning) {
       return progress
         ? `Running conformance checks. ${progress.done} of ${progress.total} suites done.`
         : "Running conformance checks...";
     }
-    const signInBlocked = Math.min(blockedBySignIn, score?.couldNotRun ?? 0);
     if (score && signInBlocked > 0) {
-      const otherUnrun = score.couldNotRun - signInBlocked;
+      const otherUnrun = couldNotRun - signInBlocked;
       return [
         `Incomplete. ${plural(signInBlocked, "check")} could not run because sign-in failed.`,
         otherUnrun > 0 ? `${otherUnrun} more could not run.` : null,
@@ -345,16 +496,21 @@ export function OverallScoreCard({
         .filter(Boolean)
         .join(" ");
     }
-    const inputSentence =
-      missingInputs > 0
-        ? `${plural(missingInputs, "check")} need${missingInputs === 1 ? "s" : ""} input. Select tools in setup and run again.`
-        : null;
     if (
       score?.outcome === "incomplete" &&
       missingInputs > 0 &&
       score.couldNotRun === missingInputs
     ) {
       return `Incomplete. ${inputSentence}`;
+    }
+    if (stops && stops.couldNotRun > 0) {
+      return unrunVerdict(
+        stops.couldNotRun,
+        Math.min(stops.timedOut, stops.couldNotRun),
+      );
+    }
+    if (onlyUnscoredChecks(score)) {
+      return "Finished. No check in this run is scored.";
     }
     if (!scored) {
       // A run that ended before any check was scored, such as one that timed
@@ -369,19 +525,7 @@ export function OverallScoreCard({
     if (scored.outcome === "incomplete") {
       const otherUnrun = scored.couldNotRun - missingInputs;
       const late = Math.min(timedOut, otherUnrun);
-      if (late === 0) {
-        return [
-          `Incomplete. ${plural(otherUnrun, "check")} could not run.`,
-          inputSentence,
-        ]
-          .filter(Boolean)
-          .join(" ");
-      }
-      return [
-        `Incomplete. ${plural(late, "check")} could not run because the server did not answer in time.`,
-        otherUnrun > late ? `${otherUnrun - late} more could not run.` : null,
-        inputSentence,
-      ]
+      return [unrunVerdict(otherUnrun, late), inputSentence]
         .filter(Boolean)
         .join(" ");
     }
@@ -389,26 +533,32 @@ export function OverallScoreCard({
     // advice from one without; read the advice itself.
     const advised =
       (scored.advisories?.length ?? scored.advisoryCount ?? 0) > 0;
-    // Checks that need input don't hold the verdict back, but the run did not
-    // check everything, so it is not "fully" conformant.
-    const conformant = advised
-      ? "Conformant, with guidance."
-      : inputSentence
-        ? "Conformant."
-        : "Fully conformant.";
+    // Checks that need input are optional and out of the score, like checks
+    // that are not applicable, so they don't change the verdict. The input
+    // sentence still says how to run them.
+    const conformant = advised ? "Conformant, with guidance." : "Conformant.";
     return [conformant, inputSentence].filter(Boolean).join(" ");
   })();
 
   // The fraction already says how many passed. This line is only the checks
-  // the fraction leaves out.
+  // the fraction leaves out, minus the counts the verdict already gives.
+  const verdictCountsUnrun =
+    signInBlocked > 0 || scored?.outcome === "incomplete";
+  const verdictCountsInputs =
+    inputSentence !== null && verdict.includes(inputSentence);
   const counts =
     score && !isRunning
       ? [
-          score.couldNotRun > missingInputs ? `${score.couldNotRun - missingInputs} could not run` : null,
-          missingInputs ? `${missingInputs} not run (missing input)` : null,
-          score.pending ? `${score.pending} unscored` : null,
-          score.notApplicable ? `${score.notApplicable} not applicable` : null,
-          oauthNotScored ? "OAuth not scored (no auth)" : null,
+          score.couldNotRun > missingInputs && !verdictCountsUnrun
+            ? `${plural(score.couldNotRun - missingInputs, "check")} could not run`
+            : null,
+          setupGaps && !verdictCountsInputs
+            ? `${plural(setupGaps, "check")} not run (needs setup)`
+            : null,
+          score.pending ? `${plural(score.pending, "check")} unscored` : null,
+          score.notApplicable
+            ? `${plural(score.notApplicable, "check")} not applicable`
+            : null,
         ].filter((part): part is string => part !== null)
       : [];
 
@@ -462,6 +612,11 @@ export function OverallScoreCard({
         </div>
         {action}
       </div>
+      {note ? (
+        <p className="-mt-2.5 text-sm text-amber-700 dark:text-amber-400">
+          {note}
+        </p>
+      ) : null}
       {isRunning ? (
         // Indeterminate: the run's length is not known up front.
         <div
@@ -477,7 +632,12 @@ export function OverallScoreCard({
             className="bg-amber-400"
             style={{ flexGrow: scored.couldNotRun - missingInputs }}
           />
-          {missingInputs > 0 && <div className="bg-muted-foreground/30" style={{ flexGrow: missingInputs }} />}
+          {missingInputs > 0 && (
+            <div
+              className="bg-muted-foreground/30"
+              style={{ flexGrow: missingInputs }}
+            />
+          )}
         </div>
       )}
     </div>

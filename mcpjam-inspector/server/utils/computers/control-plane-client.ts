@@ -1,7 +1,7 @@
 /**
  * Convex control-plane client for Project Computers.
  *
- * The inspector server is the DATA plane (it holds `E2B_API_KEY` and the live
+ * The inspector server is the DATA plane (it holds the live
  * exec/PTY connections); Convex owns the durable rows. This module wraps the
  * backend's `/computers/*` HTTP routes (mcpjam-backend
  * `convex/computersDataPlane.ts`), reached via `CONVEX_HTTP_URL` like
@@ -15,6 +15,7 @@
  *   commands          service-token auth — durable command log (idempotent)
  *   terminal-sessions service-token auth — session open/close records
  */
+import { hasConnectionConfig } from "./connection-settings.js";
 import { logger } from "../logger.js";
 import { type ExecutionScope } from "../execution-scope.js";
 import { redactForLog } from "../../routes/v1/redact-log-message.js";
@@ -24,6 +25,7 @@ import {
   withCapacityRetry,
 } from "../run-supervisor/capacity-retry.js";
 import { getServiceCredential } from "../../services/service-credential.js";
+import { authHeaderNow, type AuthHeaderSource } from "../run-bearer.js";
 
 export type ComputerStatus =
   | "requested"
@@ -50,11 +52,20 @@ export interface ReservedComputer {
 }
 
 export interface ComputerSandboxInfo {
+  browserSessionId?: string;
+  pool?: string;
   computerId?: string;
   sandboxRowId?: string;
   providerComputerId: string | null;
   provider: string;
-  status: ComputerStatus;
+  status:
+    | ComputerStatus
+    | "live"
+    | "sleeping"
+    | "retiring"
+    | "reaping"
+    | "released"
+    | "leaked";
   projectId: string;
   ownerUserId: string;
   /** Hand-mirrored from the backend `ComputerView` (PR e2). */
@@ -111,7 +122,7 @@ function computerUnavailableReason(
   },
   source: string,
 ): string {
-  if (code === "at_capacity" || status === 503) {
+  if (code === "at_capacity") {
     return "computers are at capacity right now. Try again in a moment.";
   }
   if (
@@ -139,6 +150,8 @@ function computerUnavailableReason(
       return "this computer no longer exists.";
     case 499:
       return "the request was cancelled.";
+    case 503:
+      return "the computers service is temporarily unavailable. Try again in a moment.";
     case 502:
       return "the computer failed to start.";
     case 504:
@@ -189,7 +202,7 @@ function getServiceToken(): string | null {
  * RS256/JWKS.
  *
  * Values may arrive from the environment OR from the boot bootstrap
- * (`runtime-config.ts`, which fills env in place) — callers that can run
+ * (`runtime-config.ts`, which records readiness) — callers that can run
  * before startup finishes must await `initComputersRuntimeConfigBootstrap`
  * first (see `initComputersStartup` in `remote-data-plane.ts`).
  */
@@ -197,7 +210,7 @@ export function isComputersDataPlaneConfigured(): boolean {
   return Boolean(
     getConvexHttpUrl() &&
     getServiceToken() &&
-    process.env.E2B_API_KEY &&
+    hasConnectionConfig() &&
     process.env.COMPUTERS_TERMINAL_TOKEN_SECRET?.trim(),
   );
 }
@@ -308,6 +321,44 @@ export interface EvalSandbox {
   /** Where the box's harness and shell start. Absent from an older control
    * plane; the harness then falls back to the box home. */
   workdir?: string;
+  /**
+   * The desktop Browser gets beside this box, when the request set
+   * `pairBrowser` and the run pins an image. The fields above then describe
+   * the pinned terminal box.
+   */
+  browser?: PairedBrowserBox;
+}
+
+/** A desktop booted beside a pinned terminal box, for Browser alone. */
+export interface PairedBrowserBox {
+  sandboxId: string;
+  sandboxRowId: string;
+  runtimeKind: "desktop-browser";
+}
+
+/**
+ * Keep a provision's `browser` only when it names a desktop by both ids. A
+ * half-formed one is dropped, so the desktop request reads as answered with a
+ * terminal and fails the run instead of browsing on a box nothing can reach.
+ */
+function withPairedBrowser<T extends { browser?: PairedBrowserBox }>(
+  result: ControlPlaneResult<T>,
+): ControlPlaneResult<T> {
+  const box: unknown = result.ok ? result.value?.browser : undefined;
+  if (!result.ok || box === undefined) return result;
+  const fields =
+    box && typeof box === "object" ? (box as Record<string, unknown>) : {};
+  const named = (id: unknown) => typeof id === "string" && id !== "";
+  if (
+    named(fields.sandboxId) &&
+    named(fields.sandboxRowId) &&
+    fields.runtimeKind === "desktop-browser"
+  )
+    return result;
+  logger.warn(
+    "[computers] provision named an unusable paired browser box; ignoring it",
+  );
+  return { ok: true, value: { ...result.value, browser: undefined } };
 }
 
 /**
@@ -319,8 +370,9 @@ export interface EvalSandbox {
  *
  * `runtimeKind: "desktop-browser"` is a REQUEST, not a grant: the control
  * plane refuses it unless the iteration's own frozen host config advertises
- * the `browser` tool, and refuses it outright when the run also pins a custom
- * environment image.
+ * the `browser` tool. When the run also pins a custom environment image it is
+ * refused (`desktop_pin_conflict`) unless `pairBrowser` asks for the pinned
+ * terminal box plus a separate desktop, answered in `browser`.
  *
  * Failure statuses the caller must distinguish:
  *   409 `desktop_not_advertised` / `desktop_pin_conflict` /
@@ -336,17 +388,31 @@ export interface EvalSandbox {
  * while the pool was saturated recorded its iterations as genuine failures,
  * and a capacity blip read as a quality regression on the run's chart.
  *
- * The LOOP is `withCapacityRetry`, shared with the Playground path; the POLICY
- * is {@link EVAL_SANDBOX_CAPACITY_POLICY}, which is deliberately not the
- * Playground's — see that constant for why a suite needs jitter and a much
- * shorter ceiling than one waiting user does.
+ * Suite admission sets the aggregate budget. Other callers use the bounded
+ * attempts in {@link EVAL_SANDBOX_CAPACITY_POLICY}.
  *
  * Every other failure (409, auth, a malformed body) is returned untouched on
  * the first attempt: only capacity is worth waiting on.
  */
+/** The phase boxes the control plane provisions for code evaluators and scripts. */
+export type EvalBoxPhase =
+  | "run_setup"
+  | "run_cleanup"
+  | "iteration_setup"
+  | "grading"
+  | "iteration_cleanup";
+
 export async function provisionEvalSandbox(
   args: (
-    | { runId: string; iterationId?: string }
+    | {
+        runId: string;
+        iterationId?: string;
+        pairBrowser?: boolean;
+        /** EFTW-90: a setup, grading or cleanup box instead of the iteration's own. */
+        phase?: EvalBoxPhase;
+        /** A grading box's one retry after a lost box: `2`. */
+        attempt?: number;
+      }
     /**
      * A SINGLE-CASE run has no suite run: the body names the iteration alone,
      * and the control plane authorizes the iteration itself. Terminal only —
@@ -357,13 +423,16 @@ export async function provisionEvalSandbox(
     bearer: string;
     runtimeKind?: RuntimeKind;
     signal?: AbortSignal;
-    /**
-     * Shorter aggregate wait than the policy's default. The caller knows what
-     * is LEFT of the iteration's clock; this function only knows the policy,
-     * and a capacity wait that outlives the iteration it is blocking is pure
-     * waste.
-     */
+    /** Aggregate bound, including the wait for admission on each retry. */
     timeoutMs?: number;
+    admission?: {
+      bearer: () => string;
+      attempt: (
+        work: (signal: AbortSignal) => Promise<ControlPlaneResult<EvalSandbox>>,
+        signal: AbortSignal,
+        retry: boolean,
+      ) => Promise<ControlPlaneResult<EvalSandbox>>;
+    };
     onWait?: (info: { delayMs: number; resource?: string }) => void;
   },
 ): Promise<ControlPlaneResult<EvalSandbox>> {
@@ -371,25 +440,36 @@ export async function provisionEvalSandbox(
   const atCapacity = (result: Result): boolean =>
     !result.ok && result.status === 503 && result.code === "at_capacity";
 
-  const outcome = await withCapacityRetry<Result>(
-    // The attempt signal, not `args.signal`: `postJson` sets no timeout of its
-    // own, so a control plane that accepts the connection and then stalls must
-    // cost ONE attempt rather than the whole budget.
-    (_attempt, signal) =>
+  const request = (signal: AbortSignal) =>
       postJson<EvalSandbox>(
         "/evals/sandbox/provision",
-        bearerHeader(args.bearer),
+        bearerHeader(args.admission?.bearer() ?? args.bearer),
         {
           // Byte-identical to every suite-run request: `runId` first, and
           // absent only for a single-case iteration.
           ...(args.runId ? { runId: args.runId } : {}),
           ...(args.iterationId ? { iterationId: args.iterationId } : {}),
           ...(args.runtimeKind ? { runtimeKind: args.runtimeKind } : {}),
+          ...("pairBrowser" in args && args.pairBrowser
+            ? { pairBrowser: true }
+            : {}),
+          ...("phase" in args && args.phase ? { phase: args.phase } : {}),
+          ...("attempt" in args && args.attempt ? { attempt: args.attempt } : {}),
         },
         signal,
-      ),
+      ).then(withPairedBrowser);
+  const outcome = await withCapacityRetry<Result>(
+    (attempt, signal) => args.admission
+      ? args.admission.attempt(request, signal, attempt > 1)
+      : request(signal),
     {
       ...EVAL_SANDBOX_CAPACITY_POLICY,
+      // Only suite cases have a separate admission clock. Their retry lane
+      // starts the request timer after admission, not while waiting in line.
+      ...(args.admission ? {
+        maxAttempts: Infinity,
+        attemptTimeoutMs: args.timeoutMs,
+      } : {}),
       totalBudgetMs:
         args.timeoutMs ?? EVAL_SANDBOX_CAPACITY_POLICY.totalBudgetMs,
       shouldRetry: atCapacity,
@@ -485,6 +565,8 @@ export interface JourneySandbox {
   runtimeKind?: RuntimeKind;
   /** What the live box advertises (`["bash","browser"]` for a desktop). */
   capabilities?: string[];
+  /** Browser's desktop beside a pinned box; see {@link EvalSandbox.browser}. */
+  browser?: PairedBrowserBox;
 }
 
 export interface PlaygroundSandbox {
@@ -639,57 +721,35 @@ export async function provisionPlaygroundSandbox(args: {
   return outOfTime();
 }
 
-/** One required credential, as the box's own scope answers about it. */
-export type BoxCredentialStatus =
-  | { status: "available" }
-  | { status: "unselected" }
-  | { status: "misbound"; hosts: string[] }
-  | { status: "absent" };
-
-export interface BoxCredentialAvailabilityAnswer {
-  /** The box's grant names no usable environment, so nothing is granted. */
-  environmentMissing: boolean;
-  credentials: Record<string, BoxCredentialStatus>;
-}
+/** Whether a harness's organization key can carry a turn right now. */
+export type HarnessCredentialReadiness = "ready" | "missing" | "invalid";
 
 /**
- * Which of these credentials does THIS box carry, and are they usable?
- *
- * Authorized by the box's own scope (a scenario participant may ask about their
- * own conversation's box; so may a Playground owner or a run's launcher), which
- * is the point: the member-only secret readers a Cursor pre-flight used before
- * fail for everyone who is not a project member. The answer is statuses and, for
- * a mis-bound row, the hosts it binds — never a row id, a secret id or a value.
- *
- * `404` means the backend predates the route; the caller falls back to the
- * member readers it used before.
+ * Can a turn on this harness (Cursor) start in this project? Asked on the
+ * member's own bearer before any box is reserved; the answer names no key,
+ * secret or account. `missing` flips the moment an admin removes the key.
  */
-export async function getBoxCredentialAvailability(args: {
+export async function getHarnessCredentialReadiness(args: {
   bearer: string;
-  sandboxRowId: string;
-  required: Readonly<
-    Record<string, { hosts: readonly string[]; header: string; template: string }>
-  >;
+  projectId: string;
+  harnessId: string;
+  modelId?: string;
   signal?: AbortSignal;
-}): Promise<ControlPlaneResult<BoxCredentialAvailabilityAnswer>> {
-  return postJson<BoxCredentialAvailabilityAnswer>(
-    "/web/harness/box-credentials",
+}): Promise<ControlPlaneResult<{ readiness: HarnessCredentialReadiness; modelAvailable?: boolean }>> {
+  const result = await postJson<{ readiness?: unknown; modelAvailable?: unknown }>(
+    "/web/harness/credential-readiness",
     bearerHeader(args.bearer),
-    {
-      sandboxRowId: args.sandboxRowId,
-      required: Object.fromEntries(
-        Object.entries(args.required).map(([name, binding]) => [
-          name,
-          {
-            hosts: [...binding.hosts],
-            header: binding.header,
-            template: binding.template,
-          },
-        ]),
-      ),
-    },
+    { projectId: args.projectId, harnessId: args.harnessId, ...(args.modelId ? { modelId: args.modelId } : {}) },
     args.signal,
   );
+  if (!result.ok) return result;
+  // A 2xx whose body is not JSON parses to null: an unexpected answer, not a crash.
+  const readiness = result.value?.readiness;
+  return readiness === "ready" ||
+    readiness === "missing" ||
+    readiness === "invalid"
+    ? { ok: true, value: { readiness, ...(typeof result.value.modelAvailable === "boolean" ? { modelAvailable: result.value.modelAvailable } : {}) } }
+    : { ok: false, status: 502, error: "unexpected readiness answer" };
 }
 
 /** The Playground conversation's disposable shell. */
@@ -698,6 +758,24 @@ export interface PlaygroundTerminalSandbox {
   sandboxRowId: string;
   /** Working directory the box starts in (backend-resolved). */
   workdir?: string;
+  /**
+   * The Send's provision only: this call took a box prepared before Send
+   * that no turn had used (`prepare-conversation-box.ts`). The backend says
+   * it once, on the call that takes the box; an older one never says it.
+   */
+  prepared?: true;
+  /**
+   * How long the box may go unused before the backend pauses it. The backend
+   * owns the value and sends it in reserve and touch replies; the Inspector
+   * keeps no copy, so changing it needs no Inspector release.
+   */
+  idleMs?: number;
+  /**
+   * Epoch milliseconds the box keeps its running processes until: its
+   * lifetime ceiling. Sent only for a box its idle deadline pauses rather than
+   * deletes; an older backend sends none.
+   */
+  retainUntil?: number;
 }
 
 /**
@@ -772,7 +850,14 @@ export async function provisionPlaygroundTerminalSandbox(args: {
       ...(args.signal ? { signal: args.signal } : {}),
     },
   );
-  if (outcome.kind === "settled") return outcome.result;
+  if (outcome.kind === "settled") {
+    const result = keepSaneIdleWindow(outcome.result);
+    // Only `true` says the box was prepared before Send.
+    if (result.ok && result.value && result.value.prepared !== true) {
+      delete result.value.prepared;
+    }
+    return result;
+  }
   if (outcome.reason === "aborted") {
     return { ok: false, status: 499, error: "cancelled" };
   }
@@ -780,6 +865,40 @@ export async function provisionPlaygroundTerminalSandbox(args: {
     return outOfTime({ retryAfterMs: outcome.plannedDelayMs });
   }
   return outOfTime();
+}
+
+/** What a preparation's provision answers: its new box, or why it booted none. */
+export type PreparedPlaygroundTerminal =
+  | ({ outcome: "prepared" } & PlaygroundTerminalSandbox)
+  | { outcome: "skipped"; reason: string };
+
+/**
+ * Boot a new Playground conversation's box before its first message, on the
+ * preparation's own route (a backend without it answers 404). One attempt,
+ * never retried: a preparation that cannot boot a box now is skipped, and the
+ * Send boots one as before.
+ */
+export async function preparePlaygroundTerminalSandbox(args: {
+  bearer: string;
+  projectId: string;
+  chatSessionId: string;
+  projectEnvironmentId?: string;
+  harness: string;
+  signal?: AbortSignal;
+}): Promise<ControlPlaneResult<PreparedPlaygroundTerminal>> {
+  return postJson<PreparedPlaygroundTerminal>(
+    "/playground/sandbox/terminal/prepare",
+    bearerHeader(args.bearer),
+    {
+      projectId: args.projectId,
+      chatSessionId: args.chatSessionId,
+      ...(args.projectEnvironmentId
+        ? { projectEnvironmentId: args.projectEnvironmentId }
+        : {}),
+      harness: args.harness,
+    },
+    args.signal,
+  );
 }
 
 /**
@@ -804,6 +923,7 @@ export async function provisionPlaygroundTerminalSandbox(args: {
  *
  * `runtimeKind: "desktop-browser"` is a REQUEST, not a grant — the control
  * plane refuses it unless the target's FROZEN snapshot advertises `browser`.
+ * `pairBrowser` keeps a pinned image's box beside the desktop, as for evals.
  */
 export async function provisionJourneySandbox(args: {
   bearer: string;
@@ -811,6 +931,7 @@ export async function provisionJourneySandbox(args: {
   targetId: string;
   sessionIdx: number;
   runtimeKind?: RuntimeKind;
+  pairBrowser?: boolean;
   signal?: AbortSignal;
 }): Promise<ControlPlaneResult<JourneySandbox>> {
   return postJson<JourneySandbox>(
@@ -821,9 +942,10 @@ export async function provisionJourneySandbox(args: {
       targetId: args.targetId,
       sessionIdx: args.sessionIdx,
       ...(args.runtimeKind ? { runtimeKind: args.runtimeKind } : {}),
+      ...(args.pairBrowser ? { pairBrowser: true } : {}),
     },
     args.signal,
-  );
+  ).then(withPairedBrowser);
 }
 
 /**
@@ -878,6 +1000,8 @@ export interface ScenarioSandbox {
    * fused path or a backend that predates the protocol. Nothing to ack.
    */
   noticeAckPending?: boolean;
+  /** The backend's idle window for this box, as for a Playground box. */
+  idleMs?: number;
 }
 
 /**
@@ -891,8 +1015,8 @@ export interface ScenarioSandbox {
  *
  * IDEMPOTENT at the backend: the next turn of the same conversation returns the
  * SAME sandbox rather than booting a second paid box. There is no matching
- * release: the box lives for the conversation and the backend's idle reaper
- * (20 min since last use, 4h ceiling) owns its teardown.
+ * release: the box lives for the conversation. The backend pauses it once it
+ * has been idle for `idleMs` and wakes it for the next turn.
  *
  * Failure statuses the caller must distinguish:
  *   409 — not env-backed / no image pinned / image unavailable. Terminal for
@@ -905,17 +1029,19 @@ export async function provisionScenarioSandbox(args: {
   chatSessionId: string;
   signal?: AbortSignal;
 }): Promise<ControlPlaneResult<ScenarioSandbox>> {
-  return postJson<ScenarioSandbox>(
-    "/scenarios/sandbox/provision",
-    bearerHeader(args.bearer),
-    {
-      scenarioId: args.scenarioId,
-      chatSessionId: args.chatSessionId,
-      // Opt into peek/ack delivery. Without this the backend consumes the
-      // notice here, before any SSE writer exists to carry it.
-      noticeAckVersion: SCENARIO_SANDBOX_NOTICE_ACK_VERSION,
-    },
-    args.signal,
+  return keepSaneIdleWindow(
+    await postJson<ScenarioSandbox>(
+      "/scenarios/sandbox/provision",
+      bearerHeader(args.bearer),
+      {
+        scenarioId: args.scenarioId,
+        chatSessionId: args.chatSessionId,
+        // Opt into peek/ack delivery. Without this the backend consumes the
+        // notice here, before any SSE writer exists to carry it.
+        noticeAckVersion: SCENARIO_SANDBOX_NOTICE_ACK_VERSION,
+      },
+      args.signal,
+    ),
   );
 }
 
@@ -1005,6 +1131,62 @@ export async function releaseSandbox(args: {
  */
 export type TouchSandboxOutcome = "touched" | "gone" | "failed";
 
+/** The idle windows a reply may carry; anything outside is malformed. */
+const MIN_IDLE_WINDOW_MS = 60_000;
+const MAX_IDLE_WINDOW_MS = 24 * 60 * 60_000;
+
+/**
+ * A backend idle window, if `value` is a sane one: whole milliseconds between
+ * a minute and a day. Read once here, because it becomes a heartbeat delay
+ * and the warm bridge's window, and a malformed one would turn every held box
+ * into a stream of touches.
+ */
+export function readIdleMs(value: unknown): number | undefined {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= MIN_IDLE_WINDOW_MS &&
+    value <= MAX_IDLE_WINDOW_MS
+    ? value
+    : undefined;
+}
+
+/**
+ * A backend retention deadline, if `value` is a sane one: whole epoch
+ * milliseconds still ahead, and no further out than the longest idle window.
+ * It sets how long a warm bridge outlives its turn, so a malformed one is
+ * dropped rather than keeping a bridge longer.
+ */
+export function readRetainUntil(
+  value: unknown,
+  now = Date.now(),
+): number | undefined {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > now &&
+    value - now <= MAX_IDLE_WINDOW_MS
+    ? value
+    : undefined;
+}
+
+/** Drops a reply's idle window and retention deadline unless each is sane. */
+function keepSaneIdleWindow<
+  T extends { idleMs?: number; retainUntil?: number },
+>(result: ControlPlaneResult<T>): ControlPlaneResult<T> {
+  if (result.ok && result.value) {
+    if (readIdleMs(result.value.idleMs) === undefined)
+      delete result.value.idleMs;
+    if (readRetainUntil(result.value.retainUntil) === undefined)
+      delete result.value.retainUntil;
+  }
+  return result;
+}
+
+/** A touch's outcome, with the box's idle window when the backend sent one. */
+export type TouchSandboxResult = {
+  outcome: TouchSandboxOutcome;
+  idleMs?: number;
+};
+
 /**
  * Restart an ephemeral box's idle clock (service-token auth). The reaper judges
  * eval, scenario and playground boxes idle by the row's `lastUsedAt` alone, so
@@ -1022,10 +1204,10 @@ export async function touchSandbox(args: {
    */
   ended?: boolean;
   signal?: AbortSignal;
-}): Promise<TouchSandboxOutcome> {
+}): Promise<TouchSandboxResult> {
   const headers = authHeaders();
-  if (!headers) return "failed";
-  const result = await postJson(
+  if (!headers) return { outcome: "failed" };
+  const result = await postJson<{ idleMs?: unknown }>(
     "/computers/sandbox/touch",
     headers,
     {
@@ -1036,9 +1218,16 @@ export async function touchSandbox(args: {
     args.signal,
     { quietNetworkErrors: true },
   );
-  if (result.ok) return "touched";
-  if (result.status === 404 || result.status === 409) return "gone";
-  return "failed";
+  if (result.ok) {
+    const idleMs = readIdleMs(result.value?.idleMs);
+    return {
+      outcome: "touched",
+      ...(idleMs !== undefined ? { idleMs } : {}),
+    };
+  }
+  if (result.status === 404 || result.status === 409)
+    return { outcome: "gone" };
+  return { outcome: "failed" };
 }
 
 /** @deprecated Renamed {@link releaseSandbox} — release is scope-agnostic now.
@@ -1083,6 +1272,8 @@ export async function getComputerSandboxInfo(args: {
   computerId?: string;
   sandboxRowId?: string;
   signal?: AbortSignal;
+  allowDesktopViewer?: boolean;
+  browserSessionId?: string;
 }): Promise<ControlPlaneResult<ComputerSandboxInfo>> {
   const headers = authHeaders();
   if (!headers) {
@@ -1102,19 +1293,48 @@ export async function getComputerSandboxInfo(args: {
       error: "exactly one of computerId or sandboxRowId is required",
     };
   }
-  return postJson<ComputerSandboxInfo>(
+  const result = await postJson<ComputerSandboxInfo>(
     "/computers/sandbox-info",
     headers,
     args.computerId
-      ? { computerId: args.computerId }
+      ? { computerId: args.computerId, browserSessionId: args.browserSessionId }
       : { sandboxRowId: args.sandboxRowId },
     args.signal,
   );
+  // Consumers that pass only an ID must never reinterpret another pool's ID.
+  if (
+    result.ok &&
+    result.value.pool !== undefined &&
+    !(args.allowDesktopViewer && args.computerId && result.value.provider === "agent-sandbox") &&
+    (result.value.pool !== "e2b" || result.value.provider !== "e2b")
+  )
+    return { ok: false, status: 503, error: "Unsupported Computer pool" };
+  return result;
+}
+
+export async function getSandboxConnection(
+  target: {
+    providerComputerId: string;
+    pool: string;
+    provider?: "agent-sandbox";
+    scope?: "status" | "cdp" | "stream" | "vnc";
+  },
+  signal: AbortSignal,
+): Promise<ControlPlaneResult<unknown>> {
+  const headers = authHeaders();
+  if (!headers)
+    return {
+      ok: false,
+      status: 0,
+      error: "Computers service authentication is unavailable",
+    };
+  return postJson("/computers/connection", headers, target, signal);
 }
 
 /** The backend owns provider wake and timeout renewal for an existing sandbox. */
 export async function prepareSandboxConnection(args: {
   providerComputerId: string;
+  pool: string;
   signal?: AbortSignal;
 }): Promise<ControlPlaneResult<{ ok: true }>> {
   const headers = authHeaders();
@@ -1127,7 +1347,7 @@ export async function prepareSandboxConnection(args: {
   return postJson<{ ok: true }>(
     "/computers/prepare-connection",
     headers,
-    { providerComputerId: args.providerComputerId },
+    { providerComputerId: args.providerComputerId, pool: args.pool },
     args.signal,
   );
 }
@@ -1140,6 +1360,7 @@ export type SandboxEgressStatus =
 /** Read the backend's policy fence without waking or changing the sandbox. */
 export async function getSandboxEgressStatus(args: {
   providerComputerId: string;
+  pool: string;
   signal?: AbortSignal;
 }): Promise<ControlPlaneResult<SandboxEgressStatus>> {
   const headers = authHeaders();
@@ -1152,7 +1373,7 @@ export async function getSandboxEgressStatus(args: {
   return postJson<SandboxEgressStatus>(
     "/computers/egress-status",
     headers,
-    { providerComputerId: args.providerComputerId },
+    { providerComputerId: args.providerComputerId, pool: args.pool },
     args.signal,
   );
 }
@@ -1311,7 +1532,8 @@ export async function touchComputerActivity(args: {
  * machine mid-wait, and rides the same authorization as the first call.
  */
 export async function ensureComputerReady(args: {
-  bearer: string;
+  /** Read before each reserve call, so a long poll sends a renewed bearer. */
+  bearer: AuthHeaderSource;
   projectId: string;
   /** Phase 3 scope; forwarded verbatim to reserveComputer (legacy when absent). */
   executionScope?: ExecutionScope;
@@ -1327,7 +1549,10 @@ export async function ensureComputerReady(args: {
   const deadline = Date.now() + timeoutMs;
 
   for (;;) {
-    const reserved = await reserveComputer(args);
+    const reserved = await reserveComputer({
+      ...args,
+      bearer: authHeaderNow(args.bearer),
+    });
     if (!reserved.ok) return reserved;
     const { status } = reserved.value;
     if (status === "ready") return reserved;

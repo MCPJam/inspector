@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { INVALID_SERVER_URL, normalizeServerUrl } from "@/lib/server-url";
 import { useReducedMotion } from "framer-motion";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Button } from "@mcpjam/design-system/button";
@@ -28,6 +29,7 @@ import {
   validateOAuthClientId,
   validateOAuthClientSecret,
 } from "@/lib/server-form-validation";
+import { HOSTED_MODE } from "@/lib/config";
 import { XAA_PARTIAL_OVERRIDE_ERROR } from "@/lib/xaa/identity";
 import type {
   ServerFormAuthType,
@@ -50,6 +52,8 @@ import {
   type FirstRunOnboardingScreen,
 } from "@/lib/first-run-onboarding-analytics";
 import { FIRST_RUN_OAUTH_OVERLAY_READY_EVENT } from "@/lib/first-run-oauth-return";
+import type { GuestSessionRefusalReason } from "@/lib/guest-session";
+import { guestSessionRefusalCopy } from "@/lib/guest-session-refusal-copy";
 
 /** Time the welcome splash remains visible before it advances to server choice. */
 export const FIRST_RUN_WELCOME_AUTO_ADVANCE_MS = 5_500;
@@ -168,7 +172,8 @@ interface FirstRunOnboardingOverlayProps {
   isOpeningPlayground?: boolean;
   onWelcomeShown: () => void;
   onSkip: () => void;
-  guestSessionRefused?: boolean;
+  /** Why the backend refused a guest session, or null while one is allowed. */
+  guestSessionRefusal?: GuestSessionRefusalReason | null;
   onSignIn?: () => void;
   organizationId?: string | null;
   isSignedIn?: boolean;
@@ -195,11 +200,12 @@ export function FirstRunOnboardingOverlay({
   isOpeningPlayground = false,
   onWelcomeShown,
   onSkip,
-  guestSessionRefused = false,
+  guestSessionRefusal = null,
   onSignIn,
   organizationId,
   isSignedIn,
 }: FirstRunOnboardingOverlayProps) {
+  const guestSessionRefused = guestSessionRefusal !== null;
   const prefersReducedMotion = useReducedMotion();
   const contentRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<FirstRunOverlayStep>(() =>
@@ -392,20 +398,24 @@ export function FirstRunOnboardingOverlay({
   const connectWithInitialDefaults = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const trimmedUrlOrCommand = serverUrlOrCommand.trim();
-      if (!trimmedUrlOrCommand) {
+      const target = resolveTarget(serverUrlOrCommand);
+      if (!target) {
         trackFirstRunConnectionFailed({ serverKind: "personal" }, "validation");
-        setServerUrlError("Enter a server URL or command.");
+        setServerUrlError(
+          serverUrlOrCommand.trim()
+            ? INVALID_SERVER_URL
+            : "Enter a server URL or command.",
+        );
         return;
       }
 
       setServerUrlError(null);
-      setServerUrlOrCommand(trimmedUrlOrCommand);
+      setServerUrlOrCommand(target);
       // The choice screen starts a new server connection. Always derive its
       // identity from the URL entered here instead of reusing a name hydrated
       // from an earlier OAuth recovery attempt.
-      const inferredName = deriveServerName(trimmedUrlOrCommand);
-      const inferredTransport = /^https?:\/\//i.test(trimmedUrlOrCommand)
+      const inferredName = deriveServerName(target);
+      const inferredTransport = /^https?:\/\//i.test(target)
         ? "http"
         : "stdio";
       setServerName(inferredName);
@@ -413,7 +423,7 @@ export function FirstRunOnboardingOverlay({
       onConnectOwnServer({
         name: inferredName,
         transport: inferredTransport,
-        urlOrCommand: trimmedUrlOrCommand,
+        urlOrCommand: target,
         authentication: "auto",
       });
     },
@@ -551,8 +561,11 @@ export function FirstRunOnboardingOverlay({
   const submitServerDetails = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const trimmedUrlOrCommand = serverUrlOrCommand.trim();
-      if (!trimmedUrlOrCommand) {
+      const target = resolveTarget(
+        serverUrlOrCommand,
+        serverTransport,
+      );
+      if (!target) {
         trackFirstRunConnectionFailed(
           {
             serverKind: "personal",
@@ -561,17 +574,21 @@ export function FirstRunOnboardingOverlay({
           },
           "validation",
         );
-        setServerUrlError("Enter a server URL or command.");
+        setServerUrlError(
+          serverUrlOrCommand.trim()
+            ? INVALID_SERVER_URL
+            : "Enter a server URL or command.",
+        );
         return;
       }
 
       setServerUrlError(null);
-      setServerUrlOrCommand(trimmedUrlOrCommand);
+      setServerUrlOrCommand(target);
       if (!validateSelectedAuthentication()) return;
       onConnectOwnServer(
         buildServerDraft(
-          serverName.trim() || deriveServerName(trimmedUrlOrCommand),
-          trimmedUrlOrCommand,
+          serverName.trim() || deriveServerName(target),
+          target,
         ),
       );
     },
@@ -944,8 +961,11 @@ export function FirstRunOnboardingOverlay({
                 </DialogDescription>
               </DialogHeader>
 
-              {guestSessionRefused ? (
-                <GuestSessionRefusalNotice onSignIn={onSignIn} />
+              {guestSessionRefusal ? (
+                <GuestSessionRefusalNotice
+                  reason={guestSessionRefusal}
+                  onSignIn={onSignIn}
+                />
               ) : null}
 
               <form className="mt-[18px]" onSubmit={connectWithInitialDefaults}>
@@ -953,7 +973,7 @@ export function FirstRunOnboardingOverlay({
                   htmlFor="first-run-server-url"
                   className="font-mono text-[9.5px] tracking-[0.1em] text-muted-foreground uppercase"
                 >
-                  Server URL or command
+                  {HOSTED_MODE ? "Server URL" : "Server URL or command"}
                 </Label>
                 <Input
                   id="first-run-server-url"
@@ -962,6 +982,10 @@ export function FirstRunOnboardingOverlay({
                   spellCheck={false}
                   autoComplete="off"
                   value={serverUrlOrCommand}
+                  onBlur={() => {
+                    const target = resolveTarget(serverUrlOrCommand);
+                    if (target) setServerUrlOrCommand(target);
+                  }}
                   aria-invalid={serverUrlError ? true : undefined}
                   onChange={(event) => {
                     setServerUrlOrCommand(event.target.value);
@@ -977,7 +1001,9 @@ export function FirstRunOnboardingOverlay({
                   </p>
                 ) : (
                   <p className="mt-1.5 text-[10.5px] text-muted-foreground">
-                    HTTP, SSE, and stdio all work.
+                    {HOSTED_MODE
+                      ? "Connect an HTTP or SSE server."
+                      : "HTTP, SSE, and stdio all work."}
                   </p>
                 )}
                 <Button
@@ -1088,8 +1114,8 @@ export function FirstRunOnboardingOverlay({
                     : null}
                 </DialogTitle>
                 <DialogDescription className="mt-1 text-[12.5px] leading-[1.55] text-muted-foreground">
-                  {guestSessionRefused
-                    ? "MCPJam couldn't create another guest session from this network today."
+                  {guestSessionRefusal
+                    ? guestSessionRefusalCopy(guestSessionRefusal).summary
                     : connectionState.status === "preparing"
                       ? "Getting your project ready to connect to an MCP server."
                       : "Checking the connection before MCPJam opens the playground."}
@@ -1270,6 +1296,13 @@ export function FirstRunOnboardingOverlay({
                     className="h-10 border-border bg-card font-mono text-[11.5px] shadow-none"
                     spellCheck={false}
                     value={serverUrlOrCommand}
+                    onBlur={() => {
+                      const target = resolveTarget(
+                        serverUrlOrCommand,
+                        serverTransport,
+                      );
+                      if (target) setServerUrlOrCommand(target);
+                    }}
                     aria-invalid={serverUrlError ? true : undefined}
                     onChange={(event) => {
                       setServerUrlOrCommand(event.target.value);
@@ -1313,7 +1346,14 @@ export function FirstRunOnboardingOverlay({
   );
 }
 
-function GuestSessionRefusalNotice({ onSignIn }: { onSignIn?: () => void }) {
+function GuestSessionRefusalNotice({
+  reason,
+  onSignIn,
+}: {
+  reason: GuestSessionRefusalReason;
+  onSignIn?: () => void;
+}) {
+  const copy = guestSessionRefusalCopy(reason);
   return (
     <div
       role="alert"
@@ -1326,11 +1366,10 @@ function GuestSessionRefusalNotice({ onSignIn }: { onSignIn?: () => void }) {
         />
         <div className="min-w-0">
           <p className="text-[12px] font-semibold text-card-foreground">
-            Guest session limit reached
+            {copy.title}
           </p>
           <p className="mt-1 text-[11.5px] leading-[1.5] text-muted-foreground">
-            Too many guest sessions were created from this network today. Sign
-            in to continue setting up your server.
+            {copy.detail}
           </p>
         </div>
       </div>
@@ -1399,7 +1438,28 @@ function ConnectionFailureNotice({ error }: { error: string }) {
   );
 }
 
-function deriveServerName(urlOrCommand: string): string {
+function resolveTarget(value: string, transport?: "http" | "stdio") {
+  const input = value.trim();
+  if (transport === "stdio") return input;
+  // The initial field also accepts executables and command lines.
+  if (!transport) {
+    if (/^[a-z]:[\\/]/i.test(input)) return input;
+    if (/^[a-z][\w+.-]*:/i.test(input)) return normalizeServerUrl(input);
+    const host = input.split(/[/?#]/, 1)[0];
+    if (
+      /\s/.test(input) ||
+      /\.(exe|cmd|bat|ps1)$/i.test(input) ||
+      !host ||
+      /^\.+$/.test(host) ||
+      (!host.includes(".") && !/^localhost$|^\[/i.test(host))
+    ) {
+      return input;
+    }
+  }
+  return normalizeServerUrl(input);
+}
+
+export function deriveServerName(urlOrCommand: string): string {
   const withoutProtocol = urlOrCommand.replace(/^[a-z]+:\/\//i, "");
   const firstToken = withoutProtocol.split(/\s+/)[0] || "server";
   const hostname = firstToken.split("/")[0].replace(/^mcp\./i, "");

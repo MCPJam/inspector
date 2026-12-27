@@ -1,6 +1,7 @@
-import { runTaskConformanceGroups } from "./run-task-conformance-groups";
+import { TaskRecovery } from "./task-conformance-recovery";
+import { useTaskConformance } from "./use-task-conformance";
+import { useShownSelectionRef } from "./use-shown-selection-ref";
 /** Run state, scores, and OAuth authorization for the four conformance suites. */
-
 import { useConformanceOAuthSession } from "./use-conformance-oauth-session";
 import { useConformanceDeadline } from "./use-conformance-deadline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +19,10 @@ import {
 } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import {
+  trackConformanceRunTriggered,
+  type ConformanceRunAnalyticsLocation,
+} from "./conformance-run-analytics";
+import {
   completeOAuthConformance,
   runAppsConformance,
   runProtocolConformance,
@@ -25,6 +30,7 @@ import {
   submitOAuthConformanceCode,
 } from "@/lib/apis/mcp-conformance-api";
 import { deriveOAuthProfileFromServer } from "@/components/oauth/utils";
+import { appsRunOptions } from "@/shared/conformance-apps-probe";
 import {
   protocolRunOptions,
   tasksRunOptions,
@@ -33,6 +39,7 @@ import {
 import {
   conformanceTargetKey,
   useConformanceRunVersion,
+  versionErrorState,
 } from "./use-conformance-run-version";
 import {
   createAppsState,
@@ -59,26 +66,7 @@ import {
   loadSavedClientSecret,
   oauthTargetUrl,
 } from "@/lib/oauth/saved-client-secret";
-
-/** Only web URLs may open the authorization popup. */
-function isWebUrl(raw: string): boolean {
-  try {
-    const { protocol } = new URL(raw);
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
-/** The OAuth popup, or null when the browser blocked it. */
-function openAuthorizationPopup(authorizationUrl: string): Window | null {
-  return window.open(
-    authorizationUrl,
-    "oauth_conformance_auth",
-    "width=600,height=700,scrollbars=yes"
-  );
-}
-
+import { isWebUrl, useOAuthPopupHandoff } from "@/lib/oauth/popup-handoff";
 export {
   createAppsState,
   createOAuthState,
@@ -101,8 +89,11 @@ export type {
 } from "@/hooks/conformance-suite-state";
 
 export interface UseConformanceRunOptions {
+  taskTarget?: {projectId:string;serverId:string};
   runTimeoutSeconds?: number;
   server: ServerWithName;
+  /** Where runs start from, for analytics. Defaults to the Conformance tab. */
+  analyticsLocation?: ConformanceRunAnalyticsLocation;
   /** Park OAuth until the caller explicitly authorizes it. */
   deferOAuthAuthorization?: boolean;
   /** The revision the first run tests against, e.g. one picked before Run. */
@@ -115,6 +106,7 @@ export interface UseConformanceRunOptions {
 }
 
 export interface UseConformanceRunResult {
+  taskRecovery?: TaskRecovery;
   runTimeoutSeconds?: number;
   protocol: ProtocolSuiteState;
   apps: AppsSuiteState;
@@ -145,13 +137,13 @@ export interface UseConformanceRunResult {
    * started: they ran, and read as unscored.
    */
   oauthUnscored: readonly string[];
-  /** True when OAuth produced a score object with nothing applicable in it. */
-  oauthNotScored: boolean;
   isRunning: boolean;
 }
 
 export function useConformanceRun({
+  taskTarget,
   server,
+  analyticsLocation = "conformance_tab",
   deferOAuthAuthorization = false,
   initialVersionPin = "auto",
   initialResolvedProtocolVersion,
@@ -160,6 +152,10 @@ export function useConformanceRun({
   runTimeoutSeconds,
 }: UseConformanceRunOptions): UseConformanceRunResult {
   const httpServer = isHttpServer(server);
+  const serverConfigKey = conformanceTargetKey(server);
+  const taskRecovery=useMemo(()=>new TaskRecovery(serverConfigKey,
+    taskTarget && {projectId:taskTarget.projectId,serverId:taskTarget.serverId}),
+    [serverConfigKey,taskTarget?.projectId,taskTarget?.serverId]);
   const [protocol, setProtocol] = useState<ProtocolSuiteState>(() =>
     createProtocolState(server),
   );
@@ -182,8 +178,7 @@ export function useConformanceRun({
   const [resolvedProtocolVersion, setResolvedProtocolVersion] =
     useState<McpProtocolVersion>();
   // Read when a run starts; the caller passes it once, before Run.
-  const selectionRef = useRef(selection);
-  selectionRef.current = selection;
+  const selectionRef = useShownSelectionRef(selection);
   // Read when the protocol suite starts, like the selection.
   const probesRef = useRef(probes);
   probesRef.current = probes;
@@ -207,7 +202,9 @@ export function useConformanceRun({
   }, []);
 
   const { remember: rememberSession, forget: forgetSession, cancel: cancelSession } = useConformanceOAuthSession();
+  const authorizationPopup = useOAuthPopupHandoff();
   const deadline = useConformanceDeadline((message) => {
+    authorizationPopup.expire();
     cancelSession();
     latestRunTokenRef.current += 1;
     pendingOAuthRef.current = null;
@@ -216,7 +213,11 @@ export function useConformanceRun({
       state.status === "running" || state.status === "needs-authorization"
         ? { ...state, status: "error", error: message, verdict: "incomplete", waitingForAuth: false }
         : state;
-    setProtocol(expire); setApps(expire); setTasks(expire); setOAuth((state) => expiredDeferredOAuth(state) ?? expire(state));
+    setProtocol(expire); setApps(expire); setTasks(state=>{
+      const result=taskRecovery.preview;
+      return state.status==="running" && result ? {status:"done",result,verdict:verdictOf(result)} : expire(state);
+    });
+    void taskRecovery.finish(); setOAuth((state) => expiredDeferredOAuth(state) ?? expire(state));
   });
   const { clear: clearDeadline, budget: runBudget, isExpired } = deadline;
 
@@ -265,20 +266,24 @@ export function useConformanceRun({
       setTasks(createTasksState(currentServer));
       setOAuth(createOAuthState(currentServer));
       activeServerNameRef.current = effectiveServerName;
+      return latestRunTokenRef.current;
     },
     [clearOAuthListeners, clearDeadline, cancelSession],
   );
 
-  const serverConfigKey = useMemo(
-    () => conformanceTargetKey(server),
-    [server.name, server.config],
-  );
-
-  useEffect(() => {
-    resetStates(server.name);
-    // `serverConfigKey` is the trigger; `server.name` is read through it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverConfigKey, resetStates]);
+  const resume = useCallback((version?: McpProtocolVersion) => {
+    const token = beginRun();
+    setRunVersion(value => value + 1);
+    setProtocol(NOT_SELECTED);
+    setApps(NOT_SELECTED);
+    setOAuth(NOT_SELECTED);
+    setResolvedProtocolVersion(version);
+    return token;
+  }, [beginRun]);
+  const runTasks = useTaskConformance({
+    serverName: server.name, taskRecovery, resetStates, isRunActive, runBudget,
+    setTasks, resume, startDeadline: deadline.start,
+  });
 
   useEffect(
     () => () => {
@@ -328,26 +333,6 @@ export function useConformanceRun({
     [isRunActive, runBudget],
   );
 
-  const runTasks = useCallback(
-    async (
-      runToken: number,
-      serverName: string,
-      options: Parameters<typeof runTaskConformanceGroups>[1],
-    ) => {
-      if (!isRunActive(runToken, serverName)) return;
-      setTasks({ status: "running" });
-      try {
-        const result = await runTaskConformanceGroups(serverName, options, () => isRunActive(runToken, serverName), runBudget);
-        if (!result || !isRunActive(runToken, serverName)) return;
-        setTasks({ status: "done", result, verdict: verdictOf(result) });
-      } catch (err) {
-        if (!isRunActive(runToken, serverName)) return;
-        setTasks({ status: "error", error: suiteErrorMessage(err) });
-      }
-    },
-    [isRunActive, runBudget],
-  );
-
   const pollOAuthComplete = useCallback(
     async (sessionId: string, runToken: number, serverName: string) => {
       const MAX_POLLS = 10;
@@ -384,14 +369,13 @@ export function useConformanceRun({
   const handleOAuthCallback = useCallback(
     async (
       sessionId: string,
-      code: string,
+      callback: Omit<Parameters<typeof submitOAuthConformanceCode>[0], "sessionId">,
       runToken: number,
       serverName: string,
-      state?: string,
     ) => {
       if (!isOAuthRunActive(runToken, serverName)) return;
       try {
-        await submitOAuthConformanceCode({ sessionId, code, state }, ...(runBudget().signal ? [{ signal: runBudget().signal }] : []));
+        await submitOAuthConformanceCode({ sessionId, ...callback }, ...(runBudget().signal ? [{ signal: runBudget().signal }] : []));
         if (!isOAuthRunActive(runToken, serverName)) return;
         setOAuth((prev) => ({
           ...prev,
@@ -426,7 +410,37 @@ export function useConformanceRun({
         });
         return;
       }
-      const popup = openAuthorizationPopup(authorizationUrl);
+      // Only the first answer whose `state` matches this request counts. A
+      // popup that reads as closed is not a failure: COOP makes that happen
+      // straight away, so the run deadline decides when to give up.
+      const handoff = authorizationPopup.start({
+        authorizationUrl,
+        flow: "conformance",
+        onResult: (message) => {
+          cleanup();
+          if (message.error) {
+            if (!isOAuthRunActive(runToken, serverName)) return;
+            cancelSession();
+            setOAuth({
+              status: "error",
+              // The client can't check `iss` here (the runner holds the
+              // issuer), so the provider's own error text stays unshown.
+              error:
+                "Sign-in didn't finish. Run the checks again.",
+            });
+            return;
+          }
+          if (!message.code) return;
+          const { code, state, iss, codeParameterCount, stateParameterCount } = message;
+          void handleOAuthCallback(
+            sessionId,
+            { code, state: state ?? undefined, iss, codeParameterCount, stateParameterCount },
+            runToken,
+            serverName,
+          );
+        },
+      });
+      const popup = handoff.popup;
       setOAuth({
         status: "running",
         sessionId,
@@ -435,53 +449,15 @@ export function useConformanceRun({
         popupBlocked: !popup,
       });
 
-      const cleanupFns: Array<() => void> = [];
       const cleanup = () => {
-        for (const fn of cleanupFns) fn();
+        handoff.cancel();
         if (oauthListenerCleanupRef.current === cleanup) {
           oauthListenerCleanupRef.current = null;
         }
       };
       oauthListenerCleanupRef.current = cleanup;
-
-      const onCode = (data: { code: string; state?: string }) => {
-        cleanup();
-        void handleOAuthCallback(
-          sessionId,
-          data.code,
-          runToken,
-          serverName,
-          data.state,
-        );
-      };
-
-      const handleMessage = (event: MessageEvent) => {
-        // The callback page posts to window.location.origin, so anything from
-        // elsewhere is a foreign window injecting an authorization code.
-        if (event.origin !== window.location.origin) return;
-        if (event.data?.type !== "OAUTH_CALLBACK" || !event.data?.code) return;
-        onCode(event.data);
-      };
-
-      window.addEventListener("message", handleMessage);
-      cleanupFns.push(() =>
-        window.removeEventListener("message", handleMessage),
-      );
-
-      try {
-        const channel = new BroadcastChannel("oauth_callback_channel");
-        channel.onmessage = (event) => {
-          if (event.data?.type !== "OAUTH_CALLBACK" || !event.data?.code) {
-            return;
-          }
-          onCode(event.data);
-        };
-        cleanupFns.push(() => channel.close());
-      } catch {
-        // BroadcastChannel not available
-      }
     },
-    [handleOAuthCallback],
+    [authorizationPopup.start, cancelSession, handleOAuthCallback, isOAuthRunActive],
   );
 
   const runOAuth = useCallback(
@@ -490,6 +466,8 @@ export function useConformanceRun({
       currentServer: ServerWithName,
       protocolVersion: McpProtocolVersion,
       readinessIds?: MCPOAuthReadinessId[],
+      // Taken at run start, like the other suites: later Settings edits miss it.
+      scopeProbe?: ConformanceProbes["insufficientScopeProbe"],
     ) => {
       if (!isHttpServer(currentServer) || !isRunActive(runToken, currentServer.name)) return;
 
@@ -527,6 +505,7 @@ export function useConformanceRun({
           oauthProfile: { ...baseProfile, protocolVersion },
           callbackOrigin,
           readinessIds,
+          ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
         });
 
         if (!isRunActive(runToken, serverName)) return;
@@ -590,11 +569,11 @@ export function useConformanceRun({
 
   const openAuthorizationWindow = useCallback(() => {
     if (!oauth.waitingForAuth || !oauth.authorizationUrl) return;
-    const popup = openAuthorizationPopup(oauth.authorizationUrl);
+    const popup = authorizationPopup.reopen();
     setOAuth((prev) =>
       prev.waitingForAuth ? { ...prev, popupBlocked: !popup } : prev,
     );
-  }, [oauth.authorizationUrl, oauth.waitingForAuth]);
+  }, [authorizationPopup.reopen, oauth.authorizationUrl, oauth.waitingForAuth]);
 
   // The listeners for the code stay unwired after a skip, so a consent that
   // completes late in another tab cannot resurrect the suite.
@@ -612,6 +591,7 @@ export function useConformanceRun({
 
   const runAll = useCallback(async () => {
     const runToken = beginRun();
+    taskRecovery.start();
     deadline.start(runTimeoutSeconds);
     const currentServer = server;
     const httpServerNow = isHttpServer(currentServer);
@@ -619,6 +599,15 @@ export function useConformanceRun({
     const selection = selectionRef.current;
     const probes = probesRef.current ?? {};
     const selected = runnableSelection(selection, versionPin);
+    // Count only a run that starts a suite: protocol and OAuth need HTTP.
+    if (
+      isSelected(selected?.apps) ||
+      isSelected(selected?.tasks) ||
+      (httpServerNow &&
+        (isSelected(selected?.protocol) || selected?.oauth !== false))
+    ) {
+      trackConformanceRunTriggered(analyticsLocation);
+    }
     setOAuthUnscored(scorableOAuthIds(selected?.oauthUnscored));
     setRunVersion((value) => value + 1);
     setResolvedProtocolVersion(undefined);
@@ -641,19 +630,20 @@ export function useConformanceRun({
         : createOAuthState(currentServer),
     );
     let resolved: McpProtocolVersion | undefined;
+    let loginRequired = false;
     try {
       resolved = await resolveVersion(currentServer, versionPin, runBudget());
-    } catch (error) {
+    } catch (e) {
       if (!isRunActive(runToken, currentServer.name)) return;
-      const state = {
-        status: "error" as const,
-        error: suiteErrorMessage(error),
-      };
-      if (httpServerNow && isSelected(selected?.protocol)) setProtocol(state);
-      if (isSelected(selected?.apps)) setApps(state);
-      if (isSelected(selected?.tasks)) setTasks(state);
+      const state = versionErrorState(e, suiteErrorMessage(e));
       if (httpServerNow && selected?.oauth !== false) setOAuth(state);
-      return;
+      loginRequired = state.verdict === "incomplete";
+      if (!loginRequired) {
+        if (httpServerNow && isSelected(selected?.protocol)) setProtocol(state);
+        if (isSelected(selected?.apps)) setApps(state);
+        if (isSelected(selected?.tasks)) setTasks(state);
+        return;
+      }
     }
     if (!isRunActive(runToken, currentServer.name)) return;
     setResolvedProtocolVersion(resolved);
@@ -677,8 +667,7 @@ export function useConformanceRun({
     if (isSelected(picked?.apps)) {
       promises.push(
         runApps(runToken, currentServer.name, {
-          checkIds: picked?.apps,
-          protocolVersion: resolved,
+          ...appsRunOptions(probes.uiToolResultProbe, picked?.apps, pin),
         }),
       );
     } else {
@@ -688,7 +677,7 @@ export function useConformanceRun({
       promises.push(
         runTasks(runToken, currentServer.name, {
           ...tasksRunOptions(probes, picked),
-          protocolVersion: resolved,
+          protocolVersion: pin === "auto" ? undefined : pin,
         }),
       );
     } else {
@@ -697,16 +686,24 @@ export function useConformanceRun({
     if (httpServerNow) {
       if (picked?.oauth !== false && resolved) {
         promises.push(
-          runOAuth(runToken, currentServer, resolved, picked?.oauthAdvice),
+          runOAuth(
+            runToken,
+            currentServer,
+            resolved,
+            picked?.oauthAdvice,
+            probes.insufficientScopeProbe,
+          ),
         );
-      } else {
+      } else if (!loginRequired) {
         setOAuth(NOT_SELECTED);
       }
     }
 
     await Promise.allSettled(promises);
   }, [
+    analyticsLocation,
     beginRun,
+    taskRecovery,
     deadline.start,
     runTimeoutSeconds,
     isRunActive,
@@ -773,6 +770,7 @@ export function useConformanceRun({
   }, [isRunning, oauth.status, clearDeadline, runVersion]);
 
   return {
+    taskRecovery,
     runTimeoutSeconds: deadline.runTimeoutSeconds,
     protocol,
     apps,
@@ -792,7 +790,6 @@ export function useConformanceRun({
     oauthScore,
     pooledScore,
     oauthUnscored,
-    oauthNotScored: oauthScore !== undefined && oauthScore.score === null,
     isRunning,
   };
 }

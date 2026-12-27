@@ -20,6 +20,7 @@ import {
   storedSelectionForCaseModel,
   storedLegacySelectionForCaseModel,
   applyCommittedRoutingSelection,
+  generateEvalTestsWithManager,
 } from "../evals";
 import { WebRouteError } from "../../web/errors";
 import { SERVER_TOOL_SNAPSHOT_VERSION } from "../../../utils/export-helpers";
@@ -521,8 +522,14 @@ describe("assertTestCaseRunWithinCap", () => {
   });
 });
 
-function makeManagerStub(serverIds: string[]): MCPClientManager {
-  return { listServers: () => serverIds } as unknown as MCPClientManager;
+function makeManagerStub(
+  serverIds: string[],
+  overrides?: Partial<MCPClientManager>,
+): MCPClientManager {
+  return {
+    listServers: () => serverIds,
+    ...overrides,
+  } as unknown as MCPClientManager;
 }
 
 describe("buildUpsertCaseKey (probe/prompt dedupe identity)", () => {
@@ -698,6 +705,31 @@ describe("filterAndRemapReplayConfigs", () => {
         accessToken: "at_123",
       },
     ]);
+  });
+
+  it("never stores a connection whose credential the backend delivered", () => {
+    const configs = {
+      srv_asana: {
+        url: "https://asana.example/mcp",
+        credentialSource: "mcpjam-backend" as const,
+      },
+      srv_github: { url: "https://github.example/mcp" },
+    };
+    expect(
+      filterAndRemapReplayConfigs(
+        [
+          {
+            serverId: "srv_asana",
+            url: "https://asana.example/mcp",
+            accessToken: "tok_EFTW41_SECRET_replay",
+          },
+          { serverId: "srv_github", url: "https://github.example/mcp" },
+        ],
+        ["srv_asana", "srv_github"],
+        ["asana", "github"],
+        (serverId) => configs[serverId as keyof typeof configs],
+      ),
+    ).toEqual([{ serverId: "github", url: "https://github.example/mcp" }]);
   });
 });
 
@@ -1016,7 +1048,7 @@ describe("fetchRunPinnedSkillsWithRetry (strict pin fetch)", () => {
 });
 
 describe("shouldSkipExecution", () => {
-  it("skips ONLY a replay of a run that already finished", () => {
+  it("skips a replay of a run that already finished", () => {
     // The one case with a single right answer: the run is done, its results
     // are recorded, and executing again would repeat every case and bill for
     // it — the double-spend the caller sent a key to prevent.
@@ -1025,16 +1057,10 @@ describe("shouldSkipExecution", () => {
     }
   });
 
-  it("executes a replay of a run still in flight", () => {
-    // In-flight and abandoned-mid-flight are indistinguishable here and want
-    // opposite treatments, so this keeps the behaviour that predates the
-    // check: a crashed run can still be driven to completion by a retry.
-    expect(shouldSkipExecution({ deduped: true, status: "running" })).toBe(
-      false
-    );
-    expect(shouldSkipExecution({ deduped: true, status: "pending" })).toBe(
-      false
-    );
+  it("does not start another executor for an in-flight replay", () => {
+    for (const status of ["pending", "running", "grading", undefined]) {
+      expect(shouldSkipExecution({ deduped: true, status })).toBe(true);
+    }
   });
 
   it("skips a replay in flight when its server failed the preflight", () => {
@@ -1376,5 +1402,35 @@ describe("storedSelectionForCaseModel", () => {
         "openai",
       ),
     ).toMatchObject({ connectionRef: { id: "conn_openai" } });
+  });
+});
+
+describe("generateEvalTestsWithManager", () => {
+  it("names the failing server and error when every selected server fails tool listing", async () => {
+    const clientManager = makeManagerStub(["srv_broken"], {
+      getConnectionStatus: () => "connected",
+      listTools: async () => {
+        throw new Error("HTTP 502 Bad Gateway");
+      },
+      getServerConfig: () => undefined,
+      getServerCapabilities: () => undefined,
+      getServerVersion: () => undefined,
+      getInitializationInfo: () => undefined,
+    });
+
+    await expect(
+      generateEvalTestsWithManager(clientManager, {
+        serverIds: ["srv_broken"],
+        serverNames: ["broken-mcp"],
+        convexAuthToken: "tok",
+        generationOptions: { toolCoverage: "read-only" },
+      }),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "SERVER_UNREACHABLE",
+      message: expect.stringContaining(
+        "Couldn't list tools from broken-mcp: HTTP 502 Bad Gateway",
+      ),
+    });
   });
 });

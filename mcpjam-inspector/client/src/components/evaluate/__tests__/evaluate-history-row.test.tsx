@@ -86,6 +86,27 @@ describe("Evaluate history rows", () => {
     expect(historyResult([])).toBe("No result");
   });
 
+  it.each([
+    ["passed", "Passed", "bg-success/15", "text-foreground"],
+    ["failed", "Failed", "bg-destructive/10", "text-result-fail"],
+  ] as const)("renders the shared badge for a %s run", (result, label, tint, text) => {
+    render(
+      <table>
+        <tbody>
+          <EvaluateHistoryRow
+            rows={[row({ result })]}
+            details={new Map()}
+            historyRows={new Map()}
+          />
+        </tbody>
+      </table>,
+    );
+    const badge = screen.getByText(label);
+    expect(badge).toHaveAttribute("data-slot", "result-badge");
+    expect(badge).toHaveClass("uppercase", tint, text);
+    expect(badge.querySelector("svg")).toBeNull();
+  });
+
   it("keeps zero measurements distinct from missing data and supports keyboard navigation", async () => {
     const run = row();
     const onOpen = vi.fn();
@@ -217,12 +238,33 @@ describe("Evaluate history rows", () => {
     // The column has no visible title, only a screen-reader label.
     expect(screen.getByText("Actions")).toHaveClass("sr-only");
 
-    const button = screen.getByRole("button", { name: "Delete run #3" });
+    const button = screen.getByRole("button", { name: /Actions for .*Run #3/ });
     await userEvent.click(button);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete run" }));
     button.focus();
-    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Enter}{Enter}");
     expect(onDelete).toHaveBeenCalledTimes(2);
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("puts an ⓘ beside the hinted column headers only", () => {
+    const { rerender } = render(
+      <table>
+        <EvaluateHistoryHeader
+          hints={{ Latency: "Median time.", Calls: "Tool calls." }}
+        />
+      </table>,
+    );
+    expect(screen.getByRole("button", { name: "About Latency" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "About Calls" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "About Tokens" })).toBeNull();
+    rerender(
+      <table>
+        <EvaluateHistoryHeader />
+      </table>,
+    );
+    expect(screen.queryByRole("button", { name: /^About / })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Latency" })).toBeTruthy();
   });
 
   it("keeps the actions column but hides the button when the row cannot be deleted", () => {

@@ -306,6 +306,29 @@ describe("buildBrowserTools — unattended policy", () => {
     ]);
   });
 
+  it("judges a 0.0.0.0 address as the localhost the browser opens", async () => {
+    const policyFor = (origin: string) => ({
+      approvalDelivery: {
+        kind: "unattended" as const,
+        policy: { mode: "allowlist" as const, originAllowlist: [origin] },
+      },
+    });
+    const localhost = build(policyFor("http://localhost:5173"), echoingDaemon());
+    const allowed = await run(localhost.result!.tools, "browser_navigate", {
+      url: "http://0.0.0.0:5173/",
+    });
+    expect(allowed.error).toBeUndefined();
+    expect(localhost.sendCommand.mock.calls[0][0].action.url).toBe("http://localhost:5173/");
+
+    // A policy naming only the printed address never reaches localhost.
+    const printed = build(policyFor("http://0.0.0.0:5173"), echoingDaemon());
+    const denied = await run(printed.result!.tools, "browser_navigate", {
+      url: "http://0.0.0.0:5173/",
+    });
+    expect(denied.error).toContain("origin_not_allowed");
+    expect(printed.sendCommand).not.toHaveBeenCalled();
+  });
+
   it("returns nothing when the policy leaves no usable tools", () => {
     const suppressed: Array<{ id: string; reason: string }> = [];
     const built = buildBrowserTools({
@@ -3739,6 +3762,50 @@ describe("buildBrowserTools — the page-tool hint names what is actually there"
           expect(Object.keys(built.tools), `${verb} named but not built`)
             .toContain(verb);
         }
+      }
+    }
+  });
+
+  it("builds no WebMCP tool and says nothing about page tools when the client has WebMCP off", async () => {
+    // Every shape that would otherwise build a page tool, keep a verb, or
+    // start a refresher. A page that DOES register tools must leave no trace:
+    // a note here would name a verb this toolset does not have.
+    for (const mode of ["first_class", "verbs"] as const) {
+      for (const over of [
+        { pageTools: PAGE_TOOLS },
+        { pageTools: PAGE_TOOLS, dynamicPageTools: true },
+        { pageTools: undefined },
+        { pageTools: undefined, dynamicPageTools: true },
+      ]) {
+        const { ensureSession } = fakeSession(async () => ({
+          ...OK,
+          result: {
+            ...OK.result!,
+            webmcpTools: { revision: 1, hash: "h", count: 2, supported: true },
+          },
+        }));
+        const built = withFlag(mode, () =>
+          buildBrowserTools({
+            authHeader: "Bearer t",
+            projectId: "p1",
+            approvalDelivery: { kind: "attested" },
+            ensureSession,
+            ...over,
+            webmcp: false,
+          }),
+        )!;
+        const names = Object.keys(built.tools);
+        expect(names.filter((name) => name.includes("webmcp"))).toEqual([]);
+        expect(names).toContain("browser_navigate");
+        expect(built.pageTools).toBeUndefined();
+        expect(built.refreshPageTools).toBeUndefined();
+        const shown = await (built.tools.browser_navigate as any).execute(
+          { url: "https://x.test" },
+          {},
+        );
+        expect(shown.pageToolsNote).toBeUndefined();
+        expect(shown.webmcpTools).toBeUndefined();
+        expect(JSON.stringify(shown)).not.toContain("webmcp");
       }
     }
   });

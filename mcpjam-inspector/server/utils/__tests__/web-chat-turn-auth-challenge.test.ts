@@ -231,7 +231,7 @@ describe("hosted chat: mid-session sign-in wiring", () => {
       expiresAt: 1_900_000_000_000,
     });
     expect(isAuthRequiredDataPart(card)).toBe(true);
-    expect(JSON.parse(store.create.mock.calls[0][1].resumeState)).toMatchObject(
+    expect(JSON.parse(store.create.mock.calls[0][1].resumeState).state).toMatchObject(
       {
         reason: "authorization_required",
         credentialBinding: { kind: "none" },
@@ -327,11 +327,14 @@ describe("hosted chat: mid-session sign-in wiring", () => {
 
     async function dispatch(withNewMessage: boolean, continuationId: string) {
       const conversion = await import("../mcp-tool-result-model-output.js");
-      vi.mocked(conversion.convertToMcpjamModelMessages).mockResolvedValueOnce(
-        (withNewMessage
+      const modelHistory = (
+        withNewMessage
           ? [...history, { role: "user", content: "never mind" }]
-          : history) as never,
-      );
+          : history
+      ) as never;
+      vi.mocked(conversion.convertToMcpjamModelMessages)
+        .mockResolvedValueOnce(modelHistory)
+        .mockResolvedValueOnce(modelHistory);
       await streamWebChatTurn(
         args({
           chatSessionId: "chat-1",
@@ -370,6 +373,34 @@ describe("hosted chat: mid-session sign-in wiring", () => {
           }),
         }),
       );
+    });
+
+    it("names no server when the call's server is not connected this turn", async () => {
+      store.cancel.mockResolvedValue({ ok: true, status: "cancelled" });
+      store.scrub.mockResolvedValue({ ok: true });
+      const options = await dispatch(true, "authz-abc");
+      // `whoami` belongs to a server that is not connected on this turn, so
+      // no prepared tool knows its server.
+      const answer = await options.settleSuspendedHistoryToolCall({
+        toolCallId: "call-1",
+        toolName: "whoami",
+      });
+      expect(answer).toContain(
+        'Not run: an MCP server asked the user to sign in before "whoami" could run',
+      );
+      expect(answer).not.toContain("unknown");
+    });
+
+    it("names no server in the may-have-run copy either", async () => {
+      // The replay was already claimed, so the store will not cancel it.
+      store.cancel.mockResolvedValue({ ok: true, status: "resuming" });
+      const options = await dispatch(true, "authz-abc");
+      const answer = await options.settleSuspendedHistoryToolCall({
+        toolCallId: "call-1",
+        toolName: "whoami",
+      });
+      expect(answer).toContain('"whoami" on an MCP server was retried');
+      expect(answer).not.toContain("unknown");
     });
 
     it("answers the call even when the store no longer holds it", async () => {
@@ -454,6 +485,7 @@ describe("direct-provider chat: calls a sign-in suspended", () => {
     });
     await options.onPersist?.({
       responseMessages: [],
+      toolResults: [],
       turnTrace: { turnId: "turn-1", spans: [] },
     } as never);
     expect(handlers.persist).toHaveBeenCalledTimes(1);

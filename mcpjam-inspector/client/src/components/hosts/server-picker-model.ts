@@ -12,6 +12,8 @@ export type PickerGroup = {
   serverIds: string[];
   /** Optional: rows written before the field existed arrive without it. */
   resolvedServerNames?: string[];
+  /** Stored names of deleted servers in this group, if any. */
+  deletedServerNames?: string[];
   /** Delete would be refused; absent from rows the client minted itself. */
   inUse?: boolean;
 };
@@ -64,6 +66,44 @@ export function listGroupsForTab(
   return [...groups];
 }
 
+export const DELETED_SERVER_PLACEHOLDER = "[deleted server]";
+
+export function formatQuotedList(names: readonly string[]): string {
+  if (names.length === 1) return `"${names[0]}"`;
+  if (names.length === 2) return `"${names[0]}" and "${names[1]}"`;
+  return `${names
+    .slice(0, -1)
+    .map((n) => `"${n}"`)
+    .join(", ")}, and "${names[names.length - 1]}"`;
+}
+
+/**
+ * Return the disabled reason for a group with deleted servers, since launch,
+ * Generate, Import, and Run fail closed. Uses `deletedServerNames` when the
+ * backend provides it, and falls back to `[deleted server]` placeholders.
+ */
+export function groupDeletedServerReason(
+  group: Pick<PickerGroup, "resolvedServerNames" | "deletedServerNames">,
+): string | undefined {
+  const deleted = group.deletedServerNames ?? [];
+  if (deleted.length > 0) {
+    const named = deleted.filter((n) => n !== DELETED_SERVER_PLACEHOLDER);
+    if (named.length === 1) return `Server "${named[0]}" was deleted.`;
+    if (named.length > 1) {
+      return `Servers ${formatQuotedList(named)} were deleted.`;
+    }
+    return deleted.length === 1
+      ? "A server in this group was deleted."
+      : "Servers in this group were deleted.";
+  }
+  const placeholderCount = (group.resolvedServerNames ?? []).filter(
+    (name) => name === DELETED_SERVER_PLACEHOLDER,
+  ).length;
+  if (placeholderCount === 1) return "A server in this group was deleted.";
+  if (placeholderCount > 1) return "Servers in this group were deleted.";
+  return undefined;
+}
+
 /** Exact, never "contains": a wider row would attach servers nobody picked. */
 export function findSoloGroup(
   groups: readonly PickerGroup[],
@@ -105,11 +145,6 @@ export function resolvePickerSelection(
     label: row.name,
     serverCount: row.serverIds.length,
   };
-}
-
-/** The tab holding the selection. Dangling goes to Servers — it is fixable there. */
-export function initialPickerTab(selection: PickerSelection | null): PickerTab {
-  return selection?.kind === "group" ? "groups" : "servers";
 }
 
 export type RuntimeServerMap = Record<string, { connectionStatus: string }>;

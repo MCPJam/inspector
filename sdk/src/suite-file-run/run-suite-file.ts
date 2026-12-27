@@ -1,3 +1,12 @@
+import { randomUUID } from "node:crypto";
+import { assertLocalCodeGradingSupported } from "./code-grading-gate.js";
+import { iterationToEvalResult } from "../eval-result-mapping.js";
+import type { EvalResultInput } from "../eval-reporting-types.js";
+import {
+  applyUploadOutcomeToReport,
+  uploadLocalEvalRun,
+  type LocalEvalRunUploadContext,
+} from "./upload.js";
 import {
   startEvalRun,
   EvalRunStartError,
@@ -56,17 +65,27 @@ import {
   type EvalCaseVerdictInput,
   type EvalTrialObservation,
 } from "../contract/verdict-aggregate.js";
-import type { EvalVerdictDecision } from "../contract/verdict-policy.js";
+import {
+  EVAL_VERDICT_POLICY_VERSION,
+  type EvalVerdictDecision,
+} from "../contract/verdict-policy.js";
 import { PREDICATES_VERSION } from "../contract/types.js";
 import { deriveIterationStageMetadata } from "../eval-result-mapping.js";
 import { readSdkVersion } from "../sdk-version.js";
 import { redactTelemetryString } from "../telemetry-redaction.js";
+import { startSdkRunTelemetry } from "../telemetry.js";
 import {
   SuiteFileRunError,
   refusal,
   type SuiteFileRunProblem,
 } from "./errors.js";
 import { assertImportedToolReferences } from "./import-gate.js";
+import type {
+  SuiteFileCaseEngine,
+  SuiteFileCaseEngineResult,
+} from "./case-engine.js";
+import { authRequiredIssueMessage, baseCaseRun, refusalIssues } from "./case-run-base.js";
+import { executeCaseOnAppEngine, hostConfigFor } from "./engine-case.js";
 import {
   attributingModelFactory,
   isTerminalRefusal,
@@ -92,6 +111,7 @@ import {
   addServerConfigSecrets,
   createSecretScrubber,
   scrubErrorDetails,
+  scrubEvalResultInput,
   scrubIssue,
   scrubIterationEvidence,
 } from "./secrets.js";
@@ -104,6 +124,12 @@ import {
   type LocalAuthChallengeObserver,
 } from "./auth-challenge-observer.js";
 import { observeIteration, unstartedIteration } from "./trial-observation.js";
+import {
+  EvalObserverErrors,
+  EvalRunEvents,
+  bindRunEvents,
+  suiteFileProgress,
+} from "../eval-run-events.js";
 import type {
   RunSuiteFileOptions,
   SuiteFileAuthRequired,
@@ -111,7 +137,6 @@ import type {
   SuiteFileIterationEvidence,
   SuiteFileRefusalAttribution,
   SuiteFileRunIssue,
-  SuiteFileRunProgressEvent,
   SuiteFileRunResult,
   SuiteFileRunTermination,
   SuiteFileRunVerdict,
@@ -129,15 +154,20 @@ type LanguageModelFactory = (
 /**
  * The runner's injectable seams.
  *
- * @internal For the SDK's and the CLI's own tests: a deterministic model
- * double, a manager factory. There is no production switch, flag or
- * environment variable that reaches these — `runSuiteFile` always uses the
- * real model factory and a fresh manager.
+ * `caseEngine` is how `mcpjam test` runs each case on the MCPJam app's own
+ * eval engine (`@mcpjam/inspector/eval-engine`); without it, cases run on the
+ * SDK's `EvalTest`.
+ *
+ * @internal The rest are for the SDK's and the CLI's own tests: a
+ * deterministic model double, a manager factory. There is no production
+ * switch, flag or environment variable that reaches those — `runSuiteFile`
+ * always uses the real model factory and a fresh manager.
  */
 export type SuiteFileRunnerRuntime = {
   createLanguageModel?: LanguageModelFactory;
   createClientManager?: () => MCPClientManager;
   now?: () => number;
+  caseEngine?: SuiteFileCaseEngine;
 };
 
 /**
@@ -165,12 +195,31 @@ export function createSuiteFileRunner(runtime: SuiteFileRunnerRuntime = {}): {
  * cases ran, for a report that fails its own contract (`REPORT_INVALID`).
  * Returns evidence for everything else after execution began, including an
  * interrupted run (with an explicit `termination`). Never uploads anything.
+ * Sends one anonymous `sdk_run_completed` per call, except for the CLI, which
+ * counts `mcpjam test` itself.
  */
-export function runSuiteFile(
+export async function runSuiteFile(
   sourceText: string,
   options: RunSuiteFileOptions
 ): Promise<SuiteFileRunResult> {
-  return executeSuiteFile(sourceText, options, {});
+  const telemetry =
+    options.surface === "cli" ? undefined : startSdkRunTelemetry("suite_file");
+  try {
+    const result = await executeSuiteFile(sourceText, options, {});
+    void telemetry?.finish(
+      result.termination === "aborted"
+        ? "aborted"
+        : result.passed
+          ? "passed"
+          : "failed"
+    );
+    return result;
+  } catch (error) {
+    const cancelled =
+      error instanceof SuiteFileRunError && error.code === "CANCELLED";
+    void telemetry?.finish(cancelled ? "aborted" : "errored");
+    throw error;
+  }
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -238,7 +287,10 @@ type IterationContext = {
 
 type CaseOutcome = {
   run: SuiteFileCaseRun;
+  /** Set when the case ran on a case engine: the limits it reported. */
+  limits?: SuiteFileCaseEngineResult["limits"];
   observations: EvalTrialObservation[];
+  evalResults: EvalResultInput[];
   blocks: SuiteFileToolPolicyBlock[];
   refusals: SuiteFileRefusalAttribution[];
   issues: SuiteFileRunIssue[];
@@ -257,6 +309,7 @@ async function executeSuiteFile(
 
   // Steps 1–3. Throws before anything starts.
   const plan = preflightSuiteFile(sourceText, options);
+  assertLocalCodeGradingSupported(plan.loaded.resolved);
 
   // Every secret value this run was handed, scrubbed from everything it
   // returns or throws — see `./secrets.ts`.
@@ -269,31 +322,25 @@ async function executeSuiteFile(
   }
 
   const warnings = [...plan.warnings];
-  let observerFailed = false;
-  const progress = (event: SuiteFileRunProgressEvent) => {
-    if (!options.onProgress) return;
-    try {
-      const returned = options.onProgress(event) as unknown;
-      if (
-        returned &&
-        typeof (returned as { then?: unknown }).then === "function"
-      ) {
-        (returned as Promise<unknown>).catch(() => {
-          if (!observerFailed)
-            warnings.push(
-              "An onProgress observer failed; its failure was ignored."
-            );
-          observerFailed = true;
-        });
-      }
-    } catch {
-      if (!observerFailed)
-        warnings.push(
-          "An onProgress observer failed; its failure was ignored."
-        );
-      observerFailed = true;
+  if (runtime.caseEngine && options.maxSteps !== undefined) {
+    warnings.push(
+      "maxSteps was ignored: the cases ran on MCPJam's eval engine, which applies the app's step limit per turn."
+    );
+  }
+  const eventErrors = new EvalObserverErrors();
+  const events = new EvalRunEvents(
+    options.onProgress ? [suiteFileProgress(options.onProgress, warnings)] : [],
+    {
+      onEvent: options.onEvent,
+      errors: eventErrors,
+      redact: (text) => secrets.scrub(text),
     }
-  };
+  );
+  events.startRun(
+    options.surface,
+    plan.cases.length,
+    plan.cases.reduce((total, entry) => total + entry.testCase.iterations, 0)
+  );
 
   const runController = new AbortController();
   const forwardAbort = () => runController.abort(options.signal?.reason);
@@ -302,12 +349,13 @@ async function executeSuiteFile(
 
   let manager: MCPClientManager | undefined;
   let leaseScope: McpjamModelLeaseScope | undefined;
+  let resolvedMcpjam: ResolvedInferenceCredentials["mcpjam"];
   let executed: Awaited<ReturnType<typeof executeCases>> | undefined;
   let failure: unknown;
   let snapshot: ToolPolicySnapshot | undefined;
   try {
     // ── 4. credentials, then connect and discover ────────────────────────────
-    progress({ type: "setup", stage: "credentials" });
+    events.emit({ type: "setup", stage: "credentials" });
     let credentials: ResolvedInferenceCredentials;
     try {
       credentials = await resolveInferenceCredentials({
@@ -338,6 +386,7 @@ async function executeSuiteFile(
           },
         },
       };
+      resolvedMcpjam = credentials.mcpjam;
     }
 
     const started = await startEvalRun({
@@ -350,7 +399,22 @@ async function executeSuiteFile(
       providers: plan.cases.map((entry) => entry.model.provider),
       usedClientProfile: Boolean(plan.host), signal: runController.signal,
     });
-    progress({ type: "identity", organizationId: started.organizationId, projectId: started.projectId });
+    bindRunEvents(started, events);
+    events.emit({ type: "identity", organizationId: started.organizationId, projectId: started.projectId });
+    if (!resolvedMcpjam && started.connection) {
+      const { auth, baseUrl } = started.connection;
+      addHeaderSecrets(secrets, auth.headers);
+      resolvedMcpjam = {
+        baseUrl,
+        projectId: started.projectId,
+        getAuth: async () => {
+          const token = await auth.getAuth();
+          secrets.add(token);
+          return token;
+        },
+        ...(auth.headers ? { headers: auth.headers } : {}),
+      };
+    }
 
     manager = runtime.createClientManager
       ? runtime.createClientManager()
@@ -359,7 +423,7 @@ async function executeSuiteFile(
     const connectFailures: SuiteFileRunProblem[] = [];
     await Promise.all(
       plan.targetServers.map(async (name) => {
-        progress({ type: "setup", stage: "connect", server: name });
+        events.emit({ type: "setup", stage: "connect", server: name });
         const binding = plan.bindings[name]!;
         const config = plan.host
           ? applyHostConnectionProfile(binding.config, plan.host.connection)
@@ -388,7 +452,7 @@ async function executeSuiteFile(
       });
     }
 
-    progress({ type: "setup", stage: "discover" });
+    events.emit({ type: "setup", stage: "discover" });
     let byServer: Record<string, ToolSet>;
     try {
       byServer = (await setupStep(
@@ -525,7 +589,7 @@ async function executeSuiteFile(
         ),
       ];
       for (const model of models) {
-        progress({ type: "setup", stage: "lease", model });
+        events.emit({ type: "setup", stage: "lease", model });
         try {
           const client = scope.getClient({
             baseUrl: resolveMcpjamBaseUrl(connection.baseUrl),
@@ -598,7 +662,8 @@ async function executeSuiteFile(
       runSignal: runController.signal,
       userSignal: options.signal,
       providerBaseUrls: options.inference.baseUrls,
-      progress,
+      ...(options.iterationTimeoutMs !== undefined ? { iterationTimeoutMs: options.iterationTimeoutMs } : {}),
+      events,
       startedAt,
     });
   } catch (error) {
@@ -630,6 +695,8 @@ async function executeSuiteFile(
     }
   }
   if (failure !== undefined) {
+    const aborted = runController.signal.aborted;
+    await events.finishRun({ aborted, failure: { error: failure } });
     if (failure instanceof EvalRunStartError) {
       throw new SuiteFileRunError({
         code: failure.code === "CREDENTIALS_MISSING" ? "CREDENTIALS_MISSING"
@@ -661,8 +728,9 @@ async function executeSuiteFile(
   // validates exactly what is emitted, and nothing else is: identity and
   // closed vocabularies cannot carry a secret (see `./secrets.ts`).
   const observed = executed!;
+  let result: SuiteFileRunResult;
   try {
-    return finalize({
+    result = finalize({
       plan,
       executed: {
         ...observed,
@@ -680,10 +748,12 @@ async function executeSuiteFile(
       },
       snapshot,
       warnings: warnings.map((warning) => secrets.scrub(warning)),
+      onEngine: runtime.caseEngine !== undefined,
       startedAt,
       now,
     });
   } catch (error) {
+    await events.finishRun({ aborted: false, failure: { error } });
     if (!(error instanceof SuiteFileRunError)) throw error;
     throw new SuiteFileRunError({
       code: error.code,
@@ -693,6 +763,91 @@ async function executeSuiteFile(
       details: scrubErrorDetails(secrets, error.details),
     });
   }
+  await events.finishRun({
+    aborted: false,
+    termination: result.termination,
+    passed: result.passed,
+  });
+  // `onEvent` problems are about the caller's callback, not the eval, so the
+  // report leaves them out: it matches a run without the callback.
+  const eventWarnings = eventErrors.errors.map(({ message }) =>
+    secrets.scrub(message)
+  );
+  const finalResult =
+    eventWarnings.length === 0
+      ? result
+      : { ...result, warnings: [...result.warnings, ...eventWarnings] };
+
+  const uploadContext: LocalEvalRunUploadContext = {
+    suiteId: plan.loaded.resolved.suite.id,
+    suiteName: plan.loaded.resolved.suite.name,
+    externalRunId: randomUUID(),
+    ...(options.filePath ? { filePath: options.filePath } : {}),
+    ...(resolvedMcpjam
+      ? {
+          projectId: resolvedMcpjam.projectId,
+          baseUrl: resolveMcpjamBaseUrl(resolvedMcpjam.baseUrl),
+          getAuth: resolvedMcpjam.getAuth,
+          ...(resolvedMcpjam.headers
+            ? { headers: { ...resolvedMcpjam.headers } }
+            : {}),
+        }
+      : {}),
+    serverNames: Object.keys(options.servers),
+    expectedIterations: plan.cases.reduce(
+      (total, entry) => total + entry.testCase.iterations,
+      0
+    ),
+    ...(finalResult.termination === "aborted"
+      ? { terminalStatus: "cancelled" as const }
+      : {}),
+    verdictPolicy: {
+      verdictPolicyVersion: EVAL_VERDICT_POLICY_VERSION,
+      defaults: {
+        repetitions: plan.loaded.resolved.defaults.iterations,
+        passThreshold: plan.loaded.resolved.defaults.passThreshold,
+        ...(plan.loaded.authored.defaults?.validity
+          ? { validity: plan.loaded.authored.defaults.validity }
+          : {}),
+      },
+      cases: plan.cases.map((entry) => ({
+        caseId: entry.testCase.id,
+        repetitions: entry.testCase.iterations,
+        passThreshold: entry.testCase.passThreshold,
+        executionVariants: [
+          {
+            provider: entry.model.provider,
+            model: entry.model.canonicalModel ?? entry.model.effectiveModel,
+          },
+        ],
+      })),
+    },
+    results: observed.outcomes.flatMap((outcome) =>
+      outcome.evalResults.map((entry) => scrubEvalResultInput(secrets, entry))
+    ),
+  };
+
+  const uploadTarget = {
+    ...(resolvedMcpjam?.projectId ? { projectId: resolvedMcpjam.projectId } : {}),
+    ...(resolvedMcpjam?.projectName ? { projectName: resolvedMcpjam.projectName } : {}),
+    ...(plan.loaded.resolved.suite.id ? { suiteId: plan.loaded.resolved.suite.id } : {}),
+    ...(options.filePath ? { filePath: options.filePath } : {}),
+  };
+  const uploadRun = (reporter = options.uploadReporter) =>
+    uploadLocalEvalRun(uploadContext, reporter);
+
+  if (options.upload) {
+    const upload = await uploadRun();
+    return {
+      ...finalResult,
+      report: applyUploadOutcomeToReport(finalResult.report, upload),
+      upload,
+      uploadTarget,
+      uploadRun,
+    };
+  }
+
+  return { ...finalResult, uploadTarget, uploadRun };
 }
 
 async function executeCases(args: {
@@ -708,7 +863,9 @@ async function executeCases(args: {
   runSignal: AbortSignal;
   userSignal: AbortSignal | undefined;
   providerBaseUrls: CreateModelOptions["baseUrls"] | undefined;
-  progress: (event: SuiteFileRunProgressEvent) => void;
+  /** The caller's own iteration timeout, for a case engine. */
+  iterationTimeoutMs?: number;
+  events: EvalRunEvents;
   startedAt: number;
 }): Promise<{
   outcomes: CaseOutcome[];
@@ -728,14 +885,10 @@ async function executeCases(args: {
           args.startedAt
         )
       );
-      args.progress({
-        type: "caseFinish",
-        caseId: planned.testCase.id,
-        state: "notStarted",
-      });
+      args.events.emit({ type: "caseNotStarted", caseId: planned.testCase.id });
       continue;
     }
-    args.progress({
+    args.events.emit({
       type: "caseStart",
       caseId: planned.testCase.id,
       index,
@@ -760,60 +913,6 @@ async function executeCases(args: {
   return { outcomes, termination, issues };
 }
 
-function importEvidence(
-  planned: PlannedCase,
-  startedAt: number
-): SuiteFileCaseRun["import"] {
-  const claim = planned.testCase.import;
-  if (!claim || (claim.status !== "exact" && claim.status !== "approximated"))
-    return undefined;
-  const decision = planned.importDecision;
-  return {
-    status: claim.status,
-    ...(claim.sourceCaseKey !== undefined
-      ? { sourceCaseKey: claim.sourceCaseKey }
-      : {}),
-    ...(decision?.status === "approved_approximation"
-      ? {
-          approval: {
-            reason: decision.reason,
-            approvedAt: new Date(startedAt).toISOString(),
-            actor: "local-invocation" as const,
-          },
-        }
-      : {}),
-  };
-}
-
-function baseCaseRun(
-  planned: PlannedCase,
-  startedAt: number
-): Omit<
-  SuiteFileCaseRun,
-  "state" | "iterations" | "evaluationConfigHash" | "scorerIds"
-> {
-  const { testCase, model } = planned;
-  const imported = importEvidence(planned, startedAt);
-  return {
-    caseId: testCase.id,
-    title: testCase.title,
-    ...(testCase.intent !== undefined ? { intent: testCase.intent } : {}),
-    ...(testCase.kind !== undefined ? { kind: testCase.kind } : {}),
-    isNegativeTest: testCase.isNegativeTest,
-    declaredModel: model.declaredModel,
-    ...(model.declaredProvider !== undefined
-      ? { declaredProvider: model.declaredProvider }
-      : {}),
-    effectiveModel: model.effectiveModel,
-    rail: model.rail,
-    provider: model.provider,
-    configuredIterations: testCase.iterations,
-    passThreshold: testCase.passThreshold,
-    judge: planned.judge,
-    ...(imported ? { import: imported } : {}),
-  };
-}
-
 function notStartedCase(
   planned: PlannedCase,
   status: "cancelled" | "skipped",
@@ -833,32 +932,11 @@ function notStartedCase(
       iterations: iterations.map((entry) => entry.evidence),
     },
     observations: iterations.map((entry) => entry.observation),
+    evalResults: [],
     blocks: [],
     refusals: [],
     issues: [],
   };
-}
-
-/**
- * One line per challenged server and case. Only the challenge's short tokens
- * (`error`, `scope`) are quoted; its free-text description stays on the
- * iteration evidence.
- */
-function authRequiredIssueMessage(
-  first: SuiteFileAuthRequired,
-  challengedIterations: number,
-  totalIterations: number
-): string {
-  const server =
-    first.server !== undefined ? `Server "${first.server}"` : "A target server";
-  const detail = [
-    `${challengedIterations} of ${totalIterations} iteration${totalIterations === 1 ? "" : "s"}`,
-    first.challenge.error,
-    first.challenge.requiredScope !== undefined
-      ? `scope "${first.challenge.requiredScope}"`
-      : undefined,
-  ].filter((part): part is string => part !== undefined);
-  return `${server} asked for sign-in when "${first.toolName}" was called (${detail.join("; ")}). A local run never signs in: bind a credential for ${first.server !== undefined ? `"${first.server}"` : "that server"} and run again.`;
 }
 
 async function executeCase(args: {
@@ -874,8 +952,9 @@ async function executeCase(args: {
   runtime: SuiteFileRunnerRuntime;
   runSignal: AbortSignal;
   providerBaseUrls: CreateModelOptions["baseUrls"] | undefined;
+  iterationTimeoutMs?: number;
   startedAt: number;
-  progress: (event: SuiteFileRunProgressEvent) => void;
+  events: EvalRunEvents;
   onStop: (kind: SuiteFileRefusalAttribution) => void;
 }): Promise<CaseOutcome> {
   const { plan, planned } = args;
@@ -885,6 +964,20 @@ async function executeCase(args: {
   const forward = () => caseController.abort(args.runSignal.reason);
   args.runSignal.addEventListener("abort", forward, { once: true });
   if (args.runSignal.aborted) forward();
+  if (args.runtime.caseEngine) {
+    try {
+      return await executeCaseOnAppEngine({
+        ...args,
+        engine: args.runtime.caseEngine,
+        caseController,
+        createClientManager: () => args.runtime.createClientManager?.() ?? new MCPClientManager({}, { lazyConnect: true }),
+        base: baseCaseRun(planned, args.startedAt),
+        buildBaseModel: args.runtime.createLanguageModel ?? createModelFromString,
+      });
+    } finally {
+      args.runSignal.removeEventListener("abort", forward);
+    }
+  }
 
   // Contexts in the order EvalTest cloned executors, and by the prompt results
   // each clone returned — the link from an `IterationResult` back to the gate
@@ -894,7 +987,10 @@ async function executeCase(args: {
   const baseFactory = args.runtime.createLanguageModel ?? createModelFromString;
   const connection = args.credentials.mcpjam;
   const root = new HostRunner({
-    ...(plan.host ? { host: plan.host.json } : {}),
+    // A template that leaves Progressive tools unset means Auto by it.
+    ...(plan.host
+      ? { host: plan.host.json, progressiveToolDiscoveryWhenUnset: "auto" }
+      : {}),
     model: model.effectiveModel,
     tools: args.tools,
     apiKey:
@@ -1023,8 +1119,6 @@ async function executeCase(args: {
       __suppressTelemetry: true,
       __evalRunContext: args.runContext,
       signal: caseController.signal,
-      onProgress: (completed, total) =>
-        args.progress({ type: "iteration", caseId, completed, total }),
     });
     details = result.iterationDetails;
     if (result.evaluationConfig) evaluationConfig = result.evaluationConfig;
@@ -1056,6 +1150,7 @@ async function executeCase(args: {
   }
 
   const observations: EvalTrialObservation[] = [];
+  const evalResults: EvalResultInput[] = [];
   const evidence: SuiteFileIterationEvidence[] = [];
   const blocks: SuiteFileToolPolicyBlock[] = [];
   const refusals: SuiteFileRefusalAttribution[] = [];
@@ -1171,6 +1266,22 @@ async function executeCase(args: {
       });
     }
     observations.push(observed.observation);
+    evalResults.push(
+      iterationToEvalResult(iteration, index, {
+        caseId,
+        caseTitle: planned.testCase.title,
+        ...(planned.testCase.intent !== undefined
+          ? { intent: planned.testCase.intent }
+          : {}),
+        provider: model.provider,
+        model: model.canonicalModel ?? model.effectiveModel,
+        ...(planned.expectedToolCalls
+          ? { expectedToolCalls: planned.expectedToolCalls }
+          : {}),
+        ...(evaluationConfig ? { evaluationConfig } : {}),
+        failOnToolError: true,
+      })
+    );
     const authRequired = context?.authChallenges.authRequired();
     evidence.push(
       authRequired ? { ...observed.evidence, authRequired } : observed.evidence
@@ -1207,51 +1318,27 @@ async function executeCase(args: {
     });
   }
 
-  for (const kind of new Set(refusals)) {
-    if (kind === "credentials") {
-      issues.push({
-        code: "CREDENTIALS_REJECTED",
-        phase: "execution",
-        category: "credentials",
-        message: `The ${model.rail === "mcpjam" ? "MCPJam platform" : `${model.provider} provider`} rejected the credentials for ${model.effectiveModel}; the remaining work was not started.`,
-        caseId,
-      });
-    } else if (kind === "orgPolicy") {
-      issues.push({
-        code: "AI_POLICY_REFUSED",
-        phase: "execution",
-        category: "unsupported",
-        message: `${orgPolicyRefusalMessage(model.effectiveModel, orgPolicyCode)} The remaining work was not started.`,
-        caseId,
-      });
-    } else if (kind === "billing") {
-      issues.push({
-        code: "BILLING_REFUSED",
-        phase: "execution",
-        category: "billing",
-        message: `${model.rail === "mcpjam" ? "MCPJam" : `The ${model.provider} provider`} refused inference for ${model.effectiveModel} for a billing reason (credits, quota or a spend budget); the remaining work was not started.`,
-        caseId,
-      });
-    }
-  }
+  issues.push(...refusalIssues(refusals, model, orgPolicyCode, caseId));
 
-  const interrupted = evidence.some(
+  const state = evidence.some(
     (entry) =>
       entry.status === "cancelled" ||
       entry.status === "skipped" ||
       entry.status === "pending"
-  );
+  )
+    ? "interrupted"
+    : "completed";
   const run: SuiteFileCaseRun = {
     ...baseCaseRun(planned, args.startedAt),
     evaluationConfigHash: evaluationConfig.hash,
     scorerIds: evaluationConfig.definitions.map(
       (definition) => definition.scorerId
     ),
-    state: interrupted ? "interrupted" : "completed",
+    state,
     iterations: evidence,
   };
-  args.progress({ type: "caseFinish", caseId, state: run.state });
-  return { run, observations, blocks, refusals, issues };
+  args.events.emit({ type: "caseFinish", caseId, state });
+  return { run, observations, evalResults, blocks, refusals, issues };
 }
 
 function finalize(args: {
@@ -1259,6 +1346,8 @@ function finalize(args: {
   executed: Awaited<ReturnType<typeof executeCases>>;
   snapshot: ToolPolicySnapshot | undefined;
   warnings: string[];
+  /** The cases ran on a case engine (the app's), not the SDK's `EvalTest`. */
+  onEngine: boolean;
   startedAt: number;
   now: () => number;
 }): SuiteFileRunResult {
@@ -1321,15 +1410,19 @@ function finalize(args: {
       : plan.host?.json.systemPrompt
         ? "host"
         : "default";
+  // On the app's engine with no host, the case ran on the app's default client.
+  const client = args.onEngine ? hostConfigFor(plan) : plan.host?.json;
   const temperature =
     plan.settings.temperature ??
-    (plan.host ? (plan.host.json.temperature ?? null) : null);
+    (typeof client?.temperature === "number" ? client.temperature : null);
   const clientInfo = plan.host?.connection.clientInfo as
     { name?: unknown; version?: unknown } | undefined;
+  const engineLimits = executed.outcomes.find((outcome) => outcome.limits)?.limits;
   const reportInput = {
     execution: {
       mode: "local" as const,
       engine: "emulated" as const,
+      ...(args.onEngine ? { runner: "mcpjam-app" as const } : {}),
       host: {
         templateId: plan.host?.id ?? null,
         ...(clientInfo && typeof clientInfo.name === "string"
@@ -1365,9 +1458,11 @@ function finalize(args: {
         transport: transportOf(plan.bindings[name]!.config),
       })),
       settings: {
-        concurrency: plan.settings.concurrency,
-        iterationTimeoutMs: plan.settings.iterationTimeoutMs,
-        maxSteps: plan.settings.maxSteps,
+        concurrency:
+          engineLimits?.iterationConcurrency ?? plan.settings.concurrency,
+        iterationTimeoutMs:
+          engineLimits?.iterationTimeoutMs ?? plan.settings.iterationTimeoutMs,
+        maxSteps: engineLimits?.maxStepsPerTurn ?? plan.settings.maxSteps,
         setupTimeoutMs: plan.settings.setupTimeoutMs,
         systemPrompt: systemPromptSource,
         temperature,

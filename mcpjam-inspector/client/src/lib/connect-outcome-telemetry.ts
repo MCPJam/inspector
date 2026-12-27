@@ -14,7 +14,12 @@
  */
 import type { Dispatch } from "react";
 import type { AppAction } from "@/state/app-types";
-import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import {
+  describeError,
+  isNormalizedError,
+  type MCPServerConfig,
+  type NormalizedError,
+} from "@mcpjam/sdk/browser";
 import { track } from "@/lib/analytics";
 import { HOSTED_MODE } from "@/lib/config";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
@@ -43,9 +48,58 @@ function transportOf(config: MCPServerConfig | undefined): "http" | "stdio" {
   return config && "url" in config && config.url ? "http" : "stdio";
 }
 
+/**
+ * Extract a valid `NormalizedError` from a server response object, a thrown
+ * `WebApiError`/Error, or a fallback message string so every `CONNECT_FAILURE`
+ * dispatch carries a classified `normalized` block for both telemetry and UI.
+ */
+export function resolveConnectFailureNormalized(
+  source: unknown,
+  fallbackMessage?: string,
+): NormalizedError {
+  if (isNormalizedError(source)) return source;
+  if (source && typeof source === "object") {
+    const candidate = (source as { normalized?: unknown }).normalized;
+    if (isNormalizedError(candidate)) return candidate;
+  }
+  if (source instanceof Error) {
+    return describeError(source, { surface: "mcpServer" });
+  }
+  return describeError(
+    new Error(
+      fallbackMessage || "Couldn't connect to the server. Try connecting again.",
+    ),
+    {
+      surface: "mcpServer",
+    },
+  );
+}
+
+function resolveTelemetryError(
+  action: Extract<AppAction, { type: "CONNECT_FAILURE" }>,
+): { slug: string; rawCode?: number | string } {
+  if (typeof action.normalized?.slug === "string" && action.normalized.slug) {
+    return {
+      slug: action.normalized.slug,
+      rawCode: action.normalized.rawCode,
+    };
+  }
+  const derived = action.error
+    ? describeError(new Error(action.error), { surface: "mcpServer" })
+    : undefined;
+  return {
+    slug: derived?.slug || "internal/unknown",
+    rawCode:
+      action.normalized?.rawCode !== undefined
+        ? action.normalized.rawCode
+        : derived?.rawCode,
+  };
+}
+
 /** How a failed attempt ended, from what the failure action carries. */
 export function classifyConnectFailure(
   action: Extract<AppAction, { type: "CONNECT_FAILURE" }>,
+  resolvedSlug?: string,
 ): Exclude<ConnectOutcome, "success"> {
   const error = action.error ?? "";
   if (
@@ -53,8 +107,9 @@ export function classifyConnectFailure(
     DECLINED_AUTHORIZATION.test(error)
   )
     return "cancelled";
+  const slug = resolvedSlug ?? action.normalized?.slug;
   if (
-    (action.normalized?.slug && TIMEOUT_SLUGS.has(action.normalized.slug)) ||
+    (slug && TIMEOUT_SLUGS.has(slug)) ||
     CLIENT_TIMEOUT.test(error)
   )
     return "timeout";
@@ -79,16 +134,20 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
         const attempt = pending.get(action.name);
         pending.delete(action.name);
         const isSuccess = action.type === "CONNECT_SUCCESS";
-        const rawCode = isSuccess ? undefined : action.normalized?.rawCode;
+        const resolved = isSuccess ? undefined : resolveTelemetryError(action);
+        const outcome = isSuccess
+          ? "success"
+          : classifyConnectFailure(action, resolved?.slug);
+        const rawCode = outcome === "cancelled" ? undefined : resolved?.rawCode;
         track("server_connect_outcome", {
-          outcome: isSuccess ? "success" : classifyConnectFailure(action),
+          outcome,
           flow: attempt?.flow ?? "background",
           hosted: HOSTED_MODE,
           transport: isSuccess
             ? transportOf(action.config)
             : (attempt?.transport ?? null),
-          ...(!isSuccess && action.normalized?.slug
-            ? { error_slug: action.normalized.slug }
+          ...(outcome === "failure" || outcome === "timeout"
+            ? { error_slug: resolved!.slug }
             : {}),
           ...(typeof rawCode === "number" ? { http_status: rawCode } : {}),
           ...(attempt ? { duration_ms: now() - attempt.startedAt } : {}),

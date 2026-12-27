@@ -9,13 +9,51 @@ import {
 } from "../ConformanceCheckPicker";
 import {
   OAUTH_ADVICE_CATALOG,
-  OAUTH_CATALOG,
   TASKS_ADVICE_CATALOG,
+  oauthCatalog,
   protocolAdviceCatalog,
 } from "../conformance-catalogs";
 
 const modernOnly = MCP_CHECK_IDS.filter(
   (id) => !(CHECK_ERAS[id] as readonly string[]).includes("legacy"),
+);
+
+it.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)(
+  "shows the embedded resource MIME, text-or-blob, prompt image and audio, and resource URI checks in the protocol picker for %s",
+  (version) => {
+    expect(checkCatalogs(version).protocol).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "prompt-image-data-base64",
+          title: "Prompt Image Data Base64",
+        }),
+        expect.objectContaining({
+          id: "prompt-audio-data-base64",
+          title: "Prompt Audio Data Base64",
+        }),
+        expect.objectContaining({
+          id: "prompt-image-mime-type-valid",
+          title: "Prompt Image MIME Type Valid",
+        }),
+        expect.objectContaining({
+          id: "prompt-audio-mime-type-valid",
+          title: "Prompt Audio MIME Type Valid",
+        }),
+        expect.objectContaining({
+          id: "prompt-embedded-resource-mime-type",
+          title: "Prompt Embedded Resource MIME Type Present",
+        }),
+        expect.objectContaining({
+          id: "prompt-embedded-resource-text-or-blob",
+          title: "Prompt Embedded Resource Text Or Blob",
+        }),
+        expect.objectContaining({
+          id: "resource-uri-valid",
+          title: "Resource URI Valid",
+        }),
+      ]),
+    );
+  },
 );
 
 describe("withPicked", () => {
@@ -42,9 +80,15 @@ describe("protocol advice picks", () => {
   it("lists only the advice a pinned version can give", () => {
     const legacy = protocolAdviceCatalog("2025-11-25").map((entry) => entry.id);
     expect(legacy).not.toContain("readiness-log-level-filtering");
+    expect(legacy).not.toContain("readiness-tool-order-deterministic");
     expect(
       protocolAdviceCatalog("2026-07-28").map((entry) => entry.id),
-    ).toContain("readiness-log-level-filtering");
+    ).toEqual(
+      expect.arrayContaining([
+        "readiness-log-level-filtering",
+        "readiness-tool-order-deterministic",
+      ]),
+    );
     // Auto lists all of it and tags the era-only ones.
     expect(
       protocolAdviceCatalog("auto").find(
@@ -146,6 +190,27 @@ describe("runnableSelection", () => {
       )?.tasks,
     ).toEqual(["tasks-update-ack-shape"]);
   });
+  it("picks the check that replaced a saved retired advice", () => {
+    const saved = JSON.parse(
+      '{"protocol":["ping"],"protocolAdvice":["readiness-protocol-version-header-required","readiness-server-identity"]}',
+    );
+    const selection = runnableSelection(saved, "auto");
+    expect(selection?.protocol).toEqual([
+      "ping",
+      "modern-missing-version-header-rejected",
+    ]);
+    expect(selection?.protocolAdvice).toEqual(["readiness-server-identity"]);
+    // An empty protocol list leaves the suite out, so the advice adds nothing.
+    expect(
+      runnableSelection(
+        JSON.parse(
+          '{"protocol":[],"protocolAdvice":["readiness-protocol-version-header-required"]}',
+        ),
+        "auto",
+      )?.protocol,
+    ).toEqual([]);
+  });
+
   it("drops ids this build does not know", () => {
     const selection = runnableSelection(
       {
@@ -178,11 +243,12 @@ describe("runnableSelection", () => {
   it("offers and runs the tasks update acknowledgement check", () => {
     // The app sends the answers set under it, so it runs like any other.
     const selection = runnableSelection(
-      { tasks: ["tasks-update-ack-shape", "tasks-wire-resolvable"] },
+      { tasks: ["tasks-update-ack-shape", "tasks-invalid-task-id-rejected"] },
       "auto",
     );
+    // In catalog order.
     expect(selection?.tasks).toEqual([
-      "tasks-wire-resolvable",
+      "tasks-invalid-task-id-rejected",
       "tasks-update-ack-shape",
     ]);
     expect(checkCatalogs("auto").tasks.map((entry) => entry.id)).toContain(
@@ -191,8 +257,14 @@ describe("runnableSelection", () => {
   });
 });
 
-describe("OAuth checks that do not count", () => {
-  const ids = OAUTH_CATALOG.map((entry) => entry.id);
+describe("OAuth check scoring", () => {
+  const ids = oauthCatalog().map((entry) => entry.id);
+
+  it.each(ids)("can score %s on its own", (id) => {
+    const next = withOAuthStep({ oauth: false }, id, true);
+    expect(next.oauth).toBe(true);
+    expect(next.oauthUnscored).toEqual(ids.filter((other) => other !== id));
+  });
 
   it("records an unchecked OAuth check as unscored, and the flow still runs", () => {
     const next = withOAuthStep({}, ids[0]!, false);
@@ -204,13 +276,6 @@ describe("OAuth checks that do not count", () => {
     let selection = {};
     for (const id of ids) selection = withOAuthStep(selection, id, false);
     expect(selection).toEqual({ oauth: false });
-  });
-
-  it("turns the flow on with only the checked one counting", () => {
-    const next = withOAuthStep({ oauth: false }, ids[1]!, true);
-    expect(next.oauth).toBe(true);
-    expect(next.oauthUnscored).toHaveLength(ids.length - 1);
-    expect(next.oauthUnscored).not.toContain(ids[1]);
   });
 
   it("puts every check back with the suite's box", () => {

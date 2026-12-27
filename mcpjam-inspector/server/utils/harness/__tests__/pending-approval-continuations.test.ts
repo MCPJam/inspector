@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { convertToModelMessages, type UIMessage } from "ai";
 import { collectHarnessAgentToolApprovalContinuations } from "@ai-sdk/harness/agent";
-import { pendingApprovalContinuations } from "../pending-approval-continuations.js";
+import { approvedContinuationCalls, pendingApprovalContinuations } from "../pending-approval-continuations.js";
 import {
   claimParkedLocalSession,
   parkLocalSession,
@@ -95,12 +95,18 @@ describe("approval history converted by the AI SDK", () => {
 
       park("a2");
       const messages = await history(first, second);
-      // The real conversion repeats the completed provider-executed approval.
+      // convertToModelMessages repeats the completed provider-executed
+      // approval on the trailing tool message, including when the new
+      // decision is a denial (`execution-denied` is not consumed).
+      // pendingApprovalContinuations below still drops a1.
       expect(
         collectHarnessAgentToolApprovalContinuations({
           messages,
-        }),
-      ).toHaveLength(second ? 2 : 1);
+        }).map((part) => [part.approvalId, part.approved]),
+      ).toEqual([
+        ["a1", first],
+        ["a2", second],
+      ]);
       const next = pendingApprovalContinuations(messages);
       expect(next.map((part) => [part.approvalId, part.approved])).toEqual([
         ["a2", second],
@@ -137,4 +143,19 @@ describe("approval history converted by the AI SDK", () => {
       pendingApprovalContinuations(messages).map((part) => part.approvalId),
     ).toEqual(["a2"]);
   });
+});
+
+it("tracks only the saved calls whose approvals are handed to the runtime", () => {
+  const snapshot = { pendingToolApprovals: [
+    { approvalId: "approve", toolCallId: "write" },
+    { approvalId: "deny", toolCallId: "other" },
+    { approvalId: "unanswered", toolCallId: "later" },
+    { approvalId: "legacy" },
+  ] };
+  expect(approvedContinuationCalls(snapshot, [
+    { approvalId: "approve", approved: true }, { approvalId: "deny", approved: false },
+    { approvalId: "never-issued", approved: true },
+  ])).toEqual({ callIds: ["write"], unbound: false });
+  expect(approvedContinuationCalls(snapshot, [{ approvalId: "legacy", approved: true }]))
+    .toEqual({ callIds: [], unbound: true });
 });

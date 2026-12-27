@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { resolveEffectiveHostCapabilities } from "@/lib/client-config-v2";
 import {
   registerHostBridgeHandlers,
   resolveIframeSandboxPolicy,
@@ -78,6 +79,7 @@ function register(
     effectiveHostCapabilities: opts.effectiveHostCapabilities ?? ALL_CAPS,
     getMatrix: opts.getMatrix,
     getToolMetadata: opts.getToolMetadata,
+    getBlockModelOnlyCalls: opts.getBlockModelOnlyCalls,
     getToolCallId: opts.getToolCallId ?? (() => "tc-1"),
     nextInvocationSequence: opts.nextInvocationSequence,
     onWidgetDebug: opts.onWidgetDebug,
@@ -86,6 +88,24 @@ function register(
 }
 
 describe("registerHostBridgeHandlers — capability gating (advertise = enforce)", () => {
+  it("acknowledges updates when the host accepts them but delivery is disabled", async () => {
+    const bridge = makeStubBridge();
+    const onUpdateModelContext = vi.fn();
+    register(bridge, {
+      effectiveHostCapabilities: resolveEffectiveHostCapabilities({
+        hostStyle: "claude",
+        profile: {
+          profileVersion: 1,
+          apps: { mcpAppsOverrides: { updateModelContext: true, contextDelivery: false } },
+        },
+      }),
+      callbacks: { onUpdateModelContext },
+    });
+    const params = { content: [{ type: "text", text: "board marker" }] };
+    await expect(bridge.onupdatemodelcontext?.(params)).resolves.toEqual({});
+    expect(onUpdateModelContext).toHaveBeenCalledWith("tc-1", params);
+  });
+
   it("refuses resource reads and installs no other gated handlers when all caps are off", async () => {
     const bridge = makeStubBridge();
     register(bridge, { effectiveHostCapabilities: NO_CAPS });
@@ -106,6 +126,30 @@ describe("registerHostBridgeHandlers — capability gating (advertise = enforce)
     expect(bridge.onloggingmessage).toBeUndefined();
     expect(bridge.onupdatemodelcontext).toBeUndefined();
     expect(bridge.ondownloadfile).toBeUndefined();
+  });
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])("handles reads=%s and listing=%s independently", async (reads, listing) => {
+    const bridge = makeStubBridge();
+    const onListResources = vi.fn().mockResolvedValue({ resources: [] });
+    const onReadResource = vi.fn().mockResolvedValue({ contents: [] });
+    register(bridge, {
+      effectiveHostCapabilities: reads ? { serverResources: {} } : {},
+      getMatrix: () => ({ serverResourcesList: listing }),
+      callbacks: { onReadResource, onListResources },
+    });
+    const read = bridge.onreadresource?.({ uri: "test://item" }, {});
+    if (reads) await expect(read).resolves.toEqual({ contents: [] });
+    else await expect(read).rejects.toMatchObject({ code: -32601 });
+    expect(Boolean(bridge.onlistresourcetemplates)).toBe(reads);
+    expect(Boolean(bridge.onlistresources)).toBe(listing);
+    await bridge.onlistresources?.({ cursor: "next" });
+    if (listing) expect(onListResources).toHaveBeenCalledWith({ cursor: "next" });
+    else expect(onListResources).not.toHaveBeenCalled();
   });
 
   it("keeps the unconditional handlers installed even with all caps off", () => {
@@ -176,12 +220,29 @@ describe("registerHostBridgeHandlers — model-only visibility (SEP-1865)", () =
     await expect(
       (bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>)(
         { name: "secret", arguments: {} },
-        {},
+        { signal: new AbortController().signal },
       ),
     ).rejects.toThrow(/not callable by apps/);
     expect(onCallTool).not.toHaveBeenCalled();
     // matrix permits the side-channel notification by default
     expect(bridge.sendToolCancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the current widget policy on each call", async () => {
+    const bridge = makeStubBridge();
+    const onCallTool = vi.fn().mockResolvedValue({ content: [] });
+    let block = false;
+    register(bridge, {
+      getToolMetadata: () => ({ ui: { visibility: ["model"] } }),
+      getBlockModelOnlyCalls: () => block,
+      callbacks: { onCallTool },
+    });
+    const call = bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>;
+    const invoke = () => call({ name: "echo" }, { signal: new AbortController().signal });
+    await expect(invoke()).resolves.toMatchObject({ content: [] });
+    block = true;
+    await expect(invoke()).rejects.toThrow(/not callable by apps/);
+    expect(onCallTool).toHaveBeenCalledTimes(1);
   });
 
   it("dispatches a normally-visible tool and returns its result", async () => {
@@ -195,8 +256,13 @@ describe("registerHostBridgeHandlers — model-only visibility (SEP-1865)", () =
 
     const out = await (
       bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>
-    )({ name: "search", arguments: { q: 1 } }, {});
-    expect(onCallTool).toHaveBeenCalledWith("search", { q: 1 });
+    )({ name: "search", arguments: { q: 1 } }, {
+      signal: new AbortController().signal,
+    });
+    expect(onCallTool).toHaveBeenCalledWith("search", { q: 1 }, {
+      signal: expect.any(AbortSignal),
+      onInputPending: expect.any(Function),
+    });
     expect(out).toBe(result);
   });
 });
@@ -213,7 +279,7 @@ describe("registerHostBridgeHandlers — sendToolCancelled matrix gating", () =>
     await expect(
       (bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>)(
         { name: "x", arguments: {} },
-        {},
+        { signal: new AbortController().signal },
       ),
     ).rejects.toThrow();
     expect(bridge.sendToolCancelled).not.toHaveBeenCalled();
@@ -241,7 +307,7 @@ describe("registerHostBridgeHandlers — sendToolCancelled matrix gating", () =>
     await expect(
       (bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>)(
         { name: "go", arguments: {} },
-        {},
+        { signal: new AbortController().signal },
       ),
     ).rejects.toBe(toolError);
 
@@ -265,7 +331,7 @@ describe("registerHostBridgeHandlers — app-tool invocation lifecycle", () => {
 
     await (bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>)(
       { name: "go", arguments: {} },
-      {},
+      { signal: new AbortController().signal },
     );
     expect(updates.map((u) => u.status)).toEqual(["running", "success"]);
     expect((updates[0] as { id: string }).id).toBe("parent-1:app-tool:7");
@@ -299,7 +365,9 @@ describe("registerHostBridgeHandlers — app-tool invocation lifecycle", () => {
         content: Array<{ type: string }>;
         structuredContent?: unknown;
       }>
-    )({ name: "go", arguments: {} }, {});
+    )({ name: "go", arguments: {} }, {
+      signal: new AbortController().signal,
+    });
 
     // What the widget receives.
     expect("structuredContent" in returned).toBe(false);
@@ -320,7 +388,9 @@ describe("registerHostBridgeHandlers — app-tool invocation lifecycle", () => {
 
     const returned = await (
       bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>
-    )({ name: "go", arguments: {} }, {});
+    )({ name: "go", arguments: {} }, {
+      signal: new AbortController().signal,
+    });
     expect(returned).toBe(raw);
   });
 
@@ -337,7 +407,7 @@ describe("registerHostBridgeHandlers — app-tool invocation lifecycle", () => {
     await expect(
       (bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>)(
         { name: "go", arguments: {} },
-        {},
+        { signal: new AbortController().signal },
       ),
     ).rejects.toThrow("boom");
     expect(updates.map((u) => u.status)).toEqual(["running", "error"]);
@@ -355,7 +425,7 @@ describe("registerHostBridgeHandlers — app-tool invocation lifecycle", () => {
     await expect(
       (bridge.oncalltool as (p: unknown, e: unknown) => Promise<unknown>)(
         { name: "go", arguments: {} },
-        {},
+        { signal: new AbortController().signal },
       ),
     ).rejects.toThrow("Tool calls not supported");
     expect(updates.map((u) => u.status)).toEqual(["running", "error"]);

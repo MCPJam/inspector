@@ -204,13 +204,14 @@ describe("supportedReasoningEfforts", () => {
     // would verify it has not run, so an effort there is still refused.
     expect(HARNESS_REASONING_EFFORTS["claude-code"]).toEqual([]);
     expect(HARNESS_REASONING_EFFORTS.cursor).toEqual([]);
+    expect(HARNESS_REASONING_EFFORTS.opencode).toEqual([]);
     expect(HARNESS_REASONING_EFFORTS.codex).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
     ]);
-    for (const harness of ["claude-code", "codex", "cursor"] as const) {
+    for (const harness of ["claude-code", "codex", "cursor", "opencode"] as const) {
       expect(harnessReasoningEfforts(harness)).toEqual([
         ...HARNESS_REASONING_EFFORTS[harness],
       ]);
@@ -243,6 +244,19 @@ describe("supportedReasoningEfforts", () => {
     ]);
     expect(codex([])).toEqual([]);
     expect(codex(undefined)).toEqual([]);
+  });
+
+  it("Claude web offers claude.ai's effort menu for its own models", () => {
+    // claude.ai's models are in no provider table; the chat's menu is the check.
+    expect(
+      supportedReasoningEfforts({
+        route: "direct",
+        providerKey: "claude-web",
+        modelId: "claude-web/opus-5.5",
+        harness: "claude-web",
+      })
+    ).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(HARNESS_REASONING_EFFORTS["chatgpt-web"]).toEqual([]);
   });
 
   it("every table level is a known effort", () => {

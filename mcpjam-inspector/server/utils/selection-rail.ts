@@ -1,3 +1,4 @@
+import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { inheritedSelectionOrigin } from "./runtime-model-choice.js";
 /**
  * Which rail a turn runs on — and so who pays for it — decided from the turn's
@@ -12,6 +13,8 @@ import { inheritedSelectionOrigin } from "./runtime-model-choice.js";
  *   | `source: "org"`                       | `org`      | the org's key   |
  *   | `source: "local"`                     | `local`    | a local key     |
  *   | stored `source: "legacy"`             | `own-key`  | an own key only |
+ *   | `source: "account"`                   | `own-key`  | the runtime's   |
+ *   |                                       |            | vendor account  |
  *
  * "Today's" path is the hosted-list check (`isHostedModelDefinition`): a row
  * with no selection keeps running exactly where it ran before selections
@@ -129,6 +132,7 @@ export function resolveChatSelection(args: {
   model: RailModel;
   hostWins: boolean;
   allowLocal: boolean;
+  harnessId?: string;
 }):
   | { ok: true; selection?: RequestedModelSelection; requestSelection?: RequestedModelSelection; origin?: "backfill" }
   | { ok: false; error: string } {
@@ -141,13 +145,40 @@ export function resolveChatSelection(args: {
   }
   const selection = readRoutingSelection(args.raw);
   if (!selection) return { ok: false, error: "Invalid modelSelection" };
-  if (!args.allowLocal && (selection.source === "local" || selection.source === "legacy")) {
+  const runtimeAccountSelection = args.harnessId === "cursor" &&
+    selection.source === "legacy" && isRuntimeAccountModel(selection.modelId);
+  if (!args.allowLocal && !runtimeAccountSelection && (selection.source === "local" || selection.source === "legacy")) {
     return { ok: false, error: "This modelSelection requires local credentials; choose a model available in this workspace." };
+  }
+  if (selection.source === "account" && !(args.harnessId && harnessUsesExternalAccount(args.harnessId))) {
+    return { ok: false, error: "This modelSelection runs only on a client whose runtime has its own account, such as Claude web." };
   }
   if (!routingSelectionForModel(selection, args.model)) {
     return { ok: false, error: "modelSelection does not match the requested model or connection" };
   }
   return { ok: true, selection, requestSelection: selection };
+}
+
+function streamModelMatches(selection: ModelSelection, model: RailModel): boolean {
+  // The picker saves custom:<slug>/<name> but streams custom:<slug>:<name>.
+  // Playground omits the generic provider, but still supplies the resolved key.
+  const row =
+    selection.source === "org"
+      ? /^(custom:[^:/]+):(.+)$/.exec(String(model.id))
+      : null;
+  if (!row) return Boolean(routingSelectionForModel(selection, model));
+
+  const [, providerKey, name] = row;
+  if (
+    (model.provider !== undefined && model.provider !== "custom") ||
+    model.orgProvider?.providerKey !== providerKey ||
+    selection.modelId !== `${providerKey}/${name}`
+  ) {
+    return false;
+  }
+  return Boolean(
+    routingSelectionForModel(selection, { ...model, provider: providerKey }),
+  );
 }
 
 /** Authoritative fields shared by every hosted tool-loop request. */
@@ -162,7 +193,7 @@ export function streamSelectionFields(
   if (
     !selection ||
     selection.source !== (endpointPath === "/stream/org" ? "org" : "hosted") ||
-    !routingSelectionForModel(selection, model)
+    !streamModelMatches(selection, model)
   ) {
     throw new Error("modelSelection does not match the stream model or source");
   }
@@ -210,6 +241,9 @@ export function decideTurnRail(args: {
     case "local":
       return "local";
     case "legacy":
+      return "own-key";
+    // The runtime's own vendor account pays; never MCPJam's credits.
+    case "account":
       return "own-key";
   }
 }

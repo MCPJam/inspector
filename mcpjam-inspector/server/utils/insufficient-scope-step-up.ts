@@ -20,6 +20,7 @@ export { authChallengeInfoFromToolError } from "./auth-challenge-chat.js";
 export type ScopeStepUpToolError = {
   error: unknown;
   serverId: string;
+  claudeToolUseId?: string;
   toolCallId?: string;
   toolName?: string;
   toolInput?: unknown;

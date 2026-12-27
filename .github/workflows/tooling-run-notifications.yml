@@ -1,0 +1,41 @@
+name: Report tooling run failures
+
+# Posts to Slack when a preview workflow on main keeps failing, when it
+# recovers, and when the preview router goes live from a branch. The
+# thresholds are in .github/scripts/report-tooling-runs.mjs.
+on:
+  workflow_run:
+    workflows:
+      - Jamroom previews
+      - Preview watchdog
+      - Preview reaper
+      - Deploy preview router
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  notify:
+    if: >-
+      ${{ github.repository == 'MCPJam/inspector' &&
+      github.event.repository.full_name == github.repository &&
+      !startsWith(github.event.workflow_run.event, 'pull_request') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Report tooling run outcome
+        env:
+          GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SLACK_DEPLOYS_BOT_TOKEN: ${{ secrets.SLACK_DEPLOYS_BOT_TOKEN }}
+          SLACK_TOOLING_CHANNEL: ${{ vars.SLACK_TOOLING_CHANNEL }}
+        run: node .github/scripts/report-tooling-runs.mjs

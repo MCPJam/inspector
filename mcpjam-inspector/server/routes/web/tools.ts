@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { isMCPTasksWireError } from "@mcpjam/sdk";
+import { operationKeyMeta } from "@mcpjam/sdk/mocks";
 import { captureServerEvent } from "../../utils/analytics.js";
 import {
   mapEphemeralServerFailure,
@@ -90,6 +91,7 @@ tools.post("/list", async (c) =>
     // Hosted direct-ops read the server's live surface — never a cached
     // body — so raw/conformance evidence can't be masked by a stale serve.
     listTools(manager, { ...body, cacheMode: "bypass" }),
+    { observeFeatures: true },
   ),
 );
 
@@ -152,7 +154,7 @@ tools.post("/list-multi", async (c) =>
       }
       return Object.keys(errors).length > 0 ? { results, errors } : { results };
     },
-    { tolerateServerRefusals: true },
+    { tolerateServerRefusals: true, observeFeatures: true },
   ),
 );
 
@@ -182,19 +184,23 @@ tools.post("/execute", async (c) =>
         // CreateTaskResult must be in hand before the `finally` disconnect.
         // Durability past that point is the MCP server's spec obligation —
         // the task must be readable via `tasks/get` from a fresh connection.
+        // A mock reads the key from the request's `_meta`, on a task call too;
+        // any other server ignores it.
+        const metadata = body.operationKey
+          ? operationKeyMeta(body.operationKey)
+          : undefined;
         const result = body.allowTaskResult
           ? await manager.executeTool(
               body.serverId,
               body.toolName,
               body.parameters,
-              { allowTaskResult: true },
+              { allowTaskResult: true, metadata },
             )
           : await manager.executeTool(
               body.serverId,
               body.toolName,
               body.parameters,
-              undefined,
-              body.taskOptions,
+              { metadata, task: body.taskOptions },
             );
         const created = detectCreatedTask(manager, body.serverId, result);
         if (created) {

@@ -188,6 +188,12 @@ vi.mock("@/hooks/useSharedChatWidgetCapture", () => ({
   useSharedChatWidgetCapture: vi.fn(),
 }));
 
+const billingBanner = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/billing-error-telemetry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/billing-error-telemetry")>()),
+  trackChatBannerRefusal: billingBanner,
+}));
+
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
     getAccessToken: mockGetAccessToken,
@@ -531,7 +537,7 @@ describe("useChatSession minimal mode parity", () => {
     });
   });
 
-  it("uses saved MCP image policies when continuing a resumed session", async () => {
+  it("uses saved MCP image and discovery policies when continuing a resumed session", async () => {
     const selectedServers = ["server-1"];
     const currentHostPolicy = {
       directContent: { image: true },
@@ -558,6 +564,7 @@ describe("useChatSession minimal mode parity", () => {
         messagesBlobUrl: null,
         resumeConfig: {
           respectToolVisibility: false,
+          runUnloadedToolCalls: false,
           modelVisibleMcpToolResults: resumedPolicy,
           mcpToolResultImageRendering: { placement: "none" },
         },
@@ -577,6 +584,7 @@ describe("useChatSession minimal mode parity", () => {
       expect(getTransportRequests()).toContainEqual(
         expect.objectContaining({
           respectToolVisibility: false,
+          runUnloadedToolCalls: false,
           modelVisibleMcpToolResults: resumedPolicy,
           mcpToolResultImageRendering: { placement: "none" },
         })
@@ -665,7 +673,7 @@ describe("useChatSession minimal mode parity", () => {
     expect(new Headers(requestInit.headers).has("Authorization")).toBe(false);
   });
 
-  it("attaches widget model context to the next request only", async () => {
+  it.each([undefined, true, false])("gates next-turn widget context with delivery %s", async (deliverWidgetContext) => {
     const selectedServers = ["server-1"];
     const widgetModelContext = [
       {
@@ -679,6 +687,7 @@ describe("useChatSession minimal mode parity", () => {
     const { result } = renderHook(() =>
       useChatSession({
         selectedServers,
+        deliverWidgetContext,
         minimalMode: true,
         executionConfig: {
           systemPrompt: "Prompt",
@@ -697,9 +706,11 @@ describe("useChatSession minimal mode parity", () => {
       expect(getTransportRequests()).toHaveLength(1);
     });
 
-    expect(getTransportRequests().at(-1)).toMatchObject({
-      widgetModelContext,
-    });
+    if (deliverWidgetContext === false) {
+      expect(getTransportRequests().at(-1)).not.toHaveProperty("widgetModelContext");
+    } else {
+      expect(getTransportRequests().at(-1)).toMatchObject({ widgetModelContext });
+    }
 
     act(() => {
       result.current.sendMessage({ text: "hello again" });
@@ -712,6 +723,169 @@ describe("useChatSession minimal mode parity", () => {
     expect(getTransportRequests().at(-1)).not.toHaveProperty(
       "widgetModelContext"
     );
+  });
+
+  it("carries the event that started a turn on its continuations, until the next send", async () => {
+    const eventAtTurn = {
+      name: "comment.created",
+      eventId: "evt_1",
+      receivedAt: 1_700_000_000_000,
+      delivery: "poll" as const,
+      origin: "server" as const,
+      subscriptionId: "esub_1",
+    };
+    const { result } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        minimalMode: true,
+        executionConfig: { systemPrompt: "Prompt" },
+      })
+    );
+
+    act(() => {
+      result.current.sendMessage({ text: "event turn", eventAtTurn });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(1);
+    });
+    expect(getTransportRequests().at(-1)).toMatchObject({ eventAtTurn });
+
+    // A continuation of the same turn (a tool result or an approval) is
+    // another request through the same transport, with no new send.
+    await act(async () => {
+      await getUsedTransport().sendMessages({
+        chatId: getTransportRequests().at(-1).id,
+        messages: [],
+        abortSignal: new AbortController().signal,
+        trigger: "submit-message",
+      });
+    });
+    expect(getTransportRequests()).toHaveLength(2);
+    expect(getTransportRequests().at(-1)).toMatchObject({ eventAtTurn });
+
+    act(() => {
+      result.current.sendMessage({ text: "typed turn" });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(3);
+    });
+    expect(getTransportRequests().at(-1)).not.toHaveProperty("eventAtTurn");
+  });
+
+  it("sends the App whose message started a turn, leaves out a malformed one, and clears it on a typed send", async () => {
+    const app = {
+      toolCallId: "toolu_open",
+      toolName: "create_view",
+      serverId: "srv_1",
+    };
+    const { result } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        minimalMode: true,
+        executionConfig: { systemPrompt: "Prompt" },
+      })
+    );
+
+    act(() => {
+      result.current.sendMessage({ text: "Explain this", appMessageAtTurn: app });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(1);
+    });
+    expect(getTransportRequests().at(-1)).toMatchObject({
+      appMessageAtTurn: app,
+    });
+
+    // The backend would refuse an over-long id: the chat sends without it.
+    act(() => {
+      result.current.sendMessage({
+        text: "again",
+        appMessageAtTurn: { toolCallId: "x".repeat(257) },
+      });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(2);
+    });
+    expect(getTransportRequests().at(-1)).not.toHaveProperty(
+      "appMessageAtTurn"
+    );
+
+    act(() => {
+      result.current.sendMessage({ text: "typed turn" });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(3);
+    });
+    expect(getTransportRequests().at(-1)).not.toHaveProperty(
+      "appMessageAtTurn"
+    );
+  });
+
+  it("gives a restored session's continuations its latest turn's event, or none", async () => {
+    const event = {
+      name: "issue.opened",
+      eventId: "evt_9",
+      receivedAt: 2_000,
+      delivery: "push" as const,
+      origin: "server" as const,
+      triggerId: "trg_1",
+    };
+    const trace = (promptIndex: number, eventAtTurn?: typeof event) => ({
+      turnId: `turn-${promptIndex}`,
+      promptIndex,
+      startedAt: promptIndex * 1_000,
+      endedAt: promptIndex * 1_000 + 100,
+      ...(eventAtTurn ? { eventAtTurn } : {}),
+    });
+    const { result } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        minimalMode: true,
+        executionConfig: { systemPrompt: "Prompt" },
+      })
+    );
+    await waitFor(() => {
+      expect(mockTransportInstances.length).toBeGreaterThan(0);
+    });
+    const restore = async (turnTraces: ReturnType<typeof trace>[]) => {
+      let restored = false;
+      act(() => {
+        void result.current
+          .loadChatSession({
+            chatSessionId: "event-trigger-trg_1",
+            messagesBlobUrl: null,
+            version: turnTraces.length,
+            turnTraces,
+          })
+          .then(() => {
+            restored = true;
+          });
+      });
+      await waitFor(() => {
+        expect(restored).toBe(true);
+      });
+      expect(result.current.chatSessionId).toBe("event-trigger-trg_1");
+    };
+    // A continuation (a tool approval, say) with no new send in this tab.
+    const continueTurn = async () => {
+      await act(async () => {
+        await mockTransportInstances.at(-1)!.sendMessages({
+          chatId: "event-trigger-trg_1",
+          messages: [],
+          abortSignal: new AbortController().signal,
+          trigger: "submit-message",
+        });
+      });
+      return getTransportRequests().at(-1);
+    };
+
+    // A trigger's thread whose latest turn an event started.
+    await restore([trace(0), trace(1, event)]);
+    expect(await continueTurn()).toMatchObject({ eventAtTurn: event });
+
+    // Reopened after a typed turn followed it: that event no longer applies.
+    await restore([trace(0), trace(1, event), trace(2)]);
+    expect(await continueTurn()).not.toHaveProperty("eventAtTurn");
   });
 
   it("opens the mcpjam-limit dialog for non-hosted chat-v2 limit responses", async () => {
@@ -781,6 +955,58 @@ describe("useChatSession minimal mode parity", () => {
     });
 
     expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(true);
+  });
+
+  describe("a chat-v2 stream error after a declined card", () => {
+    const DECLINE =
+      "Your card was declined, so auto-reload is paused and this organization is out of MCPJam credits.";
+
+    async function failStream(message: string) {
+      renderHook(() =>
+        useChatSession({
+          selectedServers: ["server-1"],
+          minimalMode: true,
+          executionConfig: { systemPrompt: "Prompt" },
+        })
+      );
+      await waitFor(() => {
+        expect(mockUseChatErrorHandlers.length).toBeGreaterThan(0);
+      });
+      act(() => {
+        mockUseChatErrorHandlers.at(-1)?.(new Error(message));
+      });
+    }
+
+    it("leaves the dialog shut when the banner names the card", async () => {
+      await failStream(DECLINE);
+      expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
+    });
+
+    it("reports the banner's billing code once", async () => {
+      await failStream(DECLINE);
+      expect(billingBanner).toHaveBeenCalledExactlyOnceWith("auto_topup_declined");
+    });
+
+    it("reports nothing from a User Testing chat, whose tester is not the payer", async () => {
+      renderHook(() =>
+        useChatSession({
+          selectedServers: [],
+          minimalMode: true,
+          executionConfig: { systemPrompt: "Prompt" },
+          hostedContext: { projectId: "project-1", selectedServerIds: [], scenarioId: "scenario-1" },
+        }),
+      );
+      await waitFor(() => expect(mockUseChatErrorHandlers.length).toBeGreaterThan(0));
+      act(() => mockUseChatErrorHandlers.at(-1)?.(new Error(DECLINE)));
+      expect(billingBanner).not.toHaveBeenCalled();
+    });
+
+    it("opens the dialog when the error only quotes a decline", async () => {
+      await failStream(
+        `Provider request failed after an earlier refusal: ${DECLINE}`
+      );
+      expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(true);
+    });
   });
 
   describe("a chat turn refused for an unapproved stdio command", () => {
@@ -1104,9 +1330,6 @@ describe("useChatSession minimal mode parity", () => {
       selectedServerIds: ["server-id-1"],
     });
     expect(transport.requests[0]).not.toHaveProperty("apiKey");
-    // A remote server needs no local runtime: the route resolves the org
-    // connection as usual (the key stays in Convex).
-    expect(transport.requests[0]).not.toHaveProperty("localMcpRuntimeRequired");
     expect(transport.requests[0]).toHaveProperty("accessScope", "chat_v2");
     expect(mockAuthFetch).toHaveBeenCalledWith(
       "/api/mcp/chat-v2",
@@ -1198,7 +1421,6 @@ describe("useChatSession minimal mode parity", () => {
       projectId: "project-1",
       selectedServerNames: ["server-1"],
       selectedServerIds: ["hosted-server-id"],
-      localMcpRuntimeRequired: true,
     });
     expect(transport.requests[0]).not.toHaveProperty("apiKey");
     expect(transport.requests[0].selectedServerIds).toEqual(["hosted-server-id"]);

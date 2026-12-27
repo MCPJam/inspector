@@ -1,4 +1,12 @@
-import { usesMcpjamClient } from "@/shared/harness-descriptors";
+import { activationOpen } from "../../services/plugin-host/activation-replacement.js";
+import { pluginRuntimeProfile } from "@/shared/plugin-runtime-profile";
+import { pluginOperationRequest, pluginOperationAuthorization } from "../../../shared/plugin-operation-authorization.js";
+import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
+import { preparePluginOperation, bindPluginOperation, cancelPluginOperation, receiptOnlyPorts, rootPluginOperation } from "../../services/plugin-host/operation-authorization.js";
+import { discoverAppEntrypoints, discoveryIcons } from "../../services/plugin-host/discover-entrypoints.js";
+import { openOwnedLocalFile } from "../../services/plugin-host/open-local-file.js";
+import { fileReadResponse, readFileWriteBody } from "../../services/plugin-host/file-transfer.js";
+import { PLUGIN_FILE_MAX_BYTES, PLUGIN_FILE_MEDIA_TYPE } from "../../../shared/plugin-file-transfer.js";
 import { pluginModelAppRoutes } from "./plugin-model-apps.js";
 import { preparePluginMessageTurn } from "../../services/plugin-host/message.js";
 import {
@@ -11,7 +19,7 @@ import {
   uploadPluginFormFiles,
 } from "../../services/plugin-host/form-files.js";
 import {
-  pluginFormServiceRequestSchema,
+  pluginFormFileServiceRequestSchema,
   pluginFormFileUploadRequestSchema,
   PLUGIN_FORM_FILE_MAX_COUNT,
   PLUGIN_FORM_FILE_MAX_BYTES,
@@ -25,12 +33,9 @@ import { readPluginFormResourcePreview } from "../../services/plugin-host/form-r
 import {
   PluginFileTargetRefusal,
   pluginFileTargetsWarning,
-  refusePluginFileOpen,
 } from "../../services/plugin-host/file-targets.js";
 import {
-  createComputerFileTargetAdapter,
   createProjectComputerConnector,
-  resolveComputerFilePath,
   type ComputerFileSystem,
 } from "../../services/plugin-host/computer-file-target.js";
 import type { ExecutionScope } from "../../utils/execution-scope.js";
@@ -64,7 +69,6 @@ import {
 import path from "node:path";
 import {
   resolveLocalFileTarget,
-  resolveLocalFilePath,
 } from "../../services/plugin-host/local-file-target.js";
 import { stream } from "hono/streaming";
 import { streamListedFileUpdates } from "../../services/plugin-host/listed-file-subscription.js";
@@ -74,10 +78,6 @@ import {
   parsePluginFileRead,
 } from "../../../shared/plugin-file.js";
 import { pluginFileEntrypoints } from "../../../shared/plugin-activation.js";
-import {
-  pluginIconMetadata,
-  type PluginIconMetadata,
-} from "../../../shared/plugin-icons.js";
 import { ownedFileResources } from "../../services/plugin-host/owned-file-resources.js";
 import {
   resolveListedFileResource,
@@ -87,7 +87,7 @@ import { ResourceGrantError } from "../../services/plugin-host/resource-grants.j
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { getToolVisibility } from "@mcpjam/sdk/widget-runtime";
+import { getToolVisibility, isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { isAbortError } from "../../../shared/abort-errors.js";
 import {
   PluginActivationError,
@@ -111,9 +111,13 @@ import {
 import { pluginInstances } from "../../services/plugin-host/instances.js";
 import { PluginInvocationError } from "../../services/plugin-host/invocation.js";
 import {
+  assertPluginEntrypointOpenable,
   pluginActivationFromCatalog,
   resolvePluginActivation,
 } from "../../services/plugin-host/activation.js";
+import {
+  hiddenEntrypointDiagnostics,
+} from "../../../shared/plugin-entry-checks.js";
 import {
   pluginBindingDigest,
   pluginResourceUri,
@@ -175,6 +179,7 @@ const approvalSchema = z.strictObject({
   approved: z.boolean(),
 });
 const executeSchema = handleSchema.extend({
+  authorization: pluginOperationAuthorization.optional(),
   approval: approvalSchema.optional(),
   resume: z
     .strictObject({
@@ -216,6 +221,7 @@ async function admitted(c: Context, body: z.infer<typeof scopeSchema>) {
   const scoped = await scope(c, body);
   const admission = await admitPluginWorkspace({
     ...scoped,
+    getAuthorization: () => getConvexBearerForRequest(c),
     projectId: body.projectId,
     signal: c.req.raw.signal,
   });
@@ -349,13 +355,17 @@ async function routeUntimed(c: Context, action: () => Promise<Response>) {
 }
 const instances = new Hono();
 const instanceBodyLimit = bodyLimit({ maxSize: 512 * 1024 });
-// A context update carries one App update up to the policy ceiling, and
-// `webBodyLimit` bounds it with a typed 413 before anything reads it.
-instances.use("*", (c, next) =>
-  c.req.method === "POST" && PLUGIN_CONTEXT_UPDATE_PATHS.has(c.req.path)
-    ? next()
-    : instanceBodyLimit(c, next),
-);
+const instanceFileBodyLimit = bodyLimit({ maxSize: PLUGIN_FILE_MAX_BYTES });
+// Context updates use the policy ceiling enforced by the typed web body limit.
+instances.use("*", (c, next) => {
+  if (c.req.method === "POST" && PLUGIN_CONTEXT_UPDATE_PATHS.has(c.req.path))
+    return next();
+  const limit = c.req.method === "POST" &&
+    c.req.path.endsWith("/files/write") &&
+    c.req.header("content-type") === PLUGIN_FILE_MEDIA_TYPE
+    ? instanceFileBodyLimit : instanceBodyLimit;
+  return limit(c, next);
+});
 instances.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   await next();
@@ -422,29 +432,6 @@ instances.route(
   }),
 );
 
-/** Icons for discovery: each entrypoint tool's `icons`, plus the server icon
- * (initialize `serverInfo.icons`, or `server/discover`'s serverInfo on
- * 2026-07-28), so the client resolves tool → server → generic. Bounded per
- * tool and per response; data: images past the byte budget are dropped. */
-const DISCOVERY_ICONS_PER_TOOL = 4;
-const DISCOVERY_ICON_BYTES = 512 * 1024;
-function discoveryIcons(serverInfoIcons: unknown) {
-  let budget = DISCOVERY_ICON_BYTES;
-  const take = (icons: PluginIconMetadata["toolIcons"]) =>
-    icons.slice(0, DISCOVERY_ICONS_PER_TOOL).filter((icon) => {
-      const size = icon.src.length;
-      if (size > budget) return false;
-      budget -= size;
-      return true;
-    });
-  const serverIcons = take(pluginIconMetadata([], serverInfoIcons).serverIcons);
-  return {
-    serverIcons,
-    toolIcons: (icons: unknown) =>
-      take(pluginIconMetadata(icons, []).toolIcons),
-  };
-}
-
 instances.post("/discover", (c) =>
   route(c, async () => {
     const body = serverSchema.parse(await c.req.json());
@@ -452,47 +439,12 @@ instances.post("/discover", (c) =>
     const runtime = createPluginRequestRuntime(c, admission, bearer, body);
     try {
       const catalog = await runtime.catalog(c.req.raw.signal);
-      const icons = discoveryIcons(
-        catalog.manager?.getInitializationInfo?.(body.serverId)?.serverVersion
-          ?.icons,
+      const { entries, hidden, serverIcons } = discoverAppEntrypoints(
+        catalog.tools,
+        catalog.behavior,
+        (kind) => catalog.extensions?.capabilities[PLUGIN_ENTRYPOINT_EXTENSIONS[kind]] !== false,
+        catalog.manager?.getInitializationInfo?.(body.serverId)?.serverVersion?.icons,
       );
-      // Launchers exist only for extensions this client has turned on.
-      const allowed = (kind: keyof typeof PLUGIN_ENTRYPOINT_EXTENSIONS) =>
-        catalog.extensions?.capabilities[PLUGIN_ENTRYPOINT_EXTENSIONS[kind]] !==
-        false;
-      const entries = catalog.tools.flatMap((tool) => {
-        const kinds = pluginEntrypointKinds(tool).filter(
-          (kind) => (kind === "thread" || kind === "global") && allowed(kind),
-        );
-        if (!kinds.length) return [];
-        try {
-          pluginResourceUri(tool._meta);
-        } catch {
-          return [];
-        }
-        const action = pluginQuickAction(tool);
-        const toolIcons = icons.toolIcons(
-          (tool as { icons?: unknown }).icons,
-        );
-        return [
-          ...kinds.map((kind) => ({
-            toolName: tool.name,
-            title: pluginEntrypointTitle(tool),
-            kind,
-            ...(toolIcons.length ? { toolIcons } : {}),
-          })),
-          ...(action && allowed("quick-action")
-            ? [
-                {
-                  toolName: tool.name,
-                  title: action.title,
-                  kind: "quick-action" as const,
-                  ...(toolIcons.length ? { toolIcons } : {}),
-                },
-              ]
-            : []),
-        ];
-      });
       // Whether this server offers @ mention search, so the composer need
       // not probe every server for a mention tool.
       const mention =
@@ -508,12 +460,13 @@ instances.post("/discover", (c) =>
           : undefined;
       const diagnostics = [
         ...pluginEntrypointDiagnostics(catalog.tools, body.serverId),
+        ...hiddenEntrypointDiagnostics(hidden, body.serverId),
         ...mention.diagnostics,
       ];
       return c.json({
         entries,
         ...(diagnostics.length ? { diagnostics } : {}),
-        ...(icons.serverIcons.length ? { serverIcons: icons.serverIcons } : {}),
+        ...(serverIcons.length ? { serverIcons } : {}),
         ...(pluginId ? { pluginId } : {}),
         mentions: mention.tool
           ? {
@@ -782,7 +735,7 @@ instances.post("/files/read", (c) =>
         ...diagnostic,
         serverId: access.instance.owner.serverId,
       }));
-      return c.json({ ...result, diagnostics });
+      return fileReadResponse(c, result, diagnostics);
     } finally {
       await access.runtime.release();
     }
@@ -808,79 +761,13 @@ instances.post("/files/open", (c) =>
     );
     try {
       const current = await runtime.catalog(c.req.raw.signal);
-      if (current.extensions) {
-        assertPluginExtensionEnabled(current.extensions, "localFiles");
-        assertPluginExtensionEnabled(current.extensions, "fileViewers");
-      }
-      const fileIdentity = {
-        actorId: actor.actorId,
-        projectId: actor.projectId,
-        serverId: instance.owner.serverId,
-      };
-      // Say what's missing (an allowed folder, a listed file) instead of a
-      // bare denial, and log it.
-      if (!current.localFileTargetContract)
-        refusePluginFileOpen(
-          current.fileTargets ?? { placement: "local" },
-          fileIdentity,
-        );
-      const onComputer = current.fileTargets?.placement === "computer";
-      const target = (onComputer ? resolveComputerFilePath : resolveLocalFilePath)(
-        current.localFileTargetContract,
-        instance.owner.serverId,
-        body.path,
-      );
-      if (!target)
-        refusePluginFileOpen(
-          { placement: onComputer ? "computer" : "local" },
-          fileIdentity,
-        );
-      // On the Computer, the path is resolved on the VM itself.
-      if (onComputer)
-        await createComputerFileTargetAdapter(
-          target!,
-          computerPort(
-            bearer,
-            admission.projectId,
-            instance.owner.serverId,
-            () => current.executionScope,
-          ),
-        ).check(c.req.raw.signal);
-      const file = await resolveListedFileResource(
-        current.manager,
-        instance.owner.serverId,
-        target.uri,
-        c.req.raw.signal,
-      );
-      const icons = discoveryIcons(
-        current.manager?.getInitializationInfo?.(instance.owner.serverId)
-          ?.serverVersion?.icons,
-      );
-      const entries = pluginFileEntrypoints(current.tools)
-        .filter((entry) =>
-          entry.extensions.some((extension) =>
-            pluginFileNameMatchesExtension(
-              path.basename(target.relativePath),
-              extension,
-            ),
-          ),
-        )
-        .map((entry) => {
-          const toolIcons = icons.toolIcons(
-            (
-              current.tools.find((tool) => tool.name === entry.toolName) as
-                | { icons?: unknown }
-                | undefined
-            )?.icons,
-          );
-          return toolIcons.length ? { ...entry, toolIcons } : entry;
-        });
-      await admission.revalidate({ signal: c.req.raw.signal });
-      return c.json({
-        file,
-        entries,
-        ...(icons.serverIcons.length ? { serverIcons: icons.serverIcons } : {}),
-      });
+      return c.json(await openOwnedLocalFile({
+        current, actorId: actor.actorId, projectId: admission.projectId,
+        serverId: instance.owner.serverId, bearer, path: body.path,
+        signal: c.req.raw.signal,
+        connect: computerPort(bearer, admission.projectId, instance.owner.serverId, () => current.executionScope),
+        verify: () => admission.revalidate({ signal: c.req.raw.signal }),
+      }));
     } finally {
       await runtime.release();
     }
@@ -890,7 +777,7 @@ instances.post("/files/write", (c) =>
   route(c, async () => {
     const body = fileRequestSchema
       .extend({ operationId: z.string().uuid() })
-      .parse(await c.req.json());
+      .parse(await readFileWriteBody(c));
     const access = await fileAccess(c, body);
     try {
       if (!access.file.localTarget)
@@ -1067,7 +954,7 @@ export function pluginAppToolsMetadata(
 }
 
 instances.post("/activation/open", (c) =>
-  route(c, async () => {
+  route(c, activationOpen(async (attempt) => {
     const body = openSchema.parse(await c.req.json());
     const { admission, bearer, actor } = await admitted(c, body);
     const runtime = createPluginRequestRuntime(c, admission, bearer, body);
@@ -1096,7 +983,12 @@ instances.post("/activation/open", (c) =>
       }
       const activation =
         selector.kind === "quick-action"
-          ? pluginActivationFromCatalog(catalog, body.toolName, selector)
+          ? pluginActivationFromCatalog(
+              catalog,
+              body.toolName,
+              selector,
+              catalog.behavior,
+            )
           : undefined;
       const current =
         activation?.resource ??
@@ -1116,15 +1008,20 @@ instances.post("/activation/open", (c) =>
               })
             ).get(current.serverIdentity.pluginId)
           : undefined;
-      const validateLink = (resolved: typeof current) =>
-        admittedPluginDeepLink(body.deepLink, {
-          serverIdentity: resolved.serverIdentity,
-          runtime: resolved.runtime,
+      const validateLink = (publishedPluginId: string | undefined) => {
+        if (body.deepLink === undefined) return undefined;
+        return admittedPluginDeepLink(body.deepLink, {
+          serverIdentity: current.serverIdentity,
+          runtime: current.runtime,
           toolName: body.toolName,
           kind: body.kind,
-          names: linkNames,
+          names:
+            current.serverIdentity.kind === "standalone"
+              ? { publishedId: publishedPluginId }
+              : linkNames,
         });
-      validateLink(current);
+      };
+      validateLink(catalog.publishedPluginId);
       const listedFile =
         body.kind === "file"
           ? await resolveListedFileResource(
@@ -1157,7 +1054,14 @@ instances.post("/activation/open", (c) =>
         ? { file: { name: file.name, resourceUri: "host-resource://pending" } }
         : {};
       if (file) pluginFileEntrypointPlan(current.tool, previewInput);
-      else if (!activation) pluginEntrypointPlan(current.tool, selector);
+      else if (!activation) {
+        assertPluginEntrypointOpenable(
+          current.tool,
+          catalog.behavior,
+          body.serverId,
+        );
+        pluginEntrypointPlan(current.tool, selector, catalog.behavior);
+      }
       if (!activation)
         pluginToolCallValidation(
           current.tool,
@@ -1184,6 +1088,8 @@ instances.post("/activation/open", (c) =>
         Buffer.byteLength(widgetContent.html) > PLUGIN_APP_UI_MAX_BYTES
       )
         throw new PluginInvocationError("INSTANCE_UI_UNAVAILABLE");
+      if (attempt.mode === "replace")
+        await runtime.verifyCurrent(c.req.raw.signal);
       const opened = await pluginInstances.openActivationPersistent(
         actor,
         {
@@ -1211,13 +1117,15 @@ instances.post("/activation/open", (c) =>
           },
         },
         c.req.raw.signal,
+        undefined,
+        attempt,
       );
       const toolsMetadata = pluginAppToolsMetadata(catalog.tools);
       // Final fence: ONE batched read proves the actor is still admitted and
       // the host and saved server identity are unchanged after the write.
-      await runtime.verifyCurrent(c.req.raw.signal);
+      const publishedPluginId = await runtime.verifyCurrent(c.req.raw.signal);
       c.req.raw.signal.throwIfAborted();
-      const link = validateLink(current);
+      const link = validateLink(publishedPluginId);
       const navigationNamespace =
         current.extensions?.capabilities.deepLinks === false
           ? undefined
@@ -1244,6 +1152,7 @@ instances.post("/activation/open", (c) =>
             }
           : {}),
 
+        ...(opened.replacedInstanceId ? { replacedInstanceId: opened.replacedInstanceId } : {}),
         instanceToken: opened.token,
         instanceId: opened.instance.owner.instanceId,
         generation: opened.instance.owner.generation,
@@ -1291,6 +1200,17 @@ instances.post("/activation/open", (c) =>
           : {}),
         widgetContent: {
           ...widgetContent,
+          sourceReceipt: await sandboxSourceReceipt(
+            c,
+            {
+              serverId: body.serverId,
+              resourceUri: uri,
+              toolCallId: opened.instance.activation.operationId,
+            },
+            widgetContent.html,
+            widgetContent.csp,
+            body.projectId,
+          ),
           permissive: false,
           injectedOpenAiCompat: false,
           viewOriginLabel: viewOriginLabelForConfig(
@@ -1301,7 +1221,7 @@ instances.post("/activation/open", (c) =>
     } finally {
       await runtime.release();
     }
-  }),
+  })),
 );
 
 async function invoke(
@@ -1318,33 +1238,18 @@ async function invoke(
     actor,
     c.req.raw.signal,
   );
-  if (
-    origin === "entrypoint" &&
-    instance.activation.selector.kind === "quick-action"
-  )
-    origin = "quick-action";
-  const params =
-    "params" in body
-      ? body.params
-      : {
-          name: instance.activation.toolName,
-          arguments: instance.activation.file
-            ? ownedFileResources.get(
-                instance,
-                pluginInstances.signal(body.instanceToken, actor),
-              ).input
-            : (instance.activation.arguments ?? {}),
-        };
-  const invocationId =
-    "invocationId" in body
-      ? body.invocationId
-      : instance.activation.operationId;
+  const operation = rootPluginOperation(instance, "params" in body ? { params: body.params, invocationId: body.invocationId } : {}, pluginInstances.signal(body.instanceToken, actor));
+  origin = operation.origin as typeof origin;
+  const { params, invocationId } = operation;
+  const authorization = await bindPluginOperation(c, instance, operation, body.authorization, c.req.raw.signal);
+  try {
   const runtime = createPluginRequestRuntime(
     c,
     admission,
     bearer,
     { hostId: instance.hostId, serverId: instance.owner.serverId },
     instance,
+    { ownerRef: { kind: "app", token: body.instanceToken } },
   );
   const resolveActivation: typeof runtime.resolve =
     origin === "quick-action"
@@ -1371,6 +1276,7 @@ async function invoke(
   // beside admission), so the invoker's first authorization can reuse it.
   // Await the complete dispatch/delivery before releasing its request-owned manager.
   return await invokePluginRequest(c, {
+    receiptOnly: authorization.receiptOnly,
     actor,
     owner: instance.owner,
     admission,
@@ -1389,7 +1295,7 @@ async function invoke(
       if (origin === "app") {
         if (
           !resolved.appToolsEnabled ||
-          !getToolVisibility(resolved.tool._meta).includes("app")
+          isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls)
         )
           throw denied();
       } else if (origin === "quick-action") {
@@ -1418,6 +1324,7 @@ async function invoke(
           new PluginInvocationError(
             `INSTANCE_TOOL_${kind.toUpperCase()}_INVALID`,
           ),
+        origin,
       ),
     ...(instance.activation.file?.localTarget
       ? {
@@ -1477,7 +1384,7 @@ async function invoke(
       pluginInstances.invoke(
         body.instanceToken,
         actor,
-        ports,
+        receiptOnlyPorts(ports, authorization.receiptOnly),
         invocationId,
         next,
         AbortSignal.any([
@@ -1488,6 +1395,7 @@ async function invoke(
         fence,
       ),
   });
+  } finally { authorization.dispose(); }
 }
 instances.post("/activation/execute", (c) =>
   route(c, async () =>
@@ -1546,13 +1454,15 @@ instances.post("/deep-link/resolve", (c) =>
         })
       : new Map();
     const { link, servers } = resolvePluginDeepLinkTarget(body.url, {
-      runtime: (config.agentLoop && usesMcpjamClient(config) || config.harness === "codex") ? "codex" : "chatgpt",
+      runtime: pluginRuntimeProfile(config),
       candidates: identities.map((candidate) => ({
         ...candidate,
-        ...(candidate.serverIdentity.kind === "plugin" &&
-        names.has(candidate.serverIdentity.pluginId)
-          ? { names: names.get(candidate.serverIdentity.pluginId) }
-          : {}),
+        names:
+          candidate.serverIdentity.kind === "plugin"
+            ? names.get(candidate.serverIdentity.pluginId)
+            : {
+                publishedId: context.publishedPluginIdsByServerId?.[candidate.serverId],
+              },
       })),
     });
     let target = servers[0];
@@ -1645,24 +1555,27 @@ async function renewFileGrant(
 /** Lease renewal for a retained App: same instance, same activation. */
 instances.post("/renew", (c) =>
   route(c, async () => {
-    const body = handleSchema.parse(await c.req.json());
+    const body = handleSchema.extend({ operation: pluginOperationRequest.optional(), cancelAuthorization: pluginOperationAuthorization.optional() }).parse(await c.req.json());
     const { admission, bearer, actor } = await admitted(c, body);
+    let operationAuthorization;
     let writableFile: { file: string; serverId: string } | undefined;
     const renewed = await pluginInstances.renewPersistent(
       body.instanceToken,
       actor,
       c.req.raw.signal,
-      (instance) => {
+      async (instance) => {
         const file = instance.activation?.file;
         writableFile = file?.localTarget
           ? { file: file.name, serverId: instance.owner.serverId }
           : undefined;
-        return assertPluginInstanceBindingCurrent({
+        await assertPluginInstanceBindingCurrent({
           admission,
           bearer,
           instance,
           signal: c.req.raw.signal,
         });
+        if (body.cancelAuthorization) await cancelPluginOperation(c, body.cancelAuthorization, instance);
+        if (body.operation) operationAuthorization = await preparePluginOperation(c, instance, rootPluginOperation(instance, body.operation, pluginInstances.signal(body.instanceToken, actor)), body.operation.requestId, pluginInstances.signal(body.instanceToken, actor));
       },
     );
     const diagnostics = writableFile
@@ -1671,6 +1584,7 @@ instances.post("/renew", (c) =>
     return c.json({
       status: renewed.renewed ? "renewed" : "unchanged",
       expiresAt: renewed.expiresAt,
+      ...(operationAuthorization ? { operationAuthorization } : {}),
       ...(diagnostics.length ? { diagnostics } : {}),
     });
   }),
@@ -1718,25 +1632,40 @@ instances.post("/form-preview/app/open", (c) =>
   route(c, async () => {
     const body = pluginFormPreviewRequestSchema.parse(await c.req.json());
     const { admission, bearer, actor } = await admitted(c, body);
-    return c.json(
-      await openPluginFormAppPreview({
-        actor,
-        bearer,
-        sourceToken: body.sourceToken,
-        parent: body.parent,
-        target: body.target,
-        signal: c.req.raw.signal,
-        runtime: (instance) =>
-          createPluginRequestRuntime(
-            c,
-            admission,
-            bearer,
-            { hostId: instance.hostId, serverId: instance.owner.serverId },
-            instance,
-            { ownedForms: false },
-          ),
-      }),
-    );
+    const preview = await openPluginFormAppPreview({
+      actor,
+      bearer,
+      sourceToken: body.sourceToken,
+      parent: body.parent,
+      target: body.target,
+      signal: c.req.raw.signal,
+      runtime: (instance) =>
+        createPluginRequestRuntime(
+          c,
+          admission,
+          bearer,
+          { hostId: instance.hostId, serverId: instance.owner.serverId },
+          instance,
+          { ownedForms: false },
+        ),
+    });
+    return c.json({
+      ...preview,
+      widgetContent: {
+        ...preview.widgetContent,
+        sourceReceipt: await sandboxSourceReceipt(
+          c,
+          {
+            serverId: preview.serverId,
+            resourceUri: preview.resourceUri,
+            toolCallId: preview.operationId,
+          },
+          preview.widgetContent.html,
+          preview.widgetContent.csp,
+          body.projectId,
+        ),
+      },
+    });
   }),
 );
 for (const action of ["execute", "call-tool"] as const)
@@ -1746,7 +1675,7 @@ for (const action of ["execute", "call-tool"] as const)
       const call = action === "call-tool" ? callSchema.parse(raw) : undefined;
       const body = call ?? executeSchema.parse(raw);
       const { admission, bearer, actor } = await admitted(c, body);
-      const current = getPluginFormApp({
+      const current = await getPluginFormApp({
         actor,
         bearer,
         token: body.instanceToken,
@@ -1778,7 +1707,7 @@ for (const action of ["execute", "call-tool"] as const)
           if (
             origin === "app" &&
             (!resolved.appToolsEnabled ||
-              !getToolVisibility(resolved.tool._meta).includes("app"))
+              isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls))
           )
             throw denied();
           pluginToolCallValidation(
@@ -1806,7 +1735,7 @@ for (const action of ["execute", "call-tool"] as const)
 instances.post("/form-files/services", (c) =>
   route(c, async () => {
     c.header("cache-control", "no-store");
-    const body = pluginFormServiceRequestSchema.parse(await c.req.json());
+    const body = pluginFormFileServiceRequestSchema.parse(await c.req.json());
     const { bearer, admission, actor } = await admitted(c, body);
     return c.json(
       await describePluginFormFiles({

@@ -6,6 +6,10 @@ icon: "box"
 
 The [**@mcpjam/sdk**](https://www.npmjs.com/package/@mcpjam/sdk) is a TypeScript SDK for testing, evaluating, and building applications with MCP (Model Context Protocol) servers. It gives you the tools to check your MCP server works reliably across different LLMs and environments.
 
+<Note>
+  The current SDK version is 12. Upgrading from SDK 9? Follow [Migrating to SDK 10](/sdk/migrating-to-v10). Older guides are under **Older versions**.
+</Note>
+
 ## Who is this for?
 
 - **MCP Server Developers** - Test your tools work correctly with real LLMs
@@ -47,7 +51,7 @@ import { MCPClientManager, HostRunner, EvalTest } from "@mcpjam/sdk";
 const manager = new MCPClientManager({
   myServer: {
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-everything"],
+    args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
   },
 });
 
@@ -60,7 +64,7 @@ const runner = new HostRunner({
 
 // Run a prompt and inspect results
 const result = await runner.run("Add 2 and 3");
-console.log(result.toolsCalled());     // ["add"]
+console.log(result.toolsCalled());     // ["get-sum"]
 console.log(result.e2eLatencyMs());    // 1234
 
 // Run statistical evaluation
@@ -69,7 +73,7 @@ const test = new EvalTest({
   name: "addition",
   test: async (runner) => {
     const r = await runner.run("Add 2+3");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 });
 await test.run(runner, { iterations: 30 });
@@ -82,7 +86,7 @@ console.log(`Accuracy: ${(test.accuracy() * 100).toFixed(1)}%`);
 
 ## Spec-first: `Host` + `HostRuntime`
 
-For richer setups — pinning a host style/profile, applying sandbox/permission policy, or running the same configuration in CI that the MCPJam Inspector uses — start from a `Host` spec instead of constructing a runner directly:
+For richer setups (pinning a host style/profile, applying sandbox/permission policy, or running the same configuration in CI that the MCPJam Inspector uses), start from a `Host` spec instead of constructing a runner directly:
 
 ```typescript
 import { MCPClientManager, Host, EvalTest } from "@mcpjam/sdk";
@@ -90,7 +94,7 @@ import { MCPClientManager, Host, EvalTest } from "@mcpjam/sdk";
 const manager = new MCPClientManager();
 await manager.connectToServer("everything", {
   command: "npx",
-  args: ["-y", "@modelcontextprotocol/server-everything"],
+  args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
 });
 
 const host = new Host({
@@ -104,9 +108,9 @@ const runtime = host.withManager(manager, {
 });
 
 const test = new EvalTest({
-  id: "c_add",
-  name: "add",
-  test: async (runner) => (await runner.run("Add 2+3")).hasToolCall("add"),
+  id: "c_get_sum",
+  name: "get-sum",
+  test: async (runner) => (await runner.run("Add 2+3")).hasToolCall("get-sum"),
 });
 await test.run(runtime, { iterations: 10 });
 ```

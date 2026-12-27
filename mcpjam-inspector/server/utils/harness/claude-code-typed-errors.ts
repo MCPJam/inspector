@@ -15,6 +15,8 @@
  * bridge takes the patch.
  */
 import type { HarnessAgentAdapter } from "@ai-sdk/harness/agent";
+import { patchClaudeForwardingResume } from "./forwarding/claude-resume.js";
+import { patchClaudeCaseApproval } from "./claude-case-approval.js";
 import { createClaudeCodeHarness } from "./claude-code-bootstrap.js";
 
 const TYPED_ERRORS_MARKER = "mcpjamTypedTerminalError";
@@ -58,11 +60,12 @@ export function claudeCodeBridgeHasTypedErrors(content: string): boolean {
 /** Apply the patch to bridge source, or return it unchanged if any anchor moved. */
 export function typeClaudeCodeTerminalErrors(content: string): string {
   if (claudeCodeBridgeHasTypedErrors(content)) return content;
-  const helperAnchor = /^var UNRECOVERABLE_API_RETRY_STATUSES = [^\n]*;$/m;
+  const helperAnchor =
+    /^const UNRECOVERABLE_API_RETRY_STATUSES = \/\* @__PURE__ \*\/ new Set\(\[\n[ \t]*401,\n[ \t]*403,\n[ \t]*404\n[ \t]*\]\);$/m;
   const apiRetryAnchor =
     /^([ \t]*)if \(type === "system" && msg\.subtype === "api_retry"\) \{$/m;
   const errorCaptureAnchor =
-    /^([ \t]*)if \(typeof msg\.error === "string" && msg\.error\.trim\(\)\) \{\n[ \t]*state\.observedTerminalError = msg\.error\.trim\(\);$/m;
+    /^([ \t]*)if \(typeof msg\.error === "string" && msg\.error\.trim\(\)\) state\.observedTerminalError = msg\.error\.trim\(\);$/m;
   const emitAnchor =
     /error: normalized,(\s*)message: "claude-code terminal error"/;
   if (
@@ -93,7 +96,7 @@ export function typeClaudeCodeTerminalErrors(content: string): string {
     );
 }
 
-/** Wrap an adapter so its emitted `bridge.mjs` carries typed terminal errors. */
+/** Bake the hosted bridge used by both ordinary turns and durable continuations. */
 export function withClaudeCodeTypedTerminalErrors(
   harness: HarnessAgentAdapter,
 ): HarnessAgentAdapter {
@@ -110,7 +113,7 @@ export function withClaudeCodeTypedTerminalErrors(
         ...bootstrap,
         files: bootstrap.files.map((file) =>
           file.path.endsWith("/bridge.mjs")
-            ? { ...file, content: typeClaudeCodeTerminalErrors(file.content) }
+            ? { ...file, content: patchClaudeCaseApproval(patchClaudeForwardingResume(typeClaudeCodeTerminalErrors(file.content))) }
             : file,
         ),
       };

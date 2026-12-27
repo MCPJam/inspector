@@ -21,14 +21,7 @@ vi.mock("../../lifecycle/drain.js", async () => {
 
 import { createDrainCoordinator } from "../../lifecycle/drain.js";
 import { detachPreparedEvalRun } from "../detached-run.js";
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
+import { deferred } from "@mcpjam/testing/unit";
 
 function detach(
   prepared: Parameters<typeof detachPreparedEvalRun>[0]["prepared"],
@@ -55,14 +48,14 @@ describe("detached eval runs and the shutdown drain", () => {
     await vi.waitFor(() => expect(drain.current?.counts()).toEqual({}));
   });
 
-  it("does not register a replay of a finished run, which executes nothing", () => {
+  it.each(["pending", "running", "grading", "completed"])("does not register a second executor for a replay in %s", (status) => {
     const execute = vi.fn(async () => {});
     detach({
       suiteId: "suite",
       runId: "run",
       execute,
       deduped: true,
-      status: "completed",
+      status,
     });
 
     expect(execute).not.toHaveBeenCalled();

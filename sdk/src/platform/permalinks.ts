@@ -91,6 +91,8 @@ export interface PlatformResourceRef {
   parent?: PlatformResourceParentRef;
   /** Open the browser pane only for a conversation known to have a browser. */
   browser?: boolean;
+  /** A finding on this Benchmark run. Only accepted references carry the saved decision time. */
+  review?: { findingId?: string; decidedAt?: number };
   /** Overrides the route's default label ("View run", "Open suite", …). */
   label?: string;
 }
@@ -226,6 +228,11 @@ export const PLATFORM_PERMALINK_ROUTES = {
     segments: ["servers"],
   },
   /** One saved MCP server, with its detail expanded. */
+  directory_submission: {
+    label: "Open submission",
+    segments: ["readiness"],
+    idParam: "submission",
+  },
   project_server: {
     label: "Open server",
     segments: ["servers", ":id"],
@@ -254,6 +261,18 @@ export const PLATFORM_PERMALINK_ROUTES = {
     label: "Open test case",
     segments: ["evaluate", "suite", ":parent", "test", ":id"],
     parent: "eval_suite",
+  },
+  preview_approval: {
+    label: "Review spending request",
+    segments: ["evaluate", "preview"],
+    query: { tab: "benchmarks" },
+    idParam: "approval",
+  },
+  preview_climb: {
+    label: "View experiment",
+    segments: ["evaluate", "preview"],
+    query: { tab: "experiments" },
+    idParam: "climb",
   },
   /** One finished or in-flight run of a suite. */
   eval_run: {
@@ -309,6 +328,11 @@ export const PLATFORM_PERMALINK_ROUTES = {
   conformance_run: {
     label: "View conformance run",
     segments: ["conformance", "runs", ":id"],
+  },
+  /** One evaluation report's page, at whatever step the report is. */
+  evaluation_report: {
+    label: "Open report",
+    segments: ["reports", ":id"],
   },
   /**
    * One launched swarm run.
@@ -537,6 +561,27 @@ export function buildAppPermalink(
   }
   if (resource.type === "playground_conversation" && resource.browser)
     url.searchParams.set("browser", "open");
+  if (resource.type === "eval_run" && resource.review) {
+    const { findingId, decidedAt } = resource.review;
+    const suiteId = ancestorIds[0];
+    if (!suiteId || (findingId !== undefined && !findingId.trim())) {
+      throw new PlatformPermalinkError(
+        "A review link needs a Benchmark and any supplied finding ID must be nonempty."
+      );
+    }
+    url.searchParams.set("view", "review");
+    url.searchParams.set("previewTab", "benchmarks");
+    url.searchParams.set("benchmark", suiteId);
+    if (findingId) url.searchParams.set("findingId", findingId.trim());
+    if (decidedAt !== undefined) {
+      if (!findingId || !Number.isSafeInteger(decidedAt) || decidedAt <= 0) {
+        throw new PlatformPermalinkError(
+          "A review link needs a valid decision time."
+        );
+      }
+      url.searchParams.set("decidedAt", String(decidedAt));
+    }
+  }
   if (route.idParam) {
     url.searchParams.set(route.idParam, id);
   }

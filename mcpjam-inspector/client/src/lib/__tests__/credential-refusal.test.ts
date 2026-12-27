@@ -67,8 +67,10 @@ describe("credentialRefusalMessage", () => {
   });
 
   it("points at the organization policy for an export refusal", () => {
-    expect(credentialRefusalMessage({ kind: "export_denied" }, "Docs")).toMatch(
-      /organization admin/,
+    const message = credentialRefusalMessage({ kind: "export_denied" }, "Docs");
+    expect(message).toMatch(/organization admin/);
+    expect(message).toContain(
+      "turn on Allow credential export in Organization settings under Security",
     );
   });
 });
@@ -110,7 +112,7 @@ describe("withCredentialRefusal", () => {
         { success: false, error: "Forbidden", exportDenied: true },
         "Docs",
       ) as { error: string };
-      expect(result.error).toMatch(/export policy/);
+      expect(result.error).toMatch(/Allow credential export/);
       expect(listener).not.toHaveBeenCalled();
     } finally {
       unsubscribe();
@@ -164,5 +166,87 @@ describe("withCredentialRefusal", () => {
     const failed = { success: false, error: "timeout" };
     expect(withCredentialRefusal(ok, "Docs")).toBe(ok);
     expect(withCredentialRefusal(failed, "Docs")).toBe(failed);
+  });
+});
+
+describe("a shared or uploaded account's refusal", () => {
+  const SENTENCE =
+    "This shared account works through MCPJam, which cannot reach a server on a private address. Sign in with your own account instead.";
+
+  it("is its own kind, with its cause, on a local envelope and a hosted result", () => {
+    expect(
+      readCredentialRefusal({ exportDenied: true, policy: "hostedOnlyAccount" }),
+    ).toEqual({ kind: "hosted_only" });
+    expect(
+      readCredentialRefusal({
+        exportDenied: true,
+        policy: "hostedOnlyAccount",
+        cause: "private_server",
+      }),
+    ).toEqual({ kind: "hosted_only", cause: "private_server" });
+    expect(
+      readCredentialRefusal({
+        credentialRefusal: { kind: "hosted_only", cause: "private_server" },
+      }),
+    ).toEqual({ kind: "hosted_only", cause: "private_server" });
+  });
+
+  it("keeps the server's sentence instead of pointing at the export policy", () => {
+    const result = withCredentialRefusal(
+      {
+        success: false,
+        error: SENTENCE,
+        exportDenied: true,
+        policy: "hostedOnlyAccount",
+        cause: "private_server",
+      },
+      "Docs",
+    ) as { error: string; normalized: NormalizedError };
+    expect(result.error).toBe(SENTENCE);
+    expect(result.error).not.toMatch(/organization admin/);
+    expect(result.normalized.title).toBe(
+      "Shared account can't reach this server",
+    );
+  });
+
+  it("names the kind of account when neither a sentence nor a cause came", () => {
+    expect(
+      credentialRefusalMessage({ kind: "hosted_only" }, "Docs"),
+    ).toMatch(/shared or uploaded account/);
+  });
+
+  it("says why a shared sign-in can't reach a private server", () => {
+    expect(
+      credentialRefusalMessage(
+        { kind: "hosted_only", cause: "private_server" },
+        "Docs",
+      ),
+    ).toMatch(/"Docs" is on a private network.*your own account/);
+  });
+
+  it("asks for an update when the backend says this app is too old", () => {
+    expect(
+      credentialRefusalMessage(
+        { kind: "hosted_only", cause: "client_upgrade_required" },
+        "Docs",
+      ),
+    ).toBe(
+      '"Docs" signs in with a shared or uploaded account. Update MCPJam to use it locally.',
+    );
+  });
+});
+
+describe("a moved server named by only its new address", () => {
+  it("says where it points now", () => {
+    expect(
+      credentialRefusalMessage(
+        {
+          kind: "origin_mismatch",
+          boundOrigin: null,
+          targetOrigin: "https://new.example.com",
+        },
+        "Docs",
+      ),
+    ).toContain("It now points at https://new.example.com");
   });
 });

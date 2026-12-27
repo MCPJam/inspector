@@ -1,73 +1,25 @@
 /** Project/server scoped defaults, loaded only for servers the operator opens. */
 import { useCallback, useMemo, useState } from "react";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import { useConvex, useMutation, useQueries } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import {
-  runnableSelection,
-  type ConformanceSelection,
-} from "@/hooks/use-conformance-run";
-import {
-  PROBE_KEYS,
-  type ConformanceProbe,
-  type ConformanceProbes,
-} from "@/hooks/use-conformance-probes";
+import type { ConformanceSelection } from "@/hooks/use-conformance-run";
+import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import { useSoftQuery } from "@/hooks/use-soft-query";
-import { isRecord } from "@/lib/host-capabilities";
+import {
+  storedSelection,
+} from "@/shared/conformance-settings";
+import {
+  decodeStoredProbes,
+  encodeStoredProbes,
+  type StoredConformanceProbes,
+} from "@/shared/conformance-stored-probes";
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
 
 export type ConformanceDefaults = {
   selection: ConformanceSelection;
   inputs: ConformanceProbes;
 };
-type StoredProbe = Omit<ConformanceProbe, "arguments" | "inputResponses"> & {
-  arguments?: string;
-  inputResponses?: string;
-};
-type StoredProbes = Partial<Record<keyof ConformanceProbes, StoredProbe>>;
-
-// JSON strings preserve tool-defined keys that Convex object fields cannot hold.
-function encodeInputs(inputs: ConformanceProbes): StoredProbes {
-  const stored: StoredProbes = {};
-  for (const key of PROBE_KEYS) {
-    const probe = inputs[key];
-    if (!probe) continue;
-    const { arguments: args, inputResponses, ...fields } = probe;
-    stored[key] = {
-      ...fields,
-      ...(args !== undefined ? { arguments: JSON.stringify(args) } : {}),
-      ...(inputResponses !== undefined
-        ? { inputResponses: JSON.stringify(inputResponses) }
-        : {}),
-    };
-  }
-  return stored;
-}
-function decodeInputs(stored: StoredProbes = {}): ConformanceProbes | Error {
-  const inputs: ConformanceProbes = {};
-  const parseObject = (text: string): Record<string, unknown> => {
-    const value: unknown = JSON.parse(text);
-    if (!isRecord(value)) throw new Error();
-    return value;
-  };
-  try {
-    for (const key of PROBE_KEYS) {
-      const probe = stored[key];
-      if (!probe) continue;
-      const { arguments: args, inputResponses, ...fields } = probe;
-      inputs[key] = {
-        ...fields,
-        ...(args !== undefined ? { arguments: parseObject(args) } : {}),
-        ...(inputResponses !== undefined
-          ? { inputResponses: parseObject(inputResponses) }
-          : {}),
-      };
-    }
-    return inputs;
-  } catch {
-    // Report a failed read without exposing input contents or using partial inputs.
-    return new Error("Could not load your saved inputs. Try again.");
-  }
-}
 type ServerSettingsRow = {
   serverId: string;
   defaultChecks: ConformanceSelection;
@@ -76,7 +28,7 @@ type ServerSettingsRow = {
     ConformanceSelection,
     "protocolAdvice" | "tasksAdvice" | "oauthAdvice"
   >;
-  defaultInputs?: StoredProbes;
+  defaultInputs?: StoredConformanceProbes;
 };
 const settingsQuery = makeFunctionReference<
   "query",
@@ -126,6 +78,23 @@ export function useConformanceServerData({
     "conformanceRuns:latestRunPerServer",
     projectId ? { projectId } : "skip",
   );
+  // Overview may open on another device with no remembered server.
+  // Only the owner's matching login can load a checkpoint.
+  const findPendingTask = useCallback(async () => {
+    if (!projectId || !latestRuns || !isHostedMode()) return;
+    const candidates = latestRuns.filter((run) =>
+      run.source === "ui" && (run.status === "running" || run.status === "queued") &&
+      run.requestedSuites.includes("tasks") && run.serverId
+    ).sort((a,b) => b.createdAt - a.createdAt);
+    for (const run of candidates) {
+      const serverId = run.serverId!;
+      const saved = await client.mutation(
+        makeFunctionReference<"mutation", {projectId: string; serverId: string}, {runId: string} | null>("conformanceTaskProgress:load"),
+        { projectId, serverId },
+      );
+      if (saved?.runId === run._id) return serversById.get(serverId);
+    }
+  }, [client, latestRuns, projectId, serversById]);
   const saveSettings = useMutation(
     makeFunctionReference<"mutation">("conformanceSettings:setServerSettings"),
   );
@@ -141,21 +110,15 @@ export function useConformanceServerData({
         : result;
     const name = serversById.get(args.serverId);
     if (!name || row === undefined) continue;
-    let decoded = decodeInputs(row?.defaultInputs);
+    let decoded = decodeStoredProbes(row?.defaultInputs);
     if (decoded instanceof Error) {
       // Keep confirmed inputs visible; a new read must succeed before Run.
       row = snapshots.get(key);
       if (row === undefined) continue;
-      decoded = decodeInputs(row?.defaultInputs);
+      decoded = decodeStoredProbes(row?.defaultInputs);
       if (decoded instanceof Error) continue;
     }
-    defaults.set(
-      name,
-      runnableSelection(
-        { ...row?.defaultChecks, ...row?.defaultAdvice },
-        "auto",
-      ) ?? {},
-    );
+    defaults.set(name, storedSelection(row));
     inputs.set(name, decoded);
     if (row?.runTimeoutSeconds !== undefined) timeouts.set(name, row.runTimeoutSeconds);
   }
@@ -169,15 +132,11 @@ export function useConformanceServerData({
       const args = { projectId, serverId };
       setRequested((prev) => new Map(prev).set(key, args));
       const row = await client.query(settingsQuery, args);
-      const inputs = decodeInputs(row?.defaultInputs);
+      const inputs = decodeStoredProbes(row?.defaultInputs);
       if (inputs instanceof Error) throw inputs;
       setSnapshots((prev) => new Map(prev).set(key, row));
       return {
-        selection:
-          runnableSelection(
-            { ...row?.defaultChecks, ...row?.defaultAdvice },
-            "auto",
-          ) ?? {},
+        selection: storedSelection(row),
         inputs,
       };
     },
@@ -203,7 +162,7 @@ export function useConformanceServerData({
         defaultChecks: definedOnly(selection, false),
         defaultAdvice: definedOnly(selection, true),
         ...(inputs !== undefined
-          ? { defaultInputs: encodeInputs(inputs) }
+          ? { defaultInputs: encodeStoredProbes(inputs) }
           : {}),
       });
     },
@@ -226,6 +185,7 @@ export function useConformanceServerData({
     inputsByServer: Object.fromEntries(inputs),
     loadDefaults,
     lastRunByServer,
+    findPendingTask: latestRuns && !serversLoading ? findPendingTask : undefined,
     saveDefaults: projectId ? saveDefaults : undefined,
   };
 }

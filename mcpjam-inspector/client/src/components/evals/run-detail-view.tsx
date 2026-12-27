@@ -37,7 +37,6 @@ import { CiMetadataDisplay } from "./ci-metadata-display";
 import { ImportEvidenceCard } from "./import-evidence-card";
 import { useRunImportEligibility } from "./use-run-import-eligibility";
 import { useRunInsights } from "./use-run-insights";
-import { useServerQuality } from "./use-server-quality";
 import { useGoalCompletion } from "./use-goal-completion";
 import { useGroundedness } from "./use-groundedness";
 import { GroundednessCard } from "./groundedness-card";
@@ -169,6 +168,7 @@ interface RunDetailViewProps {
   runInsightsSelected?: boolean;
   /** Overrides default navigation to test-edit for iteration row edit actions. */
   onEditTestCase?: (testCaseId: string) => void;
+  onEditJudge?: () => void;
   /** When true, every iteration with testCaseId shows the external-edit icon. */
   alwaysShowEditIterationRows?: boolean;
   /**
@@ -200,6 +200,7 @@ interface RunDetailViewProps {
    * the row when sharing is available.
    */
   onShare?: () => void;
+  projectShare?: React.ReactNode;
   /**
    * Stops the run. Passed by every surface that can reach a run while it is
    * still going; without it the folded layout has no stop control at all,
@@ -474,6 +475,7 @@ export function RunDetailView({
   onOpenRunInsights,
   runInsightsSelected = false,
   onEditTestCase: onEditTestCaseProp,
+  onEditJudge,
   alwaysShowEditIterationRows = false,
   kpiPlacement = "body",
   compareBaseRun = null,
@@ -488,6 +490,7 @@ export function RunDetailView({
   hideAccuracyHero = false,
   onExportTraces,
   onShare,
+  projectShare,
   onCancelRun,
   cancellingRunId = null,
   decisionSummarySlot,
@@ -515,16 +518,13 @@ export function RunDetailView({
     selectedRunDetails._id,
   );
 
-  const {
-    result: serverQualityResult,
-    pending: serverQualityPending,
-    requested: serverQualityRequested,
-    failedGeneration: serverQualityFailedGeneration,
-    error: serverQualityError,
-    signInRequired: serverQualitySignInRequired,
-    requestServerQuality,
-    unavailable: serverQualityUnavailable,
-  } = useServerQuality(selectedRunDetails, { autoRequest: true });
+  // Findings shares the old status fields. Only a saved report belongs in
+  // legacy triage. A cancel writes a placeholder with modelUsed "n/a".
+  const serverQualityResult =
+    selectedRunDetails.serverQualityStatus === "failed" ||
+    selectedRunDetails.serverQuality?.modelUsed === "n/a"
+      ? undefined
+      : selectedRunDetails.serverQuality;
 
   // Goal-completion judge: advisory, user-triggered (no auto-request — it spends
   // an LLM call). Never changes the run's deterministic pass/fail.
@@ -535,6 +535,7 @@ export function RunDetailView({
   const {
     availableModels,
     requireOrgKeys,
+    orgDefaultReady,
     onManageOrgProviders,
     onAddProvider,
   } = useAvailableModels({
@@ -727,17 +728,11 @@ export function RunDetailView({
     runChain.serviceNote !== null;
 
   const serverQualityTriage =
-    selectedRunDetails.status === "completed" && !serverQualityUnavailable ? (
+    selectedRunDetails.status === "completed" && serverQualityResult ? (
       <AiTriageCard
         run={selectedRunDetails}
         iterations={caseGroupsForSelectedRun}
-        serverQuality={serverQualityResult ?? null}
-        pending={serverQualityPending}
-        requested={serverQualityRequested}
-        failedGeneration={serverQualityFailedGeneration}
-        error={serverQualityError}
-        signInRequired={serverQualitySignInRequired}
-        onRetry={() => requestServerQuality(true)}
+        serverQuality={serverQualityResult}
         source={source}
         hostNamesById={hostNamesById}
         embedded={embeddedInResultsSplit}
@@ -765,8 +760,10 @@ export function RunDetailView({
         error={goalCompletionError}
         onRun={(args, force) => requestGoalCompletion(args, force)}
         currentSuiteJudgeConfig={currentSuiteJudgeConfig}
+        onEditJudge={onEditJudge}
         embedded={embeddedInResultsSplit}
         requireOrgKeys={requireOrgKeys}
+        orgDefaultReady={orgDefaultReady}
         onManageOrgProviders={onManageOrgProviders}
         onAddProvider={onAddProvider}
       />
@@ -888,20 +885,12 @@ export function RunDetailView({
       />
     ) : null;
 
-  // The same actionable findings the swarm and user-testing surfaces render,
-  // projected from THIS run's serverQuality by the backend. It sits above the
-  // existing triage card rather than replacing it: triage is per-tool
-  // reference, this is the ordered list of what to change.
-  //
-  // Rendered only for a COMPLETED run, and only when serverQuality is
-  // available: on this surface `AiTriageCard` already owns the pending /
-  // failed / unavailable states for the very same generation, so letting the
-  // panel narrate them too would double every status line. The other two
-  // surfaces have no such sibling and do show them.
+  // The envelope owns Findings status and can also project historical reports.
+  // A run with neither would otherwise open an empty insights column.
   const actionableFindingsPanel =
     selectedRunDetails.status === "completed" &&
-    !serverQualityUnavailable &&
-    selectedRunDetails._id ? (
+    selectedRunDetails._id &&
+    (selectedRunDetails.serverQualityStatus || serverQualityResult) ? (
       <div className="mb-3 rounded-lg border border-border/50 bg-card/40 empty:hidden">
         <ActionableFindings
           boundaryName="eval-actionable-findings"
@@ -1254,6 +1243,7 @@ export function RunDetailView({
       {onExportTraces ||
       pluginSubmissionVersions.length > 0 ||
       onShare ||
+      projectShare ||
       canCancelRun ? (
         // Always-on run-level actions — placed here (not the accuracy hero) so
         // they survive the folded run-detail layout that hides the hero.
@@ -1277,6 +1267,7 @@ export function RunDetailView({
               Cancel run
             </Button>
           ) : null}
+          {projectShare}
           {onShare ? (
             <Button
               variant="outline"
@@ -1286,7 +1277,7 @@ export function RunDetailView({
               data-testid="run-detail-share"
             >
               <Share2 className="h-3.5 w-3.5" />
-              Share
+              Share report
             </Button>
           ) : null}
           {pluginSubmissionVersions.length > 0 ? (
@@ -1334,10 +1325,9 @@ export function RunDetailView({
         <>
           {bodyKpiStrip}
           {accuracyHero}
-          {embeddedInResultsSplit ? (
-            // Sidebar dissolved: per-case insight lives in the matrix cells,
-            // run-level summary collapses into the band above a full-width
-            // matrix. (Standalone run-detail keeps the side rail below.)
+          {embeddedInResultsSplit || !hasInsightContent ? (
+            // Embedded runs use the band. Standalone runs without insights
+            // give the full width to cases instead of reserving an empty rail.
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               {insightBand}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

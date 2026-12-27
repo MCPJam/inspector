@@ -4,16 +4,7 @@
  * its Run starts the run with them.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ConformanceTimeout } from "./ConformanceTimeout";
-import {
-  Breadcrumb,
-  BreadcrumbList,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@mcpjam/design-system/breadcrumb";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -23,11 +14,17 @@ import {
 } from "@/hooks/use-conformance-run";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import type { ConformanceDefaults } from "@/hooks/use-conformance-server-data";
+import { isHostedMode } from "@/lib/apis/mode-client";
+import type { EventsLaunch } from "@/lib/apis/mcp-conformance-api";
+import { EventsConformanceSection, type EventsRunHandle } from "./EventsConformanceSection";
+import { useEventsConformanceEnabled } from "./conformance-catalogs";
+import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import { ConformanceChecksEditor } from "./ConformanceChecksEditor";
 import { ProgressStepper } from "@/components/shared/progress-stepper";
 import { toast } from "@/lib/toast";
 import { startConnectToast } from "@/lib/connect-toast";
 import { useConformanceProtocolConnection } from "@/hooks/use-conformance-protocol-connection";
+import { useConformanceConnectToast } from "@/hooks/use-conformance-connect-toast";
 import { ConformanceProtocolConnection } from "./ConformanceProtocolConnection";
 import type {
   ConformanceConnectOutcome,
@@ -41,8 +38,8 @@ import {
   RUN_LABEL,
 } from "./ConformancePageChrome";
 import {
-  checkCatalogs,
-  nothingPicked,
+  useShownCheckCatalogs,
+  pickedCount,
 } from "./ConformanceCheckPicker";
 
 const STEPS = [
@@ -57,13 +54,16 @@ export function ConformanceSetup({
   initialServerName,
   initialVersionPin,
   initialSelection,
+  initialDefaults,
   defaultsFor,
-  timeoutFor,
-  onSaveTimeout,
   defaultsLoaded = true,
   onConnectServer,
   onEditServer,
   probesFor,
+  persistFor,
+  timeoutFor,
+  onViewRun,
+  onSaveEventsDefaults,
   onLoadDefaults,
   onCancel,
   onRun,
@@ -82,12 +82,12 @@ export function ConformanceSetup({
   initialVersionPin: ProtocolVersionPin;
   /** The last run's picks on `initialServerName`; absent means everything. */
   initialSelection?: ConformanceSelection;
+  /** Start at the checks when Overview already resolved the target and defaults. */
+  initialDefaults?: ConformanceDefaults;
   /** A server's saved default checks, from its Conformance Settings. */
   defaultsFor?: (serverName: string) => ConformanceSelection | undefined;
   /** False while the saved defaults are still loading: step 2 waits. */
   defaultsLoaded?: boolean;
-  timeoutFor?: (serverName: string) => number | undefined;
-  onSaveTimeout?: (serverName: string, seconds: number | null) => Promise<void>;
   /** Connects a server from the picker; the steps go on once it is. */
   onConnectServer?: ConformanceConnectServer;
   /** Opens a server's connection settings, offered when a connect fails. */
@@ -95,6 +95,14 @@ export function ConformanceSetup({
   /** The tools a server's checks may call, as last set for it. */
   probesFor?: (serverName: string) => ConformanceProbes;
   onLoadDefaults?: (serverName: string) => Promise<ConformanceDefaults>;
+  timeoutFor?: (name:string) => number | undefined;
+  onViewRun?: (id:string) => void;
+  persistFor?: (name: string) => ConformancePersistConfig | undefined;
+  onSaveEventsDefaults?: (
+    name: string,
+    selection: ConformanceSelection,
+    inputs: ConformanceProbes,
+  ) => void;
   onCancel: () => void;
   onRun: (
     serverName: string,
@@ -102,11 +110,21 @@ export function ConformanceSetup({
     selection: ConformanceSelection,
     probes: ConformanceProbes,
     resolvedProtocolVersion?: McpProtocolVersion,
+    eventsResult?: EventsLaunch,
   ) => void;
 }) {
   // The tools the checks that must call one may use, set in step 2's list,
   // and whether each one's arguments box (and the Tasks answers) parses.
-  const [probes, setProbes] = useState<ConformanceProbes>({});
+  const eventsEnabled = useEventsConformanceEnabled();
+  const eventsRun = useRef<EventsRunHandle>(null);
+  const [eventsPicked, setEventsPicked] = useState(false);
+  const eventsInputRef = useRef<ConformanceProbes["eventsInput"]>(undefined);
+  const [eventsRunning, setEventsRunning] = useState(false);
+  // An Events-only run must leave unsaved edits to the other suites alone.
+  const savedDefaults = useRef(initialDefaults);
+  const [probes, setProbes] = useState<ConformanceProbes>(
+    initialDefaults?.inputs ?? {},
+  );
   const [inputsValid, setInputsValid] = useState(true);
   // A draft until Run, so Cancel leaves the page's selection as it was.
   const [serverName, setServerName] = useState(initialServerName);
@@ -115,17 +133,20 @@ export function ConformanceSetup({
     currentServerName.current = serverName;
   }, [serverName]);
   const [versionPin, setVersionPin] = useState(initialVersionPin);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialDefaults ? 1 : 0);
   // Step 2 starts from the picked server's checks: the last run's on the same
   // server, otherwise its saved defaults, otherwise everything.
   const startingSelection = (name: string | null): ConformanceSelection =>
     (name === initialServerName ? initialSelection : undefined) ??
     (name ? defaultsFor?.(name) : undefined) ??
     {};
-  // Built on the first Continue, not here: the saved defaults may still be
-  // loading when the steps open.
-  const [selection, setSelection] = useState<ConformanceSelection>({});
-  const [selectionFor, setSelectionFor] = useState<string | null>(null);
+  // Without preloaded defaults, Continue loads them for the selected server.
+  const [selection, setSelection] = useState<ConformanceSelection>(
+    initialDefaults?.selection ?? {},
+  );
+  const [selectionFor, setSelectionFor] = useState(
+    initialDefaults ? initialServerName : null,
+  );
   const serverLabelId = useId();
   const versionLabelId = useId();
   const picked = servers.find((server) => server.name === serverName);
@@ -138,6 +159,16 @@ export function ConformanceSetup({
       ? protocolConnection.result.protocolVersion
       : undefined;
   const effectiveVersion = resolvedVersion ?? versionPin;
+  const hasEvents = eventsEnabled && picked && eventsPicked;
+  const catalogs = useShownCheckCatalogs(effectiveVersion);
+  const otherSuites = (["protocol","apps","tasks","oauth"] as const).filter(kind =>
+    kind === "oauth" ? selection.oauth !== false : pickedCount(selection, kind, catalogs[kind]) > 0,
+  );
+  const hasOtherChecks = otherSuites.length > 0;
+  const holdConnectToast = useConformanceConnectToast(
+    serverName,
+    protocolConnection,
+  );
   // Picked from the project's list before this session loaded it: it has no
   // runtime entry until it connects.
   const pickedName =
@@ -174,22 +205,19 @@ export function ConformanceSetup({
   // The page's own pick, when it is not connected: on open, or when it
   // arrives after the steps opened (the server list was still loading). Once
   // per server, through the latest `connect`, so the effect keys on the pick.
-  const connectPagePick = useRef(() => {});
-  useEffect(() => {
-    connectPagePick.current = () => {
-      // Not when the user already chose another server.
-      if (!initialServerName || (picked && picked.name !== initialServerName)) {
-        return;
-      }
-      if (needsConnect(initialServerName)) void connect(initialServerName);
-    };
+  const connectPagePick = useEffectEvent(() => {
+    // Not when the user already chose another server.
+    if (!initialServerName || (picked && picked.name !== initialServerName)) {
+      return;
+    }
+    if (needsConnect(initialServerName)) void connect(initialServerName);
   });
   const pagePickTried = useRef<string | null>(null);
   useEffect(() => {
     if (!onConnectServer || !initialServerName) return;
     if (pagePickTried.current === initialServerName) return;
     pagePickTried.current = initialServerName;
-    connectPagePick.current();
+    connectPagePick();
   }, [onConnectServer, initialServerName]);
   // Opened while the server list was still loading: take the page's pick
   // once it arrives, unless the user already chose one.
@@ -226,7 +254,8 @@ export function ConformanceSetup({
     }
     setConnecting((names) => names.filter((other) => other !== name));
     if (outcome === "ready") {
-      progress.connected();
+      // Continue still waits on the protocol check, and so does the toast.
+      holdConnectToast(name, progress);
       return;
     }
     progress.failed(
@@ -274,6 +303,8 @@ export function ConformanceSetup({
           : undefined;
       if (currentServerName.current !== targetServerName) return;
       if (targetServerName !== selectionFor) {
+        setEventsPicked(false);
+        savedDefaults.current = loaded;
         setSelection(loaded?.selection ?? startingSelection(targetServerName));
         setSelectionFor(targetServerName);
         setProbes(
@@ -308,38 +339,11 @@ export function ConformanceSetup({
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <div className="mx-auto w-full max-w-2xl px-8 py-6">
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbLink asChild>
-                <button type="button" onClick={onCancel}>Conformance</button>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              {step === 0 ? (
-                <BreadcrumbPage>Choose server and protocol</BreadcrumbPage>
-              ) : (
-                <BreadcrumbLink asChild>
-                  <button type="button" onClick={() => setStep(0)}>
-                    Choose server and protocol
-                  </button>
-                </BreadcrumbLink>
-              )}
-            </BreadcrumbItem>
-            {step === 1 && <>
-              <BreadcrumbSeparator />
-              <BreadcrumbItem><BreadcrumbPage>Select what to test</BreadcrumbPage></BreadcrumbItem>
-            </>}
-          </BreadcrumbList>
-        </Breadcrumb>
-
         <ProgressStepper
           steps={STEPS}
           activeIndex={step}
           onStepSelect={setStep}
           ariaLabel="Conformance setup"
-          className="mt-6"
         />
 
         {step === 0 ? (
@@ -432,24 +436,20 @@ export function ConformanceSetup({
         ) : (
           <>
             {protocolNotice}
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <h2 className="text-2xl font-semibold tracking-[-0.02em]">
-                Set what you'd like to test
-              </h2>
-              {serverName && onSaveTimeout && (
-                <ConformanceTimeout
-                  key={serverName}
-                  seconds={timeoutFor?.(serverName)}
-                  onSave={(seconds) => onSaveTimeout(serverName, seconds)}
-                />
-              )}
-            </div>
+            {/* The run timeout lives in the server's Settings, not here. */}
+            <h2 className="mt-3 text-2xl font-semibold tracking-[-0.02em]">
+              Set what you'd like to test
+            </h2>
             <p className="mt-1.5 text-sm leading-relaxed font-medium">
-              Pick the suites and checks this run covers.
+              {initialDefaults &&
+              serverName === initialServerName &&
+              versionPin === initialVersionPin
+                ? "This protocol version has new optional inputs. Configure them or run without them."
+                : "Pick the suites and checks this run covers."}
             </p>
 
             {/* The protocol list follows the revision picked in step 1. */}
-            <div className="mt-3">
+            <div className="mt-3" inert={eventsRunning}>
               <ConformanceChecksEditor
                 server={picked}
                 versionPin={effectiveVersion}
@@ -458,32 +458,82 @@ export function ConformanceSetup({
                 probes={probes}
                 onProbesChange={setProbes}
                 onValidChange={setInputsValid}
-              />
+              >
+                {eventsEnabled && picked && (
+                  <EventsConformanceSection
+                    key={picked.name}
+                    runRef={eventsRun}
+                    protocolVersion={effectiveVersion === "auto" ? undefined : effectiveVersion}
+                    onSelectionChange={setEventsPicked}
+                    server={picked}
+                    persist={persistFor?.(picked.name)}
+                    savedInput={probes.eventsInput}
+                    onRunningChange={setEventsRunning}
+                    onSaveInput={(eventsInput) => {
+                      eventsInputRef.current = eventsInput;
+                      setProbes((current) => ({ ...current, eventsInput }));
+                      if (hasOtherChecks) return;
+                      const saved = savedDefaults.current;
+                      onSaveEventsDefaults?.(
+                        picked.name,
+                        saved?.selection ?? defaultsFor?.(picked.name) ?? {},
+                        {
+                          ...(saved?.inputs ?? probesFor?.(picked.name)),
+                          eventsInput,
+                        },
+                      );
+                    }}
+                  />
+                )}
+              </ConformanceChecksEditor>
             </div>
 
             <div className="mt-7 flex items-center justify-end gap-2">
-              <Button variant="ghost" onClick={() => setStep(0)}>
-                Back
-              </Button>
-              <Button
-                disabled={
-                  !canContinue ||
-                  nothingPicked(selection, checkCatalogs(effectiveVersion)) ||
-                  !inputsValid
-                }
-                onClick={() => {
-                  if (serverName)
-                    onRun(
-                      serverName,
-                      versionPin,
-                      selection,
-                      probes,
-                      resolvedVersion,
-                    );
-                }}
-              >
-                {RUN_LABEL}
-              </Button>
+              {eventsRunning ? (
+                <Button
+                  variant="outline"
+                  disabled={isHostedMode()}
+                  onClick={() => eventsRun.current?.stop()}
+                >
+                  {isHostedMode() ? "Starting Events…" : "Stop Events run"}
+                </Button>
+              ) : (
+                <>
+                  <Button variant="ghost" onClick={() => setStep(0)}>
+                    Back
+                  </Button>
+                  <Button
+                    disabled={
+                      !canContinue ||
+                      (!hasEvents && !hasOtherChecks) ||
+                      (hasOtherChecks && !inputsValid)
+                    }
+                    onClick={async () => {
+                      if (!serverName) return;
+                      const result = hasEvents
+                        ? await eventsRun.current?.run(otherSuites, timeoutFor?.(serverName))
+                        : undefined;
+                      if (result && "runId" in result && (!hasOtherChecks || result.reused)) {
+                        onViewRun?.(result.runId);
+                        return;
+                      }
+                      if (!hasOtherChecks || (hasEvents && !result)) return;
+                      onRun(
+                        serverName,
+                        versionPin,
+                        selection,
+                        result
+                          ? { ...probes, eventsInput: eventsInputRef.current }
+                          : probes,
+                        resolvedVersion,
+                        result,
+                      );
+                    }}
+                  >
+                    {RUN_LABEL}
+                  </Button>
+                </>
+              )}
             </div>
           </>
         )}

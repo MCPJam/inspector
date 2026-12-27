@@ -15,12 +15,18 @@
  * be free to disagree.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProbeHttpAttempt, ProbeMcpServerResult } from "@mcpjam/sdk";
 import {
   BlockedEgressTargetError,
   EgressResolutionError,
 } from "../../utils/hosted-egress-guard.js";
+
+vi.mock("../../config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config.js")>()),
+  HOSTED_MODE: true,
+}));
+afterEach(() => vi.unstubAllEnvs());
 
 const backend = vi.hoisted(() => ({
   acquireLease: vi.fn(),
@@ -41,6 +47,7 @@ const probe = vi.hoisted(() => ({
 /** The transport the worker hands to the probe. Mocked so a test can make it
  * refuse a target without touching DNS. */
 const transport = vi.hoisted(() => ({
+  streamingFetch: vi.fn(),
   pinnedFetch: vi.fn(),
   createPinnedFetch: vi.fn(),
 }));
@@ -58,6 +65,7 @@ vi.mock("@mcpjam/sdk", () => probe);
 
 vi.mock("../../utils/pinned-fetch.js", () => ({
   createPinnedFetch: transport.createPinnedFetch,
+  createStreamingPinnedFetch: () => transport.streamingFetch,
 }));
 
 const { runConnectionJob } = await import("../server-connection-worker.js");
@@ -118,7 +126,8 @@ beforeEach(() => {
   backend.releaseLease.mockResolvedValue(undefined);
   backend.reportDiscovery.mockResolvedValue({ status: "validating" });
   backend.reportValidation.mockResolvedValue({ status: "ready" });
-  transport.pinnedFetch.mockResolvedValue(new Response("{}"));
+  transport.streamingFetch.mockReset();
+  transport.pinnedFetch.mockReset().mockResolvedValue(new Response("{}"));
   transport.createPinnedFetch.mockReturnValue(transport.pinnedFetch);
 });
 
@@ -288,6 +297,23 @@ describe("validation outcomes", () => {
     backend.acquireLease.mockResolvedValue(leased("validating"));
   });
 
+  it("validates an admitted private server with the operator's pinned policy", async () => {
+    vi.stubEnv("MCPJAM_PRIVATE_EGRESS_ALLOWLIST", "10.0.0.0/8");
+    backend.fetchValidationContext.mockResolvedValue({
+      serverUrl: "https://10.0.0.5/mcp", accessToken: null, authMethod: "none",
+    });
+    probe.probeMcpServer.mockResolvedValue(probeResult({
+      status: "ready",
+      transport: { selected: "streamable-http", attempts: [attempt("streamable_initialize", 200)] },
+    }));
+    await runConnectionJob("scr_x");
+    expect(backend.reportValidation).toHaveBeenCalledWith(expect.objectContaining({ outcome: "ready" }));
+    const options = transport.createPinnedFetch.mock.calls.at(-1)?.[0];
+    expect(options?.admitPrivateDestination({ hostname: "10.0.0.5" })).toBe(true);
+    expect(options?.admitPrivateDestination({ hostname: "192.168.1.5" })).toBe(false);
+    expect(options?.admitPrivateDestination({ hostname: "169.254.169.254" })).toBe(false);
+  });
+
   it("reports ready when an authenticated initialize succeeds", async () => {
     backend.fetchValidationContext.mockResolvedValue({
       serverUrl: "https://example.com/mcp",
@@ -301,7 +327,7 @@ describe("validation outcomes", () => {
           selected: "streamable-http",
           attempts: [attempt("streamable_initialize", 200)],
         },
-        initialize: { protocolVersion: "2025-06-18" },
+        initialize: { protocolVersion: "2025-06-18", capabilities: { tools: {} } },
       })
     );
 
@@ -311,6 +337,7 @@ describe("validation outcomes", () => {
       expect.objectContaining({ outcome: "ready" })
     );
     // The credential must reach the probe, and only the probe.
+    expect(transport.pinnedFetch).not.toHaveBeenCalled();
     expect(probe.probeMcpServer).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: "secret-token" })
     );
@@ -346,7 +373,76 @@ describe("validation outcomes", () => {
     );
   });
 
-  it("validates an unauthenticated target with no credential at all", async () => {
+  it.each([
+    [200, "", "ready"],
+    [401, "Bearer", "oauth_required"],
+    [403, 'Bearer error="insufficient_scope"', "oauth_required"],
+    [401, "", "terminal"],
+    [403, "Basic", "terminal"],
+    [503, "", "retryable"],
+  ] as const)(
+    "checks anonymous tools/list: %i %s → %s",
+    async (status, challenge, outcome) => {
+      const serverUrl = "https://example.com/mcp";
+      backend.fetchValidationContext.mockResolvedValue({
+        serverUrl,
+        accessToken: null,
+        authMethod: "none",
+      });
+      const handshake = attempt("streamable_initialize", 200);
+      if (handshake.response)
+        handshake.response.headers["mcp-session-id"] = "fixture";
+      probe.probeMcpServer.mockResolvedValue(
+        probeResult({
+          status: "ready",
+          transport: { selected: "streamable-http", attempts: [handshake] },
+          initialize: {
+            protocolVersion: "2025-11-25",
+            capabilities: { tools: {} },
+          },
+        })
+      );
+      const cancel = vi.fn();
+      transport.streamingFetch
+        .mockResolvedValueOnce(new Response(null, { status: 202 }))
+        .mockResolvedValueOnce(
+          new Response(new ReadableStream({ cancel }), {
+            status,
+            headers: challenge ? { "WWW-Authenticate": challenge } : {},
+          })
+        );
+
+      await runConnectionJob("scr_x");
+
+      expect(backend.reportValidation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome,
+          ...(outcome === "terminal"
+            ? { errorCode: "UNSUPPORTED_AUTH_METHOD" }
+            : {}),
+        })
+      );
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(transport.streamingFetch).toHaveBeenCalledTimes(2);
+      for (const [index, method] of [
+        "notifications/initialized",
+        "tools/list",
+      ].entries()) {
+        const [url, init] = transport.streamingFetch.mock.calls[index];
+        expect(url).toBe(serverUrl);
+        expect(JSON.parse(init.body).method).toBe(method);
+        expect(init.headers.get("content-length")).toBe(
+          String(Buffer.byteLength(init.body))
+        );
+        const headers = new Headers(init.headers);
+        expect(headers.get("mcp-session-id")).toBe("fixture");
+        expect(headers.get("mcp-protocol-version")).toBe("2025-11-25");
+        expect(headers.has("authorization")).toBe(false);
+      }
+    }
+  );
+
+  it("skips tools/list when the server offers no tools", async () => {
     backend.fetchValidationContext.mockResolvedValue({
       serverUrl: "https://example.com/mcp",
       accessToken: null,
@@ -355,11 +451,12 @@ describe("validation outcomes", () => {
     probe.probeMcpServer.mockResolvedValue(
       probeResult({
         status: "ready",
-        initialize: { protocolVersion: "2025-06-18" },
+        initialize: { protocolVersion: "2025-06-18", capabilities: {} },
       })
     );
 
     await runConnectionJob("scr_x");
+    expect(transport.pinnedFetch).not.toHaveBeenCalled();
 
     expect(backend.reportValidation).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "ready" })

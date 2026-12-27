@@ -39,7 +39,10 @@ const tomlString = (value: string): string => JSON.stringify(value);
  */
 
 export type CodexHomeInput = {
+  closeModelConnections?: boolean;
+  directHostTools?: boolean;
   nativeMcpServers?: HarnessMcpJson["mcpServers"];
+  waitForTools?: boolean;
   /** Where to write. Created if absent. */
   codexHome: string;
   /** The OpenAI-protocol base URL (MCPJam's metered model proxy). */
@@ -129,6 +132,7 @@ export function renderCodexConfigToml(input: CodexHomeInput): string {
     'name = "MCPJam model proxy"',
     `base_url = ${tomlString(input.baseUrl)}`,
     `env_key = ${tomlString(input.apiKeyEnvVar)}`,
+    ...(input.closeModelConnections ? ['http_headers = { Connection = "close" }'] : []),
     // The proxy allowlists exactly `POST /v1/responses` and `GET /v1/models`;
     // the responses wire API is what stays inside it.
     'wire_api = "responses"',
@@ -146,6 +150,11 @@ export function renderCodexConfigToml(input: CodexHomeInput): string {
   ];
 
   if (input.hostToolsEntrypoint && input.relayUrl && input.relayCredential) {
+    // A code-mode cell yields back to the model while its nested tool is still
+    // awaiting approval. The direct MCP call stays pending for the decision.
+    if (input.directHostTools) {
+      lines.push("", "[features.code_mode]", `direct_only_tool_namespaces = [${tomlString(`mcp__${RELAY_MCP_SERVER_NAME}`)}]`);
+    }
     lines.push(
       "",
       `[mcp_servers.${RELAY_MCP_SERVER_NAME}]`,
@@ -185,7 +194,7 @@ export function renderCodexConfigToml(input: CodexHomeInput): string {
     );
   }
 
-  if (input.nativeMcpServers) lines.push(...renderCodexNativeMcpServers({ mcpServers: input.nativeMcpServers }));
+  if (input.nativeMcpServers) lines.push(...renderCodexNativeMcpServers({ mcpServers: input.nativeMcpServers }, input.waitForTools));
 
   for (const path of new Set(input.untrustedProjectPaths ?? [])) {
     lines.push("", `[projects.${tomlString(path)}]`, 'trust_level = "untrusted"');

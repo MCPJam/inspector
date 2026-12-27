@@ -28,6 +28,7 @@ import { jpegFrameLimit } from "@/shared/browser-viewport-policy";
  *     also trying to use.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { disconnectAtExpiry } from "./desktop-pass";
 import {
   encodeFrameStreamRecord,
   FRAME_STREAM_KIND,
@@ -111,6 +112,8 @@ export interface FrameStreamOptions {
    */
   heartbeatMs?: number;
   stallMs?: number;
+  /** A silent encoder cannot supply the first picture; let the pane use JPEG. */
+  videoStartupMs?: number;
   maxStreams?: number;
   timers?: Timers;
 }
@@ -165,7 +168,7 @@ export function createFrameStreamHost(
   }): boolean {
     const { req, res, daemonRequest } = args;
 
-    const refusal = handler.authorize(daemonRequest);
+    const refusal = handler.authorize(daemonRequest, disconnectAtExpiry(res));
     if (refusal) {
       writeJson(res, refusal.status, refusal.body);
       return true;
@@ -261,6 +264,7 @@ export function createFrameStreamHost(
 
     let ended = false;
     let stallTimer: unknown;
+    let startupTimer: unknown;
     let beatTimer: unknown;
     let unsubscribe: (() => void) | undefined;
     let release: (() => void) | undefined;
@@ -298,6 +302,7 @@ export function createFrameStreamHost(
       if (ended) return;
       ended = true;
       timers.clearTimer(stallTimer);
+      timers.clearTimer(startupTimer);
       timers.clearTimer(beatTimer);
       unsubscribe?.();
       release?.();
@@ -318,6 +323,7 @@ export function createFrameStreamHost(
         stallTimer = timers.setTimer(() => {
           if (ended) return;
           ended = true;
+          timers.clearTimer(startupTimer);
           timers.clearTimer(beatTimer);
           unsubscribe?.();
           release?.();
@@ -337,6 +343,7 @@ export function createFrameStreamHost(
       if (ended) return;
       ended = true;
       timers.clearTimer(stallTimer);
+      timers.clearTimer(startupTimer);
       timers.clearTimer(beatTimer);
       unsubscribe?.();
       release?.();
@@ -359,6 +366,10 @@ export function createFrameStreamHost(
     }
     release = gate.release;
 
+    startupTimer = timers.setTimer(
+      () => end("video_unavailable"),
+      options.videoStartupMs ?? 10_000,
+    );
     unsubscribe = encoder.subscribe((unit) => {
       if (ended) return;
       // BEFORE EVERY UNIT, not only on the heartbeat. A lease acquired between
@@ -368,6 +379,7 @@ export function createFrameStreamHost(
       // window is not a smaller version of it.
       gate.revalidate();
       if (ended) return; // revalidate may have revoked us
+      if (unit.key) timers.clearTimer(startupTimer);
       const geo = geometry();
       pacer.push(
         encodeFrameStreamRecord({

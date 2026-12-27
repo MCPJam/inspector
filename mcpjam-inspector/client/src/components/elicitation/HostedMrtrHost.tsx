@@ -1,20 +1,30 @@
+import { useRetainedFormPortal } from "./use-retained-form-portal";
 import { PluginFormPreviewServices } from "./form-app-preview";
 import type { PluginFormPorts } from "../schema-form/PluginFormFields";
 import type { ReactNode } from "react";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
-import { createPortal } from "react-dom";
 import {
   useComposerFormRegistration,
   useComposerFormStore,
   useComposerSlot,
 } from "./composer-form-store";
 import { ComposerFormCard, type ComposerFormAction } from "./ComposerFormCard";
+import {
+  formChoice,
+  observeExtensionOperation,
+  type ExtensionOperationProfile,
+} from "@/lib/extension-operation-health";
+import {
+  useClientPageServices,
+  type TelemetrySink,
+} from "@/components/client-workspace/client-page-services";
 import {
   compileComposerForm,
   logComposerFormDiagnostics,
@@ -130,8 +140,16 @@ function asSchemaObject(value: unknown): Record<string, unknown> | undefined {
  * cancel are RESPONSES (an `ElicitResult`), not withdrawals: they are collected
  * like any other answer and sent back so the server can drive the next leg.
  */
-export function HostedMrtrHost() {
+export function HostedMrtrHost({
+  hostProfile,
+}: {
+  /** The client profile for a round enqueued without one. Chat, App and
+   * Settings rounds stamp their own, so a compare lane's round keeps its
+   * lane's profile. */
+  hostProfile?: ExtensionOperationProfile;
+} = {}) {
   const isPrimary = useIsPrimaryHostedMrtrHost();
+  const { telemetry } = useClientPageServices();
   const rounds = useHostedMrtrStore((s) => s.rounds);
   const responding = useHostedMrtrStore((s) => s.responding);
   const collection = useHostedMrtrStore((s) => s.collection);
@@ -141,12 +159,19 @@ export function HostedMrtrHost() {
   // own chat's composer card (and waits there while another chat is shown).
   // Without a composer the existing modal rail keeps it answerable.
   const composerMounted = useComposerFormStore((s) => s.slots.length > 0);
+  const [retainedComposerKeys, setRetainedComposerKeys] = useState<readonly string[]>([]);
+  useLayoutEffect(() => {
+    setRetainedComposerKeys((previous) => {
+      const next = rounds.filter((round) => isComposerPluginRound(round) &&
+        (composerMounted || previous.includes(round.key))).map((round) => round.key);
+      return next.length === previous.length && next.every((key, index) => key === previous[index])
+        ? previous : next;
+    });
+  }, [composerMounted, rounds]);
   const composerRounds = useMemo(
-    () =>
-      composerMounted
-        ? rounds.filter((round) => isComposerPluginRound(round))
-        : [],
-    [composerMounted, rounds],
+    () => rounds.filter((round) => isComposerPluginRound(round) &&
+      (composerMounted || retainedComposerKeys.includes(round.key))),
+    [composerMounted, rounds, retainedComposerKeys],
   );
 
   const activeRound: HostedMrtrRound | null =
@@ -165,7 +190,11 @@ export function HostedMrtrHost() {
 
   if (!isPrimary) return null;
   const cards = composerRounds.map((round) => (
-    <ComposerMrtrRound key={round.key} round={round} />
+    <ComposerMrtrRound
+      key={round.key}
+      round={round}
+      hostProfile={hostProfile}
+    />
   ));
   if (!activeRound || !current) return cards.length ? <>{cards}</> : null;
 
@@ -187,7 +216,9 @@ export function HostedMrtrHost() {
     // KEEPS the round mounted so the user can retry. Owned plugin editors handle
     // rejection themselves; ordinary dialogs keep their existing error path.
     try {
-      await submit(activeRound.key, next);
+      await (activeRound.pluginFormProfile
+        ? answerPluginRound(activeRound, next, answer.action, hostProfile, telemetry)
+        : submit(activeRound.key, next));
     } catch (err) {
       if (activeRound.pluginFormProfile) throw err;
       console.error(
@@ -330,6 +361,29 @@ export function HostedMrtrHost() {
   );
 }
 
+/**
+ * Sends a plugin form round's answers. The person waits only for the send;
+ * its outcome is recorded once the server applied the answer.
+ */
+function answerPluginRound(
+  round: HostedMrtrRound,
+  responses: Record<string, MrtrElicitationResponse>,
+  action: "accept" | "decline" | "cancel",
+  hostProfile: ExtensionOperationProfile | undefined,
+  telemetry: TelemetrySink,
+) {
+  return observeExtensionOperation(
+    {
+      operation: "form_response",
+      profile: round.hostProfile ?? hostProfile,
+      choice: formChoice(action),
+      applied: (sent) => sent?.applied,
+      telemetry,
+    },
+    () => useHostedMrtrStore.getState().submit(round.key, responses),
+  );
+}
+
 /** Owned plugin rounds the composer can present: forms with a chat scope. */
 function isComposerPluginRound(round: HostedMrtrRound) {
   return (
@@ -345,9 +399,16 @@ function isComposerPluginRound(round: HostedMrtrRound) {
  * collected one card at a time and submitted together; × answers `cancel` for
  * the rest of the round.
  */
-function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
+function ComposerMrtrRound({
+  round,
+  hostProfile,
+}: {
+  round: HostedMrtrRound;
+  hostProfile?: ExtensionOperationProfile;
+}) {
   const scope = round.pluginFormServiceScope!;
   const serverName = round.serverName?.trim() || round.serverId;
+  const { telemetry } = useClientPageServices();
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<
     Record<string, MrtrElicitationResponse>
@@ -359,8 +420,14 @@ function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
     cancel: () => useHostedMrtrStore.getState().cancel(round.key),
   });
   const slot = useComposerSlot(scope.workspaceId);
+  const composerMounted = useComposerFormStore((s) => s.slots.length > 0);
+  // Another chat's composer must not turn this retained request into a modal.
+  const portal = useRetainedFormPortal(
+    slot, queue.active && (!!slot || !composerMounted), scope.workspaceId,
+    undefined, false, !composerMounted,
+  );
   const current = round.requests[Math.min(index, round.requests.length - 1)];
-  if (!queue.active || !slot || !current) return null;
+  if (!portal.ready || !current) return null;
 
   const respond = async (
     action: ComposerFormAction,
@@ -385,7 +452,7 @@ function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
       }
     }
     // A rejected submit keeps the round (and the card) for a retry.
-    await useHostedMrtrStore.getState().submit(round.key, next);
+    await answerPluginRound(round, next, action, hostProfile, telemetry);
   };
   const profile: PluginFormProfile = {
     ...round.pluginFormProfile!,
@@ -435,7 +502,7 @@ function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
       onRespond={respond}
     />
   );
-  return createPortal(
+  return portal.render(
     current.pluginFormSourceToken ? (
       <PluginFormPreviewServices
         key={`${round.key}:${current.key}`}
@@ -452,7 +519,6 @@ function ComposerMrtrRound({ round }: { round: HostedMrtrRound }) {
     ) : (
       card()
     ),
-    slot,
   );
 }
 

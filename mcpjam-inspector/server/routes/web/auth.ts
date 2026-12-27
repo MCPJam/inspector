@@ -1,3 +1,10 @@
+import {
+  registerInputAnswerResolver,
+  registerInputAnswerConnection,
+  type InputAnswerResolver,
+} from "../../services/evals/input-answers.js";
+import type { chatPreparationRequest } from "../../services/chat-turn/resolve-chat-turn.js";
+import { bindWarmApprovalConnection } from "../../utils/harness/warm-approval-binding";
 import { setManagerResourceSnapshots, setManagerResourceHostConfig, type ManagerResourceSnapshot } from "../../utils/mcp-connections";
 import { taskOwnerScope } from "../../../shared/task-owner.js";
 import {
@@ -6,11 +13,18 @@ import {
 } from "../../utils/mcp-connections.js";
 import { nameServerRefusal } from "../../utils/server-refusal.js";
 import {
+  hasDirectAccount,
+  isHostedProxied,
+  isSharedProxyConnection,
+  pointAtSharedProxy,
+} from "../../utils/shared-sign-in-proxy.js";
+import {
   serverCheckScope,
   withServerCheckSignal,
 } from "../../utils/server-check-scope.js";
 import {
   connectionKey,
+  markAuthRefreshDeclined,
   type McpToolConnection,
   type ConnectionsByServerId,
 } from "@mcpjam/sdk";
@@ -18,13 +32,23 @@ import {
   connectionLabels,
   type AuthorizedOAuthConnection,
 } from "../../../shared/oauth-connections.js";
-import { setManagerConnections } from "../../utils/mcp-connections.js";
+import {
+  setManagerAuthorizedCredentials,
+  setManagerConnections,
+  setManagerServerLabels,
+} from "../../utils/mcp-connections.js";
+import {
+  accountSetGroup,
+  SAVED_ACCOUNT_UNAVAILABLE,
+  type ConnectionIdSets,
+} from "../../utils/oauth-account-sets.js";
 import {
   recordConnectionEffectiveAuth,
   stampAuthChallenge,
   withStampedAuthChallenge,
 } from "../../utils/connection-effective-auth.js";
 import { z } from "zod";
+import type { WebConversationState } from "./web-conversation-state.js";
 import type { Context } from "hono";
 import {
   MCPClientManager,
@@ -45,12 +69,26 @@ import type {
   UnauthorizedRefreshHandler,
   XaaEnterprisePolicy,
 } from "@mcpjam/sdk";
+import { withMrtrCollectorSupport } from "./managed-mrtr-support.js";
 import { HOSTED_MODE, WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { observeConnectionFetch } from "../../services/connection-failure-context.js";
-import { hostedMcpBackpressureFetch } from "../../utils/mcp-backpressure.js";
+import { reportToolProgress } from "../../services/chat-turn/tool-notifications.js";
+import { hostedFeatureObserver } from "../../services/server-canvas/observation-recorders.js";
+import {
+  hostedMcpBackpressureFetch,
+  swarmMcpTrafficByManager,
+  swarmQueueBudgetMs,
+  type SwarmMcpTrafficScope,
+} from "../../utils/mcp-backpressure.js";
 import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
+import {
+  deliveredConnection,
+  registerStoredHeaders,
+  withoutAuthorization,
+} from "../../utils/delivered-oauth-credential.js";
 import { BlockedEgressTargetError } from "../../utils/hosted-egress-guard.js";
 import { HOSTED_TASK_BATCH_MAX as HOSTED_TASK_BATCH_MAX_SHARED } from "../../../shared/hosted-tasks.js";
+import { CREDENTIAL_EXPORT_SETTING_HINT } from "../../../shared/credential-export-setting.js";
 import {
   attachHostedRpcLogs,
   createHostedRpcLogCollector,
@@ -79,7 +117,15 @@ import {
 } from "../../services/host-connection-pins.js";
 import type { EffectiveAuthMethod } from "../../utils/effective-auth.js";
 import { fetchScenarioRuntimeConfig } from "../../utils/scenario-runtime-config.js";
-import { resolveLocalStdioServerConfig } from "../../utils/local-server-resolver.js";
+import {
+  authorizeBatchLocal,
+  resolveLocalStdioServerConfig,
+} from "../../utils/local-server-resolver.js";
+import {
+  uploadedAccountRecoveries,
+  type UploadedAccountFlag,
+} from "../../utils/uploaded-account-recovery.js";
+import { canColocatePluginStdio } from "../../services/plugins/computer-stdio.js";
 import {
   resolvePluginStdioHttpTarget,
   type PluginStdioHttpTarget,
@@ -111,6 +157,7 @@ import {
 import {
   bindCredentialHeaders,
   bindingForAuthorizedHeaders,
+  credentialOrigin,
   type CredentialHeaderBinding,
 } from "../../utils/credential-header-binding.js";
 import {
@@ -129,10 +176,24 @@ import {
 } from "../../services/xaa-connect-error.js";
 import { getConfidentialCimdProviderForOrg } from "../../services/xaa-confidential-cimd.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import { exchangedBearerResolver } from "../../utils/exchanged-bearer.js";
+import { getRequestLocal } from "../../middleware/request-local.js";
 import {
+  isOrgBoundCredential,
+  orgBoundActingAs,
+  usableExchangedBearer,
+} from "../../utils/org-bound-credential.js";
+import { carryMockTransport, dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
+import type { MockRunBinding } from "../../services/mock/registry.js";
+import { bindJourneyReferenceServer, usesJourneyReferenceAddress } from "../../services/evals/journey-reference-server.js";
+import { observeMockAnswered } from "../../services/mock/answer-marks.js";
+import {
+  deliveryContractHeaders,
+  hostedCredentialDeliveryHeaders,
   requireServiceCredential,
   WORKOS_API_KEY_FEATURE,
 } from "../../services/service-credential.js";
+import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
 
 // ── Zod Schemas ──────────────────────────────────────────────────────
 
@@ -278,6 +339,8 @@ export const toolsExecuteSchema = projectServerSchema
   .extend({
     toolName: z.string().min(1),
     parameters: z.record(z.string(), z.unknown()).default({}),
+    // Makes a retried write to a mock's records apply once (1 to 256 characters).
+    operationKey: z.string().min(1).max(256).optional(),
     taskOptions: taskOptionsSchema.optional(),
     // Extension wire: the client only declares that a task response is
     // acceptable; the server decides whether to create one.
@@ -496,6 +559,7 @@ export type ConvexAuthorizeResponse = {
   oauthConnections?: AuthorizedOAuthConnection[];
   /** The single-server route sends it too; see `ConvexOAuthUnavailableReason`. */
   oauthUnavailableReason?: ConvexOAuthUnavailableReason;
+  oauthDelivery?: "hosted_proxy";
   permissions: {
     chatOnly: boolean;
   };
@@ -506,6 +570,8 @@ export type ConvexAuthorizeResponse = {
     // own `serverNames` still win (see `displayNameForServer`).
     name?: string;
     transportType: "stdio" | "http";
+    pluginComponent?: true;
+    journeyReferenceVersion?: string;
     url?: string;
     // Declared wire transport from a plugin manifest (parser `httpVariant`),
     // once the backend persists + serves it. Absent on every ordinary row
@@ -540,6 +606,8 @@ export type ConvexAuthorizeResponse = {
     authMethod?: "auto" | "oauth" | "xaa" | "bearer" | "none";
     registrationMode?: "auto" | "preregistered" | "cimd" | "dcr";
     xaaClientAuth?: "none" | "private_key_jwt";
+    /** Present for a mock server's id: dial it in process, whatever its address says. */
+    mock?: MockAuthorizeEntry;
   };
   internalLogContext?: InternalLogContext;
 };
@@ -551,6 +619,8 @@ export type ClientSafeAuthorizeResponse = Omit<
 
 type AuthorizedServerConfigHolder = {
   serverConfig: ConvexAuthorizeResponse["serverConfig"];
+  /** For a mock's id, the grant. */
+  oauthAccessToken?: string | null;
 };
 
 export type ConvexBatchAuthorizeFailure = {
@@ -575,7 +645,11 @@ export type ConvexBatchAuthorizeFailure = {
  * dispatch is a silent regression.
  */
 export type ConvexOAuthUnavailableReason =
+  | "account_choice_required"
+  /** The token expired and the authorization server issued no refresh token. */
   | "refresh_token_unavailable"
+  /** The authorization server rejected the refresh, so the backend cleared the credential. */
+  | "refresh_token_invalid"
   /** The credential is fine; only this machine can reach its authorization server. */
   | "private_authorization_server"
   /** The credential is fine; the authorization server never answered usably. */
@@ -602,13 +676,32 @@ export type ConvexBatchAuthorizeSuccess = {
   oauthCredentialId?: string;
   oauthCredentialAuthorizedAt?: number;
   oauthConnections?: AuthorizedOAuthConnection[];
+  /** How the backend answered `connectionIdSets`; see `oauth-account-sets.ts`. */
+  oauthAccountSet?: "applied";
   oauthUnavailableReason?: ConvexOAuthUnavailableReason;
+  /**
+   * Which rule withheld the token, sent with `credential_export_denied`.
+   * `hostedOnlyAccount` is the account's own rule, which no organization
+   * admin can change.
+   */
+  oauthUnavailablePolicy?: "credentialExportPolicy" | "hostedOnlyAccount";
+  /** With `hostedOnlyAccount`: which part of the account's rule, and its sentence. */
+  oauthUnavailableCause?: string;
+  oauthUnavailableMessage?: string;
   /**
    * How long to wait before retrying, when the reason is transient. Sent with
    * `refresh_in_progress` — the lease the other refresh holds expires after
    * roughly this long.
    */
   oauthRetryAfterMs?: number | null;
+  /** Origins `oauthAccessToken` may be sent to; absent from older backends. */
+  oauthBoundOrigins?: string[];
+  /** Set when `oauthAccessToken` is a shared or uploaded account's. */
+  oauthAccountKind?: "shared" | "uploaded";
+  /** Set for an uploaded account, including one on a shared server. */
+  oauthAccountUploaded?: boolean;
+  /** Set when the token stays in MCPJam; see `shared-sign-in-proxy.ts`. */
+  oauthDelivery?: "hosted_proxy";
   permissions: {
     chatOnly: boolean;
   };
@@ -657,7 +750,8 @@ function stripStdioFieldsFromHostedConfig<
  *
  * - For session/guest JWTs (the default): forward the caller's bearer
  *   verbatim. Convex sees the same identity it always has.
- * - For WorkOS API keys (`authMethod === "workos_api_key"`): exchange
+ * - For org-bound credentials (`isOrgBoundCredential`: WorkOS API keys and
+ *   auth.md agents): exchange
  *   the bearer for `INSPECTOR_SERVICE_TOKEN` and add
  *   `x-mcpjam-acting-as: <workosUserId>` (the user's Convex `externalId`)
  *   plus `x-mcpjam-acting-in-org: <mcpjamOrganizationId>` (the org the key
@@ -684,12 +778,20 @@ function stripStdioFieldsFromHostedConfig<
  * `caller-context.test.ts`).
  */
 export interface ManagerCallerContext {
-  /** "workos_api_key" switches to the service-token + acting-as exchange. */
+  /** An org-bound credential switches to the service-token + acting-as exchange. */
   authMethod?: string;
   /** WorkOS user id (Convex `externalId`) for the delegated exchange. */
   workosUserId?: string;
   /** Convex organization id scope for the delegated exchange. */
   mcpjamOrganizationId?: string;
+  /**
+   * The backend's token for an exchanged `sk_` key,
+   * and when it expires. Sent instead of acting-as while it has 30 s left
+   * (`usableExchangedBearer`). Callers synthesized for harness routes have
+   * none and keep acting-as.
+   */
+  exchangedBearer?: string;
+  exchangedBearerExpiresAt?: number;
   /** Sink for backend-attributed request log context; absent ⇒ no-op. */
   setLogContext?: (partial: Partial<RequestLogContext>) => void;
   /** Read-back of the same log context (authenticatedUserId); absent ⇒ null. */
@@ -702,19 +804,37 @@ export function callerContextFromHono(c: Context): ManagerCallerContext {
     authMethod: c.get("authMethod") as string | undefined,
     workosUserId: c.get("workosUserId") as string | undefined,
     mcpjamOrganizationId: c.get("mcpjamOrganizationId") as string | undefined,
+    exchangedBearer: getRequestLocal(c, "exchangedConvexBearer")?.token,
+    exchangedBearerExpiresAt: getRequestLocal(c, "exchangedConvexBearer")
+      ?.expiresAt,
     setLogContext: (partial) => setRequestLogContext(c, partial),
     getLogContext: () => c.var.requestLogContext,
   };
 }
 
+/**
+ * Headers for a call from this server to the backend. In hosted mode they
+ * also carry the service token that marks a credential request as managed
+ * delivery (see {@link hostedCredentialDeliveryHeaders}). No caller passes
+ * the backend's tokens on to its own client, so every call carries it.
+ */
 export function buildConvexAuthHeaders(
   caller: ManagerCallerContext,
   originalBearer: string,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    ...hostedCredentialDeliveryHeaders(HOSTED_MODE),
+    ...deliveryContractHeaders(HOSTED_MODE),
   };
-  if (caller.authMethod === "workos_api_key") {
+  const exchangedBearer = isOrgBoundCredential(caller.authMethod)
+    ? usableExchangedBearer(caller)
+    : undefined;
+  if (exchangedBearer) {
+    headers["Authorization"] = `Bearer ${exchangedBearer}`;
+    return headers;
+  }
+  if (isOrgBoundCredential(caller.authMethod)) {
     const serviceToken = requireServiceCredential(WORKOS_API_KEY_FEATURE);
     // `acting-as` is the WorkOS user id (the user's Convex `externalId`),
     // NOT the Convex user `_id`: the backend resolves the delegated user by
@@ -744,19 +864,50 @@ export function buildConvexAuthHeaders(
   return headers;
 }
 
+type AuthorizeServerOptions = {
+  connectionId?: string;
+  connectionIds?: Record<string, string>;
+  includeConnections?: boolean;
+  accessScope?: "project_member" | "chat_v2";
+  scenarioId?: string;
+  accessVersion?: number;
+  /** Ends the request, for a caller that stops waiting for the answer. */
+  signal?: AbortSignal;
+};
+
 export async function authorizeServer(
   c: Context,
   bearerToken: string,
   projectId: string,
   serverId: string,
-  options?: {
-    connectionId?: string;
-    connectionIds?: Record<string, string>;
-    includeConnections?: boolean;
-    accessScope?: "project_member" | "chat_v2";
-    scenarioId?: string;
-    accessVersion?: number;
+  options?: AuthorizeServerOptions,
+): Promise<ClientSafeAuthorizeResponse> {
+  return authorizeServerAs(
+    {
+      caller: callerContextFromHono(c),
+      onLogContext: (log) => setRequestLogContext(c, log),
+    },
+    bearerToken,
+    projectId,
+    serverId,
+    options,
+  );
+}
+
+/**
+ * `authorizeServer` for work that outlives its request, such as a readiness
+ * run authorizing the reviewer account it connected: the caller as the
+ * request named it, captured while the request existed.
+ */
+export async function authorizeServerAs(
+  who: {
+    caller: ManagerCallerContext;
+    onLogContext?: (log: ReturnType<typeof mapInternalToRequestContext>) => void;
   },
+  bearerToken: string,
+  projectId: string,
+  serverId: string,
+  options?: AuthorizeServerOptions,
 ): Promise<ClientSafeAuthorizeResponse> {
   const convexUrl = process.env.CONVEX_HTTP_URL;
   if (!convexUrl) {
@@ -771,7 +922,7 @@ export async function authorizeServer(
   try {
     response = await fetch(`${convexUrl}/web/authorize`, {
       method: "POST",
-      headers: buildConvexAuthHeaders(callerContextFromHono(c), bearerToken),
+      headers: buildConvexAuthHeaders(who.caller, bearerToken),
       body: JSON.stringify({
         projectId,
         ...(options?.connectionId
@@ -788,6 +939,7 @@ export async function authorizeServer(
           ? { accessVersion: options.accessVersion }
           : {}),
       }),
+      ...(options?.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
     throw new WebRouteError(
@@ -829,7 +981,7 @@ export async function authorizeServer(
 
   const { internalLogContext, ...clientSafe } = body as ConvexAuthorizeResponse;
   if (internalLogContext) {
-    setRequestLogContext(c, mapInternalToRequestContext(internalLogContext));
+    who.onLogContext?.(mapInternalToRequestContext(internalLogContext));
   }
   return stripStdioFieldsFromHostedConfig(
     clientSafe,
@@ -842,8 +994,11 @@ export async function authorizeBatch(
   projectId: string,
   serverIds: string[],
   options?: {
+    mockVersions?: Record<string, number>;
+    pluginComputerRuntime?: boolean;
     connectionId?: string;
     connectionIds?: Record<string, string>;
+    connectionIdSets?: ConnectionIdSets;
     includeConnections?: boolean;
     accessScope?: "project_member" | "chat_v2";
     scenarioId?: string;
@@ -873,7 +1028,11 @@ export async function authorizeBatch(
           ? { connectionIds: options.connectionIds }
           : {}),
         ...(options?.includeConnections ? { includeConnections: true } : {}),
+        ...(options?.connectionIdSets
+          ? { connectionIdSets: options.connectionIdSets }
+          : {}),
         serverIds,
+        ...(options?.mockVersions ? { mockVersions: options.mockVersions } : {}),
         ...(options?.accessScope ? { accessScope: options.accessScope } : {}),
         ...(options?.scenarioId ? { scenarioId: options.scenarioId } : {}),
         ...(typeof options?.accessVersion === "number"
@@ -891,6 +1050,9 @@ export async function authorizeBatch(
         // the docstring on `normalizeAuthorizeResult` in
         // mcpjam-backend/convex/http.ts for the full rationale.
         ...(!HOSTED_MODE ? { localRuntime: true } : {}),
+        ...(options?.pluginComputerRuntime === true && canColocatePluginStdio()
+          ? { pluginComputerRuntime: true }
+          : {}),
       }),
     });
   } catch (error) {
@@ -976,6 +1138,16 @@ export async function authorizeBatch(
   };
 }
 
+const conversationAuthorization = z.object({
+  ok: z.literal(true),
+  conversationState: z.object({
+    conversationId: z.string(),
+    writable: z.boolean(),
+    requireNativeToolDiscovery: z.boolean().optional(),
+    executionBound: z.boolean().optional(),
+  }),
+});
+
 /**
  * Project membership with no servers to authorize: the same backend
  * `resolveProjectAccess` verdict {@link authorizeBatch} applies, for a turn
@@ -987,9 +1159,19 @@ export async function authorizeProject(
   caller: ManagerCallerContext,
   bearerToken: string,
   projectId: string,
+  conversationId?: string,
+  chatPreparation?: ReturnType<typeof chatPreparationRequest>,
+  signal?: AbortSignal,
 ): Promise<{
+  preparedChatTurn?: unknown;
+  /**
+   * Only this combined answer can say the row `bind` would check for this
+   * conversation is already bound.
+   */
+  conversationState?: WebConversationState & { executionBound?: boolean };
   chatEnvironments: boolean;
   chatPreparation: boolean;
+  organizationId?: string;
   projectAccess?: { projectRole: "admin" | "editor" };
 }> {
   const convexUrl = process.env.CONVEX_HTTP_URL;
@@ -1001,13 +1183,24 @@ export async function authorizeProject(
     );
   }
 
+  const checkConversation =
+    Boolean(conversationId) && convexUrl.startsWith("https://");
+  const prepareChat =
+    Boolean(chatPreparation) && convexUrl.startsWith("https://");
   let response: Response;
   try {
     response = await fetch(`${convexUrl}/web/authorize-project`, {
       method: "POST",
       headers: buildConvexAuthHeaders(caller, bearerToken),
-      body: JSON.stringify({ projectId }),
-      signal: AbortSignal.timeout(WEB_CALL_TIMEOUT_MS),
+      body: JSON.stringify({
+        projectId,
+        ...(checkConversation ? { conversationId } : {}),
+        ...(prepareChat ? { chatPreparation } : {}),
+      }),
+      ...(checkConversation || prepareChat ? { redirect: "error" as const } : {}),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(WEB_CALL_TIMEOUT_MS)])
+        : AbortSignal.timeout(WEB_CALL_TIMEOUT_MS),
     });
   } catch (error) {
     throw new WebRouteError(
@@ -1028,7 +1221,18 @@ export async function authorizeProject(
       payload && typeof payload === "object" && "projectRole" in payload
         ? payload.projectRole
         : undefined;
+    const policy = checkConversation
+      ? conversationAuthorization.safeParse(payload)
+      : undefined;
     return {
+      ...(prepareChat && payload && typeof payload === "object" && "preparedChatTurn" in payload
+        ? { preparedChatTurn: payload.preparedChatTurn }
+        : {}),
+      ...(policy?.success && policy.data.conversationState.conversationId === conversationId
+        ? { conversationState: policy.data.conversationState }
+        : {}),
+      ...(payload && typeof payload === "object" && "organizationId" in payload &&
+        typeof payload.organizationId === "string" ? { organizationId: payload.organizationId } : {}),
       chatPreparation:
         !!payload &&
         typeof payload === "object" &&
@@ -1093,6 +1297,8 @@ export function toHttpConfig(
      * regardless of the client-level toggle.
      */
     mcpProtocolVersion?: McpProtocolVersion;
+    /** `mcpProfile.versionNegotiation`, onto the same-named config field. */
+    versionNegotiation?: "legacy-first";
     /**
      * SEP-2243 `Mcp-Param-*` mirroring. `false` simulates a client that never
      * mirrors, so a server can be tested against one; absent is the
@@ -1124,6 +1330,8 @@ export function toHttpConfig(
    * function — is the reachability gate.
    */
   pluginRuntime?: PluginStdioHttpTarget,
+  /** The dialer's own auth context, for a mock's id; see `utils/mock-servers.ts`. */
+  mockDial?: MockDial,
 ): HttpServerConfig {
   if (authResponse.serverConfig.transportType !== "http") {
     if (pluginRuntime) {
@@ -1155,6 +1363,9 @@ export function toHttpConfig(
           : {}),
         ...(initializePins?.mcpProtocolVersion
           ? { mcpProtocolVersion: initializePins.mcpProtocolVersion }
+          : {}),
+        ...(initializePins?.versionNegotiation
+          ? { versionNegotiation: initializePins.versionNegotiation }
           : {}),
         ...(initializePins?.mirrorToolParamHeaders === false
           ? { mirrorToolParamHeaders: false }
@@ -1207,7 +1418,7 @@ export function toHttpConfig(
     headers["Authorization"] = `Bearer ${oauthAccessToken}`;
   }
 
-  return {
+  const config: HttpServerConfig = {
     url: authResponse.serverConfig.url,
     capabilities: clientCapabilities,
     clientCapabilities: clientCapabilities,
@@ -1246,6 +1457,9 @@ export function toHttpConfig(
     ...(initializePins?.mcpProtocolVersion
       ? { mcpProtocolVersion: initializePins.mcpProtocolVersion }
       : {}),
+    ...(initializePins?.versionNegotiation
+      ? { versionNegotiation: initializePins.versionNegotiation }
+      : {}),
     // Only `false` is meaningful — `true` and absent both mean mirror.
     ...(initializePins?.mirrorToolParamHeaders === false
       ? { mirrorToolParamHeaders: false }
@@ -1265,6 +1479,15 @@ export function toHttpConfig(
       ? { toolCallCancellation: initializePins.toolCallCancellation }
       : {}),
   };
+  if (authResponse.serverConfig.journeyReferenceVersion !== undefined ||
+      usesJourneyReferenceAddress(config.url)) {
+    return bindJourneyReferenceServer(
+      config,
+      authResponse.serverConfig.journeyReferenceVersion ?? "",
+    );
+  }
+  // A mock's saved address is a placeholder: dial the mock route instead.
+  return dialMockOr(config, authResponse, { timeoutMs, clientCapabilities, initializePins }, mockDial);
 }
 
 export interface AuthorizedManagerResult {
@@ -1284,6 +1507,8 @@ export interface AuthorizedManagerResult {
   /** Private, freshly authorized configs for explicit connection ownership. */
   authorizedServerConfigs?: Record<string, MCPServerConfig>;
   authorizedServerIdentities?: Record<string, unknown>;
+  /** The saved account behind each config's token; absent for a person's own. */
+  authorizedAccountKinds?: Record<string, "shared" | "uploaded" | undefined>;
 }
 
 function resolveEffectiveInitializePinsForServer(
@@ -1292,6 +1517,7 @@ function resolveEffectiveInitializePinsForServer(
     clientInfo?: { name?: string; version?: string } & Record<string, unknown>;
     supportedProtocolVersions?: string[];
     mcpProtocolVersion?: McpProtocolVersion;
+    versionNegotiation?: "legacy-first";
     mirrorToolParamHeaders?: boolean;
     firstPageOnly?: boolean;
     supportsMrtr?: boolean;
@@ -1309,6 +1535,7 @@ function resolveEffectiveInitializePinsForServer(
       >;
       supportedProtocolVersions?: string[];
       mcpProtocolVersion?: McpProtocolVersion;
+      versionNegotiation?: "legacy-first";
       mirrorToolParamHeaders?: boolean;
       firstPageOnly?: boolean;
       supportsMrtr?: boolean;
@@ -1346,6 +1573,10 @@ function resolveEffectiveInitializePinsForServer(
       ? { supportedProtocolVersions }
       : {}),
     ...(mcpProtocolVersion ? { mcpProtocolVersion } : {}),
+    // Inert under a pin; the SDK lets the pin win.
+    ...(initializePins?.versionNegotiation
+      ? { versionNegotiation: initializePins.versionNegotiation }
+      : {}),
     // Host-level and per-server-invariant: mirroring conformance is a property
     // of the simulated CLIENT, so unlike the version pin there is nothing to
     // resolve against a per-server map.
@@ -1414,10 +1645,11 @@ function isServerRefusal(error: unknown, id: string, tolerate: Tolerate) {
  * about, and an XAA server replaces whatever token it is given with its mint.
  */
 export function callerOAuthTokenUnlessRefused(
-  auth: { oauthUnavailableReason?: ConvexOAuthUnavailableReason },
+  auth: { oauthUnavailableReason?: ConvexOAuthUnavailableReason; oauthDelivery?: string },
   effectiveAuth: EffectiveAuthMethod,
   callerToken: string | undefined,
 ): string | undefined {
+  if (isHostedProxied(auth.oauthDelivery)) return undefined;
   if (
     auth.oauthUnavailableReason &&
     (effectiveAuth === "oauth" || effectiveAuth === "discover")
@@ -1429,20 +1661,31 @@ export function callerOAuthTokenUnlessRefused(
 
 export async function createAuthorizedManager(
   caller: ManagerCallerContext,
-  bearerToken: string,
+  bearerToken: RunBearer,
   projectId: string,
   serverIds: string[],
   timeoutMs: number,
   oauthTokens?: Record<string, string>,
   clientCapabilities?: Record<string, unknown>,
   options?: {
+    mockPin?: { mockServerId: string; mockVersion: number };
+    journeyBinding?: MockRunBinding;
+    journeyReferencePin?: { serverId: string; version: string };
+    journeyReferenceBase?: import("../../services/evals/journey-reference-server.js").JourneyReferencePin;
     /** Authorize fully, but let a request owner decide when to connect. */
     lazyConnect?: boolean;
+    /** Set only from the server-resolved host Computer setting. */
+    pluginComputerRuntime?: boolean;
     multiConnection?: boolean;
-    /** Build transports only for the explicitly pinned accounts. */
-    onlySelectedConnections?: boolean;
     connectionIds?: Record<string, string>;
+    swarmMcpTraffic?: Omit<SwarmMcpTrafficScope, "connectionId">;
+    /** Run each listed server with exactly these accounts, refusing otherwise. */
+    connectionIdSets?: ConnectionIdSets;
+    /** One message for every account-set refusal, for callers with their own copy. */
+    accountSetRefusal?: string;
     accessScope?: "project_member" | "chat_v2";
+    /** Resolves the bearer for each 401 refresh instead (`exchangedBearerResolver`). */
+    refreshBearer?: () => Promise<string>;
     /**
      * Declare `io.modelcontextprotocol/skills` on this manager's DEFAULTS.
      *
@@ -1451,8 +1694,8 @@ export async function createAuthorizedManager(
      * that host would send — advertising skills on an emulated Cursor persona
      * would be a lie about Cursor. Surfaces that emulate no persona (MCPJam's
      * own agent turn) pass this, because they ship the fulfiller: the verified
-     * read path in `server-skills.ts`, merged into the toolset by
-     * `withServerSkills`.
+     * read path in `server-skills.ts`, which the agent's skill tools load
+     * through (`computers/effective-skill-tools.ts`).
      *
      * Set on DEFAULTS rather than per-server `clientCapabilities` on purpose.
      * The latter is advertised VERBATIM (see `MCPClientManager`'s exact-set
@@ -1491,6 +1734,7 @@ export async function createAuthorizedManager(
       >;
       supportedProtocolVersions?: string[];
       mcpProtocolVersion?: McpProtocolVersion;
+      versionNegotiation?: "legacy-first";
       /** SEP-2243 `Mcp-Param-*` mirroring; host-level, so batch-uniform. */
       mirrorToolParamHeaders?: boolean;
       /** Client-conformance knobs; host-level, so batch-uniform. */
@@ -1523,10 +1767,12 @@ export async function createAuthorizedManager(
      */
     requestTimeoutByServerId?: Record<string, number>;
     /**
-     * Pre-resolved MCPJam test-IdP issuer (`resolveXaaIssuer(c, HOSTED_MODE)`)
-     * for Cross-App Access servers. Supplied by callers that have the request
-     * `Context`. Required whenever the batch contains a `useXaa` server — the
-     * builder throws a 500 rather than connecting tokenless if it's missing.
+     * Pre-resolved MCPJam test-IdP issuer for Cross-App Access servers.
+     * Callers holding the request `Context` pass
+     * `resolveXaaIssuer(c, HOSTED_MODE)`; the claim loops, which have none,
+     * pass `resolveConfiguredXaaIssuer()`. Required whenever the batch
+     * contains a `useXaa` server — the builder throws a 500 rather than
+     * connecting tokenless if it's missing.
      */
     xaaIssuer?: string;
     /**
@@ -1591,7 +1837,24 @@ export async function createAuthorizedManager(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
+    markMrtrUnsupportedWithoutCollector?: boolean;
+    modernClientCapabilitiesForServer?: (
+      serverId: string,
+      collector: MrtrInputCollector,
+      connectionId?: string,
+    ) => Record<string, unknown> | undefined;
+    /** Claims and schema selection owned by the collector installed above. */
+    mrtrInputOptionsForServer?: (
+      serverId: string,
+    ) => Parameters<MCPClientManager["setMrtrInputCollector"]>[2];
+    /**
+     * An eval's answers to a server's questions (`services/evals/input-answers`):
+     * registered as the elicitation callback and each server's collector, with
+     * the same pre-connect timing, so the capability is declared at connect.
+     */
+    inputAnswers?: InputAnswerResolver;
     /**
      * The turn's execution scope, forwarded to the computer reservation that
      * hosts a plugin's stdio component (`resolvePluginStdioHttpTarget`). Only
@@ -1616,6 +1879,20 @@ export async function createAuthorizedManager(
      * its plugins' servers, so a server the member chose still fails it.
      */
     tolerateServerRefusals?: boolean | readonly string[];
+    /**
+     * Record the server features this manager's traffic uses as observed use
+     * on the server canvas. Only for a user's own interactive session (chat,
+     * and the Inspector's own tool, resource and prompt calls); evals, checks,
+     * bench, simulations and other automated runs are MCPJam's own traffic.
+     */
+    observeFeatures?: boolean;
+    /**
+     * Leave out the card's progress handler. It replaces the SDK client's own
+     * progress dispatch, so a caller's per-call `onprogress` never fires on a
+     * manager that has it; a mock's forward needs that callback to pass a
+     * real tool's progress on.
+     */
+    ownsProgress?: boolean;
   },
 ): Promise<AuthorizedManagerResult> {
   const serverNamesById =
@@ -1651,6 +1928,8 @@ export async function createAuthorizedManager(
 
   const oauthServerUrls: Record<string, string> = {};
   let authorizedUserId: string | null = null;
+  const pin = options?.mockPin;
+  const mockVersions = pin ? { [pin.mockServerId]: pin.mockVersion } : undefined;
   const batch = await authorizeBatch(
     {
       ...caller,
@@ -1659,18 +1938,77 @@ export async function createAuthorizedManager(
         caller.setLogContext?.(partial);
       },
     },
-    bearerToken,
+    bearerNow(bearerToken),
     projectId,
     uniqueServerIds,
     {
-      includeConnections:
-        options?.multiConnection || options?.onlySelectedConnections,
+      ...(mockVersions ? { mockVersions } : {}),
+      pluginComputerRuntime: options?.pluginComputerRuntime,
+      includeConnections: options?.multiConnection,
       connectionIds: options?.connectionIds,
+      connectionIdSets: options?.connectionIdSets,
       accessScope: options?.accessScope,
       scenarioId: options?.scenarioId,
       accessVersion: options?.accessVersion,
     },
   );
+  if (pin) {
+    const entry = batch.results[pin.mockServerId];
+    // A rejected entry carries its own status and recovery advice in pass 1.
+    if (!entry || (entry.ok && (
+      entry.serverConfig.mock?.mockId !== pin.mockServerId ||
+      entry.serverConfig.mock.version !== pin.mockVersion
+    ))) {
+      throw new WebRouteError(
+        409, ErrorCode.FEATURE_NOT_SUPPORTED,
+        "MCPJam couldn't verify the mock version. Check the saved version before starting the round.",
+      );
+    }
+  }
+  const referencePin = options?.journeyReferencePin;
+  if (referencePin) {
+    const entry = batch.results[referencePin.serverId];
+    if (!entry?.ok || entry.serverConfig.journeyReferenceVersion !== referencePin.version) {
+      throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "The journey reference server identity changed.");
+    }
+  }
+  // A mock's dialer authorizes it again for a fresh grant.
+  const mockDialFor = (serverId: string): MockDial => ({
+    caller,
+    ...(pin?.mockServerId === serverId ? { pinnedVersion: pin.mockVersion } : {}),
+    ...(pin?.mockServerId === serverId && options?.journeyReferenceBase
+      ? { journeyReferenceBase: options.journeyReferenceBase }
+      : {}),
+    ...(pin?.mockServerId === serverId && options?.journeyBinding ? { journeyBinding: options.journeyBinding } : {}),
+    ...(pin?.mockServerId === serverId && options?.advertiseSkillsExtension
+      ? { advertiseSkillsExtension: true }
+      : {}),
+    get bearerToken() { return bearerNow(bearerToken); },
+    projectId,
+    xaaIssuer: options?.xaaIssuer,
+    reauthorize: async () =>
+      (await authorizeBatch(caller, bearerNow(bearerToken), projectId, [serverId], {
+        ...(pin?.mockServerId === serverId ? { mockVersions } : {}),
+        accessScope: options?.accessScope,
+        scenarioId: options?.scenarioId,
+        accessVersion: options?.accessVersion,
+      })).results[serverId],
+  });
+  // An uploaded account's token is read again when a refresh can't renew it
+  // (`uploaded-account-recovery.ts`).
+  const uploadedRecoveries = uploadedAccountRecoveries((id, connectionId) => {
+    const connectionIds = { [id]: connectionId };
+    return HOSTED_MODE
+      ? authorizeBatch(caller, bearerNow(bearerToken), projectId, [id], {
+          connectionIds,
+          accessScope: options?.accessScope,
+          scenarioId: options?.scenarioId,
+          accessVersion: options?.accessVersion,
+        })
+      : authorizeBatchLocal(null, bearerNow(bearerToken), projectId, [id], undefined, {
+          connectionIds,
+        });
+  });
   const connectionsByServerId: Record<string, McpToolConnection[]> = {};
   for (const [serverId, auth] of Object.entries(batch.results)) {
     const storedName = auth.ok ? auth.serverConfig.name : auth.serverName;
@@ -1678,31 +2016,45 @@ export async function createAuthorizedManager(
       serverNamesById[serverId] = storedName.trim();
     }
   }
-  if (options?.multiConnection || options?.onlySelectedConnections) {
+  if (options?.multiConnection) {
     for (const [id, auth] of Object.entries(batch.results)) {
       if (auth.ok) {
-        const selectedId = options.onlySelectedConnections
-          ? options.connectionIds?.[id]
-          : undefined;
-        // Selected-account authorization returns one credential, not the account list.
-        if (selectedId && !auth.oauthConnections && auth.oauthCredentialId === selectedId && auth.oauthAccessToken) {
-          auth.oauthConnections = [{connectionId: selectedId, accessToken: auth.oauthAccessToken, credentialAuthorizedAt: auth.oauthCredentialAuthorizedAt, isDefault: false}];
+        // A member's only login on a server arrives as the default credential,
+        // not as an account list (the backend lists two or more). Without a
+        // group its calls carry no connection, so a sign-in continuation binds
+        // to nothing and its resume cannot prove the credential it replays on.
+        // Same rails as the stored-token path below: OAuth or discover only,
+        // never XAA or a bearer header, whose tokens the group would override.
+        if (
+          !auth.oauthConnections &&
+          auth.oauthCredentialId &&
+          (auth.oauthAccessToken || isHostedProxied(auth.oauthDelivery)) &&
+          auth.accessLevel === "project_member" &&
+          ["oauth", "discover"].includes(
+            resolveEffectiveAuthMethod(auth.serverConfig, options?.xaaPolicy),
+          )
+        ) {
+          const implicit: AuthorizedOAuthConnection & UploadedAccountFlag = {
+            connectionId: auth.oauthCredentialId,
+            accessToken: auth.oauthAccessToken,
+            credentialAuthorizedAt: auth.oauthCredentialAuthorizedAt,
+            isDefault: true,
+            implicit: true,
+            boundOrigins: auth.oauthBoundOrigins,
+            accountKind: auth.oauthAccountKind,
+            accountUploaded: auth.oauthAccountUploaded,
+            delivery: auth.oauthDelivery,
+          };
+          auth.oauthConnections = [implicit];
         }
         const live = (auth.oauthConnections ?? []).filter(
-          (c) =>
-            c.accessToken &&
-            !c.needsReauth &&
-            (selectedId === undefined || c.connectionId === selectedId),
+          (c) => (c.accessToken || isHostedProxied(c.delivery)) && !c.needsReauth,
         );
-        if (options.onlySelectedConnections && (!selectedId || !live.length)) {
-          throw new WebRouteError(
-            403,
-            ErrorCode.FORBIDDEN,
-            "The account saved with this task is unavailable. Reconnect that account to continue.",
-          );
-        }
         // A disconnected default must not hide another usable account.
-        auth.oauthAccessToken ||= live[0]?.accessToken;
+        if (!auth.oauthAccessToken && !isHostedProxied(auth.oauthDelivery)) {
+          auth.oauthAccessToken = live[0]?.accessToken;
+          auth.oauthDelivery = live[0]?.delivery;
+        }
         // Every row dead (no token, or all needing reauthorization) is NOT a
         // multi-connection server. Recording an empty group here would drop
         // the server from the manager entirely, which contradicts the
@@ -1717,12 +2069,30 @@ export async function createAuthorizedManager(
           serverId: id,
           connectionId: c.connectionId,
           key: connectionKey(id, c.connectionId, c.isDefault),
-          label: groupLabels[index],
+          // An implicit login is the server itself to the user; its sign-in
+          // errors name the server, exactly as the ungrouped path does.
+          label: c.implicit
+            ? displayNameForServer(id, serverNamesById, auth.serverConfig)
+            : groupLabels[index],
           profile: c.profile,
           isDefault: c.isDefault,
+          ...(c.implicit ? { implicit: true } : {}),
         }));
       }
     }
+  }
+
+  for (const [id, set] of Object.entries(options?.connectionIdSets ?? {})) {
+    const auth = batch.results[id];
+    if (!auth?.ok) continue;
+    const group = accountSetGroup({
+      serverId: id,
+      serverName: displayNameForServer(id, serverNamesById, auth.serverConfig),
+      auth,
+      set,
+      refusal: options?.accountSetRefusal,
+    });
+    if (group) connectionsByServerId[id] = group;
   }
 
   // PASS 1 — validate the WHOLE batch before any server does side-effecting
@@ -1736,14 +2106,31 @@ export async function createAuthorizedManager(
   // on each server's flow (a re-resolution could drift if the predicate ever
   // gains an input one pass forgets to thread).
   const effectiveAuthByServerId = new Map<string, EffectiveAuthMethod>();
+  const authorizedAccountKinds: AuthorizedManagerResult["authorizedAccountKinds"] = {};
+  // Servers whose default account's token stays in MCPJam (local apps only).
+  const proxiedServers = new Set<string>();
+  const toProxy = (
+    config: MCPServerConfig,
+    serverId: string,
+    connectionId: string | undefined,
+  ) =>
+    pointAtSharedProxy(
+      config as HttpServerConfig,
+      { projectId, serverId, serverName: serverNamesById[serverId] ?? serverId, connectionId },
+      options?.refreshBearer ?? bearerToken,
+    );
   // Servers whose authorization server only this machine can reach. Collected
   // in PASS 1, refreshed in PASS 1b, consumed by PASS 2.
   const privateAuthorizationServerRecoveries: Array<{
     serverId: string;
     displayServerName: string;
     required: boolean;
+    /** Where the connection will send the token; a token bound elsewhere is refused. */
+    targetOrigin: string | null;
   }> = [];
   const recoveredOAuthTokens: Record<string, string> = {};
+  /** The account each recovered token came from, so its refreshes are pinned. */
+  const recoveredCredentialIds: Record<string, string> = {};
   let confidentialCimdProviderForOrg: ReturnType<
     typeof getConfidentialCimdProviderForOrg
   > = undefined;
@@ -1778,11 +2165,19 @@ export async function createAuthorizedManager(
         serverNamesById,
         auth.serverConfig,
       );
+      if (auth.oauthUnavailableReason === "account_choice_required") {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          `Choose an account for ${displayServerName} in Connected accounts and try again.`,
+        );
+      }
       const effectiveAuth = resolveEffectiveAuthMethod(
         auth.serverConfig,
         options?.xaaPolicy,
       );
       effectiveAuthByServerId.set(serverId, effectiveAuth);
+      authorizedAccountKinds[serverId] = auth.oauthAccountKind;
       const isHttp = auth.serverConfig.transportType === "http";
       // Never a way around the reason checks below.
       const callerToken = callerOAuthTokenUnlessRefused(
@@ -1813,10 +2208,11 @@ export async function createAuthorizedManager(
 
       // Backend-resolved identity failure (legacy partial per-server override):
       // a distinct configuration error, surfaced before any mint AND before the
-      // issuer guard — eval routes omit `xaaIssuer`, so checking that first
-      // would mask this actionable 400 behind the caller-contract 500. Gated on
-      // the same XAA selection the mint pass uses. No silent fallback to the
-      // demo identity, no silent XAA→OAuth fallback.
+      // issuer guard, so a surface that has no issuer to pass (a claim loop on
+      // a deployment with no public URL) still gets this actionable 400 rather
+      // than the caller-contract 500. Gated on the same XAA selection the mint
+      // pass uses. No silent fallback to the demo identity, no silent XAA→OAuth
+      // fallback.
       //
       // Framed like every other connect-time XAA failure: the backend's sentence
       // is written for the server's auth form, and on its own ("Complete or
@@ -1880,11 +2276,21 @@ export async function createAuthorizedManager(
         }
       }
 
+      // No token arrives here, so nothing below applies to it.
+      if (
+        isHttp &&
+        effectiveAuth !== "xaa" &&
+        isHostedProxied(auth.oauthDelivery)
+      ) {
+        proxiedServers.add(serverId);
+        continue;
+      }
+
       // A credential EXISTS but the backend cannot refresh it: its authorization
       // server is on an address only this machine can reach. Not a verdict at
       // all — in local mode it is recoverable, so it is deferred to the recovery
       // pass below rather than decided here. Hosted, it is a real refusal, but
-      // "complete the OAuth flow first" is the wrong thing to say to someone who
+      // "go to the Connect tab to complete the OAuth flow" is the wrong thing to say to someone who
       // already did; the recovery pass raises the actionable message instead.
       const privateAuthorizationServer =
         auth.oauthUnavailableReason === "private_authorization_server" &&
@@ -1897,6 +2303,9 @@ export async function createAuthorizedManager(
           serverId,
           displayServerName,
           required: effectiveAuth === "oauth",
+          targetOrigin: HOSTED_MODE
+            ? null
+            : credentialOrigin(auth.serverConfig.url),
         });
         continue;
       }
@@ -1910,13 +2319,22 @@ export async function createAuthorizedManager(
         !(auth.oauthAccessToken ?? callerToken) &&
         (effectiveAuth === "oauth" || effectiveAuth === "discover")
       ) {
+        // A hosted-only account is refused by its own rule, which no admin
+        // can change, so the copy names that rule instead of the policy.
+        const hostedOnly = auth.oauthUnavailablePolicy === "hostedOnlyAccount";
         throw new WebRouteError(
           403,
           ErrorCode.FORBIDDEN,
-          `Your organization keeps saved credentials for "${displayServerName}" inside MCPJam-hosted connections, so they cannot be used from here. Ask an organization admin to change the credential export policy.`,
+          hostedOnly
+            ? (auth.oauthUnavailableMessage ??
+                `"${displayServerName}" uses an account that only MCPJam-hosted runs can use, so its token can't be used from here. Run it as a hosted run, or connect a separate account for local use.`)
+            : `Your organization keeps saved credentials for "${displayServerName}" inside MCPJam-hosted connections, so they can't be used from here. ${CREDENTIAL_EXPORT_SETTING_HINT}`,
           {
             exportDenied: true,
-            policy: "credentialExportPolicy",
+            policy: hostedOnly ? "hostedOnlyAccount" : "credentialExportPolicy",
+            ...(hostedOnly && auth.oauthUnavailableCause
+              ? { cause: auth.oauthUnavailableCause }
+              : {}),
             serverId,
             serverName: serverNamesById?.[serverId] ?? null,
             serverUrl: auth.serverConfig.url,
@@ -1992,11 +2410,27 @@ export async function createAuthorizedManager(
               ? error
               : error.withHeaders({ "Retry-After": String(retryAfterSeconds) });
           }
+          // The sign-in is gone and only the user can get a new one. Say which
+          // way it went so the user knows whether to talk to the server's admin.
+          case "refresh_token_unavailable":
+            throw new WebRouteError(
+              401,
+              ErrorCode.UNAUTHORIZED,
+              `Your sign-in to "${displayServerName}" expired, and its server doesn't let MCPJam renew it. Reconnect "${displayServerName}" to continue.`,
+              { oauthRequired: true, ...errorDetails },
+            );
+          case "refresh_token_invalid":
+            throw new WebRouteError(
+              401,
+              ErrorCode.UNAUTHORIZED,
+              `"${displayServerName}" rejected MCPJam's saved sign-in. Reconnect "${displayServerName}" to continue.`,
+              { oauthRequired: true, ...errorDetails },
+            );
           default:
             throw new WebRouteError(
               401,
               ErrorCode.UNAUTHORIZED,
-              `Server "${displayServerName}" requires OAuth authentication. Please complete the OAuth flow first.`,
+              `Server "${displayServerName}" requires OAuth authentication. Go to the Connect tab to complete the OAuth flow and try again.`,
               { oauthRequired: true, ...errorDetails },
             );
         }
@@ -2028,7 +2462,7 @@ export async function createAuthorizedManager(
     try {
       recoveredOAuthTokens[recovery.serverId] =
         await refreshHostedOAuthAccessTokenWithLocalFallback(
-          bearerToken,
+          bearerNow(bearerToken),
           projectId,
           recovery.serverId,
           {
@@ -2036,6 +2470,12 @@ export async function createAuthorizedManager(
             scenarioId: options?.scenarioId,
             accessVersion: options?.accessVersion,
             serverName: recovery.displayServerName,
+            targetOrigin: recovery.targetOrigin,
+            onDelivered: ({ credentialId }) => {
+              if (credentialId) {
+                recoveredCredentialIds[recovery.serverId] = credentialId;
+              }
+            },
           },
         );
     } catch (error) {
@@ -2080,6 +2520,9 @@ export async function createAuthorizedManager(
   // the origins the backend bound them to (filled in PASS 2, applied to the
   // per-server transport below).
   const credentialBindings = new Map<string, CredentialHeaderBinding>();
+  // Tokens the backend delivered, by connection key. In local mode they stay
+  // in this process: held to their bound origins and never replayed.
+  const deliveredTokens = new Map<string, { token: string; bound: unknown; accountKind?: string; accountUploaded?: boolean }>();
 
   // PASS 2 — connect/mint concurrently. Every server reaching this point has
   // already cleared the batch-wide validation above.
@@ -2154,7 +2597,7 @@ export async function createAuthorizedManager(
         // execution lands).
         if (auth.serverConfig.transportType !== "http" && !HOSTED_MODE) {
           const config = await resolveLocalStdioServerConfig(
-            bearerToken,
+            bearerNow(bearerToken),
             projectId,
             serverId,
             {
@@ -2185,15 +2628,7 @@ export async function createAuthorizedManager(
               accessScope: options?.accessScope,
               scenarioId: options?.scenarioId,
               accessVersion: options?.accessVersion,
-              workosApiKeyActingAs:
-                caller.authMethod === "workos_api_key" &&
-                caller.workosUserId &&
-                caller.mcpjamOrganizationId
-                  ? {
-                      workosUserId: caller.workosUserId,
-                      mcpjamOrganizationId: caller.mcpjamOrganizationId,
-                    }
-                  : undefined,
+              workosApiKeyActingAs: orgBoundActingAs(caller),
               onPluginLease: (release) => pluginLeaseReleases.push(release),
             },
           );
@@ -2208,10 +2643,15 @@ export async function createAuthorizedManager(
         // that will not verify, a session record that did not land) and leaves
         // the `toHttpConfig` refusal below exactly as it was.
         let pluginRuntime: PluginStdioHttpTarget | undefined;
-        if (auth.serverConfig.transportType !== "http") {
+        if (
+          options?.pluginComputerRuntime === true &&
+          canColocatePluginStdio() &&
+          auth.serverConfig.transportType !== "http" &&
+          auth.serverConfig.pluginComponent === true
+        ) {
           pluginRuntime =
             (await resolvePluginStdioHttpTarget({
-              bearerToken,
+              bearerToken: bearerNow(bearerToken),
               projectId,
               serverId,
               serverDisplayName: displayServerName,
@@ -2228,19 +2668,11 @@ export async function createAuthorizedManager(
               // wake a second, unrelated machine purely because a plugin was
               // pinned.
               executionScope: options?.executionScope,
-              workosApiKeyActingAs:
-                caller.authMethod === "workos_api_key" &&
-                caller.workosUserId &&
-                caller.mcpjamOrganizationId
-                  ? {
-                      workosUserId: caller.workosUserId,
-                      mcpjamOrganizationId: caller.mcpjamOrganizationId,
-                    }
-                  : undefined,
             })) ?? undefined;
         }
 
         const usesOAuthFlow = effectiveAuth === "oauth";
+        const proxied = proxiedServers.has(serverId) && !hasDirectAccount(auth);
         // "discover" (non-XAA auto) rides the OAuth rails only when a stored
         // token exists; tokenless discover connects unauthenticated instead of
         // failing pre-connect — a live 401 then surfaces from the connect
@@ -2248,19 +2680,39 @@ export async function createAuthorizedManager(
         // validate route tags it oauthRequired for client escalation).
         const usesStoredTokenFlow =
           usesOAuthFlow || (effectiveAuth === "discover" && !!oauthToken);
+        // Locally, pinned to the account that answered: a refresh after the
+        // server moved must not come back with another's token, so a token
+        // whose account is unknown gets no refresh at all.
+        const refreshConnectionId =
+          options?.connectionIds?.[serverId] ??
+          (HOSTED_MODE && !options?.swarmMcpTraffic
+            ? undefined
+            : (auth.oauthCredentialId ?? recoveredCredentialIds[serverId]));
         const onUnauthorized =
           usesStoredTokenFlow &&
-          (auth.oauthAccessToken || recoveredOAuthTokens[serverId])
+          (auth.oauthAccessToken || recoveredOAuthTokens[serverId]) &&
+          (HOSTED_MODE || refreshConnectionId)
             ? buildHostedOAuthUnauthorizedHandler({
-                bearerToken,
+                bearerToken: options?.refreshBearer ?? bearerToken,
                 projectId,
                 serverId,
-                connectionId: options?.connectionIds?.[serverId],
+                connectionId: refreshConnectionId,
+                ...(HOSTED_MODE
+                  ? {}
+                  : { targetOrigin: credentialOrigin(auth.serverConfig.url) }),
                 serverName: displayServerName,
                 accessScope: options?.accessScope,
                 shareToken: (options as { shareToken?: string })?.shareToken,
                 scenarioId: options?.scenarioId,
                 accessVersion: options?.accessVersion,
+                uploaded: uploadedRecoveries.for({
+                  account: auth,
+                  token: storedOAuthToken,
+                  connectionId:
+                    options?.connectionIds?.[serverId] ?? auth.oauthCredentialId,
+                  serverId,
+                  serverName: displayServerName,
+                }),
                 // Same reasoning as the local resolver's own handler: in local
                 // mode THIS process is the one that can reach a private
                 // authorization server. Without it every surface routed through
@@ -2298,9 +2750,11 @@ export async function createAuthorizedManager(
           // sibling server can mint.)
           if (!options?.xaaIssuer) {
             // Caller-contract violation: a `useXaa` server reached a manager
-            // builder that didn't thread the issuer (only callers holding the
-            // request `Context` can resolve it). Fail loud here rather than
-            // connecting tokenless and surfacing a confusing downstream 401.
+            // builder that didn't thread the issuer. A claim loop lands here
+            // when the deployment configures no public URL
+            // (`MCPJAM_INSPECTOR_PUBLIC_URL`, see `resolveConfiguredXaaIssuer`).
+            // Fail loud here rather than connecting tokenless and surfacing a
+            // confusing downstream 401.
             //
             // Always MCPJam's own bug, so it is declared ours: the origin it
             // carries reaches `http.request.failed`, where the MCPJam-fault
@@ -2394,8 +2848,13 @@ export async function createAuthorizedManager(
             }
             reMinted = true;
             try {
+              // An exchanged token can have run out since the first mint.
+              const fresh = await options?.refreshBearer?.();
+              const args = fresh
+                ? { ...mintArgs, bearerToken: fresh }
+                : mintArgs;
               return {
-                accessToken: (await mintXaaAccessToken(mintArgs)).accessToken,
+                accessToken: (await mintXaaAccessToken(args)).accessToken,
               };
             } catch (error) {
               throw toXaaConnectFailure(error, xaaFailureTarget);
@@ -2423,7 +2882,7 @@ export async function createAuthorizedManager(
             // consented sign-in for this call.
             const challenge = extractAuthChallenge(error);
             if (challenge?.source === "http_401") {
-              throw new WebRouteError(
+              const failure = new WebRouteError(
                 403,
                 ErrorCode.UPSTREAM_AUTH_FAILED,
                 `Server "${displayServerName}" asked for sign-in to complete this request.`,
@@ -2434,8 +2893,9 @@ export async function createAuthorizedManager(
                   serverName: serverNamesById?.[serverId] ?? null,
                 },
               );
+              throw markAuthRefreshDeclined(failure);
             }
-            throw new WebRouteError(
+            const failure = new WebRouteError(
               401,
               ErrorCode.UNAUTHORIZED,
               `Server "${displayServerName}" requires authorization.`,
@@ -2446,6 +2906,7 @@ export async function createAuthorizedManager(
                 serverUrl: auth.serverConfig.url,
               },
             ).withSetupFailureSource("authorization_required");
+            throw markAuthRefreshDeclined(failure);
           };
         }
 
@@ -2454,11 +2915,12 @@ export async function createAuthorizedManager(
         // answers with the origins they are bound to — which the transport then
         // holds them to, hop by hop (see `credentialBindings` below).
         const revealed =
+          !proxied &&
           auth.serverConfig.hasHeaders === true &&
           !hasNonEmptyStringRecord(auth.serverConfig.headers)
             ? await fetchRuntimeServerSecrets({
                 expectedTargetUrl: auth.serverConfig.url,
-                bearerToken,
+                bearerToken: bearerNow(bearerToken),
                 projectId,
                 serverId,
                 accessScope: options?.accessScope,
@@ -2468,15 +2930,7 @@ export async function createAuthorizedManager(
                 // reveal must use the same delegated-identity exchange
                 // as `authorizeBatch` — otherwise Convex would see the
                 // service token without an acting-as user.
-                workosApiKeyActingAs:
-                  caller.authMethod === "workos_api_key" &&
-                  caller.workosUserId &&
-                  caller.mcpjamOrganizationId
-                    ? {
-                        workosUserId: caller.workosUserId,
-                        mcpjamOrganizationId: caller.mcpjamOrganizationId,
-                      }
-                    : undefined,
+                workosApiKeyActingAs: orgBoundActingAs(caller),
               })
             : null;
         if (revealed?.headers && auth.serverConfig.transportType === "http") {
@@ -2490,6 +2944,12 @@ export async function createAuthorizedManager(
           // ran, but they are held to an origin on the wire all the same.
           const binding = bindingForAuthorizedHeaders(auth.serverConfig);
           if (binding) credentialBindings.set(serverId, binding);
+        }
+        if (!HOSTED_MODE && auth.serverConfig.transportType === "http") {
+          registerStoredHeaders(
+            revealed?.headers ?? auth.serverConfig.headers,
+            credentialBindings.get(serverId)?.headerNames,
+          );
         }
         const authForConfig = revealed
           ? {
@@ -2515,19 +2975,26 @@ export async function createAuthorizedManager(
           useXaa || options?.xaaPolicy != null
             ? withXaaExtensionCapability(clientCapabilities)
             : clientCapabilities;
+        if (connectToken && connectToken === storedOAuthToken) {
+          deliveredTokens.set(serverId, {
+            token: connectToken,
+            bound: auth.oauthBoundOrigins,
+            accountKind: auth.oauthAccountKind,
+            accountUploaded: auth.oauthAccountUploaded,
+          });
+        }
 
-        return [
-          serverId,
-          toHttpConfig(
-            authForConfig,
-            effectiveTimeoutMs,
-            connectToken,
-            perServerCapabilities,
-            connectOnUnauthorized,
-            effectiveInitializePins,
-            pluginRuntime,
-          ),
-        ] as const;
+        const config = toHttpConfig(
+          authForConfig,
+          effectiveTimeoutMs,
+          connectToken,
+          perServerCapabilities,
+          connectOnUnauthorized,
+          effectiveInitializePins,
+          pluginRuntime,
+          mockDialFor(serverId),
+        );
+        return [serverId, config] as const;
       } catch (error) {
         nameServerRefusal(
           error,
@@ -2555,16 +3022,31 @@ export async function createAuthorizedManager(
     .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
     .flatMap<readonly [string, MCPServerConfig]>(([serverId, config]) => {
       const group = connectionsByServerId[serverId];
-      if (!group?.length) return [[serverId, config] as const];
       const auth = batch.results[serverId] as ConvexBatchAuthorizeSuccess;
+      if (!group?.length) {
+        if (!proxiedServers.has(serverId)) return [[serverId, config] as const];
+        const account = options?.connectionIds?.[serverId] ?? auth.oauthCredentialId;
+        return [[serverId, toProxy(config, serverId, account)] as const];
+      }
       return group.map((connection) => {
         const credential = auth.oauthConnections!.find(
           (c) => c.connectionId === connection.connectionId,
         )!;
+        if (isHostedProxied(credential.delivery)) {
+          return [connection.key, toProxy(config, serverId, connection.connectionId)] as const;
+        }
         const requestHeaders = new Headers(
           (config as HttpServerConfig).requestInit?.headers,
         );
         requestHeaders.set("Authorization", `Bearer ${credential.accessToken}`);
+        if (credential.accessToken) {
+          deliveredTokens.set(connection.key, {
+            token: credential.accessToken,
+            bound: credential.boundOrigins,
+            accountKind: credential.accountKind,
+            accountUploaded: credential.accountUploaded,
+          });
+        }
         return [
           connection.key,
           {
@@ -2574,7 +3056,7 @@ export async function createAuthorizedManager(
               headers: requestHeaders,
             },
             onUnauthorized: buildHostedOAuthUnauthorizedHandler({
-              bearerToken,
+              bearerToken: options?.refreshBearer ?? bearerToken,
               projectId,
               serverId,
               connectionId: connection.connectionId,
@@ -2583,6 +3065,21 @@ export async function createAuthorizedManager(
               scenarioId: options?.scenarioId,
               accessVersion: options?.accessVersion,
               allowPrivateAuthorizationServerFallback: !HOSTED_MODE,
+              ...(HOSTED_MODE
+                ? {}
+                : {
+                    targetOrigin: credentialOrigin(
+                      (config as HttpServerConfig).url,
+                    ),
+                  }),
+              uploaded: uploadedRecoveries.for({
+                account: credential,
+                token: credential.accessToken,
+                connectionId: connection.connectionId,
+                serverId,
+                serverName: serverNamesById[serverId] ?? serverId,
+                accountName: connection.label,
+              }),
             }),
           },
         ] as const;
@@ -2596,26 +3093,58 @@ export async function createAuthorizedManager(
       .flat()
       .map((connection) => [connection.key, connection]),
   );
+  const swarmTraffic = new Map<string, SwarmMcpTrafficScope>();
+  const swarmScope = options?.swarmMcpTraffic;
+  const swarmQueueBudget =
+    swarmScope && swarmQueueBudgetMs(swarmScope.requestsPerMinute);
   const observedConfigs = Object.fromEntries(
-    connectionEntries.map(([id, config]) => {
+    connectionEntries.flatMap(([id, config]) => {
       const connection = connectionsByKey.get(id);
       const serverId = connection?.serverId ?? id;
       const authorization = batch.results[serverId];
       let baseFetch = config.baseFetch ?? hostedMcpBaseFetch();
       try {
+        if (swarmScope && config.preferSSE) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits require Streamable HTTP. Change the server or clear the request limits.",
+          );
+        }
         if (
           authorization?.ok &&
           authorization.accessLevel === "project_member" &&
           authorization.serverConfig.transportType === "http"
         ) {
+          const connectionId =
+            connection?.connectionId ??
+            options?.connectionIds?.[serverId] ??
+            (swarmScope
+              ? authorization.oauthCredentialId ?? recoveredCredentialIds[serverId]
+              : undefined);
+          if (swarmScope) {
+            swarmTraffic.set(id, { ...swarmScope, connectionId });
+          }
           baseFetch = hostedMcpBackpressureFetch({
             fetch: baseFetch,
             projectId,
             serverId,
             userId: authorizedUserId,
-            connectionId:
-              connection?.connectionId ?? options?.connectionIds?.[serverId],
+            ...(swarmScope
+              ? {
+                  swarmRunId: swarmScope.swarmRunId,
+                  swarmGeneration: swarmScope.swarmGeneration,
+                  queueBudgetMs: swarmQueueBudget,
+                }
+              : {}),
+            connectionId,
           });
+        } else if (swarmScope) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits work only with this project's Streamable HTTP servers. Change the server or clear the request limits.",
+          );
         }
       } catch (error) {
         releasePluginLeases();
@@ -2625,20 +3154,98 @@ export async function createAuthorizedManager(
       // hop is guarded before the stored headers are (or are not) attached.
       // The observer goes OUTSIDE it: the challenge capture is keyed to the
       // fetch the transport is actually given, and records the final response.
-      const binding = credentialBindings.get(serverId);
+      const binding = isSharedProxyConnection(config)
+        ? undefined
+        : credentialBindings.get(serverId);
+      const delivered = HOSTED_MODE ? undefined : deliveredTokens.get(id);
+      let fetchFn = binding
+        ? bindCredentialHeaders(
+            baseFetch,
+            delivered ? withoutAuthorization(binding) : binding,
+          )
+        : baseFetch;
+      let connectionConfig: MCPServerConfig = config;
+      if (delivered && config.url !== undefined) {
+        try {
+          ({ config: connectionConfig, fetchFn } = deliveredConnection({
+            config,
+            fetchFn,
+            delivered,
+            target: { serverId, serverName: serverNamesById[serverId] },
+          }));
+        } catch (error) {
+          if (isServerRefusal(error, serverId, tolerate)) {
+            refusedServers[serverId] = error;
+            return [];
+          }
+          releasePluginLeases();
+          throw error;
+        }
+      }
+      // A local exchange log reaches the page as captured, so it redacts
+      // stored headers by name. Hosted capture already drops their values.
+      if (binding && !HOSTED_MODE && connectionConfig.url !== undefined) {
+        connectionConfig = {
+          ...connectionConfig,
+          credentialHeaderNames: binding.headerNames,
+        };
+      }
+      // A fallback to legacy SSE would connect with an unpaced GET. Time a
+      // request waits for its turn stays out of the host's own timeout.
+      if (swarmScope && connectionConfig.url !== undefined) {
+        connectionConfig = {
+          ...connectionConfig,
+          preferSSE: false,
+          disableSseFallback: true,
+          ...(swarmQueueBudget ? { admissionWaitMs: swarmQueueBudget } : {}),
+        };
+      }
       return [
-        id,
-        {
-          ...config,
-          baseFetch: observeConnectionFetch(
-            withServerCheckSignal(
-              binding ? bindCredentialHeaders(baseFetch, binding) : baseFetch,
+        [
+          id,
+          {
+            ...connectionConfig,
+            // A mock dialed at its address marks its calls on a response header.
+            baseFetch: carryMockTransport(
+              config,
+              observeConnectionFetch(
+                observeMockAnswered(withServerCheckSignal(fetchFn)),
+              ),
             ),
-          ),
-        },
+          },
+        ],
       ];
     }),
   );
+  // A server refused just above keeps none of its accounts.
+  for (const [id] of connectionEntries) {
+    const serverId = connectionsByKey.get(id)?.serverId ?? id;
+    if (Object.hasOwn(refusedServers, serverId)) delete observedConfigs[id];
+  }
+  for (const serverId of Object.keys(refusedServers)) {
+    delete connectionsByServerId[serverId];
+  }
+  const mrtrCollectorsByConnection = new Map<string, MrtrInputCollector>();
+  if (options?.markMrtrUnsupportedWithoutCollector) {
+    for (const [id] of connectionEntries) {
+      const config = observedConfigs[id];
+      if (!config) continue;
+      const serverId = connectionsByKey.get(id)?.serverId ?? id;
+      const collector = options.mrtrInputCollectorForServer
+        ? options.mrtrInputCollectorForServer(serverId, batch.organizationId, id)
+        : options.inputAnswers?.collectorFor(id);
+      if (collector) mrtrCollectorsByConnection.set(id, collector);
+      const modernClientCapabilities = collector
+        && config.supportsMrtr !== false
+        ? options.modernClientCapabilitiesForServer?.(serverId, collector, id)
+        : undefined;
+      observedConfigs[id] = withMrtrCollectorSupport(
+        config,
+        collector,
+        modernClientCapabilities,
+      );
+    }
+  }
   const authorizedServerIdentities = Object.fromEntries(
     Object.entries(batch.results).flatMap(([serverId, auth]) => {
       if (!auth.ok || Object.hasOwn(refusedServers, serverId)) return [];
@@ -2655,11 +3262,26 @@ export async function createAuthorizedManager(
       ];
     }),
   );
-  const manager = new MCPClientManager(observedConfigs, {
+  const manager: MCPClientManager = new MCPClientManager(observedConfigs, {
     ...(options?.lazyConnect ? { lazyConnect: true } : {}),
     defaultTimeout: timeoutMs,
     rpcLogger: options?.rpcLogger,
+    // Observed server features, filed under each connection's own context.
+    ...(options?.observeFeatures
+      ? {
+          featureObserver: hostedFeatureObserver(
+            projectId,
+            bearerNow(bearerToken),
+            () => manager,
+            authorizedUserId,
+          ),
+        }
+      : {}),
     httpLogger: options?.httpLogger,
+    // Sends a progress token with each tool call, and hands what comes back to the call's card.
+    ...(options?.ownsProgress
+      ? {}
+      : { progressHandler: (event) => void reportToolProgress(event) }),
     retryPolicy: INSPECTOR_MCP_RETRY_POLICY,
     extensionRequestHandlers: options?.extensionRequestHandlers,
     // THE FIX FOR MJ-001. Every server in this batch carries a URL a caller
@@ -2678,6 +3300,7 @@ export async function createAuthorizedManager(
       ? { elicitationTimeoutExtensionMs: options.elicitationTimeoutExtensionMs }
       : {}),
   });
+  uploadedRecoveries.bind(manager);
   if (pluginLeaseReleases.length > 0) {
     // Every ephemeral-manager teardown path (withManager, web-chat-turn
     // cleanup, manual-connection callers) funnels through
@@ -2699,6 +3322,24 @@ export async function createAuthorizedManager(
   // wins that race; registering after an await never does.
   if (options?.elicitationCallback) {
     manager.setElicitationCallback(options.elicitationCallback);
+  } else if (options?.inputAnswers) {
+    manager.setElicitationCallback(options.inputAnswers.elicitationCallback);
+    registerInputAnswerResolver(manager, options.inputAnswers);
+  }
+  if (options?.inputAnswers && !options.mrtrInputCollectorForServer) {
+    const names: Record<string, string> = {};
+    for (const [serverId] of connectionEntries) {
+      const collector = options.markMrtrUnsupportedWithoutCollector
+        ? mrtrCollectorsByConnection.get(serverId)
+        : options.inputAnswers.collectorFor(serverId);
+      if (collector) manager.setMrtrInputCollector(serverId, collector);
+      const baseServerId =
+        Object.entries(connectionsByServerId).find(([, group]) =>
+          group.some((connection) => connection.key === serverId),
+        )?.[0] ?? serverId;
+      names[serverId] = serverNamesById[baseServerId] ?? baseServerId;
+    }
+    options.inputAnswers.useServerNames(names);
   }
   // ALSO synchronous, same microtask-race discipline: register each server's
   // MRTR collector before the constructor's connects run, so `buildCapabilities`
@@ -2709,12 +3350,19 @@ export async function createAuthorizedManager(
         Object.entries(connectionsByServerId).find(([, group]) =>
           group.some((connection) => connection.key === serverId),
         )?.[0] ?? serverId;
-      const collector = options.mrtrInputCollectorForServer(
-        baseServerId,
-        batch.organizationId,
-      );
+      const collector = options.markMrtrUnsupportedWithoutCollector
+        ? mrtrCollectorsByConnection.get(serverId)
+        : options.mrtrInputCollectorForServer(
+            baseServerId,
+            batch.organizationId,
+            serverId,
+          );
       if (collector) {
-        manager.setMrtrInputCollector(serverId, collector);
+        manager.setMrtrInputCollector(
+          serverId,
+          collector,
+          options.mrtrInputOptionsForServer?.(baseServerId),
+        );
       }
     }
   }
@@ -2728,26 +3376,46 @@ export async function createAuthorizedManager(
   }
   if (Object.keys(connectionsByServerId).length)
     setManagerConnections(manager, connectionsByServerId);
+  setManagerAuthorizedCredentials(manager, Object.fromEntries(Object.entries(batch.results).flatMap(([serverId, auth]) => auth.ok && auth.oauthCredentialId ? [[serverId, auth.oauthCredentialId]] : [])));
   const resourceSnapshots = new Map<string, ManagerResourceSnapshot>();
-  for (const [key] of connectionEntries) {
+  // Warm reuse needs the organization the backend verified (`admitWarmChatManager`).
+  const bindWarmAccounts = Boolean(batch.organizationId);
+  for (const [key, config] of connectionEntries) {
     const connection = connectionsByKey.get(key);
     const serverId = connection?.serverId ?? key;
     const auth = batch.results[serverId];
-    if (!auth?.ok || auth.serverConfig.updatedAt === undefined || auth.serverConfig.httpVariant === "sse") continue;
+    if (!auth?.ok || Object.hasOwn(refusedServers, serverId)) continue;
     const account = connection ? auth.oauthConnections?.find(c => c.connectionId === connection.connectionId) : undefined;
     const credentialAuthorizedAt = account ? account.credentialAuthorizedAt ?? account.authorizedAt : auth.oauthCredentialAuthorizedAt ?? null;
-    if (connection && credentialAuthorizedAt === undefined) continue;
+    if (bindWarmAccounts) bindWarmApprovalConnection(manager, key, {
+      serverId, credentialId: connection?.connectionId ?? auth.oauthCredentialId ?? undefined,
+      updatedAt: auth.serverConfig.updatedAt, authorizedAt: credentialAuthorizedAt,
+      defaultAccount: connection?.isDefault, profileId: connection?.profile?.id,
+    }, "url" in config ? config.requestInit?.headers : undefined);
+    if (auth.serverConfig.updatedAt === undefined || auth.serverConfig.httpVariant === "sse") continue;
+    if (connection && !connection.implicit && credentialAuthorizedAt === undefined) continue;
     resourceSnapshots.set(key, {serverUpdatedAt: auth.serverConfig.updatedAt, credentialAuthorizedAt: credentialAuthorizedAt ?? null, credentialId: connection?.connectionId ?? auth.oauthCredentialId ?? undefined, headersReconstructible: !!connection || reconstructibleHeaderServers.has(serverId)});
   }
   setManagerResourceSnapshots(manager, resourceSnapshots);
+  if (swarmScope) {
+    swarmMcpTrafficByManager.set(manager, swarmTraffic);
+  }
+  setManagerServerLabels(manager, serverNamesById);
   setManagerOrganization(manager, batch.organizationId);
+  registerInputAnswerConnection(manager, async (inputAnswers) => {
+    const connection = await createAuthorizedManager(
+      caller, bearerToken, projectId, serverIds, timeoutMs, oauthTokens, clientCapabilities,
+      { ...options, inputAnswers },
+    );
+    return connection.manager;
+  });
   const ownerScope = taskOwnerScope(projectId, authorizedUserId);
   if (ownerScope)
     setManagerTaskOwnerScope(manager, Object.keys(observedConfigs), ownerScope);
   return {
     manager,
     ...(options?.lazyConnect
-      ? { authorizedServerConfigs: observedConfigs, authorizedServerIdentities }
+      ? { authorizedServerConfigs: observedConfigs, authorizedServerIdentities, authorizedAccountKinds }
       : {}),
     ...(Object.keys(connectionsByServerId).length
       ? { connectionsByServerId }
@@ -2985,6 +3653,8 @@ export async function runEphemeralConnection<S extends z.ZodTypeAny, T>(
   ) => Promise<T>,
   options?: {
     timeoutMs?: number;
+    /** False forbids personal plugin placement even when the host has a Computer. */
+    pluginComputerRuntime?: boolean;
     guestUnsupportedMessage?: string;
     tolerateServerRefusals?: boolean;
     rpcLogger?: ReturnType<typeof createHostedRpcLogCollector>["rpcLogger"];
@@ -2993,6 +3663,17 @@ export async function runEphemeralConnection<S extends z.ZodTypeAny, T>(
     hostConfigForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<Record<string, unknown> | undefined>;
+    /** See `createManualHostedConnection`'s option of the same name. */
+    accountSetRefusal?: string;
+    connectionIdSetsForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<ConnectionIdSets | undefined>;
+    /** See `createManualHostedConnection`'s option of the same name. */
+    inputAnswersForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<InputAnswerResolver | undefined>;
+    /** See `createAuthorizedManager`'s option of the same name. */
+    observeFeatures?: boolean;
   },
 ): Promise<T> {
   const { manager, body, refusedServers } = await createManualHostedConnection(
@@ -3029,9 +3710,15 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   rawBody: Record<string, unknown>,
   schema: S,
   options?: {
+    runBearer?: RunBearer;
+    mockPin?: { mockServerId: string; mockVersion: number };
+    journeyBinding?: MockRunBinding;
+    journeyReferencePin?: { serverId: string; version: string };
     /** See `createAuthorizedManager`; no MCP initialization before authorization. */
     lazyConnect?: boolean;
     timeoutMs?: number;
+    /** False forbids personal plugin placement even when the host has a Computer. */
+    pluginComputerRuntime?: boolean;
     guestUnsupportedMessage?: string;
     rpcLogger?: ReturnType<typeof createHostedRpcLogCollector>["rpcLogger"];
     httpLogger?: ReturnType<typeof createHostedRpcLogCollector>["httpLogger"];
@@ -3051,7 +3738,11 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     mrtrInputCollectorForServer?: (
       serverId: string,
       organizationId?: string | null,
+      connectionId?: string,
     ) => MrtrInputCollector | undefined;
+    mrtrInputOptionsForServer?: (
+      serverId: string,
+    ) => Parameters<MCPClientManager["setMrtrInputCollector"]>[2];
     /** See `createAuthorizedManager`'s option of the same name. */
     advertiseSkillsExtension?: boolean;
     /**
@@ -3076,8 +3767,19 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     hostConfigForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<Record<string, unknown> | undefined>;
+    accountSetRefusal?: string;
+    /** The accounts each server runs with, for a launcher that has a saved choice. */
+    connectionIdSetsForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<ConnectionIdSets | undefined>;
+    /** An eval's replies to a server's questions, loaded before any server is connected. */
+    inputAnswersForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<InputAnswerResolver | undefined>;
     /** See `createAuthorizedManager`'s option of the same name. */
     tolerateServerRefusals?: boolean;
+    /** See `createAuthorizedManager`'s option of the same name. */
+    observeFeatures?: boolean;
   },
 ): Promise<{
   manager: InstanceType<typeof MCPClientManager>;
@@ -3110,12 +3812,29 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   // their original bearer back unchanged. `authorizeBatch` is unaffected
   // either way — `buildConvexAuthHeaders` branches on `authMethod`, not on
   // this value.
-  const bearerToken = await getConvexBearerForRequest(c);
+  const bearerToken = options?.runBearer
+    ? bearerNow(options.runBearer)
+    : await getConvexBearerForRequest(c);
+  // The manager can outlive an exchanged token, so its 401 refresh resolves
+  // the bearer again when it runs.
+  const refreshBearer = exchangedBearerResolver(c);
   const body = parseWithSchema(schema, rawBody);
   // Cast for internal plumbing — all web schemas include projectId + serverId(s).
   // The strongly-typed `body` is passed through to `fn` unchanged.
   const raw = body as Record<string, unknown>;
   const { serverIds, oauthTokens, serverNames } = resolveConnectionParams(raw);
+  // A request pinned to one saved account (a task) connects only that server.
+  const pinnedSets =
+    typeof raw.connectionId === "string" && typeof raw.serverId === "string"
+      ? { [raw.serverId]: [raw.connectionId] }
+      : undefined;
+  if (pinnedSets && serverIds.some((id) => !pinnedSets[id])) {
+    throw new WebRouteError(403, ErrorCode.FORBIDDEN, SAVED_ACCOUNT_UNAVAILABLE);
+  }
+  const chosenSets = pinnedSets
+    ? undefined
+    : await options?.connectionIdSetsForBody?.(rawBody);
+  const inputAnswers = await options?.inputAnswersForBody?.(rawBody);
   const timeoutMs = options?.timeoutMs ?? WEB_CALL_TIMEOUT_MS;
   const accessScope =
     raw.accessScope === "project_member" || raw.accessScope === "chat_v2"
@@ -3233,15 +3952,19 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     (runHostConfig ? hostClientCapabilities(runHostConfig) : undefined) ??
       (raw.clientCapabilities as Record<string, unknown> | undefined),
     {
+      ...(options?.mockPin && { mockPin: options.mockPin }),
+      ...(options?.journeyBinding && { journeyBinding: options.journeyBinding }),
+      ...(options?.journeyReferencePin && { journeyReferencePin: options.journeyReferencePin }),
+      pluginComputerRuntime:
+        options?.pluginComputerRuntime !== false && !!runHostConfig?.computer,
       ...(options?.lazyConnect ? { lazyConnect: true } : {}),
-      ...(typeof raw.connectionId === "string" &&
-      typeof raw.serverId === "string"
-        ? {
-            connectionIds: { [raw.serverId]: raw.connectionId },
-            onlySelectedConnections: true,
-          }
-        : {}),
+      ...(pinnedSets
+        ? { connectionIdSets: pinnedSets, accountSetRefusal: SAVED_ACCOUNT_UNAVAILABLE }
+        : chosenSets
+          ? { connectionIdSets: chosenSets, accountSetRefusal: options?.accountSetRefusal }
+          : {}),
       accessScope,
+      ...(refreshBearer ? { refreshBearer } : {}),
       scenarioId,
       accessVersion,
       ...(options?.advertiseSkillsExtension
@@ -3263,12 +3986,15 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
       // the same microtask discipline as `elicitationCallback` so `elicitation`
       // is advertised before the constructor's connects run.
       extensionRequestHandlers: options?.extensionRequestHandlers,
+      ...(inputAnswers ? { inputAnswers } : {}),
       ...(options?.mrtrInputCollectorForServer
         ? { mrtrInputCollectorForServer: options.mrtrInputCollectorForServer }
         : {}),
+      mrtrInputOptionsForServer: options?.mrtrInputOptionsForServer,
       ...(options?.tolerateServerRefusals
         ? { tolerateServerRefusals: true }
         : {}),
+      ...(options?.observeFeatures ? { observeFeatures: true } : {}),
     },
   );
 
@@ -3399,14 +4125,26 @@ export async function withEphemeralConnection<S extends z.ZodTypeAny, T>(
   options?: {
     beforeOperation?: (body: z.infer<S>) => Promise<void>;
     timeoutMs?: number;
+    /** False forbids personal plugin placement even when the host has a Computer. */
+    pluginComputerRuntime?: boolean;
     rpcLogs?: boolean;
     guestUnsupportedMessage?: string;
     /** See `createAuthorizedManager`'s option of the same name. */
     tolerateServerRefusals?: boolean;
+    /** See `createAuthorizedManager`'s option of the same name. */
+    observeFeatures?: boolean;
     /** See `createManualHostedConnection`'s option of the same name. */
     hostConfigForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<Record<string, unknown> | undefined>;
+    /** See `createManualHostedConnection`'s option of the same name. */
+    connectionIdSetsForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<ConnectionIdSets | undefined>;
+    /** See `createManualHostedConnection`'s option of the same name. */
+    inputAnswersForBody?: (
+      rawBody: Record<string, unknown>,
+    ) => Promise<InputAnswerResolver | undefined>;
     /**
      * Runs on the raw body after it is read and BEFORE it is parsed or any
      * server is connected. The hook an environment launch uses to resolve its
@@ -3462,11 +4200,15 @@ export async function withEphemeralConnection<S extends z.ZodTypeAny, T>(
       },
       {
         timeoutMs: options?.timeoutMs,
+        pluginComputerRuntime: options?.pluginComputerRuntime,
         guestUnsupportedMessage: options?.guestUnsupportedMessage,
         tolerateServerRefusals: options?.tolerateServerRefusals,
+        observeFeatures: options?.observeFeatures,
         rpcLogger: rpcCollector?.rpcLogger,
         httpLogger: rpcCollector?.httpLogger,
         hostConfigForBody: options?.hostConfigForBody,
+        connectionIdSetsForBody: options?.connectionIdSetsForBody,
+        inputAnswersForBody: options?.inputAnswersForBody,
       },
     );
 

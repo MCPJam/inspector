@@ -1,6 +1,7 @@
 import { capRequestPayloadsForPersist } from "../../utils/live-chat-trace-stream";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { ConvexHttpClient } from "convex/browser";
+import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ModelMessage } from "ai";
 import type {
   BrowserInteractionStepPayload,
@@ -14,6 +15,8 @@ import type {
 } from "@/shared/eval-trace";
 import { logger } from "../../utils/logger.js";
 import { sanitizeForConvexTransport } from "./convex-sanitize.js";
+import { webTurnEvidenceUnavailable } from "./web-turn-evidence.js";
+import { refusedVendorVideoMeta, withholdsVendorVideoMeta } from "./vendor-video-meta.js";
 import {
   toBrowserStepPayload,
   toObservationPayload,
@@ -92,6 +95,7 @@ function sliceTraceIntoTurns(args: {
   messages: ModelMessage[];
   spans: EvalTraceSpan[];
   prompts: PromptTraceSummary[];
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
 }): TurnSlice[] {
   // The set of turn indices we know about — union of spans + prompts
   // indices. Spans with undefined promptIndex go onto the LAST turn so
@@ -105,6 +109,9 @@ function sliceTraceIntoTurns(args: {
   for (const prompt of args.prompts) {
     promptIndices.add(prompt.promptIndex);
   }
+  args.traceMessagePromptIndices?.forEach((promptIndex) =>
+    promptIndices.add(promptIndex),
+  );
   if (promptIndices.size === 0) {
     promptIndices.add(0);
   }
@@ -122,9 +129,12 @@ function sliceTraceIntoTurns(args: {
   for (const message of args.messages) {
     if (message.role === "user") {
       userOrdinal += 1;
-      const candidate = sortedIndices[userOrdinal];
-      if (candidate !== undefined) currentTurn = candidate;
     }
+    const associatedTurn = args.traceMessagePromptIndices?.get(message);
+    const candidate =
+      associatedTurn ??
+      (message.role === "user" ? sortedIndices[userOrdinal] : undefined);
+    if (candidate !== undefined) currentTurn = candidate;
     const bucket = messageBuckets.get(currentTurn);
     if (bucket) bucket.push(message);
   }
@@ -180,9 +190,75 @@ type FanoutResult =
   | { persisted: true; turnsWritten: number }
   | { persisted: false; turnsWritten: number; error: Error };
 
+/**
+ * Until when this process writes eval turns without `skillsAtTurn`. A backend
+ * whose validator predates the field rejects the whole write, so the turn is
+ * written again without it, and later writes leave it off for a while rather
+ * than pay that refusal on every iteration.
+ */
+let skillsAtTurnRefusedUntil = 0;
+let discoveryAtTurnRefusedUntil = 0;
+let recordedEvidenceRefusedUntil = 0;
+const OPTIONAL_TRACE_FIELD_RETRY_MS = 10 * 60_000;
+
+async function appendEvalTurnTrace(
+  convexClient: ConvexHttpClient,
+  payload: { turn: Record<string, unknown> } & Record<string, unknown>,
+): Promise<{ skipped?: boolean } | undefined> {
+  const write = (body: typeof payload) =>
+    convexClient.action(
+      "testSuites:appendEvalTurnTrace" as any,
+      body,
+    ) as Promise<{ skipped?: boolean } | undefined>;
+  for (;;) {
+    try {
+      return await write(payload);
+    } catch (error) {
+      if (refusedVendorVideoMeta(payload.videoMeta, error)) {
+        // The video still lands; only what it says about itself is lost.
+        logger.warn("[evals] the backend does not take a web client video's meta yet; saving the video without it");
+        const { videoMeta: _refused, ...older } = payload;
+        payload = { ...older, turn: payload.turn };
+        continue;
+      }
+      if ("recordedEvidence" in payload.turn && /extra field `?recordedEvidence/.test(String(error))) {
+        // The judge then grades the reply without knowing a capture is missing.
+        recordedEvidenceRefusedUntil = Date.now() + OPTIONAL_TRACE_FIELD_RETRY_MS;
+        logger.warn("[evals] the backend does not take a turn's recorded evidence yet; writing turns without it");
+        const { recordedEvidence: _refused, ...turn } = payload.turn;
+        payload = { ...payload, turn };
+        continue;
+      }
+      if ("discoveryAtTurn" in payload.turn && /extra field `?discoveryAtTurn/.test(String(error))) {
+        discoveryAtTurnRefusedUntil = Date.now() + OPTIONAL_TRACE_FIELD_RETRY_MS;
+        const { discoveryAtTurn: _refused, ...turn } = payload.turn;
+        payload = { ...payload, turn };
+        continue;
+      }
+      if (
+        !("skillsAtTurn" in payload.turn) ||
+        !/extra field `?skillsAtTurn/.test(String(error))
+      ) {
+        throw error;
+      }
+      skillsAtTurnRefusedUntil = Date.now() + OPTIONAL_TRACE_FIELD_RETRY_MS;
+      logger.info(
+        "[evals] the backend does not take eval skill records yet; writing turns without them",
+      );
+      const { skillsAtTurn: _refused, ...turn } = payload.turn;
+      payload = { ...payload, turn };
+    }
+  }
+}
+
+/** Whose model spend an eval session was (`chatSessions.modelSource`). */
+export type EvalTraceModelSource =
+  "mcpjam" | "byok" | "local_byok" | "external-account";
+
 export async function persistEvalTraceFanout(args: {
   convexClient: ConvexHttpClient;
   iterationId: string;
+  attemptId?: string;
   /** Used as `chatSessions.displayLabel`. */
   displayLabel?: string;
   /** Real iteration start (ms epoch) — surfaces in `chatSessions.startedAt`.
@@ -192,10 +268,25 @@ export async function persistEvalTraceFanout(args: {
   iterationStartedAt?: number;
   modelId?: string;
   /** Maps to `chatSessions.modelSource`. Defaults to 'mcpjam'. */
-  modelSource?: "mcpjam" | "byok" | "local_byok";
+  modelSource?: EvalTraceModelSource;
   messages: ModelMessage[];
   spans: EvalTraceSpan[] | undefined;
+  traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
+  capturedSpanPromptIndices?: ReadonlyMap<EvalTraceSpan, number>;
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
+  /**
+   * Each harness turn's MCP route, by promptIndex. Sent with its own turn, and
+   * only when that turn has one: a turn without a record keeps the payload
+   * shape an older backend's validator accepts.
+   */
+  harnessMcpByPromptIndex?: ReadonlyMap<number, HarnessMcpAtTurn>;
+  discoveryAtTurn?: { engineVersion: string; runUnloadedToolCalls?: boolean };
+  /**
+   * The skills the iteration's turns ran with, sent with every turn: an eval
+   * iteration's skills do not change between its turns. Absent when the run
+   * froze no skills.
+   */
+  skillsAtTurn?: Array<Record<string, unknown>>;
   prompts: PromptTraceSummary[] | undefined;
   /**
    * Eval widget snapshots captured via `captureMcpAppWidgetSnapshots`.
@@ -235,10 +326,15 @@ export async function persistEvalTraceFanout(args: {
   /** What that recording says about itself. Rides the same last-turn call. */
   videoMeta?: EvalTraceVideoMeta;
 }): Promise<FanoutResult> {
+  const persistedSpans = (args.spans ?? []).map((span) => {
+    const promptIndex = args.capturedSpanPromptIndices?.get(span);
+    return typeof promptIndex === "number" ? { ...span, promptIndex } : span;
+  });
   const turns = sliceTraceIntoTurns({
     messages: args.messages,
-    spans: args.spans ?? [],
+    spans: persistedSpans,
     prompts: args.prompts ?? [],
+    traceMessagePromptIndices: args.traceMessagePromptIndices,
   });
 
   // Bucket the (already-serialized) browser artifacts by promptIndex so each
@@ -294,10 +390,15 @@ export async function persistEvalTraceFanout(args: {
       // wire shape of non-Computer-Use evals is unchanged.
       const obsForThisTurn = obsByPromptIndex.get(turn.promptIndex) ?? [];
       const stepsForThisTurn = stepsByPromptIndex.get(turn.promptIndex) ?? [];
-      const result = (await args.convexClient.action(
-        "testSuites:appendEvalTurnTrace" as any,
+      const unavailable = webTurnEvidenceUnavailable(stepsForThisTurn);
+      const harnessMcpAtTurn = args.harnessMcpByPromptIndex?.get(
+        turn.promptIndex,
+      );
+      const result = await appendEvalTurnTrace(
+        args.convexClient,
         {
           iterationId: args.iterationId,
+          ...(args.attemptId ? { attemptId: args.attemptId } : {}),
           modelId,
           modelSource,
           ...(args.displayLabel ? { displayLabel: args.displayLabel } : {}),
@@ -317,7 +418,9 @@ export async function persistEvalTraceFanout(args: {
                 // Only WITH the blob: metadata describing a video nothing
                 // uploaded would render a duration and an fps under an empty
                 // player, asserting a recording that is not there.
-                ...(args.videoMeta ? { videoMeta: args.videoMeta } : {}),
+                ...(args.videoMeta && !withholdsVendorVideoMeta(args.videoMeta)
+                  ? { videoMeta: args.videoMeta }
+                  : {}),
               }
             : {}),
           turn: {
@@ -347,9 +450,19 @@ export async function persistEvalTraceFanout(args: {
             ...(stepsForThisTurn.length
               ? { browserInteractionSteps: stepsForThisTurn }
               : {}),
+            ...(harnessMcpAtTurn ? { harnessMcpAtTurn } : {}),
+            ...(args.discoveryAtTurn && Date.now() >= discoveryAtTurnRefusedUntil
+              ? { discoveryAtTurn: args.discoveryAtTurn }
+              : {}),
+            ...(args.skillsAtTurn && Date.now() >= skillsAtTurnRefusedUntil
+              ? { skillsAtTurn: args.skillsAtTurn }
+              : {}),
+            ...(unavailable.length && Date.now() >= recordedEvidenceRefusedUntil
+              ? { recordedEvidence: { recordedContext: { unavailable } } }
+              : {}),
           },
         },
-      )) as { skipped?: boolean } | undefined;
+      );
       // If the backend reports `skipped: true`, the flag flipped off
       // between our cache check and the per-turn call. Bail out so the
       // caller can decide whether to fall back to the W1 single-call path.
@@ -385,12 +498,17 @@ export async function persistEvalTraceFanout(args: {
 export async function lockEvalSessionAfterUpdate(args: {
   convexClient: ConvexHttpClient;
   iterationId: string;
+  attemptId?: string;
   reason: "eval_completed" | "eval_failed" | "eval_cancelled";
 }): Promise<void> {
   try {
     await args.convexClient.action(
       "testSuites:lockEvalSession" as any,
-      { iterationId: args.iterationId, reason: args.reason },
+      {
+        iterationId: args.iterationId,
+        ...(args.attemptId ? { attemptId: args.attemptId } : {}),
+        reason: args.reason,
+      },
     );
   } catch (error) {
     logger.warn(

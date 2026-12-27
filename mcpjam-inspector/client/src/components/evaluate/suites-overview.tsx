@@ -10,8 +10,10 @@ import { useMemo, useState, type MouseEvent } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { AlertTriangle, Loader2, Play, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
-import { resolveHostLogoByName } from "@/lib/host-logo";
+import { buildEvaluatePath } from "@/lib/app-navigation";
+import { resolveHostLogo } from "@/lib/host-logo";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { cn } from "@/lib/utils";
 import { useConvexAuth } from "convex/react";
@@ -32,11 +34,13 @@ import type {
 } from "../evals/types";
 
 interface SuitesOverviewProps {
+  projectId?: string | null;
   environments?: readonly Pick<
     ProjectEnvironmentView,
     "environmentId" | "hostId" | "modelId"
   >[];
   hostNamesById?: ReadonlyMap<string, string>;
+  hostStylesById?: ReadonlyMap<string, string | null | undefined>;
   hostModelsById?: ReadonlyMap<string, string>;
   overview: EvalSuiteOverviewEntry[];
   onSelectSuite: (id: string) => void;
@@ -67,7 +71,7 @@ const ACTION_COL = "flex w-40 shrink-0 items-center justify-end gap-1";
 export function ConnectedSuitesOverview({
   projectId,
   ...props
-}: SuitesOverviewProps & { projectId?: string | null }) {
+}: SuitesOverviewProps) {
   const { isAuthenticated } = useConvexAuth();
   const environments = useProjectEnvironments(projectId ?? null, {
     includeAdhoc: true,
@@ -80,8 +84,12 @@ export function ConnectedSuitesOverview({
   return (
     <SuitesOverview
       {...props}
+      projectId={projectId}
       environments={environments}
       hostNamesById={new Map(hosts.map((host) => [host.hostId, host.name]))}
+      hostStylesById={
+        new Map(hosts.map((host) => [host.hostId, host.hostStyle]))
+      }
       hostModelsById={new Map(hosts.map((host) => [host.hostId, host.modelId]))}
     />
   );
@@ -112,8 +120,10 @@ export function SuitesOverview(props: SuitesOverviewProps) {
 }
 
 function OverviewBody({
+  projectId,
   environments = [],
   hostNamesById = new Map(),
+  hostStylesById = new Map(),
   hostModelsById = new Map(),
   overview,
   onSelectSuite,
@@ -147,17 +157,20 @@ function OverviewBody({
       // A host id is not a name. Until `useHostList` resolves, an unnamed id
       // is UNKNOWN, not a label — printing the raw id put opaque Convex ids in
       // the column and, worse, in the filter's option list.
+      const hostStyles = new Map<string, string | null | undefined>();
       const clients = [
         ...new Set(
           ids
-            .map(
-              (id) =>
+            .map((id) => {
+              const name =
                 hostNamesById.get(id)?.trim() ||
                 suite.hostAttachments
                   ?.find((host) => host.namedHostId === id)
                   ?.hostName?.trim() ||
-                null,
-            )
+                null;
+              if (name) hostStyles.set(name, hostStylesById.get(id));
+              return name;
+            })
             .filter((name): name is string => Boolean(name)),
         ),
       ];
@@ -177,7 +190,7 @@ function OverviewBody({
             : [suite.defaultConfig?.modelId || null],
         ),
       ];
-      return [suite._id, { clients, models }] as const;
+      return [suite._id, { clients, hostStyles, models }] as const;
     });
     return new Map(entries);
   }, [overview, environments, hostNamesById, hostModelsById]);
@@ -335,6 +348,7 @@ function OverviewBody({
                 </span>
                 <ClientCell
                   names={clientsForSuite(entry.suite)}
+                  hostStyles={resolved.get(entry.suite._id)?.hostStyles}
                   themeMode={themeMode}
                   className="flex"
                 />
@@ -360,6 +374,17 @@ function OverviewBody({
                   onCancelRun={onCancelRun}
                   rerunningSuiteId={rerunningSuiteId}
                   cancellingRunId={cancellingRunId}
+                />
+                <ProjectLinkRowActions
+                  target={{
+                    projectId: entry.suite.projectId ?? projectId,
+                    resourceType: "eval suite",
+                    resourceName: entry.suite.name || "Untitled suite",
+                    path: buildEvaluatePath({
+                      type: "suite-overview",
+                      suiteId: entry.suite._id,
+                    }),
+                  }}
                 />
                 {onDelete && (canDeleteSuite?.(entry.suite) ?? true) ? (
                   <RowDeleteControl
@@ -458,7 +483,7 @@ function RowRunControl({
       className="h-7 gap-1.5 px-2.5"
       data-testid="evals-suites-overview-run"
       aria-label={
-        hasServers ? `Setup Run ${suiteTitle}` : "No servers configured"
+        hasServers ? `Run ${suiteTitle}` : "No servers configured"
       }
       title={hasServers ? undefined : "No servers configured"}
       disabled={!hasServers}
@@ -468,7 +493,7 @@ function RowRunControl({
       }}
     >
       <Play className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      Setup Run
+      Run
     </Button>
   );
 }
@@ -510,10 +535,12 @@ function RowDeleteControl({
 
 function ClientCell({
   names,
+  hostStyles,
   themeMode,
   className,
 }: {
   names: string[];
+  hostStyles?: ReadonlyMap<string, string | null | undefined>;
   themeMode: "light" | "dark";
   className?: string;
 }) {
@@ -535,7 +562,10 @@ function ClientCell({
             className="inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/50 bg-background ring-1 ring-background"
           >
             <img
-              src={resolveHostLogoByName(name, themeMode)}
+              src={resolveHostLogo(
+                { name, hostStyle: hostStyles?.get(name) },
+                themeMode,
+              )}
               alt=""
               className="size-3.5 object-contain"
             />

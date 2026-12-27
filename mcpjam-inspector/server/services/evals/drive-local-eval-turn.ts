@@ -1,4 +1,5 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
+import { bindEvalModelToolApprovals } from "./model-tool-approvals";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { cloneTraceValue } from "../../utils/live-chat-trace-stream";
 import { buildResolvedModelRequestPayload } from "../../utils/model-request-payload";
@@ -7,7 +8,14 @@ import {
   type LiveChatTraceRequestPayloadEntry,
 } from "@/shared/live-chat-trace";
 import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
-import type { ModelMessage, Tool as AiTool, ToolChoice, ToolSet } from "ai";
+import {
+  NoOutputGeneratedError,
+  type LanguageModel,
+  type ModelMessage,
+  type Tool as AiTool,
+  type ToolChoice,
+  type ToolSet,
+} from "ai";
 import type { ProviderOptions } from "@ai-sdk/provider-utils";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import {
@@ -23,12 +31,23 @@ import type { EvalToolChoice } from "@/shared/tool-choice";
 import { logger } from "../../utils/logger.js";
 import { withDeadline } from "../../utils/run-supervisor/deadline.js";
 import {
-  runDirectChatTurn,
-  type RunDirectChatTurnHandle,
-} from "../../utils/direct-chat-turn.js";
-import type { createLlmModel } from "../../utils/chat-helpers.js";
+  runUnifiedAssistantTurn,
+  type UnifiedTurnResult,
+} from "../../utils/turn-execution.js";
+import { describeTurnResult } from "../../utils/turn-result.js";
+import { createDirectCallPricer } from "../../utils/call-cost/direct-call-pricer.js";
+import {
+  withCallCosts,
+  type TurnModelCall,
+} from "../../utils/call-cost/local-usage-cost.js";
+import type { ModelCallCostEvidence } from "@mcpjam/sdk";
 import type { PrepareChatV2Result } from "../../utils/chat-v2-orchestration.js";
-import { buildPinnedTurnAccounting, runPinnedTurn } from "./pinned-turn.js";
+import {
+  buildPinnedTurnAccounting,
+  pinnedTraceMessages,
+  runPinnedTurn,
+  type PinnedCallEvidence,
+} from "./pinned-turn.js";
 import type { PinnedTurnSsePayload } from "./pinned-turn-sse.js";
 import { EVAL_WIDGET_MODEL_CONTEXT } from "../../config.js";
 import { withWidgetContextSystemPrompt } from "./widget-interaction-context.js";
@@ -37,15 +56,20 @@ import {
   patchAiSdkRecordedSpansMessageRangesFromSteps,
 } from "./eval-trace-capture.js";
 import type { ToolPolicyGate } from "./tool-policy-gate.js";
-import { consumeFullStreamAsEvalEvents } from "./stream-adapter.js";
+import {
+  translateFullStreamPart,
+  type FullStreamAdapterContext,
+} from "./stream-adapter.js";
 import type { BrowserSessionContext } from "../browser-session-context.js";
 import { addUsageTotals, type UsageTotals } from "./types.js";
 import {
   providerCallEvidenceOf,
   type InfraFailureEvidence,
 } from "../../utils/infra-failure-evidence.js";
+import type { ToolTraceContextPlan } from "../trace-context/tool-trace-context.js";
 
 export type LocalEvalTurnAcc = {
+  pinnedTrace?: Map<ModelMessage, ModelMessage[]>;
   conversationMessages: ModelMessage[];
   capturedSpans: EvalTraceSpan[];
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
@@ -105,12 +129,13 @@ export function modelLayerForErrorSpan(
 }
 
 export type LocalEvalTurnOutcome =
-  | { kind: "completed" }
+  // `pinnedCall`: a pinned turn's own result, for the assertions that grade it.
+  | { kind: "completed"; pinnedCall?: PinnedCallEvidence }
   | { kind: "cancelled" }
-  | { kind: "failed"; timeout: TimeoutMetadata };
+  | { kind: "failed"; timeout?: TimeoutMetadata };
 
 export type LocalEvalTurnSinks = {
-  emit?: Parameters<typeof consumeFullStreamAsEvalEvents>[1]["emit"];
+  emit?: FullStreamAdapterContext["emit"];
   getStepIndex?: () => number;
   // PR2 — streaming SSE hooks. No-op on the batch path (which passes none), so
   // batch persisted output is unchanged. The streaming runner builds the rich
@@ -161,6 +186,8 @@ export type LocalModelCallSettled = {
   code?: string;
   /** This turn's token usage, with the reasoning / cached-input breakdown. */
   usage?: UsageTotals;
+  /** Each provider request of the turn, written back one row per call. */
+  calls?: TurnModelCall[];
   finishReason?: string;
   /** The model id the provider reported serving, when it reported one. */
   upstreamModel?: string;
@@ -168,6 +195,7 @@ export type LocalModelCallSettled = {
 };
 
 export type DriveLocalEvalTurnParams = {
+  expectedQuestions?: number;
   promptIndex: number;
   promptTurn: PromptTurn;
   acc: LocalEvalTurnAcc;
@@ -178,7 +206,7 @@ export type DriveLocalEvalTurnParams = {
     pinned: NonNullable<PromptTurn["pinnedToolCall"]>
   ) => string | undefined;
   prepared: PrepareChatV2Result | null;
-  llmModel: ReturnType<typeof createLlmModel> | null;
+  llmModel: LanguageModel | null;
   test: {
     model: string;
     provider: string;
@@ -186,6 +214,8 @@ export type DriveLocalEvalTurnParams = {
   runStartedAt: number;
   runIndex: number;
   iterationId: string | undefined;
+  /** Send `traceparent` on the iteration's MCP tool calls. */
+  toolTraceContext?: ToolTraceContextPlan;
   suiteId: string | undefined;
   runId: string | null;
   testCaseId: string | undefined;
@@ -196,6 +226,7 @@ export type DriveLocalEvalTurnParams = {
    * iteration's own clock still bounds the sum of them.
    */
   turnTimeoutMs: number;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
   /**
    * The run's frozen `turnRetries`, handed to the AI SDK as its own
    * transient-failure retry budget for this turn's model call.
@@ -211,14 +242,17 @@ export type DriveLocalEvalTurnParams = {
    * How this turn's model call ended, once it has: `ok`, `error` (with a
    * machine code), or `aborted` (cancelled, not by the turn clock). Fired
    * once per model turn, never for a pinned turn. The runner uses it for the
-   * local-runtime usage writeback and its execution record.
+   * local-runtime usage writeback and its execution record, and the per-call
+   * prices that writeback returns go on this turn's llm spans.
    */
-  onModelCallSettled?: (event: LocalModelCallSettled) => void;
+  onModelCallSettled?: (
+    event: LocalModelCallSettled
+  ) => Promise<Record<string, ModelCallCostEvidence> | undefined> | void;
   /** Re-admit the effective toolset and transcript before a local org call. */
   beforeModelCall?: (workload: {
     tools: ToolSet;
     messages: ModelMessage[];
-  }) => Promise<ReturnType<typeof createLlmModel>>;
+  }) => Promise<LanguageModel>;
   toolPolicyGate?: ToolPolicyGate | null;
   extractToolCalls: (params: {
     steps?: ReadonlyArray<any>;
@@ -226,55 +260,6 @@ export type DriveLocalEvalTurnParams = {
   }) => ToolCall[];
   sinks?: LocalEvalTurnSinks;
 };
-
-async function consumeDirectChatTurnViaFullStream(
-  handle: RunDirectChatTurnHandle,
-  sinks: LocalEvalTurnSinks | undefined,
-  onStreamError: (error: unknown) => void
-) {
-  try {
-    const maybeFullStream = handle.result.fullStream;
-    if (
-      maybeFullStream &&
-      typeof maybeFullStream === "object" &&
-      Symbol.asyncIterator in maybeFullStream
-    ) {
-      await consumeFullStreamAsEvalEvents(maybeFullStream, {
-        emit: sinks?.emit ?? (() => {}),
-        getStepIndex: sinks?.getStepIndex ?? (() => 0),
-        onError: onStreamError,
-      });
-    } else {
-      await handle.result.consumeStream();
-    }
-    const response = await handle.result.response;
-    // Every step's messages. In AI SDK 7 `response` is the final step's, so
-    // `response.messages` would drop the earlier tool calls and results.
-    const responseMessages = await handle.result.responseMessages;
-    const steps = await handle.result.steps;
-    const totalUsage = await handle.result.totalUsage;
-    const finishReason = await handle.result.finishReason;
-    const messages = Array.isArray(responseMessages)
-      ? (responseMessages as ModelMessage[])
-      : [];
-    const upstreamModel =
-      typeof (response as { modelId?: unknown } | undefined)?.modelId ===
-      "string"
-        ? (response as { modelId: string }).modelId
-        : undefined;
-    return {
-      messages,
-      steps,
-      totalUsage,
-      finishReason,
-      upstreamModel,
-      spans: handle.traceContext.recordedSpans,
-      aborted: handle.isAborted(),
-    };
-  } finally {
-    handle.cleanup();
-  }
-}
 
 export async function driveLocalEvalTurn(
   params: DriveLocalEvalTurnParams
@@ -317,12 +302,21 @@ export async function driveLocalEvalTurn(
       browser,
       promptIndex,
       toolPolicyGate,
+      expectedQuestions: params.expectedQuestions,
+      toolCallTimeoutForServer: params.toolCallTimeoutForServer,
     });
     const accounting = buildPinnedTurnAccounting(pinned, pinnedResult);
     acc.conversationMessages.push(
       accounting.userMessage,
       accounting.assistantMessage
     );
+    if (acc.pinnedTrace && pinnedResult.toolCall && pinnedResult.toolCallId) {
+      const { toolCall, toolCallId } = pinnedResult;
+      acc.pinnedTrace.set(
+        accounting.assistantMessage,
+        pinnedTraceMessages(toolCall, toolCallId, pinnedResult)
+      );
+    }
     appendToolCallsForPrompt(
       acc.toolsCalledByPrompt,
       promptIndex,
@@ -333,7 +327,7 @@ export async function driveLocalEvalTurn(
     acc.pinnedToolErrors.push(...accounting.toolErrors);
     if (accounting.iterationError && !acc.iterationError) {
       acc.iterationError = accounting.iterationError;
-      acc.pinnedSetupFailure = true;
+      acc.pinnedSetupFailure = pinnedResult.setupFailure === true;
     }
     sinks?.onPinnedTurn?.({
       prompt: accounting.prompt,
@@ -355,7 +349,7 @@ export async function driveLocalEvalTurn(
         ? { iterationError: pinnedResult.iterationError }
         : {}),
     });
-    return { kind: "completed" };
+    return { kind: "completed", pinnedCall: accounting.evidence };
   }
 
   if (!llmModel || !prepared) {
@@ -382,13 +376,22 @@ export async function driveLocalEvalTurn(
 
   const promptInputLength = acc.activePromptInputMessages.length;
   const mergedTools = {
-    ...prepared.allTools,
+    ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, toolPolicyGate),
   } as ToolSet;
   const toolsForTurn = toolPolicyGate
     ? toolPolicyGate.wrap(mergedTools)
     : mergedTools;
+  // This driver always runs MCPJam's own engine, which reads only the prompt.
+  // A case whose host names a harness was prepared for that harness, so its
+  // prompt leaves the server instructions out: add them here.
+  const enginePrompt = [
+    prepared.enhancedSystemPrompt ?? "",
+    prepared.serverInstructionsInPrompt ? "" : prepared.serverInstructions,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const admittedModel = await params.beforeModelCall?.({
     tools: toolsForTurn,
     messages: acc.activePromptInputMessages,
@@ -399,24 +402,52 @@ export async function driveLocalEvalTurn(
   // call holds the iteration until the ITERATION's budget expires — the whole
   // remaining allowance spent on a turn that was never coming back.
   const turnDeadline = withDeadline(abortSignal, turnTimeoutMs, "turn");
-  const handle = runDirectChatTurn({
-    llmModel: admittedModel ?? llmModel,
-    modelId: test.model,
-    messageHistory: appendPluginModelContext(
+  // The stream's own `error` part: the typed provider answer, kept even when
+  // the result promises then reject with a generic "no output" error.
+  let streamError: unknown;
+  const streamCtx: FullStreamAdapterContext = {
+    emit: sinks?.emit ?? (() => {}),
+    getStepIndex: sinks?.getStepIndex ?? (() => 0),
+    onError: (error) => {
+      streamError = error;
+    },
+  };
+  const pendingTurn = runUnifiedAssistantTurn({
+    // No `provider`: local eval spans carry none.
+    runtime: {
+      kind: "direct",
+      llmModel: admittedModel ?? llmModel,
+      modelId: test.model,
+      toolNameProvider: test.provider,
+      ...(providerOptions ? { providerOptions } : {}),
+      // A personal key is priced here. A local org call is not: the org's
+      // rates live in the backend, which prices it on usage writeback.
+      ...(params.beforeModelCall
+        ? {}
+        : {
+            priceStepCall: createDirectCallPricer({
+              providerKey: test.provider,
+              modelId: test.model,
+            }),
+          }),
+    },
+    streamSink: "none",
+    messages: appendPluginModelContext(
       acc.activePromptInputMessages,
       appContext
     ),
     traceStartedAt: runStartedAt,
+    toolTraceContext: params.toolTraceContext,
     // PR2 (flagged): append recorded model-visible widget interactions as a
     // per-turn system-prompt addendum so the model reasons over them — reusing
     // the same server-side mechanism Playground uses for ui/update-model-context
     // (system prompt only: no transcript/matcher/persistence impact).
     systemPrompt: EVAL_WIDGET_MODEL_CONTEXT
       ? withWidgetContextSystemPrompt(
-          prepared.enhancedSystemPrompt ?? "",
+          enginePrompt,
           browser.browserInteractionSteps
         )
-      : prepared.enhancedSystemPrompt ?? "",
+      : enginePrompt,
     ...(prepared.resolvedTemperature == null
       ? {}
       : { temperature: prepared.resolvedTemperature }),
@@ -431,7 +462,6 @@ export async function driveLocalEvalTurn(
     // above, so the turn deadline still bounds the whole sequence rather than
     // each attempt.
     maxRetries: turnRetries,
-    ...(providerOptions ? { providerOptions } : {}),
     ...(toolChoice
       ? { toolChoice: toolChoice as ToolChoice<Record<string, AiTool>> }
       : {}),
@@ -444,61 +474,55 @@ export async function driveLocalEvalTurn(
       recordInputs: false,
       recordOutputs: false,
     },
-    traceEvents: {
-      onRequestPayload: (request) => {
-        (acc.requestPayloads ??= []).push({
-          turnId: request.turnId,
-          promptIndex,
-          stepIndex: request.stepIndex,
-          payload: cloneTraceValue(buildResolvedModelRequestPayload(request)),
-        });
-      },
-      onStepSnapshot: ({ traceHistory, traceTurn }) => {
-        acc.activeCompletedStepCount += 1;
-        acc.activePartialResponseMessages = traceHistory.slice(
-          promptInputLength
-        ) as ModelMessage[];
-        sinks?.onStepSnapshot?.({
-          stepIndex: acc.activeCompletedStepCount - 1,
-          messages: [
-            ...acc.activePromptInputMessages,
-            ...acc.activePartialResponseMessages,
-          ],
-          spans: [...acc.capturedSpans, ...traceTurn.turnSpans],
-          usage: {
-            inputTokens:
-              accumulatedUsageBeforeTurn.inputTokens +
-              (traceTurn.turnUsage?.inputTokens ?? 0),
-            outputTokens:
-              accumulatedUsageBeforeTurn.outputTokens +
-              (traceTurn.turnUsage?.outputTokens ?? 0),
-            totalTokens:
-              accumulatedUsageBeforeTurn.totalTokens +
-              (traceTurn.turnUsage?.totalTokens ?? 0),
-          },
-        });
-      },
-      onToolResultChunk: (chunk) => browser.handleDirectToolResultChunk(chunk),
+    onRequestPayload: (request) => {
+      (acc.requestPayloads ??= []).push({
+        turnId: request.turnId,
+        promptIndex,
+        stepIndex: request.stepIndex,
+        payload: cloneTraceValue(buildResolvedModelRequestPayload(request)),
+      });
     },
+    onStepSnapshot: ({ traceHistory, traceTurn }) => {
+      acc.activeCompletedStepCount += 1;
+      acc.activePartialResponseMessages = traceHistory.slice(
+        promptInputLength
+      ) as ModelMessage[];
+      sinks?.onStepSnapshot?.({
+        stepIndex: acc.activeCompletedStepCount - 1,
+        messages: [
+          ...acc.activePromptInputMessages,
+          ...acc.activePartialResponseMessages,
+        ],
+        spans: [...acc.capturedSpans, ...traceTurn.turnSpans],
+        usage: {
+          inputTokens:
+            accumulatedUsageBeforeTurn.inputTokens +
+            (traceTurn.turnUsage?.inputTokens ?? 0),
+          outputTokens:
+            accumulatedUsageBeforeTurn.outputTokens +
+            (traceTurn.turnUsage?.outputTokens ?? 0),
+          totalTokens:
+            accumulatedUsageBeforeTurn.totalTokens +
+            (traceTurn.turnUsage?.totalTokens ?? 0),
+        },
+      });
+    },
+    onToolResultChunk: (chunk) => browser.handleDirectToolResultChunk(chunk),
+    // Before the stream is consumed, so the runner's catch path can finalize
+    // this turn's spans after a throw.
+    onTraceContext: (traceContext) => {
+      acc.activeTraceCtx = traceContext;
+    },
+    onStreamPart: (part) => translateFullStreamPart(part, streamCtx),
   });
-  acc.activeTraceCtx = handle.traceContext;
 
   // Disposed through the promise rather than after it, so a throw out of the
   // stream does not leave the clock armed. The two readers below still work:
   // `firedClock` and `elapsedMs` close over their own state, and `dispose`
   // only stops the timer.
-  let headless: Awaited<ReturnType<typeof consumeDirectChatTurnViaFullStream>>;
-  // The stream's own `error` part: the typed provider answer, kept even when
-  // the result promises then reject with a generic "no output" error.
-  let streamError: unknown;
+  let turn: UnifiedTurnResult;
   try {
-    headless = await consumeDirectChatTurnViaFullStream(
-      handle,
-      sinks,
-      (error) => {
-        streamError = error;
-      }
-    ).finally(() => turnDeadline.dispose());
+    turn = await pendingTurn.finally(() => turnDeadline.dispose());
   } catch (error) {
     onModelCallSettled?.({
       outcome: localIsAborted() ? "aborted" : "error",
@@ -508,31 +532,69 @@ export async function driveLocalEvalTurn(
     // Typed evidence only (an AI SDK call error); the runner's catch reads it.
     acc.stepErrorEvidence =
       providerCallEvidenceOf(error) ?? providerCallEvidenceOf(streamError);
+    // The SDK's "no output" error carries no cause and names neither provider
+    // nor status. The runner records and reports whatever is thrown here, so
+    // throw the provider's own error from the stream's `error` part instead.
+    if (
+      NoOutputGeneratedError.isInstance(error) &&
+      streamError instanceof Error
+    ) {
+      throw streamError;
+    }
     throw error;
   }
+  // Set by `onTraceContext` before the stream was consumed.
+  if (!acc.activeTraceCtx) throw new Error("eval: local turn lost its trace");
+  const traceCtx = acc.activeTraceCtx;
   const turnTimedOut = turnDeadline.firedClock() === "turn";
   const turnElapsedMs = turnDeadline.elapsedMs();
   // How the model call ended, reported once (see `onModelCallSettled`).
-  const turnUsage = headless.totalUsage
-    ? (liveChatTraceUsageFromAiSdk(headless.totalUsage) ?? {})
+  const turnUsage = turn.direct?.totalUsage
+    ? (liveChatTraceUsageFromAiSdk(turn.direct.totalUsage) ?? {})
     : undefined;
-  const settle = (outcome: "ok" | "error" | "aborted", code?: string) =>
-    onModelCallSettled?.({
+  // A local org call's price comes back from the writeback, and goes on its
+  // step's llm span before this turn's spans are captured.
+  const settle = async (outcome: "ok" | "error" | "aborted", code?: string) => {
+    const costs = onModelCallSettled?.({
       outcome,
       ...(code ? { code } : {}),
       ...(turnUsage ? { usage: turnUsage } : {}),
-      ...(typeof headless.finishReason === "string"
-        ? { finishReason: headless.finishReason }
+      ...(turn.modelCalls ? { calls: turn.modelCalls } : {}),
+      ...(typeof turn.finishReason === "string"
+        ? { finishReason: turn.finishReason }
         : {}),
-      ...(headless.upstreamModel
-        ? { upstreamModel: headless.upstreamModel }
+      ...(turn.direct?.upstreamModel
+        ? { upstreamModel: turn.direct.upstreamModel }
         : {}),
       at: Date.now(),
     });
+    if (!costs || !turn.modelCalls) return;
+    const spans = traceCtx.recordedSpans;
+    spans.splice(
+      0,
+      spans.length,
+      ...(await withCallCosts(spans, turn.modelCalls, costs))
+    );
+  };
+
+  const promptResponseMessages =
+    turn.newMessages.length > 0
+      ? turn.newMessages
+      : acc.activePartialResponseMessages;
+  const recordPromptEvidence = (
+    toolCalls = params.extractToolCalls({ steps: turn.direct?.steps, messages: promptResponseMessages })
+  ) => {
+    appendToolCallsForPrompt(acc.toolsCalledByPrompt, promptIndex, toolCalls);
+    acc.assistantMessageByPrompt[promptIndex] = extractFinalAssistantMessage(promptResponseMessages);
+    acc.toolErrorsByPrompt[promptIndex] = extractToolErrors({
+      spans: traceCtx.recordedSpans,
+      messages: promptResponseMessages as Array<{ role: string; content: unknown }>,
+    });
+  };
 
   // Checked BEFORE the cancellation branch below, and that order is the whole
   // point: the turn clock aborts the same composed signal a user cancel does,
-  // so `headless.aborted` cannot tell them apart. `firedClock()` reports only
+  // so `turn.aborted` cannot tell them apart. `firedClock()` reports only
   // THIS handle's own clock, which is exactly the discriminator.
   //
   // A turn that ran out of clock is a FAILED turn, not a cancelled iteration.
@@ -542,17 +604,13 @@ export async function driveLocalEvalTurn(
   // iteration away and report nothing, which is how a budget cut ends up
   // looking like a run that never happened.
   if (turnTimedOut) {
-    const partial =
-      headless.messages.length > 0
-        ? headless.messages
-        : acc.activePartialResponseMessages;
     acc.timeout = {
       clock: "turn",
       budgetMs: turnTimeoutMs,
       elapsedMs: turnElapsedMs,
     };
     acc.iterationError = `Turn exceeded its ${turnTimeoutMs}ms budget (elapsed ${turnElapsedMs}ms)`;
-    settle("error", "turn_timeout");
+    await settle("error", "turn_timeout");
     // The provider held the connection open past the bound. No other layer
     // reaches this branch.
     acc.stepErrorSource = "model";
@@ -563,18 +621,8 @@ export async function driveLocalEvalTurn(
     // Whatever completed before the bound tripped is kept: a timed-out turn
     // still made tool calls worth seeing, and dropping them would leave a
     // trace that says only "nothing happened".
-    appendToolCallsForPrompt(
-      acc.toolsCalledByPrompt,
-      promptIndex,
-      params.extractToolCalls({ steps: headless.steps, messages: partial })
-    );
-    acc.assistantMessageByPrompt[promptIndex] =
-      extractFinalAssistantMessage(partial);
-    acc.toolErrorsByPrompt[promptIndex] = extractToolErrors({
-      spans: acc.activeTraceCtx.recordedSpans,
-      messages: partial as Array<{ role: string; content: unknown }>,
-    });
-    acc.conversationMessages = [...acc.activePromptInputMessages, ...partial];
+    recordPromptEvidence();
+    acc.conversationMessages = [...acc.activePromptInputMessages, ...promptResponseMessages];
     sinks?.onTurnFailure?.({
       messages: acc.conversationMessages,
       spans: acc.capturedSpans,
@@ -587,34 +635,50 @@ export async function driveLocalEvalTurn(
     return { kind: "failed", timeout: acc.timeout };
   }
 
-  if (headless.aborted || localIsAborted()) {
-    settle("aborted");
+  if (turn.aborted || localIsAborted()) {
+    await settle("aborted");
     logger.debug(
       "[evals] local-BYOK iteration aborted mid-turn; skipping record"
     );
     return { kind: "cancelled" };
   }
 
-  const promptResponseMessages =
-    headless.messages.length > 0
-      ? headless.messages
-      : acc.activePartialResponseMessages;
-
   if (acc.activeTraceCtx.recordedSpans.length > 0) {
     patchAiSdkRecordedSpansMessageRangesFromSteps(
       acc.activeTraceCtx.recordedSpans,
       acc.activePromptInputMessages.length,
-      headless.steps,
+      turn.direct?.steps,
       promptIndex
     );
   }
 
   addUsageTotals(acc.accumulatedUsage, turnUsage);
 
+  if (turn.turnResult && turn.turnResult.state !== "finished") {
+    acc.iterationError = describeTurnResult(turn.turnResult);
+    await settle("error", "turn_not_finished");
+    recordPromptEvidence();
+    acc.capturedSpans.push(...acc.activeTraceCtx.recordedSpans);
+    acc.conversationMessages = [
+      ...acc.activePromptInputMessages,
+      ...promptResponseMessages,
+    ];
+    sinks?.onTurnFailure?.({
+      messages: acc.conversationMessages,
+      spans: acc.capturedSpans,
+      usage: acc.accumulatedUsage,
+      ...(acc.activeCompletedStepCount > 0
+        ? { stepIndex: acc.activeCompletedStepCount - 1 }
+        : {}),
+      iterationError: acc.iterationError,
+    });
+    return { kind: "failed" };
+  }
+
   if (promptResponseMessages.length === 0) {
     acc.iterationError =
       "Stream returned no content (local-BYOK driver failed)";
-    settle("error", "empty_response");
+    await settle("error", "empty_response");
     // The model stream itself returned nothing. Unambiguously the model-call
     // layer — there is no other layer this branch can be reached from.
     acc.stepErrorSource = "model";
@@ -624,17 +688,7 @@ export async function driveLocalEvalTurn(
       "[evals] streamText returned no new messages this turn; treating as cycle failure"
     );
     acc.capturedSpans.push(...acc.activeTraceCtx.recordedSpans);
-    appendToolCallsForPrompt(acc.toolsCalledByPrompt, promptIndex, []);
-    acc.assistantMessageByPrompt[promptIndex] = extractFinalAssistantMessage(
-      promptResponseMessages
-    );
-    acc.toolErrorsByPrompt[promptIndex] = extractToolErrors({
-      spans: acc.activeTraceCtx.recordedSpans,
-      messages: promptResponseMessages as Array<{
-        role: string;
-        content: unknown;
-      }>,
-    });
+    recordPromptEvidence([]);
     sinks?.onTurnFailure?.({
       messages: acc.activePromptInputMessages,
       spans: acc.capturedSpans,
@@ -655,7 +709,7 @@ export async function driveLocalEvalTurn(
   );
   if (stepErrorSpan) {
     acc.iterationError = `Local-BYOK step failed mid-turn: ${stepErrorSpan.name}`;
-    settle("error", "provider_error");
+    await settle("error", "provider_error");
     acc.stepErrorSource = modelLayerForErrorSpan(stepErrorSpan);
     // The stream's typed error, when the failed span is the MODEL's: a
     // connection or discovery span says nothing about the provider.
@@ -666,24 +720,7 @@ export async function driveLocalEvalTurn(
       `[evals] streamText recorded non-tool error span; treating as cycle failure (span=${stepErrorSpan.name} category=${stepErrorSpan.category})`
     );
     acc.capturedSpans.push(...acc.activeTraceCtx.recordedSpans);
-    appendToolCallsForPrompt(
-      acc.toolsCalledByPrompt,
-      promptIndex,
-      params.extractToolCalls({
-        steps: headless.steps,
-        messages: promptResponseMessages,
-      })
-    );
-    acc.assistantMessageByPrompt[promptIndex] = extractFinalAssistantMessage(
-      promptResponseMessages
-    );
-    acc.toolErrorsByPrompt[promptIndex] = extractToolErrors({
-      spans: acc.activeTraceCtx.recordedSpans,
-      messages: promptResponseMessages as Array<{
-        role: string;
-        content: unknown;
-      }>,
-    });
+    recordPromptEvidence();
     acc.conversationMessages = [
       ...acc.activePromptInputMessages,
       ...promptResponseMessages,
@@ -700,26 +737,16 @@ export async function driveLocalEvalTurn(
     return { kind: "completed" };
   }
 
-  settle("ok");
-  const promptToolsCalled = params.extractToolCalls({
-    steps: headless.steps,
-    messages: promptResponseMessages,
-  });
-  appendToolCallsForPrompt(
-    acc.toolsCalledByPrompt,
-    promptIndex,
-    promptToolsCalled
-  );
-  acc.assistantMessageByPrompt[promptIndex] = extractFinalAssistantMessage(
-    promptResponseMessages
-  );
-  acc.toolErrorsByPrompt[promptIndex] = extractToolErrors({
-    spans: acc.activeTraceCtx.recordedSpans,
-    messages: promptResponseMessages as Array<{
-      role: string;
-      content: unknown;
-    }>,
-  });
+  await settle("ok");
+  // Settling can wait for the usage writeback; a cancel in that window still
+  // cancels the iteration rather than recording the turn.
+  if (localIsAborted()) {
+    logger.debug(
+      "[evals] local-BYOK iteration aborted while settling; skipping record"
+    );
+    return { kind: "cancelled" };
+  }
+  recordPromptEvidence();
   acc.capturedSpans.push(...acc.activeTraceCtx.recordedSpans);
   acc.conversationMessages = [
     ...acc.activePromptInputMessages,
@@ -737,4 +764,15 @@ export async function driveLocalEvalTurn(
   acc.activeCompletedStepCount = 0;
 
   return { kind: "completed" };
+}
+
+// Expand only for persistence. Grading and subsequent turns keep their original text.
+export function localTraceMessages(
+  acc: LocalEvalTurnAcc,
+  messages = acc.conversationMessages,
+): ModelMessage[] {
+  const trace = acc.pinnedTrace;
+  return trace
+    ? messages.flatMap((message) => trace.get(message) ?? [message])
+    : messages;
 }

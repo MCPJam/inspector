@@ -1,4 +1,10 @@
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
+import { useAppNavigate } from "@/lib/app-navigation";
 import { useSettingsDraft } from "../settings/SettingsDraftProvider";
 import {
   MemberSearch,
@@ -6,7 +12,6 @@ import {
   matchesMember,
 } from "../settings/MemberSearch";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
 import { track } from "@/lib/analytics";
 import {
   Dialog,
@@ -76,7 +81,6 @@ import {
 import { resolveProjectIcon } from "@/components/project/ProjectEmojiPicker";
 import type { Project, ProjectVisibility } from "@/state/app-types";
 import type { User } from "@workos-inc/authkit-react";
-import { useAppNavigate } from "@/lib/app-navigation";
 
 interface ShareProjectDialogProps {
   embedded?: boolean;
@@ -273,8 +277,6 @@ export function ShareProjectDialog({
   });
 
   // Billing gate for member invites
-  const billingUiFlag = useFeatureFlagEnabled("billing-entitlements-ui");
-  const billingUiEnabled = billingUiFlag === true;
   const {
     billingStatus,
     organizationPremiumness,
@@ -283,14 +285,11 @@ export function ShareProjectDialog({
     isLoadingOrganizationPremiumness,
   } = useOrganizationBilling(selectedProject.organizationId ?? null);
   const memberInviteGate = resolveBillingGateState({
-    billingUiEnabled,
     organizationId: selectedProject.organizationId ?? null,
     billingStatus,
     premiumness: organizationPremiumness,
     gate: BILLING_GATES.memberInvites,
-    isLoading:
-      billingUiEnabled &&
-      (isLoadingBilling || isLoadingOrganizationPremiumness),
+    isLoading: isLoadingBilling || isLoadingOrganizationPremiumness,
   });
   const memberUpsellTeaser = getBillingUpsellTeaser({
     planCatalog,
@@ -692,12 +691,22 @@ export function ShareProjectDialog({
                     size="sm"
                     className="mt-1"
                     onClick={() => {
-                      if (selectedProject.organizationId) {
-                        appNavigate(
-                          `/organizations/${selectedProject.organizationId}/billing`,
+                      const organizationId = selectedProject.organizationId;
+                      if (!organizationId) return;
+                      const tier = upgradeTierFor(memberInviteGate.upgradePlan);
+                      if (tier) {
+                        openUpgradePage(
+                          buildUpgradeHref({
+                            tier,
+                            source: "member_invite",
+                            organizationId,
+                            returnTo: window.location.pathname,
+                          }),
                         );
-                        onClose();
+                      } else {
+                        appNavigate(`/organizations/${organizationId}/billing`);
                       }
+                      onClose();
                     }}
                   >
                     {memberUpsellCtaLabel}
