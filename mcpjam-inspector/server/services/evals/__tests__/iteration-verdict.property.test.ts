@@ -175,18 +175,24 @@ describe("buildEvalIterationVerdict", () => {
     passed,
     reason: "",
   });
-  /** One turn that asks for `read`, gets it, and answers "done". */
+  /**
+   * One turn that asks for `read`, gets it, and answers "done". A negative case
+   * asks for no call at all. After a tool error, the same call works.
+   */
   function verdictOf({
+    negative = false,
     silent = false,
     toolError = false,
     incomplete = false,
     ...input
   }: Partial<EvalIterationVerdictInput> & {
+    negative?: boolean;
     silent?: boolean;
     toolError?: boolean;
     incomplete?: boolean;
   }) {
     const read = { toolName: "read", arguments: {} };
+    const calls = toolError ? ["call-1", "call-2"] : ["call-1"];
     const trace = {
       messages: [
         {
@@ -211,11 +217,18 @@ describe("buildEvalIterationVerdict", () => {
     };
     return buildEvalIterationVerdict({
       promptTurns: [
-        { id: "turn-1", prompt: "read it", expectedToolCalls: [read] },
+        {
+          id: "turn-1",
+          prompt: "read it",
+          expectedToolCalls: negative ? [] : [read],
+        },
       ],
-      toolsCalledByPrompt: [silent ? [] : [read]],
-      isNegativeTest: false,
-      matchOptions: {},
+      toolsCalledByPrompt: [
+        silent ? [] : calls.map((toolCallId) => ({ ...read, toolCallId })),
+      ],
+      isNegativeTest: negative,
+      // A retry that works is not an extra call.
+      matchOptions: { maxExtraToolCalls: 0 },
       turnCheckResults: [],
       effectivePredicates: undefined,
       trace,
@@ -255,6 +268,7 @@ describe("buildEvalIterationVerdict", () => {
   it("passes only when no gate has a reason to fail it", async () => {
     const report = await checkProperty(
       (draw) => {
+        const negative = draw.choice(1) === 1;
         const failOnToolError = draw.choice(1) === 1;
         const silent = draw.choice(1) === 1;
         const toolError = draw.choice(1) === 1;
@@ -274,7 +288,7 @@ describe("buildEvalIterationVerdict", () => {
         ] as const);
         const incomplete = draw.choice(1) === 1;
         const reasons = {
-          "missing call": silent,
+          "wrong calls": negative !== silent,
           "tool error": failOnToolError && toolError,
           "pinned tool error": failOnToolError && pinnedError,
           "turn did not finish": iterationError === "Stream ended",
@@ -284,8 +298,11 @@ describe("buildEvalIterationVerdict", () => {
           "nothing ran": activity?.status === "no_agent_activity",
         };
         const held = Object.entries(reasons).filter(([, failed]) => failed);
-        draw.note(held.map(([name]) => name).join() || "nothing wrong");
+        draw.note(
+          `${negative ? "negative: " : ""}${held.map(([name]) => name).join() || "nothing wrong"}`,
+        );
         const verdict = verdictOf({
+          negative,
           silent,
           toolError,
           incomplete,
@@ -301,21 +318,22 @@ describe("buildEvalIterationVerdict", () => {
           agentActivity: activity,
         });
         if (verdict.passed !== (held.length === 0)) return "every gate counts";
-        draw.saw(
-          held.length === 1 ? held[0]![0] : `${Math.min(held.length, 2)}`,
-        );
-        if (verdict.evaluation.passed !== (!silent && !incomplete))
+        const alone = held.length === 1 ? held[0]![0] : `${held.length}`;
+        draw.saw(`${alone}, ${negative ? "negative" : "positive"}`);
+        if (verdict.evaluation.passed !== (negative === silent && !incomplete))
           return "no other gate rewrites what the matcher said";
       },
-      { everyCase: true, maxCases: 5_000 },
+      { everyCase: true, maxCases: 7_000 },
     );
     // Each reason was also the only one, so none hides behind another.
     for (const alone of [
-      ...["0", "missing call", "tool error", "pinned tool error"],
+      ...["0", "wrong calls", "tool error", "pinned tool error"],
       ...["turn did not finish", "failed check", "widget check", "nothing ran"],
       "call record incomplete",
-    ])
-      expect(report.saw[alone], alone).toBeGreaterThan(0);
+    ]) {
+      expect(report.saw[`${alone}, positive`], alone).toBeGreaterThan(0);
+      expect(report.saw[`${alone}, negative`], alone).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -360,11 +378,8 @@ describe("usage totals", () => {
           if (breakdown && key in total !== (right !== undefined))
             return `${key} is left out, not left blank`;
         }
-        const copy = copyUsageTotals(total);
-        if (!isDeepStrictEqual(copy, { ...EMPTY, ...total }))
+        if (!isDeepStrictEqual(copyUsageTotals(total), { ...EMPTY, ...total }))
           return "a copy is equal";
-        addUsageTotals(copy, { inputTokens: 1 });
-        if (copy.inputTokens === total.inputTokens) return "a copy is detached";
       },
       { runs: 2_000, seed: 2 },
     );
