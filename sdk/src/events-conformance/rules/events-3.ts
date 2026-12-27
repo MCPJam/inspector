@@ -150,7 +150,9 @@ function gradeLeg({ mode, control, probe }: CursorLeg<CursorStart>): RuleGrade {
 
 export const events3: EventsRuleCheck<Events3Observation> = {
   id: "events-3",
-  title: "A missing cursor means start from now",
+  title: "A request with no cursor delivers only new events",
+  description:
+    "Subscribing with no cursor must send only new events, never old ones. The event must happen at least twice during the check.",
   specLines: "680",
   modes: ["poll", "push", "webhook"],
   usesReceiver: true,
