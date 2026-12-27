@@ -132,6 +132,10 @@ import {
   resolveConnectFailureNormalized,
 } from "@/lib/connect-outcome-telemetry";
 import {
+  projectScopedDispatch,
+  useOpenProjectRef,
+} from "@/state/project-scoped-dispatch";
+import {
   FIRST_RUN_OAUTH_CANCELLED_EVENT,
   getFirstRunOAuthReturnServerName,
 } from "@/lib/first-run-oauth-return";
@@ -1008,11 +1012,30 @@ export function useServerState({
   requestSignIn,
   logger,
 }: UseServerStateParams) {
+  const localProjectId = appState.activeProjectId;
+  const localProjectIdRef = useRef(localProjectId);
+  localProjectIdRef.current = localProjectId;
+  const isOpenProjectKnown =
+    !isAuthLoading &&
+    (!isAuthenticated ||
+      (!isLoadingProjects && effectiveActiveProjectId !== "none"));
+  const openProjectRef = useOpenProjectRef(
+    isOpenProjectKnown ? effectiveActiveProjectId : null,
+  );
+  const openProject = openProjectRef.current;
   // Every connect outcome below is a CONNECT_SUCCESS / CONNECT_FAILURE
   // dispatch; wrapping once records each attempt's end without touching them.
   const dispatch = useMemo(
-    () => connectOutcomeTracker.wrapDispatch(rawDispatch),
-    [rawDispatch],
+    () =>
+      connectOutcomeTracker.wrapDispatch(
+        projectScopedDispatch(
+          rawDispatch,
+          openProject,
+          openProjectRef,
+          localProjectIdRef,
+        ),
+      ),
+    [rawDispatch, openProject, openProjectRef],
   );
   const callbackLocation = useCurrentLocationParts();
   // Every pending callback page has the same URL, so the callback effect keys
@@ -5817,14 +5840,23 @@ export function useServerState({
   const handleDisconnect = useCallback(
     async (
       serverName: string,
-      options?: { notifyOtherTabs?: boolean; signIn?: SignInClaim },
+      options?: {
+        notifyOtherTabs?: boolean;
+        signIn?: SignInClaim;
+        /** The user already left the project, so a failure has no server to show on. */
+        projectClosed?: boolean;
+      },
     ) => {
       cancelSignIn(signInServer(serverName), { keep: options?.signIn });
       checkWasConnectedRef.current.delete(serverName);
       const queuedScope = tryResolveProjectServer(serverName);
       if (queuedScope)
         serverCheckQueue.cancelServer(queuedScope.projectId, serverName);
-      nextOpToken(serverName);
+      const token = nextOpToken(serverName);
+      const showFailure = (error: string | undefined) => {
+        if (options?.projectClosed || isStaleOp(serverName, token)) return;
+        dispatch({ type: "DISCONNECT", name: serverName, error });
+      };
       if (options?.notifyOtherTabs) publishDisconnect(serverName);
       // The op token bump makes an in-flight Auto connect return without
       // clearing its marker; clear it here so the next connect re-prompts.
@@ -5833,24 +5865,15 @@ export function useServerState({
       dispatch({ type: "DISCONNECT", name: serverName });
       try {
         const result = await deleteServer(serverName);
-        if (!result.success) {
-          dispatch({
-            type: "DISCONNECT",
-            name: serverName,
-            error: result.error,
-          });
-        }
+        if (!result.success) showFailure(result.error);
       } catch (error) {
-        dispatch({
-          type: "DISCONNECT",
-          name: serverName,
-          error: error instanceof Error ? error.message : "Unknown error",
-        });
+        showFailure(error instanceof Error ? error.message : "Unknown error");
       }
     },
     [
       clearAutoOAuthEscalation,
       dispatch,
+      isStaleOp,
       logger,
       nextOpToken,
       publishDisconnect,
@@ -5899,10 +5922,19 @@ export function useServerState({
   const removeServerFromStateAndCloud = useCallback(
     async (serverName: string) => {
       cleanupServerLocalArtifacts(serverName);
-      dispatch({ type: "REMOVE_SERVER", name: serverName });
+      dispatch({
+        type: "REMOVE_SERVER",
+        name: serverName,
+        projectId: localProjectId,
+      });
       await removeServerFromConvex(serverName);
     },
-    [cleanupServerLocalArtifacts, dispatch, removeServerFromConvex],
+    [
+      cleanupServerLocalArtifacts,
+      dispatch,
+      localProjectId,
+      removeServerFromConvex,
+    ],
   );
 
   const handleRemoveServer = useCallback(
@@ -5920,7 +5952,11 @@ export function useServerState({
       await handleDisconnect(serverName);
       if (options?.removeFromCloud === false) {
         cleanupServerLocalArtifacts(serverName);
-        dispatch({ type: "REMOVE_SERVER", name: serverName });
+        dispatch({
+          type: "REMOVE_SERVER",
+          name: serverName,
+          projectId: localProjectId,
+        });
       } else {
         await removeServerFromStateAndCloud(serverName);
       }
@@ -5931,6 +5967,7 @@ export function useServerState({
       getOpToken,
       cleanupServerLocalArtifacts,
       dispatch,
+      localProjectId,
       removeServerFromStateAndCloud,
       signInServer,
     ],
@@ -7433,14 +7470,18 @@ export function useServerState({
     }
   }, [logger, dispatch, fetchAndStoreInitInfo]);
 
+  const syncAgentStatusRef = useRef(syncAgentStatus);
+  syncAgentStatusRef.current = syncAgentStatus;
+  // Once at startup, not again when the project changes: what is running then
+  // belongs to the project the user left.
   useEffect(() => {
     if (isLoading) return;
-    void syncAgentStatus().catch((error) => {
+    void syncAgentStatusRef.current().catch((error) => {
       logger.debug("Startup server status sync failed", {
         error: error instanceof Error ? error.message : "Unknown error",
       });
     });
-  }, [isLoading, logger, syncAgentStatus]);
+  }, [isLoading, logger]);
 
   const setSelectedServer = useCallback(
     (serverName: string) => {
