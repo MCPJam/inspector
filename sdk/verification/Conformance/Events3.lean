@@ -13,12 +13,17 @@ What `null` means, line 678:
 > Passing `cursor: null` in any mode means "start from now". [...] No
 > historical events are replayed.
 
+And line 676: replay is optional per event type, and a type without it answers
+with `cursor: null`. Such a type has no old events a missing `cursor` could
+bring back.
+
 **The check.** Once at least one event exists, it sends each call the event
 type offers twice: with `cursor: null` (the control) and with no `cursor` (the
 probe, `EventsCursorProbe.lean`), and reads where each one started.
 
 **What is proved here.** A mode is judged only when its control started from
-now (`leg_failed_iff`, `leg_passed_iff`); one mode that treats the two requests
+now (`leg_failed_iff`, `leg_passed_iff`), and the rule does not apply to one
+with no replay (`leg_not_applicable_iff`); one mode that treats the two requests
 differently fails the server, whatever the other modes did (`failed_iff`); and
 an old event is never read as "now" (`old_event_is_not_now`).
 -/
@@ -49,6 +54,8 @@ inductive Start where
   /-- A JSON-RPC error, twice, while the control kept working. -/
   | refused
   | unclear
+  /-- Accepted with no cursor in the answer, so the event type has no replay. -/
+  | noReplay
   deriving DecidableEq, Repr
 
 def Start.wire : Start → String
@@ -56,6 +63,7 @@ def Start.wire : Start → String
   | .replayed => "replayed"
   | .refused => "refused"
   | .unclear => "unclear"
+  | .noReplay => "no-replay"
 
 /-- Where a call started, from the first events it delivered. A poll from now
 returns no events at all (line 283). A stream or a webhook goes on to deliver
@@ -85,6 +93,7 @@ def gradeLeg (leg : Leg Start) : Verdict :=
   | .now, .now => .passed
   | .now, .replayed => .failed
   | .now, .refused => .failed
+  | .noReplay, _ => .notApplicable
   | _, _ => .couldNotRun
 
 def grade (legs : List (Leg Start)) : Verdict :=
@@ -98,6 +107,11 @@ theorem leg_passed_iff (leg : Leg Start) :
 theorem leg_failed_iff (leg : Leg Start) :
     gradeLeg leg = .failed ↔
       leg.control = .now ∧ (leg.probe = .replayed ∨ leg.probe = .refused) := by
+  rcases leg with ⟨mode, control, probe⟩
+  cases control <;> cases probe <;> simp [gradeLeg]
+
+theorem leg_not_applicable_iff (leg : Leg Start) :
+    gradeLeg leg = .notApplicable ↔ leg.control = .noReplay := by
   rcases leg with ⟨mode, control, probe⟩
   cases control <;> cases probe <;> simp [gradeLeg]
 
@@ -135,7 +149,15 @@ def fixtures : List Fixture := [
     expected := .couldNotRun },
   { id := "control-from-now-probe-unclear", legs := [⟨.push, .now, .unclear⟩],
     expected := .couldNotRun },
-  { id := "no-mode-could-be-tried", legs := [], expected := .couldNotRun }
+  { id := "no-mode-could-be-tried", legs := [], expected := .couldNotRun },
+  { id := "no-mode-has-replay",
+    legs := [⟨.poll, .noReplay, .unclear⟩, ⟨.push, .noReplay, .unclear⟩,
+      ⟨.webhook, .noReplay, .unclear⟩],
+    expected := .notApplicable },
+  { id := "no-replay-and-no-cursor-is-refused", legs := [⟨.poll, .noReplay, .refused⟩],
+    expected := .notApplicable },
+  { id := "poll-has-no-replay-stream-starts-from-now",
+    legs := [⟨.poll, .noReplay, .unclear⟩, ⟨.push, .now, .now⟩], expected := .passed }
 ]
 
 /-- Change any `expected` above and this proof fails. -/
@@ -143,7 +165,8 @@ theorem expectations_follow_from_rule : ∀ f ∈ fixtures, f.expected = grade f
   decide
 
 theorem every_verdict_exercised :
-    ∀ v ∈ [Verdict.passed, .failed, .couldNotRun], ∃ f ∈ fixtures, f.expected = v := by
+    ∀ v ∈ [Verdict.passed, .failed, .couldNotRun, .notApplicable],
+      ∃ f ∈ fixtures, f.expected = v := by
   decide
 
 structure StartFixture where
@@ -189,7 +212,7 @@ def StartFixture.json (f : StartFixture) : String :=
 def table : RuleTable :=
   { file := "events-3.json",
     json := tableJson "events-3"
-      (sources ++ [eventsSpec "678" "ae7d93ea25a5261df5ea430fbe30f377f39e31bf844793f24d98118f5592c06f", eventsSpec "283" "d5ca784521feb49b6a77e1aa42a838b1801c3760923f2f6883ccc1daf2931566"])
+      (sources ++ [eventsSpec "678" "ae7d93ea25a5261df5ea430fbe30f377f39e31bf844793f24d98118f5592c06f", eventsSpec "283" "d5ca784521feb49b6a77e1aa42a838b1801c3760923f2f6883ccc1daf2931566", eventsSpec "676" "ce14290777c3ccf3a76203c5976f5da2b569b24cce2b28c05c5483ac63ee95d7"])
       [probesField, ("starts", jsonArray 2 (startFixtures.map StartFixture.json))]
       (fixtures.map fun f => legsRow Start.wire f.id f.legs f.expected) }
 

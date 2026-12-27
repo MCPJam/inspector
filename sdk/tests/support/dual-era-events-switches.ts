@@ -22,6 +22,7 @@
  *   ?eventsReplay=capped-silent         the same, but a poll says
  *                                       `truncated: false` and a stream leaves
  *                                       `truncated` out
+ *   ?eventsReplay=none                  no replay: every cursor sent is null
  *
  * Each URL has its own events, subscriptions and timers. A key may appear
  * once; a second copy, an unknown key or an unknown value is refused with
@@ -36,7 +37,7 @@ export const FIXTURE_SWITCHES = {
   eventsSchema: ["add-field", "add-field-terminate"],
   eventsStream: ["no-heartbeat", "comment-heartbeat"],
   eventsCursor: ["absent-replays", "absent-rejected"],
-  eventsReplay: ["capped", "capped-silent"],
+  eventsReplay: ["capped", "capped-silent", "none"],
 } as const;
 
 export type FixtureSwitchKey = keyof typeof FIXTURE_SWITCHES;
