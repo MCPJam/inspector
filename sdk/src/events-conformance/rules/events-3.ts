@@ -26,8 +26,12 @@ import {
   type RuleGrade,
 } from "./types.js";
 
-/** Where a call started delivering from. */
-export type CursorStart = "now" | "replayed" | "refused" | "unclear";
+/**
+ * Where a call started delivering from. With "no-replay" the event type has no
+ * old events to start from, so there is nothing to compare.
+ */
+export type CursorStart =
+  "now" | "replayed" | "refused" | "unclear" | "no-replay";
 
 /** An event a call delivered, next to the ones seen before the call. */
 export type SeenKind = "known" | "older" | "fresh";
@@ -69,6 +73,7 @@ async function seenBefore(ctx: RuleContext): Promise<SeenEvent[]> {
   }
   if (ctx.modes.some((mode) => mode !== "webhook")) return [];
   const subscription = await subscribeFromNow(ctx);
+  if (!subscription.replay) return [];
   await ctx.trigger();
   return eventsWhen(ctx, subscription, (events) => events.length > 0);
 }
@@ -104,6 +109,12 @@ async function readStart(
 
 function gradeLeg({ mode, control, probe }: CursorLeg<CursorStart>): RuleGrade {
   const method = METHOD_OF[mode];
+  if (control === "no-replay") {
+    return {
+      verdict: "not-applicable",
+      message: `${method} gives no cursor, so this event type has no replay`,
+    };
+  }
   if (control !== "now") {
     return {
       verdict: "could-not-run",
@@ -114,7 +125,7 @@ function gradeLeg({ mode, control, probe }: CursorLeg<CursorStart>): RuleGrade {
       }[control],
     };
   }
-  if (probe === "unclear") {
+  if (probe === "unclear" || probe === "no-replay") {
     return {
       verdict: "could-not-run",
       message: `${method} with no cursor showed no event that tells where it started`,
@@ -143,14 +154,25 @@ export const events3: EventsRuleCheck<Events3Observation> = {
   async observe(ctx) {
     const modes = comparableModes(ctx);
     const before = await seenBefore(ctx);
-    if (before.length === 0) {
-      throw new RuleCouldNotRun(
-        "no event arrived to tell a replay from a fresh start"
-      );
-    }
     const legs: Events3Observation["legs"] = [];
     for (const mode of modes) {
       const { control, probe } = await compareCursor(ctx, mode);
+      if (control.reply === "accepted") {
+        if (!control.replay) {
+          const refused = probe.reply === "refused";
+          legs.push({
+            mode,
+            control: "no-replay",
+            probe: refused ? "refused" : "unclear",
+          });
+          continue;
+        }
+        if (before.length === 0) {
+          throw new RuleCouldNotRun(
+            "no event arrived to tell a replay from a fresh start"
+          );
+        }
+      }
       if (mode !== "poll" && probe.reply === "accepted") await ctx.trigger();
       const [first, second] = await Promise.all([
         readStart(ctx, mode, control, before),
