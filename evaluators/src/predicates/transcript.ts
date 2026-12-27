@@ -8,6 +8,7 @@
  * `traceIndicatesToolExecutionFailure` gate.
  */
 
+import { clipText } from "../clip-text.js";
 import { extractToolErrors } from "../eval-tool-execution.js";
 import type { EvalTraceInput } from "../eval-reporting-types.js";
 import type {
@@ -196,7 +197,7 @@ function capResultText(result: TranscriptToolResult): TranscriptToolResult {
   }
   return {
     ...result,
-    text: result.text.slice(0, MAX_TOOL_RESULT_TEXT_CHARS),
+    text: clipText(result.text, MAX_TOOL_RESULT_TEXT_CHARS),
     truncated: true,
   };
 }

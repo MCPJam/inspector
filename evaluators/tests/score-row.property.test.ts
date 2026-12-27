@@ -248,8 +248,7 @@ describe("a score row", () => {
     expect(errorScoreResult(definition, thrown).error).toBe(said);
   });
 
-  // Known failure: the cut counts UTF-16 units, so it can keep half an emoji.
-  it.fails("never cuts a character in half", async () => {
+  it("never cuts a character in half", async () => {
     await checkProperty(
       (draw) => {
         const definition = resolveScoreDefinition(JUDGE);
@@ -259,7 +258,7 @@ describe("a score row", () => {
         if (error.length > MAX_ERROR_LENGTH) return "too long";
         if (/\p{Surrogate}/u.test(error)) return "half a character";
       },
-      { everyCase: true, maxCases: 4 },
+      { everyCase: true, maxCases: 5 },
     );
   });
 });

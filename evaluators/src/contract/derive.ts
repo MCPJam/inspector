@@ -31,6 +31,7 @@ import {
   type ScoreResult,
   type ScorerRole,
 } from "./types.js";
+import { clipText } from "../clip-text.js";
 import { isRequiredRole } from "../predicates/policy.js";
 
 /**
@@ -200,7 +201,7 @@ export function scorePassed(value: number, passThreshold: number): boolean {
 
 function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
-  return `${text.slice(0, max - 1)}…`;
+  return `${clipText(text, max - 1)}…`;
 }
 
 function truncateEvidence(

@@ -25,6 +25,7 @@ import {
  * valid CI gate.
  */
 
+import { clipText } from "../clip-text.js";
 import { argMatch } from "./argMatcher.js";
 import { judgeClientDecisions } from "./client-decisions.js";
 import { checkRole } from "./policy.js";
@@ -99,7 +100,9 @@ function redact(value: unknown, depth = 0): unknown {
 
 /** Cap a string, marking how much was dropped. */
 function truncate(s: string, max: number): string {
-  return s.length <= max ? s : `${s.slice(0, max)}…(+${s.length - max} chars)`;
+  if (s.length <= max) return s;
+  const clipped = clipText(s, max);
+  return `${clipped}…(+${s.length - clipped.length} chars)`;
 }
 
 /**
