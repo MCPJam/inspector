@@ -121,6 +121,12 @@ const buildProjectServerProjection = (
   ...(server.oauthFlowProfile
     ? { oauthFlowProfile: server.oauthFlowProfile }
     : {}),
+  ...(server.oauthProtocolMode === undefined
+    ? {}
+    : { oauthProtocolMode: server.oauthProtocolMode }),
+  ...(server.publishedPluginId === undefined
+    ? {}
+    : { publishedPluginId: server.publishedPluginId }),
 });
 
 const redactionFlagsFromConfig = (
