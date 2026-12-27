@@ -181,6 +181,28 @@ Admin API (header `x-events-inbox-admin-token: EVENTS_INBOX_ADMIN_TOKEN`, used o
 | `GET  …/state` | → slot state, counts, recent rejections |
 | `POST /admin/i/{inboxId}/append` | see above |
 | `POST /admin/i/{inboxId}/viewer-epoch` | → `{epoch}` (bumps: revokes every viewer token) |
+| `POST …/conformance-probe` | see below |
+| `GET  …/conformance-observations` | → `{observations, redirectHits, rejections, probe?}` |
+
+**Wrong answers for conformance runs.** Some Events checks need a callback URL that answers with an error or a redirect. Only a slot allocated with `conformance: true` takes a probe. For any other slot the Worker answers `409 not_a_conformance_slot` and saves nothing.
+
+```ts
+// POST …/conformance-probe. An unknown field or value gets 400.
+{ refuseChallenge?: boolean, redirect?: boolean }   // the two older switches, or:
+{ answerEvents?: Answer & { scope: "first-attempt" | "first-event" | "every-event" },
+  answerChallenge?: Answer,
+  trap?: true }                                     // count the visits to `trapUrl`
+type Answer = { status: 410 | 413 | 500 | 503 | 302 | 307, headers?: Record<string, string>, body?: unknown }
+// response 200
+{ refuseChallenge, redirect, answerEvents?, answerChallenge?, trapUrl?, endsAt? }
+// `probe` of the GET: the same, with
+{ ended: boolean, tooManyPosts: boolean }
+```
+
+- `headers` holds `x-…` markers, and for `302` and `307` a `location` that must be the slot's own `trapUrl`. There is no status text.
+- The reply repeats what is stored. A Worker that is too old answers `200` without it, so the inspector compares the reply, and `probe` on each read, with what it asked. A check whose answer is missing says "could not run".
+- `observations` has one entry for each POST to such a slot, with the status that was sent, also when its signature is wrong. The first 500 are kept, and `tooManyPosts` says there were more.
+- A wrong answer ends with `remove`, or 15 minutes after the first probe call. From then on the URL answers `410` to everything, and `ended` is `true`.
 
 ## C6. Jobs and the event-job executor
 
