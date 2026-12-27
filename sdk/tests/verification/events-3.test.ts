@@ -13,7 +13,7 @@ import {
 } from "./events-rule-table.js";
 import { loadFixtureTable } from "./lean-table.js";
 
-const Start = z.enum(["now", "replayed", "refused", "unclear"]);
+const Start = z.enum(["now", "replayed", "refused", "unclear", "no-replay"]);
 
 replayRuleTable(events3, leanCursorLegs(Start));
 

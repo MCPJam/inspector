@@ -22,6 +22,7 @@
  *   ?eventsReplay=capped-silent         the same, but a poll says
  *                                       `truncated: false` and a stream leaves
  *                                       `truncated` out
+ *   ?eventsReplay=none                  no replay: every cursor sent is null
  *
  * The subscribe request. All but the first two need a signed-in caller, so
  * they go with `eventsCaller=trusted`:
@@ -75,7 +76,7 @@ export const FIXTURE_SWITCHES = {
   eventsSchema: ["add-field", "add-field-terminate"],
   eventsStream: ["no-heartbeat", "comment-heartbeat"],
   eventsCursor: ["absent-replays", "absent-rejected"],
-  eventsReplay: ["capped", "capped-silent"],
+  eventsReplay: ["capped", "capped-silent", "none"],
   eventsSubscribe: [
     "forbidden-32600",
     "open-unsubscribe",
