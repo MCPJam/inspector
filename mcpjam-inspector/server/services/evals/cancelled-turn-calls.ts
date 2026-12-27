@@ -5,6 +5,13 @@ import type {
   MCPJamToolCallEvent,
   MCPJamToolResultEvent,
 } from "../../utils/mcpjam-stream-handler.js";
+import type { DirectFullStreamPart } from "../../utils/direct-chat-turn-full-stream.js";
+import { scrubCaseSecrets } from "./input-answers.js";
+
+type TurnCall = Pick<
+  MCPJamToolCallEvent,
+  "toolCallId" | "toolName" | "input" | "serverId"
+>;
 
 type DispatchedCall = {
   toolName: string;
@@ -13,19 +20,18 @@ type DispatchedCall = {
 };
 
 /**
- * The tool calls one harness turn dispatched, kept for a cancel.
+ * The tool calls one turn dispatched, kept for a cancel.
  *
  * A cancelled turn returns no trace, so without this record the iteration
- * shows no calls even when a write reached its server. Every real client
- * harness reports each call through the engine's `onToolCall` before it runs
- * and its result through `onToolResult`; a call with no successful result when
- * the turn stops has an unknown outcome.
+ * shows no calls even when a write reached its server. Each kind of turn
+ * reports a call before it runs and its result after; a call with no
+ * successful result when the turn stops has an unknown outcome.
  */
 export function trackTurnCalls(
   manager: Pick<MCPClientManager, "getAllToolAnnotations">,
   now: () => number = Date.now,
 ) {
-  const calls = new Map<string, MCPJamToolCallEvent>();
+  const calls = new Map<string, TurnCall>();
   const settledAt = new Map<string, number>();
   const neverRan = new Set<string>();
   // MCP tools are assumed to write unless the server declares them read-only.
@@ -35,8 +41,11 @@ export function trackTurnCalls(
     neverRan.has(toolCallId) ||
     (settledAt.get(toolCallId) ?? Number.POSITIVE_INFINITY) < at;
   return {
-    call(event: MCPJamToolCallEvent) {
-      if (event.toolName) calls.set(event.toolCallId, event);
+    call(event: TurnCall) {
+      if (!event.toolName) return;
+      // Scrubbed here: a stop is recorded outside the scope that knows the secrets.
+      const input = scrubCaseSecrets(event.input);
+      calls.set(event.toolCallId, { ...event, input });
     },
     // An error says nothing about a write that may still land: a client-side
     // timeout or a dropped connection fails the call while the server keeps
@@ -94,7 +103,37 @@ export function trackTurnCalls(
 
 export type TurnCalls = ReturnType<typeof trackTurnCalls>;
 
-/** The calls of every harness turn in one iteration, read when it stops. */
+/** Notes one part of a turn MCPJam's own engine runs with the caller's key. */
+export function noteStreamedCall(
+  turn: TurnCalls,
+  part: DirectFullStreamPart,
+  serverIdOf: (toolName: string) => string | undefined,
+) {
+  const { toolCallId } = part as { toolCallId: string };
+  switch (part.type) {
+    case "tool-call":
+      // The SDK answers a call with bad input itself and never sends it.
+      if (part.invalid) return;
+      turn.call({
+        toolCallId,
+        toolName: part.toolName,
+        input: part.input,
+        serverId: serverIdOf(part.toolName),
+      });
+      return;
+    case "tool-result": {
+      if (part.preliminary) return;
+      const output = part.output as { isError?: unknown } | undefined;
+      const isError = output?.isError === true;
+      turn.result({ toolCallId, isError, rawResult: output });
+      return;
+    }
+    case "tool-error":
+      turn.result({ toolCallId, isError: true });
+  }
+}
+
+/** The calls of every turn in one iteration, read when it stops. */
 export function trackIterationCalls(
   manager: Pick<MCPClientManager, "getAllToolAnnotations">,
 ) {
@@ -104,6 +143,9 @@ export function trackIterationCalls(
       const turn = trackTurnCalls(manager);
       turns.push(turn);
       return turn;
+    },
+    calls(): DispatchedCall[] {
+      return turns.flatMap((turn) => turn.stopped().calls);
     },
     /** Whether any turn dispatched an MCP call that may write. */
     dispatchedWrite(): boolean {

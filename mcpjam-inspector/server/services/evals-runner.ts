@@ -4,7 +4,10 @@ import { executeStepsWithClientControls } from "./evals/shared-client-eval";
 import { projectSecretsFor } from "./evals/agent-step/secrets";
 import { convexRunBackend, type EvalRunBackend } from "./evals/run-backend";
 import { recordingOutcome } from "./evals/recording-outcome";
-import { trackIterationCalls } from "./evals/cancelled-turn-calls";
+import {
+  trackIterationCalls,
+  type IterationCalls,
+} from "./evals/cancelled-turn-calls";
 import { createRunLiveness, type RunLiveness } from "./evals/run-liveness";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { abortableSleep, settleWithin } from "../utils/run-supervisor/backoff.js";
@@ -2438,6 +2441,8 @@ type RunIterationBaseParams = {
   sandboxWait?: SandboxWait;
   /** When the worker last saw the run live; absent when it can't be cancelled. */
   runLiveness?: RunLiveness;
+  /** What this iteration dispatched, shared with whoever records its stop. */
+  iterationCalls: IterationCalls;
   /**
    * Suite-level raw tool set, kept for `toolSignals` telemetry only.
    * Iteration runners route the actual tool prep through `prepareChatV2`
@@ -3278,6 +3283,31 @@ async function markIterationStopped(args: {
   }
 }
 
+/** What a stopped iteration's row says it dispatched. */
+const stoppedCalls = (
+  iterationCalls: IterationCalls,
+  runLiveness: RunLiveness | undefined,
+) => ({
+  toolCalls: iterationCalls.calls(),
+  uncertainWrites: iterationCalls.uncertainWrites(runLiveness?.confirmedAt()),
+});
+
+/**
+ * Cancel reaches this worker only at its next read of the run, and the row
+ * ignores a finished write once it is cancelled. Reads it now so a write the
+ * user cancelled is recorded on the stopped row rather than dropped. A stop
+ * aborts the run, which is where the caller sees it.
+ */
+async function noticeStopAfterWrite(
+  iterationCalls: IterationCalls,
+  runLiveness: RunLiveness | undefined,
+) {
+  if (!iterationCalls.dispatchedWrite()) return;
+  await runLiveness?.check().catch((error: unknown) => {
+    if (!isEvalRunStoppedError(error)) throw error;
+  });
+}
+
 /**
  * Run ONE iteration under its own clock.
  *
@@ -3548,7 +3578,8 @@ const executeTestCase = async (params: {
       iterationSignal: AbortSignal,
       deadlineAt: number,
       onIterationStarted: (iterationId: string) => void,
-      sandboxWait?: SandboxWait,
+      sandboxWait: SandboxWait | undefined,
+      iterationCalls: IterationCalls,
     ) => Promise<T>,
     precreatedIterationId: string | undefined,
     runIndex: number,
@@ -3570,6 +3601,7 @@ const executeTestCase = async (params: {
     const noteIterationStarted = (iterationId: string) => {
       startedIterationId = iterationId;
     };
+    const iterationCalls = trackIterationCalls(mcpClientManager);
     /** Persist the stop, once, on the way out. */
     const recordCancelledIteration = async () =>
       await markIterationStopped({
@@ -3579,6 +3611,7 @@ const executeTestCase = async (params: {
           ? params.recorder?.executionAttemptIdFor?.(startedIterationId)
           : undefined,
         abortSignal,
+        ...stoppedCalls(iterationCalls, runLiveness),
       });
 
     const runAndCheckCredits = async (
@@ -3595,7 +3628,7 @@ const executeTestCase = async (params: {
           client: convexClient,
           attemptIdFor: recorder?.executionAttemptIdFor,
           bearer: () => bearerNow(convexAuthToken),
-        } : undefined),
+        } : undefined, iterationCalls),
       );
       if (outcome.creditsExhausted && !creditStop.exhausted) {
         creditStop.exhausted = true;
@@ -3745,6 +3778,7 @@ const executeTestCase = async (params: {
         runBackend,
         runId,
         abortSignal,
+        ...(runLiveness ? { runLiveness } : {}),
         convexAuthToken,
         // An agent step and the case's typed secrets read the project's
         // secrets through it.
@@ -3770,10 +3804,11 @@ const executeTestCase = async (params: {
       };
       outcomes.push(
         await runSingleIteration(
-          (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
+          (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait, iterationCalls) =>
             runLocalIteration({
               ...modelFreeParams,
               sandboxWait,
+              iterationCalls,
               // The ITERATION's signal, not the run's: this is what makes the
               // budget abort this trial's own work instead of merely ending
               // the wait for it.
@@ -4170,11 +4205,12 @@ const executeTestCase = async (params: {
         ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
       };
       const iterationOutcome = await runSingleIteration(
-        (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
+        (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait, iterationCalls) =>
           runHostedIteration({
             ...backendParams,
             managerSetupMs,
             sandboxWait,
+            iterationCalls,
             abortSignal: iterationSignal,
             iterationDeadlineAt,
             onIterationStarted,
@@ -4250,11 +4286,12 @@ const executeTestCase = async (params: {
         ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
       };
       const iterationOutcome = await runSingleIteration(
-        (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
+        (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait, iterationCalls) =>
           runHostedIteration({
             ...backendParams,
             managerSetupMs,
             sandboxWait,
+            iterationCalls,
             abortSignal: iterationSignal,
             iterationDeadlineAt,
             onIterationStarted,
@@ -4291,6 +4328,7 @@ const executeTestCase = async (params: {
       ...(createModel ? { createModel } : {}),
       runId,
       abortSignal,
+      ...(runLiveness ? { runLiveness } : {}),
       compareRunId,
       ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
       precreatedIterationId,
@@ -4316,10 +4354,11 @@ const executeTestCase = async (params: {
       ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
     };
     const iterationOutcome = await runSingleIteration(
-      (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
+      (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait, iterationCalls) =>
         runLocalIteration({
           ...localParams,
           sandboxWait,
+          iterationCalls,
           abortSignal: iterationSignal,
           iterationDeadlineAt,
           onIterationStarted,
@@ -5442,6 +5481,8 @@ const runLocalIteration = async ({
   budgets,
   iterationDeadlineAt = Date.now() + budgets.unitTimeoutMs,
   sandboxWait,
+  runLiveness,
+  iterationCalls,
   // Suite-level raw set retained for `toolSignals` and model-free fallback;
   // per-iteration tool prep for model cases is delegated to prepareChatV2 below.
   tools: suiteTools,
@@ -5746,6 +5787,7 @@ const runLocalIteration = async ({
     iterationErrorDetails: undefined,
     stepErrorSource: undefined,
     pinnedSetupFailure: false,
+    iterationCalls,
   };
   // PR 4d review fix (CodeRabbit): hoisted so persistence sites in the
   // success + catch paths can prepend the resolved system prompt to
@@ -6089,6 +6131,7 @@ const runLocalIteration = async ({
           ? recorder?.executionAttemptIdFor?.(iterationId)
           : undefined,
         abortSignal,
+        ...stoppedCalls(iterationCalls, runLiveness),
       });
       return {
         // Aborted mid-iteration — never score as passed (a pinned-only case would
@@ -6434,6 +6477,8 @@ const runLocalIteration = async ({
       if (stepOutcome.errorInfra) acc.stepErrorEvidence = stepOutcome.errorInfra;
       if (stepOutcome.setupFailure) acc.pinnedSetupFailure = true;
     }
+    if (!stepOutcome.cancelled && !localIsAborted())
+      await noticeStopAfterWrite(iterationCalls, runLiveness);
     if (stepOutcome.cancelled || localIsAborted()) {
       return await returnLocalCancelled();
     }
@@ -6780,6 +6825,7 @@ const runLocalIteration = async ({
           ? recorder?.executionAttemptIdFor?.(iterationId)
           : undefined,
         abortSignal,
+        ...stoppedCalls(iterationCalls, runLiveness),
       });
       // Force passed:false (see the non-stream runner) so an all-pinned case
       // can't score a pass on abort.
@@ -7142,6 +7188,7 @@ const runHostedIterationWithBrowser = async (
     runId,
     abortSignal,
     runLiveness,
+    iterationCalls,
     emit,
     compareRunId,
     toolDescriptionOverride,
@@ -7322,7 +7369,6 @@ const runHostedIterationWithBrowser = async (
   const traceMessageHistory: ModelMessage[] = [];
   const traceMessagePromptIndices = new Map<ModelMessage, number>();
   const toolsCalledByPrompt: ToolCall[][] = [];
-  const iterationCalls = trackIterationCalls(mcpClientManager);
   const runStartedAt = Date.now();
   const iterationMetadataBase: IterationMetadataBase = {};
   if (promptTurns.length > 1) {
@@ -8175,10 +8221,8 @@ const runHostedIterationWithBrowser = async (
         ? recorder?.executionAttemptIdFor?.(iterationId)
         : undefined,
       abortSignal,
+      ...stoppedCalls(iterationCalls, runLiveness),
       toolCalls: toolsCalledByPrompt.flat(),
-      uncertainWrites: iterationCalls.uncertainWrites(
-        runLiveness?.confirmedAt(),
-      ),
     });
     return {
       // Aborted mid-iteration — never score as passed (a pinned-only case would
@@ -8597,15 +8641,8 @@ const runHostedIterationWithBrowser = async (
     await runIterationCleanupInto(phases, iterationMetadataBase);
     throw abortSignal?.reason;
   }
-  // Cancel reaches this worker only at its next read of the run, and the row
-  // ignores a finished write once it is cancelled. Read it now so a write the
-  // user cancelled is recorded on the stopped row rather than dropped.
-  if (!result.cancelled && !isAborted() && iterationCalls.dispatchedWrite()) {
-    await runLiveness?.check().catch((error: unknown) => {
-      // The run is aborted with this stop; `isAborted` below acts on it.
-      if (!isEvalRunStoppedError(error)) throw error;
-    });
-  }
+  if (!result.cancelled && !isAborted())
+    await noticeStopAfterWrite(iterationCalls, runLiveness);
   // The executor's own report first — see the local runner for why.
   if (result.cancelled || isAborted()) return await returnCancelled();
   if (result.timeout) iterationMetadataBase.timeout = result.timeout;

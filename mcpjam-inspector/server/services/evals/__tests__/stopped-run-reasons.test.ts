@@ -1,3 +1,5 @@
+import { jsonSchema } from "ai";
+import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   defaultEvalExecutionBudgets,
@@ -32,7 +34,33 @@ function start(turn: object, environment: object, signal?: AbortSignal) {
   };
   const finalize = vi.fn(async () => {});
   const action = vi.fn(async (_name: unknown, _args: object) => ({}));
-  const executeTool = vi.fn(() => new Promise(() => {}));
+  const executeTool = vi.fn((): Promise<object> => new Promise(() => {}));
+  const saved = { status: "running" };
+  const model = new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: convertArrayToReadableStream([
+        {
+          type: "tool-call" as const,
+          toolCallId: "c1",
+          toolName: "create_item",
+          input: '{"name":"one"}',
+        },
+        {
+          type: "finish" as const,
+          finishReason: { unified: "tool-calls" as const, raw: undefined },
+          usage: {
+            inputTokens: {
+              total: 1,
+              noCache: 1,
+              cacheRead: 0,
+              cacheWrite: 0,
+            },
+            outputTokens: { total: 1, text: 1, reasoning: 0 },
+          },
+        },
+      ]),
+    }),
+  });
   const run = runEvalSuiteWithAiSdk({
     suiteId: "suite",
     runId: "run",
@@ -56,23 +84,36 @@ function start(turn: object, environment: object, signal?: AbortSignal) {
       environment: { servers: ["items"], ...environment },
     },
     modelApiKeys: {},
+    createModel: () => model,
     convexClient: {
       query: async (name: string) =>
         name === "testSuites:getTestSuiteRunDetails"
           ? { iterations: [row] }
-          : { status: "running" },
+          : saved,
       mutation: async () => ({}),
       action,
     },
     convexHttpUrl: "https://example.convex.site",
     convexAuthToken: "token",
     mcpClientManager: {
-      getToolsForAiSdk: async () => ({}),
+      getToolsForAiSdk: async () => ({
+        create_item: {
+          _serverId: "items",
+          inputSchema: jsonSchema({ type: "object" }),
+          execute: executeTool,
+        },
+      }),
       listTools: async () => ({ tools: [{ name: "create_item" }] }),
       getAllToolAnnotations: () => ({}),
       hasCachedToolAnnotations: () => true,
       getConnectionStatus: () => "connected",
       listServers: () => ["items"],
+      hasServer: () => true,
+      describeMcpCallTarget: () => undefined,
+      getCapturedToolDeclarations: () => undefined,
+      getInitializationInfo: () => undefined,
+      onLogMessage: () => undefined,
+      setPerRequestLogLevel: () => undefined,
       getAllToolsMetadata: () => ({}),
       executeTool,
     },
@@ -82,7 +123,7 @@ function start(turn: object, environment: object, signal?: AbortSignal) {
       runTimeoutMs: 60_000,
     },
   } as unknown as SuiteRun);
-  return { run, finalize, action, executeTool };
+  return { run, finalize, action, executeTool, saved };
 }
 
 // PP-447: the run says only "Run timed out after 1 minute".
@@ -108,42 +149,59 @@ test.fails(
   },
 );
 
-// PP-447: only the hosted runner records this. For a scripted case, or a model on
-// your own key, nothing warns before the same write is sent again.
-test.fails(
-  "a scripted call still running at Cancel is recorded as an unfinished write",
-  async () => {
+const scripted = {
+  serverName: "items",
+  toolName: "create_item",
+  arguments: { name: "one" },
+};
+
+test.each([
+  ["a scripted case", { prompt: "", pinnedToolCall: scripted }],
+  ["a model on your own key", { prompt: "Create one" }],
+])(
+  "%s records a call still running at Cancel as an unfinished write",
+  async (_kind, turn) => {
     const cancel = new AbortController();
-    const { run, action, executeTool } = start(
-      {
-        prompt: "",
-        pinnedToolCall: {
-          serverName: "items",
-          toolName: "create_item",
-          arguments: { name: "one" },
-        },
-      },
-      {},
-      cancel.signal,
-    );
+    const { run, action, executeTool } = start(turn, {}, cancel.signal);
     const ended = run.catch(() => {});
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(executeTool).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalledOnce(), 10_000);
     cancel.abort(new Error("Run cancelled by user"));
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     await ended;
-    // The backend keeps the warning only when the call comes with it.
-    expect(action.mock.calls.map(([, args]) => args)).toContainEqual(
-      expect.objectContaining({
-        iterationId: "iteration",
-        status: "cancelled",
-        actualToolCalls: [expect.objectContaining({ toolName: "create_item" })],
-        metadata: expect.objectContaining({
-          uncertainWrites: [
-            expect.objectContaining({ toolName: "create_item" }),
-          ],
-        }),
-      }),
-    );
+    // The backend keeps the first late record that names a call, and no other.
+    const stops = action.mock.calls
+      .map(([, args]) => args)
+      .filter((args) => "status" in args && args.status === "cancelled");
+    expect(stops[0]).toMatchObject({
+      iterationId: "iteration",
+      actualToolCalls: [
+        { toolName: "create_item", arguments: { name: "one" } },
+      ],
+      metadata: {
+        uncertainWrites: [{ toolName: "create_item", serverId: "items" }],
+      },
+    });
   },
 );
+
+test("a write that finishes after Cancel, before we notice, is recorded too", async () => {
+  const { run, action, executeTool, saved } = start(
+    { prompt: "", pinnedToolCall: scripted },
+    {},
+  );
+  executeTool.mockImplementation(async () => {
+    saved.status = "cancelled";
+    return { content: [] };
+  });
+  const ended = run.catch(() => {});
+  await vi.advanceTimersByTimeAsync(1_000);
+  await ended;
+  expect(action.mock.calls.map(([, args]) => args)).toContainEqual(
+    expect.objectContaining({
+      status: "cancelled",
+      metadata: expect.objectContaining({
+        uncertainWrites: [expect.objectContaining({ toolName: "create_item" })],
+      }),
+    }),
+  );
+});

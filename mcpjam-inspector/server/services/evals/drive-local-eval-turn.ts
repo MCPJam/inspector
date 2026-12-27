@@ -1,7 +1,10 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
 import { bindEvalModelToolApprovals } from "./model-tool-approvals";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
-import { cloneTraceValue } from "../../utils/live-chat-trace-stream";
+import {
+  cloneTraceValue,
+  readToolServerId,
+} from "../../utils/live-chat-trace-stream";
 import { buildResolvedModelRequestPayload } from "../../utils/model-request-payload";
 import {
   liveChatTraceUsageFromAiSdk,
@@ -61,6 +64,7 @@ import {
   type FullStreamAdapterContext,
 } from "./stream-adapter.js";
 import type { BrowserSessionContext } from "../browser-session-context.js";
+import { noteStreamedCall, type IterationCalls } from "./cancelled-turn-calls.js";
 import { addUsageTotals, type UsageTotals } from "./types.js";
 import {
   providerCallEvidenceOf,
@@ -108,6 +112,8 @@ export type LocalEvalTurnAcc = {
    */
   stepErrorEvidence?: InfraFailureEvidence;
   pinnedSetupFailure: boolean;
+  /** Every turn's dispatched calls, read for uncertain writes on a stop. */
+  iterationCalls?: IterationCalls;
 };
 
 /**
@@ -304,6 +310,7 @@ export async function driveLocalEvalTurn(
       toolPolicyGate,
       expectedQuestions: params.expectedQuestions,
       toolCallTimeoutForServer: params.toolCallTimeoutForServer,
+      turnCalls: acc.iterationCalls?.turn(),
     });
     const accounting = buildPinnedTurnAccounting(pinned, pinnedResult);
     acc.conversationMessages.push(
@@ -412,6 +419,7 @@ export async function driveLocalEvalTurn(
       streamError = error;
     },
   };
+  const turnCalls = acc.iterationCalls?.turn();
   const pendingTurn = runUnifiedAssistantTurn({
     // No `provider`: local eval spans carry none.
     runtime: {
@@ -513,7 +521,13 @@ export async function driveLocalEvalTurn(
     onTraceContext: (traceContext) => {
       acc.activeTraceCtx = traceContext;
     },
-    onStreamPart: (part) => translateFullStreamPart(part, streamCtx),
+    onStreamPart: (part) => {
+      if (turnCalls)
+        noteStreamedCall(turnCalls, part, (name) =>
+          readToolServerId(toolsForTurn, name)
+        );
+      translateFullStreamPart(part, streamCtx);
+    },
   });
 
   // Disposed through the promise rather than after it, so a throw out of the

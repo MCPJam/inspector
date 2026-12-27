@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  noteStreamedCall,
   trackIterationCalls,
   trackTurnCalls,
 } from "../cancelled-turn-calls";
@@ -31,8 +32,16 @@ describe("trackTurnCalls", () => {
     expect(turn.stopped()).toEqual({
       calls: [
         { toolName: "list_items", arguments: { name: "c1" }, toolCallId: "c1" },
-        { toolName: "update_item", arguments: { name: "c2" }, toolCallId: "c2" },
-        { toolName: "create_item", arguments: { name: "c3" }, toolCallId: "c3" },
+        {
+          toolName: "update_item",
+          arguments: { name: "c2" },
+          toolCallId: "c2",
+        },
+        {
+          toolName: "create_item",
+          arguments: { name: "c3" },
+          toolCallId: "c3",
+        },
         { toolName: "Bash", arguments: { name: "c4" }, toolCallId: "c4" },
       ],
       // Read-only, settled and native calls cannot have left a write behind.
@@ -94,6 +103,55 @@ describe("trackTurnCalls", () => {
     expect(turn.stopped(200).uncertainWrites).toEqual([]);
     // Cancel before the worker ever saw the run live.
     expect(turn.stopped(Number.NEGATIVE_INFINITY).uncertainWrites).toEqual([]);
+  });
+});
+
+describe("noteStreamedCall", () => {
+  const input = { name: "one" };
+  const part = { toolCallId: "c1", toolName: "create_item", input };
+  const sent = { ...part, type: "tool-call" };
+  const result = { ...part, type: "tool-result" };
+
+  it.each([
+    ["no result yet", [sent], ["create_item"]],
+    ["an answer", [sent, { ...result, output: { content: [] } }], []],
+    [
+      "progress only",
+      [sent, { ...result, output: {}, preliminary: true }],
+      ["create_item"],
+    ],
+    [
+      "an error answer",
+      [sent, { ...result, output: { isError: true } }],
+      ["create_item"],
+    ],
+    [
+      "a failed call",
+      [sent, { ...part, type: "tool-error", error: "lost" }],
+      ["create_item"],
+    ],
+    [
+      "a saved No",
+      [
+        sent,
+        {
+          ...result,
+          output: { isError: true, [CLIENT_DENIAL_MARKER]: "refused" },
+        },
+      ],
+      [],
+    ],
+    ["input the SDK turned away", [{ ...sent, invalid: true }], []],
+  ])("%s", (_name, parts, uncertain) => {
+    const turn = trackTurnCalls({ getAllToolAnnotations: () => ({}) });
+    for (const one of parts)
+      noteStreamedCall(
+        turn,
+        one as unknown as Parameters<typeof noteStreamedCall>[1],
+        () => "items",
+      );
+    const names = turn.stopped().uncertainWrites.map((write) => write.toolName);
+    expect(names).toEqual(uncertain);
   });
 });
 
