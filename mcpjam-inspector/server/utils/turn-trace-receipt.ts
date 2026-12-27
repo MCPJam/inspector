@@ -77,6 +77,7 @@ export function matchingTurnTraceReceipt(
 }
 
 interface IngestSuccess {
+  inventoryRevision?: unknown;
   version: number;
   skipped?: boolean;
   duplicateTurn?: boolean;
@@ -106,18 +107,23 @@ export function classifySuccessBody(
     typeof parsed.sessionId === "string" && parsed.sessionId.length > 0
       ? { sessionDocId: parsed.sessionId }
       : {};
+  const inventory = typeof parsed.inventoryRevision === "string" && parsed.inventoryRevision
+    ? { inventoryRevision: parsed.inventoryRevision }
+    : {};
   if (parsed.skipped) {
     return parsed.duplicateTurn
       ? {
           outcome: "duplicate",
           version: parsed.version,
           ...sessionDocId,
+          ...inventory,
           ...(turnTraceReceipt ? { turnTraceReceipt } : {}),
         }
       : { outcome: "skipped", version: parsed.version, ...sessionDocId };
   }
   return {
     outcome: "saved",
+    ...inventory,
     version: parsed.version,
     ...sessionDocId,
     ...(turnTraceReceipt ? { turnTraceReceipt } : {}),

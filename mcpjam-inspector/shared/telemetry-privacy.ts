@@ -436,6 +436,8 @@ export const APP_ROUTE_WORDS: ReadonlySet<string> = new Set([
   "eval-server",
   "evals",
   "evaluate",
+  "preview",
+  "personas",
   "evaluators",
   "events",
   "github",

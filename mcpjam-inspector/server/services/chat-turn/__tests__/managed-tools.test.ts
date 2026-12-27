@@ -40,6 +40,7 @@ vi.mock("../../../routes/web/mcpjam-platform-client.js", () => ({
   buildMcpjamPlatformClient: () => undefined,
 }));
 import { prepareManagedTools } from "../managed-tools.js";
+import { resolveClientPresentation } from "@/shared/client-presentation/resolve";
 import { TurnResources } from "../resources.js";
 import { TurnTiming } from "../../../utils/turn-timing.js";
 import { guestBrowserProject } from "../../../utils/computers/browser-rollout.js";
@@ -72,7 +73,10 @@ async function prepareLocalTurn() {
       resources: new TurnResources(() => {}),
       timing: new TurnTiming(),
       setup,
-      connections: { validatedPageTools: [] },
+      connections: {
+        validatedPageTools: [],
+        presentation: resolveClientPresentation(null, "playground"),
+      },
     });
     return c.json({});
   });

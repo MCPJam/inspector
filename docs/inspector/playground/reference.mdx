@@ -39,6 +39,10 @@ Each pane has three views of its conversation:
 - **Trace**: a timeline of each step (your message, model turns, tool calls) with its latency. **Prompt 1** summarizes total time and input and output tokens.
 - **Raw**: the JSON sent to the model: `system`, `tools` with their input schemas, and `messages`.
 
+### Tool rename notices
+
+MCPJam keeps valid MCP tool names unchanged and renames a tool only when the model provider or harness rejects it (for example, due to length limits, disallowed characters, or name collisions). When any tool was renamed for a pane, a warning banner appears above the pane listing each original name, the model-facing name, and the rule that triggered the rename.
+
 ## Tools rail
 
 Select a tool to see its **Description**, **Input Schema**, **Annotations**, and **Metadata**. If the tool takes input, fill in **Parameters**: one field per input, with required fields marked **required**. Optional fields start with **skip** selected; clear **skip** to include one. Enter objects and arrays as JSON. Then select **Run** to call the tool without a model. The result appears in the chat as **Invoked** followed by the tool name.

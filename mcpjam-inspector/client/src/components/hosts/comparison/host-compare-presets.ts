@@ -74,6 +74,7 @@ export function buildPresetCompareEntries(
       // Lets the display-mode rows stay blank for a host that shows no
       // widgets at all, instead of printing the no-claims filler.
       rendersMcpApps: host.rendersMcpApps,
+      doubleIframed: host.doubleIframed,
       // Both style themes for hosts that resolve their tokens per theme;
       // hostContext.styles can only carry the one the host announces.
       styleVariablesByTheme: host.styleVariablesByTheme,

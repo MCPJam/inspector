@@ -39,7 +39,7 @@ export function IterationPager({
         <ChevronLeft />
       </PagerArrow>
       <span className="min-w-12 text-center text-xs text-muted-foreground tabular-nums">
-        {position.index + 1} of {position.total}
+        Iteration {position.index + 1} of {position.total}
       </span>
       <PagerArrow
         run={run}

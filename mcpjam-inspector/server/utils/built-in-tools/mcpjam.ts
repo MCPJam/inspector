@@ -436,6 +436,56 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
  * throw: a drifted list should fail the build, not refuse to boot the server.
  */
 export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
+  request_benchmark_approval:
+    "Only the hosted workflow sends an exact plan to a member for approval.",
+  get_benchmark_approval:
+    "Member decisions are resumed by request ID through hosted Preview.",
+  get_eval_coverage: "Goal evidence is available through hosted Preview.",
+  explore_eval_goals: "Goal discovery is available through hosted Preview.",
+  review_eval_goals: "Goal discovery is available through hosted Preview.",
+  decide_eval_goal: "Goal discovery is available through hosted Preview.",
+  plan_eval_benchmark:
+    "The complete Benchmark disclosure belongs to the hosted Preview planning flow.",
+  run_eval_benchmark:
+    "Spending requires a reviewed Benchmark plan and its dedicated allowance.",
+  pin_eval_benchmark_journey:
+    "Only the explicit Preview authoring flow should change a saved Journey pin.",
+  search_review_evidence:
+    "Session evidence belongs in the project-scoped hosted Review flow.",
+  propose_review_evidence:
+    "Finding proposals require the hosted Review workflow and member handoff.",
+  get_review_status:
+    "Resume the exact finding in hosted Review, not from the general tool catalog.",
+  get_approval_status:
+    "Allowance reads are scoped to a reviewed plan in hosted Preview.",
+  get_experiment_decision:
+    "The exact round decision is part of hosted Experiment recovery.",
+  propose_finding_evaluator:
+    "The draft needs the accepted finding reference from hosted Review.",
+  get_finding_resolution:
+    "Checking linked evaluator evidence belongs to hosted Review.",
+  start_experiment:
+    "Versioned experiments use the dedicated hosted control and candidate workflow.",
+  submit_experiment_round:
+    "Round spending requires explicit authorization and matching versioned targets.",
+  get_eval_persona_accounts:
+    "Test account choices are limited to authorized Evals Preview launchers on hosted surfaces.",
+  set_eval_persona_account:
+    "Changing test account mappings requires a confirmed selection in Evals Preview.",
+  list_eval_journeys:
+    "Evals Preview and its gated agent APIs own saved Journey discovery within a selected project.",
+  get_eval_journey_revision:
+    "Evals Preview and its gated agent APIs show the frozen persona, goal and grading settings of a selected revision.",
+  save_eval_journey:
+    "Evals Preview owns scripted authoring, and its gated agent APIs save against an explicit Journey head revision.",
+  get_eval_journey_pin:
+    "Evals Preview and its gated agent APIs show which exact Journey revision a Benchmark case uses.",
+  estimate_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  run_eval_journey: "Use the dedicated Preview Journey tools for estimates and confirmed launches.",
+  adopt_eval_journey:
+    "Evals Preview and its gated agent APIs require the current case revision and previous pin before replacing a Benchmark case pin.",
+  get_eval_iteration_origin:
+    "The Evals preview limits source session lookup to the iteration view and agent APIs.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:
@@ -482,6 +532,10 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Same as create_secret: a rotation carries the new plaintext as an argument, with the same exposure before any approval.",
   delete_secret:
     "Revokes a credential permanently; the Secrets section names the environments that stop delivering it before you do.",
+  settle_held_send:
+    "Settlement is an audited project admin decision after verifying the chat, not a workspace chat action.",
+  list_held_connectors:
+    "Admin recovery requires checking the external chat. Use the paired list and settle commands in the CLI, SDK or REST.",
   // SERVER ACCOUNTS. The server's Authorization tab already lists them with
   // their controls; the upload carries a token as an argument, like
   // `create_secret` above.

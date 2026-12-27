@@ -84,6 +84,7 @@ function resultsBody(report: EvaluationReport): Html {
   const extra = (
     [
       ["Errored", "errored"],
+      ["Didn't run", "notRun"],
       ["Not graded", "notGraded"],
       ["Judge errors", "judgeErrors"],
     ] as const
@@ -175,10 +176,11 @@ const AXIS_TITLES = {
 } as const;
 
 function sessionAnalysisBody(report: EvaluationReport): Html {
-  if (report.runs.length === 0) {
+  const flow = sessionFlow(report);
+  if (flow.nodes.length === 0) {
     return markup`<p>No session was counted, so there is no flow to show.</p>`;
   }
-  return markup`<figure class="flow">${new Html(sessionFlowSvg(sessionFlow(report)))}</figure>
+  return markup`<figure class="flow">${new Html(sessionFlowSvg(flow))}</figure>
     ${(["behavior", "outcome", "sentiment"] as const).map(
       (axis) =>
         markup`<h3>${AXIS_TITLES[axis]}</h3>${table(
@@ -336,7 +338,7 @@ export type PrintOptions = {
 function cover(report: EvaluationReport, options: PrintOptions): Html {
   const { report: header } = report;
   const { total } = resultsByClient(report);
-  const ran = report.runs.length + report.exclusions.length;
+  const ran = total.counted + report.exclusions.length;
   return markup`<section class="cover">
     <p class="brand">MCPJam</p>
     <p class="eyebrow">Evaluation report</p>

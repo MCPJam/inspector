@@ -266,3 +266,17 @@ export const HOSTED_MODEL_IDS = [
   "z-ai/glm-5.3-flashx",
   "z-ai/glm-5v-turbo",
 ] as const;
+
+// Picker fallback only. All hosted ids above still count for billing.
+export const HOSTED_MODELS_WITHOUT_TOOLS: ReadonlySet<string> = new Set([
+  "google/gemini-2.5-flash-image",
+  "google/gemini-3-pro-image",
+  "google/gemini-3.1-flash-image",
+  "google/gemini-3.1-flash-lite-image",
+  "google/gemini-nano-banana-2.1",
+  "google/gemini-nano-banana-3",
+  "google/gemini-omni-1.2-flash",
+  "google/gemini-omni-flash-preview",
+  "morph/morph-v3-fast",
+  "morph/morph-v3-large",
+]);

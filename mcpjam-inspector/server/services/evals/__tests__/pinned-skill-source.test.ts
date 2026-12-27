@@ -4,13 +4,17 @@
  * does in the same run.
  */
 import { describe, expect, it } from "vitest";
+import { sha256HexOfText } from "@mcpjam/sdk";
 import { buildPinnedSkillSource } from "../pinned-skill-source";
+import { RunPluginSnapshotError } from "../run-plugin-snapshot";
 import {
   authoredPin,
   EVAL_PLUGIN_VERSIONS,
   pluginPin,
   preparedRunSkills,
+  SERVER_SKILL_FILE,
   serverPin,
+  serverPinWithFile,
 } from "../../../test/support/skill-delivery";
 
 describe("buildPinnedSkillSource", () => {
@@ -28,7 +32,7 @@ describe("buildPinnedSkillSource", () => {
       skillUri: "skill://docs/search",
       versionNumber: 2,
       capturedAt: 1_700_000_000_000,
-      contentSha256: "hash-search",
+      contentSha256: await sha256HexOfText(serverPin().content),
     });
   });
 
@@ -52,21 +56,30 @@ describe("buildPinnedSkillSource", () => {
   });
 
   it("records each supporting file's captured size, which a read re-checks", async () => {
-    const withFile = serverPin({
-      aggregateHash: "agg-search",
-      files: [
-        {
-          path: "notes.md",
-          contentHash: "hash-notes",
-          size: 5,
-          url: `data:text/markdown;base64,${Buffer.from("notes").toString("base64")}`,
-        },
-      ],
-    });
+    const withFile = await serverPinWithFile();
     const run = await preparedRunSkills([authoredPin(), withFile]);
     expect(run.pinnedSkillSource.harnessSkills[1]?.server?.fileSizes).toEqual({
-      "notes.md": 5,
+      [SERVER_SKILL_FILE.path]: Buffer.byteLength(SERVER_SKILL_FILE.content),
     });
+  });
+
+  it.each(["name", "description", "content"] as const)(
+    "rejects a captured skill with a tampered %s before preparing either runtime",
+    async (field) => {
+      const pin = await serverPinWithFile();
+      await expect(
+        preparedRunSkills([{ ...pin, [field]: "changed" }]),
+      ).rejects.toBeInstanceOf(RunPluginSnapshotError);
+    },
+  );
+
+  it("does not accept a raw body digest as a stored pin hash", async () => {
+    const pin = serverPin();
+    await expect(
+      preparedRunSkills([
+        { ...pin, contentHash: await sha256HexOfText(pin.content) },
+      ]),
+    ).rejects.toBeInstanceOf(RunPluginSnapshotError);
   });
 
   it("keeps the copies a swarm target passes in, stamping the server skill's on a copy of it", async () => {

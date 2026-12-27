@@ -28,6 +28,26 @@ it("keeps merged inputs stable and retains local Tasks choices while the server 
   expect(result.current("constructor")).toBe(local);
 });
 
+it("keeps this browser's Not set for the log level advice until the server has one saved", () => {
+  const logProbe = { toolName: "log" };
+  expect(
+    mergeConformanceInputs({ logProbe }, { logLevelOverride: null }),
+  ).toEqual({ logProbe, logLevelOverride: null });
+  // A saved value wins, a saved Not set included.
+  expect(
+    mergeConformanceInputs(
+      { logLevelOverride: { toolName: "loud" } },
+      { logLevelOverride: null },
+    ),
+  ).toEqual({ logLevelOverride: { toolName: "loud" } });
+  expect(
+    mergeConformanceInputs(
+      { logLevelOverride: null },
+      { logLevelOverride: { toolName: "loud" } },
+    ),
+  ).toEqual({ logLevelOverride: null });
+});
+
 it("uses shared S005 defaults over local run snapshots, including clearing", () => {
   const logProbe = { toolName: "hello-log" };
   const localCapabilityProbe = { toolName: "old-hello-tool" };

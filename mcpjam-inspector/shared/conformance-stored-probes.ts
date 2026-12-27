@@ -1,8 +1,14 @@
 import {
+  decodeStoredEventsInput,
+  encodeStoredEventsInput,
+  type StoredEventsConformanceInput,
+} from "./conformance-events-input";
+import {
   decodeStoredPromptOverrides,
   encodeStoredPromptOverrides,
   type StoredPromptOverrides,
 } from "./conformance-prompt-overrides";
+import { OWN_INPUT_PROBES } from "./conformance-own-input-probes";
 import {
   PROBE_KEYS,
   type ConformanceProbe,
@@ -15,13 +21,7 @@ import {
  */
 const STORED_PROBE_KEYS = [
   ...PROBE_KEYS,
-  "loggingCapabilityProbe",
-  "streamNotificationsProbe",
-  "serverRequestsProbe",
-  "inputRequestKeysProbe",
-  "missingNameHeaderErrorCodeProbe",
-  "missingNameHeaderStatusProbe",
-  "paramHeaderMismatchRejectedProbe",
+  ...OWN_INPUT_PROBES.map(({ key }) => key),
   "insufficientScopeProbe",
   "uiToolResultProbe",
 ] as const;
@@ -43,14 +43,19 @@ export type StoredTasksOverrides = Record<
   string,
   Pick<StoredConformanceProbe, "toolName" | "arguments" | "inputResponses">
 >;
+/** A check's own tool may be `null`: "Not set", with no fallback. */
 export type StoredConformanceProbes = Partial<
   Record<
-    Exclude<keyof ConformanceProbes, "promptOverrides" | "tasksOverrides">,
-    StoredConformanceProbe
+    Exclude<
+      keyof ConformanceProbes,
+      "promptOverrides" | "tasksOverrides" | "eventsInput"
+    >,
+    StoredConformanceProbe | null
   >
 > & {
   promptOverrides?: StoredPromptOverrides;
   tasksOverrides?: StoredTasksOverrides;
+  eventsInput?: StoredEventsConformanceInput;
 };
 
 /**
@@ -64,17 +69,16 @@ export function encodeStoredProbes(
   const stored: StoredConformanceProbes = {};
   for (const key of STORED_PROBE_KEYS) {
     const probe = inputs[key];
-    if (!probe) continue;
-    // The backend refuses a blank tool: a scope typed alone stays unsaved,
-    // and so do the S128 and S124 checks' own fields left on "Not set".
-    if (
-      (key === "insufficientScopeProbe" ||
-        key === "uiToolResultProbe" ||
-        key === "missingNameHeaderErrorCodeProbe" ||
-        key === "paramHeaderMismatchRejectedProbe") &&
-      !probe.toolName.trim()
-    )
+    if (probe === undefined) continue;
+    if (probe === null) {
+      // "Not set" matters only while the group's lead has a tool: with none,
+      // an absent key reads the same.
+      const own = OWN_INPUT_PROBES.find((entry) => entry.key === key);
+      if (own && inputs[own.group]) stored[key] = null;
       continue;
+    }
+    // The backend refuses a blank tool: a scope typed alone stays unsaved.
+    if (!probe.toolName.trim()) continue;
     const { arguments: args, inputResponses, ...fields } = probe;
     stored[key] = {
       ...fields,
@@ -86,12 +90,15 @@ export function encodeStoredProbes(
   }
   // Always sent, so a save with no picks clears the stored ones.
   stored.promptOverrides = encodeStoredPromptOverrides(inputs.promptOverrides);
+  if (inputs.eventsInput !== undefined) {
+    stored.eventsInput = encodeStoredEventsInput(inputs.eventsInput);
+  }
   // No picks field: none were loaded or changed, so the backend keeps its map.
   if (inputs.tasksOverrides === undefined) return stored;
   stored.tasksOverrides = {};
   for (const [checkId, probe] of Object.entries(inputs.tasksOverrides)) {
-    // The backend refuses a blank tool: a check with no tool chosen yet is
-    // not saved, and reads as "Use suite default" next time.
+    // The backend refuses a blank tool: a check with no tool of its own
+    // is not saved, and calls the suite tool.
     if (!probe?.toolName.trim()) continue;
     stored.tasksOverrides[checkId] = {
       toolName: probe.toolName,
@@ -122,6 +129,12 @@ export function decodeStoredProbes(
   try {
     for (const key of STORED_PROBE_KEYS) {
       const probe = stored[key];
+      if (probe === null) {
+        // Only a check's own tool can be "Not set".
+        const own = OWN_INPUT_PROBES.find((entry) => entry.key === key);
+        if (own) inputs[own.key] = null;
+        continue;
+      }
       if (!probe) continue;
       const { arguments: args, inputResponses, ...fields } = probe;
       inputs[key] = {
@@ -143,6 +156,10 @@ export function decodeStoredProbes(
     for (const [checkId, probe] of Object.entries(
       stored.tasksOverrides ?? {},
     )) {
+      // A blank pick an older build saved reads as the suite tool: a Tasks
+      // row has no "Not set" while the suite tool is set. (Older builds
+      // reported it as needing input.)
+      if (!probe.toolName.trim()) continue;
       tasksOverrides[checkId] = {
         toolName: probe.toolName,
         ...(probe.arguments !== undefined
@@ -156,6 +173,12 @@ export function decodeStoredProbes(
     if (stored.tasksOverrides !== undefined)
       inputs.tasksOverrides =
         tasksOverrides as ConformanceProbes["tasksOverrides"];
+    if (stored.eventsInput !== undefined) {
+      inputs.eventsInput = decodeStoredEventsInput(
+        stored.eventsInput,
+        parseObject,
+      );
+    }
     return inputs;
   } catch {
     // Report a failed read without exposing input contents or using partial inputs.

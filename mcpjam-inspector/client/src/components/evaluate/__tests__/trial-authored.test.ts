@@ -4,7 +4,10 @@ import type { TestStep } from "@/shared/steps";
 import type { EvalIteration } from "@/components/evals/types";
 import type { SelectedTrial } from "../case-workspace/selected-trial";
 import { authoredForTrial } from "../case-scorecard/trial-authored";
-import type { CaseScorecardInput } from "../case-scorecard/case-scorecard-model";
+import {
+  buildCaseScorecard,
+  type CaseScorecardInput,
+} from "../case-scorecard/case-scorecard-model";
 
 const prompt = (id: string, text: string): TestStep =>
   ({ id, kind: "prompt", prompt: text }) as TestStep;
@@ -42,6 +45,23 @@ function persisted(
 }
 
 describe("authoredForTrial", () => {
+  it("counts a frozen required grade without a suite role", () => {
+    const trial = persisted({
+      expectedOutput: draft.expectedOutput,
+      acceptancePolicy: {
+        goalCompletion: { role: "required" },
+        toolExecution: { role: "advisory" },
+      },
+    });
+    const { authored } = authoredForTrial({
+      trial,
+      draft,
+      run: null,
+      forceSnapshot: true,
+    });
+    expect(buildCaseScorecard(authored).judge.role).toBe("required");
+  });
+
   it("uses the draft when the trial still matches it, so both panes agree", () => {
     const trial = persisted({
       steps: draft.steps,

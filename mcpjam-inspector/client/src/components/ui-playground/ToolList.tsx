@@ -47,12 +47,10 @@ interface ToolListProps {
   onSearchQueryChange: (q: string) => void;
   onSelectTool: (name: string) => void;
   onCollapseList: () => void;
-  /** Harness native built-in tools. Present for harness hosts. */
+  /** Static harness tool reference. Present for harness hosts. */
   builtinTools?: HarnessBuiltinToolInfo[];
   /** Currently-selected built-in tool key (so its row highlights). */
   selectedBuiltinKey?: string | null;
-  /** True when the previewed host runs its harness on THIS machine. */
-  builtinToolsRunLocally?: boolean;
   /** Select a built-in tool (drives the same detail+Run flow as server tools). */
   onSelectBuiltin?: (key: string) => void;
   /**
@@ -93,7 +91,6 @@ export function ToolList({
   onCollapseList,
   builtinTools = [],
   selectedBuiltinKey = null,
-  builtinToolsRunLocally = false,
   onSelectBuiltin,
   browserTools,
   selectedBrowserKey = null,
@@ -118,19 +115,6 @@ export function ToolList({
         0,
       )
     : 0;
-
-  // Built-in (harness-native) tools filter against the same search box; the
-  // section component owns the actual filtering, so we only need a count here
-  // for the empty-state.
-  const filteredBuiltinCount = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return builtinTools.length;
-    return builtinTools.filter((t) =>
-      `${t.name} ${t.commonName ?? ""} ${t.description ?? ""}`
-        .toLowerCase()
-        .includes(q),
-    ).length;
-  }, [builtinTools, searchQuery]);
 
   // Same job for the browser's own tools: the section filters itself, this is
   // only for the empty state. Its PAGE tools are deliberately not counted — a
@@ -168,22 +152,18 @@ export function ToolList({
     browserConsentShown +
     filteredToolNames.length +
     filteredAppToolCount +
-    filteredBuiltinCount +
     filteredBrowserCount +
     filteredPageCount;
-  // Mirrors every source `totalShown` counts, unfiltered — built-ins and the
-  // browser included. Omitting them let a search that hides a harness's
-  // built-ins fall through to the no-server copy, which would be reporting the
-  // wrong reason for an empty list (the rail's zero-server fallback passes
-  // built-ins and `hasConnectedServer={false}` together, so that pairing is
-  // reachable — and a browser-only host is exactly that pairing).
   const hasNoTools =
     toolNames.length === 0 &&
     appToolCount === 0 &&
-    builtinTools.length === 0 &&
     (browserTools?.tools.length ?? 0) === 0 &&
     !browserTools?.localConsent &&
     !browserTools?.catalogError;
+  const searchEmptyMessage =
+    onSelectBuiltin && builtinTools.length > 0
+      ? "No server, app, or browser tools match your search."
+      : "No tools match your search";
 
   const connectServerAction = connectServerControl ?? (
     <Button
@@ -214,7 +194,7 @@ export function ToolList({
       </div>
 
       {/* Tool List */}
-      <div className="flex-1 min-h-0 overflow-auto px-2 pb-2">
+      <div className="flex-1 min-h-0 space-y-3 overflow-auto px-2 pb-2">
         {fetchingTools && appToolCount === 0 ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <RefreshCw className="h-5 w-5 text-muted-foreground animate-spin mb-2" />
@@ -224,7 +204,7 @@ export function ToolList({
           <div className="text-center py-8 px-2 space-y-3">
             <p className="text-xs text-muted-foreground text-pretty">
               {!hasNoTools
-                ? "No tools match your search"
+                ? searchEmptyMessage
                 : hasConnectedServer
                   ? "No tools found. Try refreshing and make sure the server is running."
                   : NO_SERVER_COPY}
@@ -357,16 +337,15 @@ export function ToolList({
                 </div>
               </ToolSourceHeader>
             ) : null}
-            {onSelectBuiltin && (
-              <HarnessBuiltinToolsSection
-                tools={builtinTools}
-                searchQuery={searchQuery}
-                selectedKey={selectedBuiltinKey}
-                onSelect={onSelectBuiltin}
-                localExecution={builtinToolsRunLocally}
-              />
-            )}
           </div>
+        )}
+        {onSelectBuiltin && (
+          <HarnessBuiltinToolsSection
+            tools={builtinTools}
+            searchQuery={searchQuery}
+            selectedKey={selectedBuiltinKey}
+            onSelect={onSelectBuiltin}
+          />
         )}
       </div>
     </div>

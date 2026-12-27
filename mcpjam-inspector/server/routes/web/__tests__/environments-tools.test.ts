@@ -38,6 +38,7 @@ vi.mock("../../../utils/route-handlers.js", async (importOriginal) => {
   return { ...actual, listTools: listToolsMock };
 });
 
+import * as routeErrors from "../../../utils/route-error-report.js";
 import { createWebTestApp, postJson } from "./helpers/test-app.js";
 
 const SPEC = {
@@ -85,6 +86,74 @@ describe("GET /api/web/environments/:id/tools", () => {
       authenticatedUserId: "user_1",
     });
     listToolsMock.mockResolvedValue({ tools: [] });
+  });
+
+  const events = "/api/web/environments/env_1/events?projectId=p_1&hostId=host_1&serverId=";
+  it.each(["GET", "POST"])("rejects extra path segments on %s", async (method) => {
+    const { app } = createWebTestApp();
+    for (const path of ["tools/extra", "extra/events", "tools-extra", "other-events"]) {
+      const response = await app.request("/api/web/environments/env_1/" + path + "?projectId=p_1", {
+        method, headers: { Authorization: "Bearer test-token-123" },
+      });
+      expect(response.status, path).toBe(404);
+    }
+    expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+  });
+
+  it("reads only the selected environment server and forwards its cursor", async () => {
+    const listServerEvents = vi.fn().mockResolvedValue({events: [{name: "created"}]});
+    const support = { handshakeObserved: true, declared: true, listChanged: false };
+    createAuthorizedManagerMock.mockResolvedValueOnce({
+      manager: {
+        ensureEventsSupport: async () => support,
+        getEventsSupport: () => support,
+        getCapturedEventsCapability: () => undefined,
+        listServerEvents,
+        disconnectAllServers: disconnectAllServersMock,
+      },
+    });
+    const response = await get(events + "ps_1&cursor=next");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      serverId: "ps_1", liveDeliveryConfigured: expect.any(Boolean), catalog: {events: [{name: "created"}]},
+    });
+    expect(listServerEvents).toHaveBeenCalledWith("ps_1", {cursor: "next"});
+    expect(createAuthorizedManagerMock).toHaveBeenCalledTimes(1);
+    expect(disconnectAllServersMock).toHaveBeenCalledOnce();
+  });
+
+  it("reports catalog failures without exposing the server error", async () => {
+    const report = vi.spyOn(routeErrors, "reportRouteFailure");
+    const failure = new Error("private server detail");
+    createAuthorizedManagerMock.mockRejectedValueOnce(failure);
+    try {
+      const response = await get(events + "ps_1");
+      expect(await response.json()).toMatchObject({
+        error: "Couldn’t load events. Check the server connection and try again.",
+      });
+      expect(report).toHaveBeenCalledWith(
+        expect.any(String),
+        failure,
+        expect.objectContaining({ hop: "user_server_hop", source: "web.environments.events" }),
+      );
+    } finally {
+      report.mockRestore();
+    }
+  });
+
+  it("rejects unavailable clients and servers before connecting", async () => {
+    expect((await get(events + "outside")).status).toBe(400);
+    expect((await get(events.replace("host_1", "host_2") + "ps_1")).status).toBe(400);
+    const plugin = await get(events + "ps_2");
+    expect(await plugin.json()).toMatchObject({error: expect.stringContaining("Plugin servers")});
+    convexQueryMock.mockResolvedValueOnce({
+      ...SPEC, servers: {...SPEC.servers, effectiveServerIds: [], connectable: []},
+    });
+    const {app, token} = createWebTestApp();
+    const empty = await postJson(app, events + "ps_1", {serverIds: []}, token);
+    expect(empty.status).toBe(400);
+    expect(convexQueryMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({serverOverrideIds: []}));
+    expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
   });
 
   it("requires a projectId", async () => {

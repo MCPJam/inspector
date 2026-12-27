@@ -314,7 +314,7 @@ describe("runHarnessTurn computer action", () => {
           expect(actionBoundary).toHaveBeenCalledTimes(1);
           expect(actionBoundary).toHaveBeenCalledWith("srv-a", "effectful", {
             value: 1,
-          }, expect.any(Function));
+          }, expect.any(Function), "open-mounted-app");
           expect(dispatch).toHaveBeenCalledTimes(mode === "off" ? 1 : 0);
           if (mode === "off") {
             expect(approvalChoice).not.toHaveBeenCalled();

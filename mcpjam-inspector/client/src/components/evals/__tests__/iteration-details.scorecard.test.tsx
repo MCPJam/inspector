@@ -15,6 +15,7 @@ const { mockGetBlob } = vi.hoisted(() => ({ mockGetBlob: vi.fn() }));
 vi.mock("convex/react", () => ({
   useAction: () => mockGetBlob,
   useQuery: () => undefined,
+  useQueries: () => ({}),
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
 }));
 vi.mock("@/components/ui/json-editor", () => ({
@@ -26,13 +27,16 @@ vi.mock("../trace-viewer", () => ({
     trace,
     actualToolCalls,
     toolCallComparisonOptions,
+    fillContent,
   }: {
     trace?: { messages?: unknown[] };
     actualToolCalls?: unknown[];
     toolCallComparisonOptions?: { argumentMatching?: string } | null;
+    fillContent?: boolean;
   }) => (
     <div
       data-testid="mock-trace-viewer"
+      data-fill-content={fillContent}
       data-trace-message-count={trace?.messages?.length ?? 0}
       data-actual-tool-call-count={actualToolCalls?.length ?? 0}
       data-argument-mode={
@@ -312,6 +316,23 @@ describe("IterationDetails — the scorecard layout", () => {
   it("opens on the Scorecard", async () => {
     renderIterationDetails(iteration, { scorecard });
     expect(await screen.findByTestId("mock-scorecard")).toBeInTheDocument();
+  });
+
+  it("scrolls the scorecard panel and mounts Trace and Raw outside it", async () => {
+    renderIterationDetails(iteration, { scorecard });
+    const panel = screen.getByTestId("mock-scorecard").parentElement;
+    expect(panel).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+    expect(panel).not.toContainElement(
+      screen.getByRole("button", { name: "Scorecard" }),
+    );
+
+    for (const name of ["Trace", "Raw"]) {
+      fireEvent.click(await screen.findByRole("button", { name, exact: true }));
+      expect(screen.queryByTestId("mock-scorecard")).not.toBeInTheDocument();
+      const viewer = await screen.findByTestId("mock-trace-viewer");
+      expect(viewer).toHaveAttribute("data-fill-content", "true");
+      expect(viewer.closest(".overflow-y-auto")).toBeNull();
+    }
   });
 
   it.each(["Tool Calls", "Trace", "Raw"] as const)(

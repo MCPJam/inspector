@@ -287,6 +287,7 @@ export function applyEventPolicy(
   policy: TelemetryPolicy,
   declared: TelemetryRecording | null,
   actorId?: string,
+  landingHost?: string,
 ): unknown {
   if (!isRecord(event)) return null;
   const autoOAuthPrompt = isAutoOAuthPromptEvent(event.event);
@@ -295,7 +296,7 @@ export function applyEventPolicy(
     isLocalWebhookTelemetryEvent(event.event) ||
     autoOAuthPrompt
   ) {
-    const rebuilt = rebuildStrictPostHogEvent(event, actorId);
+    const rebuilt = rebuildStrictPostHogEvent(event, actorId, landingHost);
     if (!rebuilt) return null;
     if (autoOAuthPrompt) {
       const promptId = relayPromptId(

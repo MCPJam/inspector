@@ -43,6 +43,28 @@ describe("a web turn's cards", () => {
     ]);
   });
 
+  it("closes a refused call's card with the reason it was refused, not as a lost answer", () => {
+    const { turn, chunks } = stream();
+    const calls = [
+      {
+        toolName: "create_view",
+        match: "wire-only" as const,
+        ledgerEntryId: "entry-9",
+        serverId: "excalidraw",
+        refusalReason: "This connector is held for another run.",
+      },
+    ];
+    turn.calls(calls);
+    turn.finish({ messages: [], spans: [], calls, failed: false });
+
+    const failed = chunks.filter((chunk) => chunk.type === "tool-output-error");
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({
+      toolCallId: "entry-9",
+      errorText: "This connector is held for another run.",
+    });
+  });
+
   it("writes a call's card once, however often it is reported", () => {
     const { turn, chunks } = stream();
     const call = { ledgerEntryId: "entry-1", toolUseId: "toolu_02", toolName: "read_me", arguments: {}, at: 1 };

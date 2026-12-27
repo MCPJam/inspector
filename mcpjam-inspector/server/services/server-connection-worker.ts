@@ -26,6 +26,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { hasBearerChallenge } from "@mcpjam/sdk/browser";
 import { probeMcpServer } from "@mcpjam/sdk";
 import type { ProbeMcpServerResult } from "@mcpjam/sdk";
 import {
@@ -38,9 +39,13 @@ import {
   releaseLease,
   reportDiscovery,
   reportValidation,
+  type ReportValidationInput,
   ServerConnectionBackendError,
 } from "./server-connections-backend.js";
-import { createPinnedFetch } from "../utils/pinned-fetch.js";
+import {
+  createPinnedFetch,
+  createStreamingPinnedFetch,
+} from "../utils/pinned-fetch.js";
 import {
   BlockedEgressTargetError,
   EgressResolutionError,
@@ -179,13 +184,6 @@ async function runDiscoveryStep(
   });
 }
 
-/**
- * Prove the connection works, with the credential the user authorized.
- *
- * An `initialize` handshake is the whole test, and it is the right one: it is
- * exactly what every later tool call has to do first, so a server that
- * initializes is a server the product can actually use.
- */
 async function runValidationStep(
   requestId: string,
   leaseId: string
@@ -244,11 +242,7 @@ async function runValidationStep(
   });
 }
 
-interface InitializeAttempt {
-  outcome: "ready" | "authentication-failed" | "retryable" | "terminal";
-  errorCode?: string;
-  errorMessage?: string;
-}
+type InitializeAttempt = Omit<ReportValidationInput, "requestId" | "leaseId">;
 
 /** The stored grant was not accepted. Only a fresh consent changes this. */
 const AUTHENTICATION_FAILED: InitializeAttempt = {
@@ -324,6 +318,61 @@ function isCredentialRejection(statuses: readonly number[]): boolean {
   return statuses.some((status) => status === 401 || status === 403);
 }
 
+// Some servers keep initialization public but protect tool discovery.
+// Continue the same handshake without invoking any tool.
+async function checkAnonymousTools(
+  probe: ProbeMcpServerResult,
+  signal: AbortSignal
+): Promise<InitializeAttempt> {
+  const { capabilities, protocolVersion } = probe.initialize ?? {};
+  if (!protocolVersion || !capabilities || typeof capabilities !== "object" ||
+      !("tools" in capabilities) || !capabilities.tools) {
+    return { outcome: "ready" };
+  }
+
+  // A tool list may be an open SSE stream. Stop at the headers.
+  const fetchHeaders = createStreamingPinnedFetch({
+    // Keep pinning active locally, with the same network policy as initialize.
+    hosted: true,
+    allowPrivateNetwork: !HOSTED_MODE,
+    timeoutMs: VALIDATION_TIMEOUT_MS,
+  });
+  const handshake = probe.transport.attempts.find(
+    (attempt) => attempt.name === "streamable_initialize"
+  );
+  const session = handshake?.response?.headers["mcp-session-id"];
+  const headers = new Headers({
+    Accept: "application/json, text/event-stream",
+    "Content-Type": "application/json",
+    "MCP-Protocol-Version": protocolVersion,
+  });
+  if (session) headers.set("Mcp-Session-Id", session);
+
+  for (const message of [
+    { method: "notifications/initialized" },
+    { method: "tools/list", id: 2, params: {} },
+  ]) {
+    const body = JSON.stringify({ jsonrpc: "2.0", ...message });
+    const requestHeaders = new Headers(headers);
+    requestHeaders.set("Content-Length", String(Buffer.byteLength(body)));
+    const response = await fetchHeaders(probe.url, {
+      signal,
+      method: "POST",
+      headers: requestHeaders,
+      body,
+    });
+    // Only the HTTP status and challenge matter, not the catalog.
+    await response.body?.cancel();
+    if (response.status === 401 || response.status === 403) {
+      return hasBearerChallenge(response.headers.get("www-authenticate") ?? undefined)
+        ? { outcome: "oauth_required" }
+        : REFUSED_ANONYMOUS_CONNECTION;
+    }
+    if (!response.ok) return COULD_NOT_CONNECT;
+  }
+  return { outcome: "ready" };
+}
+
 async function attemptInitialize(
   serverUrl: string,
   accessToken: string | null,
@@ -364,10 +413,10 @@ async function attemptInitialize(
    * config takes no abort signal — so this stops the NEXT hop instead, which is
    * what keeps a credential-bearing request from outliving the lease that
    * authorized it. */
-  let expired = false;
+  const controller = new AbortController();
 
   const guardedFetch: typeof fetch = async (target, init) => {
-    if (expired) {
+    if (controller.signal.aborted) {
       throw new Error("The validation deadline passed before this request.");
     }
     try {
@@ -395,7 +444,7 @@ async function attemptInitialize(
   try {
     const deadline = new Promise<"deadline">((resolve) => {
       deadlineTimer = setTimeout(() => {
-        expired = true;
+        controller.abort();
         resolve("deadline");
       }, deadlineMs);
     });
@@ -452,8 +501,14 @@ async function attemptInitialize(
       // `initialize.protocolVersion` — the SSE arm reports only a content type,
       // so demanding a version here would permanently mislabel every SSE server
       // as non-MCP.
-      case "ready":
-        return { outcome: "ready" };
+      case "ready": {
+        if (sentCredential) return { outcome: "ready" };
+        const result = await Promise.race([
+          checkAnonymousTools(probe, controller.signal),
+          deadline,
+        ]);
+        return result === "deadline" ? COULD_NOT_CONNECT : result;
+      }
 
       // A 401 with a challenge. If we sent the stored credential, this is the
       // server rejecting it. If we had none to send — discovery said the server

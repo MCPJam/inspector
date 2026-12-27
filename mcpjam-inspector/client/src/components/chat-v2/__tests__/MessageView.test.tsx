@@ -13,6 +13,8 @@ import {
   widgetStateContextText,
 } from "@/shared/user-context-message";
 import { renderPlaygroundEventTurn } from "@/shared/event-turn-parts";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 
 const copiedText = vi.hoisted(() => vi.fn(async (_text: string) => true));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: copiedText }));
@@ -77,10 +79,15 @@ describe("MessageView", () => {
     vi.clearAllMocks();
   });
 
-  const renderMessageView = (ui: ReactElement) =>
+  // The Playground's transcript, with its tools.
+  const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+  const renderMessageView = (
+    ui: ReactElement,
+    Tools: (props: { children: ReactElement }) => ReactElement = PlaygroundTools,
+  ) =>
     render(
       <PreferencesStoreProvider themeMode="light" themePreset="default">
-        {ui}
+        <Tools>{ui}</Tools>
       </PreferencesStoreProvider>,
     );
 
@@ -308,6 +315,23 @@ describe("MessageView", () => {
       );
       expect(editButton()).toBeInTheDocument();
       expect(editButton().querySelector(".lucide-pencil")).not.toBeNull();
+    });
+
+    it.each([
+      ["no devtools handle", ({ children }: { children: ReactElement }) => children],
+      ["the Record pane's handle", withDevtools(createPlaygroundTools("record-pane"))],
+    ])("renders no edit affordance with %s", (_name, Tools) => {
+      renderMessageView(
+        <MessageView
+          {...defaultProps}
+          message={editableMessage()}
+          onEditUserMessage={vi.fn()}
+        />,
+        Tools,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Edit message" }),
+      ).not.toBeInTheDocument();
     });
 
     it("does not render the edit affordance for assistant messages", () => {

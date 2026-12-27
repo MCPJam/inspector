@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { pluginAppToolsEnabled } from "../plugin-app-capabilities";
 describe("saved App execution capabilities", () => {
-  it.each(["chatgpt", "codex"])(
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "inherits App tools on a saved %s client without a serverTools override",
+    (hostStyle) => {
+      expect(pluginAppToolsEnabled({ hostStyle })).toBe(true);
+      expect(
+        pluginAppToolsEnabled({
+          hostStyle,
+          mcpProfile: { apps: { mcpAppsOverrides: { toolInfo: true } } },
+        }),
+      ).toBe(true);
+    },
+  );
+
+  it.each(["chatgpt", "codex", "chatgpt-work", "chatgpt-work-desktop"])(
     "honors an explicit denial for %s",
     (hostStyle) => {
       expect(

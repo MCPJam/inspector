@@ -51,6 +51,7 @@ import {
 import {
   describeToolArguments,
   describeToolSelection,
+  hasToolArgumentExpectations,
   negativeSelection,
   toolArgumentsOutcome,
   toolSelectionOutcome,
@@ -87,10 +88,12 @@ export type HostedMatcherTurnLike = {
   missing?: readonly unknown[];
   unexpected?: readonly unknown[];
   argumentMismatches?: readonly unknown[];
+  argumentComparisons?: { expected: number; compared: number };
 };
 
 /** The tool-call matcher's verdict, as it lands on the evaluation. */
 export type HostedEvaluationLike = HostedMatcherTurnLike & {
+  receiptError?: string;
   passed?: boolean;
   /**
    * Per turn. The extras cap is applied PER TURN by the matcher, so the
@@ -241,10 +244,10 @@ function toolMatchDeclared(inputs: HostedScoreRowInputs): boolean {
 }
 
 /** `argumentMatching` absent resolves to the matcher's default, `"partial"`. */
-function comparesArguments(
-  matchOptions: Record<string, unknown> | undefined,
-): boolean {
-  return matchOptions?.argumentMatching !== "ignore";
+function comparesArguments(inputs: HostedScoreRowInputs): boolean {
+  return inputs.evaluation
+    ? hasToolArgumentExpectations(inputs.evaluation, inputs.matchOptions)
+    : inputs.matchOptions?.argumentMatching !== "ignore";
 }
 
 /**
@@ -284,7 +287,7 @@ export function hostedScoreDefinitionInputs(
     // argument to compare.
     ...(toolExpectationsDeclared(inputs) &&
     !inputs.isNegativeTest &&
-    comparesArguments(inputs.matchOptions)
+    comparesArguments(inputs)
       ? {
           toolArguments: {
             ...(inputs.matchOptions
@@ -420,7 +423,9 @@ export function buildHostedScoreRows(
   }
 
   const toolMatchDefinition = byId.get(HOSTED_TOOL_MATCH_SCORER_ID);
-  if (toolMatchDefinition && inputs.evaluation) {
+  if (toolMatchDefinition && inputs.evaluation?.receiptError) {
+    rows.push(errorScoreResult(toolMatchDefinition, inputs.evaluation.receiptError));
+  } else if (toolMatchDefinition && inputs.evaluation) {
     // SELECTION only (v3): the matcher's own per-turn `missing` and extras,
     // read against the same cap it applied. Its `passed` also folds in the
     // arguments, which are `toolCalls:arguments` now; the two rows together
@@ -448,7 +453,9 @@ export function buildHostedScoreRows(
   }
 
   const argumentsDefinition = byId.get(HOSTED_TOOL_ARGUMENTS_SCORER_ID);
-  if (argumentsDefinition && inputs.evaluation) {
+  if (argumentsDefinition && inputs.evaluation?.receiptError) {
+    rows.push(errorScoreResult(argumentsDefinition, inputs.evaluation.receiptError));
+  } else if (argumentsDefinition && inputs.evaluation) {
     const outcome = toolArgumentsOutcome(
       inputs.evaluation,
       inputs.matchOptions,
@@ -456,7 +463,8 @@ export function buildHostedScoreRows(
     // ALWAYS scored, never `skipped`: a gating row with no verdict is an
     // unresolved gate, and at `enforce` that is a strictness path the first
     // pass does not have (`finalize-iteration-enforce.test.ts`). With nothing
-    // compared — no expected call was matched — the row passes and says why:
+    // compared because all calls with argument checks were missing, the row
+    // passes and says why:
     // the miss is `toolCalls:match`'s to report, and failing here too would
     // count it twice. `passed` is exactly "the matcher reported no argument
     // mismatch", which is what keeps match ∧ arguments equal to its verdict.

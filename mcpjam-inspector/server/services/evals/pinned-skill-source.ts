@@ -31,6 +31,8 @@ import {
   reportSkillsUndelivered,
 } from "../environments/skills-delivered-event.js";
 import { runPinnedSkillsToHarnessArtifacts } from "./run-pinned-harness-skills.js";
+import { runtimeEvalServerSkills, type EvalSkillAccess } from "./server-skill-artifacts.js";
+import type { EvalSkillPin } from "./server-skill-manifest.js";
 import {
   assertPinnedSkillFilesReachable,
   buildRunCapabilitySet,
@@ -45,6 +47,7 @@ export type BuiltPinnedSkillSource = {
 export async function buildPinnedSkillSource(args: {
   /** The committed pins, content joined. `[]` means "delivers no skills". */
   pins: readonly RunPinnedSkill[];
+  evalServerSkills?: { pins: readonly EvalSkillPin[]; access: EvalSkillAccess };
   /**
    * The copies a harness writes to its box, one per pin in pin order, when the
    * caller fetched them itself: a swarm target's, which the swarm runner
@@ -84,10 +87,19 @@ export async function buildPinnedSkillSource(args: {
       effectiveServerIds: args.effectiveServerIds,
       ...(args.serverNames ? { serverNames: args.serverNames } : {}),
     });
+    if (args.evalServerSkills) {
+      set.serverSkills.push(...runtimeEvalServerSkills({
+        ...args.evalServerSkills,
+        set,
+        serverIds: args.effectiveServerIds,
+        serverNames: args.serverNames,
+      }));
+    }
     return {
       pinnedSkillSource: {
         kind: "pins",
         pins: args.pins,
+        evalSkillPins: args.evalServerSkills?.pins,
         set,
         harnessSkills: withServerCaptures(args.pins, downloaded, set),
       },

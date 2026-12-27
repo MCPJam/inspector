@@ -308,11 +308,13 @@ export function buildRunCompareLanes({
   hostNamesById?: ReadonlyMap<string, string | null>;
   passThreshold: number | null;
 }): { header: RunCompareHeader; lanes: RunCompareLane[] } {
-  const all = runs.some((run) => run._id === currentRun._id)
-    ? [...runs]
-    : [...runs, currentRun];
+  const all = runs.filter((run) => run.experimentOrigin === undefined);
+  const ordinary = currentRun.experimentOrigin === undefined;
+  if (ordinary && !all.some((run) => run._id === currentRun._id)) {
+    all.push(currentRun);
+  }
   const currentLaunchIds = new Set(
-    launchRuns(currentRun, all).map((run) => run._id),
+    ordinary ? launchRuns(currentRun, all).map((run) => run._id) : [],
   );
 
   const grouped = new Map<string, EvalSuiteRunListItem[]>();

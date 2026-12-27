@@ -23,6 +23,7 @@
  * `buildProjectPath` turns one into the concrete browser path.
  */
 import type { AppSurfaceId } from "@/shared/app-surfaces";
+import { EVALUATE_APP_ROUTES } from "./evaluate-app-routes";
 import { REPORT_APP_ROUTES } from "./report-app-routes";
 
 /**
@@ -598,7 +599,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
   // Public Evaluate. A sibling tree of `/evals`, so
   // the original tab's URLs are untouched. Suites lens only: the new landing's
   // Runs view is in-page state, and the commit lens stays on /evals/runs.
-  { path: "evaluate", kind: "screen", surfaceId: "evaluate", scope: "project" },
+  ...EVALUATE_APP_ROUTES,
   {
     path: "evaluate/create",
     kind: "screen",

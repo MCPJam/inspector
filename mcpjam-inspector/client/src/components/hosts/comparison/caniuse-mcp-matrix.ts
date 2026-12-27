@@ -2,10 +2,9 @@ import type { HostCompatCatalog } from "@mcpjam/sdk/host-compat";
 import { buildPresetCompareEntries } from "@/components/hosts/comparison/host-compare-presets";
 import {
   type CaniuseCapability,
-  CANIUSE_EXTENSIONS,
   buildCaniuseCapabilityPath,
   getCaniuseCapabilityForField,
-  publicCaniuseFieldsWithData,
+  caniuseFieldsWithData,
 } from "@/components/hosts/comparison/caniuse-capability-catalog";
 import {
   caniuseTitle,
@@ -39,13 +38,10 @@ export class CaniuseInputError extends Error {
 
 export function createCaniuseQueries(catalog: HostCompatCatalog) {
   const { subjects } = buildPresetCompareEntries(catalog);
-  const capabilities = [
-    ...publicCaniuseFieldsWithData(subjects).flatMap((field) => {
-      const entry = getCaniuseCapabilityForField(field);
-      return entry ? [entry] : [];
-    }),
-    ...CANIUSE_EXTENSIONS,
-  ];
+  const capabilities = caniuseFieldsWithData(subjects).flatMap((field) => {
+    const entry = getCaniuseCapabilityForField(field);
+    return entry ? [entry] : [];
+  });
   const clients = Object.values(subjects).filter(
     (subject) => !INTERNAL_CLIENT_IDS.has(clientId(subject)),
   );

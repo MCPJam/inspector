@@ -121,7 +121,16 @@ export function authoredForTrial(input: {
       expectedOutput: input.draft.expectedOutput,
       isNegativeTest: input.draft.toolsChoice === "noTool",
     });
-  if (matches) return { authored: input.draft, basis: "draft" };
+  const frozenGoalRole =
+    trial.iteration.testCaseSnapshot?.acceptancePolicy?.goalCompletion.role;
+  if (matches) {
+    return {
+      authored: frozenGoalRole
+        ? { ...input.draft, frozenGoalRole }
+        : input.draft,
+      basis: "draft",
+    };
+  }
 
   const iteration = trial.iteration;
   const snapshot = iteration.testCaseSnapshot;
@@ -162,6 +171,7 @@ export function authoredForTrial(input: {
       suiteDefaultPredicates: undefined,
       snapshotPredicates: snapshotPredicates(iteration),
       suiteJudgeConfig: frozenJudge,
+      frozenGoalRole,
     },
     basis: "snapshot",
   };

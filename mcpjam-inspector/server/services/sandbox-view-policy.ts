@@ -1,3 +1,4 @@
+import { AdmissionFailure } from "./admission-failure.js";
 import {
   createCipheriv,
   createDecipheriv,
@@ -117,6 +118,7 @@ export const sandboxViewPolicySchema = z
   .strict();
 export const prepareSandboxViewSchema = z.object({
   viewInstanceId: z.string().uuid(),
+  recover: z.literal(true).optional(),
   admissionId: z.string().uuid().optional(),
   source: sandboxViewSourceSchema,
   sourceReceipt: z.string().max(MAX_TOKEN_BYTES).optional(),
@@ -166,7 +168,7 @@ function keys(): { signing: Buffer; accepted: readonly Buffer[] } {
   if (configured) return configured;
   const local =
     !HOSTED_MODE && deriveLabeledKey(getSessionToken(), TOKEN_LABEL);
-  if (!local) throw new Error("App document signing is not configured");
+  if (!local) throw new AdmissionFailure("configuration_error", "App document signing is not configured");
   return { signing: local, accepted: [local] };
 }
 export function sealSandboxClaim(claim: SandboxSourceClaim): string {
@@ -186,14 +188,14 @@ export function sealSandboxClaim(claim: SandboxSourceClaim): string {
 }
 export function openSandboxClaim(token: string): SandboxSourceClaim {
   if (token.length > MAX_TOKEN_BYTES)
-    throw new Error("Invalid App document capability");
+    throw new AdmissionFailure("receipt_invalid", "Invalid App document capability");
   const parts = token.split(".");
   if (
     parts.length !== 4 ||
     parts[0] !== "v1" ||
     parts.slice(1).some((value) => !/^[A-Za-z0-9_-]+$/.test(value))
   )
-    throw new Error("Invalid App document capability");
+    throw new AdmissionFailure("receipt_invalid", "Invalid App document capability");
   if (
     parts
       .slice(1)
@@ -201,11 +203,11 @@ export function openSandboxClaim(token: string): SandboxSourceClaim {
         (part) => Buffer.from(part, "base64url").toString("base64url") !== part,
       )
   )
-    throw new Error("Invalid App document capability");
+    throw new AdmissionFailure("receipt_invalid", "Invalid App document capability");
   const iv = Buffer.from(parts[1], "base64url");
   const tag = Buffer.from(parts[3], "base64url");
   if (iv.length !== 12 || tag.length !== 16)
-    throw new Error("Invalid App document capability");
+    throw new AdmissionFailure("receipt_invalid", "Invalid App document capability");
   for (const key of keys().accepted) {
     try {
       const decipher = createDecipheriv("aes-256-gcm", key, iv);
@@ -220,7 +222,7 @@ export function openSandboxClaim(token: string): SandboxSourceClaim {
       // A key ring can contain an old key; only a fully authenticated claim is accepted.
     }
   }
-  throw new Error("Invalid App document capability");
+  throw new AdmissionFailure("receipt_invalid", "Invalid App document capability");
 }
 export function checkedSandboxPolicy(policy: string): string {
   if (
@@ -279,19 +281,20 @@ export function resolveSandboxViewPolicy(
   let baseline = buildCSP();
   if (input.sourceReceipt) {
     const claim = openSandboxClaim(input.sourceReceipt);
+    if (!allowExpiredReceipt && claim.expiresAt <= Date.now())
+      throw new AdmissionFailure("receipt_expired", "App resource receipt no longer matches this view");
     if (
       claim.kind !== "source" ||
-      (!allowExpiredReceipt && claim.expiresAt <= Date.now()) ||
       claim.owner !== owner ||
       claim.source !== sandboxSourceDigest(input.source) ||
       claim.html !== sandboxDigest(input.html)
     )
-      throw new Error("App resource receipt no longer matches this view");
+      throw new AdmissionFailure("receipt_mismatch", "App resource receipt no longer matches this view");
     baseline = claim.policy;
   }
   if (input.mode === "debugger") return checkedSandboxPolicy(requested);
   if (input.policy.permissive)
-    throw new Error("Declared-policy Apps cannot request permissive rendering");
+    throw new AdmissionFailure("invalid_policy", "Declared-policy Apps cannot request permissive rendering");
   // Multiple HTTP CSP policies are intersected by the browser, so host overrides cannot widen declared resource policy.
   return checkedSandboxPolicy(baseline === requested ? baseline : `${baseline}, ${requested}`);
 }

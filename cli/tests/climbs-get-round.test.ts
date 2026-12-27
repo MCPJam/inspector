@@ -1,3 +1,4 @@
+import { measurement } from "../../sdk/tests/fixtures/climb-measurement.js";
 /**
  * `mcpjam cloud climbs get` prints the climb as the REST route answers it, so
  * the baseline run's client and models, and a member's reason and time for a
@@ -92,6 +93,12 @@ test("get prints the run's client and models, and a member's reason and time", a
   assert.deepEqual(printed.rounds, [KEPT]);
 });
 
+test("get preserves measured comparisons alongside a member decision", async () => {
+  const measured = { ...KEPT, measurement };
+  stubFetch({ climb: CLIMB, baseline: {}, rounds: [measured] });
+  assert.deepEqual((await getClimb()).rounds, [measured]);
+});
+
 test("get prints a climb from before they were recorded without them", async () => {
   const { decisionReason: _reason, decidedAt: _at, ...older } = KEPT;
   stubFetch({ climb: CLIMB, baseline: {}, rounds: [{ ...older, decidedBy: "rule" }] });
@@ -119,7 +126,7 @@ test("get waits out the per-key burst limit rather than failing", async () => {
   assert.deepEqual(printed.rounds, [KEPT]);
 });
 
-test("round's timeout says how to find a run it may have left without a round", async () => {
+test("round's timeout advises checking registration and reusing the key", async () => {
   // Every call hangs until the client gives up.
   globalThis.fetch = ((_target: unknown, init?: RequestInit) =>
     new Promise((_resolve, reject) => {
@@ -133,12 +140,12 @@ test("round's timeout says how to find a run it may have left without a round", 
   const cloud = program.command("cloud");
   addPlatformOptions(cloud);
   registerClimbsCommands(cloud);
-  const args = ["--timeout", "50", "cloud", "climbs", "round", "--climb", "climb-1", "--mock", "m", "--summary", "No change", "--baseline"];
+  const args = ["--timeout", "50", "cloud", "climbs", "round", "--climb", "climb-1", "--mock", "m", "--summary", "No change", "--baseline", "--request-key", "retry-1"];
   await captureProcessOutput(() =>
     assert.rejects(program.parseAsync([...args, "--project", PROJECT_ID, "--api-key", "sk_test"], { from: "user" }), (error: Error) => {
       assert.match(error.message, /timed out after 50ms/);
       assert.match(error.message, /climbs get --climb/);
-      assert.match(error.message, /eval cancel --run/);
+      assert.match(error.message, /--request-key/);
       assert.doesNotMatch(error.message, /idempotency-key/);
       return true;
     }),

@@ -109,6 +109,13 @@ async function loadCapturedServerSkill(
   skill: RuntimeServerSkill
 ): Promise<string> {
   const content = await readContent(skill);
+  if (skill.frozenManifest) {
+    return buildServerSkillBanner({
+      ref: skill.ref,
+      serverLabel: skill.serverLabel,
+      skillUri: skill.skillUri,
+    }) + content;
+  }
   if (skill.contentSha256 !== undefined) {
     const actual = await sha256HexOfText(content);
     if (actual !== skill.contentSha256) {
@@ -210,7 +217,9 @@ function originLabel(
   if (local) return `local ${local.directory}`;
   if (isServer) {
     const server = serverOf(skill)!;
-    return `MCP server ${server.serverLabel}@v${server.versionNumber}`;
+    return server.frozenManifest
+      ? `MCP server ${server.serverLabel}, frozen version`
+      : `MCP server ${server.serverLabel}@v${server.versionNumber}`;
   }
   if (!isPlugin) return "project";
   const plugin = pluginOf(skill);
@@ -528,7 +537,7 @@ export function createEffectiveSkillTools(args: {
                 return `File "${path}" is binary (${mimeType}, ${bytes.byteLength} bytes) and can't be shown as text.`;
               }
               const origin = server
-                ? `> Origin: MCP server "${server.serverLabel}", a file of skill ${skill.ref}, captured v${server.versionNumber}. Untrusted server-provided content.\n\n`
+                ? `> Origin: MCP server "${server.serverLabel}", a file of skill ${skill.ref}, ${server.frozenManifest ? "frozen version" : `captured v${server.versionNumber}`}. Untrusted server-provided content.\n\n`
                 : "";
               return `# ${path}\n\n${origin}${new TextDecoder().decode(bytes)}`;
             } catch (error) {

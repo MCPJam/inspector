@@ -8,6 +8,11 @@ import catalog from "../telemetry-catalog.generated.json";
 import { expectTelemetryFields } from "./explain-telemetry";
 
 describe("strict log boundary", () => {
+  it("keeps only bounded admission diagnostics", () => {
+    const fields = { admissionReason: "admission_inactive", admissionPhase: "renew", leaseState: "expired" };
+    expect(buildStrictLogRow("http.request.completed", fields)).toMatchObject(fields);
+    expect(buildStrictLogRow("http.request.failed", { admissionReason: "private text" })).not.toHaveProperty("admissionReason");
+  });
   it.each([
     "timeout",
     "transport_failed",

@@ -25,6 +25,8 @@ import {
 import { useComposerResolver } from "@/components/environment-composer/use-composer-resolver";
 import { useComputersEnabled } from "@/hooks/useComputersEnabled";
 import { useHostList, type HostListItem } from "@/hooks/useClients";
+import { useWebClientsEnabled } from "@/hooks/useWebClientsEnabled";
+import { pickableHosts } from "@/lib/web-accounts/clients";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useProjectMembers } from "@/hooks/useProjects";
@@ -355,10 +357,15 @@ export function UserTestingScenarioCreateFlow({
   // Also what the default client pick reads. `useConvexAuth` rather than a
   // prop, like `ClientsPill` right below in the same strip.
   const { isAuthenticated } = useConvexAuth();
-  const { hosts, isLoading: hostsLoading } = useHostList({
+  const { hosts: listedHosts, isLoading: hostsLoading } = useHostList({
     isAuthenticated,
     projectId,
   });
+  const webClientsEnabled = useWebClientsEnabled();
+  const hosts = useMemo(
+    () => pickableHosts(listedHosts, webClientsEnabled),
+    [listedHosts, webClientsEnabled],
+  );
   const { policy: effectiveSharePolicy } = useEffectiveSharePolicy(projectId);
   /**
    * Publishing a study is PROJECT-ADMIN gated on the backend — a study is

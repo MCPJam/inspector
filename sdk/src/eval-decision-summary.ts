@@ -536,6 +536,7 @@ export async function readEvalRunDecisionSummary(
  */
 export type FormatEvalRunDecisionSummaryOptions = {
   stages?: boolean;
+  traceUrl?: (item: EvalRunDecisionDiagnostic) => string | undefined;
 };
 
 /**
@@ -945,7 +946,8 @@ function formatDecisionDiagnostic(
     const stage = evidenceStage ? ` at ${evidenceStage}` : "";
     lines.push(`    Evidence${stage}: ${evidence.join("; ")}`);
   }
-  lines.push(`    Trace: ${item.evidence.tracePath}`);
+  const traceTarget = options.traceUrl?.(item) ?? item.evidence.tracePath;
+  lines.push(`    Trace: ${traceTarget}`);
   lines.push(`    Next action: ${item.nextAction}`);
   return lines;
 }

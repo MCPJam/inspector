@@ -65,7 +65,10 @@ vi.mock("../../../utils/assistant-turn.js", async () => {
   >("../../../utils/assistant-turn.js");
   return {
     ...actual,
-    runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
+    runAssistantTurn: async (opts: { firstPersonaMessage?: () => Promise<string> }) => {
+      await opts.firstPersonaMessage?.();
+      return runAssistantTurnMock(opts);
+    },
   };
 });
 
@@ -221,6 +224,7 @@ beforeEach(() => {
   localFixture.cleanup.mockClear();
   callOrder.length = 0;
   vi.stubEnv("CONVEX_HTTP_URL", "https://convex.site");
+  vi.stubGlobal("fetch", async () => Response.json({ ok: true, providers: [] }));
   reportAttemptMock.mockReset().mockResolvedValue({ ok: true, applied: true });
   heartbeatJourneyRunMock.mockReset().mockResolvedValue(undefined);
   finalizePendingAttemptsMock.mockReset().mockResolvedValue(undefined);
@@ -294,6 +298,46 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it("passes the project's provider for a bare override to the assistant", async () => {
+  const modelId = "vendor/router";
+  const opts = baseOpts();
+  const lookup = vi.fn(async () =>
+    Response.json({
+      ok: true,
+      providers: [{ providerKey: "custom:acme", modelIds: [modelId] }],
+    }),
+  );
+  vi.stubGlobal("fetch", lookup);
+  await startJourneyRun({
+    ...opts,
+    projectId: "routing-project",
+    hosts: [
+      {
+        ...opts.hosts[0]!,
+        modelId,
+        resolvedSelection: { source: "legacy", modelId },
+      },
+    ],
+  });
+  expect(lookup).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({
+      body: JSON.stringify({ projectId: "routing-project" }),
+      headers: expect.objectContaining({ Authorization: "Bearer token" }),
+    }),
+  );
+  expect(runAssistantTurnMock).toHaveBeenCalledWith(
+    expect.objectContaining({
+      modelDefinition: expect.objectContaining({
+        id: modelId,
+        provider: "custom",
+        customProviderName: "acme",
+        hosted: false,
+      }),
+    }),
+  );
+});
+
 describe("swarm runner — sponsored conversation, real core", () => {
   const sponsoredOpts = () => ({
     ...baseOpts(),
@@ -333,7 +377,9 @@ describe("swarm runner — sponsored conversation, real core", () => {
 
     const turnOpts = runAssistantTurnMock.mock.calls[0]![0] as any;
     expect(turnOpts.extraBodyFields).not.toHaveProperty("billingFeature");
-    expect(swarmPersonaNextTurnMock.mock.calls[0]![2].sponsored).toBeUndefined();
+    expect(
+      swarmPersonaNextTurnMock.mock.calls[0]![2].sponsored,
+    ).toBeUndefined();
   });
 
   it("ends a platform-capacity refusal as failed with platform copy, once, never as an org cap or a paid retry", async () => {

@@ -1,3 +1,4 @@
+import type { ThemeMode } from "@/types/preferences/theme";
 import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel, type CaniuseSupportLevel } from "./caniuse-capability-catalog";
 import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
@@ -76,10 +77,11 @@ export async function drawCaniuseComparisonCard(
   fields: readonly HostConfigFieldDef[],
   query: string,
   signal: AbortSignal,
+  mode: ThemeMode = "dark",
 ) {
   const clients = selected.slice(0, MAX_CLIENTS);
   const rows = comparisonImageRows(fields, clients);
-  const card = await prepareShareCanvas(canvas, clients, signal);
+  const card = await prepareShareCanvas(canvas, clients, signal, mode);
   if (!card) return;
   const { ctx, text, fit, fitSize, rect, statusPill, divider, clientImage } = card;
   const muted = "--muted-foreground";

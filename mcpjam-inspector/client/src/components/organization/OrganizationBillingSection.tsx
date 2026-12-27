@@ -182,6 +182,22 @@ function getPlanColumnCta(params: {
   const isEnterprisePlan = plan === "enterprise";
   const isEnterpriseToFree = currentPlan === "enterprise" && plan === "free";
 
+  if (isSameBundle && scheduledCancellationDate !== null) {
+    return {
+      label: scheduledCancellationDate
+        ? `Ends ${scheduledCancellationDate}`
+        : "Ending soon",
+      disabled: true,
+      variant: "outline",
+      ariaLabel: scheduledCancellationDate
+        ? `Current plan ends on ${scheduledCancellationDate}`
+        : "Current plan scheduled to end",
+      tooltip: scheduledCancellationDate
+        ? `Your current plan will end on ${scheduledCancellationDate} and return to Free.`
+        : "Your current plan will end at the end of the current billing period and return to Free.",
+    };
+  }
+
   if (isCurrentPlan) {
     return { label: "Current plan", disabled: true, variant: "outline" };
   }
@@ -228,15 +244,28 @@ function getPlanColumnCta(params: {
       return { label: "Unavailable", disabled: true, variant: "outline" };
     }
     if (scheduledCancellationDate !== null) {
+      if (plan === "free") {
+        return {
+          label: scheduledCancellationDate
+            ? `Starts ${scheduledCancellationDate}`
+            : "Scheduled",
+          disabled: true,
+          variant: "outline",
+          ariaLabel: scheduledCancellationDate
+            ? `Free plan starts on ${scheduledCancellationDate}`
+            : "Free plan scheduled",
+          tooltip: scheduledCancellationDate
+            ? `Your organization will return to Free on ${scheduledCancellationDate}.`
+            : "Your organization will return to Free at the end of the current billing period.",
+        };
+      }
       return {
-        label: "Scheduled",
+        label: "Unavailable",
         disabled: true,
         variant: "outline",
-        // The visible label is shortened to fit the column; the date stays in
-        // the accessible name rather than only in the hover tooltip.
         ariaLabel: scheduledCancellationDate
-          ? `Downgrade scheduled for ${scheduledCancellationDate}`
-          : "Downgrade scheduled",
+          ? `Downgrade unavailable while cancellation is scheduled for ${scheduledCancellationDate}`
+          : "Downgrade unavailable while cancellation is scheduled",
         tooltip: scheduledCancellationDate
           ? `Your plan is already scheduled to return to Free on ${scheduledCancellationDate}.`
           : "Your plan is already scheduled to return to Free at the end of the current billing period.",
@@ -572,7 +601,7 @@ function V2ComparisonRow({
   return (
     <>
       <TableRow className="border-b hover:bg-transparent">
-        <TableCell className="sticky left-0 z-10 whitespace-normal bg-card p-0 text-base font-normal">
+        <TableCell className="whitespace-normal bg-card p-0 text-base font-normal sm:sticky sm:left-0 sm:z-10">
           <button
             type="button"
             className="flex min-h-[62px] w-full items-center gap-3 rounded-sm px-3 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1281,6 +1310,7 @@ export function OrganizationBillingSection({
             pricingVersion={billingStatus?.pricingVersion}
             organizationId={organizationId}
             canManageCredits={canManageCredits}
+            billingConfigured={billingConfigured}
           />
         </ErrorBoundary>
       ) : null}
@@ -1366,13 +1396,13 @@ export function OrganizationBillingSection({
             </>
           ) : null}
 
-          <BentoTile viewportClassName="p-3 sm:p-4">
+          <BentoTile viewportClassName="p-2 sm:p-4">
             <Card
               data-testid="compare-plans-card"
-              className="rounded-lg border-border/60 py-6 shadow-sm"
+              className="rounded-lg border-border/60 py-4 shadow-sm sm:py-6"
             >
               <CardContent className="px-0 pb-0 pt-0">
-                <div className="px-4 pb-5 sm:px-6">
+                <div className="px-3 pb-4 sm:px-6 sm:pb-5">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
                       <CardTitle className="text-xl font-semibold leading-tight tracking-tight sm:text-2xl">
@@ -1383,7 +1413,7 @@ export function OrganizationBillingSection({
                     </div>
                     <BillingIntervalToggle
                       size="sm"
-                      className="shrink-0 self-start sm:self-center"
+                      className="w-full sm:w-auto sm:shrink-0 sm:self-center"
                       billingInterval={billingInterval}
                       onChange={setBillingInterval}
                       annualDiscount={compareAnnualDiscount}
@@ -1407,7 +1437,7 @@ export function OrganizationBillingSection({
                           <TableRow className="border-b hover:bg-transparent [&_th]:align-top [&_th]:h-full">
                             <TableHead
                               style={{ width: `${LABEL_COLUMN_WIDTH_PCT}%` }}
-                              className="sticky left-0 z-20 h-full min-h-0 whitespace-normal bg-card text-left shadow-[1px_0_0_0_hsl(var(--border))] px-4 pt-5 pb-4 align-top"
+                              className="h-full min-h-0 whitespace-normal bg-card px-4 pt-5 pb-4 text-left align-top shadow-[1px_0_0_0_hsl(var(--border))] sm:sticky sm:left-0 sm:z-20"
                             >
                               <span className="sr-only">Feature</span>
                             </TableHead>
@@ -1512,7 +1542,7 @@ export function OrganizationBillingSection({
                                     className={cn(
                                       "mx-auto flex h-full min-h-[11rem] w-full max-w-[13rem] flex-col",
                                       isV2PlanCatalog(planCatalog) &&
-                                        "h-[11rem] gap-3",
+                                        "min-h-[11rem] gap-3",
                                     )}
                                   >
                                     <div className="flex min-h-0 flex-1 flex-col items-center gap-3">
@@ -1563,7 +1593,7 @@ export function OrganizationBillingSection({
                                       <Tooltip>
                                         <TooltipTrigger asChild>
                                           <Button
-                                            className="w-full shrink-0 rounded-lg"
+                                            className="h-auto min-h-8 w-full shrink-0 whitespace-normal rounded-lg py-1.5 text-center leading-tight"
                                             size="sm"
                                             variant={cta.variant}
                                             aria-disabled={cta.disabled}
@@ -1590,7 +1620,7 @@ export function OrganizationBillingSection({
                                       </Tooltip>
                                     ) : (
                                       <Button
-                                        className="w-full shrink-0 rounded-lg"
+                                        className="h-auto min-h-8 w-full shrink-0 whitespace-normal rounded-lg py-1.5 text-center leading-tight"
                                         size="sm"
                                         variant={cta.variant}
                                         disabled={cta.disabled}
@@ -1638,7 +1668,7 @@ export function OrganizationBillingSection({
                                     key={`${section.title}-${rowIndex}-${row.label}`}
                                     className="border-b"
                                   >
-                                    <TableCell className="sticky left-0 z-10 max-w-[14rem] whitespace-normal bg-card py-3 pl-4 text-sm font-medium shadow-[1px_0_0_0_hsl(var(--border))] sm:max-w-none">
+                                    <TableCell className="max-w-[14rem] whitespace-normal bg-card py-3 pl-4 text-sm font-medium shadow-[1px_0_0_0_hsl(var(--border))] sm:sticky sm:left-0 sm:z-10 sm:max-w-none">
                                       <ComparePlanRowLabel
                                         label={row.label}
                                         tooltipKey={row.tooltipKey}

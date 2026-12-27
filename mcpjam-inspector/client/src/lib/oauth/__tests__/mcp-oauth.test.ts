@@ -480,6 +480,31 @@ describe("mcp-oauth", () => {
     expect(redirect).not.toHaveBeenCalled();
   });
 
+  it("stops Connect before binding a redirect for a non-web address", async () => {
+    mockStartAuthorization.mockResolvedValueOnce({
+      authorizationUrl: new URL("urn:example:placeholder"),
+      codeVerifier: "test-verifier",
+    });
+    const { MCPOAuthProvider, initiateOAuth } = await import("../mcp-oauth");
+    const { buildOAuthRequest } = await import("../oauth-request");
+    const request = buildOAuthRequest(
+      { serverName: "example", serverUrl: "https://example.com/mcp" },
+      { intent: "connect" },
+    );
+    request.onAuthorizationRedirect = vi.fn();
+
+    const result = await initiateOAuth(request);
+
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/HTTP or HTTPS/),
+    });
+    expect(request.onAuthorizationRedirect).not.toHaveBeenCalled();
+    expect(
+      MCPOAuthProvider.prototype.redirectToAuthorization,
+    ).not.toHaveBeenCalled();
+  });
+
   it("does not redirect after the initiating connect is canceled", async () => {
     let current = true;
     mockRunOAuthStateMachine.mockImplementationOnce(async (config: any) => {
@@ -505,10 +530,48 @@ describe("mcp-oauth", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "OAuth authorization was canceled.",
+      error: "Sign-in was canceled. Connect again to finish signing in.",
     });
     expect(redirectSpy).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["opens", undefined],
+    ["fails to open", new Error("no browser")],
+  ])(
+    "reports a browser that %s, after naming the state it waits for",
+    async (_, launchError) => {
+      mockRunOAuthStateMachine.mockImplementationOnce(async (config: any) => {
+        config.updateState({ state: "issued" });
+        return config.onAuthorizationRequest({
+          authorizationUrl: "https://auth.example.com/authorize",
+        });
+      });
+      const { MCPOAuthProvider, initiateOAuth } = await import("../mcp-oauth");
+      const events: string[] = [];
+      vi.spyOn(
+        MCPOAuthProvider.prototype,
+        "redirectToAuthorization",
+      ).mockImplementation(async () => {
+        events.push("launch");
+        if (launchError) throw launchError;
+      });
+      await initiateOAuth(
+        { serverName: "example", serverUrl: "https://example.com/mcp" } as any,
+        {
+          onStart: () => events.push("start"),
+          onAuthorizationState: (state) => events.push(`state ${state}`),
+          onBrowserOpened: () => events.push("opened"),
+        },
+      );
+      expect(events).toEqual([
+        "start",
+        "state issued",
+        "launch",
+        ...(launchError ? [] : ["opened"]),
+      ]);
+    },
+  );
 
   it("does not restore a hosted pending marker when cancellation wins during session creation", async () => {
     vi.resetModules();
@@ -581,7 +644,7 @@ describe("mcp-oauth", () => {
 
     await expect(resultPromise).resolves.toMatchObject({
       success: false,
-      error: "OAuth authorization was canceled.",
+      error: "Sign-in was canceled. Connect again to finish signing in.",
     });
     expect(localStorage.getItem("mcp-hosted-oauth-pending")).toBeNull();
     expect(redirectSpy).not.toHaveBeenCalled();
@@ -1339,6 +1402,39 @@ describe("mcp-oauth", () => {
 
       expect(provider.state()).toBe("mock-random-string");
     });
+
+    it.each([true, false])(
+      "requires a web destination before redirect (desktop: %s)",
+      async (desktop) => {
+        vi.restoreAllMocks();
+        const { MCPOAuthProvider } = await import("../mcp-oauth");
+        const provider = new MCPOAuthProvider("sample", "https://example.test");
+        const navigate = vi
+          .spyOn(provider, "navigateToUrl")
+          .mockImplementation(() => {});
+        const openExternal = vi.fn();
+        vi.stubGlobal("isElectron", desktop);
+        vi.stubGlobal("electronAPI", { app: { openExternal } });
+        try {
+          await expect(
+            provider.redirectToAuthorization(
+              new URL("urn:example:placeholder"),
+            ),
+          ).rejects.toThrow(/HTTP or HTTPS/);
+          expect(navigate).not.toHaveBeenCalled();
+          expect(openExternal).not.toHaveBeenCalled();
+
+          const local = new URL("http://localhost:4200/authorize");
+          await provider.redirectToAuthorization(local);
+          expect(desktop ? openExternal : navigate).toHaveBeenCalledWith(
+            local.href,
+          );
+        } finally {
+          vi.unstubAllGlobals();
+          navigate.mockRestore();
+        }
+      },
+    );
 
     it("falls back to in-app navigation when Electron browser open fails", async () => {
       vi.restoreAllMocks();

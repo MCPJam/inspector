@@ -1,0 +1,8 @@
+- text: What is the weather in San Francisco?
+- paragraph: App is displayed in the workspace.
+- paragraph: It is sunny and 18°C in San Francisco. A light jacket should be enough for your walk.
+- text: And in Oakland? App is displayed in the workspace.
+- textbox "Message" [disabled]:
+  - /placeholder: Run in progress
+- button "Back to chat"
+- iframe

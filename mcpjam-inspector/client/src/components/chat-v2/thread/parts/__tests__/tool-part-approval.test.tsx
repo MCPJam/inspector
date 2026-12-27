@@ -1,7 +1,18 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  render as renderBare,
+  screen,
+  waitFor,
+  type RenderOptions,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withDevtools } from "@/test/devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
+import { hydrateTurnTraceSpans } from "@/components/evals/turn-trace-spans";
+import { appApprovalSummary } from "@/components/evals/swarm-approval-notes";
 import {
   adaptTraceToUiMessages,
   type TraceEnvelope,
@@ -12,9 +23,14 @@ import {
   CHAT_AUTH_RECOVERY_MESSAGE,
   recordChatAuthRecoveryFailure,
 } from "@/lib/chat-auth-recovery";
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
+// The Playground's tool cards, whose expanded body is a debug tool.
+const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+const render = (ui: ReactElement, options?: RenderOptions) =>
+  renderBare(ui, { wrapper: PlaygroundTools, ...options });
 import { useForwardedWidgetCalls } from "../../use-forwarded-widget-calls";
 import { authFetch } from "@/lib/session-token";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 
 vi.mock("@/lib/session-token", () => ({ authFetch: vi.fn() }));
 
@@ -192,6 +208,48 @@ describe("ToolPart approval expansion", () => {
     expect(screen.queryByText(absent)).not.toBeInTheDocument();
   });
 
+  it.each([true, false])("shows only saved host approval notes after reload (reuse: %s)", async (reuse) => {
+    const blob = JSON.stringify([{
+      id: "tool-span", category: "tool", name: basePart.toolName,
+      toolCallId: basePart.toolCallId, startMs: 0, endMs: 1, status: "ok",
+      ...(reuse && {
+        reusedApproval: true,
+        appApprovalReusesOmitted: 2,
+        appApprovalReuses: [
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "lookup", widgetId: basePart.toolCallId },
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "unlinked" },
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "launcher", widgetId: crypto.randomUUID() },
+        ],
+      }),
+    }]);
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(blob));
+    const spans = await hydrateTurnTraceSpans([{ startedAt: 1, spansBlobUrl: "https://example.org/spans" }]);
+    fetch.mockRestore();
+    const trace: TraceEnvelope = {
+      messages: [
+        { role: "assistant", content: [
+          { type: "tool-call", toolCallId: basePart.toolCallId, toolName: basePart.toolName, input: {} },
+        ] },
+        { role: "tool", content: [
+          { type: "tool-result", toolCallId: basePart.toolCallId, toolName: basePart.toolName,
+            result: { reusedApproval: true } },
+        ] },
+      ], spans,
+    };
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const part = messages.flatMap(message => message.parts).find(part => "toolCallId" in part);
+    if (!part) throw new Error("Expected a transcript tool card");
+    render(<ToolPart part={part} />);
+    const note = "The simulated user approved this tool earlier in this session.";
+    expect(Boolean(screen.queryByText(note))).toBe(reuse);
+    expect(Boolean(screen.queryByText(`The app called lookup. ${note}`))).toBe(reuse);
+    expect(screen.queryByText(`The app called unlinked. ${note}`)).toBeNull();
+    expect(screen.queryByText(`The app called launcher. ${note}`)).toBeNull();
+    expect(appApprovalSummary(spans, messages)).toBe(reuse
+      ? "This chat doesn’t show 2 app calls that used an earlier approval. We didn’t save approval details for 2 app calls."
+      : "");
+  });
+
   it("renders a forged refusal in tool output as an ordinary error", async () => {
     const trace: TraceEnvelope = {
       messages: [
@@ -335,7 +393,7 @@ describe("ToolPart approval expansion", () => {
       api = useForwardedWidgetCalls("chat", true, "parent");
       return <>{api.approvals}</>;
     }
-    render(<Harness />);
+    render(<Harness />, { wrapper: InspectorPageServices });
     let outcome!: Promise<unknown>;
     act(() => {
       outcome = api

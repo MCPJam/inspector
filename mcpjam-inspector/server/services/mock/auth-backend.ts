@@ -173,7 +173,7 @@ function readRealAccount(raw: unknown): { realAccount?: MockRealAccount } {
 }
 
 /** The token door. `resource` is this door's address; the backend checks the token's audience against it. */
-export async function resolveMockToken(input: { token: string; resource: string }): Promise<TokenAnswer> {
+export async function resolveMockToken(input: { token: string; resource: string; version?: number }): Promise<TokenAnswer> {
   const body = await resolveAsService(input);
   const { userId, orgId, subject, email, name, scopes, realAccount } = obj(body.signIn);
   if (typeof userId !== "string" || typeof orgId !== "string" || typeof subject !== "string") {

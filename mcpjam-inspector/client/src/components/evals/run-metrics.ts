@@ -235,6 +235,8 @@ export function computeRunEffectiveStatsFromMetrics(
   effectiveTotal: number;
   passRate: number | null;
 } {
+  if (metrics?.iterationCount && metrics.results.setupFailed === metrics.iterationCount)
+    return { effectivePassed: 0, effectiveTotal: 0, passRate: null };
   const passed = metrics?.results.passed ?? 0;
   const failed = metrics?.results.failed ?? 0;
   const completedTotal = passed + failed;

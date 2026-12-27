@@ -23,6 +23,7 @@ import { isOutsideRepository } from "../../utils/outside-repository.js";
 import { createMemorySendJournal } from "../../utils/harness/real-ui/drive-turn.js";
 import { RealUiError } from "../../utils/harness/real-ui/page-module.js";
 import { createPlaywrightDriver } from "../../utils/harness/real-ui/playwright-driver.js";
+import { isSharedProxyConnection } from "../../utils/shared-sign-in-proxy.js";
 import { launchTurnBrowser } from "./local-browser-launch.js";
 import { localWebConnectors, type LocalConnectorRegistry } from "./local-connectors.js";
 import { localTurnGate, type LocalTurnGate } from "./local-turn-gate.js";
@@ -59,8 +60,26 @@ export type LaunchLocalBrowser = (
   options: { headless: boolean },
 ) => Promise<{ page: Page; close(): Promise<void> }>;
 
-/** Profiles a turn in this process has open: one browser per profile at a time. */
+/**
+ * Profiles a turn, a sign-in check or a sign-in window in this process has
+ * open: one browser per profile at a time.
+ */
 const openProfiles = new Set<string>();
+
+/** Takes the profile for this process's caller; false when it is already open here. */
+export function claimLocalProfile(profileDir: string): boolean {
+  if (openProfiles.has(profileDir)) return false;
+  openProfiles.add(profileDir);
+  return true;
+}
+
+export function isLocalProfileOpen(profileDir: string): boolean {
+  return openProfiles.has(profileDir);
+}
+
+export function releaseLocalProfile(profileDir: string): void {
+  openProfiles.delete(profileDir);
+}
 /**
  * How long a caller that brings no deadline of its own waits for another
  * turn's browser on the same profile: compared runs and panes take turns. A
@@ -95,6 +114,13 @@ async function upstreamOf(
   if (mockTransportOf(config)) {
     throw new Error(
       `${serverId} is a mock server, which only MCPJam can reach, so the vendor's app can't use it. Run it from Playground, or point the vendor's app at the server the mock is based on.`,
+    );
+  }
+  // The proxy takes this person's MCPJam sign-in, which the vendor's app must
+  // never hold.
+  if (isSharedProxyConnection(config)) {
+    throw new Error(
+      `${serverId} uses the project's shared sign-in, which MCPJam doesn't give to a vendor's app on this computer. Run it from the hosted MCPJam app instead.`,
     );
   }
   const headers: Record<string, string> = {};

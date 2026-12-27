@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const f = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@/lib/session-token", () => ({ authFetch: f.fetch }));
 import { createThreadAppApi, type ThreadAppHandle } from "../thread-app-api";
+import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+// The surface's requests, as the page's services supply them.
+const surface = { authFetch: f.fetch, driveOwnedPluginMrtr };
 const scope = {
   projectId: "project",
   hostId: "host",
@@ -75,7 +78,7 @@ afterEach(() => vi.useRealTimers());
 it.each(["", "model/"])(
   "preflights %s App authority and renews one original call without changing false or zero",
   async (prefix) => {
-    const pending = createThreadAppApi(scope, prefix).invoke(
+    const pending = createThreadAppApi(surface, scope, prefix).invoke(
       handle,
       new AbortController().signal,
       vi.fn(),
@@ -117,7 +120,7 @@ it.each(["", "model/"])(
 );
 it("stops renewal on owner abort without replaying the dispatched call", async () => {
   const owner = new AbortController();
-  const pending = createThreadAppApi(scope).invoke(
+  const pending = createThreadAppApi(surface, scope).invoke(
     handle,
     owner.signal,
     vi.fn(),

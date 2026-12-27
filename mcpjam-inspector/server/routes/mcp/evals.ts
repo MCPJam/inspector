@@ -5,6 +5,7 @@ import { z } from "zod";
 import { detachPreparedEvalRun } from "../../services/evals/detached-run.js";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
 import { executeSuiteReplayFromRun } from "../../services/evals/replay-suite-run.js";
+import { localEvalSkillSessionBearer } from "../../services/evals/server-skill-origin.js";
 import {
   projectReplayServers,
   openLocalEvalRun,
@@ -94,11 +95,22 @@ evals.post("/run", async (c) => {
     }
 
     const data = validationResult.data;
+    const sharedSkillBearer = data.environmentId
+      ? await localEvalSkillSessionBearer(data.convexAuthToken)
+      : undefined;
     // The run's own connections, authorized for it now, never the UI's.
-    const run = await openLocalEvalRun(c, { ...data, suiteHost: true });
+    const run = await openLocalEvalRun(c, {
+      ...data,
+      suiteHost: true,
+      suiteServerSkills: Boolean(sharedSkillBearer),
+    });
     let prepared: PreparedEvalRun;
     try {
-      prepared = await prepareEvalRun(run.manager, { ...data, ...run.request });
+      prepared = await prepareEvalRun(run.manager, {
+        ...data,
+        ...run.request,
+        sharedSkillBearer,
+      });
     } catch (error) {
       await run.close();
       throw error;
@@ -159,6 +171,7 @@ evals.post("/replay-run", async (c) => {
       const result = await executeSuiteReplayFromRun({
         convexClient,
         convexAuthToken,
+        sharedSkillBearer: await localEvalSkillSessionBearer(convexAuthToken),
         sourceRunId: runId,
         modelApiKeys,
         notes,

@@ -1,3 +1,4 @@
+import { RESULT_BADGE_BASE, RESULT_BADGE_TONE } from "@mcpjam/design-system/result-badge";
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { RunContextChip } from "./run-context-chip";
@@ -63,6 +64,8 @@ export function computeRunEffectiveStats(
   const iterationResults = runIterations.map((i) =>
     computeMeasuredIterationResult(i),
   );
+  if (iterationResults.length && iterationResults.every(result => result === "setup_failed"))
+    return { effectivePassed: 0, effectiveTotal: 0, passRate: null };
   const passed = iterationResults.filter((r) => r === "passed").length;
   const failed = iterationResults.filter((r) => r === "failed").length;
   const completedTotal = passed + failed;
@@ -500,11 +503,11 @@ export function computeEffectiveRunResult(
 function runResultBadge(result: ReturnType<typeof computeEffectiveRunResult>) {
   switch (result) {
     case "passed":
-      return { label: "Passed", className: "bg-success/50 text-foreground" };
+      return { label: "Passed", className: cn(RESULT_BADGE_BASE, RESULT_BADGE_TONE.passed) };
     case "failed":
       return {
         label: "Failed",
-        className: "bg-destructive/50 text-foreground",
+        className: cn(RESULT_BADGE_BASE, RESULT_BADGE_TONE.failed),
       };
     case "inconclusive":
       // Amber, not red: the run did not measure enough to decide, which is not

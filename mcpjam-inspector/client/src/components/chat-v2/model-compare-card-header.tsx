@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import type { ModelCostRollup } from "@mcpjam/sdk/browser";
 import type { ModelDefinition } from "@/shared/types";
 import { CompareCostRow } from "@/components/chat-v2/compare-cost-row";
@@ -262,26 +263,17 @@ export function ModelCompareCardHeader({
       ? "1 interaction"
       : `${currentInteractionCount} interactions`;
 
-  const showResultPill =
-    !hideStatus && !compactCompareHeader && (result === "passed" || result === "failed");
   const showStatusDot =
     !hideStatus && !compactCompareHeader && result == null && !(tabsInline && isRunningSummary);
 
   const resultPill =
-    showResultPill && result === "passed" ? (
-      <span
-        className="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
-        aria-label="Passed"
+    !hideStatus && !compactCompareHeader && (result === "passed" || result === "failed") ? (
+      <ResultBadge
+        tone={result}
+        aria-label={result === "passed" ? "Passed" : "Failed"}
       >
-        Passed
-      </span>
-    ) : showResultPill && result === "failed" ? (
-      <span
-        className="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-rose-500/15 text-rose-700 dark:bg-rose-400/20 dark:text-rose-300"
-        aria-label="Failed"
-      >
-        Failed
-      </span>
+        {result === "passed" ? "Passed" : "Failed"}
+      </ResultBadge>
     ) : null;
 
   const inlineTraceTabsRow =
@@ -378,7 +370,7 @@ export function ModelCompareCardHeader({
                 <div className="truncate text-sm font-semibold leading-tight">
                   {displayName}
                 </div>
-                {showResultPill ? resultPill : null}
+                {resultPill}
               </div>
               {compareSubLabel ? (
                 <div className="truncate text-[11px] leading-tight text-muted-foreground">

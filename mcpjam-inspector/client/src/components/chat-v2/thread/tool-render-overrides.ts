@@ -4,6 +4,8 @@ import type {
 } from "@modelcontextprotocol/ext-apps/app-bridge";
 
 export interface ToolRenderOverride {
+  /** An interactive chat restored from history needs a new model App owner. */
+  restoredChat?: boolean;
   serverId?: string;
   isOffline?: boolean;
   cachedWidgetHtmlUrl?: string;
