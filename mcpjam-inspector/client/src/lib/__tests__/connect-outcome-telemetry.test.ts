@@ -282,6 +282,49 @@ describe("connection failure diagnostics", () => {
     }
   });
 
+  it("distinguishes lazy connection failures from actual tool listing failures", async () => {
+    const { dispatch } = setup();
+    const report = await checkProperty(
+      (draw) => {
+        const [slug, expected] = draw.pick([
+          ["transport/enotfound", "reach"],
+          ["transport/econnrefused", "reach"],
+          ["transport/eai_again", "reach"],
+          ["transport/tls_untrusted", "reach"],
+          ["jsonrpc/unsupported_protocol_version", "handshake"],
+          ["jsonrpc/method_not_found", "list_tools"],
+          ["server/http_error", "list_tools"],
+        ] as const);
+        const setupFailure = draw.choice(3) === 0;
+        const step = setupFailure ? "setup" : "list_tools";
+        const status = draw.choice(200) + 400;
+        const normalized = {
+          ...describeError(new Error("opaque")),
+          slug,
+          rawCode: status,
+          inspectorStatus: status,
+          connectFailure: { step, errorType: "error" },
+        };
+        dispatch({
+          type: "CONNECT_FAILURE",
+          name: "srv",
+          error: "opaque",
+          normalized,
+        });
+        const props = lastProps();
+        const phase = setupFailure ? "setup" : expected;
+        draw.saw(phase);
+        expect(props.failure_step).toBe(phase);
+        expect(props.inspector_http_status).toBe(status);
+        expect(props.http_status).toBe(setupFailure ? undefined : status);
+      },
+      { runs: 150, seed: 2644, maxMs: 100 },
+    );
+    for (const phase of ["setup", "reach", "handshake", "list_tools"]) {
+      expect(report.saw[phase]).toBeGreaterThan(0);
+    }
+  });
+
   it("keeps the bounded error class and failed operation for an unknown cause", () => {
     const { dispatch } = setup();
     const normalized = {

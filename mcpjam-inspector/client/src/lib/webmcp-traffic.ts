@@ -8,6 +8,7 @@ import {
   type UIMessageChunk,
 } from "ai";
 import type { startChatRequest } from "./request-outcomes";
+import { composeAbortSignals } from "./compose-abort-signals";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import {
   probeSerializedSize,
@@ -57,6 +58,18 @@ function isDaemonPageTool(name: string): boolean {
   return name.startsWith("webmcp_") || name === "browser_webmcp_invoke";
 }
 
+// The SDK forwards the send's signal to fetch after policy, body and header
+// checks. A fresh signal per send keeps overlapping turns independent even
+// when the caller shares a cancellation source.
+const pendingDispatch = new WeakMap<AbortSignal, () => void>();
+
+export function markChatDispatch(signal?: AbortSignal | null) {
+  if (!signal) return;
+  const start = pendingDispatch.get(signal);
+  pendingDispatch.delete(signal);
+  start?.();
+}
+
 /** Observe the live transport, so opening history or clearing logs cannot replay calls.
  * Client-fulfilled page aliases are recorded at their dispatch site instead.
  */
@@ -77,6 +90,7 @@ export function withWebMcpTraffic(
     stream: ReadableStream<UIMessageChunk>,
     finish?: ReturnType<typeof startChatRequest>,
     signal?: AbortSignal,
+    dispose?: () => void,
   ) {
     let aborted = false;
     let failed = false;
@@ -147,7 +161,8 @@ export function withWebMcpTraffic(
     );
     // Observe the existing pipe. It propagates cancellation and errors to
     // both streams, even when the consumer stops before a finish chunk.
-    const settle = (disconnected: boolean) =>
+    const settle = (disconnected: boolean) => {
+      dispose?.();
       finish?.({
         isAbort: aborted || signal?.aborted === true,
         isDisconnect: (disconnected || !finished) && !failed,
@@ -155,6 +170,7 @@ export function withWebMcpTraffic(
         streamed: true,
         finishReason,
       });
+    };
     void stream.pipeTo(observer.writable).then(
       () => settle(false),
       (error: unknown) => {
@@ -173,14 +189,27 @@ export function withWebMcpTraffic(
           if (isToolUIPart(part)) remember(part.toolCallId, getToolName(part));
         }
       }
-      const finish = startRequest?.();
+      let finish: ReturnType<typeof startChatRequest> | undefined;
+      const linked = startRequest
+        ? composeAbortSignals(options.abortSignal ? [options.abortSignal, new AbortController().signal] : [])
+        : undefined;
+      const signal = linked?.signal;
+      if (signal && startRequest) {
+        pendingDispatch.set(signal, () => {
+          finish = startRequest();
+        });
+      }
       try {
         return observe(
-          await transport.sendMessages(options),
+          await transport.sendMessages(
+            signal ? { ...options, abortSignal: signal } : options,
+          ),
           finish,
           options.abortSignal,
+          linked?.dispose,
         );
       } catch (error) {
+        linked?.dispose();
         // Avoid invoking application-defined accessors on a rejected request.
         const status = error instanceof Error
           ? Object.getOwnPropertyDescriptor(error, "statusCode")?.value
@@ -197,6 +226,8 @@ export function withWebMcpTraffic(
           typeof status === "number" ? status : undefined,
         );
         throw error;
+      } finally {
+        if (signal) pendingDispatch.delete(signal);
       }
     },
     async reconnectToStream(options) {

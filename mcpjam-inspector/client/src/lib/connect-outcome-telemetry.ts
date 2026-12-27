@@ -30,6 +30,7 @@ import {
   addConnectDiagnostics,
   connectErrorType,
   httpStatus,
+  resolveConnectStep,
   type ConnectErrorType,
   type ConnectFailureStep,
   type ConnectFailureError,
@@ -158,22 +159,12 @@ function failureProperties(
   let type: ConnectErrorType =
     errorType ?? (inspectorStatus ? "http" : "other");
   let phase: ConnectFailureStep =
-    step ?? (inspectorStatus ? "connect" : "unknown");
+    resolveConnectStep(step, slug) ?? (inspectorStatus ? "connect" : "unknown");
   if (slug.startsWith("auth/") || slug.startsWith("oauth/")) type = "auth";
   else if (slug.startsWith("transport/")) type = "network";
   else if (slug.startsWith("jsonrpc/")) type = "jsonrpc";
   else if (status !== undefined) type = "http";
   if (!step || step === "connect") {
-    if (
-      [
-        "transport/econnrefused",
-        "transport/enotfound",
-        "transport/eai_again",
-        "transport/tls_untrusted",
-      ].includes(slug)
-    )
-      phase = "reach";
-    if (slug === "jsonrpc/unsupported_protocol_version") phase = "handshake";
     if (slug.startsWith("oauth/") || slug === "auth/oauth_refresh_failed")
       phase = "sign_in";
   }

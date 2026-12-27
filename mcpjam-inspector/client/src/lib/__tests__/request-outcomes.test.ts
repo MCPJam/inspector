@@ -1,5 +1,5 @@
 import { checkProperty } from "@mcpjam/testing/property";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { rebuildStrictPostHogEvent } from "@/shared/strict-posthog";
 import { track } from "../analytics";
 import { startChatRequest, startToolRequest } from "../request-outcomes";
@@ -103,14 +103,26 @@ it("keeps concurrent tool attempts independent and separates handoffs from failu
   expect(JSON.stringify(rows)).not.toContain("private");
 });
 
-it("keeps outcomes with their streams when a stopped request finishes after its replacement", async () => {
-  const { withWebMcpTraffic } = await import("../webmcp-traffic");
+it.each([true, false])("keeps overlapping cancellations independent with AbortSignal.any support = %s", async (native) => {
+  if (!native) {
+    const original = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+    Object.defineProperty(AbortSignal, "any", { configurable: true, value: undefined });
+    onTestFinished(() => {
+      if (original) Object.defineProperty(AbortSignal, "any", original);
+      else Reflect.deleteProperty(AbortSignal, "any");
+    });
+  }
+  const { withWebMcpTraffic, markChatDispatch } =
+    await import("../webmcp-traffic");
   vi.mocked(track).mockClear();
   const first = new AbortController();
   const second = new AbortController();
+  const signals: (AbortSignal | undefined)[] = [];
   const transport = withWebMcpTraffic(
     {
-      async sendMessages() {
+      async sendMessages({ abortSignal }) {
+        signals.push(abortSignal);
+        markChatDispatch(abortSignal);
         return new ReadableStream({
           start(controller) {
             controller.enqueue({ type: "finish", finishReason: "stop" });
@@ -135,6 +147,7 @@ it("keeps outcomes with their streams when a stopped request finishes after its 
   const old = await send(first.signal);
   first.abort();
   const current = await send(second.signal);
+  expect(signals.map((signal) => signal?.aborted)).toEqual([true, false]);
   for (const stream of [current, old]) {
     const reader = stream.getReader();
     expect((await reader.read()).value).toEqual({
@@ -151,4 +164,100 @@ it("keeps outcomes with their streams when a stopped request finishes after its 
         .map(([, props]) => props?.outcome),
     ).toEqual(["finished", "stopped"]),
   );
+});
+
+it("doesn't report a locally refused automatic follow-up as a network failure", async () => {
+  const { withWebMcpTraffic } = await import("../webmcp-traffic");
+  const { orgPolicyChatTransport } =
+    await import("../../hooks/org-policy-chat");
+  const getTransport = vi.fn(() => {
+    throw new Error("unexpected send");
+  });
+  const transport = withWebMcpTraffic(
+    orgPolicyChatTransport(getTransport, () => ({
+      blocked: true,
+      pending: false,
+      model: { id: "gpt-5", name: "GPT-5", provider: "openai" },
+    })),
+    startChatRequest,
+  );
+  vi.mocked(track).mockClear();
+  await expect(
+    transport.sendMessages({
+      chatId: "chat",
+      messages: [{ id: "m", role: "assistant", parts: [] }],
+      abortSignal: undefined,
+      trigger: "submit-message",
+      messageId: undefined,
+    }),
+  ).rejects.toThrow("organization");
+  expect(getTransport).not.toHaveBeenCalled();
+  expect(track).not.toHaveBeenCalled();
+});
+
+it("counts only dispatched sends across body guards, retries and concurrent requests", async () => {
+  const { DefaultChatTransport } = await import("ai");
+  const { withWebMcpTraffic, markChatDispatch } =
+    await import("../webmcp-traffic");
+  const { saw } = await checkProperty(
+    async (draw) => {
+      vi.mocked(track).mockClear();
+      const signal = new AbortController().signal;
+      const paths = [
+        draw.pick(["guard", "network", "retry"]),
+        draw.pick(["guard", "network", "retry"]),
+      ];
+      let index = 0;
+      const transport = withWebMcpTraffic(
+        new DefaultChatTransport({
+          body: () => {
+            const path = paths[index++];
+            if (path === "guard") throw new Error("guard");
+            return { path };
+          },
+          fetch: async (_, init) => {
+            markChatDispatch(init?.signal);
+            if (String(init?.body).includes("retry")) {
+              markChatDispatch(init?.signal);
+              return new Response("busy", { status: 503 });
+            }
+            throw new TypeError("offline");
+          },
+        }),
+        startChatRequest,
+      );
+      const results = await Promise.allSettled(
+        paths.map(() =>
+          transport.sendMessages({
+            chatId: "chat",
+            messages: [],
+            trigger: "submit-message",
+            messageId: undefined,
+            abortSignal: signal,
+          }),
+        ),
+      );
+      expect(results.every((result) => result.status === "rejected")).toBe(
+        true,
+      );
+      const calls = vi.mocked(track).mock.calls;
+      const dispatched = paths.filter((path) => path !== "guard");
+      expect(
+        calls.filter(([event]) => event === "chat_request_started"),
+      ).toHaveLength(dispatched.length);
+      expect(
+        calls
+          .filter(([event]) => event === "chat_request_outcome")
+          .map(([, props]) => props?.reason)
+          .sort(),
+      ).toEqual(
+        dispatched
+          .map((path) => (path === "retry" ? "http" : "network"))
+          .sort(),
+      );
+      for (const path of new Set(paths)) draw.saw(path);
+    },
+    { everyCase: true, maxCases: 9 },
+  );
+  expect(saw).toMatchObject({ guard: 5, network: 5, retry: 5 });
 });

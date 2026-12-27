@@ -71,7 +71,7 @@ const validateServerSchema = projectServerSchema.extend({
 // `withEphemeralConnection`), and a successful connect's log envelope reports
 // received frames by their envelope as well.
 servers.post("/validate", async (c) => {
-  let step: "reach" | "list_tools" | "connect" = "connect";
+  let step: "setup" | "reach" | "list_tools" | "connect" = "setup";
   return withEphemeralConnection(
     c,
     validateServerSchema,
@@ -128,6 +128,7 @@ export async function validateServerCore(
   },
   onStep?: (step: "reach" | "list_tools" | "connect") => void,
 ) {
+  onStep?.("connect");
   const bearer: string | undefined = c.req.header("authorization");
   // Asked now so the answer is ready when the tools are listed.
   const canvasRollout = resolveServerCanvasRollout(bearer);

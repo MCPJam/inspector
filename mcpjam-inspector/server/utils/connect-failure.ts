@@ -3,6 +3,7 @@ import {
   addConnectDiagnostics,
   connectErrorType,
   httpStatus,
+  resolveConnectStep,
   type ConnectFailureStep,
   type ConnectFailureError,
 } from "../../shared/connect-failure.js";
@@ -32,7 +33,10 @@ export function withConnectFailure(
         ? httpStatus(upstream.status)
         : undefined);
     return {
-      step,
+      step:
+        step === "list_tools"
+          ? resolveConnectStep(step, recovered?.slug ?? normalized.slug)
+          : step,
       errorType: connectErrorType(error),
       upstreamStatus,
       causeSlug: recovered?.slug,

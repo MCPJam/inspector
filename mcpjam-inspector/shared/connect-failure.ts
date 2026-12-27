@@ -32,6 +32,26 @@ export const CONNECT_ERROR_TYPES = [
 export type ConnectFailureStep = (typeof CONNECT_FAILURE_STEPS)[number];
 export type ConnectErrorType = (typeof CONNECT_ERROR_TYPES)[number];
 
+// The first tool listing also waits for the SDK to connect. A specific
+// transport or negotiation failure identifies an earlier step in that call.
+export function resolveConnectStep(
+  step: ConnectFailureStep | undefined,
+  slug: string | undefined,
+): ConnectFailureStep | undefined {
+  if (!step || step === "connect" || step === "list_tools") {
+    switch (slug) {
+      case "transport/econnrefused":
+      case "transport/enotfound":
+      case "transport/eai_again":
+      case "transport/tls_untrusted":
+        return "reach";
+      case "jsonrpc/unsupported_protocol_version":
+        return "handshake";
+    }
+  }
+  return step;
+}
+
 /** Optional metadata on an Inspector connection error, including older servers. */
 export type ConnectFailureError = NormalizedError & {
   inspectorStatus?: number;

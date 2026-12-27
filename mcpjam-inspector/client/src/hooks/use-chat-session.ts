@@ -49,7 +49,7 @@ import {
 import { hydrateTurnRequestPayloads } from "@/components/evals/turn-trace-spans";
 import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { startChatRequest } from "@/lib/request-outcomes";
-import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
+import { markChatDispatch, withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
 import {
@@ -4110,6 +4110,7 @@ export function useChatSession(
       // route. authFetch attaches it only to allowlisted Convex-backed paths,
       // including both /api/web/chat-v2 and local /api/mcp/chat-v2.
       if (typeof init?.body === "string") init = { ...init, body: stripForwardingRequestBody(init.body) };
+      markChatDispatch(init?.signal);
       let response = await authFetch(input, init);
 
       // Scenario access recovery. A scenario turn re-resolves its authoritative

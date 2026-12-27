@@ -130,6 +130,24 @@ describe("hosted /api/web/servers/validate — unreachable target", () => {
     expect(reason).toContain("Couldn't reach the MCP server");
     expect(reason).toContain("ENOTFOUND");
     expect(body.code).toBe("SERVER_UNREACHABLE");
+    expect(body).toMatchObject({
+      normalized: {
+        slug: "transport/enotfound",
+        connectFailure: { step: "reach" },
+      },
+    });
+  });
+
+  it("attributes an authorize-batch refusal to setup before contacting the target", async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      Response.json({ code: "FORBIDDEN", message: "Forbidden" }, { status: 403 }),
+    );
+    const res = await postValidate();
+    expect(res.status).toBe(403);
+    expect(mcpClientManagerMock).not.toHaveBeenCalled();
+    expect(await res.json()).toMatchObject({
+      normalized: { rawCode: 403, connectFailure: { step: "setup" } },
+    });
   });
 
   it("preserves a failed list operation without sending its error text in diagnostics", async () => {
