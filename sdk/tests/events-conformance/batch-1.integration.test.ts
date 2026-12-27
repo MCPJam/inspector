@@ -82,6 +82,26 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
     );
   });
 
+  it.each([
+    ["login", {}],
+    [
+      "webhook receiver",
+      { query: "?eventsCaller=trusted", withoutReceiver: true },
+    ],
+  ])(
+    "events-3, events-4: is a Skip for webhook delivery to a run with no %s",
+    async (_what, options) => {
+      const { checks } = await runRulesOnFixture({
+        ...options,
+        config: {
+          checkIds: ["events-3", "events-4"],
+          deliveryModes: ["webhook"],
+        },
+      });
+      expect(checks.map(rubricStatus)).toEqual(["Skip", "Skip"]);
+    }
+  );
+
   it("runs the whole batch against one URL", async () => {
     const result = await runRulesOnFixture({
       query: "?eventsCaller=trusted",

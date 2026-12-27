@@ -87,7 +87,7 @@ beforeEach(() => {
           title: "Waits for a webhook",
           status: "skipped",
           skipReason: "could-not-run",
-          message: "this check needs a webhook receiver",
+          message: "no event arrived",
         },
       ],
     },
@@ -140,6 +140,22 @@ describe("Events run evidence", () => {
     expect(scoreWithEvents(other, {
       ...result, checks: [{ ...result.checks[0]!, details: undefined }],
     }).outcome).toBe("incomplete");
+  });
+
+  it.each([
+    ["login", "This server needs a login. Log in, then run again."],
+    ["eventsWebhookReceiver", "Set up an HTTPS receiver to test delivery."],
+  ])("counts a check that lacks %s as skipped, not as warned", (missingInput, fix) => {
+    const { container } = render(
+      <EventsConformanceSection
+        server={{ name: "Shop" } as ServerWithName}
+        initialResult={{ ...result, checks: [{ ...result.checks[0]!, details: { missingInput } }] }}
+      />,
+    );
+    expect(screen.getByText("0 passed, 0 failed, 0 warned, 1 skipped")).toBeVisible();
+    expect(screen.getByText("Needs setup")).toBeVisible();
+    expect(screen.getByText(fix)).toBeVisible();
+    expect(container.querySelector(".text-warning")).toBeNull();
   });
 });
 
@@ -328,7 +344,7 @@ describe("Events receiver setup", () => {
     expect(screen.getByLabelText(consent)).not.toBeChecked();
   });
 
-  it("requires fresh HTTP consent and warns about a check that had no receiver", async () => {
+  it("requires fresh HTTP consent and warns about a check that could not run", async () => {
     localStorage.setItem(key("project", "Shop"), "http://local.example/prefix");
     open();
     const allow = await screen.findByLabelText(consent);

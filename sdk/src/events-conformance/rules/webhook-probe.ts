@@ -63,7 +63,8 @@ export async function openCallback(ctx: RuleContext): Promise<Callback> {
   const { receiver } = ctx;
   if (!receiver) {
     throw new RuleCouldNotRun(
-      "this check needs a webhook receiver, and the run has none"
+      "this check needs a webhook receiver, and the run has none",
+      "eventsWebhookReceiver"
     );
   }
   const { slotId, callbackUrl, secret } = await receiver.allocateSlot({
