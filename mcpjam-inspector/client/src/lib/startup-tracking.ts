@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { STRICT_COUNT_MAX } from "@/shared/strict-posthog";
+import { STRICT_COUNT_MAX } from "@/shared/posthog-project";
 import { track } from "./analytics";
 import type { StartupStatus } from "./startup-status";
 

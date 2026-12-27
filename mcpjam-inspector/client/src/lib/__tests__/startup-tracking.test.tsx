@@ -11,7 +11,7 @@ import {
   useStartupTracking,
 } from "../startup-tracking";
 import type { StartupStatus } from "../startup-status";
-import { STRICT_COUNT_MAX } from "@/shared/strict-posthog";
+import { STRICT_COUNT_MAX } from "@/shared/posthog-project";
 
 const waiting: StartupStatus = {
   escalated: false,

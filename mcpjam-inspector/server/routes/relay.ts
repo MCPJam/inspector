@@ -1,4 +1,4 @@
-import { TELEMETRY_POLICY_HEADER } from "../../shared/strict-posthog.js";
+import { TELEMETRY_POLICY_HEADER } from "../../shared/posthog-project.js";
 import { launchEngagementSchema } from "../../shared/launch-engagement.js";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
