@@ -475,7 +475,8 @@ describe("ConformanceTab", () => {
     await continueSetup();
     fireEvent.click(screen.getByText("Events"));
     const section = within(screen.getByTestId("conformance-events-section"));
-    const { eventsRuleCatalog } = await import("@/test/mocks/events-rule-checks");
+    const { eventsRuleCatalog } =
+      await import("@/test/mocks/events-rule-checks");
     expect(section.getAllByRole("checkbox", { hidden: true })).toHaveLength(
       1 + eventsRuleCatalog.length,
     );
