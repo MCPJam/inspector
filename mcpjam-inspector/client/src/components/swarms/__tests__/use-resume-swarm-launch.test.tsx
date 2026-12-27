@@ -112,3 +112,77 @@ it("sends one request at a time, stays busy until it answers, and says how it en
     expect(report.saw[reached], reached).toBeGreaterThan(50);
   }
 });
+
+it("resumes each launch once at a time, and shows a page only its own launch", async () => {
+  const report = await checkProperty(
+    async (draw) => {
+      const open = new Map<string, Deferred>();
+      let twice = false;
+      server.resume = ({ swarmRunId }) => {
+        twice ||= open.has(swarmRunId);
+        const request = deferred();
+        open.set(swarmRunId, request);
+        return request.promise;
+      };
+      let page = "A";
+      const view = renderHook(({ id }) => useResumeSwarmLaunch("p", id), {
+        initialProps: { id: page },
+      });
+      try {
+        for (let left = draw.choice(6); left > 0; left -= 1) {
+          const step = draw.pick([
+            "click",
+            "click twice",
+            "other page",
+            "answer",
+          ]);
+          let line: string | null | undefined;
+          if (step.startsWith("click")) {
+            await act(async () => {
+              void view.result.current.resume();
+              if (step === "click twice") void view.result.current.resume();
+            });
+          }
+          if (step === "other page") {
+            page = page === "A" ? "B" : "A";
+            view.rerender({ id: page });
+          }
+          if (step === "answer") {
+            const id = draw.pick(["A", "B"]);
+            const answer = draw.pick(
+              Object.keys(ANSWERS),
+            ) as keyof typeof ANSWERS;
+            const request = open.get(id);
+            open.delete(id);
+            await act(async () =>
+              ANSWERS[answer]
+                ? request?.reject(ANSWERS[answer])
+                : request?.resolve(),
+            );
+            if (request && id === page) {
+              line =
+                answer === "refused" || answer === "offline" ? FAILED : null;
+              draw.saw(answer);
+            }
+            draw.note(`${id} answers: ${answer}`);
+          } else draw.note(`${step} (now on ${page})`);
+          const { resuming, error } = view.result.current;
+          if (step.startsWith("click") && !open.has(page))
+            return "a click sends a request";
+          if (twice) return "never sends a second request while one is open";
+          if (resuming !== open.has(page))
+            return "busy exactly while its request is open";
+          if (resuming && error) return "a new try clears the last failure";
+          if (line !== undefined && error !== line)
+            return "says how the request ended";
+        }
+      } finally {
+        cleanup();
+      }
+    },
+    { runs: 3_000, seed: 1 },
+  );
+  for (const answer of Object.keys(ANSWERS)) {
+    expect(report.saw[answer], answer).toBeGreaterThan(50);
+  }
+});

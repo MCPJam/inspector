@@ -207,3 +207,16 @@ describe("every goal left was refused", () => {
     expect(alertText()).not.toBeNull();
   });
 });
+
+it("keeps a pending resume busy after a round trip to another run", async () => {
+  const page = await openRunA();
+  await press();
+  page.goTo("sr_b");
+  expect(button()).toBeEnabled();
+  page.goTo("sr_a");
+  expect(button()).toBeDisabled();
+  fireEvent.click(button()!);
+  expect(world.requests).toHaveLength(1);
+  await page.loseAnswer();
+  expect(button()).toBeEnabled();
+});
