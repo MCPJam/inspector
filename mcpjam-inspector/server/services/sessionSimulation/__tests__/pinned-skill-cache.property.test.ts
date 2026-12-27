@@ -49,12 +49,13 @@ it("fetches a body once for everyone who wants it, whatever each of them does", 
         const callers: Caller[] = [];
         let twice = false;
 
-        const ask = (hash: string) => {
+        const ask = (hash: string, gone: boolean) => {
           const caller: Caller = {
             hash,
             leave: new AbortController(),
-            left: false,
+            left: gone,
           };
+          if (gone) caller.leave.abort();
           callers.push(caller);
           resolvePinnedSkillCached({
             projectId: "p",
@@ -75,13 +76,14 @@ it("fetches a body once for everyone who wants it, whatever each of them does", 
         for (let left = draw.choice(8); left > 0; left -= 1) {
           const step = draw.pick([
             "ask",
+            "ask, already stopped",
             "stop a run",
             "answer",
             "fail",
           ]);
           const hash = draw.pick(["a", "b"]);
           draw.note(`${step} ${hash}`);
-          if (step === "ask") ask(hash);
+          if (step.startsWith("ask")) ask(hash, step !== "ask");
           if (step === "stop a run") {
             const caller = callers.find(
               (one) => !one.left && one.got === undefined,
