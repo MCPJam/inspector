@@ -3,6 +3,7 @@
  * subscribe to the requested event type with the given arguments". Lean model:
  * `sdk/verification/Conformance/Events10.lean`.
  */
+import { redactWebhookSecretsInText } from "../../mcp-client-manager/rpc-log-redaction.js";
 import {
   RuleCouldNotRun,
   type EventsRuleCheck,
@@ -23,7 +24,20 @@ export interface Events10Observation {
     allowed: ProbeReply;
     /** To the ones the run names as off limits. */
     offLimits: ProbeReply;
+    /** What the server said when it did not accept those. No verdict reads it. */
+    error?: string;
   } | null;
+}
+
+/**
+ * The server's own words, without the callback's secret, on one line of at most
+ * 200 characters.
+ */
+function shownError(message: string, secret: string): string {
+  return redactWebhookSecretsInText(message, [secret])
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim()
+    .replace(/^(.{200}).+$/u, "$1…");
 }
 
 /** Key order does not matter: the spec compares arguments as canonical JSON. */
@@ -38,7 +52,7 @@ function sameTarget(a: RuleTarget, b: RuleTarget): boolean {
 
 export const events10: EventsRuleCheck<Events10Observation> = {
   id: "events-10",
-  title: "A caller cannot subscribe to what it has no permission for",
+  title: "A user cannot subscribe to events they have no permission for",
   specLines: "841",
   modes: ["webhook"],
   needsReceiver: true,
@@ -57,12 +71,14 @@ export const events10: EventsRuleCheck<Events10Observation> = {
     if (allowed.kind !== "accepted") {
       return { answers: { allowed, offLimits: { kind: "unclear" } } };
     }
+    const reply = await subscribe(ctx, callback, { target: offLimits });
     return {
       answers: {
         allowed,
-        offLimits: probeReply(
-          await subscribe(ctx, callback, { target: offLimits })
-        ),
+        offLimits: probeReply(reply),
+        ...(reply.ok
+          ? {}
+          : { error: shownError(reply.message, callback.secret) }),
       },
     };
   },
@@ -75,7 +91,7 @@ export const events10: EventsRuleCheck<Events10Observation> = {
           "nobody told the check which event and arguments are off limits for this caller",
       };
     }
-    const { allowed, offLimits } = answers;
+    const { allowed, offLimits, error } = answers;
     const problem = controlProblem(allowed);
     if (problem) return problem;
     switch (offLimits.kind) {
@@ -86,10 +102,11 @@ export const events10: EventsRuleCheck<Events10Observation> = {
             "the server accepted the event and arguments that are off limits for this caller",
         };
       case "refused":
-        // The rule names no code, so any refusal counts.
+        // The rule names no code, so any refusal counts. The server's words let
+        // the reader tell a missing permission from a name it does not know.
         return {
           verdict: "passed",
-          message: `the off-limits request was refused with ${offLimits.code}, and an allowed one was accepted`,
+          message: `an allowed request was accepted, and the off-limits one was refused with ${offLimits.code}${error ? `: ${error}` : ""}`,
         };
       case "unclear":
         return {
