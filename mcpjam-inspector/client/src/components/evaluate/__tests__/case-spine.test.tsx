@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { buildCaseSavePayload } from "@/components/evals/case-save-payload";
 import type { TestStep } from "@/shared/steps";
 import { PREDICATE_KIND_LABELS } from "@/shared/predicate-kinds";
 import { WIDGET_ASSERTION_LABELS } from "@/shared/steps";
@@ -404,6 +405,35 @@ describe("Paper authoring rows", () => {
     );
     expect(marked()).toHaveLength(0);
   });
+
+  it.each([
+    ["no checks", []],
+    ["inactive checks", [{ type: "noToolErrors" } as const]],
+  ])(
+    "saves a check added to a case that follows its suite, with %s",
+    async (_name, list) => {
+      const user = userEvent.setup();
+      const onPredicatesChange = vi.fn();
+      render(
+        <StatefulSpine
+          predicates={{ mode: "inherit", list }}
+          onPredicatesChange={onPredicatesChange}
+        />,
+      );
+      await add(user, "check:tokenBudgetUnder");
+      const predicates = onPredicatesChange.mock.lastCall?.[0];
+      const saved = buildCaseSavePayload(
+        { title: "Case", runs: 1, steps: promptOnly, predicates },
+        { isNegativeTest: false },
+      ).predicates;
+      expect(saved).toEqual({
+        mode: "extend",
+        list: [expect.objectContaining({ type: "tokenBudgetUnder" })],
+      });
+      expect(marked()).toHaveLength(1);
+      expect(marked()[0]).toHaveTextContent("Token budget under N");
+    },
+  );
 
   it("does not remember the marker when the editor is reopened", async () => {
     const user = userEvent.setup();

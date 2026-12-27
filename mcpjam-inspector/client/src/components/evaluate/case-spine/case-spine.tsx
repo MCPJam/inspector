@@ -71,7 +71,11 @@ import {
   type AvailableTool,
 } from "@/components/evals/step-fields";
 import { authorablePredicateKinds } from "@/components/evals/suite-scorer-table-model";
-import { buildCaseScorecard } from "../case-scorecard/case-scorecard-model";
+import {
+  appendCaseScorer,
+  buildCaseScorecard,
+  withCaseJudgeSkipped,
+} from "../case-scorecard/case-scorecard-model";
 import { RouteRow, type ToolCatalogStatus } from "../case-scorecard/route-row";
 import {
   initialToolsChoice,
@@ -99,7 +103,6 @@ import {
   type DeleteActionPlan,
 } from "./case-spine-model";
 import { SuiteRowsDisclosure } from "../case-scorecard/suite-rows-disclosure";
-import { withCaseJudgeSkipped } from "../case-scorecard/case-scorecard-model";
 import { ToolErrorSwitch } from "../tool-error-switch";
 
 export type CaseSpineProps = {
@@ -661,14 +664,12 @@ export function CaseSpine({
                 choice.kind === "check" &&
                 !isTurnScopablePredicateKind(choice.predicateKind)
               ) {
-                setAddedKey(`case:${predicates?.list.length ?? 0}`);
-                onPredicatesChange({
-                  mode: predicates?.mode ?? "extend",
-                  list: [
-                    ...(predicates?.list ?? []),
-                    blankPredicate(choice.predicateKind),
-                  ],
-                });
+                const next = appendCaseScorer(
+                  predicates,
+                  blankPredicate(choice.predicateKind),
+                );
+                setAddedKey(`case:${next.list.length - 1}`);
+                onPredicatesChange(next);
                 return;
               }
               if (choice.kind === "step") {
