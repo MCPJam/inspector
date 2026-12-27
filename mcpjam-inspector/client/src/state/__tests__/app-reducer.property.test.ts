@@ -258,11 +258,8 @@ function promises(
         const was = before.servers[name];
         const now = after.servers[name];
         const listed = action.servers.find(({ id }) => id === name);
-        if (
-          was?.connectionStatus === "connecting" ||
-          action.keep?.includes(name)
-        ) {
-          if (was) holds("a server it is out of date for is kept", now === was);
+        if (was?.connectionStatus === "connecting") {
+          holds("a pending connection is kept", now === was);
         } else if (was || listed?.config) {
           holds(
             "the list decides who is connected",

@@ -190,7 +190,6 @@ export const ACTIONS: { [T in AppAction["type"]]: (draw: Draw) => Action<T> } =
         status: draw.pick(["connected", "disconnected", "failed"] as const),
         config: draw.pick([undefined, config(draw)]),
       })),
-      keep: draw.pick([undefined, [], ["a"]]),
     }),
     SELECT_SERVER: (draw) => ({
       type: "SELECT_SERVER",
