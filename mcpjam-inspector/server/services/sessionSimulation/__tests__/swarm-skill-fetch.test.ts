@@ -188,16 +188,23 @@ it("runs a client with all of its skills or not at all, and never stops the othe
   expect(saw["a client ran"]).toBeGreaterThan(50);
 });
 
-// PP-447: no reason is recorded, so the page can't say which skill was lost.
+/** The page shows a stored message as written only beside this code. */
+const saysWhichSkill = (
+  lost: Pin[],
+  { errorCode, errorMessage }: Report,
+): string | undefined =>
+  errorCode === "prerequisites_unavailable" &&
+  lost.some(
+    ({ name }) =>
+      errorMessage ===
+      `Couldn't get the skill "${name}", so this client didn't run. Select Run again to retry.`,
+  )
+    ? undefined
+    : `recorded ${errorCode}: ${errorMessage ?? "no message"}`;
+
+// PP-447: no message is recorded, so the page can't say which skill was lost.
 it.fails("records which skill it couldn't get", async () => {
-  await checkProperty(
-    everySkillOrNone((lost, { errorMessage }) =>
-      lost.some(({ name }) => errorMessage?.includes(name))
-        ? undefined
-        : `recorded ${errorMessage ?? "nothing"}`,
-    ),
-    SEARCH,
-  );
+  await checkProperty(everySkillOrNone(saysWhichSkill), SEARCH);
 });
 
 /** Run B gets the skill, whatever happened to run A's request. */
