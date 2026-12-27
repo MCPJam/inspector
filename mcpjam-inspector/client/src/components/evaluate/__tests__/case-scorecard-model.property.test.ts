@@ -147,11 +147,11 @@ it("shows each check that will run once, in its own stage", async () => {
   expect(report.saw.contradiction).toBeGreaterThan(100);
 });
 
-const editOneCheck = (stored: (draw: Draw) => CasePredicates | undefined) =>
-  checkProperty(
+it("editing the case's checks changes only the one edited", async () => {
+  await checkProperty(
     (draw) => {
       const suite = draw.list(2, () => drawCheck(draw));
-      const before = stored(draw);
+      const before = drawEnvelope(draw);
       const added: Predicate = { type: "responseContains", needle: "added" };
       const runs = (predicates: CasePredicates | undefined) =>
         effectiveCasePredicates({ predicates, suiteDefaultPredicates: suite });
@@ -190,19 +190,6 @@ const editOneCheck = (stored: (draw: Draw) => CasePredicates | undefined) =>
     },
     { runs: 3000, seed: 152 },
   );
-
-const drawActiveChecks = (draw: Draw) => {
-  const stored = drawEnvelope(draw);
-  return stored?.mode === "inherit" ? undefined : stored;
-};
-
-it("editing the case's checks changes only the one edited", async () => {
-  await editOneCheck(drawActiveChecks);
-});
-
-// PP-447: adding a check also turns on the checks the case had switched off.
-it.fails("the same holds when the case has inactive checks", async () => {
-  await editOneCheck(drawEnvelope);
 });
 
 it("skipping the judge and undoing it leaves the rest of the override", async () => {

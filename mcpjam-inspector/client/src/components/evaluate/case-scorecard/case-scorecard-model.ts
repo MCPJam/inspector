@@ -1239,8 +1239,11 @@ export function appendCaseScorer(
   current: CasePredicates | undefined,
   predicate: Predicate,
 ): CasePredicates {
-  const mode = current?.mode === "replace" ? "replace" : "extend";
-  return { mode, list: [...(current?.list ?? []), predicate] };
+  // An inherit envelope's list is inactive, so adding to it starts empty.
+  if (!current || current.mode === "inherit") {
+    return { mode: "extend", list: [predicate] };
+  }
+  return { mode: current.mode, list: [...current.list, predicate] };
 }
 
 export function updateCaseScorer(
