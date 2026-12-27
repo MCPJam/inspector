@@ -719,14 +719,17 @@ export async function driveHostedEvalTurn(
   const promptToolsBaseline = promptToolsCalled.length;
   const turnCalls =
     acc.iterationCalls?.turn() ?? trackTurnCalls(params.mcpClientManager);
-  // A cancelled turn keeps the calls it dispatched. The iteration names its
-  // uncertain writes when it records the stop.
-  const cancelledTurn = (): HostedEvalTurnOutcome => {
+  // A turn stopped by a cancel or its time limit keeps the calls it dispatched.
+  const keepDispatchedCalls = () => {
     promptToolsCalled.splice(
       promptToolsBaseline,
       Infinity,
       ...turnCalls.stopped().calls,
     );
+  };
+  // The iteration names its uncertain writes when it records the stop.
+  const cancelledTurn = (): HostedEvalTurnOutcome => {
+    keepDispatchedCalls();
     return { kind: "cancelled" };
   };
 
@@ -783,6 +786,7 @@ export async function driveHostedEvalTurn(
       );
       turnSpansDrained = true;
     }
+    keepDispatchedCalls();
     const failure = {
       timeout: {
         clock: "turn" as const,
@@ -1193,8 +1197,8 @@ export async function driveHostedEvalTurn(
   // The engine's SILENT path: it catches AbortError, omits the `turnTrace` and
   // returns normally, so a blown turn budget arrives here looking exactly like
   // a cancel. Same discrimination as in `mapThrownTurnError`, and the same
-  // reason it comes first. What the model said before the bound is kept: the
-  // turn's calls are graded, so the transcript has to show them.
+  // reason it comes first. What the model said before the bound is kept, so
+  // the transcript shows the calls that are graded.
   if (turnTimedOut()) {
     keepTurnMessages(turnResult.newMessages);
     return turnTimeoutFailure();

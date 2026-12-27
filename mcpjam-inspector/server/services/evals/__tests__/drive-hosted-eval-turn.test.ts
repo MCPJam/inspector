@@ -1080,7 +1080,7 @@ describe("harness execution options reach the engine", () => {
   });
 });
 
-it("a turn that runs out of time keeps what the model said", async () => {
+it("a turn that runs out of time keeps what the model said and called", async () => {
   const onTurnFailure = vi.fn();
   const params = baseParams({ turnTimeoutMs: 20, promptIndex: 2 });
   params.buildSinks = () => ({
@@ -1097,6 +1097,14 @@ it("a turn that runs out of time keeps what the model said", async () => {
     },
   ];
   runAssistantTurnMock.mockImplementationOnce(async (options) => {
+    options.onToolCall?.({
+      toolCallId: "1",
+      toolName: "search",
+      input: {},
+      stepIndex: 0,
+      promptIndex: 0,
+      serverId: undefined,
+    });
     // The engine catches the abort and returns what it had, with no trace.
     await new Promise((done) =>
       options.abortSignal?.addEventListener("abort", done),
@@ -1111,6 +1119,9 @@ it("a turn that runs out of time keeps what the model said", async () => {
   expect(params.acc.messageHistory).toEqual([prompt, ...said]);
   expect(params.acc.traceMessageHistory).toEqual([prompt, ...said]);
   expect(params.acc.traceMessagePromptIndices?.get(said[0])).toBe(2);
+  expect(params.acc.toolsCalledByPrompt[2]).toMatchObject([
+    { toolName: "search", arguments: {} },
+  ]);
   expect(onTurnFailure).toHaveBeenCalledExactlyOnceWith(
     expect.stringContaining("budget"),
     [prompt, ...said],
