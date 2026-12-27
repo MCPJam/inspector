@@ -466,6 +466,26 @@ describe("v1 client routes", () => {
       expect(convexMutationMock).not.toHaveBeenCalled();
     });
 
+    it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+      "rejects %s by template and imported config",
+      async (id) => {
+        for (const source of [
+          { template: id },
+          { config: { hostStyle: id, modelId: "gpt-4o-mini" } },
+        ]) {
+          const res = await request("POST", "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients", {
+            body: { name: "New client", ...source },
+          });
+          expect(res.status).toBe(400);
+          expect(await res.json()).toMatchObject({
+            code: "VALIDATION_ERROR",
+            message: expect.stringContaining(`Choose "${id.replace("-work", "")}"`),
+          });
+          expect(convexMutationMock).not.toHaveBeenCalled();
+        }
+      },
+    );
+
     it("rejects a body with neither template nor config (400)", async () => {
       const res = await request("POST", "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients", {
         body: { name: "Alpha" },
@@ -631,18 +651,26 @@ describe("v1 client routes", () => {
       );
     });
 
-    it("forwards a null in `set` verbatim — it is the clear/reset signal", async () => {
-      convexMutationMock.mockResolvedValue({ hostId: "h1" });
-      mockQuery({ "hosts:getHost": DETAIL_ROW });
-      const res = await request("PATCH", "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients/h1", {
-        body: { expectedConfigId: "hc1", set: { harness: null } },
-      });
-      expect(res.status).toBe(200);
-      expect(convexMutationMock).toHaveBeenCalledWith(
-        "hosts:updateHostFields",
-        expect.objectContaining({ set: { harness: null } })
-      );
-    });
+    it.each([{ harness: null }, { harness: null, computer: null }])(
+      "clears both runtime keys and only the requested fields for %j",
+      async (set) => {
+        convexMutationMock.mockResolvedValue({ hostId: "h1" });
+        mockQuery({ "hosts:getHost": DETAIL_ROW });
+        const res = await request(
+          "PATCH",
+          "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients/h1",
+          {
+            body: { expectedConfigId: "hc1", set },
+          }
+        );
+        expect(res.status).toBe(200);
+        expect(convexMutationMock).toHaveBeenCalledTimes(1);
+        expect(convexMutationMock).toHaveBeenCalledWith(
+          "hosts:updateHostFields",
+          expect.objectContaining({ set: { ...set, agentLoop: null } })
+        );
+      }
+    );
 
     it("forwards `set.modelSelection` and pins its model when modelId is omitted", async () => {
       convexMutationMock.mockResolvedValue({ hostId: "h1" });
@@ -1010,6 +1038,25 @@ describe("v1 client routes", () => {
   });
 
   describe("POST duplicate", () => {
+    it("refuses to duplicate a saved Work client", async () => {
+      mockQuery({
+        "hosts:getHost": {
+          ...DETAIL_ROW,
+          config: { ...DETAIL_ROW.config, hostStyle: "chatgpt-work" },
+        },
+      });
+      const res = await request(
+        "POST",
+        "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients/h1/duplicate",
+        { body: {} },
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        message: expect.stringContaining("ChatGPT Work"),
+      });
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    });
+
     it("refuses to duplicate a modelless host (400)", async () => {
       // Duplication MINTS a host, so it is held to the same invariant as
       // create — otherwise copying a legacy row is a supported way to keep

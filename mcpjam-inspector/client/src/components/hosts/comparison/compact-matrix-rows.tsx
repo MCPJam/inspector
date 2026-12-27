@@ -1,3 +1,4 @@
+import { useCaniuseMode } from "@/lib/use-caniuse-theme";
 import { Fragment, type FocusEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { groupHostConfigFields, HostComparisonSubject, HostConfigFieldDef } from "@/lib/host-config-field-schema";
@@ -123,6 +124,7 @@ export function CompactClientName({ subject, href, className }: {
   href: string | null;
   className: string;
 }) {
+  const mode = useCaniuseMode();
   if (!href) return <span className={cn(className, "break-words")}>{subject.hostName}</span>;
   return (
     <Tooltip>
@@ -130,12 +132,12 @@ export function CompactClientName({ subject, href, className }: {
         <a
           href={href}
           data-testid={`host-compare-verify-${subject.hostId}`}
-          className={cn(className, "scroll-ml-[var(--matrix-field-width)] rounded-sm break-words underline decoration-border underline-offset-4 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring")}
+          className={cn(className, "scroll-ml-[var(--matrix-field-width)] rounded-sm break-words underline decoration-border underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", mode === "light" ? "hover:decoration-primary" : "hover:text-primary")}
         >
           {subject.hostName}
         </a>
       </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={6} variant="muted" className="dark">
+      <TooltipContent side="top" sideOffset={6} variant="muted" className={mode}>
         Verify against your server
       </TooltipContent>
     </Tooltip>

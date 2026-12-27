@@ -25,15 +25,7 @@ import {
 
 export type { OAuthCallbackMessage } from "@/lib/oauth/popup-handoff-marker";
 
-/** Only web URLs may open the authorization popup. */
-export function isWebUrl(raw: string): boolean {
-  try {
-    const { protocol } = new URL(raw);
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
-}
+export { isWebUrl } from "./authorization-url";
 
 export interface OAuthPopupHandoffOptions {
   authorizationUrl: string;

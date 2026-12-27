@@ -166,6 +166,7 @@ function BrowserTab({
       {onClose ? (
         <button
           type="button"
+          disabled={disabled}
           aria-label={`Close ${label}`}
           data-testid="browser-tab-close"
           onClick={(event) => {

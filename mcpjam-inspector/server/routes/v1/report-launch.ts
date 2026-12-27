@@ -38,7 +38,7 @@ type Plain<T> = { [K in keyof T]: T[K] };
 
 /** `reports:continueReport`'s arguments. */
 export type ContinueReportArgs = Plain<
-  { reportId: string } & PlatformReportContinueBody
+  { reportId: string; projectId?: string } & PlatformReportContinueBody
 >;
 
 type LaunchError = { code?: string; message: string };

@@ -68,6 +68,64 @@ async function gateway(
 }
 
 describe("the gateway's front door", () => {
+  it("observes only dispatched messages and excludes requests crossing a rebind", async () => {
+    const peer = Promise.withResolvers<number | null>();
+    const started = Promise.withResolvers<void>();
+    const g = await gateway({
+      resolvePeerPid: async () => { started.resolve(); return peer.promise; },
+      isSupervisedPid: () => true,
+    });
+    const observe = vi.fn();
+    g.observeClaude?.(observe);
+    const send = async (suffix = "") => (await fetch(g.baseUrl + "/v1/messages" + suffix, {
+      method: "POST",
+      headers: { "x-api-key": g.sessionCapability },
+      body: '{"tools":[]}',
+    })).text();
+    const crossing = send();
+    await started.promise;
+    g.hold();
+    g.rebind(fakeLease("next"));
+    g.observeClaude?.(observe);
+    peer.resolve(1);
+    await crossing;
+    await send("/count_tokens");
+    expect(observe).not.toHaveBeenCalled();
+    await send();
+    expect(observe).toHaveBeenCalledWith(Buffer.from('{"tools":[]}'), "anthropic");
+    g.hold();
+    g.rebind(fakeLease("last"));
+    await send();
+    expect(observe).toHaveBeenCalledTimes(1);
+  });
+
+  it("observes an OpenAI generation with its wire, and no other OpenAI request", async () => {
+    const g = await gateway({
+      upstreamBaseUrl: "https://api.example.test/web/harness/model-proxy/openai/v1",
+    });
+    const observe = vi.fn();
+    g.observeClaude?.(observe);
+    const headers = { authorization: `Bearer ${g.sessionCapability}` };
+    await (await fetch(`${g.baseUrl}/models`, { headers })).text();
+    expect(observe).not.toHaveBeenCalled();
+    const body = '{"tools":[{"type":"function","name":"exec_command"}]}';
+    await (await fetch(`${g.baseUrl}/responses`, { method: "POST", headers, body })).text();
+    expect(observe).toHaveBeenCalledExactlyOnceWith(Buffer.from(body), "openai");
+  });
+
+  it("preserves the upstream response if the observer fails", async () => {
+    const g = await gateway();
+    g.observeClaude?.(() => {
+      throw new Error("fixture");
+    });
+    const response = await fetch(g.baseUrl + "/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": g.sessionCapability },
+      body: '{"tools":[]}',
+    });
+    expect(await response.json()).toEqual({ ok: true });
+  });
+
   it("keeps only first-generation counts, skipping count_tokens", async () => {
     const g = await gateway({
       fetchImpl: async (url) =>

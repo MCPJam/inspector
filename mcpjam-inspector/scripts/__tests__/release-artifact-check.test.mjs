@@ -140,6 +140,7 @@ function executeRun(run, overrides = {}, { portable = false } = {}) {
     "  exit 0",
     "fi",
     'if [[ "$1" == install ]]; then',
+    '  if [[ "$NPM_INSTALL_RECOVERS" == yes && "$(<"$NPM_VIEW_COUNT")" == 2 ]]; then exit 0; fi',
     '  if [[ "$NPM_EXIT" != 0 ]]; then printf \'%s\\n\' "$NPM_INSTALL_ERROR" >&2; fi',
     '  exit "$NPM_EXIT"',
     "fi",
@@ -444,6 +445,52 @@ test("non-absence npm visibility errors fail immediately", () => {
   assert.notEqual(result.status, 0);
   assert.equal(result.npmCalls.length, 1);
   assert.match(result.stderr, /E401/);
+  assert.deepEqual(result.dockerCalls, []);
+  assert.deepEqual(result.runnerTempContents, []);
+});
+
+const missingArchive =
+  "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@mcpjam/inspector/-/inspector-3.26.1.tgz - Not found";
+
+test("a missing Inspector archive after visible metadata retries in a clean prefix", () => {
+  const result = executeRun(verifyStep.run, {
+    NPM_EXIT: "1",
+    NPM_INSTALL_ERROR: missingArchive,
+    NPM_INSTALL_RECOVERS: "yes",
+    INSPECTOR_NPM_VISIBILITY_POLL_SECONDS: "0",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const installs = result.npmCalls.filter((call) => call.startsWith("install "));
+  assert.equal(installs.length, 2);
+  assert.notEqual(installs[0].split(" ")[2], installs[1].split(" ")[2]);
+  assert.deepEqual(result.dockerCalls, ["pull mcpjam/mcp-inspector:v3.26.1"]);
+  assert.deepEqual(result.runnerTempContents, []);
+});
+
+test("a persistent archive 404 consumes the existing visibility budget", () => {
+  const result = executeRun(verifyStep.run, {
+    NPM_EXIT: "1",
+    NPM_INSTALL_ERROR: missingArchive,
+    INSPECTOR_NPM_VISIBILITY_WAIT_SECONDS: "2",
+    INSPECTOR_NPM_VISIBILITY_POLL_SECONDS: "1",
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /not visible on npm within 2s/);
+  assert.match(result.stderr, /E404/);
+  assert.deepEqual(result.dockerCalls, []);
+  assert.deepEqual(result.runnerTempContents, []);
+});
+
+test("other tarball 404s fail immediately", () => {
+  const result = executeRun(verifyStep.run, {
+    NPM_EXIT: "37",
+    NPM_INSTALL_ERROR: missingArchive.replace(
+      "inspector-3.26.1",
+      "inspector-3.26.0"
+    ),
+  });
+  assert.equal(result.status, 37);
+  assert.equal(result.npmCalls.length, 2);
   assert.deepEqual(result.dockerCalls, []);
   assert.deepEqual(result.runnerTempContents, []);
 });

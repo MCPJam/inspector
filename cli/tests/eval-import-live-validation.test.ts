@@ -20,68 +20,18 @@
  */
 
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
 import test, { describe } from "node:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { main } from "../src/index.js";
-
-const telemetryDisabled = {
-  env: { ...process.env, MCPJAM_TELEMETRY_DISABLED: "1" },
-};
-
-async function captureProcessOutput<T>(fn: () => Promise<T>): Promise<{
-  result: T;
-  stdout: string;
-  stderr: string;
-}> {
-  const originalStdoutWrite = process.stdout.write.bind(process.stdout);
-  const originalStderrWrite = process.stderr.write.bind(process.stderr);
-  let stdout = "";
-  let stderr = "";
-  process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
-    if (typeof chunk === "string") {
-      stdout += chunk;
-      return true;
-    }
-    return (originalStdoutWrite as (...args: unknown[]) => boolean)(
-      chunk,
-      ...rest
-    );
-  }) as typeof process.stdout.write;
-  process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
-    if (typeof chunk === "string") {
-      stderr += chunk;
-      return true;
-    }
-    return (originalStderrWrite as (...args: unknown[]) => boolean)(
-      chunk,
-      ...rest
-    );
-  }) as typeof process.stderr.write;
-  try {
-    const result = await fn();
-    return { result, stdout, stderr };
-  } finally {
-    process.stdout.write = originalStdoutWrite;
-    process.stderr.write = originalStderrWrite;
-  }
-}
-
-async function withSuiteFile<T>(
-  contents: string,
-  run: (file: string) => Promise<T>
-): Promise<T> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "mcpjam-import-live-"));
-  const file = path.join(dir, "suite.yaml");
-  await writeFile(file, contents, "utf8");
-  try {
-    return await run(file);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
+import {
+  captureProcessOutput,
+  runArgv,
+  startFixture,
+  telemetryDisabled,
+  validateArgv,
+  withSuiteFile,
+  type FixtureOptions,
+  type ValidateEnvelope,
+} from "./support/eval-import-fixture.js";
 
 // ── suite files ──────────────────────────────────────────────────────────────
 
@@ -264,7 +214,7 @@ cases:
         arguments: {}
 `;
 
-/** Prompt-only: nothing deterministic, so nothing to resolve and nothing to fetch. */
+/** Prompt-only: nothing deterministic, so no tool listing to fetch. */
 const PROMPT_ONLY = `schemaVersion: "1"
 mode: agentWorkflow
 reportingMode: standard
@@ -366,476 +316,6 @@ cases:
         toolName: render_refund
         arguments: {}
 `;
-
-// ── the fixture ──────────────────────────────────────────────────────────────
-
-type FixtureOptions = {
-  /** Tool names per server NAME. A server absent here exposes nothing. */
-  toolsByServer?: Record<string, string[]>;
-  /** Servers the project holds, in list order. */
-  servers?: Array<{ id: string; name: string }>;
-  /** Environment name → the server names it resolves to. */
-  environments?: Record<string, string[]>;
-  /**
-   * Host name → the server NAMES its own config pins.
-   *
-   * A host runs against its own configured set, never the file's — so a host
-   * here can deliberately disagree with `target.servers`, which is the only
-   * way to catch a validator checking the wrong inventory.
-   */
-  hosts?: Record<string, string[]>;
-  /** Report a host whose config carries no readable `serverIds` at all. */
-  hostWithUnreadableConfig?: string;
-  /**
-   * Cases the suite ALREADY holds, keyed by the declared id the file uses.
-   *
-   * Seeding one makes that case an UPDATE at sync time while the rest are
-   * creates — the only way to observe that the launcher sees
-   * `[...updates, ...creates]` rather than authored file order.
-   */
-  existingCases?: Array<{ declaredId: string; title: string }>;
-  /**
-   * Paginate `tools/list` for one server NAME, so the walk has to follow a
-   * cursor to see everything.
-   *
-   * `pages` is the tool names each page carries; `cursors` is the `nextCursor`
-   * each page returns (`undefined` ends the listing). Kept as raw parallel
-   * arrays rather than a page-builder so a test can hand back a deliberately
-   * odd cursor — an empty string, or the same one twice.
-   */
-  paginatedTools?: {
-    server: string;
-    pages: string[][];
-    cursors: Array<string | undefined>;
-  };
-};
-
-type Fixture = {
-  baseUrl: string;
-  requests: string[];
-  fromFileBodies: unknown[];
-  batchBodies: unknown[];
-  updateBodies: unknown[];
-  runBodies: unknown[];
-  toolListings: string[];
-  /** The `cursor` on each `tools/list` request, in order (absent -> undefined). */
-  toolCursors: Array<string | undefined>;
-  close: () => Promise<void>;
-};
-
-async function startFixture(options: FixtureOptions = {}): Promise<Fixture> {
-  const servers = options.servers ?? [{ id: "srv_billing", name: "billing" }];
-  const toolsByServer = options.toolsByServer ?? {
-    billing: ["render_refund", "issue_refund"],
-  };
-  const environments = options.environments ?? {};
-  const hosts = options.hosts ?? {};
-  // Suite ATTACHMENTS, so `--host` gets past the launcher's own
-  // "no attached hosts" guard. Separate from the host's configured server set
-  // above: attachment is what the suite offers, `config.serverIds` is what the
-  // host actually connects.
-  const suiteHostAttachments = Object.keys(hosts).map((name, index) => ({
-    id: `host_${index}`,
-    name,
-  }));
-
-  const requests: string[] = [];
-  const fromFileBodies: unknown[] = [];
-  const batchBodies: unknown[] = [];
-  const updateBodies: unknown[] = [];
-  const runBodies: unknown[] = [];
-  const toolListings: string[] = [];
-  const toolCursors: Array<string | undefined> = [];
-  const casesByDeclaredId = new Map<
-    string,
-    { id: string; declaredId: string; title: string }
-  >();
-  for (const seed of options.existingCases ?? []) {
-    casesByDeclaredId.set(seed.declaredId, {
-      id: `row_${seed.declaredId}`,
-      declaredId: seed.declaredId,
-      title: seed.title,
-    });
-  }
-
-  const server: Server = createServer(async (req, res) => {
-    let raw = "";
-    for await (const chunk of req) raw += chunk;
-    const url = new URL(req.url ?? "/", "http://fixture");
-    const method = req.method ?? "GET";
-    requests.push(`${method} ${url.pathname}`);
-    res.setHeader("content-type", "application/json");
-    const body = raw ? JSON.parse(raw) : {};
-    const json = (value: unknown, status = 200) => {
-      res.statusCode = status;
-      res.end(JSON.stringify(value));
-    };
-
-    if (url.pathname === "/api/v1/projects") {
-      json({
-        items: [
-          {
-            id: "proj-alpha",
-            name: "Alpha",
-            description: null,
-            icon: null,
-            organizationId: "org-1",
-            visibility: null,
-            createdAt: 1,
-            updatedAt: 200,
-          },
-        ],
-      });
-      return;
-    }
-
-    if (url.pathname === "/api/v1/projects/proj-alpha/servers") {
-      json({
-        items: servers.map((entry) => ({
-          ...entry,
-          projectId: "proj-alpha",
-          enabled: true,
-          transportType: "http",
-          url: `https://example.test/${entry.name}`,
-          useOAuth: false,
-          hasClientSecret: false,
-          createdAt: 1,
-          updatedAt: 2,
-        })),
-      });
-      return;
-    }
-
-    const toolsMatch = url.pathname.match(
-      /^\/api\/v1\/projects\/proj-alpha\/servers\/([^/]+)\/tools$/
-    );
-    if (toolsMatch && method === "POST") {
-      const serverId = decodeURIComponent(toolsMatch[1]);
-      const named = servers.find((entry) => entry.id === serverId);
-      toolListings.push(serverId);
-      const requestCursor = (body as { cursor?: unknown }).cursor as
-        | string
-        | undefined;
-      toolCursors.push(requestCursor);
-      const paginated = options.paginatedTools;
-      if (paginated && named?.name === paginated.server) {
-        // Which page a cursor refers to is this fixture's business, not the
-        // client's: the cursor is opaque, so page N's cursor simply selects
-        // page N+1. That keeps `""` a perfectly ordinary token here.
-        const raw =
-          requestCursor === undefined
-            ? 0
-            : paginated.cursors.findIndex(
-                (issued) => issued === requestCursor
-              ) + 1;
-        // Clamp past the end onto the last entry, so a one-page script whose
-        // cursor points back at itself models a server that reissues ONE
-        // CONSTANT TOKEN forever rather than one that simply runs out.
-        const index = Math.min(raw, paginated.pages.length - 1);
-        json({
-          items: (paginated.pages[index] ?? []).map((name) => ({
-            name,
-            description: name,
-          })),
-          ...(paginated.cursors[index] !== undefined
-            ? { nextCursor: paginated.cursors[index] }
-            : {}),
-        });
-        return;
-      }
-      json({
-        items: (toolsByServer[named?.name ?? ""] ?? []).map((name) => ({
-          name,
-          description: name,
-        })),
-      });
-      return;
-    }
-
-    if (url.pathname === "/api/v1/projects/proj-alpha/hosts") {
-      json({
-        items: Object.keys(hosts).map((name, index) => ({
-          id: `host_${index}`,
-          name,
-          hostConfigId: `hc_${index}`,
-          modelId: "anthropic/claude-sonnet-4-6",
-          serverCount: (hosts[name] ?? []).length,
-          createdAt: 1,
-          updatedAt: 2,
-        })),
-      });
-      return;
-    }
-
-    const hostMatch = url.pathname.match(
-      /^\/api\/v1\/projects\/proj-alpha\/hosts\/([^/]+)$/
-    );
-    if (hostMatch) {
-      const hostId = decodeURIComponent(hostMatch[1]);
-      const name =
-        Object.keys(hosts)[Number(hostId.split("_")[1] ?? "0")] ?? hostId;
-      json({
-        id: hostId,
-        name,
-        config:
-          options.hostWithUnreadableConfig === name
-            ? { modelId: "anthropic/claude-sonnet-4-6" }
-            : {
-                modelId: "anthropic/claude-sonnet-4-6",
-                serverIds: (hosts[name] ?? []).map(
-                  (serverName) =>
-                    servers.find((entry) => entry.name === serverName)?.id ??
-                    `srv_${serverName}`
-                ),
-              },
-      });
-      return;
-    }
-
-    if (url.pathname === "/api/v1/projects/proj-alpha/environments") {
-      json({
-        items: Object.keys(environments).map((name, index) => ({
-          id: `env_${index}`,
-          name,
-          archived: false,
-        })),
-      });
-      return;
-    }
-
-    const resolveMatch = url.pathname.match(
-      /^\/api\/v1\/projects\/proj-alpha\/environments\/([^/]+)\/resolve$/
-    );
-    if (resolveMatch) {
-      const environmentId = decodeURIComponent(resolveMatch[1]);
-      const name =
-        Object.keys(environments)[Number(environmentId.split("_")[1] ?? "0")] ??
-        environmentId;
-      json({
-        environment: { id: environmentId, name, revision: 1 },
-        hostId: "host_1",
-        hostName: "Claude Desktop",
-        hostConfigId: "hc_1",
-        selectedServerIds: [],
-        effectiveServerIds: [],
-        pluginVersions: [],
-        servers: (environments[name] ?? []).map((serverName) => ({
-          serverId:
-            servers.find((entry) => entry.name === serverName)?.id ??
-            `srv_${serverName}`,
-          name: serverName,
-        })),
-      });
-      return;
-    }
-
-    if (
-      url.pathname === "/api/v1/projects/proj-alpha/eval-suites/from-file" &&
-      method === "POST"
-    ) {
-      fromFileBodies.push(body);
-      json(
-        {
-          created: true,
-          suite: {
-            id: "suite-file-1",
-            declaredId: body.declaredSuiteId,
-            name: body.name,
-            description: null,
-            projectId: "proj-alpha",
-            environment: { servers: ["billing"], computerEnvironment: null },
-            executionConfig: { model: "anthropic/claude-sonnet-4-6" },
-            hosts: suiteHostAttachments,
-            environmentIds: [],
-            settings: {},
-            schedule: {},
-            createdAt: 1,
-            updatedAt: 2,
-          },
-        },
-        201
-      );
-      return;
-    }
-
-    if (
-      url.pathname ===
-        "/api/v1/projects/proj-alpha/eval-suites/suite-file-1/cases" &&
-      method === "GET"
-    ) {
-      json({ items: [...casesByDeclaredId.values()] });
-      return;
-    }
-
-    if (
-      url.pathname ===
-        "/api/v1/projects/proj-alpha/eval-suites/suite-file-1/cases/batch" &&
-      method === "POST"
-    ) {
-      batchBodies.push(body);
-      const created = (body.cases as Array<{ id?: string; title: string }>).map(
-        (testCase, index) => {
-          const declaredId = testCase.id ?? `minted_${index}`;
-          casesByDeclaredId.set(declaredId, {
-            id: `row_${declaredId}`,
-            declaredId,
-            title: testCase.title,
-          });
-          return {
-            index,
-            id: `row_${declaredId}`,
-            declaredId,
-            title: testCase.title,
-            replayed: false,
-          };
-        }
-      );
-      json({ created, failed: [], duplicatePolicy: "block" }, 201);
-      return;
-    }
-
-    if (
-      url.pathname.startsWith(
-        "/api/v1/projects/proj-alpha/eval-suites/suite-file-1/cases/"
-      ) &&
-      method === "PATCH"
-    ) {
-      updateBodies.push(body);
-      json({ id: "row_c_render", title: "updated" });
-      return;
-    }
-
-    if (
-      url.pathname === "/api/v1/projects/proj-alpha/eval-suites/suite-file-1" &&
-      method === "GET"
-    ) {
-      json({
-        id: "suite-file-1",
-        declaredId: "s_billing",
-        name: "Billing smoke",
-        description: null,
-        projectId: "proj-alpha",
-        environment: { servers: ["billing"] },
-        executionConfig: { model: "anthropic/claude-sonnet-4-6" },
-        hosts: suiteHostAttachments,
-        environmentIds: [],
-        settings: {},
-        schedule: {},
-        createdAt: 1,
-        updatedAt: 2,
-      });
-      return;
-    }
-
-    if (
-      url.pathname === "/api/v1/projects/proj-alpha/eval-suites" &&
-      method === "GET"
-    ) {
-      json({
-        items: [
-          {
-            id: "suite-file-1",
-            name: "Billing smoke",
-            projectId: "proj-alpha",
-            createdAt: 1,
-            updatedAt: 2,
-            latestRun: null,
-            totals: { passed: 0, failed: 0, runs: 0 },
-            passRateTrend: [],
-          },
-        ],
-      });
-      return;
-    }
-
-    if (
-      url.pathname === "/api/v1/projects/proj-alpha/eval-runs" &&
-      method === "POST"
-    ) {
-      runBodies.push(body);
-      json(
-        {
-          runId: `run-${runBodies.length}`,
-          suiteId: "suite-file-1",
-          status: "running",
-          caseUpsert: { committed: [], failed: [] },
-          servers: [{ id: "srv_billing", name: "billing" }],
-          environment: null,
-        },
-        202
-      );
-      return;
-    }
-
-    json({ error: { message: `no route ${url.pathname}` } }, 404);
-  });
-
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (typeof address === "string" || address === null) {
-    throw new Error("fixture server did not bind a port");
-  }
-  return {
-    baseUrl: `http://127.0.0.1:${address.port}/api/v1`,
-    requests,
-    fromFileBodies,
-    batchBodies,
-    updateBodies,
-    runBodies,
-    toolListings,
-    toolCursors,
-    close: () =>
-      new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve()))
-      ),
-  };
-}
-
-function validateArgv(file: string, ...args: string[]): string[] {
-  return [
-    "node",
-    "mcpjam",
-    "cloud",
-    "eval",
-    "validate",
-    "--file",
-    file,
-    ...args,
-    "--format",
-    "json",
-  ];
-}
-
-function runArgv(baseUrl: string, file: string, ...args: string[]): string[] {
-  return [
-    "node",
-    "mcpjam",
-    "cloud",
-    "eval",
-    "run",
-    "--file",
-    file,
-    "--project",
-    "Alpha",
-    ...args,
-    "--api-key",
-    "sk_test",
-    "--api-url",
-    baseUrl,
-    "--format",
-    "json",
-  ];
-}
-
-type ValidateEnvelope = {
-  valid: boolean;
-  projectValidation?: {
-    project: { id: string; name: string };
-    targets: string[];
-    valid: boolean;
-    findings: Array<Record<string, unknown>>;
-  };
-};
 
 // ── offline compatibility ────────────────────────────────────────────────────
 
@@ -1049,8 +529,8 @@ describe("eval validate --project", () => {
         assert.equal(run.result.exitCode, 0, run.stderr);
         const envelope = JSON.parse(run.stdout) as ValidateEnvelope;
         assert.deepEqual(envelope.projectValidation?.findings, []);
-        // …and it never even looked: with nothing deterministic in the file
-        // there is nothing to resolve, so a target listing here would be a
+        // …and it listed no tools: with nothing deterministic in the file
+        // there is no tool name to look up, so a listing here would be a
         // round trip bought for no question.
         assert.deepEqual(fixture.toolListings, []);
       });
@@ -1188,6 +668,119 @@ describe("eval validate --project", () => {
 // ── the mandatory pre-sync check on a run ────────────────────────────────────
 
 describe("eval run --file validates before it writes", () => {
+  test("a resume validates against the source run's environment, not the file's", async () => {
+    const fixture = await startFixture({
+      // The file names `stale`, which lacks the server; the stopped run ran
+      // on `prod`, which has it.
+      environments: { stale: [], prod: ["billing"] },
+      stoppedRunEnvironment: "prod",
+    });
+    try {
+      const scoped = APPROVAL_SUITE.replace(
+        "target:\n  servers:\n    - name: billing\n",
+        "target:\n  servers:\n    - name: billing\n  environment: stale\n"
+      );
+      await withSuiteFile(scoped, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(runArgv(fixture.baseUrl, file, "--resume-from", "run-stopped"), {
+            telemetry: telemetryDisabled,
+          })
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        assert.equal(
+          (fixture.runBodies[0] as { resumeFromRunId?: unknown })
+            .resumeFromRunId,
+          "run-stopped"
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  // The file's second enabled case calls a tool no server has, and its host
+  // declares `billing` while the host's saved config has no servers. Both pass
+  // only with the flags the launch was typed with.
+  const REPLAY_SUITE = APPROVAL_SUITE.replace(
+    "    - name: billing\n",
+    "    - name: billing\n  hosts:\n    - name: Claude Desktop\n      servers:\n        - name: billing\n"
+  ).replace("toolName: issue_refund", "toolName: no_such_tool");
+  for (const [label, flags, source] of [
+    ["the suite it wrote", ["--case", "c_exact"], "--suite"],
+    [
+      "its file when it approved cases",
+      [
+        "--case",
+        "c_approx",
+        "--allow-approximated",
+        "c_approx",
+        "--approval-reason",
+        "Checked by hand",
+      ],
+      "--file",
+    ],
+  ] as const) {
+    test(`the resume of a refused file launch runs from ${label}`, async () => {
+      const options: FixtureOptions = {
+        hosts: { "Claude Desktop": [] },
+        runCreditRefusal: {
+          version: 1,
+          reason: "allowance_exhausted",
+          action: "buy_credits",
+          actor: "caller",
+          url: "https://app.mcpjam.com/billing",
+        },
+      };
+      const fixture = await startFixture(options);
+      try {
+        await withSuiteFile(REPLAY_SUITE, async (file) => {
+          const refused = await captureProcessOutput(() =>
+            main(runArgv(fixture.baseUrl, file, ...flags), {
+              telemetry: telemetryDisabled,
+            })
+          );
+          assert.equal(refused.result.exitCode, 6, refused.stderr);
+          const { resumeArgv } = JSON.parse(refused.stdout) as {
+            resumeArgv: string[];
+          };
+          assert.equal(resumeArgv[4], source, resumeArgv.join(" "));
+
+          options.runCreditRefusal = undefined;
+          const resumed = await captureProcessOutput(() =>
+            main(
+              [
+                "node",
+                ...resumeArgv,
+                "--api-key",
+                "sk_test",
+                "--api-url",
+                fixture.baseUrl,
+                "--format",
+                "json",
+              ],
+              { telemetry: telemetryDisabled }
+            )
+          );
+          assert.equal(resumed.result.exitCode, 0, resumed.stderr);
+          // The same launch under the same key, so it starts what was refused.
+          assert.equal(fixture.runBodies.length, 2);
+          // Only a file run sends `sourceHash`; the server reads the suite's own
+          // for a run without one.
+          const [first, replay] = fixture.runBodies.map((body) => {
+            const { sourceHash: _sourceHash, ...launch } = body as {
+              sourceHash?: string;
+            };
+            return launch;
+          });
+          assert.deepEqual(replay, first);
+        });
+      } finally {
+        process.exitCode = 0;
+        await fixture.close();
+      }
+    });
+  }
+
   test("an ENABLED unresolved imported case refuses before any write", async () => {
     const fixture = await startFixture();
     try {
@@ -1338,7 +931,7 @@ describe("eval run --file validates before it writes", () => {
         );
         assert.equal(run.result.exitCode, 0, run.stderr);
         // The check is mandatory, but a file with nothing deterministic in it
-        // asks no question — so a native suite pays nothing for it.
+        // only has its target resolved — no tool listing is paid for.
         assert.deepEqual(fixture.toolListings, []);
         assert.equal(fixture.runBodies.length, 1);
       });
@@ -1403,6 +996,117 @@ describe("eval run --file --allow-approximated", () => {
           { testCaseId: "row_c_approx", reason: REASON },
           { testCaseId: "row_c_approx_two", reason: REASON },
         ]);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume sends only the approvals of the cases it reruns", async () => {
+    const fixture = await startFixture({
+      stoppedRunResumeCaseIds: ["row_c_approx_two"],
+    });
+    try {
+      await withSuiteFile(APPROVAL_SUITE, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(
+            runArgv(
+              fixture.baseUrl,
+              file,
+              "--allow-approximated",
+              "c_approx",
+              "c_approx_two",
+              "--approval-reason",
+              REASON,
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        // `c_approx` finished in the stopped run, and the backend refuses an
+        // approval for a case the resume does not execute.
+        assert.deepEqual(
+          (fixture.runBodies[0] as { importApprovals?: unknown })
+            .importApprovals,
+          [{ testCaseId: "row_c_approx_two", reason: REASON }]
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume whose run read has no selection drops approvals for finished cases", async () => {
+    const fixture = await startFixture({
+      stoppedRunIterations: [
+        { testCaseId: "row_c_approx", status: "completed" },
+        { testCaseId: "row_c_approx_two", status: "cancelled" },
+      ],
+    });
+    try {
+      await withSuiteFile(APPROVAL_SUITE, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(
+            runArgv(
+              fixture.baseUrl,
+              file,
+              "--allow-approximated",
+              "c_approx",
+              "c_approx_two",
+              "--approval-reason",
+              REASON,
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        assert.deepEqual(
+          (fixture.runBodies[0] as { importApprovals?: unknown })
+            .importApprovals,
+          [{ testCaseId: "row_c_approx_two", reason: REASON }]
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a resume whose run read has no selection drops approvals for cases with no trial", async () => {
+    const fixture = await startFixture({
+      stoppedRunIterations: [
+        { testCaseId: "row_c_approx_two", status: "cancelled" },
+      ],
+    });
+    try {
+      await withSuiteFile(APPROVAL_SUITE, async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(
+            runArgv(
+              fixture.baseUrl,
+              file,
+              "--allow-approximated",
+              "c_approx",
+              "c_approx_two",
+              "--approval-reason",
+              REASON,
+              "--resume-from",
+              "run-stopped"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        // Nothing shows `c_approx` was in the stopped run, and the backend
+        // rejects the launch over an approval outside its selection.
+        assert.deepEqual(
+          (fixture.runBodies[0] as { importApprovals?: unknown })
+            .importApprovals,
+          [{ testCaseId: "row_c_approx_two", reason: REASON }]
+        );
       });
     } finally {
       await fixture.close();
@@ -2031,17 +1735,19 @@ describe("the preflight checks what the run will actually execute", () => {
       hosts: { "Claude Desktop": ["billing"], "claude desktop": ["billing"] },
     });
     try {
-      // `resolveByIdOrName` refuses an ambiguous name rather than picking one,
-      // so the launch fails here too. Checking whichever host sorted first
-      // would vouch for a host the run may never use.
+      // The preflight resolves the selector against the suite's attachments
+      // with the launch's own `resolveSuiteHostTargets`, so it refuses the
+      // ambiguous name with the launch's error, before anything is written.
+      // Checking whichever host sorted first would vouch for a host the run
+      // may never use.
       await withSuiteFile(IMPORTED_ENABLED_MISSING, async (file) => {
         const run = await captureProcessOutput(() =>
           main(runArgv(fixture.baseUrl, file, "--host", "CLAUDE DESKTOP"), {
             telemetry: telemetryDisabled,
           })
         );
-        assert.equal(run.result.exitCode, 2, run.stdout + run.stderr);
-        assert.match(run.stdout + run.stderr, /matches more than one host/);
+        assert.equal(run.result.exitCode, 1, run.stdout + run.stderr);
+        assert.match(run.stdout + run.stderr, /is ambiguous in suite/);
         assert.deepEqual(fixture.fromFileBodies, []);
       });
     } finally {

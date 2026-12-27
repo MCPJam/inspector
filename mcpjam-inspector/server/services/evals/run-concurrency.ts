@@ -1,4 +1,20 @@
 import { createAdmissionLine } from "./admission-line";
+import { bootsIterationBox, type IterationHost } from "./iteration-pool";
+
+// An authored limit already applies across the launch via joinCaseJob.
+// The fallback belongs to each sandbox run, not to the whole launch.
+const DEFAULT_SANDBOX_CASES = 4;
+
+export function sandboxCaseLimiter(
+  args: IterationHost & {
+    maxConcurrentCases?: number;
+  },
+) {
+  if (!args.runId || args.maxConcurrentCases !== undefined) return;
+  if (bootsIterationBox(args)) {
+    return createConcurrencyLimiter(DEFAULT_SANDBOX_CASES);
+  }
+}
 
 /**
  * Max render-check (`widget_probe`) cases that may execute at once. Each one

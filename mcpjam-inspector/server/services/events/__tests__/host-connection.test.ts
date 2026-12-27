@@ -4,9 +4,13 @@
  * capabilities, conformance switches, timeout), the executor applies its
  * tool-visibility policy, and a run that cannot act as it fails with the
  * reason instead of falling back to MCPJam (built-in).
+ *
+ * Where `client-presentation-api` is on (HARN-266), a trigger run presents its
+ * client through `resolveClientPresentation` instead; the flag-off values were
+ * captured from the executor before it read the flag.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventRunClaim, EventRunInput } from "../backend-client.js";
 import { executeClaimedEventRun, type EventExecutorDeps } from "../executor.js";
 import { hostManagerArgs } from "../host-connection.js";
@@ -31,6 +35,15 @@ vi.mock("../../environments/resolve.js", () => ({
 vi.mock("../../evals/route-helpers.js", () => ({ createConvexClient: () => ({}) }));
 vi.mock("../../../utils/v1-convex-token.js", () => ({
   getConvexBearerForDelegation: async () => "delegated-jwt",
+}));
+const rolloutMock = vi.hoisted(() => ({
+  clientPresentationApiEnabled: vi.fn(),
+}));
+vi.mock("../../../utils/shared-client-rollout.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../utils/shared-client-rollout.js")
+  >()),
+  ...rolloutMock,
 }));
 
 const SERVER_ID = "srv_events";
@@ -98,6 +111,10 @@ function deps(): EventExecutorDeps & { backend: { finishRun: ReturnType<typeof v
     getBearer: async () => "delegated-jwt",
   };
 }
+
+beforeEach(() => {
+  rolloutMock.clientPresentationApiEnabled.mockResolvedValue(false);
+});
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -290,5 +307,281 @@ describe("the keeper refreshes as the subscription's client", () => {
     expect(authorizeMock.createAuthorizedManager).toHaveBeenCalledTimes(1);
     const call = authorizeMock.createAuthorizedManager.mock.calls[0]!;
     expect(call[6]).toBeUndefined();
+  });
+});
+
+/** What a ChatGPT-style client saved: its form claims follow its plugin extensions. */
+const SAVED_CAPABILITIES = {
+  sampling: {},
+  elicitation: { form: {} },
+  extensions: {
+    "io.modelcontextprotocol/ui": {},
+    "openai/elicitation": { form: {} },
+  },
+  experimental: { "openai/form": {} },
+};
+
+function savedClient(overrides: Record<string, unknown> = {}) {
+  return {
+    ...CHATGPT_CONFIG,
+    clientCapabilities: SAVED_CAPABILITIES,
+    mcpProfile: {
+      ...CHATGPT_CONFIG.mcpProfile,
+      apps: { pluginExtensions: { enabled: false } },
+    },
+    ...overrides,
+  };
+}
+
+/** The saved clients every case runs, by what sets them apart. */
+const CLIENTS: Record<string, Record<string, unknown> | null> = {
+  "plugin forms off": savedClient(),
+  "plugin forms on": savedClient({
+    mcpProfile: {
+      ...CHATGPT_CONFIG.mcpProfile,
+      apps: {
+        pluginExtensions: { enabled: true, capabilities: { forms: true } },
+      },
+    },
+  }),
+  "an empty set": savedClient({ clientCapabilities: {} }),
+  "no saved set": savedClient({ clientCapabilities: undefined }),
+  "no client (MCPJam built-in)": null,
+};
+
+/** The capabilities a trigger run acting as `client` hands `createAuthorizedManager`. */
+async function runCapabilities(client: Record<string, unknown> | null) {
+  hostConfigMock.fetchHostRuntimeConfig.mockResolvedValue({
+    ok: true,
+    config: client,
+  });
+  authorizeMock.createAuthorizedManager.mockRejectedValueOnce(
+    new Error("stop after connect"),
+  );
+  await executeClaimedEventRun(
+    claim({ hostId: client ? "host_chatgpt" : null }),
+    deps(),
+  );
+  return authorizeMock.createAuthorizedManager.mock.calls.at(-1)![6];
+}
+
+async function everyClientsCapabilities() {
+  const advertised: Record<string, unknown> = {};
+  for (const [label, client] of Object.entries(CLIENTS)) {
+    advertised[label] = await runCapabilities(client);
+  }
+  return advertised;
+}
+
+describe("with client-presentation-api off, a trigger run connects as it always has", () => {
+  it("advertises the client's saved set, and the SDK's defaults for an empty one", async () => {
+    expect(await everyClientsCapabilities()).toMatchInlineSnapshot(`
+      {
+        "an empty set": undefined,
+        "no client (MCPJam built-in)": undefined,
+        "no saved set": undefined,
+        "plugin forms off": {
+          "elicitation": {
+            "form": {},
+          },
+          "experimental": {
+            "openai/form": {},
+          },
+          "extensions": {
+            "io.modelcontextprotocol/ui": {},
+            "openai/elicitation": {
+              "form": {},
+            },
+          },
+          "sampling": {},
+        },
+        "plugin forms on": {
+          "elicitation": {
+            "form": {},
+          },
+          "experimental": {
+            "openai/form": {},
+          },
+          "extensions": {
+            "io.modelcontextprotocol/ui": {},
+            "openai/elicitation": {
+              "form": {},
+            },
+          },
+          "sampling": {},
+        },
+      }
+    `);
+  });
+});
+
+describe("with client-presentation-api on, a trigger run presents its client as the Playground does", () => {
+  beforeEach(() => {
+    rolloutMock.clientPresentationApiEnabled.mockResolvedValue(true);
+  });
+
+  it("advertises the client's own set, less the form claims nothing here answers", async () => {
+    expect(await everyClientsCapabilities()).toMatchInlineSnapshot(`
+      {
+        "an empty set": {},
+        "no client (MCPJam built-in)": undefined,
+        "no saved set": undefined,
+        "plugin forms off": {
+          "elicitation": {
+            "form": {},
+          },
+          "extensions": {
+            "io.modelcontextprotocol/ui": {},
+          },
+          "sampling": {},
+        },
+        "plugin forms on": {
+          "elicitation": {
+            "form": {},
+          },
+          "extensions": {
+            "io.modelcontextprotocol/ui": {},
+          },
+          "sampling": {},
+        },
+      }
+    `);
+  });
+
+  it("turns a saved `{}` from the SDK's defaults into advertising nothing", async () => {
+    const empty = savedClient({ clientCapabilities: {} });
+    rolloutMock.clientPresentationApiEnabled.mockResolvedValue(false);
+    const before = await runCapabilities(empty);
+    rolloutMock.clientPresentationApiEnabled.mockResolvedValue(true);
+    const after = await runCapabilities(empty);
+    // Off: `{}` reads as "declares none", so the SDK's defaults go out.
+    expect(before).toBeUndefined();
+    // On: `{}` advertises nothing, as the Playground reads it.
+    expect(after).toEqual({});
+  });
+
+  it("keeps the client's identity, protocol and conformance pins", async () => {
+    await runCapabilities(savedClient());
+    const call = authorizeMock.createAuthorizedManager.mock.calls[0]!;
+    expect(call[4]).toBe(4_000);
+    expect(call[7]).toMatchObject({
+      initializePins: {
+        clientInfo: { name: "openai-mcp", version: "1.0.0" },
+        supportedProtocolVersions: ["2025-11-25"],
+        firstPageOnly: true,
+      },
+    });
+  });
+
+  it("reads the flag once per run, as the run's owner", async () => {
+    await runCapabilities(savedClient());
+    expect(rolloutMock.clientPresentationApiEnabled).toHaveBeenCalledTimes(1);
+    expect(rolloutMock.clientPresentationApiEnabled).toHaveBeenCalledWith(
+      "delegated-jwt",
+    );
+  });
+
+  it("hands the model no Playground-only tool", async () => {
+    const toolsOf = async () => {
+      const runTurn = vi.fn(async () => ({
+        messages: [],
+        newMessages: [],
+        toolCalls: [],
+        toolResults: [],
+      }));
+      await executeClaimedEventRun(claim(), {
+        ...deps(),
+        resolveServers: async () => ({
+          serverIds: [SERVER_ID],
+          hostConfig: savedClient(),
+        }),
+        connect: async () => ({ manager: {} as never, close: async () => {} }),
+        resolveModel: async () =>
+          ({ id: "m", name: "m", provider: "openai" }) as never,
+        // A server's tool and two built-ins, tagged as the registry tags them.
+        prepareChat: async () => ({
+          allTools: {
+            reply_to_comment: {},
+            web_search: { _toolOwner: "client" },
+            list_project_servers: { _toolOwner: "playground" },
+          } as never,
+          enhancedSystemPrompt: "system",
+        }),
+        resolveRuntime: async () => ({
+          runtime: { kind: "hosted", endpointPath: "/stream" } as never,
+        }),
+        runTurn,
+      });
+      return Object.keys(runTurn.mock.calls[0]![0].tools).sort();
+    };
+    expect(await toolsOf()).toEqual(["reply_to_comment", "web_search"]);
+    rolloutMock.clientPresentationApiEnabled.mockResolvedValue(false);
+    expect(await toolsOf()).toEqual([
+      "list_project_servers",
+      "reply_to_comment",
+      "web_search",
+    ]);
+  });
+
+  it("leaves the keeper's connection as it is: a keeper step is not a run", async () => {
+    hostConfigMock.fetchHostRuntimeConfig.mockResolvedValue({
+      ok: true,
+      config: savedClient({ clientCapabilities: {} }),
+    });
+    authorizeMock.createAuthorizedManager.mockRejectedValueOnce(
+      new Error("stop after connect"),
+    );
+    const { runKeeperTick } = await import("../keeper.js");
+    await runKeeperTick(
+      {
+        backend: {
+          claimSubscriptions: vi.fn(async () => [
+            {
+              subscription: {
+                _id: "k57subscriptiondoc",
+                projectId: "proj_1",
+                organizationId: "org_1",
+                environmentId: null,
+                ownerUserId: "user_1",
+                logicalId: "esub_1",
+                binding: {
+                  serverId: SERVER_ID,
+                  credentialOwnerUserId: "user_1",
+                  credentialFingerprint: null,
+                },
+                bindingKey: "b".repeat(64),
+                locality: "hosted",
+                eventName: "comment.created",
+                arguments: {},
+                mode: "poll",
+                desiredState: "active",
+                observedState: "pending",
+                generation: 1,
+                nextActionAt: 0,
+                consecutiveFailures: 0,
+                hostId: "host_chatgpt",
+              },
+              leaseToken: "lease_1",
+              generation: 1,
+              ownerExternalId: "user_1",
+              organizationId: "org_1",
+            },
+          ]),
+          commitSubscription: vi.fn(
+            async (request: { generation: number }) => ({
+              ok: true as const,
+              generation: request.generation,
+            }),
+          ),
+          ensureInbox: vi.fn(async () => ({ inboxId: "inb_1" })),
+        },
+        inboxFor: () => ({}) as never,
+      } as never,
+      "inspector-test",
+    );
+    expect(rolloutMock.clientPresentationApiEnabled).not.toHaveBeenCalled();
+    expect(
+      authorizeMock.createAuthorizedManager.mock.calls[0]![6],
+    ).toBeUndefined();
   });
 });

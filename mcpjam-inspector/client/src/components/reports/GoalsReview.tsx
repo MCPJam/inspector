@@ -322,6 +322,7 @@ export function GoalsReview({
   proposed,
   projectPersonas,
   onDraft,
+  onTestAccount,
 }: {
   report: ReportView;
   projectId: string;
@@ -330,6 +331,7 @@ export function GoalsReview({
   proposed: ReportPersona[];
   projectPersonas: ProjectPersona[] | undefined;
   onDraft: (next: GoalsDraft) => void;
+  onTestAccount: (answer: GoalsDraft["testAccount"]) => void;
 }) {
   const setGoal = (key: string, value: "keep" | "drop" | undefined) => {
     const goalDecisions = { ...draft.goalDecisions };
@@ -374,7 +376,7 @@ export function GoalsReview({
               { value: "yes", label: "Yes" },
               { value: "no", label: "No" },
             ]}
-            onChange={(testAccount) => onDraft({ ...draft, testAccount })}
+            onChange={onTestAccount}
             decidedText={(value) =>
               value === "yes"
                 ? "Yes, a test account"

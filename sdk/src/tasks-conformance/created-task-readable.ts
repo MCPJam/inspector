@@ -38,7 +38,7 @@ export const CREATED_TASK_READABLE_ID =
 /** How the server answered the `tasks/get` sent right after the creation. */
 export type CreatedTaskRead =
   /** A result came back: the task resolves. */
-  | { outcome: "resolved"; durationMs: number }
+  | { outcome: "resolved"; durationMs: number; task?: Record<string,unknown> }
   /** A JSON-RPC error came back. */
   | { outcome: "refused"; code: number; message: string; durationMs: number }
   /** No JSON-RPC answer at all (a 401, a dropped connection, a time-out). */
@@ -58,6 +58,7 @@ export async function readCreatedTask(
 ): Promise<CreatedTaskRead> {
   const startedAt = Date.now();
   const sentBefore = sent.length;
+  const receivedBefore = received.length;
   let failure: unknown;
   try {
     await manager.getTaskExt(serverId, taskId);
@@ -75,14 +76,21 @@ export async function readCreatedTask(
         message.params.taskId === taskId
     );
   const requestId = isRecord(request) ? request.id : undefined;
+  // Only a response that came after the request. A frame that came earlier,
+  // or a server's own request with the same id, is not the answer.
   const answer =
     typeof requestId === "string" || typeof requestId === "number"
-      ? received.find(
-          (message) => isRecord(message) && message.id === requestId
-        )
+      ? received
+          .slice(receivedBefore)
+          .find(
+            (message) =>
+              isRecord(message) &&
+              message.id === requestId &&
+              ("result" in message || "error" in message)
+          )
       : undefined;
   if (isRecord(answer) && isRecord(answer.result)) {
-    return { outcome: "resolved", durationMs };
+    return { outcome: "resolved", durationMs, task:answer.result };
   }
   if (isRecord(answer) && isRecord(answer.error)) {
     return {

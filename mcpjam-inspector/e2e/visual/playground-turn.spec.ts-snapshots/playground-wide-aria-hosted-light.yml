@@ -1,0 +1,109 @@
+- region "Notifications alt+T"
+- button "MCP Jam":
+  - img "MCP Jam"
+- button "Collapse sidebar": Toggle Sidebar
+- list:
+  - listitem:
+    - 'button "Switch context: Acme Labs / Weather Assistant"': A Acme Labs Weather Assistant
+- text: Explore
+- list:
+  - listitem:
+    - button "Home"
+  - listitem:
+    - button "Connect"
+  - listitem:
+    - button "Playground"
+- text: Measure
+- list:
+  - listitem:
+    - button "Evaluate"
+  - listitem:
+    - button "Swarms"
+  - listitem:
+    - button "User Testing"
+- text: Verify
+- list:
+  - listitem:
+    - button "OAuth Debugger"
+  - listitem:
+    - button "XAA Debugger"
+  - listitem:
+    - button "ModelContextProtocol Conformance New":
+      - img "ModelContextProtocol"
+      - text: Conformance New
+- text: Inspect
+- list:
+  - listitem:
+    - button "Tools"
+  - listitem:
+    - button "Resources"
+  - listitem:
+    - button "Prompts"
+  - listitem:
+    - button "Tasks"
+- list:
+  - listitem:
+    - button "Invite team members"
+- list:
+  - listitem:
+    - button "VP Visual Pilot visual@example.invalid"
+- main:
+  - button "Onboard your agent to MCPJam"
+  - link "Star MCPJam/inspector on GitHub":
+    - /url: https://github.com/MCPJam/inspector
+    - img
+    - text: Star 2.5k
+  - button "Ask MCPJam": Ask
+  - button "Tools" [pressed]
+  - button "Sessions"
+  - tab "Tools1" [selected]
+  - 'button "More: saved requests and tools actions"'
+  - button "Run" [disabled]
+  - searchbox "Search tools..."
+  - button "Servers Weather" [expanded]
+  - 'button "get_weather Get the current weather for a city. visibility: [\"model\", \"app\"]"':
+    - code: get_weather
+    - paragraph: Get the current weather for a city.
+    - text: "visibility: [\"model\", \"app\"]"
+  - separator
+  - button "About these settings"
+  - button "Fill"
+  - button "en-US"
+  - button "UTC"
+  - button "Permissive"
+  - button
+  - button
+  - button
+  - button "Client Context"
+  - button "Host Capabilities"
+  - button
+  - button "Clear chat"
+  - button "Chat"
+  - button "Trace"
+  - button "Raw"
+  - paragraph: What's the weather in Lisbon this weekend?
+  - time: 12:00 PM
+  - button "Copy message"
+  - button "Edit message"
+  - button "Save this prompt as a test case"
+  - article:
+    - status
+    - button "get_weather"
+    - paragraph: It's sunny and 21°C in Lisbon. Pack light layers and sunglasses; a thin jacket is enough for the evenings by the river.
+    - button "Copy message"
+    - time: 12:00 PM
+  - textbox "Try a prompt that could call your tools..."
+  - button "Options"
+  - 'button "Client: Default client"': Default client
+  - button "anthropic logo Claude Haiku 4.5":
+    - img "anthropic logo"
+    - text: Claude Haiku 4.5
+  - button "Start voice input"
+  - button "Model context usage":
+    - img "Model context usage"
+  - button "Send message" [disabled]
+  - textbox "Search logs"
+  - button "Clear all messages" [disabled]
+  - button "Hide JSON-RPC panel"
+  - text: No logs yet Logs will appear here
+  - button "Show side panel"

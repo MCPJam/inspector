@@ -5,34 +5,11 @@ import {
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
-import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
 import {
   MCP_PROTOCOL_VERSIONS,
   type McpProtocolVersion,
 } from "../../src/mcp-client-manager/mcp-protocol-version.js";
 import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
-
-/** audit-106 (#8941) is always unscored, so its row adds one pending. */
-function auditPending(result: { steps: Array<{ step: string }> }): number {
-  return result.steps.some(
-    ({ step }) => step === "oauth_token_validated_before_processing",
-  )
-    ? 1
-    : 0;
-}
-
-/** Always-unscored rows other than S573 that graded (pending when they do). */
-function otherAlwaysUnscoredPending(
-  result: { steps: Array<{ step: string; status: string }> },
-): number {
-  return result.steps.filter(
-    ({ step, status }) =>
-      step !== "oauth_as_endpoints_https" &&
-      status !== "skipped" &&
-      isAlwaysUnscoredOAuthStep(step),
-  ).length;
-}
-
 
 const CHECK = "oauth_as_endpoints_https";
 const METADATA = "/.well-known/oauth-authorization-server";
@@ -164,11 +141,9 @@ describe("S573: authorization server endpoints use HTTPS", () => {
           report.groups[0]?.cases.find(({ id }) => id === CHECK)
         ).toMatchObject({
           status: "failed",
-          pending: true,
         });
-        expect(report.score?.pending).toBe(
-          1 + auditPending(result) + otherAlwaysUnscoredPending(result),
-        );
+        expect(report.score?.pending).toBe(0);
+        expect(report.outcome).toBe("failed");
       } finally {
         await authorizationServer.close();
       }
@@ -247,9 +222,7 @@ describe("S573: authorization server endpoints use HTTPS", () => {
       status: "skipped",
       skipReason: "could-not-run",
     });
-    expect(toConformanceReport(result).score?.pending).toBe(
-      auditPending(result) + otherAlwaysUnscoredPending(result),
-    );
+    expect(toConformanceReport(result).score?.couldNotRun).toBeGreaterThan(0);
   });
 
   it("fails for an unused HTTP endpoint even when sign-in fails later", async () => {

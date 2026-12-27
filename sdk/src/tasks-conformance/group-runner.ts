@@ -1,4 +1,3 @@
-import { visibleMcpTasksCheckIds } from "../conformance-new-checks.js";
 import { namesTasksExtension, errorCode } from "./metadata.js";
 import { isTasksToolCheck, taskCheckUsesInput } from "./types.js";
 import { canDeclareTasksExtension } from "../mcp-client-manager/task-input-driver.js";
@@ -30,6 +29,7 @@ import {
   partitionByProfile,
 } from "../conformance-profile.js";
 import {
+  MCP_TASKS_CHECK_IDS,
   type MCPTasksCheckId,
   type MCPTasksCheckResult,
   type MCPTasksConformanceResult,
@@ -74,18 +74,28 @@ import {
 import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
+import { listenCheckApplies } from "./listen-stream-check.js";
 import {
   CREATED_TASK_READABLE_ID,
   createdTaskReadableResult,
   readCreatedTask,
 } from "./created-task-readable.js";
-import { runInputRequestKeyChecks } from "./input-request-keys.js";
+import {
+  runInputRequestKeyChecks,
+  sameInputRequest,
+} from "./input-request-keys.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
     const selected = new Set<MCPTasksCheckId>(
-      this.config.checkIds ?? visibleMcpTasksCheckIds(this.config.newChecks)
+      this.config.checkIds ?? MCP_TASKS_CHECK_IDS
     );
+    const resumed = this.step?.resume;
+    if (resumed) {
+      // These observations belong to creation. Keep the first verdict.
+      selected.delete("tasks-result-type-discipline");
+      selected.delete(CREATED_TASK_READABLE_ID);
+    }
     const checks: MCPTasksCheckResult[] = [];
     // The extension's SHOULDs, reported beside the verdict rather than as a
     // check's warnings.
@@ -126,7 +136,9 @@ export class TaskGroupRunner extends TaskOperations {
     // requestor SHOULD (tasks.mdx:449).
     const legacyAnswersUsed = selected.has("tasks-inline-result");
     const inputAnswers = legacyAnswersUsed
-      ? taskInputAnswersFor(this.config)
+      ? taskInputAnswersFor(resumed?.wire === "legacy" ? {
+        ...this.config,inputResponses:Object.fromEntries(Object.entries(this.config.inputResponses ?? {}).filter(([key])=>!resumed.answered.includes(key)))
+      } : this.config)
       : undefined;
     const resultLeg = new InputRequiredResultLeg(
       inputAnswers,
@@ -269,16 +281,21 @@ export class TaskGroupRunner extends TaskOperations {
                 )
               : undefined;
 
-          let createdTaskId: string | undefined;
+          if (resumed && wire !== resumed.wire)
+            throw new Error("Task protocol changed while polling.");
+          let createdTaskId = resumed?.taskId;
           let creationResult: unknown;
           /** The creation response as it arrived, before decoding. */
           let rawCreation: RawTaskResponse | undefined;
 
           const needsTask = [...selected].some(
             (id) =>
-              isTasksToolCheck(id) && id !== "tasks-undeclared-creation-refused"
+              isTasksToolCheck(id) &&
+              id !== "tasks-undeclared-creation-refused" &&
+              (id !== "tasks-listen-no-progress-or-log" ||
+                listenCheckApplies(wire))
           );
-          if (needsTask && wire !== "none" && probeTool) {
+          if (!resumed && needsTask && wire !== "none" && probeTool) {
             const sentBefore = sent.length;
             const receivedBefore = received.length;
             try {
@@ -340,6 +357,7 @@ export class TaskGroupRunner extends TaskOperations {
               ? await readCreatedTask(manager, serverId, createdTaskId, sent, received)
               : undefined;
           this.config.signal?.throwIfAborted();
+          if (createdTaskRead?.outcome === "resolved" && this.step) this.firstObservation=createdTaskRead.task;
           if (selected.has("tasks-result-type-discipline")) {
             const stepStartedAt = Date.now();
             if (!probeTool) {
@@ -640,9 +658,23 @@ export class TaskGroupRunner extends TaskOperations {
           // as parked before it stops — see the note there on why one frame is
           // not enough.
           this.config.signal?.throwIfAborted();
-          let inputRequiredTask: Record<string, unknown> | undefined;
+          // `tasks-partial-update-keeps-unanswered` grades the first read after
+          // its partial answer shows, so its poll waits while the task still
+          // lists any key this run answered.
+          const partialUpdate = selected.has(
+            "tasks-partial-update-keeps-unanswered"
+          );
+          let inputRequiredTask: Record<string, unknown> | undefined = resumed?.inputKeys
+            ? { inputRequests: Object.fromEntries(resumed.inputKeys.map(key => [key, true])) }
+            : undefined;
           let inputLeg: InputRequiredLeg | undefined;
-          const answered = new Set<string>();
+          const answered = new Set<string>(resumed?.answered);
+          if (resumed?.inputKeys && answered.size)
+            inputLeg = { outcome: "updated", requested: resumed.inputKeys, answered: [...answered] };
+          /** Each answered key, with the request it held when the answer went in. */
+          const answeredRequests = new Map<string, unknown>();
+          let changedInputKeys: string[] | undefined;
+          let rejectedInputLeg: InputRequiredLeg | undefined;
           const inputSnapshots: Record<string, unknown>[] = [];
           const polled =
             createdTaskId && [...selected].some(taskCheckUsesInput)
@@ -682,9 +714,27 @@ export class TaskGroupRunner extends TaskOperations {
                         leg.outcome === "no-matching-responses"
                       ) {
                         inputLeg ??= leg;
+                        // An answered key that now holds another request has
+                        // broken the key rule for good, and this run never
+                        // answers a key twice: waiting on would only spend the
+                        // poll budget before the same verdict.
+                        const shown = isRecord(task.inputRequests)
+                          ? task.inputRequests
+                          : {};
+                        const changed = leg.requested.filter(
+                          (key) =>
+                            answeredRequests.has(key) &&
+                            !sameInputRequest(answeredRequests.get(key), shown[key])
+                        );
+                        if (changed.length > 0) {
+                          changedInputKeys = changed;
+                          return false;
+                        }
                         // The server can repeat acknowledged keys until the update takes effect.
                         return leg.requested.length > 0 &&
-                          leg.requested.every(key => answered.has(key));
+                          (partialUpdate
+                            ? leg.requested.some((key) => answered.has(key))
+                            : leg.requested.every((key) => answered.has(key)));
                       }
                       // T12 grades actual acknowledgments. A later rejection cannot erase one.
                       if (
@@ -692,9 +742,20 @@ export class TaskGroupRunner extends TaskOperations {
                         leg.ackVerdict?.violations.length
                       )
                         inputLeg = leg;
+                      // The key checks still need to know why the run stopped.
+                      if (inputLeg !== leg && leg.outcome === "update-rejected")
+                        rejectedInputLeg = leg;
                       if (leg.outcome !== "updated") return false;
                       inputSnapshots.push(task);
-                      for (const key of leg.answered ?? []) answered.add(key);
+                      for (const key of leg.answered ?? []) {
+                        answered.add(key);
+                        answeredRequests.set(
+                          key,
+                          isRecord(task.inputRequests)
+                            ? task.inputRequests[key]
+                            : undefined
+                        );
+                      }
                       return true;
                     },
                   }
@@ -800,6 +861,7 @@ export class TaskGroupRunner extends TaskOperations {
             finalTask,
             inputSnapshots,
             repeatedInputKeys,
+            changedInputKeys,
             createdTaskId,
             creationResult,
             noTask,
@@ -809,6 +871,8 @@ export class TaskGroupRunner extends TaskOperations {
             serverId,
             inputRequiredTask,
             inputLeg,
+            rejectedInputLeg,
+            answeredInputKeys: [...answered],
             resultLeg,
             pollError: polled.error,
             received,
@@ -825,7 +889,14 @@ export class TaskGroupRunner extends TaskOperations {
           // task, and a cancelled task no longer shows its input requests.
           await runInputRequestKeyChecks(context);
           this.config.signal?.throwIfAborted();
-          await runMutationChecks(context);
+          if (this.step?.next) {
+            for(const entry of inputAnswers?.log ?? []) if(entry.key) answered.add(entry.key);
+            this.step.next.answered = [...answered];
+            if (isRecord(inputRequiredTask?.inputRequests))
+              this.step.next.inputKeys = Object.keys(inputRequiredTask.inputRequests);
+          } else {
+            await runMutationChecks(context);
+          }
           this.config.signal?.throwIfAborted();
 
           // Which of these the `mcp-tasks` profile scores. A check outside the
@@ -870,6 +941,7 @@ export class TaskGroupRunner extends TaskOperations {
           }
           return {
             passed: verdict.outcome === "passed",
+            ...(this.step?.next ? { nextPoll: this.step.next } : {}),
             outcome: verdict.outcome,
             ...(verdict.incompleteReason
               ? { incompleteReason: verdict.incompleteReason }

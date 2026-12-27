@@ -28,7 +28,9 @@ export interface AdmissionLane {
   admit<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T>;
   /** Waits for a slot and returns its release; extra calls do nothing. */
   acquire(signal?: AbortSignal): Promise<() => void>;
-  /** True while this lane has queued work and holds no slot. */
+  /** Mark one slot holder as waiting downstream without surrendering its slot. */
+  suspend(): () => void;
+  /** True when all remaining work is queued or suspended. */
   isWaiting(): boolean;
   /** Called whenever `isWaiting()` changes; returns an unsubscribe. */
   onWaitingChange(listener: (waiting: boolean) => void): () => void;
@@ -50,6 +52,7 @@ type Waiter = {
 type LaneState = {
   queue: Waiter[];
   held: number;
+  suspended: number;
   waiting: boolean;
   left: boolean;
   listeners: Set<(waiting: boolean) => void>;
@@ -67,7 +70,9 @@ export function createAdmissionLine(initialLimit: number): AdmissionLine {
   let cursor = 0;
 
   const notify = (lane: LaneState) => {
-    const waiting = lane.queue.length > 0 && lane.held === 0;
+    const waiting =
+      (lane.queue.length > 0 || lane.suspended > 0) &&
+      lane.held === lane.suspended;
     if (waiting === lane.waiting) return;
     lane.waiting = waiting;
     for (const listener of lane.listeners) listener(waiting);
@@ -143,6 +148,7 @@ export function createAdmissionLine(initialLimit: number): AdmissionLine {
     const lane: LaneState = {
       queue: [],
       held: 0,
+      suspended: 0,
       waiting: false,
       left: false,
       listeners: new Set(),
@@ -181,6 +187,17 @@ export function createAdmissionLine(initialLimit: number): AdmissionLine {
         new Promise<() => void>((resolve, reject) =>
           enqueue(lane, signal, resolve, reject),
         ),
+      suspend: () => {
+        lane.suspended++;
+        notify(lane);
+        let resumed = false;
+        return () => {
+          if (resumed) return;
+          resumed = true;
+          lane.suspended--;
+          notify(lane);
+        };
+      },
       isWaiting: () => lane.waiting,
       onWaitingChange: (listener) => {
         lane.listeners.add(listener);

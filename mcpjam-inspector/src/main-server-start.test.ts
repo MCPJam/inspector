@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   windows: [] as object[],
   onCreateHonoApp: (): Promise<void> | void => undefined,
   createHonoApp: vi.fn(),
+  startUpdatePolling: vi.fn(),
   dialog: vi.fn(() => 2),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   userData: "",
@@ -99,7 +100,7 @@ vi.mock("./ipc/update/update-listeners.js", () => ({
   installUpdateOnQuit: () => false,
   setTrustedUpdateWindow: vi.fn(),
   setupAutoUpdaterEvents: vi.fn(),
-  startUpdatePolling: vi.fn(),
+  startUpdatePolling: h.startUpdatePolling,
 }));
 vi.mock("./ipc/listeners-register.js", () => ({ registerListeners: vi.fn() }));
 vi.mock("./ipc/local-harness/local-harness-listeners.js", () => ({
@@ -179,6 +180,17 @@ afterEach(async () => {
   fs.rmSync(h.userData, { recursive: true, force: true });
 });
 
+it("starts update polling once at readiness, before the server starts", async () => {
+  await import("./main");
+  expect(h.startUpdatePolling).not.toHaveBeenCalled();
+
+  h.ready();
+  await bootstrapped();
+
+  expect(h.startUpdatePolling).toHaveBeenCalledTimes(1);
+  expect(h.startUpdatePolling).toHaveBeenCalledBefore(h.createHonoApp);
+});
+
 it("starts one server when macOS emits activate during launch", async () => {
   // Mid-bootstrap: after the server modules loaded, before any window exists.
   h.onCreateHonoApp = async () => {
@@ -232,6 +244,7 @@ it("does not start a server in an instance that lost the single-instance lock", 
     false,
   );
   expect(h.createHonoApp).not.toHaveBeenCalled();
+  expect(h.startUpdatePolling).not.toHaveBeenCalled();
   expect(h.windows).toHaveLength(0);
 });
 

@@ -6,7 +6,12 @@ import {
   type HostConfigDtoWithCatalogFacts,
   type HostComparisonSubject,
 } from "@/lib/host-config-field-schema";
-import { capabilityCoverage, capabilitySlices } from "../caniuse-coverage";
+import {
+  capabilityCoverage,
+  capabilitySlices,
+  orderPublicClients,
+  publicClientIdentity,
+} from "../caniuse-coverage";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 
 const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
@@ -110,5 +115,32 @@ describe("caniuse adoption", () => {
         score: Math.round((count / probed.length) * 100),
       });
     }
+  });
+});
+
+describe("caniuse client surfaces", () => {
+  it("groups the phone apps under Mobile, after Desktop", () => {
+    const subject = (hostId: string) =>
+      ({ hostId }) as Parameters<typeof publicClientIdentity>[0];
+    expect(publicClientIdentity(subject("preset:claude-ios"))).toMatchObject({
+      surface: "Mobile",
+      family: "claude",
+    });
+    expect(publicClientIdentity(subject("preset:claude-android")).surface).toBe(
+      "Mobile",
+    );
+    expect(
+      orderPublicClients(
+        [
+          "preset:claude-code",
+          "preset:claude-ios",
+          "preset:claude-desktop",
+        ].map(subject),
+      ).map((client) => client.hostId),
+    ).toEqual([
+      "preset:claude-desktop",
+      "preset:claude-ios",
+      "preset:claude-code",
+    ]);
   });
 });

@@ -95,7 +95,7 @@ interface Sent {
 async function run(
   version: string,
   mode: Mode = "accepts",
-  options: { newChecks?: boolean; checkIds?: string[] | null } = {}
+  options: { checkIds?: string[] | null } = {}
 ) {
   const sent: Sent[] = [];
   const discover = createFixtureHandler();
@@ -107,7 +107,6 @@ async function run(
     ...(checkIds ? { checkIds: checkIds as never } : {}),
     readinessIds: [],
     checkTimeout: 5_000,
-    ...(options.newChecks === false ? {} : { __newChecks: true }),
     fetchFn: async (input, init) => {
       const req = new Request(input, init);
       const rawBody =
@@ -415,25 +414,19 @@ describe(ID, () => {
     });
   });
 
-  describe("behind the conformance-new-checks flag", () => {
+  describe("in a default run", () => {
     const fixtureFetch = () => {
       const handler = createFixtureHandler();
       return (input: RequestInfo | URL, init?: RequestInit) =>
         handler.fetch(new Request(input, init));
     };
 
-    it("is not in the main check list", () => {
-      expect(MCP_CHECK_IDS as readonly string[]).not.toContain(ID);
+    it("is in the main check list", () => {
+      expect(MCP_CHECK_IDS as readonly string[]).toContain(ID);
     });
 
-    it("is refused by id without the flag", async () => {
-      await expect(
-        run("2025-11-25", "accepts", { newChecks: false })
-      ).rejects.toThrow(`Unknown MCP conformance check id: ${ID}`);
-    });
-
-    it("is left out of a default transport run without the flag, and in it with the flag", async () => {
-      const off = await new MCPConformanceTest({
+    it("runs in a default transport run", async () => {
+      const result = await new MCPConformanceTest({
         serverUrl: "http://localhost/mcp",
         protocolVersion: MODERN,
         categories: ["transport"],
@@ -441,18 +434,7 @@ describe(ID, () => {
         checkTimeout: 5_000,
         fetchFn: fixtureFetch(),
       }).run();
-      expect(off.checks.map((check) => check.id)).not.toContain(ID);
-
-      const on = await new MCPConformanceTest({
-        serverUrl: "http://localhost/mcp",
-        protocolVersion: MODERN,
-        categories: ["transport"],
-        readinessIds: [],
-        checkTimeout: 5_000,
-        __newChecks: true,
-        fetchFn: fixtureFetch(),
-      }).run();
-      expect(on.checks.map((check) => check.id)).toContain(ID);
+      expect(result.checks.map((check) => check.id)).toContain(ID);
     });
   });
 });

@@ -126,13 +126,12 @@ describe.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] as const)
           );
           if ("message" in scenario)
             expect(rows[0]?.error?.message).toBe(scenario.message);
-          // Always unscored: reported pending once it grades; a skipped row is
-          // left out of the pending count.
           const reportCase = toConformanceReport(result).groups[0]?.cases.find(
             ({ id }) => id === checkId
           );
           expect(reportCase?.status).toBe(status);
-          expect(reportCase?.pending).toBe(status === "skipped" ? undefined : true);
+          expect(reportCase?.pending).toBeUndefined();
+          if (status === "failed") expect(result.outcome).toBe("failed");
         } finally {
           await server.close();
         }

@@ -55,7 +55,22 @@ export function SwarmJudgeFindings({
   );
 }
 
-export function swarmJudgeFailureMessage(reasonCodes: string[] = []) {
+export function isSwarmJudgeRetryable(
+  reasonCodes: string[] = [],
+  error?: string,
+) {
+  return (
+    !reasonCodes.includes("too_many_criteria") &&
+    !error?.includes("(too_many_criteria)")
+  );
+}
+
+export function swarmJudgeFailureMessage(
+  reasonCodes: string[] = [],
+  error?: string,
+) {
+  if (!isSwarmJudgeRetryable(reasonCodes, error))
+    return "This goal has too many parts to grade. Shorten or split it into separate goals.";
   if (reasonCodes.includes("unmatched_criterion"))
     return "The judge couldn’t match this attempt’s answer to the saved goal. Run the judge again.";
   if (reasonCodes.includes("unresolved_relationship"))

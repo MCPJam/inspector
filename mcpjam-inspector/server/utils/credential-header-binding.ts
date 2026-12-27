@@ -97,16 +97,27 @@ export function bindCredentialHeaders(
   baseFetch: typeof fetch,
   binding: CredentialHeaderBinding,
 ): typeof fetch {
-  const names = binding.headerNames.map((name) => name.toLowerCase());
-  if (names.length === 0) return baseFetch;
   const bound = new Set(
     binding.boundOrigins
       .map((origin) => credentialOrigin(origin))
       .filter((origin): origin is string => origin !== null),
   );
-  const strip = (headers: Headers, url: string): Headers => {
+  return bindHeadersToDestinations(baseFetch, binding.headerNames, (url) => {
     const origin = credentialOrigin(url);
-    if (origin !== null && bound.has(origin)) return headers;
+    return origin !== null && bound.has(origin);
+  });
+}
+
+/** Apply a destination policy before every request, including redirect hops. */
+export function bindHeadersToDestinations(
+  baseFetch: typeof fetch,
+  headerNames: readonly string[],
+  allowed: (url: string) => boolean,
+): typeof fetch {
+  const names = headerNames.map((name) => name.toLowerCase());
+  if (names.length === 0) return baseFetch;
+  const strip = (headers: Headers, url: string): Headers => {
+    if (allowed(url)) return headers;
     const next = new Headers(headers);
     for (const name of names) next.delete(name);
     return next;

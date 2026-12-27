@@ -1,3 +1,5 @@
+import { compactInventory, type ClaudeInventory } from "@/shared/claude-inventory";
+import { CLAUDE_PROOF, type ClaudeEvidence } from "./harness/claude-evidence.js";
 import { completedTurnPersistence, retryableIngest, type CompletedTurnOwner } from "../services/completed-turn-persistence.js";
 import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
 import {
@@ -79,9 +81,9 @@ export type PersistChatFailureKind =
 type PossibleIngestCommit = "committed" | "unknown";
 
 export type PersistChatOutcome =
-  | { outcome: "saved"; version: number; sessionDocId?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
+  | { outcome: "saved"; version: number; sessionDocId?: string; inventoryRevision?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
   /** The backend recognized this exact turnId as already applied. As good as saved. */
-  | { outcome: "duplicate"; version: number; sessionDocId?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
+  | { outcome: "duplicate"; version: number; sessionDocId?: string; inventoryRevision?: string; turnTraceReceipt?: PersistedTurnTraceReceipt }
   /** Legacy count-based replay skip (old backend, or a payload with no turnId). */
   | { outcome: "skipped"; version?: number; sessionDocId?: string; commitDisposition?: PossibleIngestCommit }
   | { outcome: "conflict"; currentVersion?: number; commitDisposition?: PossibleIngestCommit }
@@ -280,7 +282,9 @@ export function buildDirectHostConfig(input: {
  * Kept in one place so the producer callbacks and the wire body can't drift.
  */
 export interface PersistedTurnTrace {
+  claudeInventory?: ClaudeInventory;
   clientActions?: import("@mcpjam/sdk/contract").ClientActionReceipt[];
+  clientActionsOmitted?: number;
   runUnloadedToolCalls?: boolean;
   engineVersion?: string;
   setupAtTurn?: SetupAtTurn;
@@ -366,6 +370,7 @@ export type { ChatOrigin };
 export type SwarmInputOrigin = "mcp_app" | "persona_typed";
 
 interface PersistChatSessionOptions {
+  claudeEvidence?: ClaudeEvidence;
   interruptedLease?: InterruptedTurnLease;
   chatSessionId: string;
   modelId: string;
@@ -695,7 +700,12 @@ function buildIngestBody(
       : {}),
     ...(options.rewind ? { rewind: options.rewind } : {}),
     ...(options.multiModel ? { multiModel: options.multiModel } : {}),
-    ...(options.turnTrace ? { turnTrace: options.turnTrace } : {}),
+    ...(options.turnTrace ? {
+      turnTrace: options.turnTrace.claudeInventory
+        ? { ...options.turnTrace, claudeInventory: options.turnTrace.claudeInventory.source === "local"
+          ? compactInventory(options.turnTrace.claudeInventory) : undefined }
+        : options.turnTrace,
+    } : {}),
     ...(options.turnLeaseOwnerToken
       ? { turnLeaseOwnerToken: options.turnLeaseOwnerToken }
       : {}),
@@ -724,9 +734,15 @@ function buildIngestBody(
   // only the ESCAPED form of a value can appear in real content. Searching the
   // raw form here could match the document's own punctuation and produce
   // invalid JSON out of a payload that never held the secret.
-  return options.secretScrubber
+  const scrubbed = options.secretScrubber
     ? options.secretScrubber.scrubSerializedJson(body)
     : body;
+  // Optional evidence must not push a transcript past the ingest byte limit.
+  if (options.turnTrace?.claudeInventory && Buffer.byteLength(scrubbed) > 5 * 1024 * 1024) {
+    const turnTrace = { ...options.turnTrace, claudeInventory: undefined };
+    return buildIngestBody({ ...options, turnTrace }, turnTraceUpdateId);
+  }
+  return scrubbed;
 }
 
 type IngestAttemptResult =
@@ -757,6 +773,7 @@ export async function attemptChatIngest(
   body: string,
   timeoutMs: number,
   signal?: AbortSignal,
+  sign?: (url: string, authorization: string) => string | undefined,
 ): Promise<IngestAttemptResult> {
   const expectedReceipt = expectedTurnTraceReceipt(body);
   // A fresh controller per attempt. Reusing one across retries would poison
@@ -765,10 +782,12 @@ export async function attemptChatIngest(
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+  const proof = sign?.(url, headers.authorization ?? "");
   try {
     const response = await fetch(url, {
       method: "POST",
-      headers,
+      headers: proof ? { ...headers, [CLAUDE_PROOF]: proof } : headers,
+      ...(proof ? { redirect: "error" } : {}),
       signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
       body,
     });
@@ -823,7 +842,7 @@ export async function attemptChatIngest(
       } catch {
         // Fall through to the text probe below.
       }
-      const preview = await readResponsePreview(response);
+      const preview = proof ? "" : await readResponsePreview(response);
       if (!isVersionConflict) {
         isVersionConflict = preview.includes("VERSION_CONFLICT");
       }
@@ -845,7 +864,7 @@ export async function attemptChatIngest(
       };
     }
 
-    const preview = await readResponsePreview(response);
+    const preview = proof ? "" : await readResponsePreview(response);
     // 5xx is the server having a bad moment; a retry can genuinely succeed.
     // Every other status is a verdict about this request, and repeating it
     // would only burn the deadline.
@@ -872,7 +891,7 @@ export async function attemptChatIngest(
     return {
       kind: "transient",
       failureKind: isAbortError(error) ? "timeout" : "exception",
-      ...(error instanceof Error && !isAbortError(error)
+      ...(!proof && error instanceof Error && !isAbortError(error)
         ? { preview: sanitizeDiagnosticText(error.message), error }
         : {}),
     };
@@ -954,6 +973,7 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
       commitDisposition: "not-committed",
     };
   }
+  const sign = options.claudeEvidence?.forSave(body);
   const refreshInterruptedAuthorization = options.turnTrace?.finishReason === "interrupted" &&
     options.refreshInterruptedAuthorization;
   const retain = async (outcome: PersistChatOutcome): Promise<PersistChatOutcome> => {
@@ -965,7 +985,7 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
       try {
         const authorization = await refreshInterruptedAuthorization();
         const retry = await attemptChatIngest(
-          `${convexUrl}/ingest-chat`, { ...ingestHeaders, authorization }, body, perAttemptTimeoutMs,
+          `${convexUrl}/ingest-chat`, { ...ingestHeaders, authorization }, body, perAttemptTimeoutMs, undefined, sign,
         );
         const earlierCommit = outcome.commitDisposition === "not-committed" ? undefined : outcome.commitDisposition;
         if (retry.kind === "settled") {
@@ -1070,6 +1090,8 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
       // Truncated rather than allowed to overrun: the caller may be holding a
       // stream open on this promise.
       Math.min(perAttemptTimeoutMs, remainingMs),
+      undefined,
+      sign,
     );
 
     if (result.kind === "settled") {

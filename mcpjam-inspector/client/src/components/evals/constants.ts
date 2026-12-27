@@ -98,14 +98,6 @@ export const EVAL_FAIL_BAR_CLASS = "bg-destructive/50";
 /** Compact failed-outcome badges — pastel surface `/50`, neutral foreground. */
 export const EVAL_FAILED_BADGE_CLASS = "bg-destructive/50 text-foreground";
 
-/**
- * Tint + role-token text for pass/fail chips. Hue comes from `--success` /
- * `--destructive` (Figma fill/success, fill/danger) — not Tailwind palette
- * greens/reds, which sit outside the design system.
- */
-export const EVAL_PASSED_BADGE_STRONG_CLASS = "bg-success/15 text-success";
-export const EVAL_FAILED_BADGE_STRONG_CLASS =
-  "bg-destructive/15 text-destructive";
 /** Authored Warn/Report severity — not a computed verdict. */
 export const EVAL_WARN_BADGE_STRONG_CLASS = "bg-warning/15 text-warning";
 

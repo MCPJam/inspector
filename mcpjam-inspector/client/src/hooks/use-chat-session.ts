@@ -1,4 +1,8 @@
+import { claudeInventoryPartSchema, type ClaudeInventory } from "@/shared/claude-inventory";
 import { useCursorModels } from "./use-cursor-models";
+import { useActiveMcpProfile } from "@/contexts/active-mcp-profile-context";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
+import type { AppMessageReplyState } from "@/lib/app-message-dispatch";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { isClaudeWebModelId } from "@/shared/claude-web-models";
 import { harnessModelSupport, harnessPinnedVersion } from "@/shared/harness-model-support";
@@ -81,6 +85,7 @@ import {
 import { useChat, type UIMessage } from "@ai-sdk/react";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
+import { trackChatBannerRefusal } from "@/lib/billing-error-telemetry";
 import { askStdioCommandApprovalForChatError } from "@/lib/stdio-command-approval";
 import {
   convertToModelMessages,
@@ -318,6 +323,7 @@ import {
 import {
   HOSTED_ELICITATION_VERSION,
   HOSTED_HARNESS_INPUT_VERSION,
+  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
   isHostedElicitationDataPart,
   type HostedElicitationAction,
   type HostedElicitationRequestEvent,
@@ -545,17 +551,19 @@ function pluginGlobalTurnFields(
         references: string[];
       }
     | undefined,
+  deliverContext: boolean,
 ) {
   if (!global) return {};
   return {
     pluginGlobalWorkspace: global.workspace,
-    ...(global.references.length
+    ...(deliverContext && global.references.length
       ? { pluginGlobalContextReferences: global.references }
       : {}),
   };
 }
 
 export interface UseChatSessionOptions {
+  playgroundFormConsumer?: boolean;
   onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
    * Called after the person's answers to a suspended server question round are
@@ -574,6 +582,8 @@ export interface UseChatSessionOptions {
   /** Display the named setup's exact choice without turning it into a wire override. */
   inheritedEnvironmentModel?: { modelId: string | null; modelSelection?: RequestedModelSelection | null };
   pluginContextReferences?: string[] | ((workspaceId: string) => string[]);
+  /** A comparison column can use a different client from the enclosing tab. */
+  deliverWidgetContext?: boolean;
   /**
    * The Playground's global extension owner. Its Apps have no chat of their
    * own, so their context and messages bind to whichever chat sends the turn.
@@ -605,6 +615,7 @@ export interface UseChatSessionOptions {
   harnessModelTarget?: HarnessModelTarget | null;
   /** The client's own configured model: the harness fallback's first choice. */
   preferredModelId?: string | null;
+  claudeRawScope?: string | null;
   /** Visibility to apply when persisting a new direct chat */
   directVisibility?: "private" | "project";
   /** Sanitized organization provider config for org-backed projects */
@@ -947,6 +958,7 @@ export interface UseChatSessionReturn {
       },
   ) => Promise<{ previousChatSessionId: string } | null>;
   stop: () => void;
+  discardRejectedTurn: (priorMessages: UIMessage[]) => void;
   status: "submitted" | "streaming" | "ready" | "error";
   error: Error | undefined;
   /**
@@ -1165,6 +1177,11 @@ export interface UseChatSessionReturn {
 
   // Live trace state
   liveTraceEnvelope: LiveChatTraceEnvelope | null;
+  claudeRaw?: {
+    entries: LiveChatTraceRequestPayloadEntry[];
+    turns: { turnId: string; inventory?: ClaudeInventory }[];
+    generatedPreview?: LiveChatTraceRequestPayloadEntry["payload"];
+  };
   requestPayloadHistory: LiveChatTraceRequestPayloadEntry[];
   hasTraceSnapshot: boolean;
   /** True when Timeline can show recorded and/or preview waterfall rows. */
@@ -1172,6 +1189,7 @@ export interface UseChatSessionReturn {
   traceViewsSupported: boolean;
 
   // Computed state for UI
+  readAppMessageReplyState: () => AppMessageReplyState;
   isStreaming: boolean;
   canStopApproval: boolean;
   disableForAuthentication: boolean;
@@ -1180,6 +1198,7 @@ export interface UseChatSessionReturn {
   confirmOtherChatsChecked: () => Promise<void>;
   confirmingOtherChatsChecked: boolean;
   submitBlocked: boolean;
+  submitBlockReason?: string;
   inputDisabled: boolean;
   /**
    * The surface supplied a hidden environment and this chat's turns carry it
@@ -1239,7 +1258,15 @@ function createLockedInitialModel(modelId: string): ModelDefinition {
   };
 }
 
+interface ClaudeRawScope {
+  viewer: string;
+  chatSessionId: string;
+  workOsUserId?: string | null;
+  hostedHostId?: string | null;
+}
+
 interface LiveTraceTurnState {
+  claude?: { scope: ClaudeRawScope; inventory: ClaudeInventory };
   turnId: string;
   promptIndex: number;
   spans: EvalTraceSpan[];
@@ -1528,7 +1555,7 @@ function buildLiveTraceStateFromTurnTraces(
     messages: [],
     events: [],
     requestPayloadHistory: ordered.flatMap(
-      (trace) => trace.requestPayloads ?? [],
+      (trace) => trace.requestPayloads?.filter(entry => entry.turnId === trace.turnId) ?? [],
     ),
     activeTurnId: null,
     activeTurnHasSnapshot: false,
@@ -1593,8 +1620,12 @@ export function shouldAutoSendCompletedClientToolCalls(
   ) {
     return false;
   }
-  const message = options.messages.at(-1);
-  if (!message || message.role !== "assistant") return false;
+  return lastStepClientToolCalls(options.messages).length > 0;
+}
+
+function lastStepClientToolCalls(messages: UIMessage[]) {
+  const message = messages.at(-1);
+  if (!message || message.role !== "assistant") return [];
   const lastStepStartIndex = message.parts.reduce(
     (lastIndex, part, index) =>
       part.type === "step-start" ? index : lastIndex,
@@ -1602,10 +1633,8 @@ export function shouldAutoSendCompletedClientToolCalls(
   );
   return message.parts
     .slice(lastStepStartIndex + 1)
-    .some(
-      (part) =>
-        isToolUIPart(part) && isClientFulfilledToolName(getToolName(part)),
-    );
+    .filter(isToolUIPart)
+    .filter((part) => isClientFulfilledToolName(getToolName(part)));
 }
 
 // SEP-2350: a JSON-RPC message that carries a `result` (and no `error`) is a
@@ -2209,6 +2238,8 @@ function isAuthDeniedError(error: unknown): boolean {
 export function useChatSession(
   options: UseChatSessionOptions,
 ): UseChatSessionReturn {
+  const activeProfile = useActiveMcpProfile();
+  const deliverWidgetContext = options.deliverWidgetContext ?? shouldDeliverModelContext(activeProfile);
   const {
     selectedServers,
     directVisibility = "private",
@@ -2230,6 +2261,7 @@ export function useChatSession(
     pickedModelSelection,
     selectionIntent = "picked",
     rememberPickedTarget = false,
+    playgroundFormConsumer = false,
   } = options;
   // Caller-provided (Playground): send local only when it will actually run
   // there. Consent-gated `engine`, device-scoped token — both from the caller.
@@ -2452,6 +2484,14 @@ export function useChatSession(
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
   const workOsUserId = workOsUser?.id;
+  // Returning to the same actor after losing access must not revive live names.
+  const claudeScope = useMemo(
+    () =>
+      options.claudeRawScope
+        ? { viewer: options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId }
+        : undefined,
+    [options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId],
+  );
   const recoverStoppedChat = useCallback(async (targetChatId: string) => {
     if (!workOsUserId || !hostedProjectId) return false;
     try {
@@ -2482,6 +2522,7 @@ export function useChatSession(
     chatSessionId: string;
     turnId: string;
     requestId: string | null;
+    claudeRawScope?: ClaudeRawScope;
   } | null>(null);
   /**
    * Whether the turn that just ended was ABORTED rather than allowed to finish.
@@ -2510,6 +2551,7 @@ export function useChatSession(
   const lastFinishRef = useRef<{
     chatSessionId: string;
     finishReason: string | undefined;
+    interrupted: boolean;
   } | null>(null);
   /**
    * What the latest auto-resume decision held back, and for which session.
@@ -2832,7 +2874,7 @@ export function useChatSession(
   const [turnAuthorizationRenewal] = useState(() => createTurnAuthorizationRenewal(() => ({
     chatSessionId: chatSessionIdRef.current,
     requestId: harnessStartupRequestRef.current,
-  })));
+  }), authFetch));
   useEffect(() => () => turnAuthorizationRenewal.stop(), [turnAuthorizationRenewal]);
   const [harnessStartupPhase, setHarnessStartupPhase] = useState<HarnessStartupPhase | null>(null);
 
@@ -3025,6 +3067,24 @@ export function useChatSession(
               data.reason,
             );
         }
+        return;
+      }
+      if (part && typeof part === "object" && "type" in part && part.type === "data-claudeInventory") {
+        const scope = claudeScope;
+        const expected = receiptTurnIdentityRef.current;
+        const parsed = claudeInventoryPartSchema.safeParse(part);
+        if (!scope || !parsed.success || expected?.claudeRawScope !== scope ||
+            expected.chatSessionId !== chatSessionIdRef.current) return;
+        const { turnId, claudeInventory: inventory } = parsed.data.data;
+        if (turnId !== expected.turnId) return;
+        setLiveTraceState(current => {
+          const turn = current.turns[turnId];
+          if (!turn) return current;
+          return {
+            ...current,
+            turns: { ...current.turns, [turnId]: { ...turn, claude: { scope, inventory } } },
+          };
+        });
         return;
       }
       if (!isTraceEventDataPart(part)) {
@@ -3352,6 +3412,7 @@ export function useChatSession(
         receiptTurnIdentityRef.current = {
           chatSessionId: chatSessionIdRef.current,
           turnId: part.data.turnId,
+          claudeRawScope: claudeScope,
           requestId: harnessStartupRequestRef.current,
         };
         persistReceiptRef.current = null;
@@ -3366,6 +3427,7 @@ export function useChatSession(
       setLiveTraceState((current) => applyLiveTraceEvent(current, part.data));
     },
     [
+      claudeScope,
       hostedProjectId,
       hostedHostId,
       hostedPresentationHostId,
@@ -3489,7 +3551,7 @@ export function useChatSession(
   const outOfCredits = outOfCreditsReason !== null;
   const freeTierOnly = useFreeTierOnly();
   const { hostedCatalog } = useHostedModelCatalog();
-  const cursorCatalog = useCursorModels(hostedProjectId, !isHostedGuest, [...savedModelIds, initialModelId ?? "", preferredModelId ?? ""]);
+  const cursorCatalog = useCursorModels(hostedProjectId, !isHostedGuest && !hostedScenarioId, [...savedModelIds, initialModelId ?? "", preferredModelId ?? ""]);
   const baseModels = useMemo(
     () =>
       composeAvailableModels({
@@ -4189,15 +4251,16 @@ export function useChatSession(
         parsed?.limitKind === "total" || parsed?.limitKind === "concurrency"
           ? parsed.limitKind
           : undefined;
+      const bannerCode = formatErrorMessage(chatError.message)?.code;
+      // A User Testing tester is not the organization that pays.
+      if (!hostedScenarioId) trackChatBannerRefusal(bannerCode);
       notifyMCPJamLimitError({
         message: chatError.message,
         limitKind,
         ...(hostedScenarioId ? { surface: "scenario" as const } : {}),
         // Follow the banner's own reading, so an error that only quotes a
         // decline still opens the dialog the banner won't replace.
-        showsDeclinedCard:
-          formatErrorMessage(chatError.message)?.code ===
-          AUTO_TOPUP_DECLINED_CODE,
+        showsDeclinedCard: bannerCode === AUTO_TOPUP_DECLINED_CODE,
       });
       if (hostedProjectId) {
         void askStdioCommandApprovalForChatError(
@@ -4391,11 +4454,12 @@ export function useChatSession(
         ...(isHostedDirectChat && pluginWorkspace
           ? {
               pluginWorkspace,
-              pluginContextReferences:
-                typeof options.pluginContextReferences === "function"
+              pluginContextReferences: !deliverWidgetContext
+                ? []
+                : typeof options.pluginContextReferences === "function"
                   ? options.pluginContextReferences(pluginWorkspace.workspaceId)
                   : options.pluginContextReferences ?? [],
-              ...pluginGlobalTurnFields(options.pluginGlobalContext?.()),
+              ...pluginGlobalTurnFields(options.pluginGlobalContext?.(), deliverWidgetContext),
             }
           : {}),
         ...(isHostedDirectChat
@@ -4408,6 +4472,9 @@ export function useChatSession(
         // and therefore only advertises `elicitation` — when it sees this.
         hostedElicitationVersion: HOSTED_ELICITATION_VERSION,
         hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION,
+        ...(isHostedDirectChat && playgroundFormConsumer
+          ? { hostedPlaygroundFormConsumerVersion: HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION }
+          : {}),
         // Handshake: tells the server this bundle can render a suspended MRTR
         // (`input_required`) round AND resume it (§12.5). The server only
         // registers the suspending collector — and therefore only takes the
@@ -4693,7 +4760,7 @@ export function useChatSession(
             : {}),
           // MCPJam UI tools are agent-surface-only; the only uiTools sender
           // is agent-chat-instances.ts (/api/web/mcpjam-agent).
-          ...(widgetModelContext && widgetModelContext.length > 0
+          ...(deliverWidgetContext && widgetModelContext && widgetModelContext.length > 0
             ? { widgetModelContext }
             : {}),
         };
@@ -4732,11 +4799,13 @@ export function useChatSession(
     systemPrompt,
     selectedServers,
     directVisibility,
+    playgroundFormConsumer,
     hostedProjectId,
     pluginWorkspace?.workspaceId,
     pluginWorkspace?.version,
     options.pluginContextReferences,
     options.pluginGlobalContext,
+    deliverWidgetContext,
     chatSessionId,
     hostedSelectedServerIds,
     hostedScenarioId,
@@ -4786,11 +4855,46 @@ export function useChatSession(
   const scopeStepUpResumeInFlightRef = useRef(false);
   const [signInReplayTick, setSignInReplayTick] = useState(0);
 
+  const decideChatAutoResume = (messages: UIMessage[]): {
+    resume: boolean;
+    heldBack?: AutoResumeStopReason;
+  } => {
+    const options = { messages: withoutForwardingGateParts(messages) };
+    if (
+      stoppedTurnBlockRef.current ||
+      harnessStopBlockedRef.current ||
+      lastStepHasPendingApproval(options)
+    ) {
+      return { resume: false };
+    }
+    if (
+      shouldAutoSendCompletedClientToolCalls(
+        options,
+        scopeStepUpResumeInFlightRef.current,
+      )
+    ) {
+      const lastFinish = lastFinishRef.current;
+      const reason = autoResumeStopReason({
+        ...options,
+        finishReason:
+          lastFinish?.chatSessionId === chatSessionIdRef.current
+            ? lastFinish.finishReason
+            : undefined,
+        maxSteps: DEFAULT_TURN_MAX_STEPS,
+      });
+      return reason ? { resume: false, heldBack: reason } : { resume: true };
+    }
+    return {
+      resume: lastAssistantMessageIsCompleteWithApprovalResponses(options),
+    };
+  };
+
   // useChat hook
   const {
     messages,
     sendMessage: baseSendMessage,
     stop,
+    clearError,
     status,
     error,
     setMessages: baseSetMessages,
@@ -4815,7 +4919,7 @@ export function useChatSession(
     // React renders that status — so a post-stream effect reading it on the
     // ready transition sees the final request's answer. Client-tool continuations
     // can start before that effect; receipts advance the cursor in onData.
-    onFinish: ({ isAbort, message, finishReason }) => {
+    onFinish: ({ isAbort, isError, isDisconnect, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
       mrtrResumeOutcomes.finish(isAbort);
@@ -4824,6 +4928,7 @@ export function useChatSession(
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
         finishReason,
+        interrupted: isAbort || isError || isDisconnect,
       };
       baseSetMessages((current) =>
         timestampMessageById(current, message.id, Date.now()),
@@ -5045,35 +5150,13 @@ export function useChatSession(
     // by an automatic follow-up. Bounded like the agent surface: never past a
     // cut-off reply or a spent step budget, or a turn the server can no
     // longer serve is re-posted indefinitely (`autoResumeStopReason`).
-    sendAutomaticallyWhen: (incoming) => {
-      if (stoppedTurnBlockRef.current || harnessStopBlockedRef.current) return false;
-      const options = { ...incoming, messages: withoutForwardingGateParts(incoming.messages) };
-      autoResumeHeldBackRef.current = null;
-      if (lastStepHasPendingApproval(options)) return false;
-      if (
-        shouldAutoSendCompletedClientToolCalls(
-          options,
-          scopeStepUpResumeInFlightRef.current,
-        )
-      ) {
-        const lastFinish = lastFinishRef.current;
-        const reason = autoResumeStopReason({
-          ...options,
-          finishReason:
-            lastFinish?.chatSessionId === chatSessionIdRef.current
-              ? lastFinish.finishReason
-              : undefined,
-          maxSteps: DEFAULT_TURN_MAX_STEPS,
-        });
-        if (reason && chatSessionIdRef.current) {
-          autoResumeHeldBackRef.current = {
-            chatSessionId: chatSessionIdRef.current,
-            reason,
-          };
-        }
-        return reason === null;
-      }
-      return lastAssistantMessageIsCompleteWithApprovalResponses(options);
+    sendAutomaticallyWhen: ({ messages }) => {
+      const decision = decideChatAutoResume(messages);
+      autoResumeHeldBackRef.current =
+        decision.heldBack && chatSessionIdRef.current
+          ? { chatSessionId: chatSessionIdRef.current, reason: decision.heldBack }
+          : null;
+      return decision.resume;
     },
   });
   const messagesRef = useRef(messages);
@@ -5815,15 +5898,13 @@ export function useChatSession(
    * session originally ran, since they're fetched from currently-connected
    * servers.
    */
-  const requestPayloadHistory = useMemo<
-    LiveChatTraceRequestPayloadEntry[]
-  >(() => {
+  const { requestPayloadHistory, generatedPreview } = useMemo(() => {
     const live = liveTraceState.requestPayloadHistory;
     if (live.length > 0) {
-      return live;
+      return { requestPayloadHistory: live };
     }
     if (!traceTranscriptFromUi || traceTranscriptFromUi.length === 0) {
-      return live;
+      return { requestPayloadHistory: live };
     }
     // Host-executed built-ins (today: the six `browser_*` tools) are advertised
     // by the SERVER from the host's config, so they never appear in the
@@ -5860,18 +5941,17 @@ export function useChatSession(
       },
       options.builtInToolDefinitions,
     );
-    return [
-      {
-        turnId: "rehydrated",
-        promptIndex: 0,
-        stepIndex: 0,
-        payload: {
-          system: systemPrompt ?? "",
-          tools,
-          messages: traceTranscriptFromUi,
-        },
-      },
-    ];
+    const generatedPreview = {
+      system: systemPrompt ?? "",
+      tools,
+      messages: traceTranscriptFromUi,
+    };
+    return {
+      generatedPreview,
+      requestPayloadHistory: [
+        { turnId: "rehydrated", promptIndex: 0, stepIndex: 0, payload: generatedPreview },
+      ],
+    };
   }, [
     liveTraceState.requestPayloadHistory,
     liveTraceState.turns,
@@ -5914,6 +5994,14 @@ export function useChatSession(
     messages,
     persistedSnapshotToolCallIds,
   });
+
+  const discardRejectedTurn = useCallback(
+    (priorMessages: UIMessage[]) => {
+      baseSetMessages(priorMessages);
+      clearError();
+    },
+    [baseSetMessages, clearError],
+  );
 
   const setMessages = useCallback<
     React.Dispatch<React.SetStateAction<UIMessage[]>>
@@ -5983,7 +6071,16 @@ export function useChatSession(
   // The SDK status reaches React after admission. Hold a synchronous lease so
   // manual and event sends cannot both enter that gap in the same conversation.
   const activeSendSessions = useRef(new Set<string>());
+  const [, notifySendReleased] = useState(0);
+  const releaseActiveSend = useCallback((sessionId: string) => {
+    if (
+      activeSendSessions.current.delete(sessionId) &&
+      chatSessionIdRef.current === sessionId
+    )
+      notifySendReleased((revision) => revision + 1);
+  }, []);
   const canStartTurn = useCallback(() =>
+    !scopeStepUpResumeInFlightRef.current &&
     !activeSendSessions.current.has(chatSessionIdRef.current) &&
     statusRef.current !== "submitted" && statusRef.current !== "streaming",
   []);
@@ -6271,7 +6368,7 @@ export function useChatSession(
           } else {
             sent = baseSendMessage({ text, ...extra }, requestOptions);
           }
-          const release = () => { activeSendSessions.current.delete(sessionAtSend); };
+          const release = () => releaseActiveSend(sessionAtSend);
           void Promise.resolve(sent).then(release, release);
           if (cancelClaim) {
             // The settle effect then clears the marker once the server's
@@ -6287,7 +6384,7 @@ export function useChatSession(
             void Promise.resolve(sent).then(settle, settle);
           }
         } catch (error) {
-          if (admitted) activeSendSessions.current.delete(sessionAtSend);
+          if (admitted) releaseActiveSend(sessionAtSend);
           pendingWidgetModelContextRef.current = undefined;
           resolvedHostedServersRef.current = null;
           throw error;
@@ -6300,6 +6397,7 @@ export function useChatSession(
       hiddenEnvironmentActive,
       baseSendMessage,
       canStartTurn,
+      releaseActiveSend,
       setMessages,
       savedClientSendGuard,
       stoppedTurnBlockRef,
@@ -7015,6 +7113,7 @@ export function useChatSession(
         : null;
       skipNextForkDetectionRef.current = true;
       rewindRef.current = null;
+      for (const override of Object.values(overrides)) override.restoredChat = true;
       await queueSessionHydration({
         sessionId: session.chatSessionId,
         messages: uiMessages,
@@ -7460,15 +7559,6 @@ export function useChatSession(
       !hostedHiddenEnvironment?.blockingError);
   const isStreaming = status === "streaming" || status === "submitted";
 
-  // The blocked tool call cannot outlive the stream: when it ends (finished,
-  // stopped, or errored) the server has already resolved every outstanding
-  // elicitation to `cancel`, so any dialog still open is answering into a dead
-  // rendezvous. Drop them instead of letting the user submit into the void.
-  useEffect(() => {
-    if (isStreaming) return;
-    setPendingElicitations((queue) => (queue.length > 0 ? [] : queue));
-  }, [isStreaming]);
-
   const ownedElicitations = useOwnedChatElicitations({
     enabled:
       isAuthenticated && (HOSTED_MODE || hostedRequiresWebChatApi),
@@ -7553,6 +7643,33 @@ export function useChatSession(
     stop();
   }, [stop, savedClientSendGuard, sendPreparationGuard, status, canStopApproval, stopApproval, stopActiveTurn, directHarnessOwner, recoverStoppedTurn, workOsUserId]);
 
+  const readAppMessageReplyState = (): AppMessageReplyState => {
+    // Auth recovery claims its turn in an effect, before the SDK can
+    // publish "submitted". Read its lock when dispatch checks readiness.
+    if (scopeStepUpResumeInFlightRef.current) return "busy";
+
+    const lastFinish = lastFinishRef.current;
+    const finishedHere = lastFinish?.chatSessionId === chatSessionId;
+    if (
+      status === "error" ||
+      (!isStreaming && finishedHere && lastFinish.interrupted)
+    ) {
+      return "interrupted";
+    }
+    // The SDK can publish "ready" between linked tool requests.
+    return isStreaming ||
+      activeSendSessions.current.has(chatSessionId) ||
+      canStopApproval ||
+      lastStepHasPendingApproval({ messages }) ||
+      (finishedHere &&
+        (decideChatAutoResume(messages).resume ||
+          lastStepClientToolCalls(messages).some(
+            (part) => part.state === "input-available",
+          )))
+      ? "busy"
+      : "ready";
+  };
+
   const submitBlocked =
     Boolean(stoppedTurnSendBlock) || stoppingHarness || stopFailed ||
     disableForAuthentication ||
@@ -7578,6 +7695,8 @@ export function useChatSession(
       setHarnessStartupPhase(null);
       turnAuthorizationRenewal.stop();
       harnessStartupRequestRef.current = null;
+      // The server cancels pending elicitations when their stream ends.
+      setPendingElicitations((queue) => (queue.length > 0 ? [] : queue));
     }
   }, [status]);
   useEffect(() => {
@@ -7635,6 +7754,7 @@ export function useChatSession(
     sendMessage,
     stop: stopChat,
     canStopApproval,
+    readAppMessageReplyState,
     status,
     error,
     autoResumeNotice,
@@ -7702,6 +7822,7 @@ export function useChatSession(
     addToolApprovalResponse,
 
     // Actions
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -7719,6 +7840,14 @@ export function useChatSession(
 
     // Live trace state
     liveTraceEnvelope,
+    claudeRaw: options.claudeRawScope !== undefined ? {
+      entries: liveTraceState.requestPayloadHistory,
+      turns: liveTraceState.turnOrder.map(turnId => {
+        const claude = liveTraceState.turns[turnId]?.claude;
+        return { turnId, inventory: claude && claude.scope === claudeScope ? claude.inventory : undefined };
+      }),
+      generatedPreview,
+    } : undefined,
     requestPayloadHistory,
     hasTraceSnapshot,
     hasLiveTimelineContent,
@@ -7741,6 +7870,18 @@ export function useChatSession(
     confirmOtherChatsChecked,
     confirmingOtherChatsChecked,
     submitBlocked,
+    submitBlockReason: submitBlocked
+      ? stoppedTurnSendBlock ||
+        (disableForAuthentication
+          ? "Sign in to send messages in this chat."
+          : stoppingHarness || stopFailed
+            ? "Check that the previous reply stopped before sending another message."
+            : orgPolicyPending || isAuthLoading || authHeadersNotReady || hostedContextNotReady
+              ? "Wait for this chat to finish loading."
+              : orgPolicyBlocksSend
+                ? "Choose a model your organization allows."
+                : "Choose a model this client can use.")
+      : undefined,
     inputDisabled,
     hiddenEnvironmentActive,
   };

@@ -42,7 +42,7 @@ const f = vi.hoisted(() => {
 });
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), dismiss: vi.fn() } }));
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
 vi.mock(
   "@modelcontextprotocol/ext-apps/app-bridge",
   async (importOriginal) => ({
@@ -205,6 +205,7 @@ import { WidgetWorkspaceProvider, useAppToolsRegistryApi } from "@mcpjam/widget-
 import { OwnedModelApp } from "../OwnedModelApp";
 import { WorkspaceFileActionsProvider, type WorkspaceFileActions } from "../file-actions";
 import { authFetch } from "@/lib/session-token";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 
 const scope = {
   projectId: "project",
@@ -605,7 +606,8 @@ describe("an open App when the client's binding or switch changes", () => {
     // A fresh activation, in a fresh guest: never the old one hidden.
     await waitFor(() => expect(f.bridges).toHaveLength(2));
     expect(f.bridges[0].close).toHaveBeenCalled();
-    expect(host.close).toHaveBeenCalledTimes(1);
+    expect(f.bridges[0].teardownResource).toHaveBeenCalledBefore(f.bridges[0].close);
+    expect(host.close).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(f.bridges[1].oninitialized).toBeTypeOf("function"),
     );
@@ -629,14 +631,15 @@ describe("a model App with pending user input", () => {
   const actions = (): WorkspaceFileActions => ({
     workspaceId: "workspace", api: host as never, serverIds: ["saved"], open,
   });
-  const model = (files = actions()) => <ActiveMcpProfileProvider value={profile({ mcpAppsOverrides: { serverTools: true } })}>
+  // A model App opens through the services its page provides.
+  const model = (files = actions()) => <InspectorPageServices><ActiveMcpProfileProvider value={profile({ mcpAppsOverrides: { serverTools: true } })}>
     <WorkspaceFileActionsProvider value={files}>
       <OwnedModelApp marker={marker} renderProps={{
         toolCallId: "model-call", toolName: "library", serverId: "saved",
         resourceUri: "ui://library", toolState: "output-available", chatSessionId: "chat",
       }} />
     </WorkspaceFileActionsProvider>
-  </ActiveMcpProfileProvider>;
+  </ActiveMcpProfileProvider></InspectorPageServices>;
 
   beforeEach(() => {
     f.bridges.length = 0;

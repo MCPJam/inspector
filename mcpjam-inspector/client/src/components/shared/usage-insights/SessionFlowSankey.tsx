@@ -626,25 +626,29 @@ export function SessionFlowSankey({
         selection={selection}
         onSelectNode={onSelectNode}
         onSelectLink={onSelectLink}
-        toolbar={
+        toolbar={!hideTitle || note || notRunLine || headerActions ? (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 pb-2">
             <div className="flex items-center gap-2">
-              {!hideTitle && <h3 className="text-sm font-medium">Session flow</h3>}
-              <Tooltip delayDuration={200}>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="About the session flow"
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <Info className="h-3.5 w-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="max-w-xs">
-                  <p>Each column clusters on its own.</p>
-                  <p>Ribbons connect neighboring columns.</p>
-                </TooltipContent>
-              </Tooltip>
+              {!hideTitle && (
+                <>
+                  <h3 className="text-sm font-medium">Session flow</h3>
+                  <Tooltip delayDuration={200}>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="About the session flow"
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="max-w-xs">
+                      <p>Each column clusters on its own.</p>
+                      <p>Ribbons connect neighboring columns.</p>
+                    </TooltipContent>
+                  </Tooltip>
+                </>
+              )}
               {note ? (
                 <span
                   className="text-[11px] text-muted-foreground"
@@ -668,7 +672,7 @@ export function SessionFlowSankey({
               </div>
             ) : null}
           </div>
-        }
+        ) : undefined}
         headerContent={headerContent}
         headerTrailing={headerTrailing}
         onReorderStages={onReorder}

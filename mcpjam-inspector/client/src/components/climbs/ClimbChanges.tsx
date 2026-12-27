@@ -1,3 +1,5 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
@@ -18,9 +20,11 @@ function ValueBlock({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-3 py-2 font-mono text-xs">
-        {text}
-      </pre>
+      <ExpandableJsonBlock value={value}>
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-3 py-2 font-mono text-xs">
+          <JsonText text={text} />
+        </pre>
+      </ExpandableJsonBlock>
     </div>
   );
 }
@@ -137,7 +141,9 @@ export function HandOver({
   climb,
   rounds,
   serverName,
+  preview,
 }: {
+  preview?: boolean;
   climb: ClimbDoc;
   rounds: Round[];
   serverName: string;
@@ -197,7 +203,7 @@ export function HandOver({
         <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Round {best.number}&apos;s mock did best so far. Make these changes in the server&apos;s code to match it, then rerun the suite on the built server. A keep on a mock is an improvement only once the built server shows it too.
+            Round {best.number}&apos;s mock did best so far. Make these changes in the server&apos;s code to match it, then rerun the {preview ? "Benchmark" : "suite"} on the built server. A keep on a mock is an improvement only once the built server shows it too.
           </p>
         </div>
         {changes.length > 0 ? (

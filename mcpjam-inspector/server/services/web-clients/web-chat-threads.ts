@@ -1,6 +1,7 @@
 /**
  * Which vendor chat each MCPJam conversation is in, so a follow-up turn goes
- * on in the same claude.ai chat the way a model client keeps its thread.
+ * on in the same claude.ai or chatgpt.com chat the way a model client keeps
+ * its thread.
  *
  * A thread is a Playground chat (its `chatSessionId`) or an eval iteration:
  * a new Playground chat, a reset, or the next iteration has a new key, so

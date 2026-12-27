@@ -17,6 +17,7 @@ const sessionState = vi.hoisted(() => ({
   error: undefined as Error | undefined,
   autoResumeNotice: null as string | null,
   editRejectedMessage: vi.fn(() => "Debug this failure"),
+  retry: vi.fn(),
   submit: vi.fn(),
   onNewChat: vi.fn(),
   messages: [] as UIMessage[],
@@ -43,6 +44,7 @@ vi.mock("@/hooks/use-mcpjam-agent-session", () => ({
     handleToolApprovalResponse: vi.fn(),
     chatSessionId: "agent-refusal-session",
     editRejectedMessage: sessionState.editRejectedMessage,
+    retry: sessionState.retry,
     submit: sessionState.submit,
   }),
 }));
@@ -122,6 +124,7 @@ describe("McpjamAgentThread refusal copy", () => {
     sessionState.error = undefined;
     sessionState.autoResumeNotice = null;
     sessionState.editRejectedMessage.mockClear();
+    sessionState.retry.mockClear();
     sessionState.submit.mockClear();
     sessionState.onNewChat.mockClear();
     sessionState.messages = [];
@@ -129,6 +132,41 @@ describe("McpjamAgentThread refusal copy", () => {
     useEvalAgentScopes.setState({ scopes: {} });
     useDescribeFlow.setState({ sessions: {} });
     takeKeptDraft();
+  });
+
+  it.each(["fetch failed", "Failed to fetch", "network error", "Load failed"])(
+    "offers Retry instead of %s",
+    (raw) => {
+      sessionState.error = new TypeError(raw);
+      renderThread();
+      expect(screen.getByText("Couldn't reach Ask MCPJam")).toBeTruthy();
+      expect(
+        screen.getByText("Check your connection and try again."),
+      ).toBeTruthy();
+      expect(screen.queryByText(raw)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+      expect(screen.getByText(raw)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(sessionState.retry).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("offers no Retry once tools ran, so they don't run twice", () => {
+    sessionState.messages = blockedChat;
+    sessionState.error = new TypeError("network error");
+    renderThread();
+    expect(screen.getByText("Couldn't finish the reply")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Check your connection, then send a message to continue.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("offers no Retry for a server error", () => {
+    renderWithError({ code: "INTERNAL_ERROR", message: "Boom" });
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("shows one plain line for a spent budget, not the raw body", () => {
@@ -329,9 +367,9 @@ describe("McpjamAgentThread refusal copy", () => {
   });
 
   it("still shows a plain-text error as it arrived", () => {
-    sessionState.error = new Error("Failed to fetch");
+    sessionState.error = new Error("The model returned no text");
     renderThread();
-    expect(screen.getByText("Failed to fetch")).toBeTruthy();
+    expect(screen.getByText("The model returned no text")).toBeTruthy();
   });
 
   it("says why a turn stopped short of resuming, in one line", () => {

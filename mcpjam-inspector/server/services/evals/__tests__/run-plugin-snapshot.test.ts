@@ -15,6 +15,7 @@ import {
 import { runPinnedSkillsToHarnessArtifacts } from "../run-pinned-harness-skills.js";
 import type { RunPluginServer } from "../../plugins/run-plugin-servers.js";
 import { getEffectiveSkillToolsAndPrompt } from "../../../utils/computers/effective-skill-tools.js";
+import { serverPin } from "../../../test/support/skill-delivery.js";
 import type { PinnedSkillArtifact } from "../../../../shared/skill-types.js";
 
 const ACME = {
@@ -130,7 +131,7 @@ describe("buildRunCapabilitySet", () => {
   it("keeps captured MCP-server pins out of plugin attribution", () => {
     const set = buildRunCapabilitySet({
       pins: [
-        pin({
+        serverPin({
           serverSkillId: "server_skill_1",
           serverSkillVersionId: "version_1",
           serverId: "server_1",

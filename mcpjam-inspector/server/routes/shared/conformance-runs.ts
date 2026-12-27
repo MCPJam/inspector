@@ -38,6 +38,7 @@ import {
   type ConformanceSettingsMode,
   type ConformanceSettingsSource,
 } from "../../services/conformance-run-settings.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import { createConformanceFetch } from "./conformance.js";
 import { pageFailingChecks } from "./conformance-check.js";
 
@@ -77,9 +78,13 @@ export interface AuthorizedConformanceServer {
     mock?: { mockId: string };
   };
   oauthAccessToken?: string | null;
+  oauthDelivery?: string;
 }
 
 export interface StartHostedConformanceRunInput {
+  bindRunBearer?: (runId: string) => Promise<string>;
+  /** A workflow may bound its own run when the saved server settings omit a deadline. */
+  defaultRunTimeoutSeconds?: number;
   convexToken: string;
   projectId: string;
   serverId: string;
@@ -226,6 +231,7 @@ export async function startHostedConformanceRun(
       };
     }
   }
+  assertCheckable(input.authorized);
   // A mock's address is a placeholder reached in process as the caller, so
   // there is no target to judge and its transport must not be replaced.
   if (!config.mock) await assertConformanceTarget(config.url, "Server URL");
@@ -300,6 +306,7 @@ export async function startHostedConformanceRun(
     let settled = false;
     void executePersistedConformanceRun({
       convexToken: input.convexToken,
+      ...(input.bindRunBearer ? { bindRunBearer: input.bindRunBearer } : {}),
       projectId: input.projectId,
       server,
       suites: requestedSuites,
@@ -311,7 +318,7 @@ export async function startHostedConformanceRun(
       settings,
       suiteConfigs,
       ...(input.launcher ? { launcher: input.launcher } : {}),
-      runTimeoutSeconds: settings.runTimeoutSeconds,
+      runTimeoutSeconds: settings.runTimeoutSeconds ?? input.defaultRunTimeoutSeconds,
       externalRunId,
       onRunStarted: async (runId, meta) => {
         if (settled) return;

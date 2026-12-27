@@ -60,8 +60,12 @@ import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useSharedAppState } from "@/state/app-state-context";
 import { PlaygroundMain } from "@/components/ui-playground/PlaygroundMain";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+
+/** The Record pane's Playground tools, from its registry entry. */
+const RECORD_PANE_DEVTOOLS = createPlaygroundTools("record-pane");
 
 export interface EvalLiveChatPanelProps {
   /** Case project (threaded from the editor; AppState context doesn't carry it). */
@@ -73,6 +77,7 @@ export interface EvalLiveChatPanelProps {
   /** Auto-send `initialPrompt` on open (the case renders a widget). Otherwise
    *  the prompt is just prefilled and the user sends it. */
   autoRun?: boolean;
+  composerGutter?: string;
   /** Connect the case's servers before chatting (the editor's Run uses this). */
   ensureServersReady?: (
     serverNames: string[],
@@ -152,6 +157,7 @@ export function EvalLiveChatPanel({
   caseServerNames,
   initialPrompt,
   autoRun = false,
+  composerGutter,
   ensureServersReady,
   evalChatHandoff = null,
   onEvalChatHandoffConsumed,
@@ -207,6 +213,7 @@ export function EvalLiveChatPanel({
       <HostStyledShell
         hostSnapshot={{ hostStyle, hostCapabilitiesOverride, chatUiOverride }}
         activeHost={null}
+        servers={appState.servers}
         themeMode={themeMode}
         className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
       >
@@ -215,6 +222,7 @@ export function EvalLiveChatPanel({
           serverName={primaryServerName}
           enableMultiModelChat={false}
           singleChat
+          devtools={RECORD_PANE_DEVTOOLS}
           isExecuting={state.isExecuting}
           executingToolName={state.selectedTool}
           invokingMessage={state.invokingMessage}
@@ -231,6 +239,7 @@ export function EvalLiveChatPanel({
           blockSubmitUntilServerConnected
           hideWelcomeHero
           hideCenterHeaderChrome
+          composerGutter={composerGutter}
           hideInlineEdit
           hideMessageEdit
           suppressHistoryConflictToast

@@ -196,6 +196,9 @@ export interface PlatformReport extends PlatformReportSummary {
    * absent from a backend that doesn't propose yet.
    */
   proposals?: PlatformReportProposals | null;
+  /** Present on planning-aware deployments. A report starts at revision zero. */
+  planningRevision?: number;
+  planning?: PlatformReportPlanning | null;
   /** Pages as of this read. Checkpoint write responses can omit the source list. */
   sources?: PlatformReportSource[];
   /** Billed coverage searches and page reads. */
@@ -255,15 +258,27 @@ export type PlatformReportClients =
   | { environmentIds: string[]; hostIds?: never }
   | { hostIds: string[]; environmentIds?: never };
 
-/** Checkpoint 2's approval: the goals to run, the clients and settings. */
-export type PlatformReportGoalsInput = {
+/** A saved goal selection can have empty goal and client lists while it is being edited. */
+export type PlatformReportPlanningGoals = {
   personaIds: string[];
   goalIds: string[];
   drafts?: PlatformReportDraftInput[];
   sessionsPerGoal: number;
   judgeModel?: string;
-  testAccount: boolean;
 } & PlatformReportClients;
+
+export type PlatformReportGoalsInput = PlatformReportPlanningGoals & {
+  testAccount: boolean;
+};
+
+export type PlatformReportPlanningDraft =
+  | { inventory: PlatformReportInventoryInput; goals?: never }
+  | { goals: PlatformReportPlanningGoals; inventory?: never };
+
+export type PlatformReportPlanning = { editedBy: string; editedAt: number } & (
+  | { step: "inventory_review"; inventory: PlatformReportInventoryInput }
+  | { step: "goals_review"; goals: PlatformReportPlanningGoals }
+);
 
 /** Checkpoint 3's answers, or what a re-draft applies. */
 export interface PlatformReportReviewInput {
@@ -281,6 +296,10 @@ export interface PlatformReportContinueBody {
   /** The step being answered, as last read; another step is refused. */
   step: EvaluationReportStep;
   action: EvaluationReportAction;
+  expectedPlanningRevision?: number;
+  planning?: PlatformReportPlanningDraft;
+  /** Fresh answer from the reviewer when approving a saved goal selection. */
+  testAccount?: boolean;
   /** The reviewed version. A newer draft requires a fresh review. */
   version?: number;
   inventory?: PlatformReportInventoryInput;
@@ -309,3 +328,11 @@ export interface PlatformReportPdf {
 /** The project's report routes. */
 export const reportsPath = (projectId: string, tail = "") =>
   `/projects/${encodeURIComponent(projectId)}/reports${tail}`;
+
+/** Per-reviewer defaults. Use an empty client list to clear the selection. */
+export type PlatformReportPreferences = {
+  projectId: string | null;
+  hostIds: string[];
+  sessionsPerGoal: number | null;
+  judgeModel: string | null;
+};

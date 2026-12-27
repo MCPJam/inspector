@@ -28,6 +28,11 @@ import { useEffect, useCallback } from "react";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 import { notAnalyzedLine } from "@/lib/org-keys-refusal";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import {
+  buildAiAnalysisQuotaRefusal,
+  isAiAnalysisLimitCode,
+} from "@/lib/limit-refusal-adapter";
 import type { ChatSessionStageFunnel } from "@/components/shared/user-value-chain/user-value-chain-types";
 import type {
   SwarmJourneyFindings,
@@ -295,7 +300,16 @@ export function SwarmFindingsView({
       : expandedGoal?.defaultStage ?? "value";
 
   const jobStatus = journeyFindingsJob &&
-    journeyFindingsJob.status !== "completed" && (
+    journeyFindingsJob.status !== "completed" &&
+    (journeyFindingsJob.status === "skipped" &&
+    isAiAnalysisLimitCode(journeyFindingsJob.errorCode) ? (
+      <div className="mb-3">
+        <SurfaceLimitNotice
+          refusal={buildAiAnalysisQuotaRefusal({ surface: "swarms" })}
+          activity="swarms"
+        />
+      </div>
+    ) : (
       <p className="mb-3 text-sm text-muted-foreground">
         {journeyFindingsJob.status === "pending"
           ? "Reading session evidence…"
@@ -306,7 +320,7 @@ export function SwarmFindingsView({
               ? "Session analysis did not complete."
               : "Session analysis was skipped."))}
       </p>
-    );
+    ));
 
   const summaryCard = SHOW_RUN_REPORT_FINDINGS ? (
     <FindingsSummaryCard

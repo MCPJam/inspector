@@ -9,7 +9,7 @@ import {
 import { CatalogList } from "./ConformanceCheckRows";
 import { SuiteReportCases } from "./ConformanceSavedChecks";
 import type { LoadReport, SavedReportCase } from "./use-saved-run-reports";
-import { suiteCatalog, useNewChecksEnabled } from "./conformance-catalogs";
+import { suiteCatalog } from "./conformance-catalogs";
 
 export type SavedSuiteReport = {
   suiteKind: string;
@@ -21,6 +21,7 @@ export type SavedSuiteReport = {
   passed: number;
   failed: number;
   couldNotRun: number;
+  revision?: string;
   reportUrl?: string | null;
 };
 
@@ -39,15 +40,13 @@ export function SavedSuiteRow({
   /** Shares the page's fetch of this report. */
   loadReport?: LoadReport;
 }) {
-  const newChecks = useNewChecksEnabled();
   return (
-    <SavedSuiteRowView
-      report={report}
-      runSettled={runSettled}
-      newChecks={newChecks}
-    >
-      {(opened) => (
+    <SavedSuiteRowView report={report} runSettled={runSettled}>
+      {(opened) => !runSettled && !report.reportUrl && report.status === "running" ? (
+        <p role="status" className="py-2 pl-7 text-sm text-muted-foreground">Waiting for the first result…</p>
+      ) : (
         <SuiteReportCases
+          key={report.revision}
           suiteKind={report.suiteKind}
           reportUrl={report.reportUrl}
           loadReport={loadReport}
@@ -68,14 +67,11 @@ export function SavedSuiteRow({
 export function SavedSuiteRowView({
   report,
   runSettled,
-  newChecks = false,
   children,
 }: {
   report: SavedSuiteReport;
   /** The run as a whole is over, so an unsettled suite will never finish. */
   runSettled: boolean;
-  /** Lists the checks behind `conformance-new-checks` in a suite that did not apply. */
-  newChecks?: boolean;
   children: (opened: boolean) => ReactNode;
 }) {
   const copy = SUITE_COPY[report.suiteKind as keyof typeof SUITE_COPY] ?? {
@@ -88,7 +84,7 @@ export function SavedSuiteRowView({
   const noResult = !settled && report.status !== "skipped" && runSettled;
   const notApplicable =
     report.status === "skipped" ||
-    (settled && report.score == null && report.applicable === 0);
+    (settled && report.outcome !== "incomplete" && report.score == null && report.applicable === 0);
   const absentApps =
     report.suiteKind === "apps" &&
     report.status === "completed" &&
@@ -144,7 +140,7 @@ export function SavedSuiteRowView({
     >
       {notApplicable ? (
         <CatalogList
-          catalog={suiteCatalog(report.suiteKind, newChecks)}
+          catalog={suiteCatalog(report.suiteKind)}
           note={
             report.status === "skipped"
               ? ". Not run."

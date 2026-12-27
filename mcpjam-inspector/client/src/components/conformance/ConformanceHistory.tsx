@@ -9,6 +9,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
+import {
+  HistoryAccessErrorBoundary,
+  HistoryAccessNotice,
+  useFreeHistoryAccess,
+} from "@/components/billing/HistoryAccessNotice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/evals/LoadingState";
 import { FlaskConical, Loader2 } from "lucide-react";
@@ -16,8 +21,9 @@ import { useOpenRunFromHistory, useRunBack } from "./conformance-run-origin";
 import { SharedArtifactPage } from "@/components/sharing/SharedArtifactPage";
 import { DetailPageHeader } from "@/components/shared/detail-page-header";
 import { useSharedArtifact } from "@/hooks/useSharedArtifact";
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import { OverallScoreCard } from "./conformance-ui";
+import { StopBackgroundRun } from "./BackgroundEvents";
 import { SavedSuiteRow, type SavedSuiteReport } from "./SavedSuiteRow";
 import {
   ConformanceSourceVersion,
@@ -72,6 +78,7 @@ export type ConformanceRunListItem = {
   /** Absent on rows read from a build that predates the field. */
   notApplicable?: number;
   advisoryCount?: number;
+  backgroundEvents?: boolean;
   requestedSuites: string[];
   protocolVersion: string | null;
   actorLabel: string | null;
@@ -146,6 +153,7 @@ export function ConformanceHistory({
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<HistorySort>(DEFAULT_HISTORY_SORT);
   const openRun = useOpenRunFromHistory(projectId);
+  const { isLimited: isFreeHistoryLimited } = useFreeHistoryAccess();
 
   const query = search.trim().toLowerCase();
   // Any order but the backend's needs every run. One server's runs all share
@@ -238,7 +246,11 @@ export function ConformanceHistory({
     }
 
     if (rows.length === 0) {
-      return (
+      return isFreeHistoryLimited ? (
+        <section className="flex flex-1 flex-col" aria-label="Run history">
+          <HistoryAccessNotice surface="conformance" context="empty" />
+        </section>
+      ) : (
         <ConformanceHistoryEmpty
           title={NO_RUNS_TITLE}
           description={NO_RUNS_DESCRIPTION}
@@ -296,6 +308,7 @@ export function ConformanceHistory({
         onServerFilterChange={changeServerFilter}
         serverNames={serverNames}
       />
+      <HistoryAccessNotice surface="conformance" />
 
       {/* Always in the DOM, out of the flow: the sorted header's spinner is
           what sighted users see, so the table never shifts for this. */}
@@ -370,20 +383,21 @@ export function ConformanceHistory({
   );
 }
 
-export function ConformanceRunDetailPage({
-  runId,
-  serverNames,
-  serverSettings,
-  serversLoading = false,
-}: {
+type ConformanceRunDetailProps = {
   runId: string;
   projectId?: string | null;
-  /** Saved server id → display name, for the breadcrumb and score card. */
   serverNames?: ReadonlyMap<string, string>;
-  /** The servers' default checks, for Settings. Omit to hide Settings. */
   serverSettings?: SavedRunServerSettings;
   serversLoading?: boolean;
-}) {
+};
+
+export const ConformanceRunDetailPage = (props: ConformanceRunDetailProps) => (
+  <HistoryAccessErrorBoundary key={props.runId} surface="conformance">
+    <ConformanceRunDetailContent {...props} />
+  </HistoryAccessErrorBoundary>
+);
+
+function ConformanceRunDetailContent({ runId, serverNames, serverSettings, serversLoading = false }: ConformanceRunDetailProps) {
   const back = useRunBack();
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Each report carries a short-lived artifact link.
@@ -399,6 +413,7 @@ export function ConformanceRunDetailPage({
           passed: number;
           failed: number;
           couldNotRun: number;
+          revision?: string;
           reportUrl?: string | null;
         }>;
         previous: ConformanceRunListItem | null;
@@ -462,6 +477,10 @@ export function ConformanceRunDetailPage({
           </h1>
         }
         actions={
+          <>
+          {detail.backgroundEvents && !detail.completedAt && detail.reports.some(report => report.suiteKind === "events" && ["pending","running"].includes(report.status)) && (
+            <StopBackgroundRun runId={detail._id} mixed={detail.reports.length > 1} />
+          )}
           <SavedRunActions
             runId={detail._id}
             projectId={detail.projectId}
@@ -474,6 +493,7 @@ export function ConformanceRunDetailPage({
             serversLoading={serversLoading}
             onOpenSettings={() => setSettingsOpen(true)}
           />
+          </>
         }
       >
         <p className="text-sm text-muted-foreground">

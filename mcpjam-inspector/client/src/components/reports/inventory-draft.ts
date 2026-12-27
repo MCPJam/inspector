@@ -95,12 +95,20 @@ export type InventoryAction =
   | { type: "add"; name: string; sourceUrl: string };
 
 export function initialInventoryDraft(
-  report: Pick<ReportView, "inventory" | "sources">,
+  report: Pick<ReportView, "inventory" | "sources" | "planning">,
 ): InventoryDraft {
+  const saved = report.planning?.step === "inventory_review" ? report.planning.inventory : undefined;
+  const features = saved?.features.map((feature, index) => ({
+    ...feature,
+    id: feature.id ?? `hand-${index + 1}`,
+    description: feature.description ?? null,
+    sources: feature.sources.map((source) => ({ ...source, title: source.title ?? null, sourceId: source.sourceId ?? null })),
+  })) ?? report.inventory?.features ?? [];
+  const rows = inventoryRows(features, report.sources);
   return {
-    rows: inventoryRows(report.inventory?.features ?? [], report.sources),
+    rows,
     removed: [],
-    decisions: {},
+    decisions: saved ? Object.fromEntries(rows.filter((row) => row.needsDecision).map((row) => [row.key, "keep"])) : {},
   };
 }
 

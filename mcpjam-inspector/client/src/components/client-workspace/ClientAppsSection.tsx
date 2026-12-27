@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { MoreHorizontal, Plus, RotateCw } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { MoreHorizontal, Plus, RotateCw, ShieldCheck } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,10 +21,12 @@ import {
 import type { SidebarApp } from "@/components/host-workspace/use-extension-apps";
 import type { WorkspaceServer } from "@/components/host-workspace/ThreadAppPanel";
 
+type FailedAppServer = WorkspaceServer & { reviewCommand?: () => Promise<void> };
+
 export interface ClientAppsView {
   enabled: boolean;
   apps: readonly SidebarApp[];
-  failedServers: readonly WorkspaceServer[];
+  failedServers: readonly FailedAppServer[];
   activeId: string | null;
   isOpen: (app: SidebarApp) => boolean;
   open?: (app: SidebarApp) => void;
@@ -83,25 +85,37 @@ function AppsList({ extension }: { extension: ClientAppsView }) {
           />
         ))}
         {extension.failedServers.map((server) => (
-          <li
-            key={`failed:${server.serverId}`}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground"
-          >
-            <span className="min-w-0 flex-1 truncate">
-              Couldn&apos;t load {server.name} Apps
-            </span>
-            <button
-              type="button"
-              onClick={() => extension.retryDiscovery(server.serverId)}
-              className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-accent hover:text-foreground"
-            >
-              <RotateCw className="size-3" aria-hidden />
-              Retry
-            </button>
-          </li>
+          <FailedApp key={`failed:${server.serverId}`} server={server} retry={extension.retryDiscovery} />
         ))}
       </ul>
     </section>
+  );
+}
+
+function FailedApp({ server, retry }: { server: FailedAppServer; retry: (id: string) => void }) {
+  const [reviewing, setReviewing] = useState(false);
+  const Icon = server.reviewCommand ? ShieldCheck : RotateCw;
+  const label = server.reviewCommand
+    ? `Allow ${server.name} on this device to load its Apps`
+    : `Couldn't load ${server.name} Apps`;
+  return (
+    <li className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground">
+      <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
+      <button
+        type="button"
+        disabled={reviewing}
+        onClick={async () => {
+          if (!server.reviewCommand) return retry(server.serverId);
+          setReviewing(true);
+          try { await server.reviewCommand(); }
+          finally { setReviewing(false); }
+        }}
+        className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 hover:bg-accent hover:text-foreground disabled:opacity-50"
+      >
+        <Icon className="size-3" aria-hidden />
+        {server.reviewCommand ? "Review command" : "Retry"}
+      </button>
+    </li>
   );
 }
 

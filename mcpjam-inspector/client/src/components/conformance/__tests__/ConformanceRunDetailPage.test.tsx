@@ -42,8 +42,10 @@ vi.mock("convex/react", () => ({
 }));
 
 vi.mock("@/lib/artifact-urls", () => ({
-  useArtifactQuery: (...args: unknown[]) => useArtifactQueryMock(...args),
   fetchArtifact: (...args: unknown[]) => fetchArtifactMock(...args),
+}));
+vi.mock("@/lib/artifact-query", () => ({
+  useArtifactQuery: (...args: unknown[]) => useArtifactQueryMock(...args),
 }));
 
 vi.mock("@/lib/app-navigation", async (importOriginal) => {
@@ -583,7 +585,7 @@ describe("ConformanceRunDetailPage", () => {
     ).toBeInTheDocument();
     fireEvent.click(header);
     expect(header).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/^6 checks in this suite\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^7 checks in this suite\.$/)).toBeInTheDocument();
   });
 
   it("shows a suite with nothing applicable as NOT APPLICABLE, without a score", () => {

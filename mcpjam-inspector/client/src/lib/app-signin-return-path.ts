@@ -61,6 +61,19 @@ function accessRequestReturnPath(path: string): string | null {
     : pathname;
 }
 
+/** `/upgrade` with only its own query; `/upgrade` validates `return` itself. */
+function upgradeReturnPath(path: string): string | null {
+  const url = new URL(path, "https://app.mcpjam.com");
+  if (url.pathname.replace(/\/+$/, "") !== routePaths.upgrade) return null;
+  const kept = new URLSearchParams();
+  for (const key of ["plan", "interval", "source", "org", "return"]) {
+    const value = url.searchParams.get(key);
+    if (value !== null) kept.set(key, value);
+  }
+  const query = kept.toString();
+  return query ? `${routePaths.upgrade}?${query}` : routePaths.upgrade;
+}
+
 function isStorableReturnPath(path: string): boolean {
   if (!path || !path.startsWith("/")) return false;
   if (!isAppRelativeTarget(path)) return false;
@@ -148,6 +161,8 @@ export function readAppSignInReturnPath(
     }
     const accessRequest = accessRequestReturnPath(parsed.path);
     if (accessRequest) return accessRequest;
+    const upgrade = upgradeReturnPath(parsed.path);
+    if (upgrade) return upgrade;
     // Re-normalized on the way out, not just on the way in: this value has
     // been sitting in storage where anything on the origin could rewrite it.
     const normalized = normalizeReturnTargetPath(parsed.path, routePaths.root);

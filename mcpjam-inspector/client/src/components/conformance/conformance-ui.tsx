@@ -13,6 +13,7 @@ import {
   type OutcomeCheckLike,
 } from "@mcpjam/sdk/browser";
 import { cn } from "@/lib/utils";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 
 /** What each suite covers, in the rows' subtitle. */
 export const SUITE_COPY = {
@@ -34,6 +35,11 @@ export const SUITE_COPY = {
     title: "OAuth",
     description:
       "The authorization flow, from discovery to an authorized call.",
+  },
+  events: {
+    title: "Events",
+    description:
+      "Webhook, polling, and push event delivery, signatures, and cleanup.",
   },
 } as const;
 
@@ -160,6 +166,13 @@ export function VerdictBadge({
   tone: VerdictTone;
   spinning?: boolean;
 }) {
+  if (tone === "success" || (tone === "danger" && label === "FAILED")) {
+    return (
+      <ResultBadge tone={tone === "success" ? "passed" : "failed"}>
+        {label}
+      </ResultBadge>
+    );
+  }
   return (
     <span
       className={cn(

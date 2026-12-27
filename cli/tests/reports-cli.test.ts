@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { PlatformApiClient, PlatformApiError } from "@mcpjam/sdk/platform";
 import { Command } from "commander";
 import { registerCloudCommands } from "../src/commands/cloud.js";
 import { registerReportsCommands } from "../src/commands/reports.js";
@@ -156,6 +157,17 @@ test("get --report-version reads that version", async () => {
   assert.equal(requests.at(-1)?.key, `GET ${BASE}/reports/report-1?version=2`);
 });
 
+test("an SDK deadline preserves the distinct continue and export instructions", async (t) => {
+  t.mock.method(PlatformApiClient.prototype, "listProjects", async () => {
+    throw new PlatformApiError("Request timed out", "TIMEOUT", { status: 0 });
+  });
+  await assert.rejects(
+    run("continue", ["--report", "report-1", "--step", "launching", "--action", "retry"]),
+    /mcpjam cloud reports get --report/,
+  );
+  await assert.rejects(run("export", ["--report", "report-1"]), /printing the PDF/);
+});
+
 test("continue approves goals_review with the goals it is given", async () => {
   const requests = stubFetch();
   const goals = {
@@ -182,6 +194,16 @@ test("continue approves goals_review with the goals it is given", async () => {
       goals: { ...goals, personaIds: [] },
     },
   });
+});
+
+test("continue saves a selection and approves the named planning revision", async () => {
+  const requests = stubFetch();
+  const scope = { goals: { personaIds: [], goalIds: [], hostIds: [], sessionsPerGoal: 1 } };
+  const args = ["--report", "report-1", "--step", "goals_review"];
+  await run("continue", [...args, "--action", "save", "--planning-revision", "0", "--planning", JSON.stringify(scope)]);
+  assert.deepEqual(requests.at(-1)?.body, { step: "goals_review", action: "save", expectedPlanningRevision: 0, planning: scope });
+  await run("continue", [...args, "--action", "approve", "--planning-revision", "1", "--test-account", "no"]);
+  assert.deepEqual(requests.at(-1)?.body, { step: "goals_review", action: "approve", expectedPlanningRevision: 1, testAccount: false });
 });
 
 test("continue refuses a malformed edit and one its step doesn't take, before any request", async () => {

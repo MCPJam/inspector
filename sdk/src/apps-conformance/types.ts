@@ -1,3 +1,4 @@
+import type { ConformanceProfileStamp } from "../conformance-profile.js";
 import type {
   ConformanceRunOutcome,
   ConformanceSkipReason,
@@ -15,8 +16,6 @@ export const MCP_APPS_CHECK_CATEGORIES = ["tools", "resources"] as const;
 
 export type MCPAppsCheckCategory = (typeof MCP_APPS_CHECK_CATEGORIES)[number];
 
-import { NEW_MCP_APPS_CHECK_IDS } from "../conformance-new-check-ids.js";
-
 export const MCP_APPS_CHECK_IDS = [
   "ui-tool-metadata-valid",
   "ui-listed-resources-valid",
@@ -24,6 +23,7 @@ export const MCP_APPS_CHECK_IDS = [
   "ui-resource-mime-type-valid",
   "ui-resource-contents-valid",
   "ui-resource-meta-valid",
+  "ui-tool-result-content-present",
 ] as const;
 
 /** Saved selections can still name the retired presence check. */
@@ -32,13 +32,7 @@ export const MCP_APPS_SELECTABLE_CHECK_IDS = [
   "ui-tools-present",
 ] as const;
 
-/**
- * Every Apps check id: the main list, plus the checks behind the
- * `conformance-new-checks` flag ({@link NEW_MCP_APPS_CHECK_IDS}).
- */
-export type MCPAppsCheckId =
-  | (typeof MCP_APPS_CHECK_IDS)[number]
-  | (typeof NEW_MCP_APPS_CHECK_IDS)[number];
+export type MCPAppsCheckId = (typeof MCP_APPS_CHECK_IDS)[number];
 
 /**
  * The Apps suite's advice channel, typed with its spec strength like the
@@ -99,16 +93,7 @@ export type MCPAppsConformanceConfig = MCPServerConfig & {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
-  /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
-  checkIds?: (
-    | (typeof MCP_APPS_SELECTABLE_CHECK_IDS)[number]
-    | (typeof NEW_MCP_APPS_CHECK_IDS)[number]
-  )[];
+  checkIds?: (typeof MCP_APPS_SELECTABLE_CHECK_IDS)[number][];
   /**
    * Tools the operator says are safe to call. A check that needs a real
    * `tools/call` result calls them; without this no tool is ever called.
@@ -142,8 +127,6 @@ export interface NormalizedMCPAppsConformanceConfig {
   serverConfig: MCPServerConfig;
   target: string;
   timeout: number;
-  /** See `MCPAppsConformanceConfig.__newChecks`. */
-  newChecks?: boolean;
   checkIds?: MCPAppsCheckId[];
   /** Always present, so a check reads `fixtures.toolCalls` directly. */
   fixtures: Required<MCPAppsConformanceFixtures>;
@@ -184,11 +167,13 @@ export interface MCPAppsConformanceResult {
   passedAdvice?: MCPAppsPassedAdvice[];
   summary: string;
   /**
-   * Present only when a new check (`NEW_MCP_APPS_CHECK_IDS`) ran: the ids this
-   * run reports but does not score. Named like the protocol and Tasks stamp so
-   * the score, the report and the Inspector read all three the same way.
+   * The `mcp-apps` profile stamp, like the protocol and Tasks results': which
+   * questions were scored, and the ids this run reports but does not score.
+   * Optional because results saved before the profile existed carry none, or
+   * only `pendingCheckIds`.
    */
-  profile?: { pendingCheckIds: string[] };
+  profile?: Pick<ConformanceProfileStamp, "pendingCheckIds"> &
+    Partial<ConformanceProfileStamp>;
   durationMs: number;
   categorySummary: Record<
     MCPAppsCheckCategory,
@@ -215,12 +200,6 @@ export interface MCPAppsConformanceSuiteConfig {
   name?: string;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
-  /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
   target: MCPServerConfig;
   defaults?: MCPAppsConformanceSuiteDefaults;
   runs: MCPAppsConformanceSuiteRun[];

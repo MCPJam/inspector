@@ -35,6 +35,10 @@ import resources from "./resources.js";
 import serverSkills from "./server-skills.js";
 import exporter from "./export.js";
 import evals from "./evals.js";
+import goalDiscovery from "./goal-discovery.js";
+import evalPersonaAccounts from "./eval-persona-accounts.js";
+import evalCoverage from "./eval-coverage.js";
+import evalJourneys from "./eval-journeys.js";
 import clients from "./clients.js";
 import harness from "./harness.js";
 import builtInTools from "./built-in-tools.js";
@@ -54,6 +58,7 @@ import toolErrors from "./tool-errors.js";
 import swarmRunLaunch from "./swarm-run-launch.js";
 import swarmRunJudge from "./swarm-run-judge.js";
 import reports from "./reports.js";
+import reportEvents from "./report-events.js";
 import swarmGenerateV1 from "./swarm-generate.js";
 import scenarios from "./scenarios.js";
 import studies from "./studies.js";
@@ -67,6 +72,7 @@ import conformanceIngest from "./conformance-ingest.js";
 import agent from "./agent.js";
 import proposedActionsRoutes from "./proposed-actions.js";
 import oauth from "./oauth.js";
+import heldConnectors from "./held-connectors.js";
 import serverAccounts from "./server-accounts.js";
 import catalog from "./catalog.js";
 import chatSessions from "./chat-sessions.js";
@@ -76,6 +82,7 @@ import widgetSessions from "./widget-sessions.js";
 import registry from "./registry.js";
 import organizations from "./organizations.js";
 import meFeatures from "./me-features.js";
+import reportPreferences from "./report-preferences.js";
 import evalChecks from "./eval-checks.js";
 import spendBudget from "./spend-budget.js";
 import projects from "./projects.js";
@@ -184,6 +191,7 @@ for (const family of ["tools", "resources", "prompts"] as const) {
  * the mounts, so a refused launch reaches no router.
  */
 export const V1_EVAL_LAUNCH_ROUTES = [
+  "/projects/:projectId/climbs/:climbId/launch",
   "/projects/:projectId/eval-runs",
   "/projects/:projectId/eval-run-groups",
   "/projects/:projectId/eval-runs/:runId/rerun",
@@ -224,6 +232,10 @@ v1.route("/", resources);
 v1.route("/", serverSkills);
 v1.route("/", exporter);
 v1.route("/", evals);
+v1.route("/", evalPersonaAccounts);
+v1.route("/", evalCoverage);
+v1.route("/", goalDiscovery);
+v1.route("/", evalJourneys);
 v1.route("/", readiness);
 // Evaluation report PDFs (guest-DENIED: a report belongs to a project member).
 v1.route("/", reportExport);
@@ -313,6 +325,7 @@ v1.route("/", swarmRunJudge);
 // Approving checkpoint 2 launches paid runs and is refused while this process
 // drains. Guest-DENIED: no GUEST_ALLOWED_V1_RULES entry matches these.
 v1.route("/", reports);
+v1.route("/", reportEvents);
 // Scenarios — publishing a project environment for user testing. WRITES, so
 // they live here rather than in the read-proxy catalog. Guest-DENIED by
 // default: no GUEST_ALLOWED_V1_RULES entry matches these, and the existing
@@ -353,6 +366,7 @@ v1.route("/", agent);
 // GUEST_ALLOWED_V1_RULES entry) — every approved action spends.
 v1.route("/", proposedActionsRoutes);
 v1.route("/", oauth);
+v1.route("/", heldConnectors);
 // SERVER ACCOUNTS — the accounts a saved server signs in with. Tokens are
 // WRITE-ONLY: nothing here returns one. Guest-DENIED: `guest-allowed-paths.ts`
 // is default-deny and there is deliberately NO entry for `/accounts`.
@@ -390,6 +404,7 @@ v1.route("/", organizations);
 // Which gated features are on for the caller, so a surface can hide a beta
 // they don't have. Guest-DENIED by default, like `/me`.
 v1.route("/", meFeatures);
+v1.route("/", reportPreferences);
 v1.route("/", evalChecks);
 v1.route("/", spendBudget);
 v1.route("/", projects);

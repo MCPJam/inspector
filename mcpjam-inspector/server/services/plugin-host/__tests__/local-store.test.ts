@@ -1,3 +1,4 @@
+import { activationOpen } from "../activation-replacement.js";
 import { describe, expect, it, vi } from "vitest";
 import { LocalPluginControlStore, pluginLocalStoresEnabled } from "../local-store.js";
 import { createPluginInstanceControlPort } from "../instance-store.js";
@@ -100,6 +101,115 @@ describe("local installs keep App controls in-process", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("replaces a retained App once and fences its context and stale requests", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    const open = (hostRevision: string) =>
+      activationOpen((attempt) =>
+        registry.openActivationPersistent(
+          actor,
+          { ...binding, hostRevision },
+          signal(),
+          port,
+          attempt,
+        ),
+      )();
+    const first = await open("codex");
+    const lifetime = registry.signal(first.token, actor);
+    const [winner, concurrent] = await Promise.all([open("mcpjam"), open("mcpjam")]);
+    expect(winner.token).toBe(concurrent.token);
+    expect(winner.replacedInstanceId).toBe(first.instance.owner.instanceId);
+    expect(winner.instance.activation.operationId).not.toBe(
+      first.instance.activation.operationId,
+    );
+    expect(lifetime.aborted).toBe(true);
+    await expect(port.read(first.token, signal())).rejects.toThrow(
+      "INSTANCE_UNAVAILABLE",
+    );
+    await expect(
+      port.renew!(first.token, { expiresAt: Date.now() + 60000 }, signal()),
+    ).rejects.toThrow("INSTANCE_UNAVAILABLE");
+    expect(await port.contexts!(signal())).toEqual([winner.token]);
+    await port.close(first.token, signal());
+    expect((await open("mcpjam")).token).toBe(winner.token);
+  });
+
+  it("re-admits a losing tab and reads the winner without replacing it again", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    await registry.openActivationPersistent(actor, binding, signal(), port);
+    const latest = { ...binding, hostRevision: "latest" };
+    const other = new PluginInstanceRegistry();
+    let winner: string | undefined;
+    const opened = await activationOpen(async (attempt) => {
+      if (attempt.mode === "replace") {
+        winner = (
+          await activationOpen((race) =>
+            other.openActivationPersistent(actor, latest, signal(), port, race),
+          )()
+        ).token;
+      }
+      return registry.openActivationPersistent(
+        actor,
+        attempt.mode === "read" ? latest : { ...binding, hostRevision: "stale" },
+        signal(),
+        port,
+        attempt,
+      );
+    })();
+    expect(winner).toBeDefined();
+    expect(opened.token).toBe(winner);
+  });
+
+  it("opens afresh when the original disappears before replacement", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    const original = await registry.openActivationPersistent(actor, binding, signal(), port);
+    const latest = { ...binding, hostRevision: "new" };
+    const modes: string[] = [];
+    const opened = await activationOpen(async (attempt) => {
+      modes.push(attempt.mode);
+      if (attempt.mode === "replace")
+        await registry.closePersistent(original.token, actor, signal(), port);
+      return registry.openActivationPersistent(actor, latest, signal(), port, attempt);
+    })();
+    expect(modes).toEqual(["open", "replace", "open"]);
+    expect(opened.token).not.toBe(original.token);
+    expect(opened.instance.hostRevision).toBe("new");
+  });
+
+  it("leaves the winner live after a lost replacement response", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    await registry.openActivationPersistent(actor, binding, signal(), port);
+    const latest = { ...binding, hostRevision: "new" };
+    let committed: string | undefined;
+    await expect(
+      activationOpen(async (attempt) => {
+        const opened = await registry.openActivationPersistent(
+          actor,
+          latest,
+          signal(),
+          port,
+          attempt,
+        );
+        committed = opened.token;
+        throw new Error("lost reply");
+      })(),
+    ).rejects.toThrow("lost reply");
+    const retry = await new PluginInstanceRegistry().openActivationPersistent(
+      actor,
+      latest,
+      signal(),
+      port,
+    );
+    expect(retry.token).toBe(committed);
+  });
+
   it("a close on one replica ends the copy on every replica, and the next open is fresh", async () => {
     const port = createPluginInstanceControlPort(identity, {
       env: {},
@@ -114,10 +224,12 @@ describe("local installs keep App controls in-process", () => {
       port,
     );
     await other.getPersistent(opened.token, identity, signal(), port);
+    const retained = other.signal(opened.token, identity);
     await closing.closePersistent(opened.token, identity, signal(), port);
     await expect(
       other.getPersistent(opened.token, identity, signal(), port),
     ).rejects.toThrow("INSTANCE_UNAVAILABLE");
+    expect(retained.aborted).toBe(true);
     const reopened = await other.openActivationPersistent(
       identity,
       { ...binding, hostRevision: "replicas" },

@@ -1,9 +1,11 @@
+import { eventAgent } from "@/components/playground/events/event-agent-bridge";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createCompareBroadcast } from "../compare-broadcast";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
 import { MultiModelPlaygroundCard } from "../multi-model-playground-card";
+import { CompareElicitationQueue } from "../compare-elicitation-queue";
 import { getScenarioShellStyle } from "@/lib/scenario-client-style";
 import type { MultiModelCardSummary } from "@/components/chat-v2/model-compare-card-header";
 import type { BroadcastChatTurnRequest } from "@/components/chat-v2/multi-model-chat-card";
@@ -98,6 +100,8 @@ const mockUseChatSession = {
   dismissUrlElicitationRequired: vi.fn(),
   hiddenEnvironmentActive: false,
   isSessionBootstrapComplete: true,
+  submitBlocked: false,
+  submitBlockReason: undefined,
   // The hook resolves the card's own row; a lazy read because `model` is
   // declared below this mock.
   get selectedModel() {
@@ -311,8 +315,10 @@ function Harness({
   hostCapsResolver,
   pluginComputerAttached,
   renderPaneHeader,
+  playgroundFormConsumer = false,
   theme = "light",
 }: {
+  playgroundFormConsumer?: boolean;
   theme?: "light" | "dark";
   renderPaneHeader?: Parameters<
     typeof MultiModelPlaygroundCard
@@ -358,6 +364,7 @@ function Harness({
         {Object.keys(messageFlags).length}
       </div>
       <MultiModelPlaygroundCard
+        playgroundFormConsumer={playgroundFormConsumer}
         active={active}
         renderPaneHeader={renderPaneHeader}
         showIdentityHeader={!!renderPaneHeader}
@@ -407,6 +414,161 @@ function Harness({
 }
 
 describe("MultiModelPlaygroundCard", () => {
+  it("sends an event to a hidden model card with the original turn metadata and drops it on close", async () => {
+    const paneId = "model:" + String(model.id);
+    const {unmount} = render(<Harness active={false} />);
+    const agent = eventAgent(paneId);
+    expect(agent?.blockedReason).toBeNull();
+    mockUseChatSession.sendMessage.mockResolvedValueOnce(true);
+    const event = { name: "build.failed", receivedAt: 1, origin: "server" as const };
+    expect(await agent?.send("Report this", () => true, event)).toBe(true);
+    expect(mockUseChatSession.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      text: "Report this", eventAtTurn: event, isCurrent: expect.any(Function),
+    }));
+    expect(await agent?.send("Stale", () => false, event)).toBe(false);
+    unmount();
+    expect(eventAgent(paneId)).toBeNull();
+  });
+
+  it.each([
+    { reset: false, outcome: "restores" },
+    { reset: true, outcome: "discards" },
+  ])("$outcome context after a refused event with reset=$reset", async ({ reset }) => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => {
+      mockUseChatSession.messages = previous;
+    });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const context = { structuredContent: { branch: "main" } };
+    act(() => lane.thread.mock.calls.at(-1)![0].onModelContextUpdate("builds", context));
+    const queued = [{ toolCallId: "builds", context }];
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    mockUseChatSession.sendMessage
+      .mockImplementationOnce(async () => {
+        if (reset) lane.chatOptions.mock.calls.at(-1)![0].onReset();
+        return false;
+      })
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: queued }),
+    );
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: reset ? [] : queued }),
+    );
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [] }),
+    );
+  });
+
+  it("drains the latest update even from an earlier sender and restores a thrown send", async () => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => { mockUseChatSession.messages = previous; });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const send = eventAgent("model:" + String(model.id))!.send;
+    const context = { structuredContent: { branch: "main" } };
+    act(() => lane.thread.mock.calls.at(-1)![0].onModelContextUpdate("builds", context));
+    mockUseChatSession.sendMessage.mockRejectedValueOnce(new Error("Stop pending")).mockResolvedValueOnce(true);
+    await act(async () => {
+      await expect(send("Check", () => true)).rejects.toThrow("Stop pending");
+    });
+    const expected = expect.objectContaining({widgetModelContext: [{toolCallId: "builds", context}]});
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(expected);
+    await act(async () => { await send("Check", () => true); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(expected);
+  });
+
+  it("explains why a pane cannot send an event", () => {
+    const session = { ...mockUseChatSession };
+    Object.assign(mockUseChatSession, {submitBlocked: true, submitBlockReason: "Sign in first."});
+    onTestFinished(() => { Object.assign(mockUseChatSession, session); });
+    render(<Harness />);
+    expect(eventAgent("model:" + String(model.id))?.blockedReason).toBe("Sign in first.");
+  });
+
+  it("does not restore older app data after another send consumed a newer update", async () => {
+    const previous = mockUseChatSession.messages;
+    onTestFinished(() => { mockUseChatSession.messages = previous; });
+    mockUseChatSession.messages = [
+      { id: "m", role: "user", parts: [{ type: "text", text: "Show builds" }] },
+    ];
+    render(<Harness />);
+    const thread = () => lane.thread.mock.calls.at(-1)![0];
+    const update = (branch: string) => act(() =>
+      thread().onModelContextUpdate("builds", { structuredContent: { branch } }),
+    );
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    let refuse!: (value: boolean) => void;
+    mockUseChatSession.sendMessage
+      .mockReturnValueOnce(new Promise<boolean>((resolve) => { refuse = resolve; }))
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+    update("A");
+    let pending!: Promise<boolean>;
+    act(() => { pending = send(); });
+    update("B");
+    await act(async () => { await thread().sendFollowUpMessage("new"); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [
+        { toolCallId: "builds", context: { structuredContent: { branch: "B" } } },
+      ] }),
+    );
+    await act(async () => { refuse(false); await pending; });
+    await act(async () => { await send(); });
+    expect(mockUseChatSession.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ widgetModelContext: [] }),
+    );
+  });
+
+  it("shows its own session's form request and answers it on that session", async () => {
+    const previous = mockUseChatSession.pendingElicitations;
+    onTestFinished(() => {
+      mockUseChatSession.pendingElicitations = previous;
+      mockUseChatSession.respondToElicitation.mockReset();
+    });
+    mockUseChatSession.pendingElicitations = [{
+      kind: "request",
+      chatSessionId: mockUseChatSession.chatSessionId,
+      rendezvousId: "rv-ask-name",
+      serverId: "stateless",
+      serverName: "stateless",
+      mode: "form",
+      message: "What's your name?",
+      requestedSchema: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        required: ["name"],
+      },
+      expiresAt: Date.now() + 60_000,
+    }] as never;
+    render(
+      <CompareElicitationQueue>
+        <Harness compareKind="host" playgroundFormConsumer />
+      </CompareElicitationQueue>,
+    );
+
+    expect(await screen.findByText(/What's your name\?/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/name/), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("button", { name: /accept/i }));
+
+    await waitFor(() =>
+      expect(mockUseChatSession.respondToElicitation).toHaveBeenCalledWith({
+        rendezvousId: "rv-ask-name",
+        action: "accept",
+        content: { name: "Ada" },
+      }),
+    );
+  });
+
   it("exposes the resolved host pane theme to the widget display context", () => {
     const previousMessages = mockUseChatSession.messages;
     onTestFinished(() => {
@@ -1533,6 +1695,19 @@ describe("comparison redirect restoration", () => {
         claimBroadcastDelivery={claim} />,
     );
     expect(mockUseChatSession.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears failed recovery only when the next event is accepted", async () => {
+    historyDetail.mockRejectedValue(new Error("missing history"));
+    render(<Harness />);
+    await screen.findByRole("alert");
+    const send = () => eventAgent("model:" + String(model.id))!.send("Check", () => true);
+    mockUseChatSession.sendMessage.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await act(async () => { await send(); });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await act(async () => { await send(); });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(lane.chatOptions.mock.calls.at(-1)![0].authRecoveryPaused).toBe(false);
   });
 
   it("shows a terminal column error when history fails", async () => {

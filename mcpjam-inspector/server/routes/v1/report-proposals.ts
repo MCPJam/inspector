@@ -28,6 +28,8 @@ export function describeReportCreate(input: Record<string, unknown>) {
 export function describeReportContinue(input: Record<string, unknown>) {
   const report = `report ${named(input, "report") ?? "(unnamed)"}`;
   switch (input.action) {
+    case "save":
+      return `Save planning edits to ${report}`;
     case "approve":
       if (input.step === "inventory_review") {
         return `Approve the feature inventory of ${report}`;
@@ -47,11 +49,11 @@ export function describeReportContinue(input: Record<string, unknown>) {
   }
 }
 
-/** Cancelling spends nothing; every other answer starts paid work. */
+/** Saving a plan and cancelling leave paid work untouched. */
 export function reportContinueSeverity(
   input: Record<string, unknown>,
 ): ProposedActionSeverity {
-  return input.action === "cancel" ? "none" : "spend";
+  return input.action === "cancel" || input.action === "save" ? "none" : "spend";
 }
 
 export function reportServerTarget(

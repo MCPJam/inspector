@@ -139,9 +139,12 @@ export function createWebTurnStream(args: {
       turn.calls.forEach((call, index) => {
         const id = webToolCallId(call, index, turnId);
         const known = shown.get(id);
-        // A call MCPJam forwarded with no answer seen: its card says so.
+        // A call MCPJam forwarded with no answer seen: its card says so. A
+        // refused one reached no server, so its card says why it was refused.
         if (known && !known.answered && call.match !== "narration-only" && call.match !== "client-tool") {
-          answer(id, { isError: true, error: { message: "MCPJam never received the server's answer to this call. Check Logs for the request." }, at: Date.now() });
+          const message =
+            call.refusalReason ?? "MCPJam never received the server's answer to this call. Check Logs for the request.";
+          answer(id, { isError: true, error: { message }, at: Date.now() });
         }
       });
       driver.spans.push(...turn.spans);

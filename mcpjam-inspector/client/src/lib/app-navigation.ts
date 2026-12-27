@@ -98,6 +98,8 @@ export const routePaths = {
   root: "/",
   home: "/home",
   servers: "/servers",
+  evalsPreview: "/evaluate/preview",
+  evalsPreviewPersonas: "/evaluate/preview/personas",
   hosts: "/hosts",
   hostCompare: "/host-compare",
   /** Chrome-less host-compare for vanity domains (caniuse.dev) — no sidebar/nav, bypasses NUX. */
@@ -105,6 +107,7 @@ export const routePaths = {
   caniuseCompare: "/compare",
   /** Chrome-less conformance-score runner for score.mcpjam.com. */
   embedScore: "/embed/score",
+  upgrade: "/upgrade",
   /** Chrome-less Connector Bench runner. `/<runId>` resumes an in-flight run. */
   embedBench: "/embed/bench",
   /** Result of one score run, addressable only by its secret link token. */

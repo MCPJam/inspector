@@ -19,21 +19,27 @@ function isHttps(value: unknown): boolean {
   );
 }
 
-function nonHttpsEndpoints(
-  metadata: Record<string, unknown>,
-  prefix = ""
-): string[] {
-  return Object.entries(metadata)
-    .filter(
-      ([name, value]) =>
+/** Include mTLS aliases in both the conformance grade and HTTP warnings. */
+export function authorizationServerEndpoints(metadata: Record<string, unknown>) {
+  const endpoints: { name: string; url: string }[] = [];
+  function collect(fields: Record<string, unknown>, prefix = "") {
+    for (const [name, value] of Object.entries(fields)) {
+      if (
         (name.endsWith("_endpoint") ||
           name === "jwks_uri" ||
           name === "check_session_iframe") &&
         typeof value === "string" &&
-        value.trim().length > 0 &&
-        !isHttps(value)
-    )
-    .map(([name]) => prefix + name);
+        value.trim()
+      ) {
+        endpoints.push({ name: prefix + name, url: value });
+      }
+    }
+  }
+  collect(metadata);
+  if (isRecord(metadata.mtls_endpoint_aliases)) {
+    collect(metadata.mtls_endpoint_aliases, "mtls_endpoint_aliases.");
+  }
+  return endpoints;
 }
 
 export function gradeAuthorizationServerEndpoints(
@@ -80,12 +86,9 @@ function gradeMetadata(
   metadata: Record<string, unknown>,
   metadataUrls: readonly string[] = []
 ): Grade {
-  const nonHttps = nonHttpsEndpoints(metadata);
-  if (isRecord(metadata.mtls_endpoint_aliases)) {
-    nonHttps.push(
-      ...nonHttpsEndpoints(metadata.mtls_endpoint_aliases, "mtls_endpoint_aliases.")
-    );
-  }
+  const nonHttps = authorizationServerEndpoints(metadata)
+    .filter(({ url }) => !isHttps(url))
+    .map(({ name }) => name);
   if (metadataUrls.some((url) => !isHttps(url))) {
     nonHttps.unshift("authorization server metadata URL");
   }

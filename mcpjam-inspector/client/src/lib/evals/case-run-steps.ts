@@ -11,6 +11,16 @@ export function caseStepsForRun(testCase: CaseSteps) {
       );
 }
 
+export function supportsLiveSkillCases(cases: readonly CaseSteps[]) {
+  return (
+    cases.length > 0 &&
+    cases.every((item) => {
+      const steps = caseStepsForRun(item);
+      return !isModelFree(steps) && !steps.some((step) => step.kind === "agent");
+    })
+  );
+}
+
 export function onlyModelFreeCases(cases: readonly CaseSteps[]) {
   return (
     cases.length > 0 &&

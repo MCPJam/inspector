@@ -1,3 +1,4 @@
+import { approvalNotes, swarmApprovalNotes } from "./swarm-approval-notes";
 import type {
   LiveChatTraceTurnSummary,
   LiveChatTraceTurnEvent,
@@ -158,6 +159,7 @@ export function adaptTraceToUiMessages(params: {
     ? getUnambiguousInternalScreenshotToolCallIds(traceSpans)
     : undefined;
   const toolResultDisplay = params.toolResultDisplay ?? "sibling-text";
+  const notes = swarmApprovalNotes(traceSpans);
   const refusedIds = toolResultDisplay === "tool-card" || params.showClientRefusals
     ? new Set(traceSpans.flatMap((span) =>
         span.category === "tool" &&
@@ -210,12 +212,13 @@ export function adaptTraceToUiMessages(params: {
     if (seenIds.has(nextId)) nextId = `${nextId}-${index}`;
     seenIds.add(nextId);
     if (message.id && nextId !== message.id) idRemap.set(message.id, nextId);
-    const renderedParts = refusedIds?.size
-      ? message.parts.map((part) =>
-          "toolCallId" in part && refusedIds.has(part.toolCallId)
-            ? { ...part, clientRefused: true }
-            : part,
-        )
+    const renderedParts = refusedIds?.size || notes.size
+      ? message.parts.map((part) => {
+          if (!("toolCallId" in part)) return part;
+          if (refusedIds?.has(part.toolCallId)) return { ...part, clientRefused: true };
+          const lines = notes.get(part.toolCallId);
+          return lines ? { ...part, [approvalNotes]: lines } : part;
+        })
       : message.parts;
     return nextId === message.id && renderedParts === message.parts
       ? message

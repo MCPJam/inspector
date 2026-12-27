@@ -4,6 +4,7 @@ import { LegacyEvalRedirect } from "./components/routing/legacy-eval-redirect";
 import { LegacyEvalCaseRedirect } from "./components/routing/legacy-eval-case-redirect";
 import { ByokCreditsPage } from "./components/billing/ByokCreditsPage";
 import { CreditUsagePage } from "./components/billing/CreditUsagePage";
+import { UpgradePage } from "./components/billing/upgrade/UpgradePage";
 import { createBrowserRouter, redirect } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { RouteErrorScreen } from "./components/RouteErrorScreen";
@@ -67,6 +68,8 @@ import { LegacyProjectRouteNormalizer } from "./components/routing/legacy-projec
 import { NotFoundRoute } from "./components/routing/not-found-route";
 import { WebAccountReconnectPage } from "./components/web-clients/WebAccountReconnectPage";
 import { getAppRouter, setAppRouter } from "./router-ref";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import {
   buildHostsPath,
   routePaths,
@@ -178,6 +181,7 @@ const ROUTE_ELEMENTS: Record<
   // get one 0-100 number on a private shareable link. Chrome-less like the
   // caniuse surface above, and reachable by guests with no sign-in.
   "embed/score": { element: <ScoreRunnerRoute /> },
+  upgrade: { element: <UpgradePage /> },
   // The benchmark flow on the same chrome-less surface: classify, price,
   // consent, run on our infrastructure, read the scorecard. Same element for
   // both paths — the run id is a route param, and it is what makes refresh
@@ -354,6 +358,8 @@ const ROUTE_ELEMENTS: Record<
   "evals/runs/suite/:suiteId/edit": { loader: redirectSuiteEditToSettings },
   // Public Evaluate routes. Legacy links above redirect here.
   evaluate: { element: <EvaluateRoute /> },
+  "evaluate/preview": { element: <EvaluateRoute /> },
+  "evaluate/preview/personas": { element: <EvaluateRoute /> },
   "evaluate/create": { element: <EvaluateRoute /> },
   "evaluate/eval-server/:serverId": { element: <EvaluateRoute /> },
   "evaluate/suite/:suiteId": { element: <EvaluateRoute /> },
@@ -615,5 +621,9 @@ export function createAppRouter(): AppRouter {
 
 export function AppRouterProvider() {
   const router = createAppRouter();
-  return <RouterProvider router={router} />;
+  return (
+    <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+      <RouterProvider router={router} />
+    </ClientPageServicesProvider>
+  );
 }

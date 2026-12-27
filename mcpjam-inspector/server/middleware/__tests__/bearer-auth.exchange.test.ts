@@ -120,6 +120,11 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
         for (let index = 0; index < 11; index++) {
           expect((await post()).status).toBe(200);
         }
+        expect(exchangeApiKeyMock).toHaveBeenCalledWith(
+          `sk_test_admission_${operation}`,
+          "rest",
+          "backend",
+        );
         expect(validateApiKeyMock).not.toHaveBeenCalled();
       } finally {
         now.mockRestore();
@@ -172,7 +177,7 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
       exchanged: "exchanged-jwt",
       convexBearer: "exchanged-jwt",
     });
-    expect(exchangeApiKeyMock).toHaveBeenCalledWith(KEY, "rest");
+    expect(exchangeApiKeyMock).toHaveBeenCalledWith(KEY, "rest", "inspector");
     // WorkOS and the old lookups are the backend's job now.
     expect(validateApiKeyMock).not.toHaveBeenCalled();
     expect(resolveUserByExternalIdMock).not.toHaveBeenCalled();
@@ -208,7 +213,7 @@ describe("bearerAuthMiddleware: sk_ keys through the token exchange", () => {
         exchanged: null,
         convexBearer: "acting-as-jwt",
       });
-      expect(exchangeApiKeyMock).toHaveBeenCalledWith(KEY, "rest");
+      expect(exchangeApiKeyMock).toHaveBeenCalledWith(KEY, "rest", "inspector");
       expect(validateApiKeyMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();

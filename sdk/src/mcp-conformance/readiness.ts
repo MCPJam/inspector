@@ -13,6 +13,7 @@
  * reader can tell "the spec says you SHOULD" from "the spec says you MAY".
  */
 
+import { ownOrShared } from "./own-probe.js";
 import type { Tool } from "@modelcontextprotocol/client";
 import { READINESS_CATALOG } from "../conformance-catalog.js";
 import { listTools } from "../operations.js";
@@ -593,7 +594,7 @@ async function listedInputSchema(
 async function logLevelFilteringAdvice(
   ctx: RawHttpCheckContext
 ): Promise<MCPReadinessOutcome | undefined> {
-  const probe = ctx.config.logLevelFilteringProbe ?? ctx.config.logProbe;
+  const probe = ownOrShared(ctx.config.logLevelFilteringProbe, ctx.config.logProbe);
   if (ctx.config.era !== "modern" || !probe) {
     return undefined;
   }

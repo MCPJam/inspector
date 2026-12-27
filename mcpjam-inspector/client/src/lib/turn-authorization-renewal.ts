@@ -1,11 +1,11 @@
 import { renewSessionBearer } from "./apis/web/context";
 import { turnAuthorizationPart } from "@/shared/turn-authorization";
-import { authFetch } from "./session-token";
+import type { AuthFetch } from "@/components/client-workspace/client-page-services";
 
 /** One bounded, non-overlapping renewal loop for the current streamed turn. */
 export function createTurnAuthorizationRenewal(
   current: () => { chatSessionId?: string; operationId?: string; requestId: string | null },
-  fetcher: typeof authFetch = authFetch,
+  fetcher: AuthFetch,
   refresh: typeof renewSessionBearer = renewSessionBearer,
 ) {
   let stop = () => {};

@@ -20,6 +20,10 @@
  */
 
 import type { HostExecutor, PromptOptions } from "../HostExecutor.js";
+import type {
+  McpjamAuthContext,
+  McpjamModelLeaseScope,
+} from "../mcpjam-model-lease.js";
 import type { PromptResult } from "../PromptResult.js";
 import type { CustomProvider } from "../types.js";
 import type { MCPServerReplayConfig } from "../eval-reporting-types.js";
@@ -87,6 +91,20 @@ export interface HostRuntimeDefaults {
     | Record<string, CustomProvider>;
   /** Overrides the host-config-resolved OpenAI compat decision. */
   injectOpenAiCompat?: boolean;
+  /** @internal Eval-run lease scope threaded by `EvalSuite` / `EvalTest`. */
+  mcpjamLeaseScope?: McpjamModelLeaseScope;
+  /** @internal Eval-run server base URL threaded by `EvalTest`. */
+  mcpjamBaseUrl?: string;
+  /** @internal Eval-run fallback auth threaded by `EvalTest`. */
+  mcpjamFallbackAuth?: McpjamAuthContext & {
+    project?: string;
+    explicit?: boolean;
+    apiKey?: string;
+  };
+  /** @internal Explicit MCPJam project override. */
+  mcpjamProject?: string;
+  /** @internal Explicit MCPJam auth callback. */
+  mcpjamAuth?: McpjamAuthContext;
 }
 
 /**
@@ -155,6 +173,21 @@ export class HostRuntime implements HostExecutor {
       temperature: this.defaults.temperature,
       model: this.defaults.model,
       injectOpenAiCompat: this.defaults.injectOpenAiCompat,
+      ...(this.defaults.mcpjamLeaseScope
+        ? { mcpjamLeaseScope: this.defaults.mcpjamLeaseScope }
+        : {}),
+      ...(this.defaults.mcpjamBaseUrl
+        ? { mcpjamBaseUrl: this.defaults.mcpjamBaseUrl }
+        : {}),
+      ...(this.defaults.mcpjamFallbackAuth
+        ? { mcpjamFallbackAuth: this.defaults.mcpjamFallbackAuth }
+        : {}),
+      ...(this.defaults.mcpjamProject
+        ? { mcpjamProject: this.defaults.mcpjamProject }
+        : {}),
+      ...(this.defaults.mcpjamAuth
+        ? { mcpjamAuth: this.defaults.mcpjamAuth }
+        : {}),
     });
 
     const result = await runner.run(input, options);

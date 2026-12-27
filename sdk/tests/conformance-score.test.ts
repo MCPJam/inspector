@@ -779,37 +779,27 @@ describe("suite adapters", () => {
   });
 
   it.each([
-    ["passed", undefined, 1, 0],
-    ["failed", undefined, 1, 0],
-    ["skipped", "could-not-run", 0, 0],
-    ["skipped", "not-applicable", 0, 2],
+    ["passed", undefined, "passed", 0, 0],
+    ["failed", undefined, "failed", 0, 0],
+    ["skipped", "could-not-run", "incomplete", 1, 0],
+    ["skipped", "not-applicable", "passed", 0, 1],
   ] as const)(
-    "only counts an always-unscored OAuth check as pending if graded (%s, %s)",
-    (status, skipReason, pending, notApplicable) => {
+    "scores OAuth HTTPS checks using the normal status rules (%s, %s)",
+    (status, skipReason, outcome, couldNotRun, notApplicable) => {
       const passedStep = oauthResult().steps[0]!;
-      const id = "oauth_as_endpoints_https";
       const result = oauthResult({
-        ...(skipReason === "not-applicable"
-          ? { outcome: "not-applicable", passed: false }
-          : {}),
-        steps: [passedStep, { ...passedStep, step: id, status, skipReason }],
+        outcome,
+        passed: outcome === "passed",
+        steps: [
+          passedStep,
+          { ...passedStep, step: "oauth_as_endpoints_https", status, skipReason },
+        ],
       });
-
       const score = scoreFromOAuthResult(result);
-      expect(score).toMatchObject({
-        pending,
-        notApplicable,
-        couldNotRun: 0,
-        outcome: "passed",
-      });
+      expect(score).toMatchObject({ pending: 0, notApplicable, couldNotRun, outcome });
       const report = toConformanceReport(result);
       expect(report.score).toEqual(score);
-      expect(report.groups[0]?.cases[1]?.pending).toBe(
-        pending ? true : undefined
-      );
-      if (pending) {
-        expect(describeConformanceScore(score)).toContain("1 pending (unscored)");
-      }
+      expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
     }
   );
 

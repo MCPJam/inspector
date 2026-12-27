@@ -12,6 +12,7 @@ import type {
   MCPTasksCheckResult,
   MCPTasksConformanceResult,
 } from "../../src/tasks-conformance/index.js";
+import { readCreatedTask } from "../../src/tasks-conformance/created-task-readable.js";
 import {
   EXTENSION_PROTOCOL_VERSION,
   SYNC_TOOL_NAME,
@@ -84,7 +85,6 @@ async function runSuite(
     toolName: TASK_TOOL_NAME,
     pollTimeoutMs: 5_000,
     checkIds: [ID],
-    __newChecks: true,
     ...overrides,
   } as never).run();
 }
@@ -222,20 +222,43 @@ describe("Created Task Is Readable Right Away", () => {
     });
     expect(grade(check)).toBe("not-applicable");
   });
+});
 
-  it("is left out and refused by id unless the flag is on", async () => {
-    const url = await serve();
-    const result = await runSuite(url, {
-      checkIds: undefined,
-      __newChecks: undefined,
+describe("readCreatedTask", () => {
+  it("takes the reply that came after the request, not another frame with its id", async () => {
+    // Ids are unique only per sender (2026-07-28 basic/index.mdx:48), so a
+    // frame from before the request, or the server's own request, can carry
+    // the same id. Neither is the reply.
+    const sent: unknown[] = [];
+    const received: unknown[] = [{ jsonrpc: "2.0", id: 2, result: {} }];
+    const manager = {
+      getTaskExt: async () => {
+        sent.push({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tasks/get",
+          params: { taskId: "task-1" },
+        });
+        received.push({ jsonrpc: "2.0", id: 2, method: "ping" });
+        received.push({
+          jsonrpc: "2.0",
+          id: 2,
+          error: { code: -32602, message: "Unknown task" },
+        });
+        throw new Error("Unknown task");
+      },
+    };
+    const read = await readCreatedTask(
+      manager as never,
+      "server",
+      "task-1",
+      sent,
+      received
+    );
+    expect(read).toMatchObject({
+      outcome: "refused",
+      code: -32602,
+      message: "Unknown task",
     });
-    expect(result.checks.some((entry) => entry.id === ID)).toBe(false);
-    expect(
-      () =>
-        new MCPTasksConformanceTest({
-          url,
-          checkIds: [ID],
-        } as never)
-    ).toThrow(`Unknown MCP Tasks conformance check id: ${ID}`);
   });
 });

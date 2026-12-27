@@ -42,7 +42,7 @@ export function activeAgentStepDecider(): AgentStepDecider | undefined {
 
 /**
  * The persona client driver's decision, asked of the agent: it validates the
- * reply against the form, caps and times out each decision, and declines or
+ * reply against the form, times out each decision, and declines or
  * denies when the step has ended (`signal` returns nothing).
  */
 export function createAgentStepDecider(options: {

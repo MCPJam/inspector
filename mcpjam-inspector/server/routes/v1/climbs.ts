@@ -29,6 +29,8 @@ const climbs = new Hono();
 
 const text = z.string().trim().min(1);
 const startBody = z.strictObject({
+  objective: z.enum(["pass_rate", "tokens"]).optional(),
+  findingId: text.optional(),
   runId: text,
   serverId: text,
   targets: z
@@ -61,10 +63,10 @@ function projectIdOf(c: Context): string {
 }
 
 /** The climb the path names, or a 404 when it is another project's. */
-async function climbOf(c: Context, projectId: string, mockId?: string) {
+async function climbOf(c: Context, projectId: string, mockId?: string, includeReference = false) {
   let read;
   try {
-    read = await readClimb(c, c.req.param("climbId") ?? "", mockId);
+    read = await readClimb(c, c.req.param("climbId") ?? "", mockId, includeReference ? projectId : undefined);
   } catch (error) {
     throw gatedReadError(error, "Climb", "v1.climbs");
   }
@@ -83,6 +85,8 @@ climbs.post("/projects/:projectId/climbs", async (c) => {
       projectId,
       serverId: body.serverId,
       targets: body.targets,
+      objective: body.objective,
+      findingId: body.findingId,
     });
     return v1Resource(
       c,
@@ -117,8 +121,10 @@ async function startedRunContext(c: Context, climbId: string) {
 climbs.get("/projects/:projectId/climbs", async (c) => {
   const projectId = projectIdOf(c);
   try {
+    const { climbs, previewTargets } = await listClimbs(c, projectId);
     return v1Resource(c, {
-      climbs: (await listClimbs(c, projectId)).map(publicDoc),
+      climbs: climbs.map(publicDoc),
+      ...(previewTargets.length && { previewTargets }),
     });
   } catch (error) {
     throw gatedReadError(error, "Climb", "v1.climbs");
@@ -128,7 +134,16 @@ climbs.get("/projects/:projectId/climbs", async (c) => {
 // GET /v1/projects/:projectId/climbs/:climbId?mock=<mockId>
 climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
   const { mock } = parseWithSchema(readQuery, { mock: c.req.query("mock") });
-  const read = await climbOf(c, projectIdOf(c), mock);
+  // Older clients launch an ordinary, billable run after this read.
+  // Refusing at registration would leave that run in suite history.
+  if (mock && c.req.query("launchVersion") !== "1") {
+    throw new WebRouteError(
+      422,
+      ErrorCode.FEATURE_NOT_SUPPORTED,
+      "Upgrade your MCPJam client to check a mock or start a round. Omit the mock to read climb history.",
+    );
+  }
+  const read = await climbOf(c, projectIdOf(c), mock, true);
   return v1Resource(c, {
     ...read,
     climb: publicDoc(read.climb),
@@ -150,9 +165,10 @@ climbs.get("/projects/:projectId/climbs/:climbId/changes", async (c) => {
   }
 });
 
-// How often the backend polled a round's run is bookkeeping, not part of the round.
+// Only the comparison result belongs in a read. Keep the launch plan internal.
 const publicRound = ({
   pollAttempts: _polls,
+  measurementPlan: _plan,
   ...round
 }: Record<string, unknown>) => publicDoc(round);
 

@@ -52,7 +52,7 @@ export function loadStripeJs(): Promise<void> {
       reject(new Error("Failed to load Stripe"));
     };
     const existingScript = document.querySelector<HTMLScriptElement>(
-      'script[src="https://js.stripe.com/v3/"]',
+      'script[src="https://js.stripe.com/clover/stripe.js"]',
     );
 
     if (existingScript) {
@@ -68,7 +68,7 @@ export function loadStripeJs(): Promise<void> {
     }
 
     const script = document.createElement("script");
-    script.src = "https://js.stripe.com/v3/";
+    script.src = "https://js.stripe.com/clover/stripe.js";
     script.async = true;
     script.addEventListener("load", () => resolve(), { once: true });
     script.addEventListener("error", () => rejectAndReset(script), {

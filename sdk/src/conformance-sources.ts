@@ -357,6 +357,9 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-listen-no-progress-or-log": {
     modern: `${TASKS_EXTENSION_SPEC}#task-status-notifications`,
   },
+  "tasks-undeclared-unknown-task-rejected": {
+    modern: `${TASKS_EXTENSION_SPEC}#protocol-errors`,
+  },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckSource>;
 
 /**
@@ -428,6 +431,10 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_as_metadata_status: everyEra("https://www.rfc-editor.org/rfc/rfc8414#section-3.2"),
   oauth_as_endpoints_https: {
+    legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
+  },
+  oauth_resource_urls_https: {
     legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
   },

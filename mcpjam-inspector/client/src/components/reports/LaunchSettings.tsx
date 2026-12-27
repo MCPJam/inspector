@@ -10,8 +10,15 @@ import {
   MIN_SWARM_ITERATIONS,
 } from "@/components/swarms/swarm-intensity";
 import { MAX_ENVIRONMENTS_PER_JOURNEY } from "@/components/swarms/journey-environments";
-import type { GoalsDraft, GoalsSummary } from "./goals-draft";
+import { reportClientCount, type GoalsDraft, type GoalsSummary } from "./goals-draft";
+import { useReportClients } from "./report-api";
 import { countOf } from "./report-format";
+
+function SavedEnvironments({ projectId, ids }: { projectId: string; ids: string[] }) {
+  const names = useReportClients(projectId, true)(ids);
+  return <p>{countOf(ids.length, "saved environment")}{names.length ? ` · ${names.map((client) => client.name).join(", ")}` : ""}.
+    Choose clients below to replace this selection.</p>;
+}
 
 export function LaunchSettings({
   projectId,
@@ -31,10 +38,13 @@ export function LaunchSettings({
         <p className="text-xs text-muted-foreground">
           Every goal runs in each client you choose.
         </p>
+        {draft.environmentIds?.length ? (
+          <SavedEnvironments projectId={projectId} ids={draft.environmentIds} />
+        ) : null}
         <ClientsPill
           projectId={projectId}
           value={draft.hostIds}
-          onChange={(hostIds) => onChange({ hostIds })}
+          onChange={(hostIds) => onChange({ hostIds, environmentIds: undefined })}
           max={MAX_ENVIRONMENTS_PER_JOURNEY}
           showSelection
           testId="report-clients"
@@ -59,7 +69,7 @@ export function LaunchSettings({
       <p className="text-sm text-muted-foreground" data-testid="launch-total">
         {countOf(summary.sessions, "session")}:{" "}
         {countOf(summary.runnable.length, "goal")},{" "}
-        {countOf(draft.hostIds.length, "client")},{" "}
+        {countOf(reportClientCount(draft), "client")},{" "}
         {draft.sessionsPerGoal || "0"} each. A conformance run starts at the
         same time.
       </p>

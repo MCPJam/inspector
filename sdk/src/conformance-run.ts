@@ -12,11 +12,20 @@ import type { MCPAppsConformanceConfig } from "./apps-conformance/types.js";
 import { toConformanceReport, type ConformanceReport } from "./conformance-reporting.js";
 import {
   scoreFromAppsResult,
+  scoreFromEventsResult,
   scoreFromOAuthResult,
   scoreFromProtocolResult,
   scoreFromTasksResult,
 } from "./conformance-score.js";
-import type { MCPServerConfig } from "./mcp-client-manager/index.js";
+import {
+  MCPClientManager,
+  type MCPServerConfig,
+} from "./mcp-client-manager/index.js";
+import {
+  runEventsConformance,
+  type EventsConformanceConfig,
+} from "./events-conformance/runner.js";
+import { BETA_PROFILE_ID, DRAFT_PROFILE_ID } from "./events/profiles.js";
 import { MCPConformanceTest } from "./mcp-conformance/runner.js";
 import type { MCPConformanceConfig } from "./mcp-conformance/types.js";
 import { OAuthConformanceTest } from "./oauth-conformance/runner.js";
@@ -94,6 +103,7 @@ export type RunConformanceConfig = {
   protocol?: Partial<Omit<MCPConformanceConfig, "url" | "command" | "args">>;
   apps?: Partial<Omit<MCPAppsConformanceConfig, "url" | "command" | "args">>;
   tasks?: Partial<Omit<MCPTasksConformanceConfig, "url" | "command" | "args">>;
+  events?: Partial<Omit<EventsConformanceConfig, "manager" | "serverId">>;
   oauth?: RunConformanceOAuthConfig;
   /**
    * Enable shared login. Called once on an authorization challenge when OAuth tests are off.
@@ -106,6 +116,7 @@ export type RunConformanceConfig = {
    */
   signal?: AbortSignal;
   engineVersion?: string;
+  onTaskProgress?: (report: ConformanceReport) => void;
   onProgress?: (event: ConformanceRunProgress) => void | Promise<void>;
   /**
    * @internal set by a host that counts the run itself (the CLI, the
@@ -114,24 +125,11 @@ export type RunConformanceConfig = {
    */
   __suppressTelemetry?: boolean;
   /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
-  /**
    * @internal the Inspector's label for a run it hosts. Absent means a
    * direct SDK run, labeled `sdk`.
    */
   __telemetryRunSource?: Exclude<SdkConformanceRunSource, "sdk">;
 };
-
-/** Carries the host's flag answer into each inner suite. Absent means off. */
-function newChecksInput(config: RunConformanceConfig): {
-  __newChecks?: true;
-} {
-  return config.__newChecks === true ? { __newChecks: true } : {};
-}
 
 function isHeaderRecord(value: unknown): value is Record<string, string> {
   return (
@@ -203,7 +201,6 @@ async function runSuite(
           : {}),
         // runConformance counted this run. Last, so no spread undoes it.
         __suppressTelemetry: true,
-        ...newChecksInput(config),
       } as MCPConformanceConfig).run();
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromProtocolResult(result) };
@@ -219,7 +216,6 @@ async function runSuite(
             }
           : {}),
         __suppressTelemetry: true,
-        ...newChecksInput(config),
       } as MCPAppsConformanceConfig).run();
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromAppsResult(result) };
@@ -235,8 +231,9 @@ async function runSuite(
             }
           : {}),
         __suppressTelemetry: true,
-        ...newChecksInput(config),
-      } as MCPTasksConformanceConfig).run();
+      } as MCPTasksConformanceConfig).run(config.onTaskProgress
+        ? partial => config.onTaskProgress?.({...toConformanceReport(partial), score: scoreFromTasksResult(partial)})
+        : undefined);
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromTasksResult(result) };
     }
@@ -256,7 +253,7 @@ async function runSuite(
         config.login && !requestedRunProtocolVersion(config) &&
         server.url === oauth.serverUrl;
       const result = await new OAuthConformanceTest(
-        { ...oauth, __suppressTelemetry: true, ...newChecksInput(config) },
+        { ...oauth, __suppressTelemetry: true },
         {
           resolveAuthenticatedVersion: negotiateAfterLogin
             ? (token) => resolveRunProtocolVersion(withAccessToken(config, token))
@@ -268,6 +265,46 @@ async function runSuite(
       }
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromOAuthResult(result) };
+    }
+    case "events": {
+      const serverId = "events-conformance-target";
+      const manager = new MCPClientManager(
+        {},
+        {
+          defaultClientName: "mcpjam-events-conformance",
+          ...(config.protocolVersion && "url" in server
+            ? {
+                defaultSupportedProtocolVersions: [config.protocolVersion],
+              }
+            : {}),
+        },
+      );
+      try {
+        const serverConfig =
+          config.protocolVersion && "url" in server
+            ? {
+                ...server,
+                supportedProtocolVersions: [config.protocolVersion],
+              }
+            : server;
+        await manager.connectToServer(serverId, serverConfig);
+        const profile =
+          config.events?.profile ??
+          ((await manager.ensureEventsSupport(serverId)).beta
+            ? BETA_PROFILE_ID
+            : DRAFT_PROFILE_ID);
+        const result = await runEventsConformance({
+          ...config.events,
+          profile,
+          manager,
+          serverId,
+          __suppressTelemetry: true,
+        });
+        const report = toConformanceReport(result);
+        return { ...report, score: scoreFromEventsResult(result) };
+      } finally {
+        await manager.disconnectAllServers();
+      }
     }
   }
 }
@@ -283,6 +320,9 @@ function withRunSignal(config: RunConformanceConfig): RunConformanceConfig {
     protocol: { ...config.protocol, signal: join(config.protocol?.signal) },
     apps: { ...config.apps, signal: join(config.apps?.signal) },
     tasks: { ...config.tasks, signal: join(config.tasks?.signal) },
+    ...(config.events
+      ? { events: { ...config.events, signal: join(config.events.signal) } }
+      : { events: { signal: run } }),
     ...(config.oauth
       ? { oauth: { ...config.oauth, signal: join(config.oauth.signal) } }
       : {}),

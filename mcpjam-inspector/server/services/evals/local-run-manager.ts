@@ -303,6 +303,7 @@ export async function openLocalEvalRun(
     namedHostId?: string;
     /** A suite run connects as its suite's host even when it names none. */
     suiteHost?: boolean;
+    suiteServerSkills?: boolean;
   },
 ): Promise<LocalEvalRun> {
   const convex = createConvexClient(target.convexAuthToken);
@@ -322,6 +323,7 @@ export async function openLocalEvalRun(
         : undefined);
     resolved = await resolveEnvironmentForLaunch(convex, {
       serverSource: EVAL_LAUNCH_SERVER_SOURCE,
+      ...(target.suiteServerSkills ? { suiteServerSkills: true } : {}),
       ...(runtimeVenue ? { runtimeVenue } : {}),
       projectId,
       environmentId: target.environmentId,

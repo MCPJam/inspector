@@ -244,4 +244,10 @@ describe("StreamTurnDriver", () => {
       "harnessMcpAtTurn",
     );
   });
+
+  it("buildPersistedTrace uses explicit endedAt when provided", () => {
+    const trace = makeDriver().buildPersistedTrace(4567);
+    expect(trace.startedAt).toBe(1000);
+    expect(trace.endedAt).toBe(4567);
+  });
 });

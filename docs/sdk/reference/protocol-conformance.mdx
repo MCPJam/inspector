@@ -179,13 +179,19 @@ Check ids:
 - `prompts-list`
 - `resources-list`
 - `protocol-invalid-method-error`: requires the JSON-RPC error `-32601`; on `2026-07-28` it also requires HTTP 404, and `-32601` on any other status fails
+- `protocol-version-header-invalid-rejected` (2025-06-18 and 2025-11-25 only): after the handshake, sends one `ping` with `MCP-Protocol-Version: 1999-01-01` and requires HTTP 400. Serving it, or refusing it with another status, fails
 - `localhost-host-rebinding-rejected`: requires HTTP 403 when the run explicitly pins `protocolVersion` to `2025-11-25` or later; accepts any 4xx on earlier pins or when no version is pinned. On `2026-07-28` the probe is a `server/discover` instead of `initialize`, and it requires HTTP 403. Runs on local and remote servers; a remote server that serves the foreign Origin is reported as could not run, since each server decides which origins it allows. If the same request without Origin also fails, the check is inconclusive
 - `server-sse-polling-session`
 - `server-sse-streams-functional`
 - `notification-post-accepted` (2025 revisions only)
+- `notification-refusal-http-error`: a notification the server cannot accept must be refused with an HTTP error status like 400. A refusal sent as a JSON-RPC error with a 2xx status, such as HTTP 200, fails. When the server accepts the notification, the check does not apply. On 2025 revisions it reads the handshake's `notifications/initialized`; on `2026-07-28` it sends `notifications/cancelled` for a `server/discover` that already ended
 - `get-stream-or-405` (2025 revisions only)
 - `session-id-visible-ascii` (2025 revisions only)
 - `post-response-content-type`
+- `modern-missing-envelope-status-400` (2026-07-28 only): sends `tools/list` with `io.modelcontextprotocol/clientCapabilities` left out of `_meta` (and `server/discover` instead when `tools/list` answers `-32601`), and requires HTTP 400. Serving it, or refusing it with another status such as HTTP 200, fails. The JSON-RPC error code is graded by the next three checks
+- `modern-missing-client-capabilities-rejected` (2026-07-28 only): sends the same request and requires the JSON-RPC error `-32602`. Serving it, or refusing it with another code such as `-32600` or `-32020`, fails
+- `modern-missing-meta-rejected` (2026-07-28 only): the same, for a request with no `_meta` at all
+- `modern-missing-protocol-version-rejected` (2026-07-28 only): the same, for a request with `io.modelcontextprotocol/protocolVersion` left out of `_meta`. The `MCP-Protocol-Version` header is still sent
 
 ## Result types
 

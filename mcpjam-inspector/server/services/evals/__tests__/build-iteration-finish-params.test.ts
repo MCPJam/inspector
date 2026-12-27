@@ -813,6 +813,24 @@ describe("buildIterationFinishParams — timeout attribution", () => {
     const timeout = { clock: "turn", budgetMs: 20, elapsedMs: 20 };
     expect(build({ iterationMetadataBase: { timeout } }).metadata).toMatchObject({ timeout });
   });
+
+  test("reports a failed turn-clock timeout as turn_timeout in evalExecutionFailure", () => {
+    const timeout = { clock: "turn", budgetMs: 360_000, elapsedMs: 360_000 };
+    expect(
+      build({
+        status: "failed",
+        error: "Turn exceeded its 360000ms budget (elapsed 360000ms)",
+        stepError: { source: "model" },
+        iterationMetadataBase: { timeout },
+      }).metadata,
+    ).toMatchObject({
+      timeout,
+      evalExecutionFailure: {
+        phase: "execution",
+        reason: "turn_timeout",
+      },
+    });
+  });
 });
 
 describe("buildIterationFinishParams — infra errors", () => {

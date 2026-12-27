@@ -6,7 +6,6 @@ import {
   type FakeOAuthMcpServerOptions,
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
-import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
 import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
@@ -107,39 +106,19 @@ describe("oauth_as_metadata_status", () => {
     expect(report.outcome).toBe("failed");
   });
 
-  it("lands unscored: a Fail is pending and changes neither the score nor the outcome", async () => {
-    expect(isAlwaysUnscoredOAuthStep(ID)).toBe(true);
+  it("counts a non-200 metadata response as a failure", async () => {
     const failing = await run(
       await startOAuth({ authorizationServerMetadataResponse: { status: 201 } })
     );
     const baseline = await run(await startOAuth());
     expect(failing.row?.status).toBe("failed");
     expect(baseline.row?.status).toBe("passed");
-    expect(failing.result.outcome).toBe(baseline.result.outcome);
+    expect(failing.result.outcome).toBe("failed");
     const report = toConformanceReport(failing.result);
     const baselineReport = toConformanceReport(baseline.result);
-    expect(report.outcome).toBe(baselineReport.outcome);
-    // Pending counts can differ: S099 (content type) skips on a 201, so it is
-    // pending only in the baseline. Count each run's own pending rows.
-    const pendingRows = (result: typeof failing.result) =>
-      result.steps.filter(
-        ({ step, status }) =>
-          (isAlwaysUnscoredOAuthStep(step) && status !== "skipped") ||
-          step === "oauth_token_validated_before_processing"
-      ).length;
-    expect(report.score).toMatchObject({
-      passed: baselineReport.score?.passed,
-      failed: baselineReport.score?.failed,
-      pending: pendingRows(failing.result),
-    });
-    expect(baselineReport.score?.pending).toBe(pendingRows(baseline.result));
-    for (const entry of [report, baselineReport]) {
-      expect(
-        entry.groups
-          .flatMap((group) => group.cases)
-          .find((check) => check.id === ID)?.pending
-      ).toBe(true);
-    }
+    expect(report.outcome).toBe("failed");
+    expect(report.score?.failed).toBeGreaterThan(baselineReport.score!.failed);
+    expect(report.score?.pending).toBe(0);
   });
 
   it("does not pass for an HTTP 200 JSON error without an issuer", async () => {

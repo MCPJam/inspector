@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  isAlwaysUnscoredOAuthStep,
-  scoreFromOAuthResult,
-} from "../../src/conformance-score.js";
+import { scoreFromOAuthResult } from "../../src/conformance-score.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
@@ -42,6 +39,7 @@ async function runFlow({
   anonymousToolsListSse = false,
   anonymousInitializeSse = false,
   anonymousJsonError = false,
+  omitCallbackCounts = false,
   verification,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
@@ -61,6 +59,7 @@ async function runFlow({
   anonymousToolsListSse?: boolean | "error";
   anonymousInitializeSse?: boolean;
   anonymousJsonError?: boolean;
+  omitCallbackCounts?: boolean;
   verification?: OAuthConformanceConfig["verification"];
 } = {}) {
   const authServerUrl = "https://auth.example.com";
@@ -237,7 +236,14 @@ async function runFlow({
       ...(anonymousToolsListSse || anonymousInitializeSse ? { stepTimeout: 100 } : {}),
     },
     {
-      completeHeadlessAuthorization: async () => ({ code: "auth-code" }),
+      completeHeadlessAuthorization: async (input) => {
+        if (!omitCallbackCounts) {
+          input.recordCallbackCodeCount?.(1);
+          input.recordCallbackStateCount?.(1);
+        }
+        input.recordCallbackIss?.(undefined);
+        return { code: "auth-code" };
+      },
       ...(negotiatedVersion ? { resolveAuthenticatedVersion: async () => negotiatedVersion } : {}),
     }
   );
@@ -287,13 +293,13 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
         error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
       });
       expect(result.outcome).toBe("failed");
-      // audit-106 is pending, plus each always-unscored check that graded.
-      const alwaysUnscored = result.steps.filter(
-        ({ step, status }) => isAlwaysUnscoredOAuthStep(step) && status !== "skipped",
-      ).length;
-      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 + alwaysUnscored });
+      const score = scoreFromOAuthResult(result);
+      expect(score.pending).toBe(0);
+      expect(score.failed).toBe(
+        scoreFromOAuthResult(result, { unscoredCheckIds: [VALIDATION] }).failed + 1,
+      );
       expect(toConformanceReport(result).groups[0].cases).toContainEqual(
-        expect.objectContaining({ id: VALIDATION, status: "failed", pending: true }),
+        expect.objectContaining({ id: VALIDATION, status: "failed" }),
       );
     } else {
       expect(rejectionFormat?.status).toBe("passed");
@@ -302,8 +308,11 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
 });
 
 it("does not blame a check that failed after sign-in when the callback count never arrived", async () => {
-  // The harness hands over a code with no count, as a relay that drops it does.
-  const { result } = await runFlow({ protocolVersion: "2025-11-25", acceptAnyBearerToken: true });
+  const { result } = await runFlow({
+    protocolVersion: "2025-11-25",
+    acceptAnyBearerToken: true,
+    omitCallbackCounts: true,
+  });
 
   expect(result.steps.find((step) => step.step === "received_authorization_code")?.status).toBe("passed");
   expect(result.steps.find((step) => step.step === REJECTION_FORMAT)?.status).toBe("failed");

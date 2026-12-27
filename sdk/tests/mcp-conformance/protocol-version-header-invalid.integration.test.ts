@@ -46,11 +46,7 @@ const refusal = (id: unknown) => ({
   },
 });
 
-async function run(
-  version: string,
-  mode: Mode = "400",
-  options: { newChecks?: boolean } = {}
-) {
+async function run(version: string, mode: Mode = "400") {
   const sent: Sent[] = [];
   const discover = createFixtureHandler();
   const result = await new MCPConformanceTest({
@@ -59,7 +55,6 @@ async function run(
     checkIds: [ID],
     readinessIds: [],
     checkTimeout: 5_000,
-    ...(options.newChecks === false ? {} : { __newChecks: true }),
     fetchFn: async (input, init) => {
       const req = new Request(input, init);
       const rawBody =
@@ -370,42 +365,27 @@ describe(ID, () => {
     });
   });
 
-  describe("behind the conformance-new-checks flag", () => {
+  describe("in a default run", () => {
     const fixtureFetch = () => {
       const handler = createFixtureHandler();
       return (input: RequestInfo | URL, init?: RequestInit) =>
         handler.fetch(new Request(input, init));
     };
 
-    it("is not in the main check list", () => {
-      expect(MCP_CHECK_IDS as readonly string[]).not.toContain(ID);
+    it("is in the main check list", () => {
+      expect(MCP_CHECK_IDS as readonly string[]).toContain(ID);
     });
 
-    it("is refused by id without the flag", async () => {
-      await expect(
-        run("2025-11-25", "400", { newChecks: false })
-      ).rejects.toThrow(`Unknown MCP conformance check id: ${ID}`);
-    });
-
-    it("is left out of a default protocol run without the flag, and in it with the flag", async () => {
-      const config = {
+    it("runs in a default protocol run", async () => {
+      const result = await new MCPConformanceTest({
         serverUrl: SERVER_URL,
         protocolVersion: "2026-07-28",
-        categories: ["protocol" as const],
+        categories: ["protocol"],
         readinessIds: [],
         checkTimeout: 5_000,
-      };
-      const off = await new MCPConformanceTest({
-        ...config,
         fetchFn: fixtureFetch(),
       }).run();
-      expect(off.checks.map((check) => check.id)).not.toContain(ID);
-      const on = await new MCPConformanceTest({
-        ...config,
-        __newChecks: true,
-        fetchFn: fixtureFetch(),
-      }).run();
-      expect(on.checks.map((check) => check.id)).toContain(ID);
+      expect(result.checks.map((check) => check.id)).toContain(ID);
     });
   });
 });

@@ -12,11 +12,11 @@
  */
 import { HOSTED_MODE } from "@/lib/config";
 import {
-  getApiAuthorizationHeader,
   renewSessionBearer,
   resetTokenCache,
   shouldRetryApiAuth401,
 } from "@/lib/apis/web/context";
+import { getApiAuthorizationHeader } from "@/lib/apis/web/api-authorization";
 import { getConvexSiteUrl } from "@/lib/convex-site-url";
 import { forceRefreshGuestSession } from "@/lib/guest-session";
 import { track } from "@/lib/analytics";
@@ -32,6 +32,7 @@ import {
 } from "./access-link";
 import { readAccessAnswer } from "./access-answer";
 import { HOSTED_FEATURE_AUTH_PATH_PATTERNS } from "./hosted-feature-paths";
+import { localMcpAuthorizationHeader } from "./local-mcp-bearer";
 
 let cachedToken: string | null = null;
 let initPromise: Promise<string> | null = null;
@@ -170,7 +171,7 @@ function buildAuthFetchInit(
     ? getAuthHeaders()
     : undefined;
   const hostedHeaders =
-    hostedAuthorizationHeader && shouldAttachHostedAuthorization(input)
+    hostedAuthorizationHeader
       ? ({ Authorization: hostedAuthorizationHeader } as HeadersInit)
       : undefined;
 
@@ -372,12 +373,12 @@ const HOSTED_AUTH_PATH_PREFIXES = [
   // error anyone can see.
   "/api/v1/built-in-tools/",
   // Signing a project's Claude web or ChatGPT web account in, saving it and
-  // handing it back. The routes verify this bearer themselves; without it
-  // every sign-in answers 401 and no browser opens. The local Inspector's
-  // `/api/web-clients/local-connectors` is not listed: it takes the session
-  // token.
+  // handing it back, and a local Inspector's sign-in on this computer, which
+  // reads the member's flag from it. Without it sign-ins answer 401 or 404.
+  // `/api/web-clients/local-connectors` takes the session token instead.
   "/api/web-clients/accounts/",
   "/api/web-clients/reconnect/",
+  "/api/web-clients/local/",
   // The org-settings Capabilities page reading the agent's op registry, so its
   // toggles cannot drift from the tools the server actually offers.
   "/api/v1/agent-ops",
@@ -399,8 +400,8 @@ const HOSTED_AUTH_PATH_PREFIXES = [
   // server and writes the new capture and probe results with the caller's
   // bearer, so without this entry it answers 401.
   "/api/mcp/servers/canvas/refresh",
-  // Local conformance runs resolve `conformance-new-checks` for this bearer.
-  "/api/mcp/conformance",
+  // Local Events conformance checks `conformance-events-enabled` via bearer.
+  "/api/mcp/conformance/events",
   // Local chat re-calls Convex for host/scenario runtime config and
   // persistence, so resolve its bearer at request time as well.
   "/api/mcp/chat-v2",
@@ -685,10 +686,11 @@ export async function authFetch(
   // those calls don't block on minting a guest session at cold boot and
   // don't trigger guest refresh on unrelated 401s.
   const hostedAuthEligible = shouldAttachHostedAuthorization(input);
-  const hostedAuthHeader =
-    hostedAuthEligible && !callerProvidedAuthorization
+  const hostedAuthHeader = callerProvidedAuthorization
+    ? null
+    : hostedAuthEligible
       ? await getApiAuthorizationHeader()
-      : null;
+      : await localMcpAuthorizationHeader(input);
   const mergedInit = buildAuthFetchInit(input, init, hostedAuthHeader);
   const response = await fetch(input, mergedInit);
 
