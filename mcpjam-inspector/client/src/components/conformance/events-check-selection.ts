@@ -29,14 +29,16 @@ export function eventsCheckSelection(
     ({ pushOnly }) => pushChecks || !pushOnly,
   );
   const disabled = new Map<string, string>();
-  const catalog = listed.map(({ id, title, modes, pushOnly }) => {
+  const catalog = listed.map((check) => {
+    const { id, title, description, modes, pushOnly } = check;
     if (!modes.some((mode) => compatibleModes.includes(mode))) {
       disabled.set(
         id,
         hosted && pushOnly ? "Local only" : `${modeLabels(modes)} unavailable`,
       );
     }
-    return { id, title, note: disabled.get(id) ?? modeLabels(modes) };
+    const note = disabled.get(id) ?? modeLabels(modes);
+    return { id, title, description, note };
   });
   return {
     catalog,

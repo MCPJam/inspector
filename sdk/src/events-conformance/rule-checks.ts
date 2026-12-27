@@ -95,6 +95,7 @@ export const EVENTS_RULE_CHECK_TITLES: Readonly<
 export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
   id: check.id,
   title: check.title,
+  ...(check.description ? { description: check.description } : {}),
   modes: check.modes,
   pushOnly: isPushOnly(check),
   needsReceiver: check.needsReceiver === true,
