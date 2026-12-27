@@ -108,6 +108,42 @@ describe.concurrent("a receiver whose clock is off", () => {
   );
 });
 
+it.each([-5_000, 5_000])(
+  "sees a late retry of a refused event with a clock that is off by %s ms",
+  async (ms) => {
+    const { status, message } = await runWith(
+      "events-11",
+      (receiver) => {
+        let refused = "";
+        let retried = Number.POSITIVE_INFINITY;
+        return {
+          answerEvents: (slotId, answer, scope) => {
+            if (answer.status === 410) refused = slotId;
+            return receiver.answerEvents!(slotId, answer, scope);
+          },
+          // The refused event comes again, but only a while after the one
+          // that got a 503. The check has to wait for it.
+          getObservations: async (slotId) => {
+            const seen = await receiver.getObservations(slotId);
+            const late = Date.now() < retried + 600;
+            const events = seen.filter(({ bodyKind }) => bodyKind === "event");
+            if (slotId !== refused && events.length > 1) {
+              retried = Math.min(retried, Date.now());
+            }
+            return (slotId === refused && late ? events.slice(0, 1) : seen).map(
+              (event) => ({ ...event, at: event.at + ms })
+            );
+          },
+        };
+      },
+      "retry-410"
+    );
+    expect(message).toMatch(/410.*sent that event again/);
+    expect(status).toBe("Fail");
+  },
+  30_000
+);
+
 it("events-13 names only what the receiver could mark", async () => {
   const messages = await Promise.all(
     [true, undefined].map(async (sendsStatusText) => {
