@@ -101,6 +101,11 @@ export interface EventsConformanceReceiverPort {
   getRejections(slotId?: string): Promise<ReceiverRejection[]> | ReceiverRejection[];
   /** The local listener records 307 responses as well as requests that followed them. */
   readonly recordsRedirectResponses?: boolean;
+  /**
+   * It sends the `statusText` of an answer. Others may not: HTTP/2 has no such
+   * text, and a server in between may set the usual words.
+   */
+  readonly sendsStatusText?: boolean;
   getRedirectHits(slotId?: string): Promise<string[]> | string[];
   close(): Promise<void>;
 }
@@ -339,6 +344,7 @@ export async function startEventsConformanceReceiver(options: {
   receiver = mounted;
   return {
     ...mounted,
+    sendsStatusText: true,
     async close() {
       receiver = undefined;
       await new Promise<void>((resolve) => {

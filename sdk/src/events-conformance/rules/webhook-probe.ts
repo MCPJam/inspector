@@ -3,6 +3,7 @@
  * the normal request, and answers reduced to what the rules talk about. The
  * Lean model is `sdk/verification/Conformance/EventsWebhookProbe.lean`.
  */
+import type { ReceiverObservation } from "../receiver.js";
 import {
   RuleCouldNotRun,
   type RuleContext,
@@ -115,13 +116,38 @@ export async function subscribe(
   return reply;
 }
 
-/** Did the server ask this endpoint to confirm its URL? */
-export async function wasChallenged(
+/** The challenges with which the server asked this endpoint to confirm its URL. */
+export async function challengesTo(
   ctx: RuleContext,
   { slotId }: Callback
-): Promise<boolean> {
+): Promise<ReceiverObservation[]> {
   const seen = (await ctx.receiver?.getObservations(slotId)) ?? [];
-  return seen.some(({ bodyKind }) => bodyKind === "verification");
+  return seen.filter(({ bodyKind }) => bodyKind === "verification");
+}
+
+export async function wasChallenged(
+  ctx: RuleContext,
+  callback: Callback
+): Promise<boolean> {
+  return (await challengesTo(ctx, callback)).length > 0;
+}
+
+/**
+ * A webhook receiver that did not give the answer a check set has shown
+ * nothing about the server. Without this, one that just says OK would make
+ * every server pass.
+ */
+export function requireAnswer(
+  ctx: RuleContext,
+  what: string,
+  { status }: ReceiverObservation,
+  asked: number
+): void {
+  if (status !== asked) {
+    throw new RuleCouldNotRun(
+      `the webhook receiver at ${ctx.receiver?.origin} answered ${what} with ${status}, not with the ${asked} this check needs`
+    );
+  }
 }
 
 /** Why a probe shows nothing when the normal request got no result either. */

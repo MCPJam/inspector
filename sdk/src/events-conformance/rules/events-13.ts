@@ -18,6 +18,8 @@ export type Events13Observation =
       kind: "error";
       /** The parts of the endpoint's answer whose marker is in `lastError`. */
       holds: AnswerPart[];
+      /** The status line had its marker too. Only the message needs this. */
+      markedStatusLine?: boolean;
     };
 
 export const events13: EventsRuleCheck<Events13Observation> = {
@@ -35,6 +37,7 @@ export const events13: EventsRuleCheck<Events13Observation> = {
     return {
       kind: "error",
       holds: ANSWER_PARTS.filter((part) => text.includes(markerOf(part))),
+      markedStatusLine: ctx.receiver?.sendsStatusText === true,
     };
   },
 
@@ -43,8 +46,7 @@ export const events13: EventsRuleCheck<Events13Observation> = {
     return status.holds.length === 0
       ? {
           verdict: "passed",
-          message:
-            "lastError holds nothing of the endpoint's body, header or status line",
+          message: `lastError holds nothing of the endpoint's ${status.markedStatusLine ? "body, header or status line" : "body or header"}`,
         }
       : {
           verdict: "failed",
