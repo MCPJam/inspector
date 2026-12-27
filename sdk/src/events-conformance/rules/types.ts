@@ -147,6 +147,8 @@ export interface RuleContext {
 export interface EventsRuleCheck<Observation = unknown> {
   id: EventsRuleCheckId;
   title: string;
+  /** What the Inspector shows under the title when the check's row is open. */
+  description?: string;
   /** Lines of `specification/beta/events/events.mdx` that state the rule. */
   specLines: string;
   /**

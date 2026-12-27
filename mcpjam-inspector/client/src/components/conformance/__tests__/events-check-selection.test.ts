@@ -34,6 +34,16 @@ describe("Events picker", () => {
     ]);
   });
 
+  it("passes on the description of a check that has one", () => {
+    const { catalog } = eventsCheckSelection(false, ["poll"], all);
+    const descriptionOf = (id: string) =>
+      catalog.find((entry) => entry.id === id)?.description;
+    expect(descriptionOf("events-3")).toBe(
+      "The event must happen during the check.",
+    );
+    expect(descriptionOf("events-2")).toBeUndefined();
+  });
+
   it("offers a check when the server has any of its delivery modes", () => {
     const { disabled, checkIds } = eventsCheckSelection(false, ["poll"], all);
     expect(checkIds).toEqual(["events-2", "events-3"]);
