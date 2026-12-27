@@ -3,6 +3,7 @@ import { checkProperty, type Draw } from "@mcpjam/testing/property";
 import { USER_VALUE_STAGES } from "@mcpjam/sdk/contract";
 import { expect, it } from "vitest";
 import type { CasePredicates, Predicate } from "@/shared/eval-matching";
+import type { TestStep } from "@/shared/steps";
 import {
   appendCaseScorer,
   buildCaseScorecard,
@@ -50,12 +51,15 @@ const drawCase = (draw: Draw) =>
         prompt,
         (id: string) => toolAssert(id, "search"),
         (id: string) => check(id, drawCheck(draw)),
-        (id: string) =>
-          check(id, {
+        (id: string): TestStep => ({
+          id,
+          kind: "assert",
+          assertion: {
             kind: "elementVisible",
             toolName: "cart",
             locator: { testId: "x" },
-          } as never),
+          },
+        }),
         tool,
         interact,
       ])(`s${index}`),
