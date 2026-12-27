@@ -601,7 +601,7 @@ function EventsSection({
                       key={action.groupId}
                       className="rounded border border-border/70 bg-muted/30 px-2 py-0.5"
                     >
-                      {action.groupId}:{" "}
+                      {action.title}:{" "}
                       <span className="font-mono text-foreground">
                         {action.eventName}
                       </span>

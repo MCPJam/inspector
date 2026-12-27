@@ -47,17 +47,19 @@ export function eventsCheckSelection(
   };
 }
 
-/** The trigger each picked check fires, named after the check that owns it. */
+/** The trigger each picked check fires, with the title of the check that owns it. */
 export function eventsTriggerActions(
   checkIds: readonly EventsRuleCheckId[],
   inputs: EventsCheckInputs,
-): EventsConformanceActionPreview[] {
-  return EVENTS_RULE_CHECK_CATALOG.flatMap(({ id, modes, usesTrigger }) => {
-    const target = inputs[id];
-    if (!usesTrigger || !target?.trigger || !checkIds.includes(id)) return [];
-    // One mode carries the trigger: a check fires the same one for all of them.
-    return previewEventsConformanceActions({
-      [modes[0] ?? "poll"]: target,
-    }).actions.map((action) => ({ ...action, groupId: id }));
-  });
+): Array<EventsConformanceActionPreview & { title: string }> {
+  return EVENTS_RULE_CHECK_CATALOG.flatMap(
+    ({ id, title, modes, usesTrigger }) => {
+      const target = inputs[id];
+      if (!usesTrigger || !target?.trigger || !checkIds.includes(id)) return [];
+      // One mode carries the trigger: a check fires the same one for all of them.
+      return previewEventsConformanceActions({
+        [modes[0] ?? "poll"]: target,
+      }).actions.map((action) => ({ ...action, groupId: id, title }));
+    },
+  );
 }

@@ -346,6 +346,10 @@ describe("Events receiver setup", () => {
     fireEvent.click(content);
     const preview = screen.getByTestId("conformance-events-trigger-preview");
     expect(preview).toHaveTextContent("2 will fire their trigger");
+    const list = screen.getByTestId("conformance-events-action-list");
+    expect(list).toHaveTextContent("Polls for an event: order");
+    expect(list).toHaveTextContent("Waits for a webhook: order");
+    expect(list).not.toHaveTextContent(/events-\d/);
     fireEvent.click(content);
     expect(preview).toHaveTextContent("1 will fire its trigger");
     expect(Object.keys((await submit()).checkInputs)).toEqual([
