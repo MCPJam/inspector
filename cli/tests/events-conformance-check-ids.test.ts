@@ -111,6 +111,25 @@ test("the table says WARN for a rule check that could not run, unless it needs s
   assert.match(table, /\(1 passed, 1 failed, 1 warned, 3 skipped\)/);
 });
 
+test("the table shows the server's error when a check of what is off limits passes", () => {
+  const check = { strength: "MUST" as const, status: "passed" as const, durationMs: 1, title: "t" };
+  const table = renderEventsConformanceTable({
+    profile: "beta@c77b843",
+    outcome: "passed",
+    passed: true,
+    overrides: [],
+    target: "srv",
+    durationMs: 1,
+    checks: [
+      { ...check, id: "events-9", message: "an http:// URL was refused" },
+      { ...check, id: "events-10", message: "refused with -32023: NotFound" },
+    ],
+    summary: { passed: 2, failed: 0, warned: 0, skipped: 0 },
+  });
+  assert.match(table, /PASS {2}MUST {4}events-9 +t$/m);
+  assert.match(table, /PASS {2}MUST {4}events-10 +t — refused with -32023: NotFound$/m);
+});
+
 test("the flag makes the command run only the rule checks", async () => {
   const fixture = await startEventsFixture();
   const env = { [CONFORMANCE_EVENTS_ENV]: "1" };
