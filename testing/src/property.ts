@@ -73,10 +73,13 @@ export class Draw {
   /** Where each list item starts and ends in `taken`. */
   readonly items: (readonly [start: number, end: number])[] = [];
 
-  constructor(
-    private readonly replay: readonly number[],
-    private readonly random?: () => number,
-  ) {}
+  private readonly replay: readonly number[];
+  private readonly random: (() => number) | undefined;
+
+  constructor(replay: readonly number[], random?: () => number) {
+    this.replay = replay;
+    this.random = random;
+  }
 
   /** The only source of variety. Past the end of a replay, takes the simplest. */
   choice(max: number): number {
@@ -100,13 +103,23 @@ export class Draw {
     return options[this.choice(options.length - 1)]!;
   }
 
-  /** Asks "one more?" before each item, so shrinking can drop any one of them. */
+  /** Up to `max` items, two on average. */
   list<T>(max: number, item: (index: number) => T): T[] {
+    return this.collect(max, 2, item);
+  }
+
+  /** Up to `max` items, usually more than half of them: for long sequences. */
+  many<T>(max: number, item: (index: number) => T): T[] {
+    return this.collect(max, max, item);
+  }
+
+  /** Asks "one more?" before each item, so shrinking can drop any one of them. */
+  private collect<T>(max: number, odds: number, item: (at: number) => T): T[] {
     const items: T[] = [];
     while (items.length < max) {
       const start = this.taken.length;
-      // Two of three random buckets continue, with just one replay encoding.
-      if (this.take(1, 3) === 0) break;
+      // All buckets but one continue, with just one replay encoding.
+      if (this.take(1, odds + 1) === 0) break;
       items.push(item(items.length));
       this.items.push([start, this.taken.length]);
     }
@@ -249,10 +262,14 @@ async function shrink(
 }
 
 export class PropertyFailure extends Error {
+  readonly rule: string;
+  readonly replay: readonly number[];
+  readonly steps: readonly string[];
+
   constructor(
-    readonly rule: string,
-    readonly replay: readonly number[],
-    readonly steps: readonly string[],
+    rule: string,
+    replay: readonly number[],
+    steps: readonly string[],
     where: string,
     maxMs?: number,
     cause?: Error,
@@ -267,6 +284,9 @@ export class PropertyFailure extends Error {
       { cause },
     );
     this.name = "PropertyFailure";
+    this.rule = rule;
+    this.replay = replay;
+    this.steps = steps;
   }
 }
 
@@ -293,7 +313,7 @@ export async function checkProperty(
   const report: PropertyReport = { cases: 0, skipped: 0, saw };
   const { maxMs } = options;
   // Loaded when used, because client tests cannot load Node's modules.
-  const withinTime = maxMs && (await import("./time-limit")).withinTime;
+  const withinTime = maxMs && (await import("./time-limit.js")).withinTime;
   const limited = (times: number): Property =>
     withinTime
       ? (draw) => withinTime(maxMs, () => property(draw), times)

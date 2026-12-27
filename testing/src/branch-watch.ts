@@ -18,8 +18,10 @@ export class BranchWatch {
   private readonly session = new Session();
   /** Every place a branch is known to start, for each function. */
   private readonly starts = new Map<string, Set<number>>();
+  private readonly files: readonly string[];
 
-  constructor(private readonly files: readonly string[]) {
+  constructor(files: readonly string[]) {
+    this.files = files;
     this.session.connect();
     this.ask("Profiler.enable");
     this.ask("Profiler.startPreciseCoverage", {

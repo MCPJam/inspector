@@ -1,4 +1,4 @@
-import type { Footprint } from "./branch-watch";
+import type { Footprint } from "./branch-watch.js";
 
 /** A finished case: its numbers, how high each could go, and its list items. */
 export type SavedCase = {
