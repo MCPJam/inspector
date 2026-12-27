@@ -22,6 +22,13 @@
       "path": "specification/beta/events/events.mdx",
       "lines": "283",
       "excerptSha256": "d5ca784521feb49b6a77e1aa42a838b1801c3760923f2f6883ccc1daf2931566"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
+      "lines": "676",
+      "excerptSha256": "ce14290777c3ccf3a76203c5976f5da2b569b24cce2b28c05c5483ac63ee95d7"
     }
   ],
   "probes": [
@@ -309,6 +316,60 @@
         "legs": []
       },
       "expected": "could-not-run"
+    },
+    {
+      "id": "no-mode-has-replay",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "no-replay",
+          "probe": "unclear"
+        },
+        {
+          "mode": "push",
+          "control": "no-replay",
+          "probe": "unclear"
+        },
+        {
+          "mode": "webhook",
+          "control": "no-replay",
+          "probe": "unclear"
+        }
+      ]
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "no-replay-and-no-cursor-is-refused",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "no-replay",
+          "probe": "refused"
+        }
+      ]
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "poll-has-no-replay-stream-starts-from-now",
+      "observation": {
+        "legs": [
+        {
+          "mode": "poll",
+          "control": "no-replay",
+          "probe": "unclear"
+        },
+        {
+          "mode": "push",
+          "control": "now",
+          "probe": "now"
+        }
+      ]
+      },
+      "expected": "passed"
     }
   ]
 }

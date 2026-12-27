@@ -31,6 +31,8 @@ export interface CursorLeg<Answer> {
 
 export interface CursorCall {
   reply: "accepted" | "refused" | "unclear";
+  /** The answer had a cursor. One with none is from an event type with no replay. */
+  replay: boolean;
   /** The events the call has delivered so far. */
   events(): Promise<SeenEvent[]> | SeenEvent[];
 }
@@ -39,12 +41,17 @@ export interface CursorCall {
 function refusal(code: number | null | undefined): CursorCall {
   return {
     reply: typeof code === "number" ? "refused" : "unclear",
+    replay: false,
     events: () => [],
   };
 }
 
+function accepted(cursor: unknown, events: CursorCall["events"]): CursorCall {
+  return { reply: "accepted", replay: typeof cursor === "string", events };
+}
+
 function answered(reply: RuleReply, events: CursorCall["events"]): CursorCall {
-  return reply.ok ? { reply: "accepted", events } : refusal(reply.code);
+  return reply.ok ? accepted(reply.result.cursor, events) : refusal(reply.code);
 }
 
 async function subscribeWith(
@@ -82,7 +89,7 @@ async function call(
   }
   const { stream, active } = await openStream(ctx, params);
   if (active) {
-    return { reply: "accepted", events: () => streamedEvents(stream) };
+    return accepted(active.params.cursor, () => streamedEvents(stream));
   }
   return refusal(stream.end?.kind === "error" ? stream.end.code : undefined);
 }
