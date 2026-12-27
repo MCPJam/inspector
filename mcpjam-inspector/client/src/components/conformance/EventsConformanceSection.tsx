@@ -691,14 +691,9 @@ function EventsSection({
                         <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-foreground">
-                            {check.title}
-                          </span>
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {check.id}
-                          </span>
-                        </div>
+                        <p className="font-medium text-foreground">
+                          {check.title}
+                        </p>
                         {isMissingInputCheck(check) ? (
                           <p className="text-muted-foreground">
                             <span className="font-medium text-foreground">

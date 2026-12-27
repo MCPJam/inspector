@@ -163,6 +163,13 @@ describe("Events run evidence", () => {
     await waitFor(() => expect(loadEventsCatalog).toHaveBeenLastCalledWith("Shop", undefined, "2026-07-28"));
   });
 
+  it("names a result by its title and leaves the check id out", async () => {
+    render(<EventsConformanceSection server={{ name: "Shop" } as ServerWithName} initialResult={result} />);
+    const results = await screen.findByTestId("conformance-events-results");
+    expect(results).toHaveTextContent("Delivery");
+    expect(results).not.toHaveTextContent("events-3");
+  });
+
   it("excludes optional setup only when other checks establish a verdict", () => {
     const other = scoreWithEvents(undefined, {
       ...result,
