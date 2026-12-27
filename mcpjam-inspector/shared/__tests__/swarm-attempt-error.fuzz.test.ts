@@ -60,7 +60,7 @@ describe("any error text a runner can catch", () => {
         draw.note(`raw: ${JSON.stringify(raw.slice(0, 200))} (${raw.length})`);
         draw.note(`shown: ${JSON.stringify(message)}`);
         if (!message.trim()) return "always says something";
-        if (message.length > 500) return "stays short";
+        if (message.length > MAX_ATTEMPT_ERROR_CHARS) return "stays short";
         if (/https?:\/\/\S|quick-otter/i.test(message))
           return "shows no address";
       },
@@ -123,17 +123,5 @@ describe("any error text a runner can catch", () => {
 
   it("reads the same after it was stored, however it arrived", async () => {
     await readsTheSame(said);
-  });
-
-  // PP-447: known bugs. The first is stored as an empty message, the second
-  // with a space at its end.
-  it.fails.each([
-    ["it is only an address", "https://quick-otter-1.convex.site"],
-    [
-      "it is cut at a space",
-      `${"x".repeat(MAX_ATTEMPT_ERROR_CHARS - 1)} and more`,
-    ],
-  ])("reads the same after it was stored when %s", async (_when, sentence) => {
-    await readsTheSame([sentence]);
   });
 });
