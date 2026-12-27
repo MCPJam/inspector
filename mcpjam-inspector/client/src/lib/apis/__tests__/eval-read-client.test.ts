@@ -4,7 +4,20 @@ import { checkProperty } from "@mcpjam/testing/property";
 const authFetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/session-token", () => ({ authFetch }));
 
-import { evalReadFetch, isRouteUnavailable } from "../eval-read-client";
+import { cancelEvalRun } from "../eval-cancel-api";
+import {
+  fetchEvalDescriptionExperiment,
+  listEvalDescriptionExperimentsForRun,
+  proposeEvalDescriptionRewrite,
+  startEvalDescriptionExperiment,
+} from "../eval-description-experiment-api";
+import { evalReadFetch } from "../eval-read-client";
+import { fetchEvalRunRouteFacts } from "../eval-route-facts-api";
+import { fetchEvalRunCompare } from "../eval-run-compare-api";
+import { fetchEvalRunDecisionSummary } from "../eval-run-decision-summary-api";
+import { fetchEvalRunIterationChains } from "../eval-run-iterations-api";
+import { fetchEvalRunServerFacts } from "../eval-server-facts-api";
+import { fetchEvalRunStageAnalytics } from "../eval-stage-analytics-api";
 
 beforeEach(() => authFetch.mockReset());
 
@@ -29,24 +42,84 @@ it("leaves the sign-in to authFetch and passes the rest through", async () => {
   );
 });
 
-it("tells a missing route from a missing run", async () => {
-  await checkProperty(
-    (draw) => {
-      const status = draw.pick([400, 401, 403, 404, 405, 429, 500, 501, 503]);
-      const code = draw.pick([
-        ...["NOT_FOUND", "FORBIDDEN", "INTERNAL_ERROR"],
-        ...["FEATURE_NOT_SUPPORTED", "NOT_IMPLEMENTED"],
-      ]);
-      const source = draw.pick(["envelope", "status", undefined] as const);
-      draw.note(`${status} ${code} ${source}`);
-      const neverShipped =
-        [405, 501].includes(status) ||
-        ["FEATURE_NOT_SUPPORTED", "NOT_IMPLEMENTED"].includes(code) ||
-        // A router with no such path answers a 404 without a code of its own.
-        (status === 404 && source === "status");
-      if (isRouteUnavailable(status, code, source) !== neverShipped)
-        return "only a route the server lacks is unavailable";
+const run = { projectId: "p", runId: "r" };
+const experiment = { projectId: "p", experimentId: "e" };
+const readers = {
+  cancel: () => cancelEvalRun(run),
+  compare: () => fetchEvalRunCompare(run),
+  "route facts": () => fetchEvalRunRouteFacts(run),
+  "server facts": () => fetchEvalRunServerFacts(run),
+  iterations: () => fetchEvalRunIterationChains(run),
+  "stage analytics": () => fetchEvalRunStageAnalytics(run),
+  "decision summary": () => fetchEvalRunDecisionSummary(run),
+  "propose rewrite": () =>
+    proposeEvalDescriptionRewrite({ ...run, toolName: "t" }),
+  "start experiment": () => startEvalDescriptionExperiment(experiment),
+  "one experiment": () => fetchEvalDescriptionExperiment(experiment),
+  "experiments of a run": () => listEvalDescriptionExperimentsForRun(run),
+};
+
+type Refusal = readonly [status: number, code?: string];
+const refusals: Record<string, readonly Refusal[]> = {
+  "missing run": [[404, "NOT_FOUND"]],
+  // A server that never shipped the route sends no code with its 404.
+  "missing route": [
+    [404],
+    [405],
+    [501],
+    [404, "FEATURE_NOT_SUPPORTED"],
+    [501, "NOT_IMPLEMENTED"],
+  ],
+  "other error": [
+    [400, "VALIDATION_ERROR"],
+    [403, "FORBIDDEN"],
+    [500, "INTERNAL_ERROR"],
+    [401],
+    [429],
+    [503],
+  ],
+};
+
+async function kindSaid(read: () => Promise<unknown>, [status, code]: Refusal) {
+  const body = code ? JSON.stringify({ code, message: "No." }) : "No.";
+  authFetch.mockImplementation(async () => new Response(body, { status }));
+  return read().then(
+    () => "an answer",
+    (error) => error.kind,
+  );
+}
+
+it("tells a missing route from a missing run, in every reader", async () => {
+  const { saw } = await checkProperty(
+    async (draw) => {
+      const [name, read] = draw.pick(Object.entries(readers));
+      const [meaning, ways] = draw.pick(Object.entries(refusals));
+      const refusal = draw.pick(ways);
+      // The known failure below.
+      if (name === "decision summary" && `${refusal}` === "404") draw.skip();
+      const said = await kindSaid(read, refusal);
+      draw.note(`${name}: ${meaning} (${refusal.join(" ")}) read as "${said}"`);
+      draw.saw(meaning);
+      if ((said === "notFound") !== (meaning === "missing run"))
+        return "only a missing run reads as not found";
+      if ((said === "routeUnavailable") !== (meaning === "missing route"))
+        return "only a missing route reads as not supported";
     },
     { everyCase: true, maxCases: 200 },
   );
+  expect(saw).toEqual({
+    "missing run": 11,
+    "missing route": 54,
+    "other error": 66,
+  });
 });
+
+// PP-447: a server that never shipped the route looks like a run that is gone.
+it.fails(
+  "reads a 404 without a code as a missing decision summary route",
+  async () => {
+    expect(await kindSaid(readers["decision summary"], [404])).toBe(
+      "routeUnavailable",
+    );
+  },
+);
