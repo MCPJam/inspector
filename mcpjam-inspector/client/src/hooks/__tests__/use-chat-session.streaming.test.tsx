@@ -1,10 +1,15 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { useState } from "react";
 import { createCompareBroadcast, type CompareBroadcastDelivery } from "@/components/ui-playground/compare-broadcast";
-import type { UIMessageChunk } from "ai";
+import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
+import { authFetch } from "@/lib/session-token";
+import { track } from "@/lib/analytics";
+import { useChatSession } from "../use-chat-session";
 import type { MultiModelCardSummary } from "@/components/chat-v2/model-compare-card-header";
 import { MultiModelPlaygroundCard } from "@/components/ui-playground/multi-model-playground-card";
+
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 vi.mock("@/hooks/use-playground-hidden-environment", () => ({
   usePlaygroundHiddenEnvironment: () => ({
@@ -41,6 +46,7 @@ const mockState = vi.hoisted(() => ({
   })),
   detectOllamaToolCapableModels: vi.fn(async () => []),
   idCounter: 0,
+  useHttp: false,
 }));
 
 const mcpJamModel = {
@@ -146,11 +152,13 @@ vi.mock("convex/react", async () =>
   useQuery: () => undefined,
 }));
 
-vi.mock("ai", async () => ({
-  ...(await vi.importActual<typeof import("ai")>("ai")),
-  generateId: () => nextSessionId(),
-  DefaultChatTransport: class {
-    async sendMessages() {
+vi.mock("ai", async () => {
+  const actual = await vi.importActual<typeof import("ai")>("ai");
+  class BufferedTransport extends actual.DefaultChatTransport<UIMessage> {
+    async sendMessages(
+      ...args: Parameters<ChatTransport<UIMessage>["sendMessages"]>
+    ) {
+      if (mockState.useHttp) return super.sendMessages(...args);
       const code =
         "# Excel upload\n\n```python\n" +
         "print('hello')\n".repeat(120) +
@@ -210,8 +218,13 @@ vi.mock("ai", async () => ({
     async reconnectToStream() {
       return null;
     }
-  },
-}));
+  }
+  return {
+    ...actual,
+    generateId: () => nextSessionId(),
+    DefaultChatTransport: BufferedTransport,
+  };
+});
 vi.mock("@/lib/guest-session", async () => ({
   ...(await vi.importActual("@/lib/guest-session")),
   getCachedGuestSession: () => null,
@@ -342,3 +355,78 @@ it("finishes three buffered streams without update-depth errors or lost text", a
     );
   }
 }, 20000);
+
+it.each([
+  ["completion", "finished", "none", undefined],
+  ["stream error", "failed", "stream", undefined],
+  ["HTTP refusal", "failed", "http", 503],
+  ["abort", "stopped", "aborted", undefined],
+  ["network failure", "failed", "network", undefined],
+  ["truncated stream", "failed", "disconnect", undefined],
+] as const)(
+  "pairs one local chat request with its SDK outcome on %s",
+  async (scenario, outcome, reason, status) => {
+    mockState.useHttp = true;
+    vi.mocked(authFetch).mockClear();
+    try {
+      vi.mocked(track).mockClear();
+      vi.mocked(authFetch).mockImplementationOnce(async () => {
+        if (scenario === "network failure")
+          throw new TypeError("private failure");
+        if (scenario === "HTTP refusal")
+          return new Response("private failure", { status });
+        const chunks: UIMessageChunk[] = [
+          { type: "start", messageId: "assistant" },
+          scenario === "stream error"
+            ? { type: "error", errorText: "private failure" }
+            : scenario === "abort"
+              ? { type: "abort" }
+              : { type: "finish", finishReason: "stop" },
+        ];
+        if (scenario === "truncated stream") chunks.pop();
+        return new Response(
+          chunks.map((part) => `data: ${JSON.stringify(part)}\n\n`).join(""),
+          {
+            headers: { "Content-Type": "text/event-stream" },
+          },
+        );
+      });
+      const { result } = renderHook(() =>
+        useChatSession({ selectedServers: [] }),
+      );
+      await waitFor(() =>
+        expect(result.current.isSessionBootstrapComplete).toBe(true),
+      );
+      await act(async () => {
+        expect(
+          await result.current.sendMessage({ text: "private prompt" }),
+        ).toBe(true);
+      });
+      expect(authFetch).toHaveBeenCalledWith(
+        "/api/mcp/chat-v2",
+        expect.objectContaining({ method: "POST" }),
+      );
+      await waitFor(() =>
+        expect(
+          vi
+            .mocked(track)
+            .mock.calls.filter(([event]) => event.startsWith("chat_request_")),
+        ).toEqual([
+          ["chat_request_started", { location: "chat_tab" }],
+          [
+            "chat_request_outcome",
+            {
+              location: "chat_tab",
+              outcome,
+              reason,
+              duration_ms: expect.any(Number),
+              ...(status ? { http_status: status } : {}),
+            },
+          ],
+        ]),
+      );
+    } finally {
+      mockState.useHttp = false;
+    }
+  },
+);

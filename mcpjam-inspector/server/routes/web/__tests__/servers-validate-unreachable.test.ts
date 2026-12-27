@@ -132,6 +132,22 @@ describe("hosted /api/web/servers/validate — unreachable target", () => {
     expect(body.code).toBe("SERVER_UNREACHABLE");
   });
 
+  it("preserves a failed list operation without sending its error text in diagnostics", async () => {
+    getToolsForAiSdkMock.mockRejectedValue(
+      Object.assign(new SyntaxError("secret.invalid"), { statusCode: 415 }),
+    );
+    const res = await postValidate();
+    expect(await res.json()).toMatchObject({
+      normalized: {
+        connectFailure: {
+          step: "list_tools",
+          errorType: "syntax_error",
+          upstreamStatus: 415,
+        },
+      },
+    });
+  });
+
   it("leaves an MCPJam-side failure on its 5xx so it still pages us", async () => {
     // No MCP server named in the message — the shape of our own outbound hops
     // (a bare `fetch failed` from the Convex deployment). It must NOT be

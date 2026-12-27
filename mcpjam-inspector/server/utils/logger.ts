@@ -12,6 +12,7 @@ import type {
 import { HOSTED_MODE } from "../config.js";
 import { isOriginCaptureHandled } from "./error-capture-stamp.js";
 import { sentryIdentityMetadata } from "./sentry-request-identity.js";
+import { legacyLogContext } from "./legacy-log-context.js";
 import { withConsoleIds } from "./console-log-ids.js";
 import { inspect } from "node:util";
 import {
@@ -182,7 +183,7 @@ function ingestToAxiom(
   if (!axiom) return;
   const row = buildLegacyLogRow(
     message,
-    { ...context, level, environment: environment(), ...deployment() },
+    { ...context, ...legacyLogContext.getStore(), level, environment: environment(), ...deployment() },
     error,
   );
   if (level !== "debug" || row.event !== "log.unknown") axiom.ingest(dataset(), [row]);

@@ -2201,6 +2201,7 @@ describe("useServerState OAuth callback failures", () => {
     await waitFor(() => {
       expect(dispatch).toHaveBeenCalledWith({
         type: "CONNECT_FAILURE",
+        failureStep: "sign_in",
         name: "demo-server",
         error: "access_denied: User denied access",
         normalized: expect.objectContaining({ slug: expect.any(String) }),
@@ -2251,6 +2252,7 @@ describe("useServerState OAuth callback failures", () => {
     await waitFor(() => {
       expect(dispatch).toHaveBeenCalledWith({
         type: "CONNECT_FAILURE",
+        failureStep: "sign_in",
         name: "demo-server",
         error: "Token exchange failed",
         normalized: expect.objectContaining({ slug: expect.any(String) }),
@@ -4201,6 +4203,7 @@ describe("useServerState OAuth callback failures", () => {
     expect(initiateOAuthMock).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledWith({
       type: "CONNECT_FAILURE",
+      failureStep: "sign_in",
       name: "demo-server",
       error: "cleanup failed",
       normalized: expect.objectContaining({ slug: expect.any(String) }),

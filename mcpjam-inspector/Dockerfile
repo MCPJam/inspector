@@ -184,7 +184,7 @@ COPY mcpjam-inspector/.env.production ./mcpjam-inspector/
 # MCPJAM_BUILD_SURFACE is the Sentry `dist` this bundle reports and uploads
 # under. Without it this bundle's events resolve against the npm or desktop
 # artifacts, which share the same bare `release`. Railway keeps the `web`
-# default; docker-release.yml passes `local` so the Docker Hub image uses its
+# default; docker-release.yml passes `docker` so the Docker Hub image uses its
 # own source maps instead of the hosted app's. See
 # SENTRY_BUILD_SURFACES in shared/sentry-config.ts.
 ARG MCPJAM_BUILD_SURFACE=web

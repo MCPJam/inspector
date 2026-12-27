@@ -5,6 +5,7 @@ import {
   type UIMessage,
   type UIMessageChunk,
 } from "ai";
+import type { startChatRequest } from "./request-outcomes";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import {
   probeSerializedSize,
@@ -59,6 +60,7 @@ function isDaemonPageTool(name: string): boolean {
  */
 export function withWebMcpTraffic(
   transport: ChatTransport<UIMessage>,
+  startRequest?: typeof startChatRequest,
 ): ChatTransport<UIMessage> {
   const calls = new Map<
     string,
@@ -69,10 +71,24 @@ export function withWebMcpTraffic(
     calls.set(id, { name });
     if (calls.size > 1000) calls.delete(calls.keys().next().value!);
   }
-  function observe(stream: ReadableStream<UIMessageChunk>) {
-    return stream.pipeThrough(
-      new TransformStream<UIMessageChunk, UIMessageChunk>({
+  function observe(
+    stream: ReadableStream<UIMessageChunk>,
+    finish?: ReturnType<typeof startChatRequest>,
+    signal?: AbortSignal,
+  ) {
+    let aborted = false;
+    let failed = false;
+    let finished = false;
+    let finishReason: string | undefined;
+    const observer = new TransformStream<UIMessageChunk, UIMessageChunk>(
+      {
         transform(chunk, controller) {
+          if (chunk.type === "abort") aborted = true;
+          if (chunk.type === "error") failed = true;
+          if (chunk.type === "finish") {
+            finished = true;
+            finishReason = chunk.finishReason;
+          }
           if (
             chunk.type === "tool-input-start" ||
             chunk.type === "tool-input-available" ||
@@ -125,8 +141,23 @@ export function withWebMcpTraffic(
           }
           controller.enqueue(chunk);
         },
-      }),
+      },
     );
+    // Observe the existing pipe. It propagates cancellation and errors to
+    // both streams, even when the consumer stops before a finish chunk.
+    const settle = (disconnected: boolean) =>
+      finish?.({
+        isAbort: aborted || signal?.aborted === true,
+        isDisconnect: (disconnected || !finished) && !failed,
+        isError: failed,
+        streamed: true,
+        finishReason,
+      });
+    void stream.pipeTo(observer.writable).then(
+      () => settle(false),
+      () => settle(true),
+    );
+    return observer.readable;
   }
   return {
     async sendMessages(options) {
@@ -136,7 +167,31 @@ export function withWebMcpTraffic(
           if (isToolUIPart(part)) remember(part.toolCallId, getToolName(part));
         }
       }
-      return observe(await transport.sendMessages(options));
+      const finish = startRequest?.();
+      try {
+        return observe(
+          await transport.sendMessages(options),
+          finish,
+          options.abortSignal,
+        );
+      } catch (error) {
+        // Avoid invoking application-defined accessors on a rejected request.
+        const status = error instanceof Error
+          ? Object.getOwnPropertyDescriptor(error, "statusCode")?.value
+          : undefined;
+        finish?.(
+          {
+            isAbort: options.abortSignal?.aborted === true ||
+              (error instanceof DOMException && error.name === "AbortError") ||
+              (error instanceof Error &&
+                Object.getOwnPropertyDescriptor(error, "name")?.value === "AbortError"),
+            isError: true,
+            isDisconnect: false,
+          },
+          typeof status === "number" ? status : undefined,
+        );
+        throw error;
+      }
     },
     async reconnectToStream(options) {
       const stream = await transport.reconnectToStream(options);

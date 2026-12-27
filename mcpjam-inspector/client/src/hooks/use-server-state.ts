@@ -1129,6 +1129,7 @@ export function useServerState({
       if (pendingServerName && !keepsConnection) {
         dispatch({
           type: "CONNECT_FAILURE",
+          failureStep: "sign_in",
           name: pendingServerName,
           error: errorMessage,
           normalized: resolveConnectFailureNormalized(undefined, errorMessage),
@@ -4178,6 +4179,7 @@ export function useServerState({
       if (reason === "back" && HOSTED_MODE) return;
       dispatch({
         type: "CONNECT_FAILURE",
+        failureStep: "sign_in",
         name: serverName,
         error:
           reason === "back"
@@ -4383,6 +4385,7 @@ export function useServerState({
             : "Could not save the hosted server before connecting. Please try again.";
         dispatch({
           type: "CONNECT_FAILURE",
+          failureStep: "setup",
           name: formData.name,
           error: errorMessage,
           normalized: resolveConnectFailureNormalized(syncErr, errorMessage),
@@ -4694,6 +4697,7 @@ export function useServerState({
             autoOAuthEscalation.markFailed(escalationIdentity);
             dispatch({
               type: "CONNECT_FAILURE",
+              failureStep: "sign_in",
               name: formData.name,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(error, errorMessage),
@@ -4793,6 +4797,7 @@ export function useServerState({
             oauthResult.error || "OAuth initialization failed";
           dispatch({
             type: "CONNECT_FAILURE",
+            failureStep: "sign_in",
             name: formData.name,
             error: oauthErrorMessage,
             normalized: resolveConnectFailureNormalized(
@@ -6093,6 +6098,7 @@ export function useServerState({
         if (!options?.connectionIntent)
           dispatch({
             type: "CONNECT_FAILURE",
+            failureStep: "setup",
             name: serverName,
             error: errorMessage,
             normalized: resolveConnectFailureNormalized(
@@ -6185,6 +6191,7 @@ export function useServerState({
           if (!options?.connectionIntent)
             dispatch({
               type: "CONNECT_FAILURE",
+              failureStep: "sign_in",
               name: serverName,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(
@@ -6302,6 +6309,7 @@ export function useServerState({
           if (!options?.connectionIntent)
             dispatch({
               type: "CONNECT_FAILURE",
+              failureStep: "sign_in",
               name: serverName,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(error, errorMessage),
@@ -6349,6 +6357,7 @@ export function useServerState({
           if (!options?.connectionIntent)
             dispatch({
               type: "CONNECT_FAILURE",
+              failureStep: "sign_in",
               name: serverName,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(error, errorMessage),
@@ -6377,6 +6386,7 @@ export function useServerState({
           if (!options?.connectionIntent)
             dispatch({
               type: "CONNECT_FAILURE",
+              failureStep: "sign_in",
               name: serverName,
               error: errorMessage,
               normalized: resolveConnectFailureNormalized(
@@ -6704,6 +6714,7 @@ export function useServerState({
           if (!options?.connectionIntent)
             dispatch({
               type: "CONNECT_FAILURE",
+              failureStep: "sign_in",
               name: serverName,
               error: authResult.error,
               // Carry the orchestrator's typed block through. The reducer
@@ -6732,6 +6743,7 @@ export function useServerState({
           if (!options?.connectionIntent)
             dispatch({
               type: "CONNECT_FAILURE",
+              failureStep: "sign_in",
               name: serverName,
               error: authResult.error,
               normalized: resolveConnectFailureNormalized(
@@ -6783,6 +6795,7 @@ export function useServerState({
             if (!options?.connectionIntent)
               dispatch({
                 type: "CONNECT_FAILURE",
+                failureStep: "sign_in",
                 name: serverName,
                 error: signedIn.error,
                 normalized: signedIn.normalized,

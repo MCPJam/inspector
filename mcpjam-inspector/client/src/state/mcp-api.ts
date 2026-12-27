@@ -179,7 +179,9 @@ async function safeValidateHostedServer(
     // populated from the existing normalizer; the rich block flows to
     // the ErrorCard via `lastNormalizedError` on the server reducer.
     const normalized =
-      error instanceof WebApiError ? error.normalized : undefined;
+      error instanceof WebApiError && error.normalized
+        ? { ...error.normalized, inspectorStatus: error.status }
+        : undefined;
     // Thread the tagged-401 escalation flag through so the hosted connect
     // path can detect "needs interactive OAuth" structurally, matching the
     // local envelope's top-level `oauthRequired`.
@@ -310,6 +312,9 @@ async function localConnectionAttempt(
       setStatus(response.status);
       const result = await response.json();
       if (!response.ok) {
+        if (result.normalized && typeof result.normalized === "object") {
+          result.normalized.inspectorStatus = response.status;
+        }
         const error = new WebApiError(
           response.status,
           result.code ?? null,

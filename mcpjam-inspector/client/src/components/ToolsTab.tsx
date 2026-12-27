@@ -97,6 +97,7 @@ import type { MCPServerConfig, TaskMode } from "@mcpjam/sdk/browser";
 import { isNormalizedError } from "@mcpjam/sdk/browser";
 import { WebApiError } from "@/lib/apis/web/base";
 import { track } from "@/lib/analytics";
+import { startToolRequest } from "@/lib/request-outcomes";
 import { useQuery } from "convex/react";
 import { stripConvexReservedKeys } from "@/lib/convex-args";
 import { useToolQualityEnabled } from "@/hooks/useToolQualityEnabled";
@@ -1326,6 +1327,7 @@ export function ToolsTab({
     setStructuredContentValid(undefined);
     setResponseDurationMs(null);
 
+    let finishRequest: ReturnType<typeof startToolRequest> | undefined;
     try {
       const params = buildParameters();
       setLastToolName(selectedTool);
@@ -1354,6 +1356,7 @@ export function ToolsTab({
         ? { ttl: taskTtl > 0 ? taskTtl : undefined }
         : undefined;
 
+      finishRequest = startToolRequest();
       const response = await executeToolApi(
         serverName,
         selectedTool,
@@ -1361,6 +1364,7 @@ export function ToolsTab({
         taskOptions,
         allowTaskResult,
       );
+      finishRequest(response);
       handleExecutionResponse(response, selectedTool, scopeAtCall, {
         kind: "tool",
         surface: "tools",
@@ -1371,6 +1375,7 @@ export function ToolsTab({
         ...(allowTaskResult !== undefined ? { allowTaskResult } : {}),
       }, { executionGeneration, executionContext });
     } catch (err) {
+      finishRequest?.();
       const message = err instanceof Error ? err.message : "Unknown error";
       logger.error("Tool execution network error", {
         toolName: selectedTool,

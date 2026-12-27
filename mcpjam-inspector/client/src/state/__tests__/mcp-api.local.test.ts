@@ -164,7 +164,11 @@ describe("mcp-api local-mode resolver-only path", () => {
     window.electronAPI = { diagnostics: { record } } as any;
     authFetchMock.mockResolvedValue(
       new Response(
-        JSON.stringify({ success: false, error: "private-details" }),
+        JSON.stringify({
+          success: false,
+          error: "private-details",
+          normalized: { slug: "auth/http_403", rawCode: 403 },
+        }),
         { status: 403 },
       ),
     );
@@ -175,6 +179,11 @@ describe("mcp-api local-mode resolver-only path", () => {
         { projectId: "private-project" },
       );
       expect(result.success).toBe(false);
+      expect(result.normalized).toEqual({
+        slug: "auth/http_403",
+        rawCode: 403,
+        inspectorStatus: 403,
+      });
       expect(record).toHaveBeenLastCalledWith(
         expect.objectContaining({
           kind: "connect",

@@ -86,7 +86,8 @@ test("the walk finds exactly the source files git tracks or would add", { skip: 
         existsSync(join(ROOT, file)) &&
         !/(?:__tests__|\.test\.|\.generated\.|\/tests\/|\.bundled\.)/.test(file),
     );
-  assert.deepEqual(sourceFiles(ROOT, true), listed);
+  // git lists untracked paths before tracked paths, even when they sort later.
+  assert.deepEqual(sourceFiles(ROOT, true), listed.sort());
 });
 
 test("the SDK catalog is the same with and without the Inspector server and client", () => {
@@ -99,6 +100,38 @@ test("the SDK catalog is the same with and without the Inspector server and clie
     const catalog = JSON.parse(text);
     for (const file of Array.isArray(catalog) ? catalog : catalog.files)
       assert.ok(!file.includes("\\") && !file.startsWith("/"), `not a relative POSIX path: ${file}`);
+  }
+});
+
+test("only query callsites, reporters and static server template fragments enter their catalogs", () => {
+  const root = fixture();
+  try {
+    edit(root, "mcpjam-inspector/client/src/example.ts", [
+      'useQuery("users:read" as Query);',
+      'makeFunctionReference<"query">("admin/jobs:list");',
+      'makeFunctionReference<"mutation">("jobs:delete");',
+      'useQuery("jobs:" + operation);',
+      'reportCaught(error, { source: "job_watch" });',
+      'reportPossiblyOurFailure(error, { source: "job_execute" });',
+      'reportPossiblyOurFailure(error, { source: dynamicSource });',
+      'reportCaught(error, { source: `job_${name}` });',
+      'const unrelated = { source: "ignore", name: "jobs:find" };',
+    ].join("\n"));
+    edit(root, "mcpjam-inspector/client/src/test/example.ts", 'useQuery("fixtures:read");');
+    edit(root, "mcpjam-inspector/server/example.ts", [
+      'logger.warn(`Failed to launch ${name} after ${elapsed}ms`);',
+      'logger.debug(`Debug message for ${name}`);',
+      'logger.warn(`[${name}]`);',
+    ].join("\n"));
+    const outputs = buildTelemetryCatalogs({ root });
+    const browser = JSON.parse(outputs[OUTPUTS.browser]);
+    assert.deepEqual(browser.convexQueries, ["admin/jobs:list", "users:read"]);
+    assert.deepEqual(browser.reporterSources, ["job_execute", "job_watch"]);
+    assert.deepEqual(inspector(outputs).logTemplates, [["Failed to launch ", " after ", "ms"]]);
+    assert.equal(browser.logTemplates, undefined);
+    assert.equal(inspector(outputs).convexQueries, undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

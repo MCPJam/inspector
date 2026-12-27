@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import posthog from "posthog-js";
-import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import { WebApiError } from "@/lib/apis/web/base";
+import { describeError, type MCPServerConfig } from "@mcpjam/sdk/browser";
 
 const validateHostedServerMock = vi.fn();
 
@@ -54,6 +55,24 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
     expect(result).toEqual({
       success: false,
       error: "Hosted server metadata is still syncing. Please retry.",
+    });
+  });
+
+  it("keeps the Inspector status alongside the upstream failure", async () => {
+    const normalized = describeError(new Error("HTTP 401 Unauthorized"));
+    validateHostedServerMock.mockRejectedValueOnce(
+      new WebApiError(
+        424,
+        "SERVER_UNREACHABLE",
+        "Connection failed",
+        normalized,
+      ),
+    );
+    expect(
+      await testConnection({ url: "https://example.test" }, "server-1"),
+    ).toMatchObject({
+      success: false,
+      normalized: { ...normalized, inspectorStatus: 424 },
     });
   });
 

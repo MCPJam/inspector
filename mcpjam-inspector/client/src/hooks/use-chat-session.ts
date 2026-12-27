@@ -48,6 +48,7 @@ import {
 } from "@/lib/chat-auth-recovery";
 import { hydrateTurnRequestPayloads } from "@/components/evals/turn-trace-spans";
 import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
+import { startChatRequest } from "@/lib/request-outcomes";
 import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
@@ -4844,6 +4845,7 @@ export function useChatSession(
           () => latestTransportRef.current,
           () => orgPolicySendRef.current,
         ),
+        startChatRequest,
       ),
     [],
   );

@@ -108,6 +108,35 @@ describe("logger", () => {
         logger = mod.logger;
       });
 
+      it("keeps each concurrent request's registered route, never its arguments", async () => {
+        const { Hono } = await import("hono");
+        const { requestLogContextMiddleware } = await import("../../middleware/request-log-context.js");
+        const app = new Hono();
+        app.use("*", requestLogContextMiddleware);
+        app.get("/api/apps/files/file/:fileId", async (c) => {
+          await Promise.resolve();
+          logger.warn("Failed to list tools for server PRIVATE", {
+            route: c.req.path, method: "DELETE", requestId: "PRIVATE",
+          });
+          return c.text("ok");
+        });
+        const replies = await Promise.all(["PRIVATE_A", "PRIVATE_B"].map((id) =>
+          app.request("/api/apps/files/file/" + id),
+        ));
+        const rows = mockIngest.mock.calls.flatMap(([, rows]) => rows)
+          .filter((row) => row.message === "Failed to list tools for server {}");
+        expect(rows).toHaveLength(2);
+        expect(new Set(rows.map((row) => row.requestId))).toEqual(
+          new Set(replies.map((reply) => reply.headers.get("x-request-id"))),
+        );
+        for (const row of rows) {
+          expect(row).toMatchObject({ method: "GET", route: "/api/apps/files/file/:fileId" });
+          expect(JSON.stringify(row)).not.toContain("PRIVATE");
+        }
+        logger.warn("background");
+        expect(mockIngest.mock.calls.at(-1)?.[1][0].route).toBe("unknown_route");
+      });
+
       it("ingests error logs to Axiom with error details", () => {
         const error = new Error("something broke");
         logger.error("fail", error, { requestId: "abc" });

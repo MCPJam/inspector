@@ -242,6 +242,7 @@ export type AppAction =
     }
   | {
       type: "CONNECT_FAILURE";
+      failureStep?: "sign_in" | "setup";
       name: string;
       error: string;
       /**
