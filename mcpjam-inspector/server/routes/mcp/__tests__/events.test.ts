@@ -997,12 +997,14 @@ describe("local events routes", () => {
     const poll = await call("POST", "/poll", {
       serverId: SERVER_ID,
       name: "build.failed",
-      arguments: {},
+      arguments: { branch: "undeclared" },
       cursor: null,
     });
     expect(poll.status).toBe(400);
     expect(poll.body.code).toBe("EVENTS_UNDECLARED");
-    // Neither reached the wire.
-    expect(fixture.received.slice(before).filter((row) => row.method.startsWith("events/"))).toEqual([]);
+    // Neither reached the wire. A poll an earlier test left on its way still can.
+    expect(fixture.received.slice(before).filter((row) =>
+      row.method === "events/list" || JSON.stringify(row).includes("undeclared"),
+    )).toEqual([]);
   });
 });
