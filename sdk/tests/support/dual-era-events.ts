@@ -165,8 +165,9 @@ export class FixtureEvents {
     return this.head;
   }
 
-  cursorAt(position: number): string {
-    return `fx:${position}`;
+  /** The cursor for a position, or null when the event type has no replay. */
+  cursorAt(position: number): string | null {
+    return this.switches.eventsReplay === "none" ? null : `fx:${position}`;
   }
 
   /** Note a request, and publish test events while requests keep coming. */
@@ -244,14 +245,16 @@ export class FixtureEvents {
    * and says so with `truncated`. One it never issued is invalid.
    */
   startFor(cursor: string | null | undefined, maxAgeMs?: number): FixtureStart {
-    if (cursor == null) return { from: this.head, truncated: false };
+    const { eventsReplay } = this.switches;
+    if (cursor == null || eventsReplay === "none") {
+      return { from: this.head, truncated: false };
+    }
     const match = /^fx:(\d+)$/.exec(cursor);
     const asked = match ? Number(match[1]) : Number.NaN;
     if (!Number.isSafeInteger(asked) || asked > this.head) {
       failFixtureRequest(FIXTURE_ERROR_CODES.InvalidParams, "InvalidParams");
     }
     const oldestKept = this.head - this.log.length;
-    const { eventsReplay } = this.switches;
     let from = Math.max(
       asked,
       oldestKept,
