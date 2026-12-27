@@ -159,6 +159,21 @@ export function buildCaseSavePayload(
 
 export type CaseSavePayload = ReturnType<typeof buildCaseSavePayload>;
 
+/** Preview the case Start will save, without writing it before confirmation. */
+export function caseForRunReview(
+  saved: EvalCase,
+  form: CaseSaveForm | null | undefined,
+  isNegativeTest: boolean,
+): EvalCase {
+  if (!form) return saved;
+  return {
+    ...saved,
+    ...buildCaseSavePayload(form, { isNegativeTest }),
+    accounts: form.accounts ?? saved.accounts,
+    judgeConfigOverride: form.judgeConfigOverride,
+  };
+}
+
 /**
  * What `updateTestCase` takes for a saved case. The backend keeps a field it
  * is not sent, so each override the form cleared goes as `null`, and a cleared

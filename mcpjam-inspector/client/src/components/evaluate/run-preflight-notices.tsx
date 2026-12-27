@@ -7,17 +7,51 @@ import { getProviderDisplayName } from "@/lib/provider-registry";
 import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import { AccountPreflightNotices } from "./suite-run-account-preflight";
 import { PreflightNotice } from "./preflight-notice";
-import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
+import {
+  ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
+  ORG_PROVIDER_SETUP_REQUIRED,
+} from "./suite-run-preflight-org-keys";
 import type { RunPreflightState } from "./suite-run-preflight";
+
+const JUDGE_INPUT_LABEL = {
+  prompt: "the prompt",
+  request: "the request",
+  outcome: "the expected outcome",
+  negative: "the expectation that no tool is called",
+  toolCall: "a required tool call",
+  criteria: "the suite’s rubric criteria",
+  customJudges: "a judge under “Judges you write”",
+  rubricQuestions: "a question under “Decision questions”",
+  instructions: "the suite’s grading instructions",
+} satisfies Record<
+  NonNullable<RunPreflightState["judgeRequirement"]>["input"],
+  string
+>;
+
+function judgeRequirementCopy(
+  requirement: NonNullable<RunPreflightState["judgeRequirement"]>,
+) {
+  if (requirement.skipsCaseGrading) {
+    return `“${requirement.caseTitle}” skips grading, but the suite still needs an organization judge model for ${JUDGE_INPUT_LABEL[requirement.input]}.`;
+  }
+  return `“${requirement.caseTitle}” needs an organization judge model to grade ${JUDGE_INPUT_LABEL[requirement.input]}.`;
+}
 
 export function OrgProviderSetupNotice({
   preflight,
   disabled,
+  configLocked,
 }: {
   preflight: RunPreflightState;
   disabled: boolean;
+  configLocked: boolean;
 }) {
   const manageModels = preflight.manageModels;
+  const requirement = preflight.orgConfigProblems?.includes(
+    ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
+  )
+    ? preflight.judgeRequirement
+    : undefined;
   return (
     <PreflightNotice
       tone="error"
@@ -38,6 +72,16 @@ export function OrgProviderSetupNotice({
         <p className="font-semibold">{ORG_PROVIDER_SETUP_REQUIRED}</p>
       ) : (
         <p>This suite needs an organization AI provider. Ask an organization admin to add one.</p>
+      )}
+      {requirement && (
+        <>
+          <p>{judgeRequirementCopy(requirement)}</p>
+          <p>
+            {configLocked
+              ? CI_OWNED_REASON_COPY
+              : "After a provider is added, choose a judge model in suite settings."}
+          </p>
+        </>
       )}
     </PreflightNotice>
   );
@@ -106,6 +150,10 @@ export function RunPreflightNotices({
       {orgConfigProblems.length > 0 && (
         <div className="space-y-2" data-testid="preflight-org-key-problems">
           {orgConfigProblems.map((message) => {
+            const requirement =
+              message === CHOOSE_ORG_JUDGE_MODEL
+                ? preflight.judgeRequirement
+                : undefined;
             const action =
               message === CHOOSE_ORG_JUDGE_MODEL
                 ? chooseJudge
@@ -117,10 +165,15 @@ export function RunPreflightNotices({
                 action={action}
               >
                 <p>
-                  {message === CHOOSE_ORG_JUDGE_MODEL && !action && !configLocked
+                  {requirement
+                    ? judgeRequirementCopy(requirement)
+                    : message === CHOOSE_ORG_JUDGE_MODEL && !action && !configLocked
                     ? "Choose an organization judge model in suite settings."
                     : message}
                 </p>
+                {requirement && !action && !configLocked && (
+                  <p>Choose an organization judge model in suite settings.</p>
+                )}
                 {message === CHOOSE_ORG_JUDGE_MODEL && configLocked && (
                   <p>{CI_OWNED_REASON_COPY}</p>
                 )}

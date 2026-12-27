@@ -153,9 +153,10 @@ export function useCaseStepsDraft({
             draft,
             suite,
             capabilities?.judges?.goalCompletion.policy,
+            dirty ? undefined : (testCase ?? undefined),
           )
         : null,
-    [draft, suite, capabilities],
+    [draft, suite, capabilities, dirty, testCase],
   );
 
   const stepsBlockReason = draft ? getStepsBlockReason(draft.steps) : null;
@@ -272,6 +273,7 @@ export function useCaseStepsDraft({
     saving,
     isSaveInFlight: () => inFlight.current,
     assertionBlockReason,
+    isNegativeTest,
     invalidField,
     setInvalidField,
   };

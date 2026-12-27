@@ -430,9 +430,24 @@ describe("a frozen run in the runner", () => {
     it("does not pass an unchecked call", async () => {
       expect((await trial([])).result).toBe("failed");
     });
-    it("preserves legacy render defaults", async () => {
-      expect((await trial([clean], false, false)).result).toBe("failed");
+    it("uses the required check instead of an implicit render outside benchmarks", async () => {
+      const finish = await trial([clean], false, false);
+      expect(finish.result).toBe("passed");
+      expect(finish.metadata.predicates).toMatchObject([
+        { predicate: { type: "noToolErrors" } },
+      ]);
     });
+    it.each([false, true])(
+      "keeps the render default outside benchmarks (advisory: %s)",
+      async (advisory) => {
+        const checks = advisory ? [{ ...clean, role: "advisory" }] : [];
+        const finish = await trial(checks, false, false);
+        expect(finish.result).toBe("failed");
+        expect(finish.metadata.predicates).toContainEqual(
+          expect.objectContaining({ predicate: { type: "widgetRendered" } }),
+        );
+      },
+    );
   });
 
   it("replays the recorded calls with their approvals and spends no model tokens", async () => {

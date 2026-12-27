@@ -188,7 +188,7 @@ describe("the first-run form", () => {
     ).toHaveAccessibleDescription("The message the user could send the agent.");
     expect(
       screen.getByLabelText("Expected outcome"),
-    ).toHaveAccessibleDescription("Describe what success looks like. An AI judge checks whether this goal was met.");
+    ).toHaveAccessibleDescription("Describe what this case should accomplish.");
     expect(screen.getByText("Assertions or actions")).toBeInTheDocument();
     expect(screen.getByText("Expected outcome")).toHaveClass(
       "text-card-foreground",
@@ -485,7 +485,7 @@ describe("the spine", () => {
     const onJudgeConfigOverrideChange = vi.fn();
     const props = {
       onJudgeConfigOverrideChange,
-      suiteJudgeConfig: { goalCompletion: { enabled: true } },
+      suiteJudgeConfig: { goalCompletion: { enabled: true, autoRun: true } },
     };
     const { rerender } = render(<StatefulSpine {...props} />);
     const section = screen.getByTestId("spine-expected-outcome-section");
@@ -493,6 +493,9 @@ describe("the spine", () => {
       name: "Skip the judge for this case",
     });
     expect(toggle).not.toBeChecked();
+    expect(screen.getByLabelText("Expected outcome")).toHaveAccessibleDescription(
+      "Describe what success looks like. An AI judge checks whether this goal was met.",
+    );
     expect(
       screen.getByLabelText("Expected outcome").compareDocumentPosition(toggle) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -512,6 +515,9 @@ describe("the spine", () => {
       />,
     );
     expect(toggle).toBeChecked();
+    expect(screen.getByLabelText("Expected outcome")).toHaveAccessibleDescription(
+      "Describe what this case should accomplish.",
+    );
     await user.click(toggle);
     expect(onJudgeConfigOverrideChange).toHaveBeenLastCalledWith(undefined);
   });

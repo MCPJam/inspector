@@ -123,7 +123,10 @@ export type CaseSpineProps = {
   onRetryTools?: () => void;
   suiteServers?: string[];
   projectServers?: RemoteServer[];
+  /** The negative flag Run Setup grades by; also seeds the tools question. */
   isNegativeTest?: boolean;
+  /** The saved case's stored request, which Run Setup grades. */
+  query?: string;
   toolsChoice?: ToolsChoice;
   onToolsChoiceChange?: (next: ToolsChoice) => void;
   stashedTools?: SimpleCaseTool[];
@@ -184,6 +187,7 @@ export function CaseSpine({
   suiteServers = [],
   projectServers,
   isNegativeTest,
+  query,
   toolsChoice: controlledToolsChoice,
   onToolsChoiceChange,
   stashedTools: controlledStashedTools,
@@ -321,6 +325,8 @@ export function CaseSpine({
         suppressedSuiteStandardCheckIds,
         snapshotPredicates,
         expectedOutput,
+        query,
+        isNegativeTest,
         judgeConfigOverride,
         suiteJudgeConfig,
         outcomePolicy,
@@ -339,6 +345,8 @@ export function CaseSpine({
       suppressedSuiteStandardCheckIds,
       snapshotPredicates,
       expectedOutput,
+      query,
+      isNegativeTest,
       judgeConfigOverride,
       capabilities?.judges?.goalCompletion.policy,
       suiteJudgeConfig,
@@ -1158,8 +1166,9 @@ export function CaseSpine({
               id="spine-expected-outcome-help"
               className="text-sm leading-5 text-secondary-foreground dark:text-muted-foreground"
             >
-              Describe what success looks like. An AI judge checks
-              whether this goal was met.
+              {card.judge.judge?.runsForCase
+                ? "Describe what success looks like. An AI judge checks whether this goal was met."
+                : "Describe what this case should accomplish."}
             </p>
             <Textarea
               id="spine-expected-outcome"

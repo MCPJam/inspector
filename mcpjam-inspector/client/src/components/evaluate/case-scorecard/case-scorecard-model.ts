@@ -91,6 +91,7 @@ import {
   type PredicateKind,
 } from "@/shared/predicate-kinds";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
+import { caseJudgeInput } from "@/lib/evals/case-judge-input";
 import {
   LIBRARY_OPT_IN_KINDS,
   ROLE_LEGEND,
@@ -282,6 +283,15 @@ export type RubricSource =
 /** The cap the backend applies when a case has no rubric at all. */
 export const OBJECTIVE_MODE_SCORE_CAP = 0.85;
 
+export function inactiveJudgeReason(judge: JudgeFacts): string | undefined {
+  if (judge.runsForCase) return undefined;
+  if (judge.suiteMode === "off") return "Judge is off for this suite.";
+  if (judge.suiteMode === "unknown")
+    return "Open suite settings to check whether the judge is enabled.";
+  if (judge.skippedForCase) return "Judge is skipped for this case.";
+  return "No AI grading. Add an expected outcome to grade this case.";
+}
+
 export const RUBRIC_SOURCE_HINT: Record<RubricSource, string> = {
   expected_output:
     "The judge uses the expected outcome and any suite criteria.",
@@ -391,6 +401,13 @@ export type CaseScorecardInput = {
    */
   snapshotPredicates?: Predicate[];
   expectedOutput?: string;
+  /**
+   * The saved case's stored request and negative flag. Run Setup grades a
+   * saved case by these, so the judge row reads them too; a draft's save
+   * re-derives both from its steps.
+   */
+  query?: string;
+  isNegativeTest?: boolean;
   judgeConfigOverride?: EvalJudgeConfigOverride;
   suiteJudgeConfig?: EvalJudgeConfig;
   outcomePolicy?: boolean;
@@ -662,14 +679,7 @@ export function deriveRubricSource(input: {
   return "objective";
 }
 
-export function judgeFacts(input: {
-  expectedOutput?: string;
-  judgeConfigOverride?: EvalJudgeConfigOverride;
-  suiteJudgeConfig?: EvalJudgeConfig;
-  judgePolicy?: GoalJudgePolicy;
-  suiteJudgeRubric?: EvalJudgeRubric;
-  route: RouteState;
-}): JudgeFacts {
+function judgeFacts(input: CaseScorecardInput, route: RouteState): JudgeFacts {
   const slot = input.suiteJudgeConfig?.goalCompletion;
   const suiteMode = judgeMode(input.suiteJudgeConfig, input.judgePolicy);
   const skippedForCase =
@@ -682,10 +692,21 @@ export function judgeFacts(input: {
     suiteCriteriaCount,
     skippedForCase,
     runsForCase:
-      !["off", "unknown"].includes(suiteMode) && !skippedForCase,
+      !["off", "unknown"].includes(suiteMode) &&
+      !skippedForCase &&
+      Boolean(
+        caseJudgeInput(
+          {
+            judgeConfig: input.suiteJudgeConfig,
+            judgeRubric: input.suiteJudgeRubric,
+          },
+          input,
+          input.steps,
+        ),
+      ),
     rubricSource: deriveRubricSource({
       expectedOutput: input.expectedOutput,
-      route: input.route,
+      route,
       suiteCriteriaCount,
     }),
     goal: input.expectedOutput ?? "",
@@ -974,14 +995,7 @@ export function withRunnerChecks(
  */
 export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
   const route = resolveRoute(input);
-  const facts = judgeFacts({
-    expectedOutput: input.expectedOutput,
-    judgeConfigOverride: input.judgeConfigOverride,
-    suiteJudgeConfig: input.suiteJudgeConfig,
-    judgePolicy: input.judgePolicy,
-    suiteJudgeRubric: input.suiteJudgeRubric,
-    route,
-  });
+  const facts = judgeFacts(input, route);
   const hasRouteEvaluator = route.kind === "tools" || route.kind === "noTool";
 
   const routeRow: ScorecardRow = {
