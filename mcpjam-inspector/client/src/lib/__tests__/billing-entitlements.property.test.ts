@@ -214,6 +214,23 @@ describe("a billing refusal", () => {
       { everyCase: true, maxCases: 5_000 },
     );
   });
+
+  it("is read in time that grows with its length, not faster", async () => {
+    await checkProperty(
+      (draw) => {
+        const parts = draw.list(4, () =>
+          draw
+            .pick(['{"code":"x"}', "{", "}", "[", " ", "\n", "Server Error"])
+            .repeat(draw.pick([1, 3, 20_000])),
+        );
+        draw.note(
+          JSON.stringify(parts.map((part) => [part.slice(0, 12), part.length])),
+        );
+        getBillingErrorMessage(new Error(parts.join("")), "fallback");
+      },
+      { runs: 300, seed: 1, maxMs: 150 },
+    );
+  });
 });
 
 describe("a gate", () => {
