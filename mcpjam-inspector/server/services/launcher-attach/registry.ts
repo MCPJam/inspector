@@ -1,3 +1,4 @@
+import { targetsMatch } from "../../../shared/launcher-target.js";
 import type {
   LauncherAttachRequest,
   LauncherAttachResult,
@@ -199,6 +200,9 @@ export class LauncherAttachRegistry {
     // undo of its own old entry would lose what it just saved.
     for (const record of this.releases.values()) {
       if (record.tabId !== tabId || poll.project?.id !== record.decision.projectId) continue;
+      // A claimant may reuse this entry. Its tab can change projects before
+      // reporting the decision, so the poll's project alone cannot rule that out.
+      if (record.deliveredAt === undefined && this.hasClaim(record.request)) continue;
       record.deliveredAt ??= now;
       tasks.push({
         kind: "release",
@@ -241,12 +245,25 @@ export class LauncherAttachRegistry {
     this.assign();
   }
 
+  private hasClaim(request: LauncherAttachRequest): boolean {
+    for (const attach of this.attaches.values()) {
+      if (attach.status === "claimed" && sameServer(attach.request, request)) return true;
+    }
+    return false;
+  }
+
   /** The assigned tab takes the request; no other tab will act on it. */
   claim(attachId: string, tabId: string): LauncherRegistryError | undefined {
     const record = this.attaches.get(attachId);
     if (!record) return "unknown_attach";
     if (record.status !== "pending" || record.tabId !== tabId) {
       return "not_assigned";
+    }
+    // A different tab can start the undo between an offer and its claim.
+    for (const release of this.releases.values()) {
+      if (release.deliveredAt !== undefined && sameServer(release.request, record.request)) {
+        return "not_assigned";
+      }
     }
     record.status = "claimed";
     record.claimedBy = tabId;
@@ -325,12 +342,16 @@ export class LauncherAttachRegistry {
   private use(record: AttachRecord, decision: LauncherDecision) {
     const { attachId } = record.request;
     const previous = record.decision;
-    const key = `${attachId}|${decision.projectId}`;
-    const undo = this.releases.get(key)?.decision;
     record.decision = mergeDecision(previous, decision);
-    if (undo && sameEntry(undo, decision)) {
-      this.releases.delete(key);
-      record.decision = mergeDecision(undo, record.decision);
+    for (const [key, undo] of this.releases) {
+      if (
+        undo.deliveredAt === undefined &&
+        sameEntry(undo.decision, decision) &&
+        sameServer(undo.request, record.request)
+      ) {
+        this.releases.delete(key);
+        record.decision = mergeDecision(undo.decision, record.decision);
+      }
     }
     if (previous && !sameEntry(previous, decision)) {
       this.queueRelease(attachId, record.request, previous);
@@ -385,6 +406,18 @@ export class LauncherAttachRegistry {
     tabId?: string,
     resumeOnRestart = false,
   ) {
+    // The last command using a shared entry owns its cleanup. Preserve whether
+    // the launcher created it, even if the remaining command found it saved.
+    for (const other of this.attaches.values()) {
+      if (
+        other.decision &&
+        sameEntry(other.decision, decision) &&
+        sameServer(other.request, request)
+      ) {
+        other.decision = mergeDecision(decision, other.decision);
+        return;
+      }
+    }
     const key = `${attachId}|${decision.projectId}`;
     if (this.releases.has(key)) return;
     if (this.releases.size >= MAX_ATTACH_REQUESTS) {
@@ -559,6 +592,10 @@ export class LauncherAttachRegistry {
     );
     if (best) record.tabId = best.tabId;
   }
+}
+
+function sameServer(a: LauncherAttachRequest, b: LauncherAttachRequest): boolean {
+  return a.server.name === b.server.name && targetsMatch(a.server, b.server);
 }
 
 function sameEntry(a: LauncherDecision, b: LauncherDecision): boolean {
