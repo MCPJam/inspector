@@ -176,7 +176,6 @@ import type {
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
   canCommit,
-  committedSuiteSettingsValues,
   describeDraft,
   dirtyKeys,
   environmentImageSaveBlock,
@@ -1103,20 +1102,13 @@ export function SuiteIterationsView({
         environmentCapabilities?.environmentSuiteSettings === true,
     });
     if (outcome.status === "saved") {
-      // What the save actually WROTE: the normalized form of the keys it
-      // carried, and the untouched keys exactly as they were. `toUpdateArgs`
-      // trims a dirty name, so rebasing onto the raw draft would leave the
-      // person looking at their own whitespace — and normalizing a name this
-      // save never sent would make the draft disagree with the database.
-      //
-      // `retained` keeps the keys a legacy deployment could not carry dirty,
-      // so the toast's promise that they are still there to save holds.
-      // `suiteId` is the save's OWN suite, so a mutation that resolves after
-      // the person navigated cannot land on the suite they moved to.
+      // `draft` is the one this save started from, so an edit made while it
+      // ran is kept, and a save that lands after the person navigated cannot
+      // touch the suite they moved to. `retained` keeps the keys a legacy
+      // deployment could not carry dirty, as its toast says.
       dispatchDraft({
         type: "commitSucceeded",
-        suiteId: suite._id,
-        live: committedSuiteSettingsValues(draft),
+        saved: draft,
         retained: outcome.droppedKeys,
       });
     } else if (outcome.status === "conflict") {
