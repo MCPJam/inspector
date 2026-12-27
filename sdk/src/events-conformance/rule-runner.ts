@@ -6,11 +6,13 @@
  * A verdict maps onto that shape like this: `passed` and `failed` as they are,
  * `not-applicable` and `could-not-run` as a skipped check with that skip
  * reason. The Inspector and the CLI show `could-not-run` as a warning, unless
- * the run's own setup is why: no login, or no webhook receiver. The `details`
- * then name what is missing, and the check is a skip that costs no points.
+ * the run's own setup is why: no login, no webhook receiver, or an off-limits
+ * request that no caller could make. The `details` then name what is missing,
+ * and the check is a skip that costs no points.
  */
 import { needsSetupDetails } from "../conformance-input.js";
 import { decideConformanceOutcome } from "../conformance-outcome.js";
+import { badToolArgsMessage, checkToolArgs } from "../conformance-tool-args.js";
 import type { DeliveryMode } from "../events/profiles.js";
 import { runBoundedCleanup, sleepWithSignal } from "./delivery-watchers.js";
 import { CONFORMANCE_EVENTS_ENV } from "./flag.js";
@@ -33,6 +35,7 @@ import {
   type RuleRefusal,
   type RuleSetup,
   type RuleStream,
+  type RuleTarget,
 } from "./rules/types.js";
 import type { EventsConformanceConfig } from "./runner.js";
 import {
@@ -105,6 +108,40 @@ function inputFor(
   return check.modes
     .map((mode) => config.targets?.[mode])
     .find((target) => target !== undefined);
+}
+
+/** What the run says this caller may not use, for a check that asks for it. */
+function offLimitsFor(
+  config: EventsConformanceConfig,
+  check: EventsRuleCheck
+): RuleTarget | undefined {
+  if (!check.namesOffLimits) return undefined;
+  const own = config.checkInputs?.[check.id];
+  const name = own?.eventName.trim();
+  return name ? { name, arguments: own?.arguments ?? {} } : undefined;
+}
+
+/**
+ * Why the server would refuse the off-limits request to any caller, so that a
+ * refusal says nothing about permissions: the event type does not offer the
+ * delivery mode (`Unsupported`), or the arguments break its `inputSchema`
+ * (`InvalidParams`). An event that is not listed is no reason, because the
+ * server may hide what this caller may not use.
+ */
+function offLimitsProblem(
+  check: EventsRuleCheck,
+  { name, arguments: args }: RuleTarget,
+  eventTypes: readonly RuleEventType[]
+): string | undefined {
+  const type = eventTypes.find((listed) => listed.name === name);
+  if (!type) return undefined;
+  if (!check.modes.some((mode) => type.delivery.includes(mode))) {
+    return `"${name}" has no ${check.modes.join(" or ")} delivery, so this check could not run. Choose another event in setup, then run again.`;
+  }
+  const verdict = checkToolArgs(type.descriptor.inputSchema, args);
+  return verdict.verdict === "invalid"
+    ? badToolArgsMessage(name, verdict.message)
+    : undefined;
 }
 
 /**
@@ -278,6 +315,13 @@ export async function runEventsRuleConformance(
       };
       setupGap = needsSetupDetails("eventsWebhookReceiver");
     }
+    const offLimits = offLimitsFor(config, check);
+    const problem =
+      offLimits && offLimitsProblem(check, offLimits, catalog.eventTypes);
+    if (!grade && problem) {
+      grade = { verdict: "could-not-run", message: problem };
+      setupGap = needsSetupDetails("eventsEvent", problem);
+    }
     if (!grade && chosen) {
       const cleanups: Array<{ label: string; run: () => Promise<void> }> = [];
       const refusals: RuleRefusal[] = [];
@@ -292,22 +336,12 @@ export async function runEventsRuleConformance(
         (config.triggerEvent
           ? { kind: "callback" as const, fn: config.triggerEvent }
           : undefined);
-      const offLimits = check.namesOffLimits
-        ? config.checkInputs?.[check.id]
-        : undefined;
       const ctx: RuleContext = {
         target,
         modes: usable.filter((mode) => chosen.delivery.includes(mode)),
         eventTypes: catalog.eventTypes,
         ...(input ? { input } : {}),
-        ...(offLimits
-          ? {
-              offLimits: {
-                name: offLimits.eventName.trim(),
-                arguments: offLimits.arguments ?? {},
-              },
-            }
-          : {}),
+        ...(offLimits ? { offLimits } : {}),
         ...(config.receiver ? { receiver: config.receiver } : {}),
         eventWaitMs:
           input?.waitForEventMs ??
