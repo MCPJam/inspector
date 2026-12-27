@@ -100,16 +100,20 @@ describe.concurrent("batch 3 of the Events rule checks", () => {
     45_000
   );
 
-  it("a server that never retries shows nothing about 410 and 413", async () => {
-    const result = await runRulesOnFixture({
-      query: broken("no-retry"),
-      config: { checkIds: ["events-11", "events-15"], waitForEventMs: 1_000 },
-    });
-    for (const check of result.checks) {
-      expect(check.message).toMatch(/after a 503 either/);
-      expect(rubricStatus(check)).toBe("Skip");
-    }
-  }, 30_000);
+  it.each(["events-11", "events-15"] as const)(
+    "%s: a server that never retries shows nothing",
+    async (id) => {
+      const result = await runRulesOnFixture({
+        query: broken("no-retry"),
+        config: { checkIds: [id] },
+      });
+      expect(result.checks).toHaveLength(1);
+      const [check] = result.checks;
+      expect(check!.message).toMatch(/after a 503 either/);
+      expect(rubricStatus(check!)).toBe("Skip");
+    },
+    45_000
+  );
 
   it("is a Warning when no event is delivered", async () => {
     const result = await runRulesOnFixture({
