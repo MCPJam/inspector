@@ -411,6 +411,7 @@ export function buildHostedStepHandlers(
         toolPolicyGate: ctx.toolPolicyGate,
         expectedQuestions: step.expectedQuestions,
         toolCallTimeoutForServer: ctx.toolCallTimeoutForServer,
+        turnCalls: acc.iterationCalls?.turn(),
       });
       const accounting = buildPinnedTurnAccounting(pinned, result);
       if (

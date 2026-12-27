@@ -24,6 +24,7 @@ import {
   classifyToolAuthChallenge,
 } from "./run-setup-signals";
 import type { BrowserSessionContext } from "../browser-session-context";
+import type { TurnCalls } from "./cancelled-turn-calls";
 import {
   TOOL_POLICY_BLOCK_MARKER,
   toolAnnotationsKey,
@@ -67,6 +68,8 @@ export interface RunPinnedTurnParams {
   toolPolicyGate?: ToolPolicyGate | null;
   expectedQuestions?: number;
   toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
+  /** Where the call is noted, in case the run stops before it ends. */
+  turnCalls?: TurnCalls;
 }
 
 export interface PinnedTurnResult {
@@ -250,6 +253,12 @@ export async function runPinnedTurn(
     }
   }
   const questionReplies: Array<number | undefined> = [];
+  params.turnCalls?.call({
+    toolCallId,
+    toolName: pinned.toolName,
+    input: args,
+    serverId: resolvedServerKey,
+  });
   try {
     rawResult = await withToolCallScope(
       {
@@ -293,6 +302,11 @@ export async function runPinnedTurn(
       message: error instanceof Error ? error.message : String(error),
     };
   }
+  params.turnCalls?.result({
+    toolCallId,
+    isError: !toolCallOk,
+    rawResult,
+  });
   if (toolError) {
     // A pinned call never signs in either: a challenge is filed on the
     // call's own error record (see `classifyToolAuthChallenge`).

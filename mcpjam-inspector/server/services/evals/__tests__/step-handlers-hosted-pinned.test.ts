@@ -12,6 +12,7 @@ import {
 } from "../step-executor";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
 import { createToolPolicyGate } from "../tool-policy-gate";
+import { trackIterationCalls } from "../cancelled-turn-calls";
 
 vi.mock("../drive-hosted-eval-turn", () => ({
   driveHostedEvalTurn: vi.fn(async () => ({ kind: "completed" })),
@@ -52,7 +53,7 @@ function makeBrowser() {
 }
 
 function makeCtx(
-  acc: ReturnType<typeof makeAcc>,
+  acc: ReturnType<typeof makeAcc> & { iterationCalls?: unknown },
   browser: ReturnType<typeof makeBrowser>,
   overrides: Record<string, unknown> = {},
 ) {
@@ -83,6 +84,24 @@ function makeCtx(
 }
 
 describe("buildHostedStepHandlers — pinned toolCall", () => {
+  it("notes a scripted call before it is sent, and settles it once answered", async () => {
+    const iterationCalls = trackIterationCalls({
+      getAllToolAnnotations: () => ({}),
+    });
+    const during: unknown[] = [];
+    const ctx = makeCtx({ ...makeAcc(), iterationCalls }, makeBrowser());
+    ctx.mcpClientManager.executeTool = async () => {
+      during.push(...iterationCalls.uncertainWrites());
+      return { content: [] };
+    };
+    await buildHostedStepHandlers(ctx).onToolCall({
+      step: PINNED_STEP,
+      turnOrdinal: 0,
+    } as any);
+    expect(during).toMatchObject([{ toolName: "show_map", serverId: "srv-1" }]);
+    expect(iterationCalls.uncertainWrites()).toEqual([]);
+  });
+
   it.each([
     ["Fixed search", undefined, 1],
     ["Old display name", "original", 1],
