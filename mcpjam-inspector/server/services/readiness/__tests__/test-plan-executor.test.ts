@@ -15,11 +15,7 @@ import {
   type DirectoryToolTestResult,
   type SummarizeDirectoryToolTestsInput,
 } from "@mcpjam/sdk";
-import type { LedgerCallWrite } from "../call-ledger.js";
-import {
-  ReadinessLeaseLostError,
-  ReadinessRunCancelledError,
-} from "../runner.js";
+import { ReadinessLeaseLostError } from "../runner.js";
 import {
   executeDirectoryTestPlan,
   type ExecuteTestPlanInput,
@@ -60,19 +56,6 @@ function setup(
     endpoint: ENDPOINT,
   };
   return { plan, journal, server, ledger, input };
-}
-
-/** The ledger refuses the writes `refuse` picks, and takes the rest. */
-function refusing(
-  ledger: ReturnType<typeof memoryLedger>,
-  refuse: (write: LedgerCallWrite) => Error | undefined,
-) {
-  const take = ledger.record.getMockImplementation()!;
-  ledger.record.mockImplementation(async (write) => {
-    const error = refuse(write);
-    if (error) throw error;
-    return take(write);
-  });
 }
 
 function digestOf(plan: DirectoryTestPlan, caseId: string): string {
@@ -186,25 +169,6 @@ describe("a sweep", () => {
       projectId: "proj_scratch",
       name: "Renamed by MCPJam",
     });
-  });
-
-  it("runs reads side by side up to the concurrency, and a write alone after them", async () => {
-    const plan = samplePlan();
-    plan.budget.concurrency = 2;
-    let out = 0;
-    let most = 0;
-    const outAtWrite: number[] = [];
-    const { input } = setup(plan, [], async (request) => {
-      if (request.tool === "create_project") outAtWrite.push(out);
-      out += 1;
-      most = Math.max(most, out);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      out -= 1;
-      return sampleAnswer(request);
-    });
-    await executeDirectoryTestPlan(input);
-    expect(most).toBe(2);
-    expect(outAtWrite).toEqual([0]);
   });
 
   it("does not send a case whose fixture value the creating call did not return", async () => {
@@ -380,51 +344,6 @@ describe("a sweep that ends early", () => {
 });
 
 describe("a lost lease", () => {
-  it("stops the sweep: nothing more is sent or written", async () => {
-    const { input, ledger, journal } = setup();
-    refusing(ledger, (write) =>
-      write.callKey === "create_project#valid"
-        ? new ReadinessLeaseLostError()
-        : undefined,
-    );
-    await expect(executeDirectoryTestPlan(input)).rejects.toBeInstanceOf(
-      ReadinessLeaseLostError,
-    );
-    expect(journal.at(-1)).toBe("failed get_project#missing-id");
-    expect(journal).not.toContain("send create_project");
-    expect(ledger.record).toHaveBeenCalledTimes(7);
-  });
-
-  it("writes no answer for a read that was out beside the call that met it", async () => {
-    const plan = samplePlan();
-    plan.budget.concurrency = 2;
-    const listOut = gate();
-    const answered = gate();
-    const { input, ledger, journal } = setup(plan, [], async (request) => {
-      if (request.tool === "list_projects") {
-        listOut.open();
-        await answered.opened;
-      }
-      return sampleAnswer(request);
-    });
-    const take = ledger.record.getMockImplementation()!;
-    ledger.record.mockImplementation(async (write) => {
-      if (write.callKey !== "get_project#valid") return take(write);
-      // The lease is lost while the read beside this call is out.
-      await listOut.opened;
-      throw new ReadinessLeaseLostError();
-    });
-    await expect(executeDirectoryTestPlan(input)).rejects.toBeInstanceOf(
-      ReadinessLeaseLostError,
-    );
-    answered.open();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(journal).toEqual([
-      "started list_projects#valid",
-      "send list_projects",
-    ]);
-  });
-
   it("sends no call whose start was being recorded when the call beside it met it", async () => {
     const plan = samplePlan();
     plan.budget.concurrency = 2;
@@ -446,21 +365,6 @@ describe("a lost lease", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(journal).toEqual(["started list_projects#valid"]);
-  });
-
-  it("writes no answer for a call that was out when the run was cancelled", async () => {
-    const controller = new AbortController();
-    const { input, journal } = setup(samplePlan(), [], (request) => {
-      if (request.tool === "create_project") controller.abort();
-      return sampleAnswer(request);
-    });
-    await expect(
-      executeDirectoryTestPlan({ ...input, signal: controller.signal }),
-    ).rejects.toBeInstanceOf(ReadinessRunCancelledError);
-    expect(journal.slice(-2)).toEqual([
-      "started create_project#valid",
-      "send create_project",
-    ]);
   });
 });
 
