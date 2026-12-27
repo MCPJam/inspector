@@ -1,10 +1,15 @@
 /**
  * Rollout gate for Inspector Events conformance (`conformance-events-enabled`,
  * off by default) on both hosted (`/api/web/conformance/events`) and local
- * (`/api/mcp/conformance/events`) routes. The SDK and CLI read their own
- * switch, `MCPJAM_CONFORMANCE_EVENTS_ENABLED`.
+ * (`/api/mcp/conformance/events`) routes, and for its push-only checks
+ * (`conformance-events-push`, off by default). The SDK and CLI read their own
+ * switches, `MCPJAM_CONFORMANCE_EVENTS_ENABLED` and
+ * `MCPJAM_CONFORMANCE_EVENTS_PUSH`.
  */
-import { CONFORMANCE_EVENTS_FLAG } from "../../shared/client-feature-flags.js";
+import {
+  CONFORMANCE_EVENTS_FLAG,
+  CONFORMANCE_EVENTS_PUSH_FLAG,
+} from "../../shared/client-feature-flags.js";
 import { HOSTED_MODE } from "../config.js";
 import { serverRolloutAnswer } from "./analytics.js";
 import { rolloutAnswerWithoutPostHog } from "./feature-flag-source.js";
@@ -12,7 +17,10 @@ import { flagAccountEmail } from "./flag-account.js";
 import { verifiedFlagSubject } from "./flag-identity.js";
 import { logger } from "./logger.js";
 
-export { CONFORMANCE_EVENTS_FLAG };
+export { CONFORMANCE_EVENTS_FLAG, CONFORMANCE_EVENTS_PUSH_FLAG };
+
+type EventsRolloutFlag =
+  typeof CONFORMANCE_EVENTS_FLAG | typeof CONFORMANCE_EVENTS_PUSH_FLAG;
 
 const ROLLOUT_ANSWER_TTL_MS = 60_000;
 const keptAnswers = new Map<string, { enabled: boolean; until: number }>();
@@ -27,7 +35,8 @@ function bearerToken(authorization: string | null | undefined): string {
 }
 
 /**
- * Whether `conformance-events-enabled` is on for this request. Checks
+ * Whether `flag` (`conformance-events-enabled` unless named) is on for this
+ * request. Checks
  * process-level flag overrides (`MCPJAM_FEATURE_FLAGS` /
  * `MCPJAM_FEATURE_FLAGS_FILE` / `DO_NOT_TRACK`) first so local and self-hosted
  * installs work without sign-in; otherwise evaluates PostHog for the verified
@@ -35,8 +44,9 @@ function bearerToken(authorization: string | null | undefined): string {
  */
 export async function resolveConformanceEventsRollout(
   authorization: string | null | undefined,
+  flag: EventsRolloutFlag = CONFORMANCE_EVENTS_FLAG,
 ): Promise<boolean> {
-  const staticAnswer = rolloutAnswerWithoutPostHog(CONFORMANCE_EVENTS_FLAG);
+  const staticAnswer = rolloutAnswerWithoutPostHog(flag);
   if (staticAnswer !== undefined) return staticAnswer;
 
   const token = bearerToken(authorization);
@@ -44,13 +54,15 @@ export async function resolveConformanceEventsRollout(
   try {
     const identity = await verifiedFlagSubject(token);
     if (identity.kind !== "id") return false;
-    const kept = keptAnswers.get(identity.distinctId);
+    // One person has an answer per flag.
+    const keptAs = `${flag} ${identity.distinctId}`;
+    const kept = keptAnswers.get(keptAs);
     if (kept && kept.until > Date.now()) return kept.enabled;
     const email = identity.member
       ? await flagAccountEmail(token, identity.distinctId)
       : undefined;
     const answer = await serverRolloutAnswer(
-      CONFORMANCE_EVENTS_FLAG,
+      flag,
       identity.distinctId,
       HOSTED_MODE
         ? { deployment: "hosted", platform: "web" }
@@ -61,9 +73,9 @@ export async function resolveConformanceEventsRollout(
     for (const [id, { until }] of keptAnswers) {
       if (until <= now) keptAnswers.delete(id);
     }
-    if (answer === undefined) keptAnswers.delete(identity.distinctId);
+    if (answer === undefined) keptAnswers.delete(keptAs);
     else {
-      keptAnswers.set(identity.distinctId, {
+      keptAnswers.set(keptAs, {
         enabled: answer,
         until: now + ROLLOUT_ANSWER_TTL_MS,
       });

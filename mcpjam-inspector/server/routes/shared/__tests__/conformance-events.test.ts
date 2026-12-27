@@ -4,6 +4,7 @@ import {
   eventsConformanceBodySchema,
   executeHostedEventsConformance,
   pushOnlyChecks,
+  pushOnlyRuleChecks,
   requiresInbox,
   resolveSelectedCheckIds,
 } from "../conformance-events.js";
@@ -11,13 +12,14 @@ import {
 const { catalog } = vi.hoisted(() => {
   const plain = {
     title: "",
+    pushOnly: false,
     needsReceiver: false,
     usesReceiver: false,
     usesTrigger: false,
   };
   return {
     catalog: [
-      { ...plain, id: "events-1", modes: ["push"] },
+      { ...plain, id: "events-1", modes: ["push"], pushOnly: true },
       { ...plain, id: "events-2", modes: ["poll", "push"] },
       { ...plain, id: "events-3", modes: ["webhook"], usesReceiver: true },
     ],
@@ -58,6 +60,17 @@ it("reads delivery modes as the rule checks that can use one of them", () => {
   expect(resolveSelectedCheckIds(parse({}))).toBeUndefined();
 });
 
+it("reads push as the push-only checks too, once their flag is on", () => {
+  const push = parse({ modes: ["push"] });
+  expect(resolveSelectedCheckIds(push)).toEqual(["events-2"]);
+  expect(resolveSelectedCheckIds(push, false)).toEqual(["events-2"]);
+  expect(resolveSelectedCheckIds(push, true)).toEqual(["events-1", "events-2"]);
+  // A run that names its checks is not rewritten: the route refuses it.
+  expect(
+    resolveSelectedCheckIds(parse({ checkIds: ["events-1"] }), false),
+  ).toEqual(["events-1"]);
+});
+
 it("opens an inbox only for a check that reads webhooks", () => {
   expect(requiresInbox(parse({}))).toBe(true);
   expect(requiresInbox(parse({ checkIds: ["events-1"] }))).toBe(false);
@@ -77,6 +90,11 @@ it("names the checks that only read a push stream", () => {
   expect(
     pushOnlyChecks(["events-1", "events-2", "events-push-delivery"]),
   ).toEqual(["events-1", "events-push-delivery"]);
+  // The new flag gates only the rule checks among them.
+  expect(
+    pushOnlyRuleChecks(["events-1", "events-2", "events-push-delivery"]),
+  ).toEqual(["events-1"]);
+  expect(pushOnlyRuleChecks()).toEqual([]);
 });
 
 it.each([
@@ -93,6 +111,7 @@ it.each([
     });
     expect(vi.mocked(runEventsConformance).mock.lastCall?.[0]).toMatchObject({
       ruleChecks: rule,
+      pushChecks: false,
       deliveryModes: ["poll", "webhook"],
     });
   },

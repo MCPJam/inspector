@@ -7,6 +7,8 @@
  */
 export const EVALS_PREVIEW_FLAG = "evals-preview";
 export const CONFORMANCE_EVENTS_FLAG = "conformance-events-enabled";
+/** MCPJam's Events have no push delivery, so the push-only checks wait for this. */
+export const CONFORMANCE_EVENTS_PUSH_FLAG = "conformance-events-push";
 
 export const CLIENT_FEATURE_FLAG_KEYS = [
   "browser-workspace-enabled",
@@ -15,6 +17,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "climbs-enabled",
   "codex-host-enabled",
   CONFORMANCE_EVENTS_FLAG,
+  CONFORMANCE_EVENTS_PUSH_FLAG,
   "conformance-tasks-update-check",
   "copilot-cli-harness",
   "credit-estimate-enabled",
