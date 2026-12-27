@@ -57,7 +57,7 @@ const drawCase = (draw: Draw) =>
           assertion: {
             kind: "elementVisible",
             toolName: "cart",
-            locator: { testId: "x" },
+            target: { testId: "x" },
           },
         }),
         tool,
