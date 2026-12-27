@@ -397,7 +397,8 @@ function registerConformance(events: Command): void {
           .option(
             "--checks <ids>",
             "Comma-separated check ids to run (default: all but events-push-heartbeat). " +
-              "With MCPJAM_CONFORMANCE_EVENTS_ENABLED=1 only the rule checks (events-1 …) run.",
+              "With MCPJAM_CONFORMANCE_EVENTS_ENABLED=1 only the rule checks (events-1 …) run. " +
+              "The push-only ones also need MCPJAM_CONFORMANCE_EVENTS_PUSH=1.",
             collect,
             [],
           )
