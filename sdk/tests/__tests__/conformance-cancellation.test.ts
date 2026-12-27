@@ -4,16 +4,9 @@ import { MCPAppsConformanceTest } from "../../src/apps-conformance/runner.js";
 import { MCPClientManager } from "../../src/mcp-client-manager/index.js";
 import { withEphemeralClient } from "../../src/operations.js";
 import { startConformanceMockServer } from "../mock-servers/conformance-mcp-server.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 afterEach(() => vi.restoreAllMocks());
-
-function deferred<T>() {
-  let resolve: (value: T) => void;
-  const promise = new Promise<T>((complete) => {
-    resolve = complete;
-  });
-  return { promise, resolve: (value: T) => resolve(value) };
-}
 
 function pendingRequest(signal: AbortSignal): Promise<never> {
   return new Promise((_, reject) => {

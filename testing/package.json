@@ -1,0 +1,21 @@
+{
+  "name": "@mcpjam/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Test helpers shared by MCPJam's own packages. Never published.",
+  "exports": {
+    "./unit": "./src/unit.ts",
+    "./property": "./src/property.ts",
+    "./fuzz": "./src/fuzz.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "typescript": "^5",
+    "vitest": "^4.1.11"
+  }
+}
