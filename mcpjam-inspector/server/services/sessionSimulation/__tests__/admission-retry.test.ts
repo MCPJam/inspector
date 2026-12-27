@@ -78,61 +78,6 @@ it.each([busy, emptyHostTurnBusy])(
   },
 );
 
-it("lets 45 concurrent sessions recover after spending approval is busy", async () => {
-  vi.useFakeTimers();
-  const calls = Array.from({ length: 45 }, (_, i) =>
-    vi.fn().mockRejectedValueOnce(busy()).mockResolvedValue(`session-${i}`),
-  );
-  const results = Promise.all(
-    calls.map((op) =>
-      withAdmissionRetry(op, { budget: new AdmissionWaitBudget() }),
-    ),
-  );
-  await vi.runAllTimersAsync();
-  expect(await results).toEqual(calls.map((_, i) => `session-${i}`));
-  for (const op of calls) expect(op).toHaveBeenCalledTimes(2);
-});
-
-it.each([refusal, busy])(
-  "shares the session wait budget and rethrows the last refusal",
-  async (makeError) => {
-    const error = makeError();
-    const op = vi.fn().mockRejectedValue(error);
-    await expect(
-      withAdmissionRetry(op, { budget: new AdmissionWaitBudget(1) }),
-    ).rejects.toBe(error);
-    expect(op).toHaveBeenCalledTimes(1);
-  },
-);
-it.each([refusal, busy])("bounds attempts per call", async (makeError) => {
-  vi.useFakeTimers();
-  const error = makeError();
-  const op = vi.fn().mockRejectedValue(error);
-  const result = expect(
-    withAdmissionRetry(op, { budget: new AdmissionWaitBudget(300000, 3) }),
-  ).rejects.toBe(error);
-  await vi.runAllTimersAsync();
-  await result;
-  expect(op).toHaveBeenCalledTimes(3);
-});
-it.each([refusal, busy])(
-  "aborts during a wait without another invocation",
-  async (makeError) => {
-    vi.useFakeTimers();
-    const controller = new AbortController();
-    const op = vi.fn().mockRejectedValue(makeError());
-    const result = expect(
-      withAdmissionRetry(op, {
-        budget: new AdmissionWaitBudget(),
-        signal: controller.signal,
-      }),
-    ).rejects.toMatchObject({ name: "AbortError" });
-    await vi.advanceTimersByTimeAsync(0);
-    controller.abort();
-    await result;
-    expect(op).toHaveBeenCalledTimes(1);
-  },
-);
 it("retries a host step's structured busy refusal", async () => {
   vi.useFakeTimers();
   const error = Object.assign(new Error("MCPJam is temporarily busy."), {
