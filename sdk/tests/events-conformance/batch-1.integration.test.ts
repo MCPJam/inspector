@@ -30,6 +30,13 @@ const ROWS: Row[] = [
   ],
   ["events-3", "F1", "?eventsCursor=absent-replays", "Fail", /old events/],
   [
+    "events-3",
+    "S2",
+    "?eventsCaller=trusted&eventsReplay=none",
+    "Skip",
+    /no replay/,
+  ],
+  [
     "events-4",
     "P1",
     "?eventsCaller=trusted",

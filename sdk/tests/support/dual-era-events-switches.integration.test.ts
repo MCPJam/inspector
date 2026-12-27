@@ -208,4 +208,20 @@ describe("dual-era fixture Events switches", () => {
       expect(messages[0]?.params?.truncated).toBe(active);
     }
   });
+
+  it("eventsReplay=none sends null cursors and never replays", async () => {
+    const { hub, ask, read } = serve();
+    const query = "?eventsReplay=none";
+    const start = await ask(query, "events/poll", { ...target, cursor: null });
+    expect(start.result?.cursor).toBeNull();
+    hub.for(query.slice(1), { eventsReplay: "none" }).emit();
+    for (const cursor of [{}, { cursor: null }, { cursor: "fx:0" }]) {
+      const page = await ask(query, "events/poll", { ...target, ...cursor });
+      expect(page.result).toMatchObject({ events: [], cursor: null });
+    }
+    const { messages } = await read(query, 150, { cursor: null });
+    expect(kinds(messages)).toContain("active");
+    expect(kinds(messages)).not.toContain("event");
+    for (const { params } of messages) expect(params?.cursor).toBeNull();
+  });
 });
