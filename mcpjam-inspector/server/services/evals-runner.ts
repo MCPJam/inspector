@@ -6106,6 +6106,20 @@ const runLocalIteration = async ({
       };
     };
 
+    // A snapshot replaces the viewer's call list. This engine's transcript keeps
+    // a pinned call only as text, so earlier turns come from the run's own list.
+    const callsSoFar = (
+      turnIndex: number,
+      messages: ModelMessage[],
+    ): ToolCall[] =>
+      mergeToolCalls(
+        acc.toolsCalledByPrompt.slice(0, turnIndex + 1).flat(),
+        routeToolCalls(
+          extractToolCallsFromConversation({ messages }),
+          accountRouting,
+        ),
+      );
+
     // Streaming play-by-play, built once and consumed by the executeSteps handlers
     // (per turn). `undefined` in batch mode (no `emit`) → headless. The per-turn
     // `step_status` it emits coexists with executeSteps' per-step status (different
@@ -6133,10 +6147,7 @@ const runLocalIteration = async ({
                   snapshotKind: "step_finish",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6155,10 +6166,7 @@ const runLocalIteration = async ({
                   snapshotKind: "failure",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6178,10 +6186,7 @@ const runLocalIteration = async ({
                   snapshotKind: "turn_finish",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6195,7 +6200,13 @@ const runLocalIteration = async ({
             },
             onPinnedTurn: (ctx) =>
               emitPinnedTurnSse(
-                { emit, withSystemPrefix, buildTraceSnapshotEvent },
+                {
+                  emit,
+                  withSystemPrefix,
+                  extractToolCalls: (messages) =>
+                    callsSoFar(turnIndex, messages),
+                  buildTraceSnapshotEvent,
+                },
                 { turnIndex, ...ctx },
               ),
           })
@@ -8226,6 +8237,14 @@ const runHostedIterationWithBrowser = async (
   const evidenceHadHole = { value: false };
   // PR 4d review fix (Codex P2 / Cursor Medium): see hoist above the
   // `prepareChatV2` try.
+  const extractHostedToolCalls = (messages: ModelMessage[]): ToolCall[] =>
+    routeToolCalls(
+      extractToolCallsExcludingPolicyBlocks(
+        { messages },
+        toolPolicyGate?.blockedToolCallIds() ?? new Set(),
+      ),
+      accountRouting,
+    );
   // Per-turn streaming play-by-play for the executeSteps handlers (headless in batch).
   const hostedBuildSinks = emit
     ? buildHostedEvalSinks({
@@ -8234,14 +8253,7 @@ const runHostedIterationWithBrowser = async (
         capturedSpans,
         accumulatedUsage,
         withSystemPrefix,
-        extractToolCalls: (messages) =>
-          routeToolCalls(
-            extractToolCallsExcludingPolicyBlocks(
-              { messages },
-              toolPolicyGate?.blockedToolCallIds() ?? new Set(),
-            ),
-            accountRouting,
-          ),
+        extractToolCalls: extractHostedToolCalls,
         buildTraceSnapshotEvent,
       })
     : undefined;
@@ -8458,14 +8470,7 @@ const runHostedIterationWithBrowser = async (
       ? { environmentUnresolvedReason: projectEnvironmentUnresolvedReason }
       : {}),
     logSuffix: emit ? " (stream)" : "",
-    extractToolCalls: (messages) =>
-      routeToolCalls(
-        extractToolCallsExcludingPolicyBlocks(
-          { messages },
-          toolPolicyGate?.blockedToolCallIds() ?? new Set(),
-        ),
-        accountRouting,
-      ),
+    extractToolCalls: extractHostedToolCalls,
     // The evidence reconciler's exclusion set, read fresh per turn — a
     // policy-refused call never reached a server, so its absence from the
     // wire record must not degrade the turn to narration grading.
@@ -8493,7 +8498,12 @@ const runHostedIterationWithBrowser = async (
       ? {
           emitPinnedTurn: (payload: PinnedTurnSsePayload) =>
             emitPinnedTurnSse(
-              { emit, withSystemPrefix, buildTraceSnapshotEvent },
+              {
+                emit,
+                withSystemPrefix,
+                extractToolCalls: extractHostedToolCalls,
+                buildTraceSnapshotEvent,
+              },
               payload,
             ),
         }
