@@ -42,7 +42,7 @@ vi.mock("../auth.js", async (original) => ({
 }));
 const execute = vi.mocked(executeHostedEventsConformance);
 const launchId = "0c617d85-9d63-4164-885e-2a0bef3d124d";
-function setup() {
+function setup(baseFetch?: typeof fetch) {
   vi.useFakeTimers();
   enabled.mockResolvedValue(true);
   const url = "https://test.example/mcp";
@@ -64,7 +64,7 @@ function setup() {
   const route = createEventsConformanceWebRoute({
     resolveHostedServerConfig: async (_c, _t, _b, setAccount) => {
       setAccount("account");
-      return { url };
+      return { url, baseFetch };
     },
   });
   const request = (signal?: AbortSignal, overrides = {}) =>
@@ -147,6 +147,30 @@ it("returns an authorized replay even when the new-run budget is exhausted", asy
   expect((await request()).status).toBe(429);
   expect(mutation).not.toHaveBeenCalled();
   expect(execute).not.toHaveBeenCalled();
+});
+
+it.each<[string, (job: Parameters<typeof execute>[0]) => Promise<unknown>]>([
+  ["a trigger", (job) => job.beforeTrigger!()],
+  ["30 seconds", () => vi.advanceTimersByTimeAsync(30_000)],
+])("after %s, renews a login and adds none to a request without one", async (_, wait) => {
+  const send = vi.fn<typeof fetch>(async () => new Response());
+  const { request } = setup(send);
+  await request();
+  await vi.advanceTimersByTimeAsync(0);
+  const job = execute.mock.calls[0][0];
+  await wait(job);
+  const url = "https://test.example/mcp";
+  await job.mcpFetch!(url, { headers: { Authorization: "Bearer first" } });
+  await job.mcpFetch!(url, { headers: { Accept: "application/json" } });
+  await job.mcpFetch!(new Request(url));
+  expect(
+    send.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get("authorization"),
+    ),
+  ).toEqual(["Bearer renewed", null, null]);
+  await expect(job.mcpFetch!("https://other.example/mcp")).rejects.toThrow(
+    "limited to the selected server",
+  );
 });
 
 it("persists a checkpoint before marking an interrupted job incomplete", async () => {
