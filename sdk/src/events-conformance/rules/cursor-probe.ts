@@ -92,7 +92,8 @@ export function comparableModes(ctx: RuleContext): DeliveryMode[] {
   const modes = ctx.modes.filter((mode) => mode !== "webhook" || ctx.receiver);
   if (modes.length === 0) {
     throw new RuleCouldNotRun(
-      "the event type is only delivered by webhook, and the run has no webhook receiver"
+      "the event type is only delivered by webhook, and the run has no webhook receiver",
+      "eventsWebhookReceiver"
     );
   }
   return modes;
