@@ -457,7 +457,7 @@ describe("SuitesOverview", () => {
         name: "Cancel run for Excalidraw Draw Small House",
       }),
     );
-    expect(onCancelRun).toHaveBeenCalledWith("run-1");
+    expect(onCancelRun).toHaveBeenCalledWith(["run-1"]);
     expect(onSelectSuite).not.toHaveBeenCalled();
   });
 

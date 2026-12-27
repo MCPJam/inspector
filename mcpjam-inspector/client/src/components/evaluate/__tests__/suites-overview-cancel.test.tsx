@@ -32,12 +32,13 @@ const run = (_id: string, runGroupId: string, status: string) =>
     createdAt: 1,
   }) as unknown as EvalSuiteRun;
 
-// PP-447: the list hands over only the latest run, so the launch's other
-// clients keep running.
-test.fails(
-  "Cancel in the suites list stops every run of that launch, and no other",
-  () => {
-    const latest = run("claude", "launch", "running");
+test.each([
+  ["still running", "running", ["chatgpt", "claude"]],
+  ["already finished", "completed", ["chatgpt"]],
+])(
+  "Cancel in the suites list stops every run of that launch, and no other, with the newest one %s",
+  (_name, status, stopped) => {
+    const latest = run("claude", "launch", status);
     const onCancelRun = vi.fn();
     render(
       <SuitesOverview
@@ -61,9 +62,6 @@ test.fails(
       />,
     );
     fireEvent.click(screen.getByTestId("evals-suites-overview-cancel"));
-    expect(onCancelRun.mock.calls.flat(2).sort()).toEqual([
-      "chatgpt",
-      "claude",
-    ]);
+    expect(onCancelRun.mock.calls.flat(2).sort()).toEqual(stopped);
   },
 );

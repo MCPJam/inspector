@@ -24,6 +24,7 @@ import {
 } from "@/hooks/useProjectEnvironments";
 import { compactModelIdTail } from "@/lib/environment-label";
 import {
+  cancellableRunIds,
   getEffectiveSuiteServers,
   suiteHasRunnableServers,
 } from "../evals/helpers";
@@ -45,7 +46,7 @@ interface SuitesOverviewProps {
   overview: EvalSuiteOverviewEntry[];
   onSelectSuite: (id: string) => void;
   onRerun: (suite: EvalSuite) => void;
-  onCancelRun: (runId: string) => void;
+  onCancelRun: (runIds: readonly string[]) => void;
   /**
    * Deleting from the landing row is the only path that does not require
    * opening the suite first. The in-suite path (Edit → settings → Delete)
@@ -370,6 +371,7 @@ function OverviewBody({
                 <RowRunControl
                   suite={entry.suite}
                   latestRun={entry.latestRun}
+                  recentRuns={entry.recentRuns}
                   onRerun={onRerun}
                   onCancelRun={onCancelRun}
                   rerunningSuiteId={rerunningSuiteId}
@@ -415,6 +417,7 @@ function stopRowClick(event: MouseEvent) {
 function RowRunControl({
   suite,
   latestRun,
+  recentRuns,
   onRerun,
   onCancelRun,
   rerunningSuiteId,
@@ -422,8 +425,9 @@ function RowRunControl({
 }: {
   suite: EvalSuite;
   latestRun: EvalSuiteRun | null;
+  recentRuns: readonly EvalSuiteRun[];
   onRerun: (suite: EvalSuite) => void;
-  onCancelRun: (runId: string) => void;
+  onCancelRun: (runIds: readonly string[]) => void;
   rerunningSuiteId: string | null;
   cancellingRunId: string | null;
 }) {
@@ -431,12 +435,18 @@ function RowRunControl({
   // An environment suite runs its environments' servers, not its legacy
   // server fields (which are usually empty for it).
   const hasServers = suiteHasRunnableServers(suite);
-  const latestRunInProgress =
-    latestRun?.status === "running" || latestRun?.status === "pending";
-  const isStarting = rerunningSuiteId === suite._id && !latestRunInProgress;
-  const isCancelling = Boolean(latestRun && cancellingRunId === latestRun._id);
+  // A launch starts one run per client and model, and they end at different times.
+  const launchRuns = latestRun?.runGroupId
+    ? recentRuns.filter((run) => run.runGroupId === latestRun.runGroupId)
+    : latestRun
+      ? [latestRun]
+      : [];
+  const cancellableIds = cancellableRunIds(launchRuns);
+  const isStarting =
+    rerunningSuiteId === suite._id && cancellableIds.length === 0;
+  const isCancelling = launchRuns.some((run) => run._id === cancellingRunId);
 
-  if (latestRunInProgress && latestRun) {
+  if (cancellableIds.length > 0) {
     return (
       <Button
         type="button"
@@ -448,7 +458,7 @@ function RowRunControl({
         disabled={isCancelling}
         onClick={(event) => {
           stopRowClick(event);
-          onCancelRun(latestRun._id);
+          onCancelRun(cancellableIds);
         }}
       >
         {isCancelling ? (
@@ -482,9 +492,7 @@ function RowRunControl({
       size="sm"
       className="h-7 gap-1.5 px-2.5"
       data-testid="evals-suites-overview-run"
-      aria-label={
-        hasServers ? `Run ${suiteTitle}` : "No servers configured"
-      }
+      aria-label={hasServers ? `Run ${suiteTitle}` : "No servers configured"}
       title={hasServers ? undefined : "No servers configured"}
       disabled={!hasServers}
       onClick={(event) => {
