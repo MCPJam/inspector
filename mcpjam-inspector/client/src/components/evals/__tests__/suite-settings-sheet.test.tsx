@@ -330,6 +330,29 @@ describe("saving sends exactly what changed", () => {
     expect(status.querySelector("button")).toBeNull();
   });
 
+  it("keeps a setting typed while the save is running, still unsaved", async () => {
+    let finishSave = () => {};
+    mocks.applySuiteSettings.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = () => resolve({ revisionNumber: 4 });
+        }),
+    );
+    renderSettingsSheet();
+    editMinIterations("5");
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    editName("Typed later");
+    finishSave();
+
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("suite-settings-commit-bar").textContent,
+      ).toContain("1 unsaved change"),
+    );
+    expectSuiteName("Typed later");
+  });
+
   it("a saved draft stops reporting unsaved changes immediately", async () => {
     renderSettingsSheet();
     editName("Renamed");

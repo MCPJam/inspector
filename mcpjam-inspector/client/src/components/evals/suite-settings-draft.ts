@@ -207,17 +207,15 @@ export type SuiteSettingsAction =
   | { type: "discard" }
   | { type: "rebase"; suiteId: string; live: SuiteSettingsValues }
   /**
-   * `live` is what the save actually WROTE. `retained` names keys the save
-   * could not carry (a legacy deployment that does not declare them); those
-   * stay dirty so the person can save them once the backend catches up, which
-   * is what the fallback's toast promises. `suiteId` guards the same hazard
-   * `rebase` guards: a mutation that resolves after the person navigated must
-   * not apply one suite's values to another's draft.
+   * `saved` is the draft the save started from. Only the settings it sent
+   * change here: anything edited while it ran, or moved by someone else, stays
+   * as it is. `retained` names keys the save could not carry (a legacy
+   * deployment that does not declare them); those stay dirty so the person can
+   * save them once the backend catches up, which is what the toast promises.
    */
   | {
       type: "commitSucceeded";
-      suiteId: string;
-      live: SuiteSettingsValues;
+      saved: SuiteSettingsDraft;
       retained?: SuiteSettingsKey[];
     };
 
@@ -416,35 +414,41 @@ export function suiteSettingsReducer(
           conflicts.push(key);
         }
       }
-      return { ...state, base: action.live, current: next, conflicts };
+      return {
+        ...state,
+        base: action.live,
+        current: next,
+        // The server landing on the person's own value ends the disagreement.
+        conflicts: conflicts.filter(
+          (key) => !sameValue(next[key], action.live[key]),
+        ),
+      };
     }
     case "commitSucceeded": {
       // Same guard as `rebase`: an in-flight save that lands after a
       // navigation belongs to the suite it was started for, not this one.
-      if (action.suiteId !== state.suiteId) return state;
-      const retained = action.retained ?? [];
-      if (retained.length === 0) {
-        return {
-          suiteId: state.suiteId,
-          base: action.live,
-          current: action.live,
-          conflicts: [],
-        };
-      }
-      // A retained key was never sent, so its SAVED value is still whatever it
-      // was before, and the person's edit stays in `current` — which is what
-      // keeps it dirty and retryable.
-      const base = { ...action.live } as SuiteSettingsValues;
-      const current = { ...action.live } as SuiteSettingsValues;
-      for (const key of retained) {
-        (base as Record<string, unknown>)[key] = state.base[key];
-        (current as Record<string, unknown>)[key] = state.current[key];
+      if (action.saved.suiteId !== state.suiteId) return state;
+      const sent = dirtyKeys(action.saved).filter(
+        (key) => !action.retained?.includes(key),
+      );
+      const live = committedSuiteSettingsValues(action.saved);
+      const base = { ...state.base } as SuiteSettingsValues;
+      const current = { ...state.current } as SuiteSettingsValues;
+      for (const key of sent) {
+        // A rebase that arrived first is newer than what this save wrote.
+        const stored = sameValue(state.base[key], action.saved.base[key])
+          ? live[key]
+          : state.base[key];
+        (base as Record<string, unknown>)[key] = stored;
+        if (sameValue(state.current[key], action.saved.current[key])) {
+          (current as Record<string, unknown>)[key] = stored;
+        }
       }
       return {
         suiteId: state.suiteId,
         base,
         current,
-        conflicts: state.conflicts.filter((key) => retained.includes(key)),
+        conflicts: state.conflicts.filter((key) => !sent.includes(key)),
       };
     }
     default:

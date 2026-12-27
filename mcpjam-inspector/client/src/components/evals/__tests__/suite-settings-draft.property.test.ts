@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { checkProperty, type Draw } from "@mcpjam/testing/property";
 import {
-  committedSuiteSettingsValues,
   describeDraft,
   dirtyKeys,
   initSuiteSettingsDraft,
@@ -30,6 +29,7 @@ const KEYS: Key[] = [
   "runTimeoutMs",
   "maxConcurrentCases",
 ];
+const BUDGETS: Key[] = ["turnRetries", "runTimeoutMs", "maxConcurrentCases"];
 const rubric = (label: string) => ({ criteria: [{ id: "c1", label }] });
 
 const drawChange = (draw: Draw): Settings & { key: Key } => {
@@ -87,12 +87,8 @@ function store(server: Settings, args: Record<string, unknown>): Settings {
  * One person edits while a colleague saves the same suite. After every event the
  * sheet has to show the person's own edits over the newest saved values.
  */
-async function play(options: {
-  typesWhileSaving?: boolean;
-  exactConflicts?: boolean;
-  seed: number;
-}) {
-  return checkProperty(
+test("the sheet shows my edits over the newest saved values", async () => {
+  const report = await checkProperty(
     (draw) => {
       let server: Settings = { name: "Alpha" };
       let draft = initSuiteSettingsDraft({
@@ -101,8 +97,6 @@ async function play(options: {
       });
       const mine = new Map<Key, unknown>();
       const contested = new Set<Key>();
-      // Known failure below: a mark outlives the disagreement.
-      const agreed = new Set<string>();
       const send = (action: SuiteSettingsAction) => {
         draft = suiteSettingsReducer(draft, action);
       };
@@ -112,8 +106,18 @@ async function play(options: {
         draw.note(`type ${change.key} = ${JSON.stringify(value)}`);
         mine.set(change.key, value);
         contested.delete(change.key);
-        agreed.delete(change.key);
         send({ type: "edit", key: change.key, value });
+      };
+      const colleague = (skip: Key[] = []) => {
+        const { key, ...change } = drawChange(draw);
+        if (skip.includes(key)) return;
+        const value = change[key];
+        draw.note(`colleague saves ${key} = ${JSON.stringify(value)}`);
+        const moved = !isDeepStrictEqual(value, server[key]);
+        server = { ...server, [key]: value };
+        if (moved && mine.has(key)) contested.add(key);
+        const live = readSuiteSettingsValues(suiteOf(server));
+        send({ type: "rebase", suiteId: "suite-a", live });
       };
 
       for (let left = draw.choice(12); left > 0; left--) {
@@ -129,19 +133,9 @@ async function play(options: {
           draw.note("discard");
           mine.clear();
           contested.clear();
-          agreed.clear();
           send({ type: "discard" });
         }
-        if (event === "colleague") {
-          const change = drawChange(draw);
-          const value = change[change.key];
-          draw.note(`colleague saves ${change.key} = ${JSON.stringify(value)}`);
-          const moved = !isDeepStrictEqual(value, server[change.key]);
-          server = { ...server, [change.key]: change[change.key] };
-          if (moved && mine.has(change.key)) contested.add(change.key);
-          const live = readSuiteSettingsValues(suiteOf(server));
-          send({ type: "rebase", suiteId: "suite-a", live });
-        }
+        if (event === "colleague") colleague();
         if (event === "save" && mine.size > 0) {
           // An older backend takes the save without the grading instructions.
           const refused: Key[] =
@@ -153,27 +147,39 @@ async function play(options: {
           const saved = draft;
           const args = toUpdateArgs(saved, "suite-a");
           for (const key of refused) delete args[key];
+          if (draw.pick([false, true])) {
+            // Saved just before mine. A change to what I am saving is refused.
+            colleague(
+              KEYS.filter(
+                (key) =>
+                  key in args ||
+                  (BUDGETS.includes(key) && "executionBudgets" in args),
+              ),
+            );
+          }
           server = store(server, args);
           for (const key of KEYS) {
             if (refused.includes(key)) continue;
             mine.delete(key);
             contested.delete(key);
           }
-          agreed.clear();
-          if (options.typesWhileSaving) edit();
-          const live = committedSuiteSettingsValues(saved);
-          send({
-            type: "commitSucceeded",
-            suiteId: "suite-a",
-            live,
-            retained: refused,
-          });
+          if (draw.pick([false, true])) {
+            draw.saw("typed during a save");
+            edit();
+          }
+          // Typing the same text again is not a new edit.
+          for (const [key, value] of mine) {
+            if (key in args && isDeepStrictEqual(value, saved.current[key])) {
+              mine.delete(key);
+            }
+          }
+          send({ type: "commitSucceeded", saved, retained: refused });
         }
 
         for (const [key, value] of mine) {
           if (isDeepStrictEqual(value, server[key])) {
             mine.delete(key);
-            if (contested.delete(key)) agreed.add(key);
+            contested.delete(key);
           }
         }
         for (const key of KEYS) {
@@ -194,10 +200,7 @@ async function play(options: {
         ) {
           return "wrong unsaved settings";
         }
-        const marked = draft.conflicts.filter(
-          (key) => options.exactConflicts || !agreed.has(key),
-        );
-        if (!isDeepStrictEqual(new Set(marked), new Set(contested))) {
+        if (!isDeepStrictEqual(new Set(draft.conflicts), contested)) {
           return "wrong conflicts";
         }
         if (
@@ -210,23 +213,9 @@ async function play(options: {
         if (contested.size > 0) draw.saw("conflict");
       }
     },
-    { runs: 5000, seed: options.seed },
+    { runs: 5000, seed: 131 },
   );
-}
-
-test("the sheet shows my edits over the newest saved values", async () => {
-  const report = await play({ seed: 131 });
   expect(report.saw.conflict).toBeGreaterThan(100);
   expect(report.saw["partial save"]).toBeGreaterThan(100);
-});
-
-// PP-447: the marker stays after a colleague saves the same value as mine.
-test.fails("a conflict ends when we agree", async () => {
-  await play({ exactConflicts: true, seed: 131 });
-});
-
-// PP-447: the save replaces the draft with what it sent, so an edit made
-// before it lands is gone.
-test.fails("typing while a save is running is kept", async () => {
-  await play({ typesWhileSaving: true, seed: 132 });
+  expect(report.saw["typed during a save"]).toBeGreaterThan(100);
 });

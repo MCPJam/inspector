@@ -328,8 +328,7 @@ describe("a concurrent edit is marked, never merged", () => {
 
     const after = suiteSettingsReducer(onB, {
       type: "commitSucceeded",
-      suiteId: SUITE_ID,
-      live: { ...BASE, name: "A renamed" },
+      saved: edit(draftOf(), "name", "A renamed"),
     });
 
     expect(after).toBe(onB);
@@ -350,9 +349,7 @@ describe("a concurrent edit is marked, never merged", () => {
 
     draft = suiteSettingsReducer(draft, {
       type: "commitSucceeded",
-      suiteId: SUITE_ID,
-      // What the save actually wrote: the name travelled, the rubric did not.
-      live: { ...BASE, name: "Renamed" },
+      saved: draft,
       retained: ["judgeRubric"],
     });
 
@@ -371,8 +368,7 @@ describe("a concurrent edit is marked, never merged", () => {
     draft = edit(draft, "gatePolicy", { noGatingScoreErrors: true });
     draft = suiteSettingsReducer(draft, {
       type: "commitSucceeded",
-      suiteId: SUITE_ID,
-      live: { ...BASE },
+      saved: draft,
       retained: ["gatePolicy"],
     });
     expect(dirtyKeys(draft)).toEqual(["gatePolicy"]);
@@ -391,8 +387,7 @@ describe("a concurrent edit is marked, never merged", () => {
 
     const after = suiteSettingsReducer(onB, {
       type: "commitSucceeded",
-      suiteId: SUITE_ID,
-      live: { ...BASE, name: "A renamed" },
+      saved: edit(draftOf(), "name", "A renamed"),
       retained: ["judgeRubric"],
     });
 
@@ -415,8 +410,7 @@ describe("what is saved is what the draft then holds", () => {
     let draft = edit(draftOf(), "name", "  Renamed  ");
     draft = suiteSettingsReducer(draft, {
       type: "commitSucceeded",
-      suiteId: SUITE_ID,
-      live: committedSuiteSettingsValues(draft),
+      saved: draft,
     });
     expect(dirtyKeys(draft)).toEqual([]);
     expect(draft.current.name).toBe("Renamed");
@@ -909,8 +903,7 @@ describe("setup and cleanup scripts and grading settings", () => {
     // The draft then holds what the save wrote, so nothing stays dirty.
     const saved = suiteSettingsReducer(draft, {
       type: "commitSucceeded",
-      suiteId: SUITE_ID,
-      live: committedSuiteSettingsValues(draft),
+      saved: draft,
     });
     expect(dirtyKeys(saved)).toEqual([]);
     expect(saved.current.grading).toEqual({ files: ["/home/user/a"] });
