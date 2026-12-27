@@ -3,7 +3,6 @@ import { comparisonKey, type ModelSelection } from "@mcpjam/sdk/browser";
 import { checkProperty, type Draw } from "@mcpjam/testing/property";
 import {
   iterationSelectionKey,
-  iterationTargetKey,
   modelEffortTargetKey,
   modelIdFromTargetKey,
   runIterationTargetKey,
@@ -58,57 +57,57 @@ test("a target key reads back as the choice it was made from", async () => {
   );
 });
 
-test("a run and its iterations name their target by the newest record", async () => {
-  await checkProperty(
-    (draw) => {
-      const high = { reasoningEffort: "high" } as const;
-      const model = "openai/gpt-5";
-      const chosen: ModelSelection = {
-        modelId: model,
-        source: "hosted",
-        ...draw.pick([{}, { settings: high }]),
-        fallback,
-      };
-      const run = {
-        targetKey: draw.pick([undefined, null, "", "run-target"]),
-        effectiveModelId: draw.pick([undefined, "", "run-model"]),
-      };
-      const iteration = {
-        targetKey: draw.pick([undefined, null, "", "own-target"]),
-        testCaseSnapshot: draw.pick([
-          undefined,
-          null,
-          { model },
-          { model: "older", selection: chosen },
-          { model, selection: { ...chosen, modelId: "" } },
-          { model: "" },
-        ]),
-      };
-      draw.note(JSON.stringify({ run, iteration }));
-
-      const first = (...names: Array<string | null | undefined>) =>
-        names.find((name) => name);
-      const snapshot = iteration.testCaseSnapshot;
-      const selection =
-        snapshot && "selection" in snapshot && snapshot.selection;
-      const made =
-        selection && selection.modelId ? comparisonKey(selection) : "";
-      const ofRun = first(run.targetKey, run.effectiveModelId);
-      const own = first(iteration.targetKey, made, snapshot?.model);
-      if (runTargetKey(run) !== ofRun) return "wrong run target";
-      if (iterationTargetKey(iteration) !== own) return "wrong own target";
-      // A run with one model names the target of everything in it.
-      const together = run.effectiveModelId ? ofRun : own;
-      if (runIterationTargetKey(run, iteration) !== together)
-        return "the iteration is in another column";
-      const key = iterationSelectionKey(iteration);
-      const settings = iteration.targetKey
-        ? undefined
-        : made.split("\u0000")[1];
-      if (key !== settings) return "wrong settings key";
+/** One iteration that ran `chosen`, as any version of the backend recorded it. */
+function drawIteration(draw: Draw, chosen: ModelSelection) {
+  const key = comparisonKey(chosen);
+  const model = chosen.modelId;
+  return draw.pick([
+    { targetKey: key, testCaseSnapshot: draw.pick([undefined, null, { model }]) },
+    {
+      targetKey: draw.pick([undefined, null, ""]),
+      testCaseSnapshot: { model: "older", selection: chosen },
     },
-    { everyCase: true, maxCases: 576 },
+    // Before choices were recorded there was only the model.
+    ...(key === model
+      ? [
+          { testCaseSnapshot: { model } },
+          { testCaseSnapshot: { model, selection: { ...chosen, modelId: "" } } },
+        ]
+      : []),
+  ]);
+}
+
+test("an iteration is in its run's column, and two targets never share one", async () => {
+  const report = await checkProperty(
+    (draw) => {
+      const a = drawSelection(draw);
+      const b = draw.choice(1) === 0 ? a : drawSelection(draw);
+      const same = JSON.stringify(a) === JSON.stringify(b);
+      const [first, second] = [drawIteration(draw, a), drawIteration(draw, b)];
+      draw.note(JSON.stringify([first, second]));
+      draw.saw(same ? "one target" : "two targets");
+
+      // A run of several models leaves each iteration to name its own target.
+      const several = draw.pick([undefined, {}, { effectiveModelId: "" }]);
+      const column = runIterationTargetKey(several, first);
+      if (!column) return "an iteration has no column";
+      if ((column === runIterationTargetKey(several, second)) !== same)
+        return same ? "one target has two columns" : "two targets share one";
+      if (iterationSelectionKey(first) !== comparisonKey(a).split("\u0000")[1])
+        return "wrong settings key";
+
+      // A run of one model holds all its iterations, whatever they recorded.
+      const run = { targetKey: comparisonKey(a), effectiveModelId: a.modelId };
+      if (runTargetKey(run) !== column) return "the run is in another column";
+      const older = { ...run, targetKey: draw.pick([undefined, null, ""]) };
+      if (runTargetKey(older) !== a.modelId) return "an older run has no column";
+      for (const one of [run, older])
+        if (runIterationTargetKey(one, second) !== runTargetKey(one))
+          return "an iteration left its run's column";
+    },
+    { runs: 3000, seed: 103 },
   );
+  expect(report.saw["two targets"]).toBeGreaterThan(500);
 });
 
 test("two runs share a baseline when their targets, or older models, agree", async () => {
