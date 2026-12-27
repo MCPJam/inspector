@@ -32,6 +32,13 @@ test("Docker releases log in before Buildx pulls BuildKit", () => {
 });
 
 test("Docker releases upload from the shared server stage without build secrets", () => {
+  const build = workflow.split("\n  build:\n")[1]?.split(/\n  \S/)[0] ?? "";
+  assert.match(build, /MCPJAM_BUILD_SURFACE: docker\s/);
+  // The map stage and shipped image must both use the uploader's distribution.
+  assert.deepEqual(build.match(/MCPJAM_BUILD_SURFACE=.+/g), [
+    "MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}",
+    "MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}",
+  ]);
   const releaseJob = read(".github/workflows/release.yml")
     .split("\n  docker-release:\n")[1]?.split(/\n  \S/)[0];
   assert.match(releaseJob ?? "", /SENTRY_AUTH_TOKEN: \$\{\{ secrets\.SENTRY_AUTH_TOKEN \}\}/);
@@ -77,7 +84,8 @@ printf '%s' "$SENTRY_AUTH_TOKEN" > received
     });
     assert.equal(readFileSync(join(dir, "received"), "utf8"), "runtime-fixture-token");
     assert.deepEqual(readFileSync(join(dir, "arguments"), "utf8").trim().split("\n"), [
-      "run", "--rm", "--env", "SENTRY_AUTH_TOKEN", "--entrypoint", "node",
+      "run", "--rm", "--env", "SENTRY_AUTH_TOKEN",
+      "--env", "MCPJAM_BUILD_SURFACE", "--entrypoint", "node",
       "mcpjam-server-sourcemaps:local", "mcpjam-inspector/scripts/server-sourcemaps.mjs",
     ]);
   } finally {
