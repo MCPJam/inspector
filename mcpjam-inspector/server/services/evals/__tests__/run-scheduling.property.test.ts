@@ -193,7 +193,8 @@ test("a line keeps its limit, its order and its turns, whatever happens to it", 
           for (const job of lane.queue.splice(0)) {
             job.state = "finished";
             draw.saw("left while queued");
-            if (!(job.outcome instanceof AdmissionLaneLeftError)) return "left";
+            if (!(job.outcome instanceof AdmissionLaneLeftError))
+              return "leaving was not told";
           }
         }
         if (event === "lower") {
