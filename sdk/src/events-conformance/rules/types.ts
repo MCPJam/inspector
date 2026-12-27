@@ -5,6 +5,7 @@
  * (`sdk/verification/Conformance/Events*.lean`) grades the same observations,
  * and `sdk/tests/verification` fails when the two disagree.
  */
+import type { ConformanceInputKey } from "../../conformance-input.js";
 import type { DeliveryMode } from "../../events/profiles.js";
 import type { EventsRequestMethod } from "../../mcp-client-manager/events-ext.js";
 import type { EventsConformanceReceiverPort } from "../receiver.js";
@@ -42,10 +43,19 @@ export interface RuleSetup {
   modeOffered: boolean;
 }
 
+/** Why a request got no result. */
+export interface RuleRefusal {
+  /** The JSON-RPC code, or null when the answer had none. */
+  code: number | null;
+  message: string;
+  /** It was an HTTP 401: the server wants a login, or did not take the run's. */
+  unauthorized?: true;
+}
+
 /** A JSON-RPC answer to one probe: the result as sent, or the error. */
 export type RuleReply =
   | { ok: true; result: Record<string, unknown> }
-  | { ok: false; code: number | null; message: string; data?: unknown };
+  | ({ ok: false; data?: unknown } & RuleRefusal);
 
 export interface RuleEventType {
   name: string;
@@ -70,7 +80,7 @@ export interface RuleStreamMessage {
 
 export type RuleStreamEnd =
   | { kind: "result"; result: Record<string, unknown> }
-  | { kind: "error"; code: number | null; message: string }
+  | ({ kind: "error" } & RuleRefusal)
   | { kind: "closed" };
 
 /** One open `events/stream` request and everything it has delivered. */
@@ -162,4 +172,12 @@ export interface EventsRuleCheck<Observation = unknown> {
 }
 
 /** Thrown by `observe` when the run showed nothing about the rule. */
-export class RuleCouldNotRun extends Error {}
+export class RuleCouldNotRun extends Error {
+  constructor(
+    message: string,
+    /** What the run's setup lacks, when that is why. The check is then a skip. */
+    readonly missingInput?: ConformanceInputKey
+  ) {
+    super(message);
+  }
+}
