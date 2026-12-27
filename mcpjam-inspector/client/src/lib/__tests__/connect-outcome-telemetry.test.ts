@@ -301,6 +301,19 @@ describe("connection failure diagnostics", () => {
     });
   });
 
+  it("counts a bare Inspector refusal without inventing an upstream status", () => {
+    const { dispatch } = setup();
+    const error = "Request failed (403)";
+    const normalized = {
+      ...describeError(new Error(error)),
+      inspectorStatus: 403,
+      inspectorOnly: true,
+    };
+    dispatch({ type: "CONNECT_FAILURE", name: "srv", error, normalized });
+    expect(lastProps()).toMatchObject({ inspector_http_status: 403 });
+    expect(lastProps()).not.toHaveProperty("http_status");
+  });
+
   it("keeps only the route status when the hosted error hides its cause", () => {
     const { dispatch } = setup();
     const message = "An unexpected error occurred. Reference req-401.";

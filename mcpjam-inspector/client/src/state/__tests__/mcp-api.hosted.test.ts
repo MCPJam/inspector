@@ -58,6 +58,26 @@ describe("mcp-api hosted-mode reconnect hardening", () => {
     });
   });
 
+  it("leaves the original credential refusal out of the displayed diagnostics", async () => {
+    validateHostedServerMock.mockRejectedValueOnce(
+      new WebApiError(403, null, "private policy detail", undefined, { exportDenied: true }),
+    );
+    const result = await testConnection({ url: "https://example.test" }, "server-1");
+    expect(result.normalized?.rawMessage).toBe(result.error);
+    expect(JSON.stringify(result)).not.toContain("private policy detail");
+  });
+
+  it("preserves a bare edge failure and the ErrorCard fallback", async () => {
+    const error = "Request failed (502)";
+    validateHostedServerMock.mockRejectedValueOnce(new WebApiError(502, null, error));
+    const result = await testConnection({ url: "https://example.test" }, "server-1");
+    expect(result).toEqual({
+      success: false,
+      error,
+      normalized: { ...describeError(new Error(error)), inspectorStatus: 502, inspectorOnly: true },
+    });
+  });
+
   it("keeps the Inspector status alongside the upstream failure", async () => {
     const normalized = describeError(new Error("HTTP 401 Unauthorized"));
     validateHostedServerMock.mockRejectedValueOnce(

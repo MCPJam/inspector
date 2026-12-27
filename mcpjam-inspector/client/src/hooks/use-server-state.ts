@@ -6849,6 +6849,7 @@ export function useServerState({
             type: "CONNECT_FAILURE",
             name: serverName,
             error: errorMessage,
+            ...(signInError ? { failureStep: "sign_in" } : {}),
             oauthTrace: (signInError ?? authResult).oauthTrace,
             normalized: resolveConnectFailureNormalized(
               signInError ? undefined : result,

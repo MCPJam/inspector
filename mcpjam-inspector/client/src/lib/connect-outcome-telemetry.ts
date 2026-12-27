@@ -138,7 +138,9 @@ function resolveTelemetryError(action: Failure) {
     slug: slug ?? "internal/unknown",
     errorType,
     step,
-    status: step === "setup" ? undefined : (status ?? derivedStatus),
+    status: step === "setup" || normalized?.inspectorOnly
+      ? undefined
+      : (status ?? derivedStatus),
     inspectorStatus,
   };
 }

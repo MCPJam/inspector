@@ -35,6 +35,7 @@ export type ConnectErrorType = (typeof CONNECT_ERROR_TYPES)[number];
 /** Optional metadata on an Inspector connection error, including older servers. */
 export type ConnectFailureError = NormalizedError & {
   inspectorStatus?: number;
+  inspectorOnly?: boolean;
   connectFailure?: {
     errorType: ConnectErrorType;
     step?: ConnectFailureStep;
