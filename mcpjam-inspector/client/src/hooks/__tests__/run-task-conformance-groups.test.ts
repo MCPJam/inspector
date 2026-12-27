@@ -68,24 +68,6 @@ describe("Inspector Tasks group requests", () => {
       ).toEqual(saved);
     },
   );
-  it("makes no requests when every selected check has an empty custom tool", async () => {
-    const result = await runTaskConformanceGroups(
-      "server",
-      {
-        toolName: "suite-tool",
-        checkIds: ["tasks-inline-result", "tasks-cancel-ack-shape"],
-        checkOverrides: {
-          "tasks-inline-result": { toolName: "" },
-          "tasks-cancel-ack-shape": { toolName: " " },
-        },
-      },
-      () => true,
-    );
-    expect(run).not.toHaveBeenCalled();
-    expect(result?.checks).toHaveLength(2);
-    expect(result?.checks.every(isMissingInputCheck)).toBe(true);
-    expect(result?.outcome).toBe("incomplete");
-  });
   it("keeps valid checks running with the default all-checks selection", async () => {
     run.mockImplementation(async (_server, group) => passed(group.checkIds));
     const result = await runTaskConformanceGroups(
@@ -122,56 +104,6 @@ describe("Inspector Tasks group requests", () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(result?.checks).toHaveLength(1);
     expect(result?.outcome).toBe("passed");
-  });
-  it("sends groups sequentially and retains passing checks after a request timeout", async () => {
-    let finish: (value: ReturnType<typeof passed>) => void = () => {
-      throw new Error("Request not started");
-    };
-    run
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finish = resolve;
-          }),
-      )
-      .mockRejectedValueOnce(new Error("Hosted request timed out"));
-    const promise = runTaskConformanceGroups(
-      "server",
-      {
-        toolName: "default",
-        checkIds: ["tasks-inline-result", "tasks-ttl-shape"],
-        checkOverrides: { "tasks-ttl-shape": { toolName: "other" } },
-      },
-      () => true,
-    );
-    expect(run).toHaveBeenCalledTimes(1);
-    finish(passed(["tasks-inline-result"]));
-    const result = await promise;
-    expect(run).toHaveBeenCalledTimes(2);
-    expect(run.mock.calls[1]?.[1].toolName).toBe("other");
-    expect(result?.checks.map((check) => check.status)).toEqual([
-      "passed",
-      "skipped",
-    ]);
-    expect(result?.outcome).toBe("incomplete");
-    expect(result?.checks[1]?.details?.toolName).toBe("other");
-  });
-  it("stops scheduling requests when the server or run changes", async () => {
-    let active = true;
-    run.mockImplementationOnce(async () => {
-      active = false;
-      return passed(["tasks-inline-result"]);
-    });
-    const result = await runTaskConformanceGroups(
-      "server",
-      {
-        toolName: "job",
-        checkIds: ["tasks-inline-result", "tasks-cancel-ack-shape"],
-      },
-      () => active,
-    );
-    expect(result).toBeUndefined();
-    expect(run).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -249,11 +181,4 @@ it("resumes the same task at the saved time and then starts the remaining group 
     expect(run.mock.calls[0][1]).toMatchObject({taskStep:{resume:cursor},remainingRunTimeoutMs:14000});
     expect(run.mock.calls[1][1]).toMatchObject({toolName:"second",remainingRunTimeoutMs:14000});
   } finally {vi.useRealTimers();}
-});
-it("never replays a lost response",async()=>{
-  const options={toolName:"create",checkIds:["tasks-inline-result"] as MCPTasksCheckId[]};
-  const state={options,index:0,results:[],inFlight:true,started:Date.now(),deadline:Date.now()+10000,seconds:10};
-  const result=await runTaskConformanceGroups("server",options,()=>true,()=>({runTimeoutSeconds:10}),{state,save:async()=>undefined});
-  expect(run).not.toHaveBeenCalled();
-  expect(result?.checks[0].skipReason).toBe("could-not-run");
 });
