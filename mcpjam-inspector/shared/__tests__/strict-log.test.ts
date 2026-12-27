@@ -27,10 +27,13 @@ describe("strict log boundary", () => {
       (draw) => {
         const value = "PRIVATE" + draw.many(30, () => draw.pick(["a", "\n", "}", " ", "ms"])).join("");
         const complete = draw.pick([true, false]);
-        draw.saw(complete ? "known" : "unknown");
+        const level = draw.pick(["debug", "warn", "error", "info"]);
+        const allowed = complete && level !== "debug";
+        draw.saw(allowed ? "known" : "unknown");
+        if (complete && level === "debug") draw.saw("debugOverlap");
         const message = `[harness][snapshot] save ${value} in ${value}${complete ? "ms" : "s!"}`;
-        const row = buildLegacyLogRow(message, {});
-        if (complete) {
+        const row = buildLegacyLogRow(message, { level });
+        if (allowed) {
           expect(row.message).toBe("[harness][snapshot] save {} in {}ms");
         } else {
           expect(row.event).toBe("log.unknown");
@@ -40,6 +43,7 @@ describe("strict log boundary", () => {
       },
       { runs: 100, seed: 2644, maxMs: 100 },
     );
+    expect(result.saw.debugOverlap).toBeGreaterThan(0);
     expect(result.saw.known).toBeGreaterThan(0);
     expect(result.saw.unknown).toBeGreaterThan(0);
   });

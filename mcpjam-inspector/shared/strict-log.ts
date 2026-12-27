@@ -117,7 +117,11 @@ export function buildLegacyLogRow(
   );
   const row = buildStrictLogRow(event, untrusted, {}, error);
   if (event !== "log.unknown") return row;
-  const label = messages.has(message) ? message : templateMessage(message);
+  // Debug calls have no templates of their own. They can share a prefix
+  // with a warning, so only an exact catalog match may identify them.
+  const exact = messages.has(message);
+  if (context.level === "debug" && !exact) return row;
+  const label = exact ? message : templateMessage(message);
   if (label) {
     row.event = `log.${sha256Hex(label).slice(0, 16)}`;
     row.message = label;

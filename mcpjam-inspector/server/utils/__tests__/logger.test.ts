@@ -285,6 +285,19 @@ describe("logger", () => {
         expect(mockIngest).not.toHaveBeenCalled();
       });
 
+      it("keeps exact debug labels without borrowing a warning template", () => {
+        logger.debug("[web-clients] PRIVATE failed while recording");
+        expect(mockIngest).not.toHaveBeenCalled();
+
+        logger.debug("[host-runtime-config] network error");
+        expect(mockIngest).toHaveBeenCalledWith("test-dataset", [
+          expect.objectContaining({
+            level: "debug",
+            message: "[host-runtime-config] network error",
+          }),
+        ]);
+      });
+
       it("scrubs free-form context before it reaches Axiom", () => {
         // The shape of the XAA connect failure log: before, only typed events
         // were scrubbed, and this row shipped the server's URL and name raw.
