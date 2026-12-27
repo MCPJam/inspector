@@ -1002,7 +1002,12 @@ describe("local events routes", () => {
     });
     expect(poll.status).toBe(400);
     expect(poll.body.code).toBe("EVENTS_UNDECLARED");
-    // Neither reached the wire.
-    expect(fixture.received.slice(before).filter((row) => row.method.startsWith("events/"))).toEqual([]);
+    // Neither reached the wire. Subscriptions of the tests above still send
+    // requests in the background. Those name arguments; these two don't.
+    const own = fixture.received.slice(before).filter(({ method, params }) => {
+      const args = (params as { arguments?: object } | undefined)?.arguments ?? {};
+      return method.startsWith("events/") && Object.keys(args).length === 0;
+    });
+    expect(own).toEqual([]);
   });
 });
