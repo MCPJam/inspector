@@ -229,11 +229,37 @@ test("a stale completion or missing, superseded, cancelled or rerun schedule can
   assert.deepEqual(input.calls, []);
 });
 
+test("metadata updates to old runs do not retire a held schedule", async () => {
+  const old = {
+    ...green, head_sha: "b".repeat(40), created_at: "2026-09-10T05:05:24Z",
+    run_started_at: "2026-09-10T05:05:24Z", updated_at: "2026-12-16T08:33:52Z",
+  };
+  for (const history of [{ starts: [old] }, { releases: [old] }]) {
+    const input = fixture({ ...history, tests: [{ ...green, conclusion: "failure" }] });
+    input.context = completion({ path: ".github/workflows/deploy-staging.yml" });
+    const hold = await checkDaily(input);
+    assert.match(hold.reason, /Main Tests failure/);
+    assert.equal(hold.retire, undefined);
+    assert.equal(input.artifacts.length, 1);
+    assert.deepEqual(input.calls, []);
+
+    input.runs["main-tests.yml"] = [green];
+    input.context = completion();
+    const checked = await checkDaily(input);
+    assert.deepEqual(checked, { requestId: 42, sha });
+    await startDaily({ ...input, ...checked });
+    assert.equal(input.calls.length, 1);
+    assert.equal(input.calls[0].inputs.skip_verify, "false");
+    assert.deepEqual(await checkDaily(input), {});
+  }
+});
+
 test("an empty plan or operator takeover closes the request permanently", async () => {
   for (const input of [
     { ...fixture(), ready: false },
     fixture({ starts: [{ status: "queued", html_url: "other" }] }),
     fixture({ releases: [{ ...green, created_at: since }] }),
+    fixture({ releases: [{ ...green, run_attempt: 2, created_at: "2026-12-15", run_started_at: since }] }),
     fixture({ releases: [{ ...green, created_at: "2026-12-15", updated_at: since }] }),
   ]) {
     input.context = completion();
