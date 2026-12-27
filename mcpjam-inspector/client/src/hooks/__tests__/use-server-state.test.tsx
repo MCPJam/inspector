@@ -1,5 +1,7 @@
+import { deferred } from "@mcpjam/testing/unit";
+import { deleteServer } from "@/state/mcp-api";
 import { serverCheckQueue } from "@/lib/server-check-queue";
-import { useEffect } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -371,6 +373,56 @@ beforeEach(() => {
   });
 });
 
+it("keeps a pending local removal after leaving and reopening the project", async () => {
+  const dispatch = vi.fn();
+  const app = createAppState();
+  const disconnect = deferred<void>();
+  vi.mocked(deleteServer).mockImplementationOnce(async () => {
+    await disconnect.promise;
+    return { success: true };
+  });
+  const view = renderUseServerState(dispatch, app);
+  const removing = view.result.current.handleRemoveServer("demo-server");
+  app.activeProjectId = "second";
+  view.rerender();
+  app.activeProjectId = "default";
+  view.rerender();
+  disconnect.resolve();
+  await removing;
+  expect(dispatch).toHaveBeenCalledWith({
+    type: "REMOVE_SERVER",
+    name: "demo-server",
+    projectId: "default",
+  });
+});
+
+it("accepts results for the committed project during a suspended switch", () => {
+  const appState = createAppState();
+  const dispatch = vi.fn();
+  const pending = deferred<void>();
+  const suspended = vi.fn();
+  const view = renderHook(() => {
+    const [project, setProject] = useState("default");
+    const actions = useServerState({
+      appState, dispatch, isLoading: false, isAuthenticated: false,
+      hasSignedInUser: false, currentUserId: null, oauthProjectIds: new Set<string>(),
+      isAuthLoading: false, isLoadingProjects: false,
+      effectiveProjects: appState.projects, effectiveActiveProjectId: project,
+      activeProjectServersFlat: undefined,
+      logger: createTestLogger(),
+    });
+    if (project === "second") {
+      suspended();
+      throw pending.promise;
+    }
+    return { actions, setProject };
+  });
+  act(() => startTransition(() => view.result.current.setProject("second")));
+  expect(suspended).toHaveBeenCalled();
+  act(() => view.result.current.actions.handleRuntimeDisconnect("demo-server"));
+  expect(dispatch).toHaveBeenCalledWith({ type: "DISCONNECT", name: "demo-server" });
+});
+
 it("uses hydrated servers when a child requests readiness in its first effect", async () => {
   const outcome = vi.fn();
   const hydrated = createAppState();
@@ -515,6 +567,7 @@ describe("useServerState CLI config import", () => {
     });
 
     expect(mockDeleteServer).toHaveBeenCalledWith({
+      projectId: "proj_cloud",
       serverId: "srv_just_saved",
     });
   });
@@ -3194,7 +3247,10 @@ describe("useServerState OAuth callback failures", () => {
         saves[0]("srv_acme");
         await first;
       });
-      expect(mockDeleteServer).toHaveBeenCalledWith({ serverId: "srv_acme" });
+      expect(mockDeleteServer).toHaveBeenCalledWith({
+        serverId: "srv_acme",
+        projectId: "proj_cloud",
+      });
     });
 
     it("keeps the row when a same-name connect started after the removal", async () => {
@@ -3208,9 +3264,9 @@ describe("useServerState OAuth callback failures", () => {
         saves[0]("srv_acme");
         await first;
       });
-      expect(mockDeleteServer).not.toHaveBeenCalledWith({
-        serverId: "srv_acme",
-      });
+      expect(mockDeleteServer).not.toHaveBeenCalledWith(
+        expect.objectContaining({ serverId: "srv_acme" })
+      );
     });
   });
 
@@ -5501,6 +5557,99 @@ describe("syncServerToConvex name-collision recovery", () => {
       return { dispatch, ...rendered };
     }
 
+    it("deletes the displayed row when a sibling with the same name comes first", async () => {
+      const { result } = renderSignedIn();
+      await act(() => result.current.handleRemoveServer("demo-server"));
+      expect(mockDeleteServer.mock.calls).toEqual([
+        [{ serverId: savedRow._id, projectId: savedRow.projectId }],
+      ]);
+    });
+
+    it("does not delete a sibling-only match even when the name mapping points to it", async () => {
+      const appState = createAppState();
+      appState.projects.default.sharedProjectId = savedRow.projectId;
+      tryResolveProjectServerMock.mockReturnValue({
+        projectId: savedRow.projectId,
+        serverId: siblingRow._id,
+      });
+      const { result } = renderUseServerState(vi.fn(), appState, {
+        isAuthenticated: true,
+        hasSignedInUser: true,
+        activeProjectServersFlat: [siblingRow],
+      });
+      await act(() => result.current.handleRemoveServer(savedRow.name));
+      expect(mockDeleteServer).not.toHaveBeenCalled();
+    });
+
+    it.each(["debugger", "save only", "reconnect"])(
+      "keeps a delayed edit out of the next project (%s)",
+      async (mode) => {
+        const project = createAppState().projects.default;
+        const options = {
+          isAuthenticated: true,
+          hasSignedInUser: true,
+          effectiveProjects: {
+            [savedRow.projectId]: {
+              ...project,
+              sharedProjectId: savedRow.projectId,
+            },
+            [siblingRow.projectId]: {
+              ...project,
+              sharedProjectId: siblingRow.projectId,
+            },
+          },
+          effectiveActiveProjectId: savedRow.projectId,
+          activeProjectServersFlat: [savedRow],
+        };
+        const { result, rerender } = renderUseServerState(
+          vi.fn(),
+          createAppState(),
+          options
+        );
+        const pause = deferred<void>();
+        const disconnect = vi.mocked(deleteServer);
+        if (mode === "reconnect") {
+          disconnect.mockImplementationOnce(async () => {
+            await pause.promise;
+            return { success: true };
+          });
+        } else mockUpdateServer.mockReturnValueOnce(pause.promise);
+        const form =
+          mode === "reconnect"
+            ? { ...renamedForm, name: savedRow.name }
+            : renamedForm;
+        const edit =
+          mode === "debugger"
+            ? result.current.saveServerConfigWithoutConnecting(renamedForm, {
+                originalServerName: savedRow.name,
+              })
+            : result.current.handleUpdate(
+                savedRow.name,
+                form,
+                mode === "save only"
+              );
+        await waitFor(() =>
+          expect(
+            mode === "reconnect" ? disconnect : mockUpdateServer
+          ).toHaveBeenCalled()
+        );
+        options.effectiveActiveProjectId = siblingRow.projectId;
+        options.activeProjectServersFlat = [siblingRow];
+        rerender();
+        clearOAuthDataMock.mockClear();
+        disconnect.mockClear();
+        await act(async () => {
+          pause.resolve();
+          await edit;
+        });
+        expect(disconnect).not.toHaveBeenCalled();
+        expect(clearOAuthDataMock).not.toHaveBeenCalledWith(savedRow.name);
+        expect(mockUpdateServer).not.toHaveBeenCalledWith(
+          expect.objectContaining({ serverId: siblingRow._id })
+        );
+      }
+    );
+
     function expectRenamedInPlace() {
       expect(mockUpdateServer).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -5773,6 +5922,7 @@ describe("syncServerToConvex name-collision recovery", () => {
       );
     });
 
+    expect(clearOAuthDataMock).not.toHaveBeenCalledWith("demo-server");
     expect(saved).toBe(true);
     expect(mockUpdateServer).toHaveBeenCalledWith(
       expect.objectContaining({ serverId: "srv_pinned" })

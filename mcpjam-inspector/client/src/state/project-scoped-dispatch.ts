@@ -1,50 +1,39 @@
-import { useRef, type Dispatch, type RefObject } from "react";
+import { useCallback, useState, type Dispatch } from "react";
+import { useLatestCommitted } from "@/hooks/use-latest-committed";
 import type { AppAction } from "./app-types";
 
-/** The project the running servers belong to. A new object means a new project. */
-type OpenProject = { projectId: string | null };
-
 /**
- * Tracks the open project. `projectId` is null while it is still loading: work
- * started then belongs to the first project that opens, so learning its id is
- * not a switch.
+ * A suspended render of B must leave A's callbacks valid until B commits.
+ * React discards the candidate state with an abandoned render. Publish only
+ * the committed visit, so returning to A cannot revive its earlier requests.
  */
-export function useOpenProjectRef(
-  projectId: string | null,
-): RefObject<OpenProject> {
-  const ref = useRef<OpenProject>({ projectId: null });
-  // An empty list at startup has no previous project. Later, "none"
-  // closes the previous project and invalidates its outstanding replies.
-  if (projectId === "none" && ref.current.projectId === null) return ref;
-  if (projectId !== null && projectId !== ref.current.projectId) {
-    if (ref.current.projectId === null) ref.current.projectId = projectId;
-    else ref.current = { projectId };
+export function useIsProjectStillOpen(projectId: string | null) {
+  const [visit, setVisit] = useState(() => ({
+    projectId: projectId === "none" ? null : projectId,
+    id: Symbol(),
+  }));
+  const initialEmpty = visit.projectId === null && projectId === "none";
+  if (projectId !== null && !initialEmpty && projectId !== visit.projectId) {
+    // Work started during hydration belongs to the first resolved project.
+    setVisit({ projectId, id: visit.projectId === null ? visit.id : Symbol() });
   }
-  return ref;
+
+  const committed = useLatestCommitted(visit.id);
+  return useCallback(() => committed.current === visit.id, [committed, visit.id]);
 }
 
 /**
- * A dispatch for work started in `startedIn`. Server actions name a server but
- * not its project, and the reducer writes them to the open one. Two projects
- * can use the same server name, so a result that arrives after the user opened
- * another project is dropped.
- *
- * Actions that name their project still go through. The one exception is a
- * removal when signed in: every cloud project shares one local project, so it
- * would clear the server that is running now.
+ * Only local projects have independent reducer entries. A local removal
+ * names its target even after a round trip to another project. A cloud
+ * removal uses the shared runtime entry and must stay in its original visit.
  */
 export function projectScopedDispatch(
   dispatch: Dispatch<AppAction>,
-  startedIn: OpenProject,
-  openRef: RefObject<OpenProject>,
-  localProjectIdRef: RefObject<string>,
+  isProjectStillOpen: () => boolean,
 ): Dispatch<AppAction> {
   return (action) => {
-    const stillOpen = openRef.current === startedIn;
-    const namesItsProject =
-      "projectId" in action &&
-      (action.type !== "REMOVE_SERVER" ||
-        action.projectId !== localProjectIdRef.current);
-    if (stillOpen || namesItsProject) dispatch(action);
+    if (isProjectStillOpen() || ("projectId" in action && action.projectId)) {
+      dispatch(action);
+    }
   };
 }
