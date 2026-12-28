@@ -273,13 +273,25 @@ function copySafeLogContext(row: Fields, context: Fields, payload: Fields) {
     typeof context.route === "string"
       ? context.route.replace(/\/$/, "") || "/"
       : "";
-  row.route = catalog.routeEntries.some(
-    (entry) =>
-      entry.path === path &&
-      (entry.method === "ALL" || entry.method === context.method),
+  const approvedRoute = (pattern: string) =>
+    catalog.routeEntries.some(
+      (entry) =>
+        entry.path === pattern &&
+        (entry.method === "ALL" || entry.method === context.method),
+    );
+  row.route = approvedRoute(path) ? path : "unknown_route";
+  // Early middleware replies carry the mount and the intended handler.
+  // Only a registered template within that mount can replace the wildcard.
+  const target = context.targetRoute;
+  if (
+    row.route === path &&
+    path.endsWith("/*") &&
+    typeof target === "string" &&
+    target.startsWith(path.slice(0, -1)) &&
+    !target.endsWith("*") &&
+    approvedRoute(target)
   )
-    ? path
-    : "unknown_route";
+    row.route = target;
   const release = context.release;
   if (
     typeof release === "string" &&

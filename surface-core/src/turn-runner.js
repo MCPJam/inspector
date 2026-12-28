@@ -252,9 +252,13 @@ export async function runTurnForEvent(args) {
 			return false;
 		}
 	}
+	// Only count claimed turns. Railway maps these fixed markers to the
+	// originating bot, so neither replayed messages nor IDs enter the count.
+	console.info("bot_turn_started");
 	try {
 		await args.onStart?.();
 	} catch (error) {
+		console.info("bot_turn_setup_failed");
 		claimDedupe.release(eventKey);
 		if (durable) await args.eventClaims.releaseEvent(dedupeKey).catch(() => {});
 		throw error;
@@ -295,8 +299,17 @@ export async function runTurnForEvent(args) {
 					.catch(() => {});
 		});
 		claimDedupe.complete(eventKey);
+		console.info("bot_turn_completed");
 		return true;
 	} catch (error) {
+		if (!state.dispatched) console.info("bot_turn_history_failed");
+		else if (state.started) console.info("bot_turn_delivery_failed");
+		else if (
+			error instanceof McpjamApiError &&
+			error.code === "AGENT_JOB_PENDING"
+		)
+			console.info("bot_turn_pending");
+		else console.info("bot_turn_dispatch_failed");
 		// Pre-network failures — credential/config resolution inside the API
 		// client, before any request left the process — are provably NOT server
 		// work. Identified by a client-thrown code with NO http status (a real

@@ -37,6 +37,10 @@ export const ANALYTICS_EVENTS = {
   // One-time feature callouts (FeatureSpotlight); action is shown | closed.
   feature_spotlight_engagement: { source: "client" },
   // --- Chat (paired: client event + server twin) ---
+  chat_request_started: { source: "client" },
+  chat_request_outcome: { source: "client" },
+  tool_request_started: { source: "client" },
+  tool_request_outcome: { source: "client" },
   send_message: { source: "client" },
   send_message_server: { source: "server" },
   // Client-only by design: the twin is deliberately absent. A rewind re-sends

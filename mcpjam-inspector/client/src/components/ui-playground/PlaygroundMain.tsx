@@ -1657,6 +1657,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    requestLocation: "ui_playground",
     playgroundFormConsumer,
     claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,

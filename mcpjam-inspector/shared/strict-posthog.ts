@@ -33,6 +33,8 @@ import {
 /** A closed catalog, not a sanitizer: unlisted events and properties do not leave. */
 type Rule = readonly string[] | "count" | "boolean" | "http_status";
 const PLATFORMS = ["web", "npm", "docker", "mac", "win", "electron"] as const;
+const CHAT_REQUEST_LOCATIONS = ["chat_tab", "ui_playground"] as const;
+export type ChatRequestLocation = (typeof CHAT_REQUEST_LOCATIONS)[number];
 const GITHUB_STAR_PROMPT = {
   location: ["header"],
   trigger: ["conformance", "oauth", "xaa"],
@@ -120,6 +122,24 @@ const CATALOG: Readonly<
     http_status: "http_status",
     inspector_http_status: "http_status",
   },
+  chat_request_started: { location: CHAT_REQUEST_LOCATIONS, platform: PLATFORMS },
+  tool_request_started: { location: ["tools_tab"], platform: PLATFORMS },
+  chat_request_outcome: {
+    location: CHAT_REQUEST_LOCATIONS,
+    platform: PLATFORMS,
+    outcome: ["finished", "stopped", "failed"],
+    reason: ["none", "aborted", "disconnect", "http", "network", "stream"],
+    duration_ms: "count",
+    http_status: "http_status",
+  },
+  tool_request_outcome: {
+    http_status: "http_status",
+    location: ["tools_tab"],
+    platform: PLATFORMS,
+    outcome: ["finished", "pending", "failed", "stopped"],
+    reason: ["none", "cancelled", "exception", "task", "elicitation", "sign_in", "tool_error", "request_error"],
+    duration_ms: "count",
+  },
   send_message: {
     location: ["chat_tab", "ui_playground"],
     multi_model_enabled: "boolean",
@@ -201,6 +221,10 @@ const CATALOG: Readonly<
 
 /** Counted signals whose listed properties must all be present and valid. */
 const REQUIRED_PROPERTY_EVENTS: ReadonlySet<string> = new Set([
+  "chat_request_started",
+  "chat_request_outcome",
+  "tool_request_started",
+  "tool_request_outcome",
   "extension_launch_completed",
   "extension_operation_completed",
   "local_webhook_receiver_selected",
