@@ -2,8 +2,7 @@
  * Description-experiment HTTP (PR-E3): propose, start, get.
  *
  * Convex and the prepare/launch seam are stubbed. The claims under test are
- * the route's own decisions: project match, a single 404 message, slot
- * accounting that does not leave an experiment stuck in `launching`, two
+ * the route's own decisions: project match, a single 404 message, two
  * arms launched identical except the rewrite override, and a second-arm
  * failure that cancels the first.
  */
@@ -22,7 +21,6 @@ const {
   convexQueryMock,
   convexMutationMock,
 } = vi.hoisted(() => {
-  process.env.V1_MAX_CONCURRENT_EVAL_RUNS = "2";
   return {
     validateGuestTokenMock: vi.fn(),
     prepareEvalRunMock: vi.fn(),
@@ -441,23 +439,19 @@ describe("eval description experiments", () => {
         504,
       ],
     ])(
-      "answers %s on markLaunching by its status and releases the slot",
+      "answers %s on markLaunching by its status",
       async (_label, error, status) => {
         mockConvex({
           "descriptionExperiments:markLaunching": () => {
             throw error;
           },
         });
-        // Both slots of a two-slot limit go back: a held slot answers the
-        // second attempt 429.
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          const res = await request(
-            "POST",
-            `/projects/${PROJECT_ID}/eval-description-experiments/${EXPERIMENT_ID}/start`,
-            {},
-          );
-          expect(res.status).toBe(status);
-        }
+        const res = await request(
+          "POST",
+          `/projects/${PROJECT_ID}/eval-description-experiments/${EXPERIMENT_ID}/start`,
+          {},
+        );
+        expect(res.status).toBe(status);
         expect(prepareEvalRunMock).not.toHaveBeenCalled();
       },
     );
@@ -480,7 +474,7 @@ describe("eval description experiments", () => {
       expect(prepareEvalRunMock).not.toHaveBeenCalled();
     });
 
-    it("refuses when no slots remain and leaves the experiment proposed", async () => {
+    it("starts both arms while two runs are active", async () => {
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
         manager: { disconnectAllServers },
@@ -521,18 +515,8 @@ describe("eval description experiments", () => {
         `/projects/${PROJECT_ID}/eval-description-experiments/${EXPERIMENT_ID}/start`,
         {},
       );
-      expect(res.status).toBe(429);
-      expect(await res.json()).toMatchObject({
-        code: "RATE_LIMITED",
-        details: { reason: "CONCURRENT_RUN_LIMIT" },
-      });
-      expect(prepareEvalRunMock).not.toHaveBeenCalled();
-      // A rate limit is a retry, not a dead experiment: the slot is taken
-      // before the experiment leaves `proposed`, so nothing was marked.
-      expect(convexMutationMock).not.toHaveBeenCalledWith(
-        "descriptionExperiments:markLaunching",
-        expect.anything(),
-      );
+      expect(res.status).toBe(202);
+      expect(prepareEvalRunMock).toHaveBeenCalledTimes(2);
       expect(convexMutationMock).not.toHaveBeenCalledWith(
         "descriptionExperiments:markFailed",
         expect.anything(),
@@ -540,11 +524,11 @@ describe("eval description experiments", () => {
 
       for (const release of releaseGates.splice(0)) release();
       await vi.waitFor(() =>
-        expect(disconnectAllServers).toHaveBeenCalledTimes(2),
+        expect(disconnectAllServers).toHaveBeenCalledTimes(4),
       );
     });
 
-    it("refuses a tool two of the run's servers share before taking a slot or moving state", async () => {
+    it("refuses a tool two of the run's servers share before moving state", async () => {
       mockConvex({
         "testSuites:getTestSuiteRun": () => ({
           ...SOURCE_RUN,
@@ -567,7 +551,7 @@ describe("eval description experiments", () => {
       );
     });
 
-    it("refuses a partially captured catalog before taking a slot or moving state", async () => {
+    it("refuses a partially captured catalog before moving state", async () => {
       mockConvex({
         "testSuites:getTestSuiteRun": () => ({
           ...SOURCE_RUN,
@@ -595,7 +579,7 @@ describe("eval description experiments", () => {
       );
     });
 
-    it("refuses a harness source before taking a slot or moving state", async () => {
+    it("refuses a harness source before moving state", async () => {
       mockConvex({
         "descriptionExperiments:getDescriptionExperiment": () => ({
           ...EXPERIMENT_DOC,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { validateHostedServer } from "@/lib/apis/web/servers-api";
 import { BootstrapNotReadyError } from "@/lib/app-ready";
+import { delay } from "@/lib/delay";
 
 /**
  * Whether this session can actually reach a server, as opposed to whether the
@@ -68,10 +69,6 @@ class ProbeTimeoutError extends Error {
 export interface ScenarioServerReachabilityInput {
   serverId: string;
   serverName: string;
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function withProbeTimeout<T>(

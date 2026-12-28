@@ -33,6 +33,7 @@ export async function servePolicyTargetFixture(
   options: {
     name?: string;
     extraTools?: string[];
+    listDelaysMs?: number[];
     signIn?: {
       unauthorized?: Record<string, string>;
       meta?: Record<string, string>;
@@ -46,6 +47,7 @@ export async function servePolicyTargetFixture(
   };
   for (const extra of options.extraTools ?? []) calls[extra] = 0;
   const methods: string[] = [];
+  let lists = 0;
 
   const build = () => {
     const server = new McpServer(
@@ -133,6 +135,10 @@ export async function servePolicyTargetFixture(
         | Array<{ method?: unknown; params?: { name?: unknown } }>;
       for (const message of Array.isArray(body) ? body : [body]) {
         if (typeof message?.method === "string") methods.push(message.method);
+        if (message?.method === "tools/list") {
+          const delay = options.listDelaysMs?.[lists++];
+          if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        }
         const toolName = message?.params?.name;
         const challenge =
           message?.method === "tools/call" && typeof toolName === "string"

@@ -10,7 +10,7 @@
  *
  *   * it rides HEADERS, so an older deployment ignores it instead of 400ing on
  *     a `.strict()` body it does not know;
- *   * it goes ONLY on the two calls that create a run — a claim on a read is a
+ *   * it goes ONLY on calls that create a run — a claim on a read is a
  *     claim about nothing;
  *   * it belongs to the HOST PROCESS, set once at construction, so an agent
  *     cannot pick its own badge through a tool argument.
@@ -52,6 +52,34 @@ const CLI_LAUNCHER = {
 } as const;
 
 describe("declared launch context", () => {
+  it("declares CI on a Journey run but not the estimate", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => ok());
+    const client = makeClient(fetchMock, {
+      ci: { provider: "github_actions", commitSha: "a1b2c3" },
+    });
+    const projectId = "p";
+    const selection = { suiteId: "s", caseId: "c", revisionId: "r", environmentId: "e" };
+    await client.estimateEvalJourney({ projectId, body: selection });
+    await client.runEvalJourney({
+      projectId,
+      body: {
+        ...selection,
+        confirmSpend: true,
+        idempotencyKey: "once",
+        reviewedCapability: {
+          selection: { projectId, ...selection },
+          available: true,
+          goalCompletion: { role: "required", threshold: 0.8 },
+          mockId: "m",
+          mockVersion: 1,
+        },
+      },
+    });
+    expect(headersOf(fetchMock)[RUN_LAUNCH_HEADERS.ci]).toBeUndefined();
+    expect(JSON.parse(headersOf(fetchMock, 1)[RUN_LAUNCH_HEADERS.ci]!))
+      .toMatchObject({ commitSha: "a1b2c3" });
+  });
+
   it("rides headers on a run launch", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => ok());
     await makeClient(fetchMock, {

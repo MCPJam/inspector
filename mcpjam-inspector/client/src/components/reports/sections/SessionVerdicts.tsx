@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { EvaluationReport } from "@mcpjam/sdk/contract";
-import { sessionNames } from "@/shared/evaluation-report-sections";
+import {
+  sessionDidNotRun,
+  sessionNames,
+} from "@/shared/evaluation-report-sections";
 import {
   EvidenceLink,
   ReportTable,
@@ -58,8 +61,10 @@ export function SessionVerdicts({
                   {names.get(run.id) ?? "Open session"}
                 </EvidenceLink>,
                 goals.get(run.caseId),
-                VERDICT[run.status],
-                run.judge.assessment || run.judge.reason || "No assessment",
+                sessionDidNotRun(run) ? "Didn't run" : VERDICT[run.status],
+                sessionDidNotRun(run)
+                  ? "No assessment"
+                  : run.judge.assessment || run.judge.reason || "No assessment",
               ],
             }))}
           />

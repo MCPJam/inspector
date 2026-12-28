@@ -42,7 +42,7 @@ console.log(result.steps);    // Step-by-step results with HTTP traces
 | Property | Type | Required | Default | Description |
 |----------|------|----------|---------|-------------|
 | `serverUrl` | `string` | Yes | | MCP server URL |
-| `protocolVersion` | `string` | Yes | | `2025-03-26`, `2025-06-18`, or `2025-11-25` |
+| `protocolVersion` | `string` | Yes | | `2025-03-26`, `2025-06-18`, `2025-11-25`, or `2026-07-28` |
 | `registrationStrategy` | `string` | Yes | | `cimd`, `dcr`, or `preregistered` |
 | `auth` | `OAuthConformanceAuthConfig` | No | `{ mode: "interactive" }` | Auth mode config |
 | `client` | `OAuthConformanceClientConfig` | No | `{}` | Client credentials config |
@@ -52,7 +52,8 @@ console.log(result.steps);    // Step-by-step results with HTTP traces
 | `redirectUrl` | `string` | No | Auto-generated | OAuth redirect URL |
 | `fetchFn` | `typeof fetch` | No | `fetch` | Custom fetch for recording/replay |
 | `stepTimeout` | `number` | No | `30000` | Per-step timeout in ms |
-| `oauthConformanceChecks` | `boolean` | No | `false` | Run 6 additional negative checks post-flow |
+| `oauthConformanceChecks` | `boolean` | No | `false` | Run the scored post-flow OAuth conformance checks (always enabled in the CLI; opt-in in the SDK) |
+| `insufficientScopeProbe` | `OAuthInsufficientScopeProbe` | No | | Tool and scope for `oauth_insufficient_scope_403`: `{ toolName?: string; scope?: string; arguments?: Record<string, unknown> }`. Requires `oauthConformanceChecks: true`. Refreshes the token without `scope` and calls `toolName` (with optional `arguments`); if either `toolName` or `scope` is missing, the check is skipped (`skipReason: "not-applicable"`). |
 
 ### OAuthConformanceAuthConfig
 
@@ -90,7 +91,7 @@ type OAuthConformanceAuthConfig =
 
 ## SDK-only features
 
-These are available in the SDK but not exposed as CLI flags.
+These are available in the SDK (or have SDK-only options not exposed as CLI flags; note that `oauthConformanceChecks` runs by default in the CLI, while `insufficientScopeProbe.arguments` is SDK-only because the CLI exposes `--insufficient-scope-tool` and `--insufficient-scope-drop` without custom arguments).
 
 ### Custom fetch (`fetchFn`)
 
@@ -134,32 +135,27 @@ const test = new OAuthConformanceTest({
 });
 ```
 
-### Negative conformance checks (`oauthConformanceChecks`)
+### Post-flow conformance checks (`oauthConformanceChecks`)
 
-When enabled, these extra checks run after a successful flow:
+When enabled, the full scored set of post-flow OAuth conformance checks runs. All required checks count toward the run's score and verdict by default; checks that do not apply to the server, auth mode (for `client_credentials`: `oauth_authorization_response_single_code`, `oauth_authorization_response_single_state`, `oauth_iss_advertised_when_sent`, `oauth_invalid_authorize_redirect`, `oauth_invalid_redirect`, and `oauth_refresh_token_rotation`), or protocol version are reported as `skipped` (`skipReason: "not-applicable"`):
 
-1. **DCR redirect URI policy**: attempts dynamic client registration with a non-loopback `http://` redirect URI; expects rejection under the MCP authorization profile.
-2. **Invalid client**: sends a token request with an unknown `client_id`; expects rejection.
-3. **Invalid redirect at the authorization endpoint**: sends an authorization request with a mismatched `redirect_uri` and looks for rejection before the server redirects back to it. This step may be `skipped` if the server defers validation behind user interaction.
-4. **Invalid token**: sends an authenticated MCP initialize request with an obviously invalid bearer token; expects HTTP 401 from the MCP server.
-5. **Invalid redirect at the token endpoint**: sends a token request with a mismatched `redirect_uri` to look for redirect exact-match enforcement. This step may be `skipped` if the request is rejected for another reason before redirect validation is demonstrated.
-6. **Token format**: validates the token response includes `access_token`, `token_type`, and expiration metadata.
-7. **Refresh token rotation**: refreshes the token once and expects a new, different refresh token, as the MCP authorization spec requires for public clients (from `2025-06-18`). It is `skipped` for a confidential client, when no refresh token was issued, and on `2025-03-26`.
-8. **Metadata advertises `iss`**: when the authorization response carries `iss`, expects the authorization server metadata to set `authorization_response_iss_parameter_supported` to `true` (from `2026-07-28`). It is `skipped` before `2026-07-28`, for `client_credentials`, and when the authorization response has no `iss`.
+- **HTTPS URLs**: `oauth_resource_urls_https` (MCP server URL, Protected Resource Metadata URL, and advertised `resource` use HTTPS; graded even if sign-in fails later; OAuth 2.1 §1.5 exempts only loopback client redirect URIs, not `http://localhost` server or metadata URLs) and `oauth_as_endpoints_https` (authorization server metadata URL and advertised endpoints use HTTPS).
+- **Authorization server metadata**: `oauth_as_metadata_status` (HTTP 200), `oauth_as_metadata_json_object` (JSON object), `oauth_as_metadata_content_type` (`application/json`), `oauth_as_metadata_issuer_match` (exact `issuer` match), and `oauth_iss_advertised_when_sent` (when the authorization response carries `iss`, metadata sets `authorization_response_iss_parameter_supported: true`, from `2026-07-28`).
+- **Negative client & redirect checks**: `oauth_dcr_http_redirect_uri` (DCR rejects non-loopback `http://` redirect URIs; skipped for pre-registered clients), `oauth_invalid_client` (unknown `client_id` rejected), `oauth_invalid_authorize_redirect` (mismatched `redirect_uri` rejected at authorization endpoint), and `oauth_invalid_redirect` (mismatched `redirect_uri` rejected at token endpoint).
+- **Callback & token checks**: `oauth_authorization_response_single_code` (no repeated `code`), `oauth_authorization_response_single_state` (no repeated `state`), `oauth_token_format` (`access_token`, `token_type`, and expiration metadata), `oauth_token_response_no_store` (`Cache-Control: no-store`), `oauth_invalid_token` (invalid bearer token returns HTTP 401 with Bearer challenge), `oauth_token_validated_before_processing` (invalid token rejected before processing), `oauth_refresh_token_rotation` (public clients receive a new refresh token on refresh, from `2025-06-18`), `oauth_token_audience_rejected` (rejects access token issued for another server, from `2025-06-18`), and `oauth_insufficient_scope_403` (returns 403 Forbidden when a valid token lacks a required scope; requires `insufficientScopeProbe` with `toolName` and `scope`).
+- **Server obligations**: `oauth_unauthenticated_challenge` (unauthenticated request returns 401 with Bearer challenge, never 500), `oauth_resource_metadata_challenge` (Bearer challenge advertises an absolute `resource_metadata` URL), and `oauth_stale_session_rejection` (unknown `Mcp-Session-Id` returns 4xx, never 500).
 
 ```typescript
 const test = new OAuthConformanceTest({
   serverUrl: "https://your-server.com/mcp",
-  protocolVersion: "2025-11-25",
+  protocolVersion: "2026-07-28",
   registrationStrategy: "dcr",
   oauthConformanceChecks: true,
 });
 
 const result = await test.run();
-// result.steps will include oauth_dcr_http_redirect_uri, oauth_invalid_client,
-// oauth_invalid_authorize_redirect, oauth_invalid_token,
-// oauth_invalid_redirect, oauth_token_format, oauth_refresh_token_rotation,
-// and oauth_iss_advertised_when_sent
+// result.steps includes all applicable scored post-flow checks above
+// (non-applicable checks have status: "skipped", skipReason: "not-applicable")
 ```
 
 <Note>
@@ -170,16 +166,19 @@ const result = await test.run();
 
 ## Suite
 
+`OAuthConformanceSuite` takes `OAuthConformanceSuiteConfig`: `serverUrl`, optional `name`, optional `defaults` (any `OAuthConformanceConfig` property except `serverUrl`, including `oauthConformanceChecks` — still `false` by default — and `insufficientScopeProbe`), and `flows` (each entry accepts any `OAuthConformanceConfig` property except `serverUrl` to override `defaults`, plus an optional `label`).
+
 ```typescript
 const suite = new OAuthConformanceSuite({
   name: "My Server",
   serverUrl: "https://your-server.com/mcp",
   defaults: {
     auth: { mode: "headless" },
+    oauthConformanceChecks: true,
     verification: { listTools: true },
   },
   flows: [
-    { protocolVersion: "2025-11-25", registrationStrategy: "cimd" },
+    { protocolVersion: "2026-07-28", registrationStrategy: "cimd" },
     { protocolVersion: "2025-11-25", registrationStrategy: "dcr" },
   ],
 });
@@ -189,7 +188,7 @@ const result = await suite.run();
 console.log(result.passed);   // true
 console.log(result.summary);  // "All 2 flows passed for ..."
 for (const flow of result.results) {
-  console.log(`${flow.passed ? "PASS" : "FAIL"} ${flow.label}`);
+  console.log(`${flow.outcome.toUpperCase()} ${flow.label}`);
 }
 ```
 
@@ -201,7 +200,9 @@ for (const flow of result.results) {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `passed` | `boolean` | Whether the flow completed successfully |
+| `passed` | `boolean` | `true` only when `outcome` is `"passed"` |
+| `outcome` | `"passed" \| "failed" \| "incomplete" \| "not-applicable"` | Run verdict (`"failed"` takes precedence over `"incomplete"` whenever any required step or scored check failed; `"incomplete"` when nothing failed but an applicable step could not run; `"not-applicable"` when the server requires no authorization) |
+| `incompleteReason` | `string \| undefined` | Present when `outcome` is `"incomplete"`: which steps did not run and what to change |
 | `protocolVersion` | `string` | Protocol version tested |
 | `registrationStrategy` | `string` | Registration strategy tested |
 | `serverUrl` | `string` | Server URL tested |
@@ -214,10 +215,11 @@ for (const flow of result.results) {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `step` | `string` | Step identifier (e.g. `"discovery"`, `"token_request"`, `"verify_list_tools"`) |
+| `step` | `string` | Step or conformance check identifier (e.g. `"discovery"`, `"token_request"`, `"verify_list_tools"`, or a post-flow check id such as `"oauth_resource_urls_https"`) |
 | `title` | `string` | Human-readable step name |
 | `summary` | `string` | Short result summary |
 | `status` | `"passed" \| "failed" \| "skipped"` | Step outcome |
+| `skipReason` | `"not-applicable" \| "could-not-run" \| undefined` | Always set when `status` is `"skipped"`. `"not-applicable"` means the requirement does not apply to this server/auth mode/protocol version (never counts against the score); `"could-not-run"` means the requirement applies but could not be exercised (makes `outcome: "incomplete"` and `passed: false`). |
 | `durationMs` | `number` | Step duration |
 | `logs` | `InfoLogEntry[]` | Structured log entries |
 | `http` | `HttpHistoryEntry` | Primary HTTP exchange (if any) |
@@ -244,8 +246,8 @@ for (const flow of result.results) {
 |----------|------|-------------|
 | `name` | `string` | Suite name |
 | `serverUrl` | `string` | Shared server URL |
-| `passed` | `boolean` | `true` iff every flow passed |
-| `results` | `Array<ConformanceResult & { label }>` | Per-flow results |
+| `passed` | `boolean` | `true` iff every flow passed (`OAuthConformanceSuiteResult` has no top-level `outcome`; inspect each entry's `outcome` in `results` to distinguish `"failed"`, `"incomplete"`, and `"not-applicable"`) |
+| `results` | `Array<ConformanceResult & { label }>` | Per-flow results (each includes its own `outcome`) |
 | `summary` | `string` | Human-readable suite summary |
 | `durationMs` | `number` | Total suite duration |
 

@@ -89,7 +89,10 @@ vi.mock("../../../utils/harness/harness-box.js", async (importOriginal) => {
   };
 });
 
-import { runEvalSuiteWithAiSdk } from "../../evals-runner";
+import {
+  defaultEvalExecutionBudgets,
+  runEvalSuiteWithAiSdk,
+} from "../../evals-runner";
 import { logger } from "../../../utils/logger";
 
 function manager() {
@@ -191,6 +194,7 @@ async function runHarnessSuite(
   cases: number,
   runs: number,
   options: {
+    maxConcurrentCases?: number;
     steps?: TestStep[];
     mcpClientManager?: ReturnType<typeof manager>;
     model?: string;
@@ -254,6 +258,10 @@ async function runHarnessSuite(
     suiteId: "suite-1",
     runId: "run-1",
     recorder,
+    executionBudgets: {
+      ...defaultEvalExecutionBudgets(),
+      maxConcurrentCases: options.maxConcurrentCases,
+    },
     config: {
       tests: Array.from({ length: cases }, (_, index) => ({
         title: `Case ${index + 1}`,
@@ -293,27 +301,35 @@ async function runHarnessSuite(
 }
 
 describe("a suite run whose organization's trial is used up (2026-11-18)", () => {
-  it("stops asking for boxes and keeps every refusal out of Sentry", async () => {
-    const error = vi.spyOn(logger, "error");
-    const { recorder, statuses } = await runHarnessSuite(20, 4);
+  it.each([undefined, 2, 6])(
+    "stops after one wave of terminal refusals (limit %s)",
+    async (maxConcurrentCases) => {
+      const error = vi.spyOn(logger, "error");
+      const { recorder, statuses } = await runHarnessSuite(20, 4, {
+        maxConcurrentCases,
+      });
 
-    // At most one refusal per case in flight, and the run's box limit keeps
-    // 4 cases in flight; none of 80 retried.
-    const refused = provisionBox.mock.calls.length;
-    expect(refused).toBeLessThanOrEqual(4);
-    // Every other row is skipped; none is left pending or running.
-    expect(statuses).toEqual({ setup_failed: refused, skipped: 80 - refused });
-    expect(error).not.toHaveBeenCalledWith(
-      "[evals] iteration setup failed (prepareChatV2)",
-      expect.anything(),
-    );
-    expect(recorder.finalize).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "failed",
-        notes: expect.stringContaining(SENTENCE),
-      }),
-    );
-  });
+      // Only the first wave of cases can request a box before the refusal.
+      const refused = provisionBox.mock.calls.length;
+      expect(refused).toBe(maxConcurrentCases ?? 4);
+      expect(assistantTurn).not.toHaveBeenCalled();
+      // Every other row is skipped; none is left pending or running.
+      expect(statuses).toEqual({
+        setup_failed: refused,
+        skipped: 80 - refused,
+      });
+      expect(error).not.toHaveBeenCalledWith(
+        "[evals] iteration setup failed (prepareChatV2)",
+        expect.anything(),
+      );
+      expect(recorder.finalize).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: "failed",
+          notes: expect.stringContaining(SENTENCE),
+        }),
+      );
+    },
+  );
 });
 
 describe("a harness eval case whose computer the backend refuses", () => {

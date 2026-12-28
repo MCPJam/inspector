@@ -1,0 +1,64 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "readiness-tool-order-deterministic",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/server/tools.mdx",
+      "lines": "71-72",
+      "excerptSha256": "3a28297e7beea9b31f7f4bf7419005263a360fea9b5d3ffca50ea6072b8c3dc6"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "same-order",
+      "protocolVersion": "2026-07-28",
+      "first": ["alpha", "beta", "gamma"],
+      "second": ["alpha", "beta", "gamma"],
+      "expected": "met"
+    },
+    {
+      "id": "reversed",
+      "protocolVersion": "2026-07-28",
+      "first": ["alpha", "beta", "gamma"],
+      "second": ["gamma", "beta", "alpha"],
+      "expected": "warning"
+    },
+    {
+      "id": "rotated",
+      "protocolVersion": "2026-07-28",
+      "first": ["alpha", "beta", "gamma"],
+      "second": ["beta", "gamma", "alpha"],
+      "expected": "warning"
+    },
+    {
+      "id": "grew-a-tool",
+      "protocolVersion": "2026-07-28",
+      "first": ["alpha", "beta", "gamma"],
+      "second": ["gamma", "beta", "alpha", "delta"],
+      "expected": "not-checked"
+    },
+    {
+      "id": "lost-a-tool",
+      "protocolVersion": "2026-07-28",
+      "first": ["alpha", "beta", "gamma"],
+      "second": ["alpha", "beta"],
+      "expected": "not-checked"
+    },
+    {
+      "id": "no-tools",
+      "protocolVersion": "2026-07-28",
+      "first": [],
+      "second": [],
+      "expected": "not-checked"
+    },
+    {
+      "id": "revision-2025-11-25",
+      "protocolVersion": "2025-11-25",
+      "first": ["alpha", "beta"],
+      "second": ["beta", "alpha"],
+      "expected": "not-checked"
+    }
+  ]
+}

@@ -5,7 +5,7 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from "react";
@@ -46,7 +46,11 @@ export type LoadReport = (
  */
 export function useSavedRunReports(
   runId: string,
-  reports: ReadonlyArray<{ suiteKind: string; reportUrl?: string | null }>,
+  reports: ReadonlyArray<{
+    suiteKind: string;
+    reportUrl?: string | null;
+    revision?: string;
+  }>,
 ) {
   // Keyed by run too: the page can move to another run without remounting.
   const cache = useRef(new Map<string, Promise<SavedReportJson>>());
@@ -54,9 +58,23 @@ export function useSavedRunReports(
   const [advisories, setAdvisories] = useState<
     Record<string, Pick<SavedReportJson, "advisories" | "passedAdvisories">>
   >({});
+  // Signed URLs rotate even when the report is unchanged. Checkpoints
+  // change the report hash, so readers only reload for new evidence.
+  const eventsRevision = reports.find(
+    (r) => r.suiteKind === "events",
+  )?.revision;
+  const keyFor = useCallback(
+    (suite: string) =>
+      JSON.stringify([
+        runId,
+        suite,
+        suite === "events" ? eventsRevision : null,
+      ]),
+    [runId, eventsRevision],
+  );
   const loadReport = useCallback<LoadReport>(
     (suiteKind, url) => {
-      const key = `${runId}:${suiteKind}`;
+      const key = keyFor(suiteKind);
       const cached = cache.current.get(key);
       if (cached) return cached;
       const pending = fetchArtifact(url).then((response) => {
@@ -92,34 +110,30 @@ export function useSavedRunReports(
       );
       return pending;
     },
-    [runId],
+    [keyFor],
   );
 
-  // The signed links renew over time, so the effect keys on which suites
-  // have a report and reads the current links from here.
-  const urls = useRef(new Map<string, string>());
-  const reportUrls = new Map(
-    reports.flatMap((report) =>
-      report.reportUrl ? [[report.suiteKind, report.reportUrl] as const] : [],
-    ),
-  );
-  // Written after commit, never during render; runs before the effect below.
-  useLayoutEffect(() => {
-    urls.current = reportUrls;
-  });
-  const withReport = [...reportUrls.keys()].join(",");
-  useEffect(() => {
-    for (const [suiteKind, url] of urls.current) {
-      loadReport(suiteKind, url).catch(() => {
-        // No advice for this suite; its row says the report is missing.
-      });
+  // Reread when a report arrives or changes, independent of link renewal.
+  const withReport = reports
+    .filter((r) => r.reportUrl)
+    .map((r) => keyFor(r.suiteKind))
+    .join(",");
+  const fetchReports = useEffectEvent(() => {
+    for (const { suiteKind, reportUrl } of reports) {
+      if (reportUrl)
+        void loadReport(suiteKind, reportUrl).catch(() => {
+          // The suite row offers another attempt when opened.
+        });
     }
-  }, [withReport, loadReport]);
+  });
+  useEffect(() => {
+    fetchReports();
+  }, [withReport]);
 
   const advice = reportAdviceGroups(
     reports.map((report) => ({
       suiteKind: report.suiteKind,
-      ...advisories[`${runId}:${report.suiteKind}`],
+      ...advisories[keyFor(report.suiteKind)],
     })),
   );
   return {
@@ -130,6 +144,6 @@ export function useSavedRunReports(
         (report) =>
           report.suiteKind === "protocol" || report.suiteKind === "oauth",
       )
-      .flatMap((report) => cases[`${runId}:${report.suiteKind}`] ?? []),
+      .flatMap((report) => cases[keyFor(report.suiteKind)] ?? []),
   };
 }

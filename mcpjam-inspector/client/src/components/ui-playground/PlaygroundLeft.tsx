@@ -18,7 +18,7 @@ import type { FormField } from "@/lib/tool-form";
 import type { SavedRequest } from "@/lib/types/request-types";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import type { BrowserToolsState } from "@/hooks/useBrowserTools";
-import { LoggerView } from "../logger-view";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import {
   ResizablePanelGroup,
   ResizablePanel,
@@ -61,10 +61,8 @@ interface PlaygroundLeftProps {
    * `false` because the logger lives in the right rail.
    */
   showLogger?: boolean;
-  /** Harness native built-in tools (display-only). Present for harness hosts. */
+  /** Static harness tool reference. Present for harness hosts. */
   builtinTools?: HarnessBuiltinToolInfo[];
-  /** True when the previewed host runs its harness on THIS machine. */
-  builtinToolsRunLocally?: boolean;
   /**
    * The agent browser's tools, when the previewed host attaches one. This is
    * the pane a browser-only host lands in — no MCP servers, so without it the
@@ -100,13 +98,14 @@ export function PlaygroundLeft({
   onClose,
   showLogger = true,
   builtinTools = [],
-  builtinToolsRunLocally = false,
   browserTools,
   previewedHarnessId,
   hasConnectedServer = true,
   onAddServerRequested,
   connectServerControl,
 }: PlaygroundLeftProps) {
+  // The inline logger comes only from the Playground's devtools handle.
+  const LoggerView = useClientPageDevtools()?.view("logs");
   const [isListExpanded, setIsListExpanded] = useState(!selectedToolName);
   const [activeTab, setActiveTab] = useState<"tools" | "saved">("tools");
   const [searchQuery, setSearchQuery] = useState("");
@@ -233,9 +232,8 @@ export function PlaygroundLeft({
     if (e.key !== "Enter" || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    const tag = target.tagName;
-    // Avoid firing while typing in multiline fields
-    if (tag === "TEXTAREA") return;
+    // Buttons and multiline fields keep their native Enter action.
+    if (target.closest("button, textarea")) return;
     if (
       !hasSelection ||
       isExecuting ||
@@ -278,7 +276,6 @@ export function PlaygroundLeft({
           onSelectTool={handleToolListSelect}
           onCollapseList={() => setIsListExpanded(false)}
           builtinTools={builtinTools}
-          builtinToolsRunLocally={builtinToolsRunLocally}
           {...(browserTools ? { browserTools } : {})}
           selectedBuiltinKey={isListExpanded ? null : builtin.selectedKey}
           onSelectBuiltin={handleSelectBuiltin}
@@ -387,7 +384,7 @@ export function PlaygroundLeft({
       <PlaygroundAuthChallengeCards />
 
       {/* Middle Content Area + Logger */}
-      {showLogger ? (
+      {showLogger && LoggerView ? (
         <ResizablePanelGroup
           direction="vertical"
           className="flex-1 min-h-0"

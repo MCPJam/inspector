@@ -193,6 +193,12 @@ export async function skillUriHash8(uri: string): Promise<string> {
 export async function manifestDigestSetHash(
   resources: ReadonlyArray<{ uri: string; digest: string }>
 ): Promise<string> {
+  return (await fullManifestDigest(resources)).slice(0, 12);
+}
+
+export async function fullManifestDigest(
+  resources: ReadonlyArray<{ uri: string; digest: string }>
+): Promise<string> {
   const sorted = [...resources]
     .map((resource) => ({ digest: resource.digest, uri: resource.uri }))
     .sort((a, b) => (a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0));
@@ -202,8 +208,7 @@ export async function manifestDigestSetHash(
   );
   return [...new Uint8Array(digest)]
     .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 12);
+    .join("");
 }
 
 export interface SkillRefAssignment<T> {

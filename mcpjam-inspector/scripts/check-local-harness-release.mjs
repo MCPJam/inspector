@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { computeHarnessPackInputs, computePackInputs } from "./check-local-harness-inputs.mjs";
 import { packAssetStem, packReleaseBaseUrl } from "./local-harness-pack-harnesses.mjs";
 import {
@@ -154,16 +155,26 @@ async function readPackSigningPublicKeys() {
   ].map((match) => match[0]);
 }
 
-async function fetchAsset(baseUrl, name) {
+export async function fetchAsset(baseUrl, name, wait = delay) {
   const url = new URL(name, baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
   if (url.protocol === "file:") {
     return readFile(fileURLToPath(url));
   }
-  const response = await fetch(url);
-  if (!response.ok) {
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(url);
+      if (response.ok) return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      // Node fetch rejects both connection failures and interrupted bodies.
+      if (!(error instanceof TypeError) || attempt >= 2) {
+        throw new Error(`${name}: ${error.message}`, { cause: error });
+      }
+      await wait(1000 * 2 ** attempt);
+      continue;
+    }
     throw new Error(`${url} responded ${response.status}`);
   }
-  return Buffer.from(await response.arrayBuffer());
 }
 
 /**
@@ -203,7 +214,7 @@ async function checkPublishedPack({ harnessId, target, role, ref, baseUrl, expec
   const missing = fetched.find((result) => result.status === "rejected");
   if (missing !== undefined) {
     blockers.push(
-      `the ${label} pack assets are not published: ${
+      `could not download the ${label} pack assets: ${
         missing.reason instanceof Error ? missing.reason.message : String(missing.reason)
       }`,
     );

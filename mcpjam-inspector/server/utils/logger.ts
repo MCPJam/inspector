@@ -12,6 +12,7 @@ import type {
 import { HOSTED_MODE } from "../config.js";
 import { isOriginCaptureHandled } from "./error-capture-stamp.js";
 import { sentryIdentityMetadata } from "./sentry-request-identity.js";
+import { legacyLogContext } from "./legacy-log-context.js";
 import { withConsoleIds } from "./console-log-ids.js";
 import { inspect } from "node:util";
 import {
@@ -39,9 +40,27 @@ function withIdentityCapture(capture: () => void): void {
   });
 }
 
+export function captureToolNameRejection(tags: Record<string, string>) {
+  withIdentityCapture(() =>
+    Sentry.captureMessage("MCPJam tool name rejected", { level: "error", tags }),
+  );
+}
+
 const isVerbose = () => process.env.VERBOSE_LOGS === "true";
 const isDev = () => process.env.NODE_ENV !== "production";
-const shouldLog = () => isVerbose() || isDev();
+const shouldLog = () => !embedded && (isVerbose() || isDev());
+
+/**
+ * Set when another program runs this code in its own process: the eval
+ * engine `mcpjam test` loads (`server/eval-engine.ts`). That program owns its
+ * terminal and its telemetry, so nothing here prints, and nothing goes to
+ * Sentry or Axiom.
+ */
+let embedded = false;
+
+export function silenceLoggerForEmbeddedUse(): void {
+  embedded = true;
+}
 
 /**
  * A console argument with every credential the backend delivered replaced
@@ -90,6 +109,7 @@ export function printForOperator(message: string): void {
  * reason too.
  */
 function isTrackingDisabled(): boolean {
+  if (embedded) return true;
   const dnt = process.env.DO_NOT_TRACK;
   return dnt === "1" || dnt === "true";
 }
@@ -163,7 +183,7 @@ function ingestToAxiom(
   if (!axiom) return;
   const row = buildLegacyLogRow(
     message,
-    { ...context, level, environment: environment(), ...deployment() },
+    { ...context, ...legacyLogContext.getStore(), level, environment: environment(), ...deployment() },
     error,
   );
   if (level !== "debug" || row.event !== "log.unknown") axiom.ingest(dataset(), [row]);
@@ -299,10 +319,8 @@ export const logger = {
   },
 
   /**
-   * Log debug info. Always sends to Axiom. Only prints to console in dev/verbose mode. Does not send to Sentry.
-   *
-   * Axiom gets the SHAPE of `args`, not their values: these are whatever the
-   * caller had in hand, and that is routinely a request or a tool result.
+   * Only recognized debug events reach Axiom. Arguments can include requests
+   * and tool results, so the strict log boundary drops them.
    */
   debug(message: string, ...args: unknown[]) {
     ingestToAxiom("debug", message, args.length ? { args } : undefined);

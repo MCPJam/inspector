@@ -74,6 +74,7 @@ export type ProjectEnvironmentServerSkillSelection = {
  * so a skill added to the Library later joins later runs.
  */
 export type ProjectEnvironmentSkillScope = "all-shared-library";
+export type EvalServerSkillSelection = Array<{ selectionId: string; versionId?: string }>;
 
 /**
  * THE client mirror of a Project environment row. Every client surface
@@ -156,6 +157,7 @@ export interface ProjectEnvironmentView {
    * backend's lossless derivation instead.
    */
   serverSkillSelection?: ProjectEnvironmentServerSkillSelection | null;
+  evalServerSkillSelection?: EvalServerSkillSelection | null;
   /**
    * The environment's CREDENTIAL GRANT. Tri-state on writes like every other
    * clearable field: OMIT to leave it untouched, `null` to REVOKE it, a value
@@ -369,6 +371,7 @@ export function useEnsureAdhocEnvironments(): (args: {
     serverSelection?: ProjectEnvironmentServerSelection;
     skillSelection?: ProjectEnvironmentSkillSelection | null;
     serverSkillSelection?: ProjectEnvironmentServerSkillSelection;
+    evalServerSkillSelection?: EvalServerSkillSelection;
     /** Only where the backend advertises `allSharedLibrarySkillScope`. */
     skillScope?: ProjectEnvironmentSkillScope;
     /**

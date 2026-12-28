@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   acmeNotesReport,
   acmeNotesSwarmDraft,
+  approvalBlockedReport,
 } from "../__fixtures__/evaluation-report";
 import {
   evaluationReportPrintFooter,
@@ -32,6 +33,14 @@ const text = (html: string) =>
     .replace(/\s+/g, " ");
 
 describe("evaluationReportPrintHtml", () => {
+  it("omits the flow when the only session is blocked", () => {
+    const report = approvalBlockedReport();
+    report.runs.shift();
+    const html = evaluationReportPrintHtml(report, OPTIONS);
+    expect(text(html)).toContain("No session was counted");
+    expect(html).not.toContain('<figure class="flow">');
+  });
+
   it("has a cover, a contents page and the eleven numbered sections", () => {
     const html = evaluationReportPrintHtml(acmeNotesReport(), {
       ...OPTIONS,

@@ -479,6 +479,7 @@ describe("/api/v1 server operations", () => {
     expect((await v1("srv-1")(app)).status).toBe(429);
 
     await statuses(app, CALL_BURST, v1("srv-1", "tools/call"));
+    expect((await v1("srv-1", "tools/call-with-account")(app)).status).toBe(429);
     expect((await toolsExecute("srv-1")(app)).status).toBe(429);
   });
 

@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   alive: false,
   resumed: 0,
   executions: 0,
+  observe: undefined as ((body: Buffer) => void) | undefined,
   teardown: vi.fn(),
   hold: vi.fn(),
   create: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock("@ai-sdk/harness/agent", async (original) => ({
       };
     }
     async stream() {
+      state.observe?.(Buffer.from('{"tools":[{"name":"before"}]}'));
       return {
         fullStream: (async function* () {
           yield {
@@ -74,6 +76,7 @@ vi.mock("@ai-sdk/harness/agent", async (original) => ({
       toolApprovalContinuations: { approved: boolean }[];
     }) {
       state.resumed++;
+      state.observe?.(Buffer.from('{"tools":[{"name":"after"}]}'));
       if (options.toolApprovalContinuations[0]?.approved) state.executions++;
       return {
         fullStream: (async function* () {
@@ -171,6 +174,9 @@ vi.mock("../local/local-turn.js", () => ({
     return {
       ok: true,
       prepared: {
+        observeClaude: (observe: (body: Buffer) => void) => {
+          state.observe = observe;
+        },
         plan: { runtime: { runtimeId: "runtime-1" } },
         sandbox: {},
         auth: {},
@@ -238,7 +244,7 @@ async function request(input = options()) {
   return result.response.text();
 }
 
-async function answer(approved: boolean) {
+async function answer(approved: boolean, overrides: Partial<MCPJamHandlerOptions> = {}) {
   const messages = await convertToModelMessages([
     {
       id: "assistant-1",
@@ -256,7 +262,7 @@ async function answer(approved: boolean) {
       ],
     },
   ]);
-  return request(options({ messages }));
+  return request(options({ messages, ...overrides }));
 }
 
 beforeEach(() => {
@@ -265,6 +271,7 @@ beforeEach(() => {
   state.alive = false;
   state.resumed = 0;
   state.executions = 0;
+  state.observe = undefined;
   resetApprovalParkForTests();
   resetLocalHarnessRegistryForTests();
   vi.stubEnv("MCPJAM_HARNESS_BROKER_DELIVERY", "true");
@@ -277,6 +284,25 @@ afterEach(() => {
 });
 
 describe("Claude approval through the turn runner's pause and teardown", () => {
+  it("binds a new collector on approval without carrying the paused list", async () => {
+    const save = vi.fn(async (_messages: unknown, _trace: unknown) => ({
+      outcome: "saved" as const,
+    }));
+    const owner = { isGuest: false, onConversationComplete: save };
+    expect(await request(options(owner))).toContain("data-claudeInventory");
+    const paused = state.observe;
+    expect(await answer(true, owner)).toContain("data-claudeInventory");
+    expect(state.observe).not.toBe(paused);
+    expect(save.mock.calls.map(([, trace]) => trace)).toMatchObject(
+      ["before", "after"].map((name) => ({
+        claudeInventory: {
+          source: "local",
+          attempts: [{ entries: [["inline", name]] }],
+        },
+      })),
+    );
+  });
+
   it.each([true, false])(
     "reattaches across requests for approved=%s",
     async (approved) => {

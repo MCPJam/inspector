@@ -20,7 +20,7 @@ import { logger } from "../../utils/logger.js";
 /**
  * Values for the PostHog flags the web client reads (MJ-015). The client
  * bootstraps posthog-js with this response and does not load flags from
- * PostHog itself; the evaluated keys are the checked-in allowlist in
+ * PostHog itself; the evaluated keys are the actor-level allowlist in
  * shared/client-feature-flags.ts, whatever the request asks for.
  *
  * Whose flags:

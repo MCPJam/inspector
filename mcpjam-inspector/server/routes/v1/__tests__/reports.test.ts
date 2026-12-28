@@ -579,14 +579,19 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     queries["reports:get"] = () => report({ step: "report_review" });
     const review = { severities: [{ findingId: "f1", severity: "High" }] };
     await request("POST", continuePath, {
-      body: { step: "report_review", action: "redraft" },
+      body: { step: "report_review", action: "redraft", version: 2 },
     });
     await request("POST", continuePath, {
       body: { step: "report_review", action: "approve", version: 2, review },
     });
     const sent = calls(mocks.action, "reports/drafting:reviewVersion");
     expect(sent).toEqual([
-      { reportId: REPORT, step: "report_review", action: "redraft" },
+      {
+        reportId: REPORT,
+        step: "report_review",
+        action: "redraft",
+        version: 2,
+      },
       {
         reportId: REPORT,
         step: "report_review",
@@ -597,6 +602,25 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     ]);
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["report_review", "approve"],
+    ["report_review", "redraft"],
+    ["published", "redraft"],
+  ] as const)(
+    "refuses %s %s without the version reviewed",
+    async (step, action) => {
+      queries["reports:get"] = () => report({ step });
+      const res = await request("POST", continuePath, {
+        body: { step, action },
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+      expect(calls(mocks.action, "reports/drafting:reviewVersion")).toEqual(
+        [],
+      );
+    },
+  );
 
   it.each([
     [

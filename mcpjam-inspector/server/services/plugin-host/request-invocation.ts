@@ -189,6 +189,7 @@ export async function invokePluginRequest(
         serverCapabilities: live.serverCapabilities,
         transport: live.transport,
         allowedOrigins: [origin],
+        blockModelOnlyCalls: live.blockModelOnlyCalls,
         requiresApproval: live.requiresApproval,
       };
     };

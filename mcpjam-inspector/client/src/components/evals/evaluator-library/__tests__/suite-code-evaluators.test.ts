@@ -9,6 +9,8 @@ import {
   CODE_EVALUATORS_NEED_GRADING_COPY,
   codeEvaluatorRunRefusal,
   codeMethodAvailability,
+  goalCompletionRequiredRoleRefusal,
+  goalCompletionSavedRequiredNotice,
   requiredRoleRefusal,
   suiteCodeEvaluators,
   suiteGradingMode,
@@ -42,13 +44,35 @@ describe("suiteGradingMode", () => {
     expect(suiteGradingMode({ gradingEngine: { mode: "turbo" } })).toBe("off");
   });
 
-  it("counts enforce only on a suite under verdict policy v2", () => {
+  it("counts enforce only when verdict policy v2 is authoritative", () => {
+    expect(
+      suiteGradingMode({
+        gradingEngine: { mode: "enforce" },
+        verdictPolicyVersion: 2,
+        verdictPolicyRolloutMode: "enforce",
+      }),
+    ).toBe("enforce");
+    // Run start lowers enforce to dual_write when v2 rollout is shadow, off, or absent.
+    expect(
+      suiteGradingMode({
+        gradingEngine: { mode: "enforce" },
+        verdictPolicyVersion: 2,
+        verdictPolicyRolloutMode: "shadow",
+      }),
+    ).toBe("dual_write");
+    expect(
+      suiteGradingMode({
+        gradingEngine: { mode: "enforce" },
+        verdictPolicyVersion: 2,
+        verdictPolicyRolloutMode: "off",
+      }),
+    ).toBe("dual_write");
     expect(
       suiteGradingMode({
         gradingEngine: { mode: "enforce" },
         verdictPolicyVersion: 2,
       }),
-    ).toBe("enforce");
+    ).toBe("dual_write");
     // Run start lowers a legacy suite's enforce to dual_write.
     expect(suiteGradingMode({ gradingEngine: { mode: "enforce" } })).toBe(
       "dual_write",
@@ -107,7 +131,20 @@ describe("Required", () => {
   it("is offered only at enforce, with the reason otherwise", () => {
     expect(requiredRoleRefusal("enforce")).toBeUndefined();
     expect(requiredRoleRefusal("dual_write")).toBe(
-      "Required needs this suite's grading set to Enforce. Until it is, this evaluator can only be Advisory.",
+      "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.",
+    );
+    expect(goalCompletionRequiredRoleRefusal("enforce")).toBeUndefined();
+    expect(goalCompletionRequiredRoleRefusal("off")).toBe(
+      "‘Must pass’ isn’t available for Goal Completion in this suite.",
+    );
+    expect(
+      goalCompletionSavedRequiredNotice("enforce", "required"),
+    ).toBeUndefined();
+    expect(
+      goalCompletionSavedRequiredNotice("off", "advisory"),
+    ).toBeUndefined();
+    expect(goalCompletionSavedRequiredNotice("off", "required")).toBe(
+      "To start this run, switch Goal Completion from ‘Must pass’ to ‘Report only.’",
     );
   });
 });
@@ -128,7 +165,7 @@ describe("codeEvaluatorRunRefusal", () => {
         evaluators: [evaluator({ role: "required" })],
         gradingMode: "dual_write",
       }),
-    ).toMatch(/^Make each Required code evaluator Advisory to run this suite\./);
+    ).toMatch(/^Choose Report only for each Must pass code evaluator/);
     expect(
       codeEvaluatorRunRefusal({
         evaluators: [evaluator({ role: "required" })],

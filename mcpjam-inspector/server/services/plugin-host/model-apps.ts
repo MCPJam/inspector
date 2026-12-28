@@ -27,6 +27,7 @@ import {
   pluginReceiptHash,
 } from "./receipt-store.js";
 import {
+  issueModelAppControl,
   isModelAppControl,
   modelAppControlSchema,
   publishModelApp,
@@ -126,8 +127,7 @@ export class ModelAppRegistry {
     );
   }
 
-  /** Publish inside the invocation's execute/resume callback only. Its receipt
-   * retains this token, so replay never publishes a replacement for a closed App. */
+  /** An invocation retry must return the original receipt and token. */
   publish(
     result: unknown,
     source: PluginFormOwner,
@@ -147,6 +147,17 @@ export class ModelAppRegistry {
         signal,
       },
       this.portFor,
+    );
+  }
+
+  /** Opening a saved view is independent of retrying the original tool call. */
+  createReplay(
+    actor: PluginInstanceIdentity,
+    source: Parameters<typeof issueModelAppControl>[1],
+    signal: AbortSignal,
+  ) {
+    return issueModelAppControl(
+      actor, source, this.now() + this.ttlMs, signal, this.portFor,
     );
   }
 

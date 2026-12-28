@@ -54,7 +54,7 @@ import {
 } from "@/lib/client-config-v2";
 import {
   getHostCapabilitiesForStyle,
-  listHostStyles,
+  listSelectableHostStyles,
 } from "@/lib/client-styles";
 import { useBuiltInToolCatalog } from "@/hooks/useBuiltInToolCatalog";
 import { BuiltInToolCheckboxList } from "./BuiltInToolCheckboxList";
@@ -201,7 +201,10 @@ export function ClientConfigEditor({
       hasHarness: value.harness !== undefined,
     });
 
-  const hostStyleOptions = useMemo(() => listHostStyles(), []);
+  const hostStyleOptions = useMemo(
+    () => listSelectableHostStyles(value.hostStyle),
+    [value.hostStyle],
+  );
 
   return (
     <div className={className}>

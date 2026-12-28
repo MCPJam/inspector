@@ -3,13 +3,13 @@ import { LocalBrowserOnboarding } from "@/components/browser/LocalBrowserOnboard
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConvexAuth } from "convex/react";
-import { track } from "@/lib/analytics";
 import {
   PlaygroundStateProvider,
   usePlaygroundState,
 } from "@/components/ui-playground/hooks/use-playground-state";
 import LoadingScreen from "@/components/LoadingScreen";
 import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -54,6 +54,10 @@ import { useWebClientPaneOpening } from "@/components/web-clients/WebClientPane"
 import { PlaygroundCenter } from "./PlaygroundCenter";
 import { PlaygroundPreviewedClientSync } from "./PlaygroundPreviewedClientSync";
 import { PlaygroundLeftRail } from "./PlaygroundLeftRail";
+import { usePlaygroundTabViewed } from "./use-playground-tab-viewed";
+import { ClientPageDevtoolsProvider } from "@/components/client-workspace/client-page-devtools";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 import type { MCPServerConfig } from "@mcpjam/sdk/browser";
 import type { ProjectHostContextDraft } from "@/lib/client-config";
 import type { ServerFormData } from "@/shared/types.js";
@@ -71,6 +75,15 @@ import { focusChatComposer } from "@/components/chat-v2/chat-input/composer-focu
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Every Playground tool, as the Playground's registry entry lists them. The
+ * rails, the center and the side panel's Apps all draw them from this handle.
+ */
+const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
+  "playground",
+  PLAYGROUND_TOOL_VIEWS,
+);
 
 interface PlaygroundTabProps {
   activeHostId?: string | null;
@@ -140,27 +153,9 @@ interface PlaygroundTabProps {
  */
 export function PlaygroundTab(props: PlaygroundTabProps) {
   const themeMode = usePreferencesStore((state) => state.themeMode);
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
 
-  const hasCapturedViewRef = useRef(false);
-  useEffect(() => {
-    // Wait until auth is settled so the boolean flags reflect the user's
-    // real state, not a pre-hydration false. After that, fire exactly once
-    // per mount.
-    if (hasCapturedViewRef.current) return;
-    if (props.isWorkOsAuthLoading) return;
-    hasCapturedViewRef.current = true;
-    track("playground_tab_viewed", {
-      location: "playground_tab",
-      has_active_project: !!props.activeProjectId,
-      has_shared_project: !!props.sharedProjectId,
-      is_signed_in: !!props.isSignedInWithWorkOs,
-    });
-  }, [
-    props.activeProjectId,
-    props.sharedProjectId,
-    props.isSignedInWithWorkOs,
-    props.isWorkOsAuthLoading,
-  ]);
+  usePlaygroundTabViewed(props);
 
   // Resolve the previewed host once at the tab root so the host-config-
   // derived providers (Active MCP Profile, hostStyle, capabilities override,
@@ -527,6 +522,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
   }
 
   return (
+    <ClientPageDevtoolsProvider value={PLAYGROUND_DEVTOOLS}>
     <PlaygroundStateProvider value={playgroundState}>
       <PlaygroundEventsProvider
         projectId={projectScope}
@@ -542,6 +538,7 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
         }}
         // Keep the render gate aligned with the host used for initialize.
         activeHost={effectiveHostConfig}
+        servers={appServers}
         // The Playground draws a web client's Apps from the call's result.
         webClientApps
         themeMode={themeMode}
@@ -792,5 +789,6 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
       </HostStyledShell>
       </PlaygroundEventsProvider>
     </PlaygroundStateProvider>
+    </ClientPageDevtoolsProvider>
   );
 }

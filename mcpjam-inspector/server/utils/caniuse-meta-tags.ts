@@ -10,6 +10,8 @@
  * title/tags untouched.
  */
 
+import { CANIUSE_THEME_KEY } from "../../shared/caniuse-theme.js";
+
 export const CANIUSE_PAGE_TITLE =
   "Can I Use MCP? – Compare MCP Feature Support Across AI Hosts";
 
@@ -31,11 +33,16 @@ export function getCaniuseTitleTag(): string {
   return `<title>${CANIUSE_PAGE_TITLE}</title>`;
 }
 
+// Run before stylesheets and the app bundle, even on a slow first visit.
+export const CANIUSE_THEME_SCRIPT = `<script>try {
+  const theme = localStorage.getItem("${CANIUSE_THEME_KEY}");
+  if (theme === "light" || theme === "dark") document.documentElement.style.colorScheme = theme;
+} catch { /* The browser preference still applies. */ }</script>`;
+
 export function getCaniuseMetaTagsHtml(): string {
   return [
-    // Paint the page black before the app loads, so there is no white flash.
-    `<meta name="color-scheme" content="dark" />`,
-    `<style>html,body{background:#000}</style>`,
+    `<meta name="color-scheme" content="light dark" />`,
+    `<style>html,body{background:light-dark(#fff,#000)}</style>`,
     `<meta name="description" content="${CANIUSE_DESCRIPTION}" />`,
     `<meta property="og:site_name" content="Can I Use MCP" />`,
     `<meta property="og:type" content="website" />`,

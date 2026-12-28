@@ -9,10 +9,16 @@ import {
   STEP_LIMIT_REFUSAL_MESSAGE,
 } from "@/shared/turn-step-budget";
 import { describeAsSlug, describeError } from "@mcpjam/sdk/browser";
+import {
+  creditRecoveryOfRefusal,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import type { MCPJamLimitSurface } from "@/stores/mcpjam-limit-dialog-store";
 import { useNativeHarnessLimitDialogStore } from "@/stores/native-harness-limit-dialog-store";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
+import { BILLING_BACKEND_CODES } from "@/shared/billing-error-event";
 
 /**
  * The organization's admin-set spend budget is exhausted for the current
@@ -76,6 +82,12 @@ type MCPJamLimitErrorInput = {
   swarmRunGroupId?: string;
   message?: string | null;
   details?: unknown;
+  /**
+   * The refusal's structured step when the caller already holds it apart from
+   * the message (a swarm attempt's terminal event or stored row), whose
+   * humanized sentence has dropped it.
+   */
+  recovery?: CreditRecovery;
   organizationId?: string;
   /** Sub-classification of a rate-limit error. `"concurrency"` is a transient
    * throttle whose UI lives inline (retry banner) — never opens the modal. */
@@ -355,6 +367,12 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
     return false;
   const period = findMCPJamLimitPeriod(args.message);
   const shortfall = findMCPJamCreditShortfall(args);
+  // A caller's recovery comes from a stored row or a stream event, unchecked;
+  // its link becomes the dialog's button, so it is parsed like an envelope's.
+  const recovery =
+    parseCreditRecovery(args.recovery) ??
+    creditRecoveryOfRefusal(args.details) ??
+    creditRecoveryOfRefusal(args.message);
   useMCPJamLimitDialogStore.getState().notifyLimitHit({
     ...(args.runId ? { runId: args.runId } : {}),
     ...(args.swarmRunGroupId ? { swarmRunGroupId: args.swarmRunGroupId } : {}),
@@ -363,10 +381,29 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
     ...(args.surface ? { surface: args.surface } : {}),
     ...(period ? { period } : {}),
     ...(shortfall ? { shortfall } : {}),
-    ...(args.userInitiated ? { userInitiated: true } : {}),
+    ...(recovery ? { recovery } : {}),
+    ...(args.userInitiated
+      ? { userInitiated: true }
+      : { backendCode: refusalBackendCode(args) }),
   });
   return true;
 }
+
+const RUNNER_ERROR_CODE_SUFFIX = /\(([A-Za-z0-9_]+)(?:,\s*HTTP\s+\d+)?\)\s*$/;
+
+/** The billing code the refusal names, or `other` when only its wording does. */
+const refusalBackendCode = (args: MCPJamLimitErrorInput): string => {
+  const codes = new Set<string>(args.code ? [args.code] : []);
+  collectCodes(args.details, codes);
+  collectCodes(args.message, codes);
+  if (typeof args.message === "string") {
+    const suffixCode = RUNNER_ERROR_CODE_SUFFIX.exec(args.message)?.[1];
+    if (suffixCode) codes.add(suffixCode);
+  }
+  return (
+    BILLING_BACKEND_CODES.find((code) => codes.has(code)) ?? "other"
+  );
+};
 
 const MCPJAM_LIMIT_SLUGS = new Set([
   "provider/mcpjam_limit_daily",

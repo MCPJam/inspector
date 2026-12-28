@@ -13,6 +13,7 @@ import {
   LocalBrowserUnavailable,
 } from "@/components/browser/ComparisonBrowser";
 import { useWebClientPane } from "@/components/web-clients/WebClientPane";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import type { WebClientVendor } from "@/shared/web-clients";
 
 /**
@@ -117,11 +118,12 @@ export function PlaygroundBrowserPanel({
   // authorized it yet must see the local body's pointer, not a cloud browser
   // they did not ask for.
   const isLocal = engine.selectedEngine === "local";
+  // A web client signs in where the Inspector runs, whatever the engine.
   const webClient = useWebClientPane({
     projectId,
     hostId,
     vendor: webClientVendor,
-    local: isLocal,
+    local: !isHostedMode(),
   });
 
   if (!browserSessionId)

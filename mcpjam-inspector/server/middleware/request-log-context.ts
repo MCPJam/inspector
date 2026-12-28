@@ -9,6 +9,7 @@ import {
 } from "../utils/log-events.js";
 import { getRequestLogger } from "../utils/request-logger.js";
 import { logger } from "../utils/logger.js";
+import { legacyLogContext } from "../utils/legacy-log-context.js";
 import { classifyError } from "../utils/error-classify.js";
 import { describeError } from "@mcpjam/sdk";
 import { maybeCaptureOriginError } from "../utils/error-origin-capture.js";
@@ -164,7 +165,13 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
 
   let thrown: unknown = null;
   try {
-    await next();
+    const pattern = matchedRoutes(c)
+      .slice(c.req.routeIndex + 1)
+      .find((route) => !route.path.endsWith("*"))?.path;
+    await legacyLogContext.run(
+      { route: pattern ?? "unmatched", method: c.req.method, requestId },
+      next,
+    );
   } catch (err) {
     thrown = err;
   }

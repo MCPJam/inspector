@@ -376,6 +376,19 @@ export function acmeNotesDraft(): EvaluationReport {
   return draft;
 }
 
+export function approvalBlockedReport() {
+  const report = acmeNotesSwarmDraft();
+  report.runs = report.runs.filter((run) => run.clientId === "client-a");
+  const blocked = report.runs[1]!;
+  blocked.judge = {
+    ...blocked.judge,
+    status: "not_applicable",
+    reason: "notRun",
+    assessment: "",
+  };
+  return report;
+}
+
 /**
  * A draft built from the swarm alone: results and verdicts, with every
  * section drafting fills later left empty or out.

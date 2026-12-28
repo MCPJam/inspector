@@ -1,3 +1,4 @@
+import type { ConformanceProfileStamp } from "../conformance-profile.js";
 import type {
   ConformanceRunOutcome,
   ConformanceSkipReason,
@@ -166,12 +167,13 @@ export interface MCPAppsConformanceResult {
   passedAdvice?: MCPAppsPassedAdvice[];
   summary: string;
   /**
-   * Present only when an unscored check (`UNSCORED_MCP_APPS_CHECK_IDS`) ran:
-   * the ids this run reports but does not score. Named like the protocol and
-   * Tasks stamp so the score, the report and the Inspector read all three the
-   * same way.
+   * The `mcp-apps` profile stamp, like the protocol and Tasks results': which
+   * questions were scored, and the ids this run reports but does not score.
+   * Optional because results saved before the profile existed carry none, or
+   * only `pendingCheckIds`.
    */
-  profile?: { pendingCheckIds: string[] };
+  profile?: Pick<ConformanceProfileStamp, "pendingCheckIds"> &
+    Partial<ConformanceProfileStamp>;
   durationMs: number;
   categorySummary: Record<
     MCPAppsCheckCategory,

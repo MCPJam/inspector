@@ -29,10 +29,7 @@ interface BuiltinToolDetailViewProps {
   switchItems?: { id: string; label: string }[];
   selectedSwitchId?: string;
   onSwitch?: (name: string) => void;
-  /**
-   * What Run does. Built-ins default to the sandbox wording; browser / page
-   * tools pass their own so we never call a signed-in Chromium a sandbox.
-   */
+  /** What Run does for this tool source. */
   runHint?: string;
   headerDescription?: string;
   status?: string;
@@ -50,7 +47,7 @@ export function BuiltinToolDetailView({
   switchItems,
   selectedSwitchId,
   onSwitch,
-  runHint = "asks the agent to call this tool — it runs in the sandbox (see the Trace tab). Not a direct execution.",
+  runHint = "asks the agent to try this tool. MCPJam can't verify whether the agent can use it.",
   headerDescription,
   status,
   result,

@@ -71,7 +71,7 @@ export function SuggestedFromRunCard({
           </h3>
           <p className="text-[11px] text-muted-foreground">
             {diagnosis
-              ? "Advisory only. Use a passing run to suggest requirements."
+              ? "Report only. To suggest checks that must pass, start from a passing run."
               : `Held in every iteration of the newest batch${
                   of > 0 ? `, and every iteration accomplished the goal` : ""
                 }.`}

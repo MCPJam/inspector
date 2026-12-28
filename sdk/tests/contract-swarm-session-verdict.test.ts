@@ -55,6 +55,19 @@ describe("swarm verdict mirror corpus", () => {
 describe("verdict policy invariants", () => {
   const base = () =>
     swarmSessionVerdictInputSchema.parse(fixtures.accept[0].input);
+  it.each(["client_approval_required", "persona_approval_unavailable"])(
+    "excludes %s from server scoring even with a transcript",
+    (errorCode) => {
+      const input = base();
+      input.attempt = { status: "failed", errorCode };
+      input.hasTranscript = true;
+      input.goalScore = { status: "completed", passed: false };
+      expect(deriveSwarmSessionVerdict(input)).toMatchObject({
+        reason: "notRun",
+        trial: { status: "setup_failed" },
+      });
+    }
+  );
   it("advisory measurements cannot change any settled judge outcome", () => {
     for (const passed of [true, false])
       for (const status of ["pending", "completed", "failed"] as const) {
