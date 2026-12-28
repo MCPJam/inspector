@@ -6,6 +6,7 @@ import { cellStatus } from "./run-queue-model";
 const resultFills = [
   ["passed", "bg-[color:color-mix(in_oklab,var(--success)_50%,var(--card-foreground))]"],
   ["failed", "bg-[color:color-mix(in_oklab,var(--destructive)_48%,var(--card-foreground))]"],
+  ["stopped", "bg-warning/45"],
   ["leftRecording", "bg-warning/45"],
   ["setupFailed", "bg-warning/45"],
   ["cancelled", "bg-muted-foreground/40"],
@@ -19,12 +20,17 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
   const left = counts.leftRecording
     ? `, ${counts.leftRecording} left the recording`
     : "";
+  const stopped = counts.stopped ? `, ${counts.stopped} stopped` : "";
   const setup = counts.setupFailed ? `, ${counts.setupFailed} setup failed` : "";
-  const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled${left}${setup}`;
+  const breakdown = `${counts.passed} passed, ${counts.failed} failed${stopped}, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled${left}${setup}`;
   return (
     <span className="w-full space-y-2">
       <span className="flex items-center justify-between gap-1 tabular-nums">
-        <RunOutcomeBadge result={status} failureCount={counts.failed} />
+        <RunOutcomeBadge
+          result={status}
+          failureCount={counts.failed}
+          stoppedCount={counts.stopped}
+        />
         <span
           className="text-right text-xs font-medium text-foreground/80"
           aria-label={total ? `${counts.passed} of ${total} iterations passed` : "No verdict"}

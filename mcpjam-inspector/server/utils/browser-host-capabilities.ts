@@ -20,10 +20,12 @@ export const DEFAULT_BROWSER_HOST_CAPABILITIES = {
 /** The part of a profile this resolver reads; other keys pass through. */
 export const browserMcpProfileSchema = z
   .object({
+    webmcp: z.boolean().optional(),
     apps: z
       .object({
         mcpAppsOverrides: mcpAppsCapabilitiesSchema.optional(),
         blockModelOnlyCalls: z.boolean().optional(),
+        appTools: z.object({ webmcp: z.boolean().optional() }).passthrough().optional(),
       })
       .passthrough()
       .optional(),
@@ -49,6 +51,9 @@ export function resolveBrowserWidgetSettings(base?: unknown, override?: unknown)
   const config = { ...parseConfig(base), ...parseConfig(override) };
   return {
     hostCapabilities: capabilitiesFor(config),
+    // The widget harness uses the WebMCP relay, independently of page tools.
+    enableViewTools: config.mcpProfile?.apps?.appTools?.webmcp !== false,
+    browserWebmcp: config.mcpProfile?.webmcp !== false,
     blockModelOnlyCalls: config.mcpProfile?.apps?.blockModelOnlyCalls,
   };
 }

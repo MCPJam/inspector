@@ -1,5 +1,8 @@
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
-import type { SwarmSessionVerdict } from "@mcpjam/sdk/contract";
+import type {
+  CreditRecovery,
+  SwarmSessionVerdict,
+} from "@mcpjam/sdk/contract";
 import { useEffect, useMemo, useState } from "react";
 import { useLiveSessionHost } from "./use-live-session-host";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
@@ -54,6 +57,8 @@ export type SwarmAttemptOutcome = {
   status: "pending" | "running" | "succeeded" | "failed" | "rate_limited";
   errorCode?: string | null;
   errorMessage?: string | null;
+  /** A credit refusal's structured step, when the attempt stored one. */
+  recovery?: CreditRecovery | null;
   /** The session's execution record, raw; read through `readExecutionRecord`. */
   execution?: unknown;
 };
@@ -617,6 +622,7 @@ export function SwarmLiveStreamPane({
                 convexSession?.messageCount ?? 0,
               ),
               hasReplay ? "session-with-replay" : "session",
+              attempt?.recovery ?? live?.recovery,
             )}
           />
         </div>

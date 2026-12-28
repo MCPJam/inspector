@@ -379,6 +379,7 @@ export async function startLocalModelGateway(
               : {}),
           },
           body: requestBody,
+          redirect: "error",
           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         },
       ) : doFetch(target.toString(), {

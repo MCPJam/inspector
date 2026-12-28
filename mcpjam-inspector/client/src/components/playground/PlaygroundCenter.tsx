@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PlaygroundSkeleton } from "@/components/playground/PlaygroundSkeleton";
 import { PlaygroundMain } from "@/components/ui-playground/PlaygroundMain";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 import SaveRequestDialog from "@/components/tools/SaveRequestDialog";
 import {
   PLAYGROUND_FIRST_RUN_PROMPT,
@@ -28,7 +29,10 @@ import {
 import { updateChecklistProgress } from "@/components/home/checklist/checklist-progress";
 
 /** The Playground shows every Playground tool, as its registry entry says. */
-const PLAYGROUND_DEVTOOLS = createPlaygroundTools("playground");
+const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
+  "playground",
+  PLAYGROUND_TOOL_VIEWS,
+);
 
 interface PlaygroundCenterProps {
   activeProjectId?: string | null;

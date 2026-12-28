@@ -42,7 +42,8 @@ import { createCatalogFixture } from "./events-catalog-fixture.js";
 export * from "./events-fixture-contract.js";
 import {
   BETA_ERRORS, EVENTS_FIXTURE_INFO, FIXTURE_ERRORS, FIXTURE_EVENT_TYPES, betaEventTypes,
-  type EventsFixtureOptions, type EventsFixtureHandle, type EventsFixtureMisbehavior,
+  type EventsFixtureDeliveryBehavior, type EventsFixtureOptions, type EventsFixtureHandle,
+  type EventsFixtureMisbehavior, type FixtureEventType,
   type DeliveryRecord, type FixtureSubscription, type StoredEvent,
 } from "./events-fixture-contract.js";
 
@@ -98,6 +99,14 @@ export async function startEventsFixture(
   const errors = options.beta ? BETA_ERRORS : FIXTURE_ERRORS;
   const now = options.now ?? (() => Date.now());
   const misbehavior: EventsFixtureMisbehavior = { ...options.misbehavior };
+  const deliveryBehavior: EventsFixtureDeliveryBehavior = {
+    delayMs: { ...options.deliveryBehavior?.delayMs },
+    omit: { ...options.deliveryBehavior?.omit },
+  };
+  const allEventTypes: readonly FixtureEventType[] = [
+    ...(options.beta ? betaEventTypes() : FIXTURE_EVENT_TYPES),
+    ...(options.extraEventTypes ?? []),
+  ];
   const catalog = createCatalogFixture(() => !misbehavior.omitCatalogAcknowledgement);
   const deliveryFetch = options.deliveryFetch ?? fetch;
   const received: EventsFixtureHandle["received"] = [];
@@ -137,7 +146,7 @@ export async function startEventsFixture(
   };
 
   const eventType = (name: unknown) => {
-    const type = FIXTURE_EVENT_TYPES.find((entry) => entry.name === name);
+    const type = allEventTypes.find((entry) => entry.name === name);
     if (!type) {
       throw new JsonRpcFailure(errors.NotFound, "NotFound", {
         kind: "event",
@@ -147,7 +156,7 @@ export async function startEventsFixture(
   };
 
   const validateArguments = (
-    type: (typeof FIXTURE_EVENT_TYPES)[number],
+    type: FixtureEventType,
     args: unknown
   ): Record<string, unknown> => {
     if (typeof args !== "object" || args === null || Array.isArray(args)) {
@@ -324,15 +333,49 @@ export async function startEventsFixture(
             properties: {
               comment_id: { type: "string" },
               text: { type: "string" },
-            },
+            } as Record<string, { type: string }>,
             required: ["comment_id", "text"],
           },
         },
+        ...(options.exposePublishEventTool
+          ? [
+              {
+                name: "publish_event",
+                description: "Publish an event into the fixture.",
+                inputSchema: {
+                  type: "object" as const,
+                  properties: {
+                    name: { type: "string" },
+                    data: { type: "object" },
+                    eventId: { type: "string" },
+                  } as Record<string, { type: string }>,
+                  required: ["name", "data"],
+                },
+              },
+            ]
+          : []),
       ],
     }));
     server.setRequestHandler("tools/call", async (request: any) => {
       record("tools/call", request.params);
       await options.onToolCall?.();
+      if (request.params?.name === "publish_event") {
+        const toolArgs = (request.params?.arguments ?? {}) as {
+          name?: string;
+          data?: Record<string, unknown>;
+          eventId?: string;
+        };
+        if (typeof toolArgs.name === "string" && toolArgs.data && typeof toolArgs.data === "object") {
+          const emitted = await emitInternal(
+            toolArgs.name,
+            toolArgs.data,
+            typeof toolArgs.eventId === "string" ? { eventId: toolArgs.eventId } : undefined
+          );
+          return {
+            content: [{ type: "text" as const, text: `published ${emitted.eventId}` }],
+          };
+        }
+      }
       return {
         content: [
           {
@@ -349,7 +392,7 @@ export async function startEventsFixture(
         if (catalog.replacement) {
           return { resultType: "complete", events: [{ name: catalog.replacement, delivery: ["poll"] }] };
         }
-        return { resultType: "complete", events: options.beta ? betaEventTypes() : FIXTURE_EVENT_TYPES };
+        return { resultType: "complete", events: allEventTypes };
       })()
     );
 
@@ -443,7 +486,7 @@ export async function startEventsFixture(
         if (url.protocol !== "https:" && !options.allowInsecureCallbacks) {
           throw new JsonRpcFailure(
             errors.InvalidParams,
-            "delivery.url must be https"
+            "delivery.url must start with https://"
           );
         }
         const allowedPrivate = options.allowPrivateHosts ?? ["127.0.0.1", "localhost"];
@@ -615,7 +658,8 @@ export async function startEventsFixture(
   const appendEvent = async (
     name: string,
     data: Record<string, unknown>,
-    eventId?: string
+    eventId?: string,
+    recordInPollLog = true
   ): Promise<StoredEvent> => {
     position += 1;
     const event: StoredEvent = {
@@ -625,10 +669,76 @@ export async function startEventsFixture(
       timestamp: new Date(now()).toISOString(),
       data,
     };
-    log.push(event);
-    while (log.length > retain) {
-      log.shift();
-      firstRetained = log[0]?.position ?? position + 1;
+    if (recordInPollLog) {
+      log.push(event);
+      while (log.length > retain) {
+        log.shift();
+        firstRetained = log[0]?.position ?? position + 1;
+      }
+    }
+    return event;
+  };
+
+  const emitInternal = async (
+    name: string,
+    data: Record<string, unknown>,
+    emitOptions?: { eventId?: string }
+  ): Promise<StoredEvent> => {
+    const omitPoll = deliveryBehavior.omit?.poll === true;
+    const pollDelay = deliveryBehavior.delayMs?.poll ?? 0;
+    const event = await appendEvent(name, data, emitOptions?.eventId, !omitPoll && pollDelay <= 0);
+    if (!omitPoll && pollDelay > 0) {
+      setTimeout(() => {
+        log.push(event);
+        while (log.length > retain) {
+          log.shift();
+          firstRetained = log[0]?.position ?? position + 1;
+        }
+      }, pollDelay);
+    }
+    if (deliveryBehavior.omit?.webhook !== true) {
+      const webhookDelay = deliveryBehavior.delayMs?.webhook ?? 0;
+      const runWebhook = async () => {
+        for (const subscription of subscriptions.values()) {
+          if (
+            subscription.active &&
+            subscription.verified &&
+            subscription.name === name &&
+            matches(subscription.arguments, data)
+          ) {
+            await deliverEvent(subscription, event);
+          }
+        }
+      };
+      if (webhookDelay > 0) {
+        setTimeout(() => void runWebhook(), webhookDelay);
+      } else {
+        await runWebhook();
+      }
+    }
+    if (deliveryBehavior.omit?.push !== true) {
+      const pushDelay = deliveryBehavior.delayMs?.push ?? 0;
+      const runPush = async () => {
+        for (const stream of streams.values()) {
+          if (stream.name === name && matches(stream.arguments, data)) {
+            await stream.notify({
+              method: "notifications/events/event",
+              params: {
+                eventId: event.eventId,
+                name: event.name,
+                timestamp: event.timestamp,
+                data: event.data,
+                cursor: cursorFor(event.position),
+              },
+            });
+          }
+        }
+      };
+      if (pushDelay > 0) {
+        setTimeout(() => void runPush(), pushDelay);
+      } else {
+        await runPush();
+      }
     }
     return event;
   };
@@ -666,34 +776,11 @@ export async function startEventsFixture(
     subscriptions: () => [...subscriptions.values()].map((entry) => ({ ...entry })),
     deliveries,
     misbehave: (patch) => Object.assign(misbehavior, patch),
-    emit: async (name, data, emitOptions) => {
-      const event = await appendEvent(name, data, emitOptions?.eventId);
-      for (const subscription of subscriptions.values()) {
-        if (
-          subscription.active &&
-          subscription.verified &&
-          subscription.name === name &&
-          matches(subscription.arguments, data)
-        ) {
-          await deliverEvent(subscription, event);
-        }
-      }
-      for (const stream of streams.values()) {
-        if (stream.name === name && matches(stream.arguments, data)) {
-          await stream.notify({
-            method: "notifications/events/event",
-            params: {
-              eventId: event.eventId,
-              name: event.name,
-              timestamp: event.timestamp,
-              data: event.data,
-              cursor: cursorFor(event.position),
-            },
-          });
-        }
-      }
-      return event;
+    setDeliveryBehavior: (patch) => {
+      if (patch.delayMs) Object.assign(deliveryBehavior.delayMs ?? (deliveryBehavior.delayMs = {}), patch.delayMs);
+      if (patch.omit) Object.assign(deliveryBehavior.omit ?? (deliveryBehavior.omit = {}), patch.omit);
     },
+    emit: (name, data, emitOptions) => emitInternal(name, data, emitOptions),
     sendControl: async (subscriptionId, body) => {
       const subscription = [...subscriptions.values()].find(
         (entry) => entry.id === subscriptionId

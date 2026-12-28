@@ -78,6 +78,14 @@ export const HARNESS_REASONING_EFFORTS: Readonly<
   "claude-web": ["low", "medium", "high", "xhigh", "max"],
   // The vendor's app picks the effort on the signed-in account.
   "chatgpt-web": [],
+  "claude-macos-app": [],
+  "chatgpt-macos-app": [],
+  "claude-windows-app": [],
+  "chatgpt-windows-app": [],
+  "claude-android-app": [],
+  "chatgpt-android-app": [],
+  "claude-ios-app": [],
+  "chatgpt-ios-app": [],
 };
 
 /**

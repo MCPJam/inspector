@@ -1,3 +1,4 @@
+import { FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import type { TurnAuthorization } from "../turn-authorization.js";
 import {
   createUIMessageStream,
@@ -34,7 +35,7 @@ import {
 import { buildDirectChatTraceCallbacks } from "../../utils/direct-chat-sse-callbacks.js";
 import {
   createEmptyTurnWatcher,
-  hasSettledToolCallThisPrompt,
+  promptToolOutcome,
 } from "../../utils/empty-step-failure.js";
 import { emitError } from "../../utils/chat-stream-chunks.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
@@ -369,7 +370,7 @@ export function streamDirectChatWithLiveTrace(options: {
       // left a blank bubble and no record. Same verdict as the hosted engine.
       let threw = false;
       const emptyTurn = createEmptyTurnWatcher({
-        settledToolBeforeStream: hasSettledToolCallThisPrompt(
+        toolOutcomeBeforeStream: promptToolOutcome(
           turnOptions.messageHistory,
           handle.traceTurn.promptMessageStartIndex,
         ),
@@ -412,7 +413,9 @@ export function streamDirectChatWithLiveTrace(options: {
             // swallow it.
             emptyStepFailed = true;
             emitError(writer, emptyTurnMessage);
-            report(new Error(emptyTurnMessage), "empty-step");
+            if (emptyTurnMessage !== FAILED_TOOL_EMPTY_STEP) {
+              report(new Error(emptyTurnMessage), "empty-step");
+            }
             continue;
           }
           const outgoing = withMcpToolOriginChunkMetadata(

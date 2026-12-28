@@ -10063,7 +10063,8 @@
                     "protocol",
                     "apps",
                     "tasks",
-                    "oauth"
+                    "oauth",
+                    "events"
                   ]
                 }
               },
@@ -12020,6 +12021,18 @@
               "receiver": {
                 "$ref": "#/$defs/HandleRef"
               },
+              "targets": {
+                "$ref": "#/$defs/EventsConformanceTargets"
+              },
+              "checkInputs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/EventsConformanceModeTarget"
+                }
+              },
               "eventArguments": {
                 "type": "object",
                 "propertyNames": {
@@ -12039,7 +12052,7 @@
               "waitForEventMs": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 300000
               },
               "checkIds": {
                 "type": "array",
@@ -12049,6 +12062,7 @@
                     "events-capability-declared",
                     "events-list-shape",
                     "events-poll-null-cursor",
+                    "events-poll-delivery",
                     "events-subscribe-rejects-http-callback",
                     "events-subscribe-rejects-invalid-secret",
                     "events-subscribe-result-shape",
@@ -12066,6 +12080,7 @@
                     "events-delivery-content-type",
                     "events-delivery-body-size",
                     "events-unsubscribe-twice",
+                    "events-push-delivery",
                     "events-push-heartbeat",
                     "chatgpt-readiness-webhook-listed",
                     "chatgpt-readiness-protocol-version",
@@ -12074,6 +12089,11 @@
                 }
               },
               "pushHeartbeatWaitMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cleanupTimeoutMs": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991
@@ -12097,6 +12117,137 @@
               "$handle"
             ],
             "additionalProperties": false
+          },
+          "EventsConformanceTargets": {
+            "type": "object",
+            "properties": {
+              "webhook": {
+                "$ref": "#/$defs/EventsConformanceModeTarget"
+              },
+              "poll": {
+                "$ref": "#/$defs/EventsConformanceModeTarget"
+              },
+              "push": {
+                "$ref": "#/$defs/EventsConformanceModeTarget"
+              }
+            },
+            "additionalProperties": false
+          },
+          "EventsConformanceModeTarget": {
+            "type": "object",
+            "properties": {
+              "eventName": {
+                "type": "string"
+              },
+              "waitForEventMs": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 300000
+              },
+              "arguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "trigger": {
+                "$ref": "#/$defs/EventsConformanceTrigger"
+              }
+            },
+            "required": [
+              "eventName"
+            ],
+            "additionalProperties": false
+          },
+          "EventsConformanceTrigger": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "wait"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "tool"
+                  },
+                  "delayMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300000
+                  },
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "kind",
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "url"
+                  },
+                  "delayMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300000
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "headers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "body": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "kind",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            ]
           },
           "CallbackRef": {
             "type": "object",

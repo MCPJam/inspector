@@ -18,7 +18,8 @@ import { worstOf } from "./eval-run-exit-code.js";
  *   | 3    | Missing or rejected model/platform credentials, including a        |
  *   |      | credential rejected during execution                               |
  *   | 4    | Setup, connect, catalog, binding, interpolation or billing failure,|
- *   |      | or an artifact that could not be written                           |
+ *   |      | an artifact that could not be written, or an explicit `--upload`   |
+ *   |      | that did not upload                                                |
  *   | 5    | Inconclusive, aborted, integrity/capture failure, or no complete   |
  *   |      | valid verdict                                                      |
  *
@@ -75,7 +76,10 @@ export function localTestExitCodeForError(
  */
 export function localTestExitCodeForResult(
   result: Pick<SuiteFileRunResult, "verdict" | "issues">,
-  observed: { artifactWriteFailed?: boolean } = {}
+  observed: {
+    artifactWriteFailed?: boolean;
+    explicitUploadFailed?: boolean;
+  } = {}
 ): number {
   const codes: number[] = [];
   switch (result.verdict) {
@@ -102,6 +106,7 @@ export function localTestExitCodeForResult(
     // Observer and cleanup issues are reported, never a changed outcome.
   }
   if (observed.artifactWriteFailed) codes.push(LOCAL_TEST_EXIT.setup);
+  if (observed.explicitUploadFailed) codes.push(LOCAL_TEST_EXIT.setup);
   return worstOf(codes);
 }
 

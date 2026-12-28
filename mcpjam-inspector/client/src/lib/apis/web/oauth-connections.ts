@@ -23,14 +23,11 @@ export async function listOAuthConnections(
     {
       connections: OAuthConnection[];
       shared?: boolean;
-      localDeliveryAllowed?: boolean;
     }
   >("/api/web/oauth/connections", { projectId, serverId });
   return {
     connections: result.connections ?? [],
     shared: result.shared === true,
-    // Whether members' local apps may receive a shared server's tokens.
-    localDeliveryAllowed: result.localDeliveryAllowed === true,
   };
 }
 export async function updateOAuthConnection(

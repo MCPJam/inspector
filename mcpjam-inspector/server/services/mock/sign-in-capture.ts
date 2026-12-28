@@ -14,6 +14,7 @@ import { MCPClientManager, type ToolSecuritySchemeResolution } from "@mcpjam/sdk
 import { listAllPrompts, listAllResources, listAllTools } from "@mcpjam/sdk/operations";
 import { DISCOVERY_TIMEOUT_MS, probeThroughEgressGuard } from "../server-connection-discovery.js";
 import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
+import { serverAddressOf } from "../../utils/shared-sign-in-proxy.js";
 import { logger } from "../../utils/logger.js";
 import { asksForSignIn, copySignIn, type CopiedSignIn, type SignInFacts } from "./sign-in-copy.js";
 
@@ -51,11 +52,12 @@ const MAX_LISTING_BYTES = 256 * 1024;
 const ANONYMOUS = "anonymous";
 
 /** The URL and per-tool schemes of an authorized connection, or undefined for one that is not HTTP. */
-export function ownSignInFacts(manager: MCPClientManager, serverId: string, toolNames: string[]): OwnSignInFacts | undefined {
+export function ownSignInFacts(manager: Pick<MCPClientManager, "getServerConfig" | "getToolSecuritySchemes">, serverId: string, toolNames: string[]): OwnSignInFacts | undefined {
   const config = manager.getServerConfig(serverId);
-  if (!config || !("url" in config) || typeof config.url !== "string") return undefined;
+  const serverUrl = config && "url" in config ? serverAddressOf(config) : undefined;
+  if (!serverUrl) return undefined;
   const toolSchemes = Object.fromEntries(toolNames.map((name) => [name, manager.getToolSecuritySchemes(serverId, name)]));
-  return { serverUrl: config.url, toolSchemes };
+  return { serverUrl, toolSchemes };
 }
 
 /** `tools/list`, `prompts/list` and `resources/list` as a stranger: no token, no saved header. */

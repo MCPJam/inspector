@@ -703,6 +703,27 @@ describe("resolveHostTools — browser", () => {
     ]);
   });
 
+  it("builds no WebMCP verb for a client with WebMCP off", () => {
+    // The same first turn as above, for a client whose profile says
+    // `webmcp: false`. The policy has to reach the BUILDER: stripping the two
+    // verbs from its result afterwards left it believing it had built them,
+    // and its observations went on telling the model to call them.
+    buildBrowserToolsSpy.mockClear();
+    const tools = resolveHostTools(
+      { builtInToolIds: ["browser"], computer },
+      { ...browserCtx, browserWebmcp: false },
+    );
+    expect(Object.keys(tools ?? {}).sort()).toEqual([
+      "browser_act",
+      "browser_navigate",
+      "browser_observe",
+      "browser_tabs",
+    ]);
+    expect(buildBrowserToolsSpy.mock.calls[0]?.[0]).toMatchObject({
+      webmcp: false,
+    });
+  });
+
   it("hands back tools that carry their own approval declaration", () => {
     // Nothing is threaded back any more. The registry's whole job here is to
     // pass the built tools through unchanged, declarations included — and to

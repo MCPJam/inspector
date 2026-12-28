@@ -1,8 +1,11 @@
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 
-/** Use the resolved endpoint. An unknown or compatible API has no assumed rules. */
+/** Use the API selected for this request. The model ID alone cannot identify a custom endpoint. */
 type ToolNameTarget = {
   provider?: string;
+  protocol?: string;
+  /** Also reserve names that discovery hides from this request. */
+  reservedToolNames?: readonly string[];
   modelId?: string;
   harness?: string;
   /** Routing characters included in Claude Code's 128-character limit. */
@@ -18,9 +21,14 @@ type NameRules = {
 
 function nameRules({
   provider,
+  protocol,
   modelId,
   harness,
 }: ToolNameTarget): NameRules | undefined {
+  if (provider === "custom" || provider?.startsWith("custom:")) {
+    if (protocol === "anthropic-compatible") provider = "anthropic";
+    if (protocol === "openai-compatible") provider = "openai";
+  }
   // OpenRouter accepts both vendor/model and openrouter/vendor/model IDs.
   // Only use an explicit model family. Auto routing has no known target.
   if (provider === "openrouter") {
@@ -108,7 +116,9 @@ export function createToolNameAliases(
   };
   const taken = new Set<string>();
   const unsafe: string[] = [];
-  for (const name of new Set(names)) {
+  const candidates = new Set(names);
+  for (const name of target.reservedToolNames ?? []) candidates.add(name);
+  for (const name of candidates) {
     if (sanitize(name) === name) taken.add(name);
     else unsafe.push(name);
   }
@@ -194,10 +204,18 @@ function providerSafeToolNamesMiddleware(
 ): LanguageModelMiddleware {
   return {
     transformParams: async ({ params }) => {
-      const aliases = createToolNameAliases(
-        (params.tools ?? []).map((tool) => tool.name),
-        target
-      );
+      const names = (params.tools ?? []).map((tool) => tool.name);
+      // A custom endpoint can receive history from a different connection
+      // or tool list. Its old calls must not borrow a live tool's alias.
+      if (target?.protocol) {
+        for (const message of params.prompt) {
+          if (!Array.isArray(message.content)) continue;
+          for (const part of message.content) {
+            if ("toolName" in part) names.push(part.toolName);
+          }
+        }
+      }
+      const aliases = createToolNameAliases(names, target);
       const selected = getShown?.();
       const shown = selected && new Set(selected);
       const renames: ToolRename[] = [];
@@ -215,6 +233,7 @@ function providerSafeToolNamesMiddleware(
       if (
         prompt === params.prompt &&
         toolChoice === params.toolChoice &&
+        !target?.reservedToolNames?.some(aliases.renameFor) &&
         params.tools?.length === tools?.length &&
         tools?.every((tool, i) => tool === params.tools?.[i]) !== false
       ) {

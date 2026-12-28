@@ -188,6 +188,7 @@ import {
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
+  listHeldConnectorsOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   readServerResourceOperation,
@@ -1887,6 +1888,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       confirmSeverity: "spend",
     },
   },
+  { operation: listHeldConnectorsOperation, tier: "direct" },
   // Account metadata only, structurally without a token, like the secrets
   // reads; the three writes are in EXCLUDED_FROM_AGENT.
   { operation: listServerAccountsOperation, tier: "direct" },
@@ -2459,7 +2461,11 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
         const toolName = named(input, "toolName") ?? "(unnamed tool)";
         const server = named(input, "server");
         const preview = previewToolCall(toolName, input.parameters);
-        return server ? `Call ${preview} on ${server}` : `Call ${preview}`;
+        const account = named(input, "account");
+        if (!account) return server ? `Call ${preview} on ${server}` : `Call ${preview}`;
+        // Put the account before model-controlled arguments and server names.
+        const target = server ? ` on ${server}` : "";
+        return `Call using account ${capChars(toSafeLine(account), PREVIEW_VALUE_CHARS)}: ${preview}${target}`;
       },
       buttonLabel: "Call the tool",
       kind: "external",
@@ -3109,6 +3115,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Same as create_secret: a rotation carries the new plaintext as an argument. Available on REST/SDK/CLI.",
   delete_secret:
     "Hard-revokes a credential — the row and the encrypted value both go, and nothing here can put it back; the agent proposes authoring, never destruction.",
+  settle_held_send:
+    "A project admin must verify the external chat before recording an irreversible send decision. Use the CLI, SDK or REST.",
   // SERVER ACCOUNT WRITES, on the same three grounds as the secrets above.
   upload_server_account_tokens:
     "The access token is an argument, so it would reach model context and the turn transcript before any approval could run. Available on REST, the SDK and the CLI, where the caller controls where the token comes from.",

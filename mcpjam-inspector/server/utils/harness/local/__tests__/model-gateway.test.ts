@@ -74,6 +74,7 @@ describe("a caller's upstream (a headless run)", () => {
       lease: "",
       upstreamBaseUrl: "",
       upstreamFetch: async (path, init) => {
+        expect(init.redirect).toBe("error");
         sent.push({
           path,
           headers: init.headers as Record<string, string>,

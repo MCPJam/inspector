@@ -47,6 +47,7 @@ export type HeadlessLocalHarnessRun = {
 };
 
 type HeadlessContext = HeadlessLocalHarnessRun & {
+  parkOwner: symbol;
   actor: LocalHarnessActor;
   sessions: ReturnType<typeof createHeadlessSessionState>;
 };
@@ -64,6 +65,7 @@ export function runAsHeadlessLocalHarness<T>(
   return storage.run(
     {
       ...run,
+      parkOwner: Symbol(),
       actor: {
         credential: "authkit",
         subject: run.subject,

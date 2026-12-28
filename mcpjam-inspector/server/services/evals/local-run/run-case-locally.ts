@@ -33,7 +33,7 @@ import { DIRECT_TURN_MAX_STEPS } from "../../../utils/direct-chat-turn.js";
 import { runEvalSuiteWithAiSdk } from "../../evals-runner.js";
 import { harnessOfHostConfig } from "../harness-admission.js";
 import { runAsHeadlessLocalHarness } from "../../../utils/harness/local/headless.js";
-import { shutdownLocalTurnParks } from "../../../utils/harness/local/approval-park.js";
+import { shutdownHeadlessTurnParks } from "../../../utils/harness/local/approval-park.js";
 import { logger } from "../../../utils/logger.js";
 import {
   registerInputAnswerConnection,
@@ -117,6 +117,27 @@ function engineIteration(
       : 0;
   const finish = row.finish;
   if (finish) {
+    const messages = finish.messages.map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+    const hasSpans = Array.isArray(finish.spans) && finish.spans.length > 0;
+    const hasPrompts =
+      Array.isArray(finish.prompts) && finish.prompts.length > 0;
+    const hasWidgetSnapshots =
+      Array.isArray(finish.widgetSnapshots) &&
+      finish.widgetSnapshots.length > 0;
+    const trace =
+      messages.length > 0 || hasSpans || hasPrompts || hasWidgetSnapshots
+        ? {
+            messages,
+            ...(hasSpans ? { spans: finish.spans } : {}),
+            ...(hasPrompts ? { prompts: finish.prompts } : {}),
+            ...(hasWidgetSnapshots
+              ? { widgetSnapshots: finish.widgetSnapshots }
+              : {}),
+          }
+        : undefined;
     return {
       iterationNumber: row.iterationNumber,
       status: finish.status,
@@ -132,6 +153,7 @@ function engineIteration(
         totalTokens: finish.usage.totalTokens ?? 0,
       },
       ...(finish.metadata ? { metadata: finish.metadata } : {}),
+      ...(trace ? { trace } : {}),
       durationMs,
     };
   }
@@ -237,18 +259,23 @@ export const runSuiteFileCaseLocally: SuiteFileCaseEngine = async (input) => {
       ...(input.toolPolicy ? { toolPolicy: input.toolPolicy } : {}),
     });
   try {
-    await (localHarness ? runAsHeadlessLocalHarness(localHarness, run) : run());
+    if (localHarness) {
+      await runAsHeadlessLocalHarness(localHarness, async () => {
+        try {
+          await run();
+        } finally {
+          await shutdownHeadlessTurnParks().catch((error: unknown) =>
+            logger.warn("[eval-engine] kept local runtimes did not stop", {
+              message: error instanceof Error ? error.message : String(error),
+            }),
+          );
+        }
+      });
+    } else {
+      await run();
+    }
   } catch (error) {
     runError = error instanceof Error ? error.message : String(error);
-  } finally {
-    // Nothing kept between turns outlives the run that kept it.
-    if (localHarness) {
-      await shutdownLocalTurnParks().catch((error: unknown) =>
-        logger.warn("[eval-engine] kept local runtimes did not stop", {
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      );
-    }
   }
   const end: RunEnd = {
     ...(runError !== undefined ? { runError } : {}),

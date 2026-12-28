@@ -257,6 +257,34 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     });
   });
 
+  it("hands a stored attempt's recovery to the limit dialog", () => {
+    useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
+    runFixture.status = "running";
+    const view = renderStep();
+    const recovery = {
+      version: 1 as const,
+      reason: "invoiced_org",
+      action: "contact_support" as const,
+      actor: "support" as const,
+    };
+
+    runFixture.status = "completed";
+    attempts = [
+      {
+        ...attempt,
+        errorCode: "user_rate_limit",
+        errorMessage: "Credits exhausted",
+        recovery,
+      },
+    ];
+    view.rerender(stepElement());
+
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      recovery,
+    });
+  });
+
   it("hands the live stream the swarm's organization along with the run's wave", () => {
     // The stream raises its own limit notices; without the organization the
     // wave they speak for would belong to nobody.
@@ -615,13 +643,10 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     renderStep();
 
     const banner = await screen.findByTestId("new-swarm-running-account-limit");
-    expect(banner).toHaveTextContent(
-      "1 completed, 0 failed, 1 stopped at an organization usage limit.",
-    );
-    expect(banner).toHaveTextContent(
-      "You do not have enough credits to complete this run. Add credits and try again.",
-    );
+    expect(banner).toHaveTextContent("Out of MCPJam credits");
+    expect(banner).toHaveTextContent("1 of 2 sessions finished and were saved");
     expect(banner).not.toHaveTextContent("Use BYOK");
+    expect(banner).not.toHaveTextContent("View credit options");
     expect(
       screen.queryByTestId("new-swarm-running-rate-limit"),
     ).not.toBeInTheDocument();
@@ -704,14 +729,8 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     const held = await screen.findByTestId("new-swarm-running-held-credits");
     const limit = await screen.findByTestId("new-swarm-running-account-limit");
     expect(held).toHaveTextContent("1 session stopped");
-    // The breakdown adds up to the run: the held session is listed in it too,
-    // not only subtracted from "failed".
-    expect(limit).toHaveTextContent(
-      "0 completed, 0 failed, 1 stopped at an organization usage limit, 1 held.",
-    );
-    expect(limit).toHaveTextContent(
-      "You do not have enough credits to complete this run. Add credits and try again.",
-    );
+    expect(limit).toHaveTextContent("Out of MCPJam credits");
+    expect(limit).toHaveTextContent("The other 1 stopped");
     expect(
       screen.queryByTestId("new-swarm-running-failure"),
     ).not.toBeInTheDocument();
@@ -816,12 +835,8 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     const failure = await screen.findByTestId(
       "new-swarm-running-account-limit",
     );
-    expect(failure).toHaveTextContent(
-      "You do not have enough credits to complete this run. Add credits and try again.",
-    );
-    expect(failure).toHaveTextContent(
-      "Stopped after 0 of 1 sessions because you do not have enough credits to complete this run. Add credits and run it again.",
-    );
+    expect(failure).toHaveTextContent("Out of MCPJam credits");
+    expect(failure).toHaveTextContent("0 of 1 sessions finished and were saved");
     expect(
       screen.queryByTestId("new-swarm-running-failure"),
     ).not.toBeInTheDocument();
@@ -1023,25 +1038,18 @@ it("shows cause counts and billing links for mixed server failures and exhausted
   runFixture.summary = { total: 2, succeeded: 0, failed: 1, rateLimited: 1 };
   renderStep();
   const banner = await screen.findByTestId("new-swarm-running-account-limit");
-  expect(banner).toHaveTextContent(
-    "0 completed, 1 failed, 1 stopped at an organization usage limit",
-  );
+  expect(banner).toHaveTextContent("Out of MCPJam credits");
+  expect(banner).toHaveTextContent("0 of 2 sessions finished and were saved");
   expect(
-    screen.getByRole("button", { name: "View credit options" }),
+    screen.getByRole("button", { name: "Upgrade to Pro" }),
   ).toBeInTheDocument();
-  expect(banner).toHaveTextContent("Completed results are saved");
   expect(banner).not.toHaveTextContent("Use BYOK");
+  expect(banner).not.toHaveTextContent("View credit options");
   // The banner states the non-limit cause with its count; the limit itself is
   // the callout's to state, so the banner does not repeat it.
   const failure = screen.getByTestId("new-swarm-running-failure");
   expect(failure).toHaveTextContent("1 session: Try running the session again.");
   expect(failure).not.toHaveTextContent("Daily MCPJam model limit");
-  useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
-  fireEvent.click(screen.getByRole("button", { name: "View credit options" }));
-  expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
-    organizationId: "org-1",
-    surface: "swarm",
-  });
 });
 
 it("does not offer a credit purchase for an organization spend budget", async () => {

@@ -15,10 +15,8 @@ import {
   localHarnessIdOf,
   localVenueMachineRefusal,
 } from "./run-resources.js";
-import { LOCAL_TARGET_LABELS } from "./venue-refusal.js";
+import { localVenueStatus } from "./venue-refusal.js";
 import { localRuntime } from "./runtimes/index.js";
-import { LOCAL_HARNESS_MANIFEST } from "./compatibility.js";
-import { localHarnessManifestsForDevelopment } from "./availability.js";
 
 export type HeadlessHarnessCheck =
   | { ok: true }
@@ -52,19 +50,15 @@ export async function checkHeadlessLocalHarness(args: {
   const name = harnessDisplayName(harnessId);
   const machine = localVenueMachineRefusal(harnessId, "unattended");
   if (machine !== null) {
-    const sandboxed =
-      localHarnessManifestsForDevelopment(LOCAL_HARNESS_MANIFEST)[harnessId]
-        ?.unattendedSandboxTargets ?? [];
-    return {
-      ok: false,
-      reason: "machine",
-      message:
-        machine === "unattended-unverified" && sandboxed.length > 0
-          ? `Evals with ${name} run locally only on ${sandboxed.map((target) => LOCAL_TARGET_LABELS[target]).join(" or ")}.`
+    const message =
+      machine === "hosted-server"
+        ? "Run this eval from a local Inspector. The hosted server cannot start a local client."
+        : machine === "unsupported-harness"
+          ? `${name} cannot run locally.`
           : machine === "turned-off"
-            ? `Running clients locally is turned off on this machine (LOCAL_HARNESS_ENABLED=false).`
-            : `${name} can't run on this machine's operating system or processor.`,
-    };
+            ? "Running clients locally is turned off on this machine (LOCAL_HARNESS_ENABLED=false)."
+            : localVenueStatus(machine, harnessId).message;
+    return { ok: false, reason: "machine", message };
   }
   // An unattended eval needs the CLI to skip its permission prompts.
   if (localRuntime(harnessId).unattendedAsRoot === false && process.getuid?.() === 0) {

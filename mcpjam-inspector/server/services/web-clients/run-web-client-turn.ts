@@ -428,6 +428,7 @@ export async function runWebClientTurn(
     const signal = lease ? AbortSignal.any([lease.signal, ...(input.signal ? [input.signal] : [])]) : input.signal;
     browser = await env.openBrowser({
       webAccountId: account.webAccountId,
+      ...(account.accountEmail ? { accountEmail: account.accountEmail } : {}),
       sites: module.sites.length ? module.sites : WEB_CLIENT_SITES[vendor],
       ...(signal ? { signal } : {}),
       waitUntil,

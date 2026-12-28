@@ -179,6 +179,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "getServerRevision",
   "get /projects/{projectId}/servers/{serverId}/revisions/{revisionNumber}/diff":
     "diffServerRevisions",
+  "get /projects/{projectId}/held-connectors": "listHeldConnectors",
+  "post /projects/{projectId}/held-connectors/settle": "settleHeldSend",
   // Server accounts. Write-only tokens: no method returns one.
   "get /projects/{projectId}/servers/{serverId}/accounts": "listServerAccounts",
   "get /projects/{projectId}/servers/{serverId}/accounts/{account}":
@@ -198,6 +200,7 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /projects/{projectId}/servers/{serverId}/export": "exportServer",
   "post /projects/{projectId}/servers/{serverId}/tools": "listServerTools",
   "post /projects/{projectId}/servers/{serverId}/tools/call": "callServerTool",
+  "post /projects/{projectId}/servers/{serverId}/tools/call-with-account": "callServerTool",
   "post /projects/{projectId}/servers/{serverId}/prompts": "listServerPrompts",
   "post /projects/{projectId}/servers/{serverId}/prompts/get":
     "getServerPrompt",
