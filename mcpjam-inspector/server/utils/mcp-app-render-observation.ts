@@ -49,6 +49,8 @@ export interface RenderMcpAppToolResultParams {
   harness: McpAppBrowserHarness;
   /** Keep the widget mounted for subsequent Computer Use actions. */
   keepMounted?: boolean;
+  /** Opened from the client's App sidebar or conversation panel. */
+  entrypoint?: "global" | "thread";
 }
 
 /**
@@ -157,5 +159,6 @@ export async function renderMcpAppToolResult(
     permissions,
     cspMeta,
     keepMounted: params.keepMounted,
+    ...(params.entrypoint ? { entrypoint: params.entrypoint } : {}),
   });
 }

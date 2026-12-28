@@ -211,3 +211,28 @@ it("refuses a suite this machine can't run with the explained reason, on the run
   expect(mocks.available).toHaveBeenCalledTimes(1);
   expect(mocks.run).not.toHaveBeenCalled();
 });
+
+it("refuses a suite whose case opens an App on a harness client, on the run and in the error", async () => {
+  mocks.available.mockResolvedValue(false);
+  const original = mocks.mutation.getMockImplementation()!;
+  mocks.mutation.mockImplementation(async (name: string, args: any) => {
+    const started = await original(name, args);
+    return name === "testSuites:startTestSuiteRun"
+      ? { ...started, testCases: [{
+          _id: "case-1", title: "Open Parts Library", runs: 1,
+          steps: [{ id: "open", kind: "toolCall", serverName: "s1", toolName: "library", arguments: {}, entrypoint: "global" }],
+        }] }
+      : started;
+  });
+  const reason = "Open Parts Library opens an App from the sidebar, which evals can run only on clients without a harness. Choose another client for this suite, or move the case to its own suite.";
+  await expect(prepareEvalRun({
+    listServers: () => ["s1"], hasServer: () => true, getConnectionStatus: () => "connected",
+    getServerNames: () => ({ s1: "s1" }), getServerReplayConfigs: () => [],
+    listTools: async () => ({ tools: [] }),
+  } as any, {
+    suiteId: "suite-1", suiteRerun: true, serverIds: ["s1"], tests: [], convexAuthToken: "token",
+    runtimeVenue: "hosted", orgModelConfig: { providers: [] },
+  } as any)).rejects.toThrow(reason);
+  expect(mocks.mutation).toHaveBeenCalledWith("testSuites:markSetupPendingIterationsFailed", { runId: "run-1", error: reason });
+  expect(mocks.run).not.toHaveBeenCalled();
+});

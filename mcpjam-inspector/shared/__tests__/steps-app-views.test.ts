@@ -38,7 +38,7 @@ describe("App view steps (EFTW-130)", () => {
   });
 
   // The turn model only feeds the editor's display and exports; the runner
-  // refuses an entrypoint step (`step-executor.test.ts`) until it can open Apps.
+  // opens the App instead of calling the tool (`step-executor.test.ts`).
   it("leaves a view tool check out of the turn model's DOM checks", () => {
     const [turn] = stepsToPromptTurns(normalizeSteps([openApp, viewCheck]));
     expect(turn?.pinnedToolCall?.toolName).toBe("show_parts");

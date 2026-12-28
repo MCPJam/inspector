@@ -54,6 +54,29 @@ describe("bounded host-owned workspace recording", () => {
     expect(recorder.snapshot("unknown-host")).toBeUndefined();
   });
 
+  it.each(["global", "thread"] as const)(
+    "records an App opened from the %s entry point under that entry point",
+    (entrypoint) => {
+      const recorder = new PluginWorkspaceRecorder();
+      recorder.open(privateKey, entrypoint);
+      recorder.beginCall(privateKey)(true);
+      const result = recorder.snapshot("chatgpt")!;
+      // The backend's reader accepts it as it is.
+      expect(parsePluginWorkspaceRecording(result)).toEqual(result);
+      expect(
+        result.events.map(({ kind, feature }) => [kind, feature ?? null]),
+      ).toEqual([
+        ["opened", null],
+        ["call-started", `${entrypoint}-entrypoint`],
+        ["call-completed", `${entrypoint}-entrypoint`],
+        ["shown", null],
+        ["call-started", "app-tool"],
+        ["call-completed", "app-tool"],
+      ]);
+      expect(new Set(result.events.map((event) => event.instanceId)).size).toBe(1);
+    },
+  );
+
   it("rejects an artifact recording containing private or app-authored fields", async () => {
     const recorder = new PluginWorkspaceRecorder();
     recorder.open(privateKey);

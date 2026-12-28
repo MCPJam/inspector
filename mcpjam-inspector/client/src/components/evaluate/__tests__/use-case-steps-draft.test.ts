@@ -4,6 +4,7 @@ import type { EvalCase, EvalSuite } from "@/components/evals/types";
 import type { TestStep } from "@/shared/steps";
 import { withFailOnToolError } from "@/shared/tool-error-policy";
 import { useCaseStepsDraft } from "../case-steps/use-case-steps-draft";
+import { moveAssertionTo } from "../case-steps/case-steps-model";
 
 const state = vi.hoisted(() => ({
   suite: undefined as unknown,
@@ -137,6 +138,29 @@ describe("useCaseStepsDraft", () => {
     });
     expect(state.update.mock.lastCall?.[0].advancedConfig).toEqual({});
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps a tool call's entry point through an edit and Save", async () => {
+    const opened: TestStep[] = [
+      { id: "open", kind: "toolCall", serverName: "Bits & Bolts", toolName: "cad.view", arguments: {}, entrypoint: "global" },
+      { id: "click", kind: "interact", toolName: "cad.view", action: { kind: "click", target: { role: { role: "button", name: "M6" } } } },
+      { id: "shown", kind: "assert", assertion: { type: "widgetRendered", toolName: "cad.view" } },
+    ];
+    state.cases = [storedCase({ steps: opened, models: [] })];
+    const { result } = renderDraft();
+    await waitFor(() => expect(result.current.draft).not.toBeNull());
+    expect(result.current.draft?.steps).toEqual(opened);
+    act(() =>
+      result.current.setDraft((draft) => ({
+        ...draft,
+        title: "Open the CAD viewer",
+        steps: moveAssertionTo(draft.steps, "shown", "open"),
+      })),
+    );
+    await act(async () => {
+      expect((await result.current.save()).ok).toBe(true);
+    });
+    expect(state.update.mock.lastCall?.[0].steps).toEqual([opened[0], opened[2], opened[1]]);
   });
 
   it("refuses to save an empty prompt and sends nothing", async () => {

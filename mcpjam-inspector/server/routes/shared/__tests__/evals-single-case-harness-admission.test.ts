@@ -43,6 +43,12 @@ vi.mock("../../../utils/computers/runtime-config.js", async (importOriginal) => 
   hostedBrowserAdvertisable: () => true,
 }));
 
+const rollout = vi.hoisted(() => ({ on: true }));
+vi.mock("../../../utils/shared-client-rollout.js", () => ({
+  sharedInterfaceEnabled: async () => rollout.on,
+  sharedInterfaceAppsEnabled: async () => rollout.on,
+}));
+
 import { prepareSingleCaseExecution } from "../evals";
 
 const ENV = {
@@ -215,5 +221,28 @@ describe("prepareSingleCaseExecution — hosted harness admission", () => {
       (caught: unknown) => caught as { details?: Record<string, unknown> },
     );
     expect(error?.details?.reason).not.toBe("EVAL_EXECUTION_UNAVAILABLE");
+  });
+
+  describe("a case that opens an App", () => {
+    beforeEach(() => {
+      rollout.on = true;
+      testCase.steps = [{
+        id: "open", kind: "toolCall", serverName: "srv-1", toolName: "library", arguments: {}, entrypoint: "global",
+      }];
+    });
+
+    it("is refused on a harness client before anything is written", async () => {
+      const error = await refusal(request({}));
+      expect(error.details).toMatchObject({ reason: "EVAL_EXECUTION_UNAVAILABLE" });
+      expect(error.message).toBe(
+        "Refund opens an App from the sidebar, which evals can run only on clients without a harness. Choose another client for this suite, or move the case to its own suite.",
+      );
+    });
+
+    it("is refused while plugin extensions are off for the caller", async () => {
+      rollout.on = false;
+      const error = await refusal({ ...request({}), hostConfigOverride: { hostStyle: "chatgpt" } });
+      expect(error.message).toBe("Opening Apps in evals isn't turned on for this workspace yet.");
+    });
   });
 });

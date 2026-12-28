@@ -101,3 +101,35 @@ describe("buildLocalStepHandlers — acc-bridge delta extraction", () => {
     expect(acc.toolsCalledByPrompt).toHaveLength(2);
   });
 });
+
+describe("buildLocalStepHandlers — a toolCall step that opens an App", () => {
+  it("opens it from its entry point instead of calling the tool, and records the open", async () => {
+    const acc = makeAcc();
+    const openApp = vi.fn(async (_intent: unknown, onCall?: (call: unknown) => void) => {
+      onCall?.({ toolCallId: "app-1", arguments: {}, result: { content: [{ type: "text", text: "Ready" }] } });
+      return "app-1";
+    });
+    const executeTool = vi.fn();
+    const ctx = makeCtx(acc, { resolvePinnedServerKey: () => "parts", mcpClientManager: { executeTool } });
+    Object.assign(ctx.browser, {
+      openApp,
+      appCatalog: { servers: [{ serverId: "parts", name: "Parts Library", entries: [{ kind: "global", toolName: "library", title: "Library" }] }] },
+    });
+    const outcome = await buildLocalStepHandlers(ctx).onToolCall({
+      step: { id: "open", kind: "toolCall", serverName: "Parts Library", toolName: "library", arguments: {}, entrypoint: "global" },
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+    expect(openApp).toHaveBeenCalledWith(
+      { kind: "open-app", serverId: "parts", toolName: "library", entrypoint: "global" }, expect.any(Function),
+    );
+    expect(executeTool).not.toHaveBeenCalled();
+    expect(outcome.iterationError).toBeUndefined();
+    expect(outcome.messages).toEqual([
+      { role: "user", content: 'Pinned tool call: library on "Parts Library"' },
+      { role: "assistant", content: "Opened library from the sidebar" },
+    ]);
+    expect(outcome.toolCalls).toEqual([{ toolName: "library", arguments: {} }]);
+    expect(outcome.pinnedCall).toMatchObject({ toolCallId: "app-1", result: { content: [{ type: "text", text: "Ready" }] } });
+  });
+});

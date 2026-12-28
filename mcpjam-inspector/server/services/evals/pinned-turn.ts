@@ -15,7 +15,7 @@
 
 import type { ModelMessage } from "ai";
 import type { MCPClientManager } from "@mcpjam/sdk";
-import { scrubCaseSecrets, withToolCallScope } from "./input-answers.js";
+import { scrubCaseSecrets, withToolCallScope, type ToolCallScope } from "./input-answers.js";
 import { decideToolPolicy } from "@mcpjam/sdk/contract";
 import type { ToolCall, ToolErrorRecord } from "@/shared/eval-matching";
 import type { PinnedToolCall } from "@/shared/steps";
@@ -137,6 +137,38 @@ export interface PinnedTurnAccounting {
   evidence: PinnedCallEvidence;
 }
 
+/**
+ * The saved replies a scripted call's questions take: a reply that couldn't
+ * answer its form, or, with `expectedQuestions`, questions not answered once
+ * each in saved reply order, fail the step with `failure()`.
+ */
+export function scriptedCallQuestions(toolName: string, expectedQuestions?: number) {
+  const replies: Array<number | undefined> = [];
+  let refused: string | undefined;
+  const scope: Pick<ToolCallScope, "onReplyRefused" | "orderedAnswers" | "record"> = {
+    onReplyRefused: (message) => {
+      refused ??= message;
+    },
+    ...(expectedQuestions !== undefined
+      ? { orderedAnswers: true, record: (exchange) => {
+          if (exchange.kind === "question")
+            replies.push(exchange.mode === "form" ? exchange.replyIndex : undefined);
+        } }
+      : {}),
+  };
+  const failure = (): string | undefined => {
+    if (refused) return refused;
+    const missing = expectedQuestions !== undefined &&
+      (replies.length !== expectedQuestions || replies.some((reply, index) =>
+        reply === undefined || (index > 0 && reply <= (replies[index - 1] ?? -1)),
+      ));
+    return missing
+      ? `Expected ${expectedQuestions} form questions answered in saved reply order from "${toolName}". Observed ${replies.length} questions.`
+      : undefined;
+  };
+  return { scope, failure };
+}
+
 /** Opens a pinned turn's synthesized user line, which marks the turn in a trace. */
 export const PINNED_TURN_PROMPT_PREFIX = "Pinned tool call: ";
 
@@ -249,24 +281,10 @@ export async function runPinnedTurn(
       };
     }
   }
-  const questionReplies: Array<number | undefined> = [];
-  let replyRefused: string | undefined;
+  const questions = scriptedCallQuestions(pinned.toolName, expectedQuestions);
   try {
     rawResult = await withToolCallScope(
-      {
-        tool: pinned.toolName,
-        serverId: resolvedServerKey,
-        raw: true,
-        onReplyRefused: (message) => {
-          replyRefused ??= message;
-        },
-        ...(expectedQuestions !== undefined
-          ? { orderedAnswers: true, record: (exchange) => {
-              if (exchange.kind === "question")
-                questionReplies.push(exchange.mode === "form" ? exchange.replyIndex : undefined);
-            } }
-          : {}),
-      },
+      { tool: pinned.toolName, serverId: resolvedServerKey, raw: true, ...questions.scope },
       () => {
         const timeout = params.toolCallTimeoutForServer?.(resolvedServerKey);
         return timeout === undefined
@@ -317,11 +335,8 @@ export async function runPinnedTurn(
     }
   }
 
-  const missingQuestions = expectedQuestions !== undefined &&
-    (questionReplies.length !== expectedQuestions || questionReplies.some((reply, index) =>
-      reply === undefined || (index > 0 && reply <= (questionReplies[index - 1] ?? -1)),
-    ));
-  if (toolCallOk && !missingQuestions && !replyRefused) {
+  const questionFailure = questions.failure();
+  if (toolCallOk && !questionFailure) {
     await browser.renderPinnedToolResult({
       toolCallId,
       toolName: pinned.toolName,
@@ -360,11 +375,7 @@ export async function runPinnedTurn(
     gradedResult: result,
     ...(toolError ? { toolResultIsError: true } : {}),
     ...(toolError ? { toolError: scrubCaseSecrets(toolError) } : {}),
-    ...(replyRefused
-      ? { iterationError: replyRefused }
-      : missingQuestions
-      ? { iterationError: `Expected ${expectedQuestions} form questions answered in saved reply order from "${pinned.toolName}". Observed ${questionReplies.length} questions.` }
-      : {}),
+    ...(questionFailure ? { iterationError: questionFailure } : {}),
     summary: scrubCaseSecrets(summary),
   };
 }

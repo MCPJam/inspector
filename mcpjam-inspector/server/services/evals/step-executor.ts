@@ -54,7 +54,6 @@ import {
   isToolCallStep,
   isWidgetAssertion,
   stepTurnIndices,
-  TOOL_CALL_ENTRYPOINT_UNSUPPORTED,
   type AssertStep,
   type InteractStep,
   type PromptStep,
@@ -916,7 +915,7 @@ async function runSteps(
           return { state, iterationError, setupFailure: false };
         }
       };
-      if (!step.entrypoint && step.approval === "deny") {
+      if (step.approval === "deny") {
         const serverKey = args.resolveDeniedToolServer?.(step);
         if (!serverKey || !state.toolDeclarations?.some(
           (tool) => tool.serverKey === serverKey && tool.name === step.toolName,
@@ -948,13 +947,15 @@ async function runSteps(
         continue;
       }
       emitStatus(stepIndex, "running");
-      if (!step.entrypoint && step.approval === "approve") {
+      if (step.approval === "approve") {
         const failure = await presentApproval(true);
         if (failure) return failure;
       }
-      const outcome: StepEngineOutcome = step.entrypoint
-        ? { iterationError: TOOL_CALL_ENTRYPOINT_UNSUPPORTED }
-        : await handlers.onToolCall({ step, stepIndex, turnOrdinal });
+      const outcome = await handlers.onToolCall({
+        step,
+        stepIndex,
+        turnOrdinal,
+      });
       const callsBefore = state.toolCalls.length;
       applyOutcome(state, outcome, turnOrdinal);
       recordPinnedCall(state, { step, stepIndex, turnOrdinal, outcome, callsBefore });
