@@ -158,13 +158,16 @@ describe("buildSentryConfig", () => {
     expect(customPattern.test("https://u:p@rt.mcpjam.com/")).toBe(false);
   });
 
-  it("defaults tracesSampleRate to 0.1 and honors an override", () => {
+  it("captures all enabled traces and respects explicit zero", () => {
     const base = {
       dsn: "dsn",
       environment: "prod",
       deployment: "hosted" as const,
     };
-    expect(buildSentryConfig(base).tracesSampleRate).toBe(0.1);
+    expect(buildSentryConfig(base).tracesSampleRate).toBe(1);
+    expect(
+      buildSentryConfig({ ...base, tracesSampleRate: 0.1 }).tracesSampleRate,
+    ).toBe(1);
     expect(
       buildSentryConfig({ ...base, tracesSampleRate: 0 }).tracesSampleRate,
     ).toBe(0);
