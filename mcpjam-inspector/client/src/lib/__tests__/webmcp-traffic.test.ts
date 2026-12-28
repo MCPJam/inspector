@@ -175,4 +175,65 @@ describe("WebMCP transport logs", () => {
     expect(payload).toHaveProperty("_truncated", true);
     expect(JSON.stringify(payload).length).toBeLessThanOrEqual(1024 * 1024);
   });
+
+  it("logs MCP resource tool calls with SEND and RECEIVE rows and preserves server name", async () => {
+    const listInput: UIMessageChunk = {
+      type: "tool-input-available",
+      toolCallId: "res-1",
+      toolName: "list_mcp_resources",
+      input: {},
+    };
+    const listOutput: UIMessageChunk = {
+      type: "tool-output-available",
+      toolCallId: "res-1",
+      output: { resources: [{ server: "Docs", uri: "file:///a.md" }] },
+    };
+    const readInput: UIMessageChunk = {
+      type: "tool-input-available",
+      toolCallId: "res-2",
+      toolName: "read_mcp_resource",
+      input: { server: "Docs", uri: "file:///a.md" },
+    };
+    const readOutput: UIMessageChunk = {
+      type: "tool-output-available",
+      toolCallId: "res-2",
+      output: {
+        truncated: true,
+        totalChars: 30_000,
+        preview: "head…6000 chars truncated…tail",
+      },
+    };
+    const { logged } = setup([listInput, listOutput, readInput, readOutput]);
+    await drain(await logged.sendMessages(options));
+    expect(useTrafficLogStore.getState().mcpServerItems).toMatchObject([
+      {
+        kind: "mcp-resource-tool",
+        serverName: "Docs",
+        method: "read_mcp_resource",
+        direction: "RECEIVE",
+        payload: {
+          output: { truncated: true, totalChars: 30_000 },
+        },
+      },
+      {
+        kind: "mcp-resource-tool",
+        serverName: "Docs",
+        method: "read_mcp_resource",
+        direction: "SEND",
+        payload: { input: { server: "Docs", uri: "file:///a.md" } },
+      },
+      {
+        kind: "mcp-resource-tool",
+        serverName: "MCP Resources",
+        method: "list_mcp_resources",
+        direction: "RECEIVE",
+      },
+      {
+        kind: "mcp-resource-tool",
+        serverName: "MCP Resources",
+        method: "list_mcp_resources",
+        direction: "SEND",
+      },
+    ]);
+  });
 });

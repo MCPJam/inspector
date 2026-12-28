@@ -633,4 +633,77 @@ describe("LoggerView truncated payloads", () => {
 
     expect(screen.queryByText(/Payload not recorded/)).not.toBeInTheDocument();
   });
+
+  it("shows MCP resource tool rows, source filtering, error styling, and truncation notice", async () => {
+    const user = userEvent.setup();
+    useTrafficLogStore.getState().addMcpServerLog({
+      id: "mcp-resource-tool:res-1:SEND",
+      serverId: "mcp-resource-tool",
+      serverName: "Docs",
+      kind: "mcp-resource-tool",
+      direction: "SEND",
+      method: "read_mcp_resource",
+      timestamp: "2026-09-10T12:00:00.000Z",
+      payload: {
+        toolCallId: "res-1",
+        input: { server: "Docs", uri: "file:///big.md" },
+      },
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      id: "mcp-resource-tool:res-1:RECEIVE",
+      serverId: "mcp-resource-tool",
+      serverName: "Docs",
+      kind: "mcp-resource-tool",
+      direction: "RECEIVE",
+      method: "read_mcp_resource",
+      timestamp: "2026-09-10T12:00:01.000Z",
+      payload: {
+        toolCallId: "res-1",
+        output: {
+          truncated: true,
+          totalChars: 30_000,
+          preview: "head…6000 chars truncated…tail",
+        },
+      },
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      id: "mcp-resource-tool:res-2:RECEIVE",
+      serverId: "mcp-resource-tool",
+      serverName: "Docs",
+      kind: "mcp-resource-tool",
+      direction: "RECEIVE",
+      method: "list_mcp_resources",
+      timestamp: "2026-09-10T12:00:02.000Z",
+      payload: {
+        toolCallId: "res-2",
+        output: { error: "Unknown server" },
+      },
+    });
+    useTrafficLogStore.getState().addMcpServerLog({
+      serverId: "srv-1",
+      direction: "SEND",
+      method: "tools/list",
+      timestamp: "2026-09-10T12:00:03.000Z",
+      payload: {},
+    });
+
+    render(<LoggerView />);
+    expect(screen.getByText("resource →")).toBeInTheDocument();
+    expect(screen.getAllByText("← resource")).toHaveLength(2);
+    expect(screen.getByText("truncated")).toBeInTheDocument();
+    expect(screen.getByText("list_mcp_resources")).toHaveClass(
+      "text-destructive",
+    );
+
+    await user.click(screen.getByRole("menuitemradio", { name: "Resources" }));
+    expect(screen.queryByText("tools/list")).not.toBeInTheDocument();
+
+    const readRows = screen.getAllByRole("button", {
+      name: /read_mcp_resource/,
+    });
+    await user.click(readRows[0]);
+    expect(
+      screen.getByText(/Output truncated for the model \(30,000 chars total/),
+    ).toBeInTheDocument();
+  });
 });

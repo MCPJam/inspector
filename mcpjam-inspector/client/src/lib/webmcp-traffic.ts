@@ -16,6 +16,11 @@ import {
   probeSerializedSize,
   truncateRpcPayload,
 } from "@/shared/rpc-log-truncation";
+import {
+  isMcpResourceToolName,
+  type McpResourceToolName,
+} from "@/shared/mcp-resource-tools";
+import { logMcpResourceToolTraffic } from "./mcp-resource-tool-traffic";
 
 export function isWebMcpError(payload: unknown): boolean {
   if (!payload || typeof payload !== "object") return false;
@@ -82,12 +87,66 @@ export function withWebMcpTraffic(
 ): ChatTransport<UIMessage> {
   const calls = new Map<
     string,
-    { name: string; inputLogged?: boolean; outputLogged?: boolean }
+    {
+      name: string;
+      kind: "webmcp" | "mcp-resource-tool";
+      serverName?: string;
+      inputLogged?: boolean;
+      outputLogged?: boolean;
+    }
   >();
-  function remember(id: string, name: string) {
-    if (!isDaemonPageTool(name) || calls.has(id)) return;
-    calls.set(id, { name });
+  function extractServerName(input: unknown): string | undefined {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      return undefined;
+    }
+    const server = (input as Record<string, unknown>).server;
+    return typeof server === "string" && server.trim().length > 0
+      ? server.trim()
+      : undefined;
+  }
+  function remember(id: string, name: string, input?: unknown) {
+    const kind = isDaemonPageTool(name)
+      ? "webmcp"
+      : isMcpResourceToolName(name)
+        ? "mcp-resource-tool"
+        : null;
+    if (!kind) return;
+    const existing = calls.get(id);
+    const serverName =
+      kind === "mcp-resource-tool" ? extractServerName(input) : undefined;
+    if (existing) {
+      if (serverName && !existing.serverName) existing.serverName = serverName;
+      return;
+    }
+    calls.set(id, { name, kind, serverName });
     if (calls.size > 1000) calls.delete(calls.keys().next().value!);
+  }
+  function logCallTraffic(
+    call: {
+      name: string;
+      kind: "webmcp" | "mcp-resource-tool";
+      serverName?: string;
+    },
+    toolCallId: string,
+    direction: "SEND" | "RECEIVE",
+    payload: unknown,
+  ) {
+    if (call.kind === "mcp-resource-tool") {
+      logMcpResourceToolTraffic({
+        toolCallId,
+        toolName: call.name as McpResourceToolName,
+        direction,
+        payload,
+        serverName: call.serverName,
+      });
+      return;
+    }
+    logWebMcpTraffic({
+      toolCallId,
+      toolName: call.name,
+      direction,
+      payload,
+    });
   }
   function observe(
     stream: ReadableStream<UIMessageChunk>,
@@ -108,12 +167,13 @@ export function withWebMcpTraffic(
             finished = true;
             finishReason = chunk.finishReason;
           }
-          if (
-            chunk.type === "tool-input-start" ||
+          if (chunk.type === "tool-input-start") {
+            remember(chunk.toolCallId, chunk.toolName);
+          } else if (
             chunk.type === "tool-input-available" ||
             chunk.type === "tool-input-error"
           ) {
-            remember(chunk.toolCallId, chunk.toolName);
+            remember(chunk.toolCallId, chunk.toolName, chunk.input);
           }
           if ("toolCallId" in chunk) {
             const call = calls.get(chunk.toolCallId);
@@ -124,11 +184,9 @@ export function withWebMcpTraffic(
                 !call.inputLogged
               ) {
                 call.inputLogged = true;
-                logWebMcpTraffic({
+                logCallTraffic(call, chunk.toolCallId, "SEND", {
                   toolCallId: chunk.toolCallId,
-                  toolName: call.name,
-                  direction: "SEND",
-                  payload: { toolCallId: chunk.toolCallId, input: chunk.input },
+                  input: chunk.input,
                 });
               }
               if (
@@ -140,21 +198,20 @@ export function withWebMcpTraffic(
                   chunk.type === "tool-output-denied")
               ) {
                 call.outputLogged = true;
-                logWebMcpTraffic({
-                  toolCallId: chunk.toolCallId,
-                  toolName: call.name,
-                  direction: "RECEIVE",
-                  payload:
-                    chunk.type === "tool-output-available"
-                      ? { toolCallId: chunk.toolCallId, output: chunk.output }
-                      : {
-                          toolCallId: chunk.toolCallId,
-                          error:
-                            chunk.type === "tool-output-denied"
-                              ? "Tool call denied"
-                              : chunk.errorText,
-                        },
-                });
+                logCallTraffic(
+                  call,
+                  chunk.toolCallId,
+                  "RECEIVE",
+                  chunk.type === "tool-output-available"
+                    ? { toolCallId: chunk.toolCallId, output: chunk.output }
+                    : {
+                        toolCallId: chunk.toolCallId,
+                        error:
+                          chunk.type === "tool-output-denied"
+                            ? "Tool call denied"
+                            : chunk.errorText,
+                      },
+                );
               }
             }
           }
@@ -189,7 +246,13 @@ export function withWebMcpTraffic(
       // Approval resumes may return only an output for a call from an earlier turn.
       for (const message of options.messages) {
         for (const part of message.parts) {
-          if (isToolUIPart(part)) remember(part.toolCallId, getToolName(part));
+          if (isToolUIPart(part)) {
+            remember(
+              part.toolCallId,
+              getToolName(part),
+              "input" in part ? part.input : undefined,
+            );
+          }
         }
       }
       let finish: ReturnType<typeof startChatRequest> | undefined;
