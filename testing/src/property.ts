@@ -31,12 +31,12 @@ export type PropertyOptions = {
   | {
       runs: number;
       seed: number;
-      /** From `followBranches`, for bugs behind several conditions in a row. */
+      /** From `followBranches`. Only one guided check can run at a time. */
       follow?: Follow;
     }
   /** Visit every case. Going over `maxCases` fails: a partial visit is no proof. */
   | { everyCase: true; maxCases: number }
-  /** Rerun one case, copied from a failure message. */
+  /** Rerun exactly the choices printed in a failure message. */
   | { replay: readonly number[] }
 );
 
@@ -51,19 +51,37 @@ export type PropertyReport = {
 
 class Skip extends Error {}
 
-/** Seeded and derived from the case number, so any case can run alone. */
-function numbersFor(seed: number, index: number): () => number {
-  let state =
-    (Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^
-      Math.imul(index + 1, 0xc2b2ae35)) >>>
-    0;
+class InvalidDraw extends RangeError {}
+
+function checkBound(max: number): void {
+  if (!Number.isSafeInteger(max) || max < 0) {
+    throw new InvalidDraw(
+      `Expected a non-negative safe integer bound, got ${max}`,
+    );
+  }
+}
+
+function words(state: number): () => number {
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
     let mixed = Math.imul(state ^ (state >>> 15), state | 1);
     mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+    return (mixed ^ (mixed >>> 14)) >>> 0;
   };
 }
+
+/** Seeded and derived from the case number, so any case can run alone. */
+function numbersFor(seed: number, index: number): () => number {
+  // Keep the original high bits. A separate stream fills the low bits that
+  // would otherwise always be zero for choices wider than 32 bits.
+  const high = words(
+    Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(index + 1, 0xc2b2ae35),
+  );
+  const low = words(Math.imul(seed, 0xc2b2ae35) + index);
+  return () => (high() * 2 ** 21 + (low() >>> 11)) / 2 ** 53;
+}
+
+type Source = (() => number) | "exact";
 
 export class Draw {
   readonly taken: number[] = [];
@@ -74,23 +92,35 @@ export class Draw {
   readonly items: (readonly [start: number, end: number])[] = [];
 
   private readonly replay: readonly number[];
-  private readonly random: (() => number) | undefined;
+  private readonly source?: Source;
 
-  constructor(replay: readonly number[], random?: () => number) {
+  constructor(replay: readonly number[], source?: Source) {
     this.replay = replay;
-    this.random = random;
+    this.source = source;
   }
 
-  /** The only source of variety. Past the end of a replay, takes the simplest. */
+  /** The only source of variety. Both endpoints are included. */
   choice(max: number): number {
+    checkBound(max);
     return this.take(max, max + 1);
   }
 
   private take(max: number, buckets: number): number {
     const at = this.taken.length;
-    let value = 0;
-    if (at < this.replay.length) value = this.replay[at]!;
-    else if (this.random) value = Math.floor(this.random() * buckets);
+    const recorded = this.replay[at];
+    // Only internal candidates may need padding or clamping after an edit.
+    if (
+      this.source === "exact" &&
+      (!Number.isSafeInteger(recorded) || recorded < 0 || recorded > max)
+    ) {
+      throw new InvalidDraw(
+        `Invalid replay at choice ${at}: expected an integer from 0 to ${max}, got ${recorded}`,
+      );
+    }
+    let value = recorded ?? 0;
+    if (at >= this.replay.length && typeof this.source === "function") {
+      value = Math.floor(this.source() * buckets);
+    }
     value = Math.min(value, max);
     this.taken.push(value);
     this.limits.push(max);
@@ -115,6 +145,7 @@ export class Draw {
 
   /** Asks "one more?" before each item, so shrinking can drop any one of them. */
   private collect<T>(max: number, odds: number, item: (at: number) => T): T[] {
+    checkBound(max);
     const items: T[] = [];
     while (items.length < max) {
       const start = this.taken.length;
@@ -157,9 +188,7 @@ async function runCase(property: Property, draw: Draw): Promise<Outcome> {
     return { draw, broke: (await property(draw)) || undefined, skipped: false };
   } catch (error) {
     if (error instanceof Skip) return { draw, skipped: true };
-    if (error instanceof Error && error.name === "TooSlow") {
-      return { draw, broke: error.message, skipped: false, tooSlow: true };
-    }
+    if (error instanceof InvalidDraw) throw error;
     const thrown = error instanceof Error ? error : new Error(String(error));
     draw.note(`threw ${thrown.message}`);
     return {
@@ -173,12 +202,7 @@ async function runCase(property: Property, draw: Draw): Promise<Outcome> {
   }
 }
 
-/**
- * The line that threw. Messages can include the value being shrunk, so they
- * only count when the runtime gives no frames. A frame inside the runtime or a
- * library, such as `JSON.parse`, is shared by every caller, so add ours. Keep
- * theirs too: a library can throw from two places for one line of ours.
- */
+/** Include callers of shared helpers, but never the runner's changing call path. */
 function throwSite({ stack = "", message }: Error): string {
   // The message comes first in the stack and can hold lines like a frame.
   const at = stack.indexOf(message);
@@ -186,10 +210,10 @@ function throwSite({ stack = "", message }: Error): string {
     .slice(at < 0 ? 0 : at + message.length)
     .split("\n")
     .filter((line) => /^\s*at /.test(line));
-  const ours = frames.find(
-    (line) => !/\(<anonymous>\)|\bnode:|node_modules/.test(line),
+  const end = frames.findIndex((line) =>
+    /\bat (?:async )?runCase \(.*[/\\]property\.[jt]s:/.test(line),
   );
-  return [frames[0] ?? message, ours].join("\n");
+  return frames.slice(0, end < 0 ? frames.length : end).join("\n") || message;
 }
 
 function isSimpler(a: readonly number[], b: readonly number[]): boolean {
@@ -200,7 +224,7 @@ function isSimpler(a: readonly number[], b: readonly number[]): boolean {
 
 /** Shortens a failing case while the same rule keeps breaking. */
 async function shrink(
-  property: Property,
+  run: (draw: Draw) => Promise<Outcome>,
   found: Outcome,
   budget: number,
 ): Promise<{ best: Outcome; reruns: number }> {
@@ -213,7 +237,7 @@ async function shrink(
     if (tried.has(key)) return false;
     tried.add(key);
     reruns++;
-    const outcome = await runCase(property, new Draw(candidate));
+    const outcome = await run(new Draw(candidate));
     if (outcome.broke !== found.broke) return false;
     if (outcome.site !== found.site) return false;
     if (!isSimpler(outcome.draw.taken, best.draw.taken)) return false;
@@ -303,6 +327,9 @@ function nextCase(draw: Draw): number[] | undefined {
   return undefined;
 }
 
+// Reading precise coverage resets the counters for the whole isolate.
+let following = false;
+
 /** Throws a `PropertyFailure` holding the shortest failing case it can find. */
 export async function checkProperty(
   property: Property,
@@ -313,20 +340,27 @@ export async function checkProperty(
   const report: PropertyReport = { cases: 0, skipped: 0, saw };
   const { maxMs } = options;
   // Loaded when used, because client tests cannot load Node's modules.
-  const withinTime = maxMs && (await import("./time-limit.js")).withinTime;
-  const limited = (times: number): Property =>
-    withinTime
-      ? (draw) => withinTime(maxMs, () => property(draw), times)
-      : property;
+  const timer = maxMs && (await import("./time-limit.js"));
+  const run = async (draw: Draw, times = 1): Promise<Outcome> => {
+    if (!timer) return runCase(property, draw);
+    // Capture property exceptions inside the timer. Only a VM interruption
+    // can escape runCase and qualify for a retry.
+    try {
+      return timer.withinTime(maxMs, () => runCase(property, draw), times);
+    } catch (error) {
+      if (!(error instanceof timer.TooSlow)) throw error;
+      return { draw, broke: error.message, skipped: false, tooSlow: true };
+    }
+  };
 
   const fail = async (found: Outcome, where: string): Promise<never> => {
-    let shrinking = limited(1);
+    let shrinking = run;
     let budget = "replay" in options ? 0 : (options.shrinkBudget ?? 2_000);
     if (found.tooSlow) {
       // Shorten to a case that is slow by a wide margin when there is one, so
       // that it still fails on a faster machine. Each rerun costs the limit.
-      const wide = await runCase(limited(2), new Draw(found.draw.taken));
-      if (wide.tooSlow) shrinking = limited(2);
+      const wide = await run(new Draw(found.draw.taken), 2);
+      if (wide.tooSlow) shrinking = (draw) => run(draw, 2);
       budget = Math.min(budget, 300);
     }
     const { best, reruns } = await shrink(shrinking, found, budget);
@@ -336,15 +370,28 @@ export async function checkProperty(
       best.draw.notes,
       `${where}, ${reruns} reruns to shorten`,
       found.tooSlow ? maxMs : undefined,
-      found.error,
+      best.error,
     );
   };
 
   const judge = async (draw: Draw, where: string): Promise<Outcome> => {
-    let outcome = await runCase(limited(1), draw);
+    let outcome = await run(draw);
     // A busy machine can make one run slow, so a slow case has to repeat.
     for (let again = 0; again < 2 && outcome.tooSlow; again++) {
-      outcome = await runCase(limited(1), new Draw(draw.taken));
+      const retry =
+        "replay" in options
+          ? new Draw(options.replay, "exact")
+          : new Draw(draw.taken);
+      outcome = await run(retry);
+    }
+    if (
+      "replay" in options &&
+      !outcome.tooSlow &&
+      outcome.draw.taken.length !== options.replay.length
+    ) {
+      throw new InvalidDraw(
+        `Invalid replay: used ${outcome.draw.taken.length} of ${options.replay.length} choices`,
+      );
     }
     return outcome.broke ? fail(outcome, where) : outcome;
   };
@@ -360,7 +407,7 @@ export async function checkProperty(
   };
 
   if ("replay" in options) {
-    count(await judge(new Draw(options.replay), "replay"));
+    count(await judge(new Draw(options.replay, "exact"), "replay"));
   } else if ("everyCase" in options) {
     let next: number[] | undefined = [];
     let limits: readonly number[] = [];
@@ -389,22 +436,31 @@ export async function checkProperty(
     }
   } else {
     const { runs, seed, follow } = options;
-    const search = follow?.(judge);
-    for (let index = 0; report.cases < runs; index++) {
-      if (report.skipped > runs * 10) {
-        throw new Error(
-          `Gave up: only ${report.cases} of ${index} cases applied.`,
+    if (follow && following)
+      throw new Error(
+        "Guided property checks cannot overlap. Await the previous check first.",
+      );
+    if (follow) following = true;
+    try {
+      const search = follow?.(judge);
+      for (let index = 0; report.cases < runs; index++) {
+        if (report.skipped > runs * 10) {
+          throw new Error(
+            `Gave up: only ${report.cases} of ${index} cases applied.`,
+          );
+        }
+        const random = numbersFor(seed, index);
+        const where = `seed ${seed}, case ${index}`;
+        count(
+          await (search
+            ? search.next(random, where)
+            : judge(new Draw([], random), where)),
         );
       }
-      const random = numbersFor(seed, index);
-      const where = `seed ${seed}, case ${index}`;
-      count(
-        await (search
-          ? search.next(random, where)
-          : judge(new Draw([], random), where)),
-      );
+      if (search) report.followed = search.found();
+    } finally {
+      if (follow) following = false;
     }
-    if (search) report.followed = search.found();
   }
   if (report.cases === 0)
     throw new Error("Not tested: every case was skipped.");

@@ -65,7 +65,7 @@ describe("checkProperty", () => {
     expect(failure.steps).toEqual(["0,0,7"]);
   });
 
-  it("shortens a long random failure to the steps that matter", async () => {
+  it("shortens a long random failure and replays the steps it prints", async () => {
     for (let seed = 0; seed < 50; seed++) {
       const failure = await failureOf(archivedSurvivesDelete, {
         runs: 2_000,
@@ -76,58 +76,103 @@ describe("checkProperty", () => {
         "archive #1",
         "delete #1",
       ]);
+      const again = await failureOf(archivedSurvivesDelete, {
+        replay: failure.replay,
+      });
+      expect(again.steps).toEqual(failure.steps);
+      expect(failure.message).toContain(
+        `{ replay: [${failure.replay.join(", ")}] }`,
+      );
     }
   });
 
-  it("lowers a number to the smallest one that breaks", async () => {
+  it("varies both the high and low bits of wide choices", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        for (let bits = 33; bits <= 53; bits++) {
+          const max = 2 ** bits - 1;
+          const n = draw.choice(max);
+          if (!Number.isSafeInteger(n) || n < 0 || n > max) return "in range";
+          draw.saw(`${bits}/${n > max / 2}/${n % 2}`);
+        }
+      },
+      { runs: 64, seed: 1 },
+    );
+    // Both even and odd numbers in each half of every range.
+    expect(Object.keys(saw)).toHaveLength(21 * 4);
+  });
+
+  it("rejects invalid choice and list bounds before generating a case", async () => {
+    for (const max of [-1, 0.5, NaN, Infinity, 2 ** 53]) {
+      for (const method of ["choice", "list", "many"] as const) {
+        await expect(
+          checkProperty((draw) => void draw[method](max, () => 0), {
+            runs: 1,
+            seed: 1,
+          }),
+        ).rejects.toThrow(RangeError);
+      }
+    }
+  });
+
+  it("requires an exact replay even when the next bound depends on the first choice", async () => {
+    const rule: Property = (draw) =>
+      draw.saw(String(draw.choice(draw.choice(4))));
+    await checkProperty(
+      async (draw) => {
+        const max = draw.choice(4);
+        const n = draw.choice(max);
+        const report = await checkProperty(rule, { replay: [max, n] });
+        expect(report.saw).toEqual({ [n]: 1 });
+        for (const replay of [
+          [max],
+          [max, n, 0],
+          [max, max + 1],
+          [max, -1],
+          [max, n + 0.5],
+          [max, NaN],
+        ]) {
+          const result = checkProperty(rule, { replay });
+          await expect(result).rejects.toThrow(RangeError);
+          await expect(result).rejects.toThrow(/^Invalid replay/);
+        }
+      },
+      { everyCase: true, maxCases: 15 },
+    );
+  });
+
+  it("lowers a number to the first value that breaks the original rule", async () => {
     const failure = await failureOf(
       (draw) => {
         const size = draw.choice(1_000_000);
         draw.note(`size ${size}`);
-        return size >= 4_097 ? "fits in one page" : undefined;
+        if (size >= 4_097) return "fits in one page";
+        if (size > 0) return "small";
       },
       { runs: 100, seed: 1 },
     );
+    expect(failure.rule).toBe("fits in one page");
     expect(failure.steps).toEqual(["size 4097"]);
+    expect(failure.replay).toEqual([4_097]);
   });
 
-  it("reruns the case a failure printed", async () => {
-    const first = await failureOf(archivedSurvivesDelete, {
-      runs: 2_000,
-      seed: 3,
-    });
-    const again = await failureOf(archivedSurvivesDelete, {
-      replay: first.replay,
-    });
-    expect(again.steps).toEqual(first.steps);
-    expect(first.message).toContain(`{ replay: [${first.replay.join(", ")}] }`);
-  });
-
-  it("keeps the rule that broke while shortening", async () => {
-    const failure = await failureOf(
-      (draw) => {
-        const value = draw.choice(1_000_000);
-        if (value >= 500) return "large";
-        return value >= 1 ? "small" : undefined;
-      },
-      // Nearly every case is "large"; shortening must not slide into "small".
-      { runs: 100, seed: 2 },
-    );
-    expect(failure.rule).toBe("large");
-    expect(failure.replay).toEqual([500]);
-  });
-
-  it("shrinks and replays the original throw site even when messages vary", async () => {
+  it("shrinks and replays the same caller of a shared assertion helper", async () => {
+    // A helper can even have the same name as the runner.
+    const runCase = (message: string) => {
+      throw new TypeError(message);
+    };
     const rule: Property = (draw) => {
       const n = draw.choice(100);
-      if (n >= 5) throw new Error(`original at ${n}`);
-      if (n === 0) throw new Error("unrelated");
+      if (n >= 5) runCase(`bad\n    at item ${n}`);
+      if (n === 0) runCase("unrelated");
     };
     const failure = await failureOf(rule, { runs: 10, seed: 1 });
+    expect(failure.rule).toBe("threw TypeError");
     expect(failure.replay).toEqual([5]);
-    expect(failure.steps).toEqual(["threw original at 5"]);
-    expect(failure.cause).toBeInstanceOf(Error);
+    expect(failure.steps).toEqual(["threw bad\n    at item 5"]);
+    expect(failure.cause).toBeInstanceOf(TypeError);
     const replayed = await failureOf(rule, { replay: failure.replay });
+    expect(failure.cause).toEqual(replayed.cause);
     expect(replayed.steps).toEqual(failure.steps);
   });
 
@@ -174,17 +219,6 @@ describe("checkProperty", () => {
       runs: 10,
       seed: 1,
     });
-    expect(failure.replay).toEqual([5]);
-  });
-
-  it("shrinks past a message with a line that looks like a stack frame", async () => {
-    const failure = await failureOf(
-      (draw) => {
-        const n = draw.choice(100);
-        if (n >= 5) throw new Error(`bad\n    at item ${n}`);
-      },
-      { runs: 10, seed: 1 },
-    );
     expect(failure.replay).toEqual([5]);
   });
 
@@ -294,15 +328,22 @@ describe("checkProperty", () => {
     ).rejects.toThrow("Gave up");
   });
 
-  it("reports a crash in the code under test as a broken rule", async () => {
-    const failure = await failureOf(
-      (draw) => {
-        if (draw.choice(10) > 3) throw new TypeError("no such field");
-      },
-      { runs: 100, seed: 1 },
-    );
-    expect(failure.rule).toBe("threw TypeError");
-    expect(failure.steps).toEqual(["threw no such field"]);
-    expect(failure.replay).toEqual([4]);
-  });
+  it.each([undefined, 500])(
+    "never retries a property error resembling a timeout (maxMs %s)",
+    async (maxMs) => {
+      const problem = Object.assign(new Error("offline"), {
+        name: "TooSlow",
+        code: "ERR_SCRIPT_EXECUTION_TIMEOUT",
+      });
+      let calls = 0;
+      const failure = await failureOf(
+        () => {
+          if (calls++ === 0) throw problem;
+        },
+        { runs: 1, seed: 1, maxMs, shrinkBudget: 0 },
+      );
+      expect(failure.cause).toBe(problem);
+      expect(calls).toBe(1);
+    },
+  );
 });
