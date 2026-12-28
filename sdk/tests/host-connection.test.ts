@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { hostConnectionProfile } from "../src/host-config/internal";
+import {
+  applyHostConnectionProfile,
+  hostConnectionProfile,
+} from "../src/host-config/internal";
 import {
   seedHostTemplate,
   type HostTemplateId,
@@ -237,5 +240,35 @@ describe("hostConnectionProfile", () => {
       expect("firstPageOnly" in p).toBe(false);
       expect("supportsMrtr" in p).toBe(false);
     });
+  });
+});
+
+describe("applyHostConnectionProfile", () => {
+  const degraded = hostConnectionProfile({
+    mcpProfile: {
+      profileVersion: 1,
+      toolCallCancellation: { legacy: false },
+      toolListChanged: { listens: false, refetches: false },
+    },
+  });
+
+  it.each([
+    ["an HTTP server", { url: "https://example.test/mcp" }],
+    ["a stdio server", { command: "node", args: ["server.js"] }],
+  ])("carries the client's cancellation and list-change choices to %s", (_label, config) => {
+    const applied = applyHostConnectionProfile(config, degraded) as Record<string, unknown>;
+    expect(applied.toolCallCancellation).toEqual({ legacy: false });
+    expect(applied.suppressListenChannel).toBe(true);
+    expect(applied.dropToolListChanged).toBe(true);
+  });
+
+  it("adds nothing for a client that keeps the defaults", () => {
+    const applied = applyHostConnectionProfile(
+      { url: "https://example.test/mcp" },
+      hostConnectionProfile({ mcpProfile: { profileVersion: 1 } })
+    ) as Record<string, unknown>;
+    expect("toolCallCancellation" in applied).toBe(false);
+    expect("suppressListenChannel" in applied).toBe(false);
+    expect("dropToolListChanged" in applied).toBe(false);
   });
 });
