@@ -41,7 +41,7 @@
  *    cached marks were stale), `mrtrToolParamHeadersAfterMismatch` lists the
  *    tools again and the leg is resent once, as on the local path.
  */
-import type { ModelMessage, ToolResultPart, ToolSet } from "ai";
+import type { JSONValue, ModelMessage, ToolResultPart, ToolSet } from "ai";
 import type { UIMessageChunk } from "ai";
 import {
   mcpCallToolResultToModelOutputWithLinkedResources,
@@ -57,6 +57,7 @@ import {
 } from "@mcpjam/sdk";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { AUTH_CHALLENGE_REASON } from "@/shared/auth-challenge";
+import { truncateMiddleForModel } from "@/shared/mcp-resource-tools";
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import {
   HOSTED_MRTR_DATA_PART_TYPE,
@@ -133,6 +134,8 @@ export type MrtrResumeRun = {
   traceTools?: (tools: ToolSet) => ToolSet;
   /** Told which pause this resume ends. */
   paused?: (pause: ResumedPause) => void;
+  /** The model's call this resume answers, as the history names it. */
+  call?: { toolName: string; input: unknown };
 };
 
 /** The tools a repeat runs with: traced by the engine when it lends a wrapper. */
@@ -265,6 +268,8 @@ export interface ResolveMrtrChatResumeDeps {
   emit: (chunk: UIMessageChunk) => void;
   /** Told the pause the leg ends, once it has read the saved state. */
   onPause?: (pause: ResumedPause) => void;
+  /** The model's call the result answers. */
+  call?: MrtrResumeRun["call"];
   // Seams for testing.
   resume?: typeof resumeMrtrContinuationLeg;
   drive?: (
@@ -328,6 +333,31 @@ export async function buildMrtrToolResultMessage(
       },
     ],
   } as unknown as ModelMessage;
+}
+
+/**
+ * The result a `read_mcp_resource` call returns once its paused read is
+ * answered: the same shape and size limit as a read that never paused.
+ * `undefined` for any other call, a server's own tool of that name included.
+ */
+function buildResumedReadMessage(
+  toolCallId: string,
+  call: MrtrResumeRun["call"],
+  result: object,
+): ModelMessage | undefined {
+  if (call?.toolName !== "read_mcp_resource" || !("contents" in result)) {
+    return undefined;
+  }
+  const { server, uri } = call.input as { server: string; uri: string };
+  const value = truncateMiddleForModel({ server, uri, contents: result.contents });
+  const part: ToolResultPart = {
+    type: "tool-result",
+    toolCallId,
+    toolName: call.toolName,
+    output: { type: "json", value: value as JSONValue },
+  };
+  // `result` is the browser's copy, kept as for a read that never paused.
+  return { role: "tool", content: [Object.assign(part, { result: value })] };
 }
 
 /** Build an error-text tool-result so the model can recover from a failed retry. */
@@ -512,6 +542,10 @@ export async function resolveMrtrChatResume(
           outcome: "failed",
           reason: "continuation already completed; no result to resume",
         };
+      }
+      const readMessage = buildResumedReadMessage(toolCallId, deps.call, result);
+      if (readMessage) {
+        return { kind: "complete", toolResultMessage: readMessage };
       }
       // §Trap #9: reconstruct upstream callTool's output-schema assertion on
       // the final tool result (the requestWithSchema leg bypassed it). Runs
