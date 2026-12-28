@@ -7,6 +7,7 @@ import {
 } from "../goal-completion-card";
 import type { EvalIteration, EvalSuiteRun } from "../types";
 import type { ModelDefinition } from "@/shared/types";
+import { MANAGED_DEFAULT_JUDGE_MODEL } from "@/components/shared/session-quality/judge-config";
 import { pickEffort } from "@/test/effort";
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
@@ -977,9 +978,9 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     "only inherits a hosted default ID when backfilled (backfill: %s)",
     (backfilled) => {
       const goalCompletion = {
-        judgeModel: "openai/gpt-5.4-mini",
+        judgeModel: MANAGED_DEFAULT_JUDGE_MODEL,
         judgeSelection: {
-          modelId: "openai/gpt-5.4-mini",
+          modelId: MANAGED_DEFAULT_JUDGE_MODEL,
           source: "hosted",
           fallback: { provider: "none", model: "none" },
         },
