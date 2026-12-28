@@ -7,6 +7,7 @@ import {
 } from "@/shared/plugin-operation";
 import type { ThreadAppApi, ThreadAppHandle } from "./thread-app-api";
 import { logExtensionEvent } from "./extension-log";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 /**
  * How long a viewer's file read or watch may take before MCPJam answers it
@@ -45,7 +46,7 @@ export function createFileViewerServices(
     (code: "PLUGIN_FILE_READ_TIMEOUT" | "PLUGIN_FILE_WATCH_TIMEOUT") => () => {
       const message = describePluginError(code) ?? code;
       if (owner)
-        logExtensionEvent({
+        logExtensionEvent(logPluginExtensionIssue, {
           serverId: owner.serverId,
           ...(owner.serverName ? { serverName: owner.serverName } : {}),
           label: "file-viewer",

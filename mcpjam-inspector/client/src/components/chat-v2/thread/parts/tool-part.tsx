@@ -32,7 +32,6 @@ import { useClientPageServices } from "@/components/client-workspace/client-page
 import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { type DisplayMode } from "@/stores/ui-playground-store";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
-import { useWidgetDebugStore } from "@/stores/widget-debug-store";
 import { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
 import { useAppToolAttribution } from "../mcp-apps/app-tools-registry";
 import { resolvePageToolAttribution } from "@/lib/webmcp-page-tools/attribution";
@@ -183,7 +182,8 @@ export function ToolPart({
   keepLiveWidgetDiagnostics?: boolean;
 }) {
   const hasTrackedSkillLoad = useRef(false);
-  const { telemetry, useFeatureFlag } = useClientPageServices();
+  const { telemetry, useFeatureFlag, useAppDebugInfo } =
+    useClientPageServices();
 
   const label = isDynamicTool(part)
     ? part.toolName
@@ -364,9 +364,7 @@ export function ToolPart({
   const hasError = state === "output-error" && !!errorText;
   const showRawResult = hasOutput && !hasAttachedTraceDisplay;
 
-  const storedWidgetDebugInfo = useWidgetDebugStore((s) =>
-    toolCallId ? s.widgets.get(toolCallId) : undefined,
-  );
+  const storedWidgetDebugInfo = useAppDebugInfo(toolCallId);
   // A completed eval can retain live store data from the streaming phase.
   // Once its widget becomes a frozen screenshot, the recorded snapshot is the
   // source of truth and stale live diagnostics must not leak into the card.

@@ -63,6 +63,7 @@ import {
 } from "@mcpjam/design-system/dialog";
 import type { HostedElicitationAnswer } from "@/shared/hosted-elicitation";
 import { ElicitationRequestDialog } from "./ElicitationRequestDialog";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 /** Hosts kept for chats that are not shown but still have pending forms. */
 const MAX_RETAINED_FORM_CHATS = 8;
@@ -340,6 +341,7 @@ function OwnedRequest({
           ? error.code
           : "PLUGIN_FORM_SUBMIT_FAILED";
       appendPluginDiagnostics(
+        logPluginExtensionIssue,
         [
           pluginDiagnostic(
             "error",

@@ -21,6 +21,7 @@ import {
 } from "@/lib/apis/mcp-skills-api";
 import { getServerSkill, listServerSkills } from "@/lib/apis/server-skills-api";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useConvexAuth } from "convex/react";
 import { useSignOutStore } from "@/stores/sign-out-store";
@@ -28,6 +29,20 @@ import { useCreditBalance } from "@/hooks/useCreditBalance";
 import { useProjectMembers } from "@/hooks/useProjects";
 import { useAppsBridgeObservations } from "@/lib/server-canvas/use-apps-bridge-observations";
 import { useAppActivityObservations } from "@/hooks/use-app-activity-capture";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
+import {
+  useOptionalSharedAppState,
+  useSharedAppState,
+} from "@/state/app-state-context";
+import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
+import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
+import { useHostContextStore } from "@/stores/client-context-store";
+import { useWidgetDebugStore } from "@/stores/widget-debug-store";
+import { useTrafficLogStore } from "@/stores/traffic-log-store";
+import { useHarnessLiveOutput } from "@/stores/harness-live-output-store";
+import { useHarnessAgentActivity } from "@/stores/harness-agent-activity-store";
+import { useToolRunNotes } from "@/stores/tool-notification-store";
+import { useEarlierRepliesNotSent } from "@/stores/history-notice-store";
 import { useMrtrElicitationStore } from "@/stores/mrtr-elicitation-store";
 import {
   answerAskUserQuestion,
@@ -38,12 +53,17 @@ import {
 import {
   connectAuthChallenge,
   dismissAuthChallenge,
+  presentWidgetAuthChallenge,
   useAuthChallengeCards,
   useAuthChallengeNoticeStore,
   useChatAuthChallengeCards,
 } from "@/lib/auth-challenge-lifecycle";
+import { resolveScopeStepUpServer } from "@/lib/scope-step-up";
 import type {
+  AppCallChallenge,
+  AppDiagnostics,
   ClientPageServices,
+  DeviceEmulation,
   MrtrElicitation,
   ProjectMemberRole,
 } from "@/components/client-workspace/client-page-services";
@@ -61,6 +81,63 @@ function useProjectMemberRole(
   return { isAuthenticated, authLoading, canManageMembers, roleLoading };
 }
 
+/** One empty map where no app state is mounted, so a read keeps its identity. */
+const NO_SERVERS = {};
+
+/** The Playground's emulated device, as its toolbar sets it. */
+function useDeviceEmulation(): DeviceEmulation {
+  return useUIPlaygroundStore(
+    useShallow((s) => ({
+      active: s.isPlaygroundActive,
+      cspMode: s.mcpAppsCspMode,
+      locale: s.globals.locale,
+      timeZone: s.globals.timeZone,
+      displayMode: s.displayMode,
+      capabilities: s.capabilities,
+      safeAreaInsets: s.safeAreaInsets,
+      safeAreaPreset: s.safeAreaPreset,
+      deviceType: s.deviceType,
+    })),
+  );
+}
+
+/**
+ * The debug store the Playground's tools read, and the traffic log its Logs
+ * panel reads. The server canvas's observed features and a signed-in chat's
+ * App activity read the logged frames too.
+ */
+function useAppDiagnostics(): AppDiagnostics {
+  const writes = useWidgetDebugStore(
+    useShallow((s) => ({
+      recordMount: s.recordMount,
+      setWidgetDebugInfo: s.setWidgetDebugInfo,
+      setWidgetState: s.setWidgetState,
+      setWidgetGlobals: s.setWidgetGlobals,
+      setWidgetCsp: s.setWidgetCsp,
+      setWidgetAppliedCsp: s.setWidgetAppliedCsp,
+      addCspViolation: s.addCspViolation,
+      clearCspViolations: s.clearCspViolations,
+      setWidgetModelContext: s.setWidgetModelContext,
+      setWidgetHtml: s.setWidgetHtml,
+      setSandboxApplied: s.setSandboxApplied,
+      appendLifecycle: s.appendLifecycle,
+    })),
+  );
+  const addTrafficLog = useAppActivityObservations(
+    useAppsBridgeObservations(useTrafficLogStore((s) => s.addLog)),
+  );
+  return useMemo(
+    () => ({
+      ...writes,
+      addTrafficLog,
+      appliedCsp: (toolCallId, mountId) =>
+        useWidgetDebugStore.getState().widgets.get(toolCallId)?.csp
+          ?.appliedPoliciesByMount?.[String(mountId)],
+    }),
+    [writes, addTrafficLog],
+  );
+}
+
 function useMrtrElicitation(): MrtrElicitation {
   return useMrtrElicitationStore(
     useShallow((s) => ({
@@ -71,6 +148,21 @@ function useMrtrElicitation(): MrtrElicitation {
       respond: s.respond,
       setCollection: s.setCollection,
     })),
+  );
+}
+
+/** Resolves an App call's server from app state, as the chat resolves it. */
+function usePresentAppChallenge() {
+  const appState = useSharedAppState();
+  return useCallback(
+    ({ serverId, ...challenge }: AppCallChallenge) =>
+      presentWidgetAuthChallenge({
+        ...challenge,
+        server: serverId
+          ? resolveScopeStepUpServer(appState, { serverId })
+          : undefined,
+      }),
+    [appState],
   );
 }
 
@@ -94,6 +186,7 @@ export const INSPECTOR_PAGE_SERVICES: ClientPageServices = {
       reportPossiblyOurFailure(error, report);
     },
     reportMessage: (message, report) => captureSentryMessage(message, report),
+    logIssue: (issue) => logPluginExtensionIssue(issue),
   },
   notifyError: (message) => {
     toast.error(message);
@@ -121,13 +214,26 @@ export const INSPECTOR_PAGE_SERVICES: ClientPageServices = {
   },
   driveOwnedPluginMrtr,
   isSigningOut: () => useSignOutStore.getState().isSigningOut,
-  // The server canvas's observed features and a signed-in chat's App
-  // activity both read the frames the widget host logs.
-  useObservedAppTraffic: (addLog) =>
-    useAppActivityObservations(useAppsBridgeObservations(addLog)),
   // Guests have a balance too: the composer budgets their voice input.
   useCreditBalance: () => useCreditBalance({ includeGuests: true }).balance,
   useProjectMemberRole,
+  useServers: () => useOptionalSharedAppState()?.servers ?? NO_SERVERS,
+  openBrowser: (conversationId) =>
+    useBrowserWorkspaceStore.getState().openBrowser(conversationId),
+  useDeviceEmulation,
+  // The Clients tab's unsaved edits, which the Playground previews.
+  useHostContext: () => useHostContextStore((s) => s.draftHostContext),
+  useAppDiagnostics,
+  useAppDebugInfo: (toolCallId) =>
+    useWidgetDebugStore((s) =>
+      toolCallId ? s.widgets.get(toolCallId) : undefined,
+    ),
+  live: {
+    useHarnessOutput: useHarnessLiveOutput,
+    useAgentActivity: useHarnessAgentActivity,
+    useToolRunNotes,
+    useEarlierRepliesNotSent,
+  },
   askUser: {
     usePendingQuestion: useAskUserPendingQuestion,
     useCallIsOurs: useAskUserCallIsOurs,
@@ -140,6 +246,7 @@ export const INSPECTOR_PAGE_SERVICES: ClientPageServices = {
     useNotices: () => useAuthChallengeNoticeStore((s) => s.notices),
     connect: connectAuthChallenge,
     dismiss: dismissAuthChallenge,
+    usePresentAppChallenge,
   },
   useMrtrElicitation,
 };

@@ -16,6 +16,7 @@ import {
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import type { ComposerForms } from "@/components/elicitation/composer-form-store";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 export type ServerSettingsAction = {
   name: string;
@@ -73,7 +74,9 @@ export function createServerSettingsApi(
     }
     // Server diagnostics (e.g. a read tool without readOnlyHint) go to Logs.
     if ("diagnostics" in value) {
-      appendPluginDiagnostics(value.diagnostics, { serverId });
+      appendPluginDiagnostics(logPluginExtensionIssue, value.diagnostics, {
+        serverId,
+      });
       const { diagnostics: _logged, ...rest } = value;
       value = rest;
     }

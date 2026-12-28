@@ -5,7 +5,7 @@ import {
 import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
-} from "@/lib/mcpjam-limit";
+} from "@/shared/credit-exhaustion";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;

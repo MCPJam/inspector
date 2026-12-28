@@ -15,13 +15,13 @@ import { ContinuationChangedError } from "@/lib/continuation-changed";
 import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
+  isDeclinedCardLimit,
   isSpendBudgetReachedCode,
-} from "@/lib/mcpjam-limit";
+} from "@/shared/credit-exhaustion";
 import {
   creditRecoveryOfRefusal,
   type CreditRecovery,
 } from "@mcpjam/sdk/contract";
-import { isDeclinedCardLimit } from "@/shared/credit-exhaustion";
 import {
   opensWithDeclinedCardSentence,
   parseJsonEnvelope,

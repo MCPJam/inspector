@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { waitForPluginOperation } from "@/shared/plugin-operation";
 import { appendPluginDiagnostics } from "@/lib/plugin-diagnostics";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 export type PluginMentionProvider = {
   projectId: string;
@@ -35,7 +36,7 @@ async function readOpenedMention(
     .record(z.string(), z.unknown())
     .parse(await response.json());
   if (diagnostics !== undefined && !signal.aborted)
-    appendPluginDiagnostics(diagnostics, { serverId });
+    appendPluginDiagnostics(logPluginExtensionIssue, diagnostics, { serverId });
   return openedSchema.parse(rest).mention;
 }
 

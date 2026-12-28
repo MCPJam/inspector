@@ -546,7 +546,7 @@ export function useThreadAppWorkspace(
       if (row.leaseTimer) clearTimeout(row.leaseTimer);
       row.leaseTimer = undefined;
       row.leaseEnded = true;
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: row.server.serverId,
         serverName: row.server.name,
         label: "lease",
@@ -566,7 +566,7 @@ export function useThreadAppWorkspace(
       row.retryable = true;
       row.error =
         "This App's session ended. Retry to open it again (a quick action runs again).";
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: row.server.serverId,
         serverName: row.server.name,
         label: "lease",
@@ -652,7 +652,7 @@ export function useThreadAppWorkspace(
         }
         if (lifetime.warned.has(row)) return;
         lifetime.warned.add(row);
-        logExtensionEvent({
+        logExtensionEvent(telemetry.logIssue, {
           serverId: row.server.serverId,
           serverName: row.server.name,
           label: "renew",
@@ -676,7 +676,7 @@ export function useThreadAppWorkspace(
     const title = row.declaration.title;
     const reason = error.description ?? describeExtensionError(error);
     const log = (level: "info" | "warning", message: string) =>
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: row.server.serverId,
         serverName: row.server.name,
         label: "settings",
@@ -798,7 +798,7 @@ export function useThreadAppWorkspace(
     } catch (error) {
       if (signal.aborted || rows.get(row.key) !== row) return;
       if (deepLink) throw error;
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: row.server.serverId,
         serverName: row.server.name,
         label: "refresh",
@@ -847,7 +847,7 @@ export function useThreadAppWorkspace(
     ) {
       if (waitForAdmission) throw new Error("App owner closed");
       // Never a silent no-op: say why the click did nothing.
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: server.serverId,
         serverName: server.name,
         label: "launch",
@@ -862,7 +862,7 @@ export function useThreadAppWorkspace(
       !capabilitiesRef.current.fileViewers &&
       !rows.has(key)
     ) {
-      logExtensionEvent({
+      logExtensionEvent(telemetry.logIssue, {
         serverId: server.serverId,
         serverName: server.name,
         label: "file-viewer",
@@ -1051,7 +1051,7 @@ export function useThreadAppWorkspace(
               : "Couldn’t open this App. Try again."
             : "Tool approval was denied. Close this App to finish.";
           if (row.retryable)
-            logExtensionEvent({
+            logExtensionEvent(telemetry.logIssue, {
               serverId: server.serverId,
               serverName: server.name,
               label: "launch",
@@ -1531,8 +1531,9 @@ export function AppRegistration({
         serverId: row.server.serverId,
         serverName: row.server.name,
         capabilities: () => capabilitiesRef.current,
+        log: telemetry.logIssue,
       }),
-    [row.declaration.title, row.server.serverId, row.server.name],
+    [row.declaration.title, row.server.serverId, row.server.name, telemetry],
   );
   const localFileApi = useMemo<ThreadAppApi>(
     () => ({
@@ -1624,7 +1625,7 @@ export function AppRegistration({
     (modes: ("inline" | "fullscreen" | "pip")[] | undefined) => {
       // Entrypoints open fullscreen; an App that declares it can't is refused.
       if (openAIRules && !row.inline && modes && !modes.includes("fullscreen"))
-        logExtensionEvent({
+        logExtensionEvent(telemetry.logIssue, {
           serverId: row.server.serverId,
           serverName: row.server.name,
           label: "display-mode",
@@ -1637,7 +1638,7 @@ export function AppRegistration({
         });
       presentationCallbacks.current.onAppSupportedDisplayModesChange(modes);
     },
-    [openAIRules, row.server, row.declaration, row.inline],
+    [openAIRules, row.server, row.declaration, row.inline, telemetry.logIssue],
   );
   const params = useMemo<MCPAppsRendererProps>(
     () => ({

@@ -21,7 +21,7 @@ export function useBoundWidgetResources(
   context?: McpWidgetExecutionContext | RetainedResourceProof,
 ) {
   const key = JSON.stringify(context);
-  const { authFetch } = useClientPageServices();
+  const { authFetch, telemetry: { logIssue } } = useClientPageServices();
   const binding = useMemo(() => {
     if (!key) return undefined;
     const controller = new AbortController();
@@ -80,7 +80,7 @@ export function useBoundWidgetResources(
           signal,
         },
       );
-      const parsed = await parseAppResponse(response, signal);
+      const parsed = await parseAppResponse(response, signal, logIssue);
       if (!response.ok)
         throw new Error(
           "This App resource is no longer available in the current chat.",
@@ -116,5 +116,5 @@ export function useBoundWidgetResources(
         },
       };
     };
-  }, [binding, authFetch]);
+  }, [binding, authFetch, logIssue]);
 }

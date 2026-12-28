@@ -50,9 +50,6 @@ import {
   isDynamicTool,
   isToolPart,
 } from "./thread-helpers";
-import { useSharedAppState } from "@/state/app-state-context";
-import { resolveScopeStepUpServer } from "@/lib/scope-step-up";
-import { presentWidgetAuthChallenge } from "@/lib/auth-challenge-lifecycle";
 import { authChallengeFromError } from "@/lib/apis/insufficient-scope";
 import { localServerNameForId } from "@/lib/apis/web/context";
 import { UI_CONTEXT_PART_TYPE } from "@/shared/ui-context";
@@ -265,9 +262,17 @@ function LivePartSwitch({
   >();
   void messageParts;
 
-  const appState = useSharedAppState();
-  const { servers, telemetry, notifyError, askUser } = useClientPageServices();
-  const { callTool, executeToolApi } = servers;
+  const {
+    servers: serverRequests,
+    telemetry,
+    notifyError,
+    useServers,
+    signIn,
+    askUser,
+  } = useClientPageServices();
+  const { callTool, executeToolApi } = serverRequests;
+  const servers = useServers();
+  const presentAppChallenge = signIn.usePresentAppChallenge();
   const widgetContext =
     readMcpWidgetContext(
       (part as { resultProviderMetadata?: unknown }).resultProviderMetadata,
@@ -468,7 +473,7 @@ function LivePartSwitch({
       toolServerMap[toolInfo.toolName] ??
       readToolResultServerId(rawToolOutput);
     const serverId =
-      toolServerId && !appState.servers[toolServerId]
+      toolServerId && !servers[toolServerId]
         ? (localServerNameForId(toolServerId) ?? toolServerId)
         : toolServerId;
     const hasRenderOverrideToolOutput =
@@ -533,7 +538,7 @@ function LivePartSwitch({
 
     const isServerConnected =
       !!serverId &&
-      appState.servers[serverId]?.connectionStatus === "connected";
+      servers[serverId]?.connectionStatus === "connected";
     // Run must execute exactly what the input editor shows. Block it when the
     // editor holds invalid JSON (onChange never fired, so effectiveInput is
     // stale) or a valid-but-non-object root (effectiveInput fell back to the
@@ -892,17 +897,14 @@ function LivePartSwitch({
                       // A sign-in challenge on the widget's own call shows a
                       // Connect card in host chrome under this tool call; the
                       // iframe still gets its result or error unchanged.
-                      const widgetServer = serverId
-                        ? resolveScopeStepUpServer(appState, { serverId })
-                        : undefined;
                       return callTool(
                         serverId ?? "offline-view",
                         toolName,
                         params,
                         {
                           onResultAuthChallenge: (challenge, schemes) =>
-                            presentWidgetAuthChallenge({
-                              server: widgetServer,
+                            presentAppChallenge({
+                              serverId,
                               signal: challenge,
                               toolName,
                               toolCallId: toolInfo.toolCallId,
@@ -910,8 +912,8 @@ function LivePartSwitch({
                             }),
                         },
                       ).catch((error: unknown) => {
-                        presentWidgetAuthChallenge({
-                          server: widgetServer,
+                        presentAppChallenge({
+                          serverId,
                           signal: authChallengeFromError(error),
                           toolName,
                           toolCallId: toolInfo.toolCallId,

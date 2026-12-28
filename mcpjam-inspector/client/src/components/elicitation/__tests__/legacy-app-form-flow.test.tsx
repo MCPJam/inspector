@@ -31,6 +31,7 @@ import {
   composerFormStore,
 } from "../composer-form-store";
 import { pageStore } from "@/test/page-stores";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 const scope = {
   projectId: "p",
   hostId: "h",
@@ -154,7 +155,11 @@ it.each(cases)(
       return { ok: true };
     });
     const api = createThreadAppApi(
-      { authFetch: state.fetch, driveOwnedPluginMrtr },
+      {
+        authFetch: state.fetch,
+        driveOwnedPluginMrtr,
+        telemetry: { logIssue: logPluginExtensionIssue },
+      },
       scope,
     );
     const bridge = createHostAppBridge({

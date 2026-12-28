@@ -11,7 +11,7 @@ import type { ThreadAppWorkspace } from "../ThreadAppPanel";
 const log = vi.hoisted(() => vi.fn());
 vi.mock("../extension-log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extension-log")>()),
-  logExtensionEvent: log,
+  logExtensionEvent: (_log: unknown, event: unknown) => log(event),
 }));
 
 type State = ReturnType<ChatOwnerStore["getState"]>;

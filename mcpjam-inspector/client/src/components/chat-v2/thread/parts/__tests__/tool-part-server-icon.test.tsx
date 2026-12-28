@@ -1,5 +1,6 @@
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent, render as renderBare } from "@testing-library/react";
 
 /**
  * The tool-call header shows the connected server's own MCP icon, picked for
@@ -104,6 +105,11 @@ vi.mock("../text-part", () => ({
 }));
 
 import { ToolPart } from "../tool-part";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The Inspector's services, which read the stores this test drives.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 
 const part = {
   type: "tool-invocation",

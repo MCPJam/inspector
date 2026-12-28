@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
@@ -130,11 +132,17 @@ describe("ToolPart display mode controls", () => {
     });
   });
 
+  /** Renders under the Inspector's services, which read the host context set here. */
+  const renderInInspector = (
+    ui: ReactElement,
+    options: Parameters<typeof render>[1],
+  ) => render(<InspectorPageServices>{ui}</InspectorPageServices>, options);
+
   const renderWithDisplayModes = (
     appSupportedDisplayModes?: ("inline" | "pip" | "fullscreen")[],
     options?: { minimalMode?: boolean; allowInlineEdit?: boolean },
   ) =>
-    render(
+    renderInInspector(
       <ToolPart
         part={basePart as any}
         uiType="mcp-apps"
@@ -285,7 +293,7 @@ describe("ToolPart display mode controls", () => {
   it("shows recorded Data and CSP without live display or edit controls", async () => {
     const user = userEvent.setup();
     // A replay's review set carries the debug tabs.
-    render(
+    renderInInspector(
       <ToolPart
         part={basePart as any}
         uiType="mcp-apps"

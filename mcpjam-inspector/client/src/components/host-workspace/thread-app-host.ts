@@ -106,11 +106,12 @@ const warnedPreferences = new WeakSet<ThreadAppHandle>();
 function warnIgnoredPreferredDisplayMode(
   handle: ThreadAppHandle,
   serverId: string,
+  telemetry: TelemetrySink,
 ) {
   const ignored = handle.widgetContent?.ignoredPreferredDisplayMode;
   if (ignored === undefined || warnedPreferences.has(handle)) return;
   warnedPreferences.add(handle);
-  logExtensionEvent({
+  logExtensionEvent(telemetry.logIssue, {
     serverId,
     label: "display-mode",
     level: "warning",
@@ -235,7 +236,7 @@ export function createThreadAppHost(
         )
           throw new Error("App resource changed");
         if (displayBehavior?.hints === "ui")
-          warnIgnoredPreferredDisplayMode(handle, serverId);
+          warnIgnoredPreferredDisplayMode(handle, serverId, telemetry);
         return handle.widgetContent;
       },
       readResource: unavailable,

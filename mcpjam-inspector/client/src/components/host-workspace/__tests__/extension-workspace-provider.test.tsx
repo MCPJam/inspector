@@ -1,4 +1,5 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { act, cleanup, render as renderBare, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +24,11 @@ import {
 import { ThreadAppError, type ThreadAppScope } from "../thread-app-api";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
 import { parsePluginDeepLink } from "@/shared/plugin-deep-link";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The Inspector's services, which read the stores this test drives.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 
 const f = vi.hoisted(() => ({
   discover: vi.fn(),

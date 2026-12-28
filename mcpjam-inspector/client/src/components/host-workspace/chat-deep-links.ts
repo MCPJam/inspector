@@ -2,6 +2,7 @@ import { parsePluginDeepLink } from "@/shared/plugin-deep-link";
 import type { ThreadAppDeclaration } from "./thread-app-api";
 import type { WorkspaceServer } from "./ThreadAppPanel";
 import { describeExtensionError, logExtensionEvent } from "./extension-log";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 interface DeepLinkOwner {
   servers: readonly WorkspaceServer[];
@@ -61,7 +62,7 @@ export async function openChatDeepLink(
 ): Promise<boolean> {
   const fail = (message: string, serverId = "extensions") => {
     report(message);
-    logExtensionEvent({
+    logExtensionEvent(logPluginExtensionIssue, {
       serverId,
       label: "deep-link",
       level: "error",

@@ -4,11 +4,16 @@ vi.mock("@/lib/session-token", () => ({ authFetch: fetcher }));
 import { createThreadAppApi, type ThreadAppHandle } from "../thread-app-api";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import { composerFormStore } from "@/components/elicitation/composer-form-store";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 /** The page whose composer a legacy form an App asks for waits in. */
 const forms = composerFormStore.instanceFor({});
 // The surface's requests, as the page's services supply them.
-const requests = { authFetch: fetcher, driveOwnedPluginMrtr };
+const requests = {
+  authFetch: fetcher,
+  driveOwnedPluginMrtr,
+  telemetry: { logIssue: logPluginExtensionIssue },
+};
 const scope = {
   projectId: "p",
   hostId: "h",

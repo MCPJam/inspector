@@ -1,5 +1,6 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render as renderBare, screen } from "@testing-library/react";
 
 /**
  * A harness built-in's card says what the call did ("bash  Run npm test"),
@@ -99,6 +100,11 @@ vi.mock("../text-part", () => ({
 import { ToolPart } from "../tool-part";
 import { useHarnessLiveOutputStore } from "@/stores/harness-live-output-store";
 import { useToolNotificationStore } from "@/stores/tool-notification-store";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The Inspector's services, which read the stores this test drives.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 
 const part = (
   input: Record<string, unknown>,

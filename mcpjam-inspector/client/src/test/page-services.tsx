@@ -20,12 +20,13 @@ const notProvided = () =>
 type ServiceOverrides = Partial<
   Omit<
     ClientPageServices,
-    "servers" | "skills" | "telemetry" | "askUser" | "signIn"
+    "servers" | "skills" | "telemetry" | "live" | "askUser" | "signIn"
   >
 > & {
   servers?: Partial<ClientPageServerRequests>;
   skills?: Partial<ClientPageSkillRequests>;
   telemetry?: Partial<TelemetrySink>;
+  live?: Partial<ClientPageServices["live"]>;
   askUser?: Partial<ClientPageServices["askUser"]>;
   signIn?: Partial<ClientPageServices["signIn"]>;
 };
@@ -37,6 +38,7 @@ export function testPageServices({
   servers,
   skills,
   telemetry,
+  live,
   askUser,
   signIn,
   ...rest
@@ -47,6 +49,7 @@ export function testPageServices({
       reportError: () => undefined,
       reportServerFailure: () => undefined,
       reportMessage: () => undefined,
+      logIssue: () => undefined,
       ...telemetry,
     },
     notifyError: () => undefined,
@@ -75,7 +78,6 @@ export function testPageServices({
     },
     driveOwnedPluginMrtr: async (value) => value,
     isSigningOut: () => false,
-    useObservedAppTraffic: (addLog) => addLog,
     useCreditBalance: () => undefined,
     useProjectMemberRole: () => ({
       isAuthenticated: false,
@@ -83,6 +85,44 @@ export function testPageServices({
       canManageMembers: false,
       roleLoading: false,
     }),
+    useServers: () => ({}),
+    openBrowser: ignore,
+    useDeviceEmulation: () => ({
+      active: false,
+      cspMode: "permissive",
+      locale: "en-US",
+      timeZone: "UTC",
+      displayMode: "inline",
+      capabilities: { hover: true, touch: false },
+      safeAreaInsets: { top: 0, bottom: 0, left: 0, right: 0 },
+      safeAreaPreset: "none",
+      deviceType: "desktop",
+    }),
+    useHostContext: () => ({}),
+    useAppDiagnostics: () => ({
+      recordMount: ignore,
+      setWidgetDebugInfo: ignore,
+      setWidgetState: ignore,
+      setWidgetGlobals: ignore,
+      setWidgetCsp: ignore,
+      setWidgetAppliedCsp: ignore,
+      addCspViolation: ignore,
+      clearCspViolations: ignore,
+      setWidgetModelContext: ignore,
+      setWidgetHtml: ignore,
+      setSandboxApplied: ignore,
+      appendLifecycle: ignore,
+      addTrafficLog: ignore,
+      appliedCsp: ignore,
+    }),
+    useAppDebugInfo: ignore,
+    live: {
+      useHarnessOutput: ignore,
+      useAgentActivity: () => ({ activity: undefined, dropped: 0 }),
+      useToolRunNotes: ignore,
+      useEarlierRepliesNotSent: () => false,
+      ...live,
+    },
     askUser: {
       usePendingQuestion: () => null,
       useCallIsOurs: () => false,
@@ -96,6 +136,7 @@ export function testPageServices({
       useNotices: () => ({}),
       connect: async () => ({ kind: "refused" }),
       dismiss: ignore,
+      usePresentAppChallenge: () => ignore,
       ...signIn,
     },
     useMrtrElicitation: () => ({

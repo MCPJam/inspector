@@ -21,7 +21,6 @@ import {
   type ThreadAppHandle,
   type ThreadAppScope,
 } from "./thread-app-api";
-import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 import { describePluginError } from "@/lib/plugin-diagnostics";
 import { removeAllAppContext } from "./context-remove-all";
 import { useClientPageServices } from "@/components/client-workspace/client-page-services";
@@ -182,7 +181,7 @@ export function useAppContext(
             throw error;
           }),
       onRefused: (refusal) =>
-        logPluginExtensionIssue({
+        services.telemetry.logIssue({
           code: refusal.reason,
           level: "warning",
           message: `${handle.toolTitle ?? "App"}: ${describePluginError(refusal.reason)}`,
@@ -191,7 +190,7 @@ export function useAppContext(
         }),
       userAttaching: () => appFrameFocused(toolNameRef.current),
       onHeld: () =>
-        logPluginExtensionIssue({
+        services.telemetry.logIssue({
           code: "INSTANCE_CONTEXT_HELD",
           level: "info",
           message: `${handle.toolTitle ?? "App"}: ${describePluginError("INSTANCE_CONTEXT_HELD")}`,

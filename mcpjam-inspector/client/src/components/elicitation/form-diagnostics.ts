@@ -9,6 +9,7 @@ import {
   appendPluginDiagnostics,
   type PluginDiagnostic,
 } from "@/lib/plugin-diagnostics";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 /** Plain wording for a whole-form refusal; no protocol or schema terms. */
 const REASONS: Record<string, string> = {
@@ -140,6 +141,7 @@ export function logComposerFormDiagnostics(
   owner: { serverId?: string; serverName?: string },
 ) {
   appendPluginDiagnostics(
+    logPluginExtensionIssue,
     compiled.plan
       ? (compiled.plan.diagnostics ?? [])
       : [compiled.unsupported.diagnostic],

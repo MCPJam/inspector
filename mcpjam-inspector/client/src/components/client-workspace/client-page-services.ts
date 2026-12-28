@@ -7,13 +7,33 @@ import type * as ToolsApi from "@/lib/apis/mcp-tools-api";
 import type * as SkillsApi from "@/lib/apis/mcp-skills-api";
 import type * as ServerSkillsApi from "@/lib/apis/server-skills-api";
 import type { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
-import type { AppTrafficFrame } from "@/lib/app-activity/frame-reader";
-import type { BridgeLogEvent } from "@/lib/server-canvas/apps-bridge-observer";
 import type { CreditBalanceState } from "@/hooks/useCreditBalance";
 import type { ClientFeatureFlagKey } from "@/shared/client-feature-flags";
+import type { ProjectHostContextDraft } from "@/lib/client-config";
+import type { ServerWithName } from "@/state/app-types";
+import type { PluginExtensionIssue } from "@/lib/plugin-extension-logs";
+import type {
+  CspMode,
+  DeviceCapabilities,
+  DeviceType,
+  DisplayMode,
+  SafeAreaInsets,
+  SafeAreaPreset,
+} from "@/stores/ui-playground-store";
+import type {
+  CspMountId,
+  WidgetDebugInfo,
+  WidgetDebugSink,
+} from "@mcpjam/widget-react";
+import type { WidgetSandboxInfo } from "@/stores/widget-debug-store";
+import type { useHarnessAgentActivity } from "@/stores/harness-agent-activity-store";
+import type { useHarnessLiveOutput } from "@/stores/harness-live-output-store";
+import type { useToolRunNotes } from "@/stores/tool-notification-store";
+import type { useEarlierRepliesNotSent } from "@/stores/history-notice-store";
 import type { MrtrElicitationState } from "@/stores/mrtr-elicitation-store";
 import type * as AskUser from "@/lib/webmcp/ask-user-store";
 import type * as SignIn from "@/lib/auth-challenge-lifecycle";
+import type { presentWidgetAuthChallenge } from "@/lib/auth-challenge-chat";
 import type { AuthChallengeNoticeEvent } from "@/shared/auth-challenge";
 
 /** How the surface files a report: what an error tracker indexes. */
@@ -48,6 +68,8 @@ export interface TelemetrySink {
   reportServerFailure: (error: unknown, report: ErrorReport) => void;
   /** A diagnostic that isn't an error, such as an App's CSP violation. */
   reportMessage: (message: string, report: TelemetryReport) => void;
+  /** A problem for the surface's own Logs, such as a plugin it can't run. */
+  logIssue: (issue: PluginExtensionIssue) => void;
 }
 
 /** The flags the page's parts read. A new read joins here, where it's seen. */
@@ -85,9 +107,6 @@ export type ClientPageSkillRequests = Pick<
 > &
   Pick<typeof ServerSkillsApi, "listServerSkills" | "getServerSkill">;
 
-/** A logged App bridge frame, as the widget host writes it to its log. */
-type AppTrafficEvent = AppTrafficFrame & BridgeLogEvent;
-
 /** The person's sign-in and whether they manage a project's members. */
 export interface ProjectMemberRole {
   isAuthenticated: boolean;
@@ -95,6 +114,44 @@ export interface ProjectMemberRole {
   canManageMembers: boolean;
   roleLoading: boolean;
 }
+
+/** The device and host settings a surface emulates for the page's Apps. */
+export interface DeviceEmulation {
+  /** False where the surface emulates nothing; Apps then ignore the rest. */
+  active: boolean;
+  cspMode: CspMode;
+  locale: string;
+  timeZone: string;
+  displayMode: DisplayMode;
+  capabilities: DeviceCapabilities;
+  safeAreaInsets: SafeAreaInsets;
+  safeAreaPreset: SafeAreaPreset;
+  deviceType: DeviceType;
+}
+
+type AppliedCsp = NonNullable<
+  WidgetSandboxInfo["appliedPoliciesByMount"]
+>[string];
+
+/**
+ * Where the page records what each App does, which the surface's debug tools
+ * and diagnostics read, and the CSP it recorded for one of an App's mounts.
+ */
+export type AppDiagnostics = Omit<
+  WidgetDebugSink,
+  "reportCspViolation" | "clearCspMount"
+> & {
+  appliedCsp: (
+    toolCallId: string,
+    mountId: CspMountId,
+  ) => AppliedCsp | undefined;
+};
+
+/** A sign-in challenge an App's own call met, for the server it names. */
+export type AppCallChallenge = Omit<
+  Parameters<typeof presentWidgetAuthChallenge>[0],
+  "server"
+> & { serverId: string | undefined };
 
 /** The local server's multi-round input requests, one answered at a time. */
 export type MrtrElicitation = Pick<
@@ -133,10 +190,6 @@ export interface ClientPageServices {
   driveOwnedPluginMrtr: typeof driveOwnedPluginMrtr;
   /** True while the person signs out, when no dialog should take focus back. */
   isSigningOut: () => boolean;
-  /** Hands each App bridge frame the page logs to the surface's observers. */
-  useObservedAppTraffic: <Event extends AppTrafficEvent>(
-    addLog: (event: Event) => void,
-  ) => (event: Event) => void;
   /** The person's credit balance, for the composer's voice budget and notices. */
   useCreditBalance: () => CreditBalanceState | undefined;
   /** The person's role in a project, read only while `ask` holds. */
@@ -144,6 +197,25 @@ export interface ClientPageServices {
     projectId: string | null,
     ask: boolean,
   ) => ProjectMemberRole;
+  /** The person's MCP servers, by name, as the surface connected them. */
+  useServers: () => Readonly<Record<string, ServerWithName>>;
+  /** Gives the agent's browser its panel beside this conversation. */
+  openBrowser: (conversationId: string) => void;
+  useDeviceEmulation: () => DeviceEmulation;
+  /** The host context Apps get where no saved client sets one. */
+  useHostContext: () => ProjectHostContextDraft;
+  useAppDiagnostics: () => AppDiagnostics;
+  /** What the page recorded about one App, for its tool card. */
+  useAppDebugInfo: (
+    toolCallId: string | undefined,
+  ) => WidgetDebugInfo | undefined;
+  /** What the stream reported about a running call or an earlier reply. */
+  live: {
+    useHarnessOutput: typeof useHarnessLiveOutput;
+    useAgentActivity: typeof useHarnessAgentActivity;
+    useToolRunNotes: typeof useToolRunNotes;
+    useEarlierRepliesNotSent: typeof useEarlierRepliesNotSent;
+  };
   /** Questions the session parked; each outlives the page that shows it. */
   askUser: {
     usePendingQuestion: typeof AskUser.useAskUserPendingQuestion;
@@ -158,6 +230,7 @@ export interface ClientPageServices {
     useNotices: () => Readonly<Record<string, AuthChallengeNoticeEvent>>;
     connect: typeof SignIn.connectAuthChallenge;
     dismiss: typeof SignIn.dismissAuthChallenge;
+    usePresentAppChallenge: () => (challenge: AppCallChallenge) => void;
   };
   useMrtrElicitation: () => MrtrElicitation;
 }
@@ -181,6 +254,40 @@ const NO_ROLE: ProjectMemberRole = {
 };
 
 const ignore = () => undefined;
+const NO_SERVERS: Readonly<Record<string, ServerWithName>> = {};
+const NO_HOST_CONTEXT: ProjectHostContextDraft = {};
+
+/** An unemulated desktop; inactive, so Apps take their host's own values. */
+const NO_EMULATION: DeviceEmulation = {
+  active: false,
+  cspMode: "permissive",
+  locale: "en-US",
+  timeZone: "UTC",
+  displayMode: "inline",
+  capabilities: { hover: true, touch: false },
+  safeAreaInsets: { top: 0, bottom: 0, left: 0, right: 0 },
+  safeAreaPreset: "none",
+  deviceType: "desktop",
+};
+
+const NO_DIAGNOSTICS: AppDiagnostics = {
+  recordMount: ignore,
+  setWidgetDebugInfo: ignore,
+  setWidgetState: ignore,
+  setWidgetGlobals: ignore,
+  setWidgetCsp: ignore,
+  setWidgetAppliedCsp: ignore,
+  addCspViolation: ignore,
+  clearCspViolations: ignore,
+  setWidgetModelContext: ignore,
+  setWidgetHtml: ignore,
+  setSandboxApplied: ignore,
+  appendLifecycle: ignore,
+  addTrafficLog: ignore,
+  appliedCsp: ignore,
+};
+
+const NO_ACTIVITY = { activity: undefined, dropped: 0 };
 const NO_CARDS: SignIn.AuthChallengeCard[] = [];
 const NO_NOTICES: Readonly<Record<string, AuthChallengeNoticeEvent>> = {};
 
@@ -203,6 +310,7 @@ const NO_SERVICES: ClientPageServices = {
     reportError: () => undefined,
     reportServerFailure: () => undefined,
     reportMessage: () => undefined,
+    logIssue: () => undefined,
   },
   notifyError: () => undefined,
   useFeatureFlag: () => false,
@@ -230,9 +338,20 @@ const NO_SERVICES: ClientPageServices = {
   // unsupported continuation where the page reads it.
   driveOwnedPluginMrtr: async (value) => value,
   isSigningOut: () => false,
-  useObservedAppTraffic: (addLog) => addLog,
   useCreditBalance: () => undefined,
   useProjectMemberRole: () => NO_ROLE,
+  useServers: () => NO_SERVERS,
+  openBrowser: ignore,
+  useDeviceEmulation: () => NO_EMULATION,
+  useHostContext: () => NO_HOST_CONTEXT,
+  useAppDiagnostics: () => NO_DIAGNOSTICS,
+  useAppDebugInfo: ignore,
+  live: {
+    useHarnessOutput: ignore,
+    useAgentActivity: () => NO_ACTIVITY,
+    useToolRunNotes: ignore,
+    useEarlierRepliesNotSent: () => false,
+  },
   // No session parks a question or a sign-in here, so none is pending.
   askUser: {
     usePendingQuestion: () => null,
@@ -246,6 +365,7 @@ const NO_SERVICES: ClientPageServices = {
     useNotices: () => NO_NOTICES,
     connect: async () => ({ kind: "refused" }),
     dismiss: ignore,
+    usePresentAppChallenge: () => ignore,
   },
   useMrtrElicitation: () => NO_MRTR,
 };

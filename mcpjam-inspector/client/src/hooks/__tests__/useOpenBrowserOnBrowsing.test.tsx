@@ -1,10 +1,19 @@
-import { renderHook } from "@testing-library/react";
+import { renderHook as renderHookBare } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
+import { withPageServices } from "@/test/page-services";
 import {
   railShouldOpenForBrowse,
   useOpenBrowserOnBrowsing,
 } from "../useOpenBrowserOnBrowsing";
+
+// The Inspector's browser panel, which the surface opens.
+const renderHook = (hook: () => void) =>
+  renderHookBare(hook, {
+    wrapper: withPageServices({
+      openBrowser: (id) => useBrowserWorkspaceStore.getState().openBrowser(id),
+    }),
+  });
 
 beforeEach(() => useBrowserWorkspaceStore.setState({ conversations: {} }));
 

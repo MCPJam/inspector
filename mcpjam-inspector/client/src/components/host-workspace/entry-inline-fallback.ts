@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { ThreadAppDeclaration } from "./thread-app-api";
 import type { ThreadAppWorkspace, WorkspaceServer } from "./ThreadAppPanel";
 import { logExtensionEvent } from "./extension-log";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 /** The part of the extension store this needs: who owns which chat. */
 interface ChatOwnerState {
@@ -103,7 +104,7 @@ export async function openEntrypointInNewChat(
 ): Promise<InlineOpening> {
   const outcome = await openInNewChat(request);
   const { server, declaration } = request;
-  logExtensionEvent({
+  logExtensionEvent(logPluginExtensionIssue, {
     serverId: server.serverId,
     serverName: server.name,
     label: "display-mode",

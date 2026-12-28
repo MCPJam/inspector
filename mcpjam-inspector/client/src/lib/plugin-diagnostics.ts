@@ -1,4 +1,4 @@
-import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
+import type { TelemetrySink } from "@/components/client-workspace/client-page-services";
 import {
   PLUGIN_DIAGNOSTICS_MAX,
   type PluginDiagnostic,
@@ -47,18 +47,19 @@ export function parsePluginDiagnostics(value: unknown): PluginDiagnostic[] {
 
 /**
  * Append plugin diagnostics to the existing Logs panel (right rail) through
- * the shared plugin-extension log helper. No new UI: each diagnostic is one
+ * the surface's `log`. No new UI: each diagnostic is one
  * log row (repeats of the same server, code and title update that row); the
  * payload holds the level, code, plain-English description and details.
  */
 export function appendPluginDiagnostics(
+  log: TelemetrySink["logIssue"],
   diagnostics: unknown,
   fallback: { serverId?: string; serverName?: string } = {},
 ): PluginDiagnostic[] {
   const parsed = parsePluginDiagnostics(diagnostics);
   for (const diagnostic of parsed) {
     const serverId = diagnostic.serverId ?? fallback.serverId;
-    logPluginExtensionIssue({
+    log({
       code: diagnostic.code,
       level: diagnostic.level,
       message: diagnostic.description,

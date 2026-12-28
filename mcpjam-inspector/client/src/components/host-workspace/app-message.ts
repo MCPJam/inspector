@@ -10,7 +10,6 @@ import {
   pluginMessageSendMode,
   type PluginMessageIntent,
 } from "@/shared/plugin-message";
-import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 import type { ThreadAppHandle } from "./thread-app-api";
 import {
   observeExtensionOperation,
@@ -75,7 +74,7 @@ export function withAppMessages(
                 (result) => result !== false,
               );
               if (!accepted && !pluginMessageSendMode(params).send) {
-                logPluginExtensionIssue({
+                port.telemetry.logIssue({
                   code: "app-draft-refused",
                   level: "warning",
                   message:

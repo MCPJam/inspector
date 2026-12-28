@@ -16,6 +16,7 @@ import {
 } from "@/shared/plugin-operation";
 import type { PluginFormPreview } from "@/shared/plugin-extensions/form-plan";
 import type { PluginFormPorts } from "../schema-form/PluginFormFields";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 export type PluginFormServiceScope = { projectId: string; workspaceId: string };
 /** The server that asked for the form, for its Logs entries. */
@@ -42,7 +43,10 @@ export function pluginFormServiceRefusal(
     description?: unknown;
     diagnostics?: unknown;
   };
-  const entries = appendPluginDiagnostics(value.diagnostics);
+  const entries = appendPluginDiagnostics(
+    logPluginExtensionIssue,
+    value.diagnostics,
+  );
   const code =
     typeof value.code === "string" && value.code.trim()
       ? value.code.slice(0, 128)
@@ -91,6 +95,7 @@ export async function openPluginFormPreview<T>(
         : described("PLUGIN_FORM_PREVIEW_FAILED");
     if (logged.has(failure)) throw failure;
     appendPluginDiagnostics(
+      logPluginExtensionIssue,
       [
         pluginDiagnostic(
           "error",

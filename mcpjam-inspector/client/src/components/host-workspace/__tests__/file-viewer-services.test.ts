@@ -114,6 +114,7 @@ describe("bounded file viewer requests", () => {
     await outcome;
     expect(readSignal.aborted).toBe(true);
     expect(logExtensionEvent).toHaveBeenCalledWith(
+      expect.any(Function),
       expect.objectContaining({
         serverId: "server-1",
         serverName: "Parts",
@@ -199,6 +200,7 @@ describe("bounded file viewer requests", () => {
     await outcome;
     expect(signals[0].aborted).toBe(true);
     expect(logExtensionEvent).toHaveBeenCalledWith(
+      expect.any(Function),
       expect.objectContaining({ serverId: "server-1", level: "error" }),
     );
     const second = state.options.send("subscribe-resource", {

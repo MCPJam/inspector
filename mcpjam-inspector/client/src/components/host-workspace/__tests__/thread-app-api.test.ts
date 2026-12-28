@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createThreadAppApi, type ThreadAppHandle } from "../thread-app-api";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
 import { composerFormStore } from "@/components/elicitation/composer-form-store";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 /** The page whose composer a legacy form an App asks for waits in. */
 const forms = composerFormStore.instanceFor({});
@@ -12,8 +13,13 @@ const forms = composerFormStore.instanceFor({});
 vi.mock("@/lib/plugin-operation-authorization", () => ({ withPluginOperationAuthorization: async (_operation: unknown, _signal: unknown, _renew: unknown, send: () => Promise<unknown>) => send() }));
 const fetch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/session-token", () => ({ authFetch: fetch }));
-// The surface's requests, as the page's services supply them.
-const requests = { authFetch: fetch, driveOwnedPluginMrtr };
+// The surface's requests, as the page's services supply them, and the
+// Inspector's Logs.
+const requests = {
+  authFetch: fetch,
+  driveOwnedPluginMrtr,
+  telemetry: { logIssue: logPluginExtensionIssue },
+};
 const scope = {
   projectId: "project",
   hostId: "client",

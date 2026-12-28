@@ -7,6 +7,7 @@ import {
 } from "./thread-app-api";
 import { PLUGIN_ERROR_DESCRIPTIONS } from "../../../../shared/plugin-diagnostics";
 import { logExtensionEvent } from "./extension-log";
+import { logPluginExtensionIssue } from "@/lib/plugin-extension-logs";
 
 export interface DiscoveryServer {
   serverId: string;
@@ -128,7 +129,7 @@ export function useExtensionDiscovery(
           Object.hasOwn(PLUGIN_ERROR_DESCRIPTIONS, error.code)
             ? error.code
             : undefined;
-        logExtensionEvent({
+        logExtensionEvent(logPluginExtensionIssue, {
           serverId,
           serverName: server?.name,
           label: "discovery",

@@ -1,7 +1,13 @@
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderBare, screen } from "@testing-library/react";
 import { HarnessAgentActivity } from "../harness-agent-activity";
 import { useHarnessAgentActivityStore } from "@/stores/harness-agent-activity-store";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The Inspector's services, which read the stores this test drives.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 
 const step = (
   toolUseId: string,

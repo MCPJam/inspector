@@ -14,7 +14,7 @@ const { telemetry } = testPageServices();
 const logged = vi.hoisted(() => ({ event: vi.fn() }));
 vi.mock("../extension-log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extension-log")>()),
-  logExtensionEvent: logged.event,
+  logExtensionEvent: (_log: unknown, event: unknown) => logged.event(event),
 }));
 
 const host = {

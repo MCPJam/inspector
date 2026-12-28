@@ -12,6 +12,7 @@ import {
   HISTORY_NOTICE_MESSAGE,
   isHistoryNoticeDataPart,
 } from "@/shared/history-notice";
+import { InspectorPageServices } from "@/test/inspector-page-services";
 
 const mockWidgetHost = vi.fn();
 const mockMessageView = vi.fn();
@@ -796,12 +797,14 @@ describe("Thread", () => {
         isHistoryNoticeDataPart({ ...part, data: { reason: "other" } }),
       ).toBe(false);
 
+      // The Inspector's services read the store the chat session writes.
       render(
         <Thread
           {...defaultProps}
           chatSessionId="chat_1"
           messages={conversation()}
         />,
+        { wrapper: InspectorPageServices },
       );
       act(() => {
         useHistoryNoticeStore.getState().noteEarlierRepliesNotSent("chat_1");

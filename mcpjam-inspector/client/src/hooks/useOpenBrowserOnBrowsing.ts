@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 /**
  * The browser's model-facing tools.
@@ -79,7 +79,7 @@ export function useOpenBrowserOnBrowsing(args: {
   toolName: string | undefined;
   state: string | undefined;
 }): void {
-  const openBrowser = useBrowserWorkspaceStore((store) => store.openBrowser);
+  const { openBrowser } = useClientPageServices();
   const live =
     isBrowserToolName(args.toolName) && LIVE_STATES.has(args.state ?? "");
   useEffect(() => {

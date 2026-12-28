@@ -46,8 +46,11 @@ import {
 } from "./thread/mcp-apps/widget-surface-host";
 import { InspectorWidgetHostProvider } from "./thread/mcp-apps/use-widget-host";
 import { MrtrElicitationHost } from "@/components/elicitation/MrtrElicitationHost";
-import { useWidgetSurfaceStore } from "./thread/mcp-apps/widget-surface-store";
-import { useEarlierRepliesNotSent } from "@/stores/history-notice-store";
+import {
+  useWidgetSurfaceStoreApi,
+  type WidgetSurfaceStore,
+} from "@mcpjam/widget-react";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import type {
   AppToolInvocation,
   AppToolInvocationUpdate,
@@ -138,11 +141,15 @@ interface ThreadProps {
   appToolInvocationsOverride?: AppToolInvocation[];
 }
 
-function getWidgetOwnershipIds(toolCallId: string, displayWidgetId?: string) {
+function getWidgetOwnershipIds(
+  surfaceStore: WidgetSurfaceStore,
+  toolCallId: string,
+  displayWidgetId?: string,
+) {
   const ids = new Set<string>([toolCallId]);
   if (displayWidgetId) ids.add(displayWidgetId);
 
-  const surfaces = useWidgetSurfaceStore.getState().surfaces;
+  const surfaces = surfaceStore.getState().surfaces;
   const surface =
     surfaces.get(displayWidgetId ?? "") ?? surfaces.get(toolCallId);
   if (surface) {
@@ -210,6 +217,8 @@ export function Thread({
   recorder,
   appToolInvocationsOverride,
 }: ThreadProps) {
+  // The surface store the renderer registers this thread's Apps in.
+  const surfaceStore = useWidgetSurfaceStoreApi();
   const [pipWidgetId, setPipWidgetId] = useState<string | null>(null);
   const [fullscreenWidgetId, setFullscreenWidgetId] = useState<string | null>(
     null
@@ -267,7 +276,7 @@ export function Thread({
   };
 
   const handleExitPip = (toolCallId: string) => {
-    const ownershipIds = getWidgetOwnershipIds(toolCallId);
+    const ownershipIds = getWidgetOwnershipIds(surfaceStore, toolCallId);
     if (pipWidgetId !== null && ownershipIds.has(pipWidgetId)) {
       setPipWidgetId(null);
     }
@@ -279,7 +288,7 @@ export function Thread({
   };
 
   const handleExitFullscreen = (toolCallId: string) => {
-    const ownershipIds = getWidgetOwnershipIds(toolCallId);
+    const ownershipIds = getWidgetOwnershipIds(surfaceStore, toolCallId);
     if (fullscreenWidgetId !== null && ownershipIds.has(fullscreenWidgetId)) {
       setFullscreenWidgetId(null);
       onFullscreenChange?.(false);
@@ -288,7 +297,11 @@ export function Thread({
 
   const handleRequestTeardown = useCallback(
     (toolCallId: string, displayWidgetId?: string) => {
-      const ownershipIds = getWidgetOwnershipIds(toolCallId, displayWidgetId);
+      const ownershipIds = getWidgetOwnershipIds(
+        surfaceStore,
+        toolCallId,
+        displayWidgetId,
+      );
       setTornDownWidgetIds((prev) => {
         let changed = false;
         const next = new Set(prev);
@@ -321,7 +334,13 @@ export function Thread({
         onDisplayModeChange?.("inline");
       }
     },
-    [fullscreenWidgetId, onDisplayModeChange, onFullscreenChange, pipWidgetId]
+    [
+      surfaceStore,
+      fullscreenWidgetId,
+      onDisplayModeChange,
+      onFullscreenChange,
+      pipWidgetId,
+    ]
   );
 
   const showFullscreenChatOverlay =
@@ -358,7 +377,8 @@ export function Thread({
     : null;
   // When the server reported that earlier replies in this chat are not sent
   // to the model, one notice sits above the latest prompt.
-  const earlierRepliesNotSent = useEarlierRepliesNotSent(chatSessionId);
+  const earlierRepliesNotSent =
+    useClientPageServices().live.useEarlierRepliesNotSent(chatSessionId);
   const historyNoticeBeforeMessageId = useMemo(() => {
     if (!earlierRepliesNotSent) return undefined;
     for (let i = messages.length - 1; i >= 0; i -= 1) {

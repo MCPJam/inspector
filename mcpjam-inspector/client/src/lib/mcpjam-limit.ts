@@ -21,26 +21,6 @@ import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-tri
 import { BILLING_BACKEND_CODES } from "@/shared/billing-error-event";
 
 /**
- * The organization's admin-set spend budget is exhausted for the current
- * billing window — emitted by the backend's `/stream` precheck and mirrored
- * by `ORGANIZATION_SPEND_BUDGET_REACHED` on the eval-launch mutations.
- *
- * Excluded by the shared credit classifier: credit exhaustion is what
- * opens the top-up dialog, and buying credits does not clear a budget. The
- * only fix is an owner or admin raising the cap, so this code carves itself
- * OUT of the model-limit classification and gets its own banner copy.
- */
-export const SPEND_BUDGET_REACHED_CODE = "spend_budget_reached";
-
-/** True when this error is the org spend budget refusing, not the wallet. */
-export function isSpendBudgetReachedCode(code: string | undefined): boolean {
-  return (
-    code === SPEND_BUDGET_REACHED_CODE ||
-    code === "ORGANIZATION_SPEND_BUDGET_REACHED"
-  );
-}
-
-/**
  * The one sentence every surface shows for a budget refusal. Names the fix
  * (raise the cap) rather than the wallet, because the wallet is not what
  * refused.
@@ -48,15 +28,13 @@ export function isSpendBudgetReachedCode(code: string | undefined): boolean {
 export const SPEND_BUDGET_REACHED_MESSAGE =
   "This organization's spend budget is reached. An owner or admin can raise it in Organization \u2192 Billing.";
 
-/** The code chat gives a refusal after a declined card paused auto-reload. */
-export const AUTO_TOPUP_DECLINED_CODE = "auto_topup_declined";
-
-/** The title every surface gives it: the card, not a limit, is what to fix. */
-export const AUTO_TOPUP_DECLINED_TITLE = "Update your declined card";
-
-/** What every surface says for it, under that title. */
-export const AUTO_TOPUP_DECLINED_MESSAGE =
-  "Your card was declined, so auto-reload is paused. Update your payment method and turn auto-reload back on in Organization \u2192 Billing, or add credits to keep going.";
+export {
+  AUTO_TOPUP_DECLINED_CODE,
+  AUTO_TOPUP_DECLINED_MESSAGE,
+  AUTO_TOPUP_DECLINED_TITLE,
+  isSpendBudgetReachedCode,
+  SPEND_BUDGET_REACHED_CODE,
+} from "@/shared/credit-exhaustion";
 export type MCPJamLimitKind = "total" | "concurrency";
 
 /** Which allowance ran out. Free orgs draw on a daily bucket, Team orgs on a
