@@ -132,9 +132,9 @@ describe("checkProperty", () => {
           [max, n + 0.5],
           [max, NaN],
         ]) {
-          await expect(checkProperty(rule, { replay })).rejects.toThrow(
-            /replay/i,
-          );
+          const result = checkProperty(rule, { replay });
+          await expect(result).rejects.toThrow(RangeError);
+          await expect(result).rejects.toThrow(/^Invalid replay/);
         }
       },
       { everyCase: true, maxCases: 15 },
