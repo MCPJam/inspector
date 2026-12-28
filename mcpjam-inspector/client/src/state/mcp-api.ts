@@ -78,6 +78,7 @@ function hostedValidationDiagnostics(
   error: unknown,
   message: string,
   dispatched: boolean,
+  flow: "connect" | "reconnect",
 ) {
   if (error instanceof WebApiError) {
     if (error.normalized)
@@ -87,9 +88,15 @@ function hostedValidationDiagnostics(
       : bareInspectorError(message, error.status);
   }
 
-  // Match the reducer's fallback. The original exception may contain private
-  // bootstrap details. Only its bounded class belongs in the diagnostics.
-  const fallback = { ...describeError(new Error(message)), inspectorOnly: true };
+  // Match the reducer on connect and resolveConnectFailureNormalized on
+  // reconnect. They interpret ambiguous messages such as HTTP 429 differently.
+  const fallback = {
+    ...describeError(
+      new Error(message),
+      flow === "reconnect" ? { surface: "mcpServer" } : undefined,
+    ),
+    inspectorOnly: true,
+  };
   return addConnectDiagnostics(fallback, () => ({
     step: dispatched ? "connect" : "setup",
     errorType: connectErrorType(error),
@@ -182,6 +189,7 @@ function oauthFlowSummaryField(serverName: string | undefined) {
 }
 
 async function safeValidateHostedServer(
+  flow: "connect" | "reconnect",
   serverId: string,
   serverConfig: MCPServerConfig,
   hostedContext?: HostedServerValidateContext,
@@ -210,7 +218,7 @@ async function safeValidateHostedServer(
     if (hostedContext?.queueSignal?.aborted) throw hostedContext.queueSignal.reason;
     if (hostedContext?.queueSignal && isServerCheckQueueError(error)) throw error;
     const message = normalizeHostedValidationError(error);
-    const normalized = hostedValidationDiagnostics(error, message, dispatched);
+    const normalized = hostedValidationDiagnostics(error, message, dispatched, flow);
     // Thread the tagged-401 escalation flag through so the hosted connect
     // path can detect "needs interactive OAuth" structurally, matching the
     // local envelope's top-level `oauthRequired`.
@@ -430,6 +438,7 @@ export async function testConnection(
     if (HOSTED_MODE) {
       return withCredentialRefusal(
         await safeValidateHostedServer(
+          "connect",
           serverId,
           serverConfig,
           buildHostedValidationContext(serverId, options),
@@ -540,6 +549,7 @@ export async function reconnectServer(
     if (HOSTED_MODE) {
       return withCredentialRefusal(
         await safeValidateHostedServer(
+          "reconnect",
           serverId,
           serverConfig,
           buildHostedValidationContext(serverId, options),
