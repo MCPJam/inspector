@@ -44,7 +44,7 @@ import { hostManagerArgs } from "../events/host-connection.js";
 import { resolveXaaIssuer } from "../xaa-mint.js";
 import { loadSuiteHostConfig } from "./compat-runtime.js";
 import { ownedMrtrFormCapabilities } from "../plugin-host/owned-mrtr.js";
-import type { AnsweredPluginForms } from "../plugin-host/form-setup.js";
+import { answeredPluginForms, type AnsweredPluginForms } from "../plugin-host/form-setup.js";
 import { evalPluginForms } from "./eval-plugin-forms.js";
 import {
   buildEvalRunManager,
@@ -239,12 +239,18 @@ function appConnections(
   resolved: ResolvedEnvironmentForLaunch | undefined,
 ): LocalEvalRun {
   const app = c.mcpClientManager;
-  registerInputAnswerConnection(app, async (answers, names) => {
-    const manager = buildEvalRunManager({});
+  registerInputAnswerConnection(app, async (answers, names, options) => {
+    const forms = options && answeredPluginForms({
+      host: options.host,
+      clientCapabilities: undefined,
+      answer: answers.answerPluginForm,
+      negotiatedVersion: (id) => manager.getInitializationInfo(id)?.protocolVersion,
+    });
+    const manager = buildEvalRunManager({}, forms?.extensionRequestHandlers(names));
     manager.setElicitationCallback(answers.elicitationCallback);
     registerInputAnswerResolver(manager, answers);
     try {
-      await connectLocalServers(app, manager, names, answers);
+      await connectLocalServers(app, manager, names, answers, forms);
       return manager;
     } catch (error) {
       await manager.disconnectAllServers();

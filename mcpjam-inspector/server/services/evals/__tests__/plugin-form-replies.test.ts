@@ -26,15 +26,23 @@ import {
 } from "@openai/mcp-extensions/server";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { InputAnswer } from "@mcpjam/sdk/contract";
-import { connectLocalServers } from "../local-run-manager.js";
+import type { Context } from "hono";
+import { connectLocalServers, openLocalEvalRun } from "../local-run-manager.js";
 import { answeredPluginForms } from "../../plugin-host/form-setup.js";
 import {
   createInputAnswerResolver,
+  inputAnswerResolverOf,
+  openInputAnswerConnection,
   withInputAnswerResolverScope,
   withToolCallScope,
 } from "../input-answers.js";
 import { SavedReplyRefusedError } from "../plugin-form-reply.js";
 import { runPinnedTurn } from "../pinned-turn.js";
+
+vi.mock("../route-helpers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../route-helpers.js")>()),
+  createConvexClient: () => ({ query: async () => null }),
+}));
 
 const PART_FORM = {
   type: "object",
@@ -129,6 +137,7 @@ const build = (wire: Wire) =>
  * keeps a session, so it can send `openai/elicitation/create` back.
  */
 async function serve(wire: Wire) {
+  const messages: unknown[] = [];
   const calls: Record<string, unknown>[] = [];
   const stateless = toNodeHandler(createMcpHandler(() => build(wire)));
   const sessions = new Map<string, NodeStreamableHTTPServerTransport>();
@@ -137,6 +146,7 @@ async function serve(wire: Wire) {
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const text = Buffer.concat(chunks).toString("utf8");
     const body = text ? JSON.parse(text) : undefined;
+    if (body) messages.push(body);
     if (body?.method === "tools/call") calls.push(body.params);
     if (wire === "2026-07-28") return stateless(req, res, body);
     const id = req.headers["mcp-session-id"];
@@ -160,6 +170,7 @@ async function serve(wire: Wire) {
   });
   return {
     calls,
+    messages,
     url: `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}/mcp`,
   };
 }
@@ -236,6 +247,35 @@ const sent = (result: { value?: unknown }) =>
 describe.each(["2026-07-28", "2025-11-25"] as const)(
   "OpenAI forms answered from saved replies, %s",
   (wire) => {
+    it("answers on a case connection reopened for app-only servers", async () => {
+      const served = await serve(wire);
+      const app = new MCPClientManager();
+      vi.spyOn(app, "getServerConfig").mockReturnValue({
+        url: served.url,
+        supportedProtocolVersions: [wire],
+        timeout: 10_000,
+      });
+      const run = await openLocalEvalRun(
+        { mcpClientManager: app } as Context,
+        { convexAuthToken: "test", suiteId: "unscoped" },
+      );
+      closers.push(() => run.close());
+      const manager = await openInputAnswerConnection(
+        run.manager,
+        [{ action: "accept", content: { part: "cad://parts/washer-m6" } }],
+        ["server"],
+        { host: { hostStyle: "chatgpt" } },
+      );
+      closers.push(() => manager.disconnectAllServers());
+      const resolver = inputAnswerResolverOf(manager)!;
+      const result = await call({ manager, resolver }, "cad.pickFile");
+      expect(sent(result)).toEqual({
+        action: "accept",
+        content: { part: "cad://parts/washer-m6" },
+      });
+      expect(inputAnswerResolverOf(app)).toBeUndefined();
+    });
+
     it.each([true, false])("sends the chosen part (local attachment %s)", async (local) => {
       const served = await serve(wire);
       const connection = await connect(served.url, wire, [
@@ -251,6 +291,7 @@ describe.each(["2026-07-28", "2025-11-25"] as const)(
         action: "accept",
         content: { part: "cad://parts/washer-m6" },
       });
+      expect(JSON.stringify(served.messages)).toContain("cad://parts/washer-m6");
       // MRTR retries the call with the answer; the legacy wire answers the
       // server's own request inside the one call.
       expect(served.calls.length).toBe(wire === "2026-07-28" ? 2 : 1);
@@ -328,7 +369,7 @@ describe.each(["2026-07-28", "2025-11-25"] as const)(
         note: "not sent, the reply doesn't fit the form",
       });
       // No retry carried an answer; the server never saw the part.
-      expect(JSON.stringify(served.calls)).not.toContain("cad://parts/flange");
+      expect(JSON.stringify(served.messages)).not.toContain("cad://parts/flange");
       if (wire === "2026-07-28") {
         expect(result.error).toBeInstanceOf(SavedReplyRefusedError);
         expect(served.calls).toHaveLength(1);
