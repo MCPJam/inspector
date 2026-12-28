@@ -105,7 +105,7 @@ export async function checkHostedServerOAuthRequirement(
 // Carry dispatch with the failed attempt without mutating the original error.
 class DispatchedValidationFailure extends Error {
   constructor(cause: unknown) {
-    super("Hosted validation failed after dispatch", { cause });
+    super("Couldn't validate the hosted server. Try again.", { cause });
   }
 }
 
