@@ -75,7 +75,12 @@ export function xaaMintCapturePolicy(
     tags.xaa_as_status = String(refusal.status);
     if (refusal.oauthError) tags.xaa_as_error = refusal.oauthError;
   }
-  return { always: true, level: "warning", tags };
+  return {
+    always: true,
+    level: "warning",
+    fingerprint: ["xaa.connect.mint", refusal.kind],
+    tags,
+  };
 }
 
 /**

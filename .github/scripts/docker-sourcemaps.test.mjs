@@ -42,11 +42,38 @@ test("Docker releases log in before Buildx pulls BuildKit", () => {
   assert.match(build ?? "", /uses: docker\/login-action@[\s\S]+uses: docker\/setup-buildx-action@/);
 });
 
+test("release retries use the Docker surface supported by the checked-out version", () => {
+  const step = workflow.split("      - name: Select the release build surface\n")[1]
+    ?.split("\n      - name:")[0];
+  assert.ok(step);
+  const script = step.split("run: |\n")[1];
+  const dir = mkdtempSync(join(tmpdir(), "docker-surface-"));
+  try {
+    mkdirSync(join(dir, "mcpjam-inspector"));
+    const envFile = join(dir, "env");
+    for (const [command, expected] of [
+      ["docker build -t inspector:local -f Dockerfile ..", "local"],
+      [JSON.parse(read("mcpjam-inspector/package.json")).scripts["docker:build"], "docker"],
+    ]) {
+      writeFileSync(join(dir, "mcpjam-inspector/package.json"),
+        JSON.stringify({ scripts: { "docker:build": command } }));
+      writeFileSync(envFile, "");
+      execFileSync("bash", ["-ec", script], {
+        cwd: dir,
+        env: { ...process.env, GITHUB_ENV: envFile },
+      });
+      assert.equal(readFileSync(envFile, "utf8").trim(), `MCPJAM_BUILD_SURFACE=${expected}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("Docker releases upload from the shared server stage without build secrets", () => {
   const build = workflow.split("\n  build:\n")[1]?.split(/\n  \S/)[0] ?? "";
-  assert.match(build, /MCPJAM_BUILD_SURFACE: docker\s/);
+  assert.match(build, /Checkout code[\s\S]+Select the release build surface[\s\S]+Build server source-map stage/);
   // The map stage and shipped image must both use the uploader's distribution.
-  assert.deepEqual(build.match(/MCPJAM_BUILD_SURFACE=.+/g), [
+  assert.deepEqual(build.match(/^ +MCPJAM_BUILD_SURFACE=.+/gm)?.map((line) => line.trim()), [
     "MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}",
     "MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}",
   ]);
