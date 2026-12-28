@@ -6,7 +6,12 @@ import {
   type HostConfigDtoWithCatalogFacts,
   type HostComparisonSubject,
 } from "@/lib/host-config-field-schema";
-import { capabilityCoverage, capabilitySlices } from "../caniuse-coverage";
+import {
+  capabilityCoverage,
+  capabilitySlices,
+  orderPublicClients,
+  publicClientIdentity,
+} from "../caniuse-coverage";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 
 const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
@@ -25,7 +30,7 @@ describe("caniuse adoption", () => {
         config.id === "preset:claude" ? NOT_SUPPORTED : undefined,
     };
     const result = capabilityCoverage(field, [subjects["preset:claude"], subjects["preset:cursor"]]);
-    expect(result.rows.map(({ status }) => status)).toEqual(["unsupported", "unknown"]);
+    expect(result.rows.map(({ status }) => status)).toEqual(["unsupported", "untested"]);
     expect(result).toMatchObject({ full: 0, published: 1, probed: 2, score: 0 });
   });
 
@@ -110,5 +115,32 @@ describe("caniuse adoption", () => {
         score: Math.round((count / probed.length) * 100),
       });
     }
+  });
+});
+
+describe("caniuse client surfaces", () => {
+  it("groups the phone apps under Mobile, after Desktop", () => {
+    const subject = (hostId: string) =>
+      ({ hostId }) as Parameters<typeof publicClientIdentity>[0];
+    expect(publicClientIdentity(subject("preset:claude-ios"))).toMatchObject({
+      surface: "Mobile",
+      family: "claude",
+    });
+    expect(publicClientIdentity(subject("preset:claude-android")).surface).toBe(
+      "Mobile",
+    );
+    expect(
+      orderPublicClients(
+        [
+          "preset:claude-code",
+          "preset:claude-ios",
+          "preset:claude-desktop",
+        ].map(subject),
+      ).map((client) => client.hostId),
+    ).toEqual([
+      "preset:claude-desktop",
+      "preset:claude-ios",
+      "preset:claude-code",
+    ]);
   });
 });

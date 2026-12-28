@@ -15,7 +15,7 @@
  *   setgid or sticky bit and no owner survives the copy.
  */
 import { randomUUID } from "node:crypto";
-import { Parser, type ReadEntry } from "tar";
+import { entries as readTarEntries } from "tar/core";
 import { shellQuote } from "../../../utils/harness/shell-quote.js";
 import type { PhaseSandbox } from "./exec.js";
 
@@ -120,71 +120,44 @@ export async function parseGradingArchive(
   }
   const entries: GradingFileEntry[] = [];
   let bytes = 0;
-  let problem: string | undefined;
-  // `zstd: false` and a ratio of 1 back the check above up: nothing is
-  // sniffed as zstd, and a decompressor that did start would be stopped as
-  // soon as it wrote more than it read.
-  const parser = new Parser({
-    strict: true,
-    zstd: false,
-    maxDecompressionRatio: 1,
-  });
-  // Stop at the first cap rather than read the rest of the archive.
-  const stop = (message: string) => {
-    problem = message;
-    parser.abort(new Error(message));
-  };
-  const done = new Promise<void>((resolve, reject) => {
-    parser.on("end", () => resolve());
-    parser.on("error", (error: Error) => reject(error));
-  });
-  parser.on("entry", (entry: ReadEntry) => {
-    const path = admittedPath(entry.path, roots);
-    const type = entry.type;
-    if (problem || !path || (type !== "File" && type !== "Directory")) {
-      entry.resume();
-      return;
-    }
-    if (entries.length >= MAX_GRADING_FILE_ENTRIES) {
-      stop(
-        `More than ${MAX_GRADING_FILE_ENTRIES.toLocaleString("en-US")} files and folders were declared for grading.`,
-      );
-      return;
-    }
-    if (type === "Directory") {
-      entries.push({ type: "directory", path });
-      entry.resume();
-      return;
-    }
-    const chunks: Buffer[] = [];
-    entry.on("data", (chunk: Buffer) => {
-      if (problem) return;
-      bytes += chunk.byteLength;
-      if (bytes > MAX_GRADING_FILES_BYTES) stop(OVER_CAP);
-      else chunks.push(chunk);
-    });
-    entry.on("end", () => {
-      if (problem) return;
+  try {
+    for await (const entry of readTarEntries(archive, {
+      strict: true,
+      maxDecompressionRatio: 1,
+    })) {
+      const path = admittedPath(entry.path, roots);
+      if (!path || (entry.type !== "File" && entry.type !== "Directory")) {
+        continue;
+      }
+      if (entries.length >= MAX_GRADING_FILE_ENTRIES) {
+        return {
+          ok: false,
+          problem: `More than ${MAX_GRADING_FILE_ENTRIES.toLocaleString("en-US")} files and folders were declared for grading.`,
+        };
+      }
+      if (entry.type === "Directory") {
+        entries.push({ type: "directory", path });
+        continue;
+      }
+      if (entry.size > MAX_GRADING_FILES_BYTES - bytes) {
+        return { ok: false, problem: OVER_CAP };
+      }
+      const data = await entry.bytes();
+      bytes += data.byteLength;
       entries.push({
         type: "file",
         path,
         executable: ((entry.mode ?? 0) & 0o111) !== 0,
-        data: new Uint8Array(Buffer.concat(chunks)),
+        data,
       });
-    });
-  });
-  try {
-    parser.end(Buffer.from(archive));
-    await done;
+    }
   } catch (error) {
-    // A cap stops the parser with an error of its own; report the cap.
-    if (problem) return { ok: false, problem };
     return {
       ok: false,
       problem: `The declared files couldn't be read: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
-  return problem ? { ok: false, problem } : { ok: true, entries, bytes };
+  return { ok: true, entries, bytes };
 }
 
 /**

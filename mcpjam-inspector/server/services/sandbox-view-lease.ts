@@ -1,3 +1,4 @@
+import { AdmissionFailure } from "./admission-failure.js";
 import { z } from "zod";
 import { checkedSandboxPolicy, sandboxDigest } from "./sandbox-view-policy.js";
 
@@ -44,12 +45,12 @@ export function validateSandboxViewLease(value: unknown): SandboxViewLease {
     sandboxDigest(lease.policy) !== lease.policyHash ||
     sandboxViewIdentity(lease) !== lease.identityHash
   )
-    throw new Error("App document lease integrity check failed");
+    throw new AdmissionFailure("invalid_lease", "App document lease integrity check failed");
   for (const origin of [lease.hostOrigin, lease.viewOrigin])
     if (
       !["http:", "https:"].includes(new URL(origin).protocol) ||
       new URL(origin).origin !== origin
     )
-      throw new Error("App document lease origin is invalid");
+      throw new AdmissionFailure("invalid_lease", "App document lease origin is invalid");
   return lease;
 }

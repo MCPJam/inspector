@@ -35,6 +35,7 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 }));
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
+import { trackIterationCalls } from "../cancelled-turn-calls";
 import type { ToolCallStep } from "@/shared/steps";
 import type {
   PromptTraceSummary,
@@ -1079,6 +1080,54 @@ describe("harness execution options reach the engine", () => {
   });
 });
 
+it("a turn that runs out of time keeps what the model said and called", async () => {
+  const onTurnFailure = vi.fn();
+  const params = baseParams({ turnTimeoutMs: 20, promptIndex: 2 });
+  params.buildSinks = () => ({
+    onTurnFailure: (failure) =>
+      onTurnFailure(failure.iterationError, [...params.acc.messageHistory]),
+  });
+  const said: ModelMessage[] = [
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Looking" },
+        { type: "tool-call", toolCallId: "1", toolName: "search", input: {} },
+      ],
+    },
+  ];
+  runAssistantTurnMock.mockImplementationOnce(async (options) => {
+    options.onToolCall?.({
+      toolCallId: "1",
+      toolName: "search",
+      input: {},
+      stepIndex: 0,
+      promptIndex: 0,
+      serverId: undefined,
+    });
+    // The engine catches the abort and returns what it had, with no trace.
+    await new Promise((done) =>
+      options.abortSignal?.addEventListener("abort", done),
+    );
+    return { messages: [...options.messages, ...said] };
+  });
+
+  const outcome = await driveHostedEvalTurn(params);
+
+  expect(outcome).toMatchObject({ kind: "failed", timeout: { clock: "turn" } });
+  const prompt = expect.objectContaining({ role: "user" });
+  expect(params.acc.messageHistory).toEqual([prompt, ...said]);
+  expect(params.acc.traceMessageHistory).toEqual([prompt, ...said]);
+  expect(params.acc.traceMessagePromptIndices?.get(said[0])).toBe(2);
+  expect(params.acc.toolsCalledByPrompt[2]).toMatchObject([
+    { toolName: "search", arguments: {} },
+  ]);
+  expect(onTurnFailure).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("budget"),
+    [prompt, ...said],
+  );
+});
+
 it("carries hosted request payloads into the authored eval turn", async () => {
   const params = baseParams({ promptIndex: 3 });
   const entry = { turnId: "engine-turn", promptIndex: 0, stepIndex: 0, payload: { system: "original", tools: {}, messages: [] } };
@@ -1676,6 +1725,58 @@ describe("a failed turn's log line captures only what the engine's reporter did 
     warn.mockRestore();
   });
 
+  it("logs a refused model with no private provider as a warning", async () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    failWith("policy_no_zdr_endpoint");
+
+    await driveHostedEvalTurn(baseParams());
+
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("engineError=policy_no_zdr_endpoint"),
+    );
+    error.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("logs a harness turn refused for no private provider as a warning", async () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    // The broker lease refusal: `runHarnessTurn` reports the backend's code
+    // only inside `infra`.
+    runAssistantTurnMock.mockImplementationOnce((async (opts: any) => {
+      opts.onEngineError?.({
+        message: "This model has no provider with zero data retention. Choose a different model.",
+        rawText: "This model has no provider with zero data retention. Choose a different model.",
+        promptIndex: 0,
+        phase: "setup",
+        infra: {
+          source: "platform_setup",
+          code: "policy_no_zdr_endpoint",
+          httpStatus: 422,
+        },
+      });
+      return {
+        messages: [{ role: "user", content: "hello" }],
+        turnTrace: { spans: [] },
+      } as never;
+    }) as never);
+
+    const outcome = await driveHostedEvalTurn(baseParams());
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      errorCode: "policy_no_zdr_endpoint",
+    });
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("engineError=policy_no_zdr_endpoint"),
+    );
+    error.mockRestore();
+    warn.mockRestore();
+  });
+
   it("logs a refusal the engine already reported as a warning (INSPECTOR-HONO-70)", async () => {
     const error = vi.spyOn(logger, "error").mockImplementation(() => {});
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
@@ -1809,4 +1910,34 @@ describe("a failed turn's log line captures only what the engine's reporter did 
     );
     error.mockRestore();
   });
+});
+
+it("keeps a cancelled turn's dispatched calls and names its open write", async () => {
+  let aborted = false;
+  runAssistantTurnMock.mockImplementationOnce(async (options) => {
+    const event = { stepIndex: 0, promptIndex: 0, serverId: "items" };
+    options.onToolCall?.({ ...event, toolCallId: "c1", toolName: "list_items", input: {} });
+    await options.onToolResult?.({ toolCallId: "c1", toolName: "list_items", output: {} } as never);
+    options.onToolCall?.({ ...event, toolCallId: "c2", toolName: "create_item", input: { name: "a" } });
+    aborted = true;
+    return completedAssistantTurnResult(options);
+  });
+  const params = baseParams({ isAborted: () => aborted });
+  params.mcpClientManager = {
+    ...params.mcpClientManager,
+    getAllToolAnnotations: () => ({}),
+  } as never;
+  const iterationCalls = trackIterationCalls(params.mcpClientManager);
+  params.acc.iterationCalls = iterationCalls;
+
+  expect(await driveHostedEvalTurn(params)).toEqual({ kind: "cancelled" });
+  expect(params.acc.toolsCalledByPrompt).toEqual([
+    [
+      { toolName: "list_items", arguments: {}, toolCallId: "c1" },
+      { toolName: "create_item", arguments: { name: "a" }, toolCallId: "c2" },
+    ],
+  ]);
+  expect(iterationCalls.uncertainWrites()).toEqual([
+    { toolName: "create_item", serverId: "items", toolCallId: "c2" },
+  ]);
 });

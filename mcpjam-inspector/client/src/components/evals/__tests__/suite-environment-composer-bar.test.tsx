@@ -56,6 +56,7 @@ const {
 // The harness × model picker locks read each host's config; these tests mock
 // convex/react without that query, so the reads answer "not known yet".
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => harnessLoader.current,
 }));

@@ -47,6 +47,7 @@ interface ElicitationDialogProps {
     parameters?: Record<string, any>,
   ) => Promise<void>;
   loading?: boolean;
+  paneLabel?: string;
   expired?: boolean;
   standardMrtr?: boolean;
   focusWorkspaceId?: string;
@@ -84,6 +85,7 @@ export function ElicitationDialog({
   focusWorkspaceId,
   canRestoreFocus,
   pluginForm,
+  paneLabel,
 }: ElicitationDialogProps) {
   const requestId = elicitationRequest?.requestId;
   const schema = elicitationRequest?.schema;
@@ -263,6 +265,7 @@ export function ElicitationDialog({
           <DialogDescription className="max-h-24 overflow-y-auto text-md font-bold [overflow-wrap:anywhere]">
             {elicitationRequest?.message}
           </DialogDescription>
+          {paneLabel && <p className="text-sm text-muted-foreground">Pane: {paneLabel}</p>}
           {expired && (
             <Alert variant="warning">
               <AlertDescription>

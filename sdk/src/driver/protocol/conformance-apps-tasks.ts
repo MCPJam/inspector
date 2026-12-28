@@ -38,6 +38,17 @@ const record = z.record(z.string(), z.unknown());
 /** The Apps suite's own options; the rest of its config is the server's. */
 export const appsOptions = {
   checkIds: z.array(z.enum(MCP_APPS_CHECK_IDS)).optional(),
+  /** Tools the operator declares safe to call. */
+  fixtures: z
+    .object({
+      toolCalls: z
+        .array(
+          z.object({ toolName: z.string(), arguments: record.optional() }).strict()
+        )
+        .optional(),
+    })
+    .strict()
+    .optional(),
 };
 
 /** A current id, or a renamed or removed one the engine maps or drops. */

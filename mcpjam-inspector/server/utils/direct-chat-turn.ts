@@ -1,4 +1,5 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import { reportToolNameRejection } from "./tool-name-rejection.js";
 import type { ToolNotification } from "../../shared/tool-notification.js";
 import { buildResolvedModelRequestPayload } from "./model-request-payload";
 import { withPageToolAttributionMetadata } from "./page-tool-call-attribution";
@@ -63,7 +64,10 @@ import {
 import { pageToolBindingOf } from "./built-in-tools/page-tools";
 import type { PersistedTurnTrace } from "./chat-ingestion";
 import { buildDirectChatTurnTrace } from "./direct-chat-turn-full-stream";
+import { turnFailure, type TurnFailure } from "../services/chat-turn/partial-turn-save.js";
+import { providerErrorType } from "../services/chat-turn/direct-partial-turn.js";
 import { logger } from "./logger";
+import { prepareCustomModel } from "./custom-model-tools.js";
 import { withoutEmptyTextBlocks } from "./empty-text-blocks";
 import { withProviderSafeToolNames, withUniqueToolCallIds, redactUnavailableToolError } from "@mcpjam/sdk";
 import {
@@ -73,6 +77,9 @@ import {
 } from "./advertised-tools";
 import type { StepCallPricer } from "./call-cost/direct-call-pricer.js";
 import type { TurnModelCall } from "./call-cost/local-usage-cost.js";
+
+/** Model steps one direct turn may take when its caller sets none. */
+export const DIRECT_TURN_MAX_STEPS = 20;
 
 /**
  * Stream parts that mean the model has produced something — the subset AI
@@ -109,6 +116,7 @@ const TTFC_CONTENT_CHUNK_TYPES: ReadonlySet<string> = new Set([
  * stay identical to chat's existing wire — this is a refactor, not a
  * behavior change.
  */
+
 
 export interface DirectChatTurnTraceTurn {
   turnId: string;
@@ -316,12 +324,19 @@ export interface DirectChatTurnEngineErrorEvent {
 function providerReadyModel(
   llmModel: LanguageModel,
   history: ModelMessage[],
-  getShown?: () => readonly string[] | undefined,
+  provider: string | undefined,
+  modelId: string,
+  getShown: () => readonly string[] | undefined,
+  onRenames: Parameters<typeof withProviderSafeToolNames>[2],
 ): LanguageModel {
-  const model = withoutEmptyTextBlocks(llmModel);
-  return typeof model === "string"
+  if (typeof llmModel === "string") return llmModel;
+  const custom = prepareCustomModel(llmModel, getShown, onRenames);
+  const model = withoutEmptyTextBlocks(custom ?? llmModel);
+  if (typeof model === "string") return model;
+  const ready = custom
     ? model
-    : withUniqueToolCallIds(withProviderSafeToolNames(model, getShown), history);
+    : withProviderSafeToolNames(model, getShown, onRenames, { provider, modelId });
+  return withUniqueToolCallIds(ready, history);
 }
 
 export interface RunDirectChatTurnOptions {
@@ -335,6 +350,7 @@ export interface RunDirectChatTurnOptions {
    * `modelId`. Optional: when omitted, llm/step spans simply lack `provider`.
    */
   provider?: string;
+  toolNameProvider?: string;
   messageHistory: ModelMessage[];
   systemPrompt: string;
   temperature?: number;
@@ -490,6 +506,10 @@ export interface RunDirectChatTurnHandle {
    * `NoOutputGeneratedError`, which names neither provider nor status.
    */
   lastStreamError: () => unknown;
+  /** When the request signal fired; a stopped turn's spans end there. */
+  stoppedAt: () => number | undefined;
+  /** When `onError` closed the turn's spans, and the provider's code. */
+  failure: () => TurnFailure | undefined;
   rejectedToolCallIds: ReadonlySet<string>;
   discoveryMetadata: ReturnType<typeof inspectorDiscoveryRunMetadata>;
 }
@@ -684,7 +704,7 @@ export function runDirectChatTurn(
   const resolvedMaxSteps =
     typeof maxSteps === "number" && Number.isFinite(maxSteps) && maxSteps > 0
       ? Math.floor(maxSteps)
-      : 20;
+      : DIRECT_TURN_MAX_STEPS;
 
   // Separate array for tracing — we must NOT mutate `messageHistory` because
   // `streamText` holds a reference and internally accumulates step responses.
@@ -707,9 +727,12 @@ export function runDirectChatTurn(
   // awaited accessors reject with the SDK's `NoOutputGeneratedError`, so
   // `onError` is the only place the provider's sentence exists.
   let streamError: unknown;
+  let stoppedAt: number | undefined;
+  let failure: TurnFailure | undefined;
   let listenerAttached = false;
   const markAborted = () => {
     aborted = true;
+    stoppedAt = Date.now();
   };
   if (abortSignal) {
     abortSignal.addEventListener("abort", markAborted, { once: true });
@@ -781,7 +804,17 @@ export function runDirectChatTurn(
   let result: ReturnType<typeof streamText>;
   try {
     result = streamText({
-    model: providerReadyModel(llmModel, messageHistory, () => discoveryStep?.shown),
+    model: providerReadyModel(
+      llmModel,
+      messageHistory,
+      options.toolNameProvider ?? provider,
+      modelId,
+      () => discoveryStep?.shown,
+      (renames) => {
+        const step = traceContext.openSteps.get(currentStepIndex);
+        if (step) step.toolRenames = renames;
+      },
+    ),
     messages: messageHistory,
     // AI SDK 7 rejects system messages in `messages` by default. A saved
     // conversation can still carry them, so accept them as the backend's
@@ -1068,9 +1101,11 @@ export function runDirectChatTurn(
         turnFinished = true;
         return;
       }
+      reportToolNameRejection(error, options.toolNameProvider ?? provider);
       streamError = error;
 
       const failAt = Date.now();
+      failure = turnFailure(failAt - traceContext.runStartedAt, providerErrorType(error));
       finalizeAiSdkTraceOnFailure(traceContext, failAt, {
         completedStepCount: currentStepIndex,
         lastStepEndedAt: traceContext.lastStepClosedEndAt,
@@ -1187,6 +1222,7 @@ export function runDirectChatTurn(
     },
   });
   } catch (error) {
+    if (!aborted && !isAbortError(error)) reportToolNameRejection(error, options.toolNameProvider ?? provider);
     cleanup();
     throw error;
   }
@@ -1201,6 +1237,8 @@ export function runDirectChatTurn(
     rejectedToolCallIds,
     discoveryMetadata: inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
     lastStreamError: () => streamError,
+    stoppedAt: () => stoppedAt,
+    failure: () => failure,
   };
 }
 

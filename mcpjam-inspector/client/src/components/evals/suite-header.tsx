@@ -1,12 +1,4 @@
 import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@mcpjam/design-system/breadcrumb";
-import {
   useState,
   useCallback,
   useEffect,
@@ -85,10 +77,8 @@ interface SuiteHeaderProps {
   selectedRunDetails: EvalSuiteRun | null;
   isEditMode: boolean;
   settingsActions?: ReactNode;
-  /** Tabbed Suite settings: the tab strip, which also adds the eyebrow and subtitle. */
+  /** Tabbed Suite settings: the tab strip rendered under the header. */
   settingsTabStrip?: ReactNode;
-  /** Untabbed Suite settings: the breadcrumb's way back to the suite. */
-  onBackToSuite?: () => void;
   onRerun: (
     suite: EvalSuite,
     opts?: {
@@ -137,6 +127,8 @@ interface SuiteHeaderProps {
   canGenerateTestCases?: boolean;
   generateTestCasesDisabledReason?: string;
   evalRunsDisabledReason?: string | null;
+  /** The reason for a replay, which leaves out what only a new run of the suite needs. */
+  evalReplayDisabledReason?: string | null;
   isGeneratingTestCases?: boolean;
   onCreateTestCase?: () => void;
   /** Per-case runs from the test cases list / sidebar; not shown in the suite header. */
@@ -178,7 +170,6 @@ export function SuiteHeader(props: SuiteHeaderProps) {
     isEditMode,
     settingsActions,
     settingsTabStrip,
-    onBackToSuite,
     onRerun,
     onReplayRun,
     onCancelRun,
@@ -206,6 +197,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
     // owns every run control, so the cloud-sandbox preflight is folded in
     // there, not here (deriving here left the per-case buttons ungated).
     evalRunsDisabledReason = null,
+    evalReplayDisabledReason,
     isGeneratingTestCases = false,
     onCreateTestCase,
     blockTestCaseRuns: _blockTestCaseRuns = false,
@@ -319,6 +311,12 @@ export function SuiteHeader(props: SuiteHeaderProps) {
   const replayableLatestRun = replayEligibility.replayableLatestRun;
   const isReplayingLatestRun =
     replayableLatestRun != null && replayingRunId === replayableLatestRun._id;
+  // A replay runs the run's frozen config, so what only a new run of the suite
+  // needs doesn't gate it. Without a replay reason it takes the shared one.
+  const latestReplayDisabledReason =
+    evalReplayDisabledReason !== undefined
+      ? evalReplayDisabledReason
+      : evalRunsDisabledReason;
 
   if (isEditMode) {
     const nameValue = settingsDraftName?.value ?? suite.name;
@@ -344,38 +342,10 @@ export function SuiteHeader(props: SuiteHeaderProps) {
     };
 
     return (
-      <div
-        className={
-          // Tabbed: left-aligned with the breadcrumb, tabs on a full-width divider.
-          settingsTabStrip
-            ? "w-full min-w-0 pt-6"
-            : "mb-1 w-full max-w-5xl px-6 pt-8 mx-auto min-w-0"
-        }
-      >
-        {!settingsTabStrip && onBackToSuite ? (
-          <Breadcrumb className="mb-1 min-w-0">
-            <BreadcrumbList className="min-w-0 flex-nowrap text-xs">
-              <BreadcrumbItem className="min-w-0">
-                <BreadcrumbLink asChild>
-                  <button
-                    type="button"
-                    className="truncate border-0 bg-transparent p-0"
-                    onClick={onBackToSuite}
-                  >
-                    {suite.name}
-                  </button>
-                </BreadcrumbLink>
-              </BreadcrumbItem>
-              <BreadcrumbSeparator />
-              <BreadcrumbItem>
-                <BreadcrumbPage>Settings</BreadcrumbPage>
-              </BreadcrumbItem>
-            </BreadcrumbList>
-          </Breadcrumb>
-        ) : null}
+      <div className="w-full min-w-0 pt-6">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0" data-setting-key="name">
-            {settingsTabStrip ? <SuiteSettingsEyebrow /> : null}
+            <SuiteSettingsEyebrow />
             {/*
             The name is the ONE setting that lives outside the sheet's
             `fieldset[disabled]`, so it needs its own lock. It became reachable
@@ -416,7 +386,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
             {nameError ? (
               <p className="mt-1 text-xs text-destructive">{nameError}</p>
             ) : null}
-            {settingsTabStrip ? <SuiteSettingsSubtitle /> : null}
+            <SuiteSettingsSubtitle />
           </div>
           {settingsActions}
         </div>
@@ -452,6 +422,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
               hasServersConfigured={hasServersConfigured}
               missingServers={missingServers}
               runsDisabledReason={evalRunsDisabledReason}
+              replayDisabledReason={evalReplayDisabledReason}
               showCloseButton
               onBackToOverview={() => onViewModeChange("overview")}
             />
@@ -524,6 +495,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
                 hasServersConfigured={hasServersConfigured}
                 missingServers={missingServers}
                 runsDisabledReason={evalRunsDisabledReason}
+                replayDisabledReason={evalReplayDisabledReason}
                 showCloseButton
                 onBackToOverview={() => onViewModeChange("overview")}
               />
@@ -828,7 +800,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           sideOffset={6}
           className="px-2 py-1 text-[11px]"
         >
-          Suite settings — where it runs, validators, judges
+          Suite settings: run targets, validators, and judges
         </TooltipContent>
       </Tooltip>
     ) : null;
@@ -975,7 +947,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
                   replayableLatestRun
                     ? isReplayingLatestRun ||
                       !onReplayRun ||
-                      Boolean(evalRunsDisabledReason)
+                      Boolean(latestReplayDisabledReason)
                     : !canTriggerLiveRun ||
                       isRerunning ||
                       Boolean(evalRunsDisabledReason)
@@ -1001,8 +973,8 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           </TooltipTrigger>
           <TooltipContent>
             {replayableLatestRun
-              ? evalRunsDisabledReason
-                ? evalRunsDisabledReason
+              ? latestReplayDisabledReason
+                ? latestReplayDisabledReason
                 : "Replay the latest CI run"
               : evalRunsDisabledReason
                 ? evalRunsDisabledReason

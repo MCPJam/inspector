@@ -16,7 +16,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { MockLanguageModelV3 } from "ai/test";
+import {
+  scriptedLanguageModel,
+  type ScriptedGeneration,
+} from "./support/scripted-language-model.js";
 import type { SuiteFileAuthRequired, SuiteFileRunResult } from "@mcpjam/sdk";
 import { main } from "../src/index.js";
 import { localSignInHints } from "../src/commands/test.js";
@@ -120,8 +123,7 @@ test("no challenge, no hint", () => {
 let callCounter = 0;
 /** Call list_orders once, then answer with whatever the tool said. */
 function scripted() {
-  return new MockLanguageModelV3({
-    doGenerate: async (options) => {
+  return scriptedLanguageModel((options): ScriptedGeneration => {
       const prompt = options.prompt as unknown as Array<{ role: string }>;
       const afterTool = prompt.some((message) => message.role === "tool");
       const usage = {
@@ -154,7 +156,6 @@ function scripted() {
         usage,
         warnings: [],
       };
-    },
   });
 }
 

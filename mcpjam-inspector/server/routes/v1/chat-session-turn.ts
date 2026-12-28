@@ -1,5 +1,6 @@
 import { approvalMessages, durableApprovalProxyError, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
 import { apiTurnFormOptions, readApiTurnInput, registerApiTurnInputs, type ApiInputResume } from "./chat-turn-inputs.js";
+import { webmcpPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
@@ -107,7 +108,11 @@ import { skippedServerDetails } from "../../utils/server-refusal.js";
 import {
   chatSendIdempotencyKey,
   markChatSendCompleted,
+  markChatSendRejected,
+  markChatSendSchemaRejected,
+  markThrownChatSendRejection,
   recordChatSendIntent,
+  recordUnreadableChatSend,
 } from "../../utils/chat-send-telemetry.js";
 import { emitPluginServersUnavailable } from "../../utils/plugin-server-isolation.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -130,6 +135,7 @@ import { isBedrockModelId, type ModelProvider } from "@/shared/types";
 import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import {
+  aiRefusalRouteError,
   asAiRefusalRouteError,
   asHarnessAiRefusalRouteError,
 } from "../../utils/ai-refusal-route-error.js";
@@ -160,6 +166,11 @@ import { logger } from "../../utils/logger.js";
 import { markRuntimeSecretsDelivered } from "../../utils/harness/runtime-secrets.js";
 import { resolveBrowserSecrets } from "../../utils/secrets/browser-secrets.js";
 import { environmentTurnSkills } from "../../services/environments/live-turn-skills.js";
+import {
+  admitPresentedTools,
+  noScreenPresentation,
+  presentsClient,
+} from "../../services/no-screen-presentation.js";
 import type { BoxSkillsResult } from "../../utils/harness/box-skills-writer.js";
 import {
   reportBoxSkillsDelivered,
@@ -830,7 +841,12 @@ function capToolCalls(tools: ToolSet, maxToolCalls: number): ToolSet {
 // ── The route ───────────────────────────────────────────────────────────────
 
 export function registerChatSessionTurnRoute(router: Hono): void {
-  router.post("/chat-sessions/messages", (c) => handleTurn(c));
+  router.post("/chat-sessions/messages", (c) =>
+    handleTurn(c).catch((error: unknown) => {
+      markThrownChatSendRejection(c, error);
+      throw error;
+    }),
+  );
   registerApiApprovals(router, handleTurn);
   registerApiTurnInputs(router, (c, resume) => handleTurn(c, undefined, resume));
 }
@@ -852,11 +868,24 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     );
   }
 
-  const input: unknown = savedTurn
-    ? JSON.parse(savedTurn.resumeRequestJson)
-    : await readJsonObjectBody(c);
+  let input: unknown;
+  if (savedTurn) input = JSON.parse(savedTurn.resumeRequestJson);
+  else {
+    try {
+      input = await readJsonObjectBody(c);
+    } catch (error) {
+      recordUnreadableChatSend(c);
+      throw error;
+    }
+  }
   recordChatSendIntent(c, input);
-  const body = parseWithSchema(turnSchema, input);
+  let body: TurnBody;
+  try {
+    body = parseWithSchema(turnSchema, input);
+  } catch (error) {
+    markChatSendSchemaRejected(c, turnSchema, input);
+    throw error;
+  }
   const interactive = body.interactionMode === "durable";
   if (interactive && (!body.hostId || body.browser || body.environmentId || c.get("authMethod") !== "workos_api_key"))
     return v1Error(c, "FEATURE_NOT_SUPPORTED", "Durable tool approvals require a saved hosted client and its project API key.");
@@ -865,6 +894,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     !body.sessionId && !body.environmentId &&
     body.serverIds === undefined && !body.hostId
   ) {
+    markChatSendRejected(c, "first_turn_target_required");
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -907,6 +937,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     const configuring = existing.apiConfigState === "unconfigured";
     const sent = CONFIG_FIELDS.filter((field) => body[field] !== undefined);
     if (sent.length > 0 && !configuring && !savedTurn) {
+      markChatSendRejected(c, "config_on_continuation");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1000,6 +1031,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // rule — and a session that reaches this guard therefore either pins a
     // target the caller chose deliberately, or pins nothing and is refused here.
     if (!pins.environmentId && !pins.serverIds && !body.hostId) {
+      markChatSendRejected(c, "host_target_required");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1015,6 +1047,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     }
   } else {
     if (!body.projectId) {
+      markChatSendRejected(c, "project_required");
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1250,6 +1283,14 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     }
 
     // --- Target + model ---------------------------------------------------
+    // Read once per turn, beside the target: the API keeps no session state
+    // where the flag could be kept (HARN-266).
+    const presenting = startEarly(() =>
+      presentsClient("api", authHeader, {
+        chatSessionId: runtimeChatSessionId,
+        turnId: leaseTurnId,
+      }),
+    );
     const target = await resolveChatSessionEnvironment(
       client,
       projectId,
@@ -1264,6 +1305,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       // than running on to its own timeout after the caller has gone.
       { authHeader, signal: abortController.signal, capabilities },
     );
+    // A bare server list carries no client, so it keeps the SDK's defaults.
+    const presentation = (await takeEarly(presenting))
+      ? noScreenPresentation("api", target.host?.runtimeConfig)
+      : undefined;
     // A host-only turn deliberately pins NOTHING here. Pinning the resolved
     // server set would look like a convenience and behave like a trap twice
     // over: a bare continuation would then have a target, run the emulated
@@ -1293,6 +1338,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
       allowed,
     );
     if (selected.length === 0 && pins.serverIds?.length !== 0) {
+      markChatSendRejected(c, "no_servers_selected");
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
@@ -1312,6 +1358,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         target.resolvedEnvironment?.host.runtimeConfig.modelId ??
         target.host?.runtimeConfig.modelId;
       if (typeof fallback !== "string" || !fallback.trim()) {
+        markChatSendRejected(c, "model_required");
         throw new WebRouteError(
           400,
           ErrorCode.VALIDATION_ERROR,
@@ -1495,6 +1542,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         chatSessionId: runtimeChatSessionId,
       });
       const context: BuiltInToolContext = {
+        ...(webmcpPolicyFromMcpProfile(target.host?.runtimeConfig?.mcpProfile)
+          ? {}
+          : { browserWebmcp: false }),
         // The harness box is acquired after the browser attaches, so its apps
         // are resolved when the agent first opens a localhost page.
         ...(engine.kind === "harness"
@@ -1549,9 +1599,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
             }
           : {}),
       };
-      const eligible = resolveHostTools(
-        { builtInToolIds: ["browser"] },
-        context,
+      const eligible = admitPresentedTools(
+        presentation,
+        resolveHostTools({ builtInToolIds: ["browser"] }, context),
       );
       if (eligible && Object.keys(eligible).length) {
         browser = await openConversationBrowser({
@@ -1579,9 +1629,12 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           logScope: "v1-session-browser",
         }));
         const browserTools =
-          resolveHostTools(
-            { builtInToolIds: ["browser"] },
-            { ...context, browserSessionHandle: browserHandle },
+          admitPresentedTools(
+            presentation,
+            resolveHostTools(
+              { builtInToolIds: ["browser"] },
+              { ...context, browserSessionHandle: browserHandle },
+            ),
           ) ?? {};
         builtInTools = wrapBrowserToolsForEvidence(browserTools, {
           turnId: leaseTurnId,
@@ -1672,6 +1725,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
               serverNames: connectableSelection.map((entry) => entry.name ?? entry.id),
             }
           : {}),
+        clientCapabilities: presentation?.clientCapabilities,
       },
       connectionSchema,
       {
@@ -1689,7 +1743,8 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         // verified read path in `server-skills.ts`. Without the declaration
         // the extension can never be active: the model is handed none of a
         // server's skills, so a server that serves skills is
-        // indistinguishable from one that does not.
+        // indistinguishable from one that does not. A presented client's own
+        // set replaces these defaults, as it does on every surface.
         advertiseSkillsExtension: true,
       },
     );
@@ -1794,6 +1849,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // A harness would merge two of a server's tool names, so its calls could
     // not be attributed. Web chat refuses the same turn the same way.
     if (prepared instanceof HarnessToolNameCollisionError) {
+      markChatSendRejected(c, "tool_name_collision");
       return v1Error(c, "VALIDATION_ERROR", prepared.message);
     }
     toolListing.end();
@@ -1906,6 +1962,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
           message: string;
           code?: string;
           httpStatus?: number;
+          isRetryable?: boolean;
+          retryAfterMs?: number;
+          refusal?: Record<string, unknown>;
           infra?: InfraFailureEvidence;
         }
       | undefined;
@@ -2072,6 +2131,9 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         message: string;
         code?: string;
         httpStatus?: number;
+        isRetryable?: boolean;
+        retryAfterMs?: number;
+        refusal?: Record<string, unknown>;
         infra?: InfraFailureEvidence;
       }) => {
         lastEngineError = event;
@@ -2236,15 +2298,44 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
     // trap is the same: a spend-precheck denial returns 200 with a JSON body,
     // so `onEngineError` fires while `turnTrace` is still populated. Checking
     // only for a missing trace would answer a silent empty-reply 200.
-    const rateLimitCodes = new Set(["user_rate_limit", "org_rate_limit"]);
+    const rateLimitCodes = new Set([
+      "user_rate_limit",
+      "org_rate_limit",
+      "mcpjam_rate_limit",
+      "spending_reservation_busy",
+      "spend_budget_reached",
+      "wallet_locked",
+      "auto_topup_declined",
+      "platform_free_budget_exhausted",
+    ]);
     if (!result.turnTrace || lastEngineError) {
       const message =
         lastEngineError?.message ??
         "The turn failed: the engine returned no trace.";
+      const effectiveCode =
+        lastEngineError?.code ?? lastEngineError?.infra?.code;
+      const infraIsNonRetryableSetup =
+        lastEngineError?.infra?.source === "platform_setup" &&
+        lastEngineError.infra.code !== "harness_broker_unavailable" &&
+        (lastEngineError.infra.code === undefined ||
+          !rateLimitCodes.has(lastEngineError.infra.code));
+      const effectiveStatus =
+        lastEngineError?.httpStatus ??
+        (infraIsNonRetryableSetup
+          ? undefined
+          : lastEngineError?.infra?.httpStatus);
+      const isGatewayCapacity =
+        (effectiveStatus === 502 || effectiveStatus === 504) &&
+        (lastEngineError?.refusal?.category === "platform_capacity" ||
+          (effectiveCode === "provider_error" &&
+            (lastEngineError?.isRetryable === true ||
+              (typeof lastEngineError?.retryAfterMs === "number" &&
+                lastEngineError.retryAfterMs > 0))));
       const rateLimited =
-        lastEngineError?.httpStatus === 429 ||
-        (lastEngineError?.code !== undefined &&
-          rateLimitCodes.has(lastEngineError.code)) ||
+        effectiveStatus === 429 ||
+        effectiveStatus === 503 ||
+        isGatewayCapacity ||
+        (effectiveCode !== undefined && rateLimitCodes.has(effectiveCode)) ||
         runtime.classifyFailure(message) === "rate_limited";
       captureTurnEvent(c, {
         startedAt,
@@ -2259,6 +2350,15 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         c.get("mcpjamOrganizationId"),
       );
       if (trialRefusal) return v1Error(c, "FORBIDDEN", message, trialRefusal);
+      // A later model step can also be refused after earlier tools ran.
+      // Preserve the turn lease when surfacing the stream's refusal.
+      if (
+        lastEngineError?.infra?.source === "backend_model" &&
+        lastEngineError.httpStatus === 400 &&
+        lastEngineError.code === "capability_missing"
+      ) {
+        throw aiRefusalRouteError(lastEngineError.code, message);
+      }
       const refusal = asHarnessAiRefusalRouteError(
         message,
         lastEngineError?.infra,
@@ -2269,15 +2369,32 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume, resume
         if (!executionOwnerToken) modelCallStarted = false;
         throw refusal;
       }
+      const retryAfterHeaders =
+        typeof lastEngineError?.retryAfterMs === "number" &&
+        lastEngineError.retryAfterMs > 0
+          ? {
+              "Retry-After": String(
+                Math.max(1, Math.ceil(lastEngineError.retryAfterMs / 1000)),
+              ),
+            }
+          : undefined;
       return v1Error(
         c,
         rateLimited ? "RATE_LIMITED" : "INTERNAL_ERROR",
         message,
         {
           reason: rateLimited
-            ? (lastEngineError?.code ?? "ORG_RATE_LIMIT")
+            ? (effectiveCode ?? "ORG_RATE_LIMIT")
             : "TURN_FAILED",
+          ...(lastEngineError?.refusal
+            ? { refusal: lastEngineError.refusal }
+            : {}),
+          ...(typeof lastEngineError?.retryAfterMs === "number" &&
+          lastEngineError.retryAfterMs > 0
+            ? { retryAfterMs: lastEngineError.retryAfterMs }
+            : {}),
         },
+        retryAfterHeaders,
       );
     }
 
@@ -2617,6 +2734,7 @@ const connectionSchema = z.object({
   projectId: z.string().min(1),
   serverIds: z.array(z.string().min(1)),
   serverNames: z.array(z.string()).optional(),
+  clientCapabilities: z.record(z.string(), z.unknown()).optional(),
 });
 
 /** Flatten this turn's assistant output to text. */

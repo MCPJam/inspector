@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { SubscriptionFilterShape } from "@mcpjam/sdk";
 import subscriptions, {
+  getOrCreateEntry,
   resetSubscriptionRegistry,
+  subscribeToManager,
 } from "../subscriptions.js";
 import type {
   SubscriptionBridgeEvent,
@@ -124,6 +126,67 @@ function appFor(
   app.route("/api/mcp/subscriptions", subscriptions);
   return { app, manager };
 }
+
+describe("manager subscription registry", () => {
+  it("owns callbacks independently and includes every server on the manager", async () => {
+    const a = appFor(legacyClient().client).manager;
+    const b = appFor(legacyClient().client).manager;
+    const sendA = vi.fn();
+    const sendB = vi.fn();
+    const disposeA = subscribeToManager(a, sendA, vi.fn());
+    const disposeB = subscribeToManager(b, sendB, vi.fn());
+
+    for (const serverId of ["one", "two"]) {
+      await getOrCreateEntry(a, serverId)!.coordinator.setDesiredInterests({
+        resourceUris: ["file:///example"],
+      });
+      expect(sendA).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "subscription_stream", serverId }),
+      );
+    }
+    expect(sendB).not.toHaveBeenCalled();
+
+    disposeA();
+    sendA.mockClear();
+    await getOrCreateEntry(a, "one")!.coordinator.cancel();
+    expect(sendA).not.toHaveBeenCalled();
+    await getOrCreateEntry(b, "one")!.coordinator.setDesiredInterests({
+      resourceUris: ["file:///example"],
+    });
+    expect(sendB).toHaveBeenCalled();
+    disposeB();
+  });
+
+  it.each(["succeeds", "throws"])(
+    "keeps delivering when send fails and close %s",
+    async (outcome) => {
+      const { manager } = appFor(legacyClient().client);
+      const close = vi.fn(() => {
+        if (outcome === "throws") throw new Error("already closed");
+      });
+      const dispose = subscribeToManager(
+        manager,
+        () => {
+          throw new Error("closed");
+        },
+        close,
+      );
+      const send = vi.fn();
+      const stop = subscribeToManager(manager, send, vi.fn());
+      const { coordinator } = getOrCreateEntry(manager, "one")!;
+      await coordinator.setDesiredInterests({
+        resourceUris: ["file:///example"],
+      });
+      expect(send).toHaveBeenCalled();
+      send.mockClear();
+      await coordinator.cancel();
+      dispose();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalled();
+      stop();
+    },
+  );
+});
 
 async function postDesired(
   app: Hono,

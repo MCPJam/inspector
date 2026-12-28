@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { claudeNativeMcpContentResult } from "../tool-result-output.js";
+import { refusedCallResult } from "@/shared/tool-approval";
+import {
+  claudeNativeMcpContentResult,
+  toToolResultOutput,
+} from "../tool-result-output.js";
 
 describe("Claude Code native MCP output", () => {
   it("restores the MCP result envelope around vendor content blocks", () => {
@@ -18,5 +22,14 @@ describe("Claude Code native MCP output", () => {
       isError: true,
     })).toBeUndefined();
     expect(claudeNativeMcpContentResult([{ type: "unknown" }])).toBeUndefined();
+  });
+});
+
+describe("a call MCPJam refused because no one could approve it", () => {
+  it("records the refusal's words, not the result envelope", () => {
+    expect(toToolResultOutput(refusedCallResult(), true)).toEqual({
+      type: "error-text",
+      value: expect.stringContaining("no one was present to approve it"),
+    });
   });
 });

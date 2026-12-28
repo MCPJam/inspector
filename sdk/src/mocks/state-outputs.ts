@@ -125,7 +125,7 @@ export function checkStateOutputs(
     if (!outputSchema) continue;
     const seed = definition.seed?.[state.collection] ?? {};
     for (const { label, outcome } of seededOutcomes(state, seed)) {
-      const shaped = shapeResult(name, state, outcome, {});
+      const shaped = shapeResult(name, state, outcome, { input: {} });
       if (!shaped.ok) continue;
       const verdict = checkStructuredOutput(outputSchema, {
         structuredContent: shaped.value,

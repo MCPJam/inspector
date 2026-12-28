@@ -1,3 +1,4 @@
+import { JsonEditor } from "@/components/ui/json-editor";
 import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import {
   useCallback,
@@ -29,11 +30,13 @@ export function ServerSettingsPanel({
   scope,
   serverId,
   serverName,
+  reopenKey,
   launchProfile,
 }: {
   scope: ThreadAppScope;
   serverId: string;
   serverName: string;
+  reopenKey?: string;
   launchProfile?: ExtensionLaunchProfile;
 }) {
   const host = useWidgetHost();
@@ -130,8 +133,9 @@ export function ServerSettingsPanel({
         projectId={panelScope.projectId}
         workspaceId={panelScope.pluginWorkspace.workspaceId}
         retainWhileLoading
+        hostProfile={launchProfile}
       />
-      <HostedMrtrHost />
+      <HostedMrtrHost hostProfile={launchProfile} />
       <div
         hidden={forms.length > 0 && (!!dialog || !appActive)}
         className={appActive ? "min-h-0 flex-1" : undefined}
@@ -145,9 +149,9 @@ export function ServerSettingsPanel({
           >
             <p className="text-sm font-medium">Allow {request.value.name}?</p>
             <p className="text-sm text-muted-foreground">{serverName}</p>
-            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-xs">
-              {JSON.stringify(request.value.params ?? {}, null, 2)}
-            </pre>
+            <div className="max-h-48 overflow-auto rounded-md bg-muted text-xs">
+              <JsonEditor viewOnly value={request.value.params ?? {}} height="auto" showLineNumbers={false} />
+            </div>
             <div className="flex gap-2">
               <Button
                 type="button"
@@ -165,6 +169,7 @@ export function ServerSettingsPanel({
         <ServerSettingsView
           onAppActiveChange={setAppActive}
           scope={panelScope}
+          reopenKey={reopenKey}
           serverId={serverId}
           serverName={serverName}
           approve={approve}

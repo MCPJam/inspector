@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import { cn } from "@mcpjam/design-system/cn";
 import { ActiveMcpProfileProvider } from "@/contexts/active-mcp-profile-context";
-import { ActiveHostCapsResolverScope } from "@/contexts/active-host-client-capabilities-context";
+import {
+  ActiveHostCapsResolverScope,
+  type CapsResolverServers,
+} from "@/contexts/active-host-client-capabilities-context";
 import { ScenarioHostCapabilitiesOverrideProvider } from "@/contexts/scenario-client-capabilities-override-context";
 import {
   ScenarioChatUiOverrideProvider,
@@ -18,6 +21,7 @@ import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 export function HostStyledShell({
   hostSnapshot,
   activeHost,
+  servers,
   themeMode,
   webClientApps,
   className,
@@ -27,6 +31,8 @@ export function HostStyledShell({
   hostSnapshot: HostSnapshot | null;
   /** null seeds capabilities from the host style, matching Playground. */
   activeHost: HostConfigDtoV2 | null;
+  /** Saved servers whose own capabilities beat the host's; null for none. */
+  servers: CapsResolverServers | null;
   themeMode?: HostThemeMode | null;
   /** Render a web client's MCP Apps (the Playground only). */
   webClientApps?: boolean;
@@ -34,6 +40,7 @@ export function HostStyledShell({
   children: ReactNode;
 }) {
   const preferenceTheme = usePreferencesStore((state) => state.themeMode);
+  const themePreset = usePreferencesStore((state) => state.themePreset);
   const effectiveTheme = themeMode ?? preferenceTheme;
   const hostStyle = hostSnapshot?.hostStyle ?? DEFAULT_HOST_STYLE.id;
 
@@ -42,6 +49,7 @@ export function HostStyledShell({
       <ActiveHostCapsResolverScope
         activeHost={activeHost}
         hostStyle={hostStyle}
+        servers={servers}
         webClientApps={webClientApps}
       >
         <ScenarioHostStyleProvider value={hostStyle}>
@@ -61,6 +69,7 @@ export function HostStyledShell({
                     className,
                   )}
                   data-host-style={hostStyle}
+                  data-theme-preset={themePreset}
                   // Match the existing Playground shell's background resolution.
                   style={getScenarioShellStyle(hostStyle, effectiveTheme)}
                 >

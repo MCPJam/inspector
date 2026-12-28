@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from "vitest";
 const fetcher = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/session-token", () => ({ authFetch: fetcher }));
 import { createThreadAppApi, type ThreadAppHandle } from "../thread-app-api";
+import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+// The surface's requests, as the page's services supply them.
+const requests = { authFetch: fetcher, driveOwnedPluginMrtr };
 const scope = {
   projectId: "p",
   hostId: "h",
@@ -29,7 +32,7 @@ it("blocks only new invocations while the existing operation finishes normally",
           finish = resolve;
         }),
   );
-  const api = createThreadAppApi(scope, "", () => allowed);
+  const api = createThreadAppApi(requests, scope, "", () => allowed);
   const pending = api.invoke(handle, new AbortController().signal, vi.fn(), {
     name: "review",
     arguments: {},

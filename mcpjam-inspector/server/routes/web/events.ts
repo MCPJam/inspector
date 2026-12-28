@@ -27,13 +27,11 @@ import { makeFunctionReference } from "convex/server";
 import { z } from "zod";
 import type {
   EventsAccess,
-  EventsListResponse,
   EventsPollResponse,
   EventsSlotStateResponse,
-  EventsSupportView,
   EventsViewerTokenResponse,
 } from "@/shared/events-api";
-import type { MCPClientManager } from "@mcpjam/sdk";
+import { readEventCatalog } from "./event-catalog.js";
 import { InboxBackpressureError } from "@mcpjam/sdk/events";
 import {
   createManualHostedConnection,
@@ -290,33 +288,6 @@ async function viewerUserId(c: Context): Promise<string> {
   );
 }
 
-function supportView(
-  manager: MCPClientManager,
-  serverId: string,
-): {
-  support: EventsSupportView;
-  rawCapabilities?: Record<string, unknown>;
-  protocolVersion?: string;
-} {
-  const support = manager.getEventsSupport(serverId);
-  const captured = manager.getCapturedEventsCapability(serverId);
-  const protocolVersion = manager.getNegotiatedProtocolVersion?.(serverId) ?? captured?.protocolVersion;
-  return {
-    support: {
-      handshakeObserved: support.handshakeObserved,
-      declared: support.declared,
-      ...(support.beta ? { beta: true } : {}),
-      listChanged: support.listChanged,
-      ...(support.capability ? { capability: support.capability } : {}),
-      ...(support.source ? { source: support.source } : {}),
-    },
-    ...(captured?.rawCapabilities
-      ? { rawCapabilities: captured.rawCapabilities }
-      : {}),
-    ...(protocolVersion ? { protocolVersion } : {}),
-  };
-}
-
 /** The inbox's 503 → our 503 with its `Retry-After`. */
 async function withInboxBackpressure<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -407,26 +378,7 @@ events.post("/catalog-changes", async (c) => {
 events.post("/list", async (c) =>
   withEphemeralConnection(c, eventsListSchema, async (manager, body) =>
     mapEventsErrors("events/list", async () => {
-      const support = await manager.ensureEventsSupport(body.serverId);
-      if (!support.declared) {
-        // Nothing is sent to a server that did not declare events; the tab
-        // still shows what the handshake DID carry.
-        const undeclared: EventsListResponse = {
-          events: [],
-          ...supportView(manager, body.serverId),
-        };
-        return undeclared;
-      }
-      const result = await manager.listServerEvents(
-        body.serverId,
-        body.cursor ? { cursor: body.cursor } : undefined,
-      );
-      const response: EventsListResponse = {
-        events: result.events as EventsListResponse["events"],
-        ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
-        ...supportView(manager, body.serverId),
-      };
-      return response;
+      return readEventCatalog(manager, body.serverId, body.cursor);
     }),
     { observeFeatures: true },
   ),

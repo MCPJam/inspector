@@ -3,6 +3,7 @@
  * and the not-yet-run catalog preview.
  */
 
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useState, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -283,13 +284,13 @@ export function NeedsInputTag({
   );
 }
 
-export function NotRunTag() {
+export function NotRunTag({ label = "Not run" }: { label?: string } = {}) {
   return (
     <span
       title="This check needs a setup change before it can run."
       className="shrink-0 rounded-sm border border-border/60 px-1 py-px text-xs leading-none text-muted-foreground"
     >
-      Not run
+      {label}
     </span>
   );
 }
@@ -318,6 +319,8 @@ export function CheckRow({
   const sourceVersion = useConformanceSourceVersion();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const missingInput = isMissingInputCheck(check);
+  const eventGap = missingInput && check.id.startsWith("events-");
+  const needsEvent = eventGap && (check.details as {missingInput?:string})?.missingInput === "eventsEvent";
   const detailEntries = Object.entries(check.details ?? {}).filter(
     ([key]) => key !== "missingInput" && key !== "missingInputMessage",
   );
@@ -338,7 +341,9 @@ export function CheckRow({
             muted={pending}
           />
         </span>
-        {missingInput ? <NotRunTag /> : pending ? <UnscoredTag /> : null}
+        {missingInput ? (
+          <NotRunTag label={needsEvent ? "Needs input" : eventGap ? "Needs setup" : undefined} />
+        ) : pending ? <UnscoredTag /> : null}
         {isTimedOutCheck(check) ? <TimedOutTag /> : null}
         <span
           className={cn(
@@ -364,7 +369,7 @@ export function CheckRow({
       <Collapse open={expanded}>
         <div className="space-y-2 pb-2 pl-14 pr-1">
           <div className="text-sm text-muted-foreground whitespace-pre-wrap break-words">
-            {check.description}
+            {eventGap && !check.error ? missingInputMessage(check) : check.description}
           </div>
           {check.error && (
             <ResultMessage
@@ -407,7 +412,7 @@ export function CheckRow({
                           {formatDetailLabel(key)}:
                         </span>{" "}
                         <span className="text-muted-foreground whitespace-pre-wrap break-words">
-                          {formatDetailValue(value)}
+                          <JsonText text={formatDetailValue(value)} />
                         </span>
                       </div>
                     ))}
@@ -579,8 +584,10 @@ export function CatalogRow({
 }: {
   entry: CatalogEntry;
   /**
-   * Shown under the row, e.g. the tool a picked check will call. As a
-   * function it gets whether the row is open, so an off check can show its
+   * Shown under the row while it is open, e.g. the tool the check will call.
+   * Every row starts closed, so a long list of checks stays short; a closed
+   * row keeps its field mounted, so a draft and its validity survive. As a
+   * function it gets whether the row is open, so an off check can render its
    * field only then.
    */
   children?: ReactNode | ((opened: boolean) => ReactNode);
@@ -606,9 +613,11 @@ export function CatalogRow({
     entry.id,
     useConformanceSourceVersion(),
   );
-  const expandable = Boolean(entry.description);
   const selectable = selected !== undefined;
   const extra = typeof children === "function" ? children(expanded) : children;
+  // A row with a field opens even without a description, or the field could
+  // never be reached.
+  const expandable = Boolean(entry.description) || Boolean(extra);
   const title = (
     <button
       type="button"
@@ -681,7 +690,11 @@ export function CatalogRow({
           ) : null}
         </div>
       </Collapse>
-      {extra ? <div className="pr-1 pb-2 pl-8">{extra}</div> : null}
+      {extra ? (
+        <Collapse open={expanded}>
+          <div className="pr-1 pb-2 pl-8">{extra}</div>
+        </Collapse>
+      ) : null}
     </div>
   );
 }

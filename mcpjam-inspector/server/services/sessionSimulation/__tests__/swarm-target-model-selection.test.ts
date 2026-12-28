@@ -9,16 +9,16 @@ import {
 const none = { provider: "none", model: "none" } as const;
 
 describe("swarmTargetModelDefinition", () => {
-  it("legacy snapshot (no selection) keeps the pinned hosted flag and id lookup", () => {
-    const definition = swarmTargetModelDefinition({
+  it("legacy snapshot (no selection) keeps the pinned hosted flag and id lookup", async () => {
+    const definition = await swarmTargetModelDefinition({
       modelId: "anthropic/claude-haiku-4.5",
     });
     expect(definition.id).toBe("anthropic/claude-haiku-4.5");
     expect(definition.hosted).toBeUndefined();
   });
 
-  it("an explicit org selection is never hosted, even for a hosted catalog id", () => {
-    const definition = swarmTargetModelDefinition({
+  it("an explicit org selection is never hosted, even for a hosted catalog id", async () => {
+    const definition = await swarmTargetModelDefinition({
       modelId: "anthropic/claude-haiku-4.5",
       hosted: true,
       resolvedSelection: {
@@ -31,8 +31,8 @@ describe("swarmTargetModelDefinition", () => {
     expect(definition.hosted).toBe(false);
   });
 
-  it("a STORED legacy selection is never hosted (own key only), even with a hosted snapshot flag", () => {
-    const definition = swarmTargetModelDefinition({
+  it("a STORED legacy selection is never hosted (own key only), even with a hosted snapshot flag", async () => {
+    const definition = await swarmTargetModelDefinition({
       modelId: "anthropic/claude-haiku-4.5",
       hosted: true,
       resolvedSelection: {
@@ -54,32 +54,36 @@ describe("swarmTargetModelDefinition", () => {
     ).toBeUndefined();
   });
 
-  it("a legacy selection for another model leaves the pinned routing alone", () => {
+  it("a legacy selection for another model leaves the pinned routing alone", async () => {
     expect(
-      swarmTargetModelDefinition({
-        modelId: "anthropic/claude-haiku-4.5",
-        hosted: true,
-        resolvedSelection: { source: "legacy", modelId: "llama3" },
-      }).hosted,
-    ).toBe(true);
-  });
-
-  it("a hosted selection is marked hosted", () => {
-    expect(
-      swarmTargetModelDefinition({
-        modelId: "anthropic/claude-haiku-4.5",
-        resolvedSelection: {
+      (
+        await swarmTargetModelDefinition({
           modelId: "anthropic/claude-haiku-4.5",
-          source: "hosted",
-          fallback: none,
-        },
-      }).hosted,
+          hosted: true,
+          resolvedSelection: { source: "legacy", modelId: "llama3" },
+        })
+      ).hosted,
     ).toBe(true);
   });
 
-  it("a local selection runs its native id on its own provider", () => {
+  it("a hosted selection is marked hosted", async () => {
     expect(
-      swarmTargetModelDefinition({
+      (
+        await swarmTargetModelDefinition({
+          modelId: "anthropic/claude-haiku-4.5",
+          resolvedSelection: {
+            modelId: "anthropic/claude-haiku-4.5",
+            source: "hosted",
+            fallback: none,
+          },
+        })
+      ).hosted,
+    ).toBe(true);
+  });
+
+  it("a local selection runs its native id on its own provider", async () => {
+    expect(
+      await swarmTargetModelDefinition({
         modelId: "openai/gpt-4o",
         resolvedSelection: {
           modelId: "openai/gpt-4o",
@@ -92,28 +96,32 @@ describe("swarmTargetModelDefinition", () => {
     ).toMatchObject({ id: "gpt-4o", provider: "openai", hosted: false });
   });
 
-  it("a selection that disagrees with the pinned id, or is invalid, reads as legacy", () => {
+  it("a selection that disagrees with the pinned id, or is invalid, reads as legacy", async () => {
     expect(
-      swarmTargetModelDefinition({
-        modelId: "anthropic/claude-haiku-4.5",
-        hosted: true,
-        resolvedSelection: {
-          modelId: "openai/gpt-4o",
-          source: "org",
-          connectionRef: { kind: "orgProvider", id: "orgprov_1" },
-          fallback: none,
-        },
-      }).hosted,
+      (
+        await swarmTargetModelDefinition({
+          modelId: "anthropic/claude-haiku-4.5",
+          hosted: true,
+          resolvedSelection: {
+            modelId: "openai/gpt-4o",
+            source: "org",
+            connectionRef: { kind: "orgProvider", id: "orgprov_1" },
+            fallback: none,
+          },
+        })
+      ).hosted,
     ).toBe(true);
     expect(
-      swarmTargetModelDefinition({
-        modelId: "anthropic/claude-haiku-4.5",
-        hosted: true,
-        resolvedSelection: {
+      (
+        await swarmTargetModelDefinition({
           modelId: "anthropic/claude-haiku-4.5",
-          apiKey: "x",
-        },
-      }).hosted,
+          hosted: true,
+          resolvedSelection: {
+            modelId: "anthropic/claude-haiku-4.5",
+            apiKey: "x",
+          },
+        })
+      ).hosted,
     ).toBe(true);
   });
 });
@@ -196,30 +204,31 @@ describe("swarmTargetSettings", () => {
   const definitionOf = (target: Parameters<typeof swarmTargetSettings>[0]) =>
     swarmTargetModelDefinition({ ...target, hosted: undefined });
 
-  it("legacy snapshot: the host's temperature, as before", () => {
+  it("legacy snapshot: the host's temperature, as before", async () => {
     const target = { modelId: "anthropic/claude-haiku-4.5", temperature: 0.7 };
-    expect(swarmTargetSettings(target, definitionOf(target))).toEqual({
+    expect(swarmTargetSettings(target, await definitionOf(target))).toEqual({
       temperature: 0.7,
     });
   });
 
-  it("the saved temperature wins over the host default (no conflicting top-level value)", () => {
+  it("the saved temperature wins over the host default (no conflicting top-level value)", async () => {
     const target = hosted({ temperature: 0.2 });
-    expect(swarmTargetSettings(target, definitionOf(target))).toEqual({
+    expect(swarmTargetSettings(target, await definitionOf(target))).toEqual({
       temperature: 0.2,
     });
   });
 
-  it("a saved effort is carried to the rail; the host default temperature yields", () => {
+  it("a saved effort is carried to the rail; the host default temperature yields", async () => {
     const target = hosted({ reasoningEffort: "high" });
-    expect(swarmTargetSettings(target, definitionOf(target))).toEqual({
+    expect(swarmTargetSettings(target, await definitionOf(target))).toEqual({
       reasoningEffort: "high",
     });
   });
 
-  it("a saved temperature AND effort cannot both be honoured: refused", () => {
+  it("a saved temperature AND effort cannot both be honoured: refused", async () => {
     const target = hosted({ reasoningEffort: "high", temperature: 0.2 });
-    expect(() => swarmTargetSettings(target, definitionOf(target))).toThrow(
+    const definition = await definitionOf(target);
+    expect(() => swarmTargetSettings(target, definition)).toThrow(
       /capability_missing/,
     );
   });
@@ -274,8 +283,8 @@ describe("swarmTargetReasoningEffort", () => {
   });
 });
 
-it("keeps the canonical provider when an org selection has a native model id", () => {
-  const definition = swarmTargetModelDefinition({
+it("keeps the canonical provider when an org selection has a native model id", async () => {
+  const definition = await swarmTargetModelDefinition({
     modelId: "anthropic/claude-haiku-4.5",
     resolvedSelection: {
       modelId: "anthropic/claude-haiku-4.5",

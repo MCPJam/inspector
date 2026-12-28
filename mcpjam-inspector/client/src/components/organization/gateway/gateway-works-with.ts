@@ -24,6 +24,7 @@ import {
   harnessDisplayName,
   harnessModelSupportAtPinnedVersion,
 } from "@/shared/harness-model-support";
+import { isAppHarness } from "@mcpjam/sdk/host-config/internal";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 
 export type WorksWithRow = {
@@ -52,7 +53,7 @@ const POLICY_BLOCKS =
  * account, never on a model connection, and they stay behind their own flag.
  */
 const HARNESS_IDS = Object.keys(HARNESS_DESCRIPTORS)
-  .filter((id) => !isWebClientRuntimeId(id))
+  .filter((id) => !isWebClientRuntimeId(id) && !isAppHarness(id))
   .sort(
     (a, b) =>
       Number(harnessWireApi(a) === null) - Number(harnessWireApi(b) === null),

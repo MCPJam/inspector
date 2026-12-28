@@ -238,7 +238,7 @@ export function CaseRunsHistory({
   iterations,
   onSelectIteration,
   selectedIterationId = null,
-  emptyState = "No iterations yet — run this case to see results here.",
+  emptyState = "No iterations yet. Run this case to see results here.",
   suiteRuns = [],
   hostNamesById,
   defaultHostLabel = null,

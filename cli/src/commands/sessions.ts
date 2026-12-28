@@ -7,6 +7,7 @@ import {
   type BrowserOptions,
 } from "./sessions-browser.js";
 import { registerSessionsExportCommands } from "./sessions-export.js";
+import { registerSessionsToolErrorsCommand } from "./sessions-tool-errors.js";
 /**
  * `mcpjam cloud sessions` — find a conversation, or list Playground chat
  * sessions.
@@ -28,6 +29,7 @@ import {
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   listChatSessionsOperation,
   resolveProject,
   searchSessionsOperation,
@@ -100,6 +102,50 @@ function validateOpInput<TInput>(
   }
   return parsed.data;
 }
+
+const showSession: typeof getChatSessionOperation.execute = async (
+  input,
+  context
+) => {
+  let page = await getChatSessionOperation.execute(input, context);
+  if (input.afterMessageIndex !== undefined || input.limit !== undefined) {
+    if (page.nextMessageIndex !== undefined) {
+      process.stderr.write(
+        `More messages available. Continue with --after-message ${page.nextMessageIndex}.\n`
+      );
+    }
+    return page;
+  }
+
+  if (
+    page.nextMessageIndex === undefined &&
+    (page.messages.length > 0 || !page.messageCount)
+  ) {
+    return page;
+  }
+
+  const projectId = page.projectId ?? undefined;
+  const messages = [];
+  let offset = 0;
+  while (true) {
+    if (page.messages.length === 0) {
+      throw new Error("Session pagination returned an empty page.");
+    }
+    messages.push(...page.messages);
+    const next = page.nextMessageIndex;
+    if (next === undefined) return { ...page, messages };
+    if (!Number.isSafeInteger(next) || next <= offset) {
+      throw new Error(
+        "Session pagination failed: nextMessageIndex did not advance."
+      );
+    }
+    offset = next;
+    page = await context.client.getChatSession(
+      { sessionId: input.sessionId, projectId, afterMessageIndex: offset },
+      { signal: context.signal }
+    );
+  }
+};
 
 export function registerSessionsCommands(program: Command): void {
   const sessions = program
@@ -238,6 +284,7 @@ export function registerSessionsCommands(program: Command): void {
 
   registerSessionsBrowserCommands(sessions);
   registerSessionsExportCommands(sessions);
+  registerSessionsToolErrorsCommand(sessions);
 
   // ── Agent Playground ──────────────────────────────────────────────────────
 
@@ -341,7 +388,7 @@ export function registerSessionsCommands(program: Command): void {
       sessions
         .command("show")
         .description(
-          "Print a session's metadata and a window of its raw messages. Message indices are ABSOLUTE transcript positions — the same ones `sessions trace` spans reference."
+          "Print session metadata and all raw messages. Use --after-message or --limit for one window. Absolute message indices match `sessions trace` spans."
         )
         .requiredOption("--session <sessionId>", "The session to read")
         .option(
@@ -350,7 +397,7 @@ export function registerSessionsCommands(program: Command): void {
         )
         .option("--limit <n>", "Messages to return (1-200)")
     ),
-    getChatSessionOperation,
+    { ...getChatSessionOperation, execute: showSession },
     (options: ShowOptions) => ({
       sessionId: options.session ?? "",
       project: options.project,
@@ -401,7 +448,12 @@ export function registerSessionsCommands(program: Command): void {
       sessions
         .command("propose-case")
         .description(
-          "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, saved replies, approval rules capped at the calls the recording let run, app clicks and typing, and proposed checks. Prints { case, proposals, notes }; save it with `cloud eval cases create --json`."
+          "Propose an eval case from a Playground chat or goal-run session. Includes prompts, saved replies, approvals capped at the recorded calls, app clicks and typing, and suggested checks. " +
+            "Read-only. Prints { sessionId, projectId, case, proposals, notes }. " +
+            "After review, pass the case object to `cloud eval cases create --suite <suite> --json <case>`. " +
+            "On create only, add source.chatSessionId to that object using the returned sessionId. " +
+            "Copy --prompt to source.promptIndex (--prompt 0 means source.promptIndex: 0). Omit source.promptIndex for the whole session. " +
+            "Set source.contentTransferAcknowledged to true only with explicit consent to transfer the session content."
         )
         .requiredOption("--session <sessionId>", "The session to turn into a case")
         .option(
@@ -416,6 +468,41 @@ export function registerSessionsCommands(program: Command): void {
       project: options.project,
       promptIndex: parseIntegerOption(options.prompt, "--prompt", { min: 0 }),
       title: options.title,
+    })
+  );
+  bindOperation(
+    addProjectOption(
+      sessions
+        .command("propose-cases")
+        .description(
+          "Turn a settled swarm run, a finished goal run, or up to 20 sessions, into proposed eval cases: a goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Prints { nextCursor?, skipped, cases }; save each case with `cloud eval cases create --json`."
+        )
+        .option("--swarm-run <swarmRunId>", "A settled swarm run: a case for each goal, oldest first")
+        .option("--goal-run <goalRunId>", "A finished goal run")
+        .option("--session <sessionId...>", "Sessions to turn into cases")
+        .option("--route-assertions", "Put a goal case's recorded route checks in its steps")
+        .option("--limit <n>", "Goals per page for a swarm run, 1-10. Defaults to 3.")
+        .option("--cursor <cursor>", "The nextCursor of the previous page")
+    ),
+    proposeEvalCasesOperation,
+    (
+      options: PlatformOptions & {
+        project?: string;
+        swarmRun?: string;
+        goalRun?: string;
+        session?: string[];
+        routeAssertions?: boolean;
+        limit?: string;
+        cursor?: string;
+      }
+    ) => ({
+      project: options.project,
+      swarmRunId: options.swarmRun,
+      goalRunId: options.goalRun,
+      sessionIds: options.session,
+      includeRouteAssertions: options.routeAssertions,
+      limit: parseIntegerOption(options.limit, "--limit", { min: 1, max: 10 }),
+      cursor: options.cursor,
     })
   );
   bindOperation(

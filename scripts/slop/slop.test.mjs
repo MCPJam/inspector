@@ -228,6 +228,25 @@ describe("rules", () => {
     );
   });
 
+  it("counts JSON.stringify printed in a <pre>, only in client TSX", () => {
+    const text = [
+      "const a = <pre>{JSON.stringify(value, null, 2)}</pre>;",
+      'const b = <pre className="x"><code>{JSON.stringify(v)}</code></pre>;',
+      "const c = <pre>{text}</pre>;",
+      "const d = <JsonEditor value={value} viewOnly />;",
+      "copy(JSON.stringify(value, null, 2));",
+      "// <pre>{JSON.stringify(value)}</pre>",
+    ].join("\n");
+    assert.equal(
+      count(text, "mcpjam-inspector/client/src/a.tsx")["client-json-pre"],
+      2,
+    );
+    assert.equal(
+      count(text, "mcpjam-inspector/server/a.tsx")["client-json-pre"],
+      0,
+    );
+  });
+
   it("counts effects and timers only in executable code", () => {
     const path = "mcpjam-inspector/client/src/a.tsx";
     const commented = [

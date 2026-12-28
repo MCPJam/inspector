@@ -86,6 +86,12 @@ export type McpCallSpanFields = {
    * happened: some are never tied to a call (the backend's conventions doc).
    */
   authRefresh?: AuthRefreshSpanField;
+  /**
+   * The argument paths that break the tool's input schema, on a failed tool
+   * span MCPJam's client checked. Empty means checked and clean; absent means
+   * not checked.
+   */
+  invalidArguments?: string[];
   /** The wait for the user this call stopped for, or ran after. */
   pause?: PauseSpanField;
 };
@@ -126,6 +132,13 @@ export type EvalTraceSpanInput = {
   responseId?: string;
   responseTimestamp?: string;
   ttfcMs?: number;
+  /** Compatibility renames for the tools offered on this model call. */
+  toolRenames?: Array<{
+    originalName: string;
+    modelName: string;
+    registeredName?: string;
+    reasons?: string[];
+  }>;
   // MCP server-contract metadata (tool spans). JSON-RPC error code from a
   // failed tools/call (OTel rpc.response.status_code).
   mcpErrorCode?: number;

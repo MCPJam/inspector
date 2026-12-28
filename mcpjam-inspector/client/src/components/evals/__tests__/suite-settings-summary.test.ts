@@ -34,7 +34,7 @@ describe("suite-settings-summary", () => {
       describeJudge({
         goalCompletion: { role: "gating", threshold: 0.8 },
       }),
-    ).toContain("Required");
+    ).toContain("Must pass");
   });
 
   it("says what changed in the rubric-checks slot, and nothing when absent", () => {
@@ -153,20 +153,20 @@ describe("suite-settings-summary", () => {
 
 describe("describeJudge reads both spellings of one role", () => {
   // The review dialog is where an author confirms what they are about to save.
-  // A canonical `required` reading as "Advisory" there tells them the judge
+  // A canonical `required` reading as "Report only" there tells them the judge
   // cannot fail the run, when it can.
   it.each(["gating", "required"] as const)(
-    "calls a %s judge Required",
+    "calls a %s judge Must pass",
     (role) => {
       expect(describeJudge({ goalCompletion: { role } } as never)).toContain(
-        "Required",
+        "Must pass",
       );
     },
   );
 
-  it("still calls an advisory judge Advisory", () => {
+  it("calls an advisory judge Report only", () => {
     expect(
       describeJudge({ goalCompletion: { role: "advisory" } } as never),
-    ).toContain("Advisory");
+    ).toContain("Report only");
   });
 });

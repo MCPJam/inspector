@@ -12,6 +12,7 @@ import {
   totalSizeHint,
   type SuiteScripts,
 } from "../code-grading/code-grading-values";
+import { ROLE_LEGEND } from "../suite-scorer-table-model";
 
 export type CodeEvaluator = CodeEvaluatorInput;
 export type CodeEvaluatorRole = NonNullable<CodeEvaluator["role"]>;
@@ -178,7 +179,8 @@ export const CODE_EVALUATOR_LIMIT_COPY = `Remove a code evaluator to add another
 
 /** One line under an evaluator's name: its file, role and passing score. */
 export function codeEvaluatorSummary(evaluator: CodeEvaluator): string {
-  const role = evaluator.role === "required" ? "Required" : "Advisory";
+  const role =
+    ROLE_LEGEND[evaluator.role === "required" ? "required" : "advisory"].label;
   const threshold = evaluator.threshold ?? 1;
   return threshold === 1
     ? `${evaluator.fileName} · ${role}`

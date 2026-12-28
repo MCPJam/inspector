@@ -48,7 +48,7 @@ describe("freezeEvalCase", () => {
       { id: "p1", kind: "toolCall", serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM" }, approval: "approve" },
       { id: "p1", kind: "toolCall", serverName: "Flights", toolName: "book_flight", arguments: { flight: "LA2045", seat: "12A" }, approval: "approve" },
     ]);
-    expect(frozen.frozenRun).toEqual({ skippedSteps: [], skippedChecks: [] });
+    expect(frozen.frozenRun).toEqual({ skippedSteps: [], skippedChecks: [], hasPromptSteps: true });
   });
 
   it("leaves nothing that needs the model", () => {
@@ -193,6 +193,13 @@ describe("freezeEvalCase", () => {
       APPROVING_HOST,
     );
     expect(frozen.frozenRun.refusal).toMatch(/tool approval rules aren't valid/);
+  });
+
+  it("notes whether the case had prompt steps, which a live run has no default render check for", () => {
+    const call: TestStep = { id: "c1", kind: "toolCall", serverName: "Flights", toolName: "list_flights", arguments: {} };
+    expect(freeze([booking()]).frozenRun.hasPromptSteps).toBe(true);
+    expect(freeze([call, booking("p2")]).frozenRun.hasPromptSteps).toBe(true);
+    expect(freeze([call]).frozenRun.hasPromptSteps).toBe(false);
   });
 
   it("keeps a case's own toolCall steps, so a model-free case still runs", () => {

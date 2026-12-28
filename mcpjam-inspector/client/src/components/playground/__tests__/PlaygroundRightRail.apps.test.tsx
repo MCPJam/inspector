@@ -241,6 +241,8 @@ describe("PlaygroundRightRail — App tabs", () => {
     expect(surface.getAttribute("data-active")).toMatch(/^instance-tray/);
     expect(area).not.toHaveClass("hidden");
 
+    // Rechecking unchanged settings returns the same activation.
+    f.open.mockResolvedValue(await f.open.mock.results[0].value);
     // Logs hides the App; it stays mounted in the same node.
     fireEvent.click(screen.getByRole("button", { name: /Logs/ }));
     expect(area).toHaveClass("hidden");
@@ -262,7 +264,7 @@ describe("PlaygroundRightRail — App tabs", () => {
     );
     expect(screen.getByTestId("right-rail-app-area")).toBe(area);
     expect(within(area).getByTestId("surface-host")).toBe(surface);
-    expect(f.open).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(f.open).toHaveBeenCalledTimes(2));
     expect(f.invoke).toHaveBeenCalledTimes(1);
 
     // × closes the App.

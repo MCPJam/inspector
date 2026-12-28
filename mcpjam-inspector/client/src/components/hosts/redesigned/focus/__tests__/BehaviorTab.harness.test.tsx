@@ -134,7 +134,7 @@ describe("BehaviorTab harness gray-out", () => {
     renderBehaviorTab({ harness: "codex" });
 
     expect(
-      screen.getByRole("switch", { name: /respect tool visibility/i }),
+      screen.getByRole("switch", { name: /hide app-only tools from the model/i }),
     ).toBeEnabled();
     expect(
       screen.queryByText(/can't filter its tool list/i),
@@ -161,7 +161,7 @@ describe("BehaviorTab harness gray-out", () => {
     renderBehaviorTab({ harness: "claude-code" });
 
     expect(
-      screen.getByRole("switch", { name: /respect tool visibility/i }),
+      screen.getByRole("switch", { name: /hide app-only tools from the model/i }),
     ).toBeDisabled();
     expect(
       screen.getByText(/connects to MCP servers itself/i),
@@ -207,7 +207,7 @@ describe("BehaviorTab harness gray-out", () => {
       screen.getByRole("switch", { name: /require tool approval/i }),
     ).toBeEnabled();
     expect(
-      screen.getByRole("switch", { name: /respect tool visibility/i }),
+      screen.getByRole("switch", { name: /hide app-only tools from the model/i }),
     ).toBeEnabled();
     expect(
       screen.queryByText(/runs its own loop and ignores temperature/i),

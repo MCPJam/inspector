@@ -31,7 +31,9 @@ const mocks = vi.hoisted(() => {
 const { FakeCommandExitError } = mocks;
 const sandboxState = mocks;
 
-vi.mock("../../computers/attach-sandbox.js", () => {
+vi.mock("../../computers/attach-sandbox.js", async (importOriginal) => {
+  const { SandboxAttachmentError } =
+    await importOriginal<typeof import("../../computers/attach-sandbox.js")>();
   const connection = (id: string) => ({
         sandboxId: id,
         commands: { run: mocks.run },
@@ -39,6 +41,7 @@ vi.mock("../../computers/attach-sandbox.js", () => {
         getHost: (p: number) => `host-${p}.e2b.dev`,
       });
   return {
+    SandboxAttachmentError,
     attachRunningSandbox: async (id: string, opts?: Record<string, unknown>) => {
       await mocks.connect(id, opts);
       return connection(id);
@@ -56,6 +59,7 @@ vi.mock("e2b", () => ({
   SandboxNotFoundError: mocks.FakeSandboxNotFoundError,
 }));
 
+import { SandboxAttachmentError } from "../../computers/attach-sandbox.js";
 import { BOX_MEMORY_COMMAND } from "../box-memory.js";
 import { reapHarnessBridgesCommand } from "../bridge-reaper.js";
 import { runtimeReadAheadCommand } from "../runtime-read-ahead.js";
@@ -129,6 +133,35 @@ describe("broker-prepared connection", () => {
     await p.resumeSession!({ sessionId: "session" });
     expect(sandboxState.brokerConnect).toHaveBeenCalledTimes(1);
     expect(sandboxState.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a settings outage as a sandbox setup failure", async () => {
+    sandboxState.brokerConnect.mockRejectedValueOnce(
+      new SandboxAttachmentError("sandbox_attach_failed", "unavailable", 503),
+    );
+    const provider = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      connectionPreparedByBroker: () => true,
+    });
+    await expect(provider.createSession()).rejects.toMatchObject({
+      name: "HarnessInfraSetupError",
+      evidence: { source: "sandbox_setup", httpStatus: 503 },
+    });
+  });
+
+  it("reports a sleeping broker box as sandbox setup without a second wake", async () => {
+    sandboxState.brokerConnect.mockRejectedValueOnce(
+      new SandboxAttachmentError("sandbox_asleep", "paused"),
+    );
+    const provider = createE2BHarnessSandboxProvider({
+      sandboxId: "sbx_1",
+      connectionPreparedByBroker: () => true,
+    });
+    await expect(provider.createSession()).rejects.toMatchObject({
+      name: "HarnessInfraSetupError",
+      evidence: { source: "sandbox_setup", code: "sandbox_asleep" },
+    });
+    expect(sandboxState.connect).not.toHaveBeenCalled();
   });
 
   it("does not fall back to a wake when an acknowledged box disappears", async () => {
@@ -303,7 +336,7 @@ describe("abort plumbing", () => {
     expect(sandboxState.run).toHaveBeenLastCalledWith(
       "node client.mjs",
       expect.objectContaining({ envs: expect.objectContaining({
-        NODE_EXTRA_CA_CERTS: "/usr/local/share/ca-certificates/e2b-ca.crt",
+        NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
       }) }),
     );
     await session.run({ command: "node custom.mjs", env: {
@@ -466,6 +499,14 @@ describe("bridge spawn", () => {
       `--bridge-state-dir '${STATE_DIR}'`,
     env: { BRIDGE_WS_PORT: "0", BRIDGE_CHANNEL_TOKEN: "t" },
   };
+
+  it("starts the Node bridge with the sandbox's system CA bundle", async () => {
+    const session = await provider().createSession();
+    await session.spawn(bridgeSpawn);
+    expect(sandboxState.run.mock.calls.at(-1)?.[1]).toMatchObject({
+      envs: { NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" },
+    });
+  });
 
   it("lets each bridge bind a port of its own", async () => {
     // A bridge outlives its turn. On one fixed port, a chat whose bridge is

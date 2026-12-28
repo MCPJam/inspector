@@ -3,6 +3,7 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatSession } from "../use-chat-session";
+import { usePluginMessage } from "../use-plugin-message";
 import { AppStateProvider } from "@/state/app-state-context";
 import {
   useAuthChallengeCardStore,
@@ -189,7 +190,8 @@ vi.mock("@ai-sdk/react", () => ({
   }),
 }));
 
-vi.mock("ai", () => ({
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("ai")>()),
   DefaultChatTransport: class MockTransport {
     constructor(options: { body?: () => unknown }) {
       mockState.transportOptions.push(options);
@@ -654,6 +656,63 @@ describe("useChatSession mid-session sign-in", () => {
     });
     return hook;
   }
+  it("holds a queued App send until OAuth recovery settles without a status change", async () => {
+    const resume = Promise.withResolvers<void>();
+    mockState.sendMessage.mockReturnValueOnce(resume.promise);
+    mockState.messages = unresolvedMessages();
+    mockState.chatStatus = "streaming";
+    const appSend = vi.fn(async () => true);
+    const hook = renderHook(() => {
+      const chat = useChatSession({ selectedServers: ["orders"] });
+      const message = usePluginMessage({
+        scope: chat.chatSessionId,
+        threadId: chat.chatSessionId,
+        disabled: chat.isStreaming,
+        queue: {
+          scope: chat.chatSessionId,
+          readReply: chat.readAppMessageReplyState,
+          blocked: false,
+        },
+        gates: [],
+        send: appSend,
+      });
+      return { chat, message };
+    }, { wrapper });
+    const thread = hook.result.current.chat.chatSessionId;
+    await hook.result.current.message.send(
+      {
+        instanceToken: "x".repeat(43),
+        operationId: crypto.randomUUID(),
+        sourceThreadId: thread,
+        params: {
+          role: "user",
+          content: [{ type: "text", text: "App follow-up" }],
+        },
+      },
+      () => true,
+    );
+
+    act(() => {
+      savePendingChatScopeStepUp({
+        event: authRequiredEvent() as AuthRequiredEvent & {
+          continuationId: string;
+        },
+        serverName: "orders",
+        chatSessionId: thread,
+      });
+      markPendingChatScopeStepUpReady("orders", "cont-1");
+    });
+    mockState.chatStatus = "ready";
+    hook.rerender();
+    await waitFor(() => expect(mockState.sendMessage).toHaveBeenCalledOnce());
+    expect(hook.result.current.chat.readAppMessageReplyState()).toBe("busy");
+    expect(appSend).not.toHaveBeenCalled();
+
+    await act(async () => resume.resolve());
+    await waitFor(() => expect(appSend).toHaveBeenCalledOnce());
+    expect(hook.result.current.chat.readAppMessageReplyState()).toBe("ready");
+  });
+
   it("keeps the OAuth operation unclaimed until the restored native chat can send", async () => {
     mockState.stoppedRef.current = "Checking whether this chat can continue.";
     const hook = await readyResume();
@@ -693,7 +752,7 @@ describe("useChatSession mid-session sign-in", () => {
     expect(mockState.sendMessage).toHaveBeenCalledTimes(1);
     expect(mockState.sendMessage).toHaveBeenCalledWith(undefined, {
       body: {
-        scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1" },
+        scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1", serverId: "orders" },
       },
     });
   });
@@ -1002,7 +1061,7 @@ describe("useChatSession mid-session sign-in", () => {
     await waitFor(() =>
       expect(mockState.sendMessage).toHaveBeenCalledWith(undefined, {
         body: {
-          scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1" },
+          scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1", serverId: "orders" },
         },
       }),
     );

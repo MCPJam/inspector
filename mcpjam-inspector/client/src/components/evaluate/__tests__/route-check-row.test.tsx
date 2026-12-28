@@ -53,7 +53,7 @@ describe("Paper exact tool order fields", () => {
         name: "Options for Tools must be called in this exact order",
       }),
     );
-    expect(screen.getByText("Required check")).toBeVisible();
+    expect(screen.getByText("Must pass")).toBeVisible();
     expect(
       screen.getByText(/Calls must follow this order, with no extra calls/),
     ).toBeVisible();

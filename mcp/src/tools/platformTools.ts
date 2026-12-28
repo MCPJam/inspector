@@ -91,6 +91,16 @@ import {
   getStudyOperation,
   getEvalCaseOperation,
   getEvalIterationTraceOperation,
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  adoptEvalJourneyOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  getEvalIterationOriginOperation,
   compareEvalRunOperation,
   getEvalGateWaiverOperation,
   getEvalRunOperation,
@@ -124,6 +134,7 @@ import {
   deleteExportDestinationOperation,
   testExportDestinationOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
   listEvalRunIterationsOperation,
@@ -152,8 +163,29 @@ import {
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
+  getEvalCoverageOperation,
+  exploreEvalGoalsOperation,
+  reviewEvalGoalsOperation,
+  decideEvalGoalOperation,
+  planEvalBenchmarkOperation,
+  runEvalBenchmarkOperation,
+  pinEvalBenchmarkJourneyOperation,
+  searchReviewEvidenceOperation,
+  proposeReviewEvidenceOperation,
+  getReviewStatusOperation,
+  getApprovalStatusOperation,
+  requestBenchmarkApprovalOperation,
+  getBenchmarkApprovalOperation,
+  getExperimentDecisionOperation,
+  proposeFindingEvaluatorOperation,
+  getFindingResolutionOperation,
+  startExperimentOperation,
+  submitExperimentRoundOperation,
   getReviewQueueOperation,
   listSessionNotesOperation,
   addSessionNoteOperation,
@@ -163,11 +195,18 @@ import {
   listReviewFindingsOperation,
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
   deleteServerAccountOperation,
   PlatformApiClient,
   readServerResourceOperation,
@@ -206,11 +245,13 @@ import {
   cancelGoalRunOperation,
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
   planSwarmRunOperation,
   launchSwarmRunOperation,
   launchSwarmRunKeyedInput,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -263,14 +304,17 @@ import {
   sendFeedbackOperation,
   ALL_OPERATIONS,
   isOperationAvailable,
+  isScopedPreviewOperation,
   runOperationWithPermalinks,
   withPermalinkEnvelope,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import {
+  creditRefusalOf,
   describeOperationError,
   errorStructuredContent,
   MCP_RESULT_PROJECTIONS,
+  MODEL_TEXT_CAP,
   operationAnnotations,
   operationDescription,
   toolError,
@@ -344,9 +388,30 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   openMockRunOperation,
   resetMockRunOperation,
   closeMockRunOperation,
+  listMockSignInsOperation,
+  expireMockSignInOperation,
+  endMockSignInOperation,
   getMockForwardingPolicyOperation,
   setMockForwardingPolicyOperation,
-  // SESSION REVIEW. Notes and findings are proposals a member decides on in the app.
+  getEvalCoverageOperation,
+  exploreEvalGoalsOperation,
+  reviewEvalGoalsOperation,
+  decideEvalGoalOperation,
+  planEvalBenchmarkOperation,
+  runEvalBenchmarkOperation,
+  pinEvalBenchmarkJourneyOperation,
+  searchReviewEvidenceOperation,
+  proposeReviewEvidenceOperation,
+  getReviewStatusOperation,
+  getApprovalStatusOperation,
+  requestBenchmarkApprovalOperation,
+  getBenchmarkApprovalOperation,
+  getExperimentDecisionOperation,
+  proposeFindingEvaluatorOperation,
+  getFindingResolutionOperation,
+  startExperimentOperation,
+  submitExperimentRoundOperation,
+  // Session review: notes and findings are proposals a member decides in the app.
   getReviewQueueOperation,
   listSessionNotesOperation,
   addSessionNoteOperation,
@@ -357,14 +422,24 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   // CLIMBS. A round starts a paid eval run.
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
+  // EVALUATION REPORTS (beta). Starting a report runs a search, and approving
+  // goals_review launches a swarm run and a conformance run. Exporting a
+  // published version prints it once and returns a link to the PDF.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   // SERVER ACCOUNTS — the reads plus the delete. The upload and the update
   // are in EXCLUDED_FROM_CATALOG; deleting the default while other accounts
   // exist is refused, so the delete never moves runs onto another account.
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
   deleteServerAccountOperation,
   callServerToolOperation,
   renderServerWidgetOperation,
@@ -479,6 +554,16 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   getEvalGateWaiverOperation,
   listEvalRunIterationsOperation,
   getEvalIterationTraceOperation,
+  getEvalPersonaAccountsOperation,
+  setEvalPersonaAccountOperation,
+  listEvalJourneysOperation,
+  getEvalJourneyRevisionOperation,
+  saveEvalJourneyOperation,
+  getEvalJourneyPinOperation,
+  adoptEvalJourneyOperation,
+  estimateEvalJourneyOperation,
+  runEvalJourneyOperation,
+  getEvalIterationOriginOperation,
   getEvalRunStepsOperation,
   cancelEvalRunOperation,
   backtestEvalRunOperation,
@@ -559,6 +644,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   testExportDestinationOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
 
   // ── Swarms and user testing ─────────────────────────────────────────────
   //
@@ -605,10 +691,12 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   cancelGoalRunOperation,
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
   planSwarmRunOperation,
   launchSwarmRunOperation,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -667,6 +755,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
 
 /** Every SDK operation not exposed by the generic MCP catalog, with policy. */
 export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
+  settle_held_send:
+    "A project admin must check the chat before settling a send. Use the CLI, SDK or REST.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   show_servers: "Registered by the dedicated show_servers MCP Apps tool.",
@@ -992,7 +1082,12 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
     const { result, permalinks } = await runOperationWithPermalinks(
       operation,
       input,
-      { client },
+      {
+        client,
+        ...(isScopedPreviewOperation(operation.name)
+          ? { previewOrganizationId: context.previewOrganizationId }
+          : {}),
+      },
       {
         appOrigin: context.runtimeEnv.MCPJAM_APP_ORIGIN,
         // A dropped link is otherwise invisible: derivation never fails the
@@ -1006,17 +1101,27 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
         },
       }
     );
-    return toolSuccess(
-      withPermalinkEnvelope(
-        transformPayload ? transformPayload(result) : result,
-        permalinks
-      ),
+    const payload = withPermalinkEnvelope(
+      transformPayload ? transformPayload(result) : result,
       permalinks
     );
+    const response = toolSuccess(payload, permalinks);
+    if (
+      operation.name === getEvalCoverageOperation.name &&
+      response.content[0]!.text.length > MODEL_TEXT_CAP
+    ) {
+      const pageNote =
+        "This page is clipped. Before following nextCursor, retry with the same cursor " +
+        "(omit it on the first page), the same Benchmarks and limit: 1. " +
+        "If one row still clips, read structuredContent for the full row.";
+      response.content = toolSuccess({ pageNote, ...payload }).content;
+    }
+    return response;
   } catch (error) {
+    const creditRefusal = creditRefusalOf(error, operation.name, input);
     return toolError(
-      describeOperationError(error),
-      errorStructuredContent(error)
+      describeOperationError(error, creditRefusal),
+      errorStructuredContent(error, creditRefusal)
     );
   }
 }

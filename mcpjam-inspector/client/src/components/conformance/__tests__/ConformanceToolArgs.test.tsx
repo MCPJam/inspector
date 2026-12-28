@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { ProbeCheckExtra } from "../ConformanceProbeField";
 import { ConformanceToolArgs } from "../ConformanceToolArgs";
 
 const schema = {
@@ -155,6 +156,50 @@ it("sends the schema defaults the form shows when a tool is picked", () => {
   );
   expect(screen.getByDisplayValue("warning")).toBeInTheDocument();
   expect(sent()).toEqual({ level: "warning" });
+});
+
+it("keeps an omitted S488 argument skipped when reopening a saved tool", () => {
+  const onProbesChange = vi.fn();
+  render(
+    <ProbeCheckExtra
+      checkId="modern-param-header-not-expected-when-absent"
+      checkTitle={() => "No Mcp-Param Header for Absent Arguments"}
+      isPicked={() => true}
+      tools={{
+        status: "ready",
+        tools: [
+          {
+            name: "region-tool",
+            readOnly: true,
+            destructive: false,
+            hasOutputSchema: false,
+            inputSchema: {
+              type: "object",
+              properties: {
+                region: {
+                  type: "string",
+                  "x-mcp-header": "Region",
+                  default: "eu",
+                },
+              },
+            },
+          },
+        ],
+      }}
+      probes={{ absentParamHeaderProbe: { toolName: "region-tool" } }}
+      onProbesChange={onProbesChange}
+    />,
+  );
+  const skip = screen.getByRole("checkbox", { name: "skip" });
+  expect(skip).toBeChecked();
+  expect(onProbesChange).not.toHaveBeenCalled();
+  fireEvent.click(skip);
+  expect(onProbesChange).toHaveBeenLastCalledWith({
+    absentParamHeaderProbe: {
+      toolName: "region-tool",
+      arguments: { region: "eu" },
+    },
+  });
 });
 
 it("keeps an editor when the schema requires arguments it does not list", () => {

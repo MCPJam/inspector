@@ -18,6 +18,7 @@
  * finishes the caller's own stopped or interrupted launch by its swarm run id,
  * for a caller that no longer has the key.
  */
+import { estimateJudgeSpend } from "./judge-estimate.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import type {
   LaunchRecordView,
@@ -91,6 +92,11 @@ export function isSwarmLaunchRefusal(
   result: SwarmLaunchResult | SwarmPlanResult,
 ): result is SwarmLaunchRefusal {
   return "error" in result.body;
+}
+
+/** A Reports OAuth launch is executed in the cloud and has no authority on the user's device. */
+function resolveSwarmLocalHarness(deps: SwarmLaunchDeps, ports: SwarmLaunchPorts, projectId: string) {
+  return deps.bindJourneyBearer ? { eligibleHarnessIds: [] } : ports.resolveLocalHarness(deps.bearerToken, projectId);
 }
 
 const refuse = (error: WebRouteError) => refusalOf<SwarmItemParams>(error);
@@ -206,11 +212,21 @@ export async function planSwarmRun(
     return toSwarmRefusal(refuse(planning));
   }
   const { plan, goals } = planning;
-  const pricing = await price(input.projectId, goals, deps.bearerToken, ports);
+  const [pricing, judgeSpendEstimate] = await Promise.all([
+    price(input.projectId, goals, deps.bearerToken, ports),
+    estimateJudgeSpend(goals, (args, signal) =>
+      ports.estimateGoal(deps.bearerToken, args, signal),
+    ),
+  ]);
   const funding = fundingSummary(pricing, plan.sessionTotal);
   return {
     status: 200,
-    body: { dryRun: true, plan, ...(funding ? { funding } : {}) },
+    body: {
+      dryRun: true,
+      plan,
+      ...(funding ? { funding } : {}),
+      ...(judgeSpendEstimate ? { judgeSpendEstimate } : {}),
+    },
   };
 }
 
@@ -222,10 +238,7 @@ export async function launchSwarmRun(
   const { projectId, request } = input;
   const checked = checkRequest(request);
   if (checked instanceof WebRouteError) return toSwarmRefusal(refuse(checked));
-  const localHarness = await ports.resolveLocalHarness(
-    deps.bearerToken,
-    projectId,
-  );
+  const localHarness = await resolveSwarmLocalHarness(deps, ports, projectId);
   // Filled in only when this call plans the launch, not on a replay.
   let sponsoredInPreview: boolean | undefined;
   let planReply: Pick<SwarmLaunchReply, "plan" | "funding"> = {};
@@ -302,10 +315,7 @@ export async function resumeSwarmRun(
   ports: SwarmLaunchPorts = defaultSwarmLaunchPorts(),
 ): Promise<SwarmLaunchResult> {
   const { projectId, swarmRunId } = input;
-  const localHarness = await ports.resolveLocalHarness(
-    deps.bearerToken,
-    projectId,
-  );
+  const localHarness = await resolveSwarmLocalHarness(deps, ports, projectId);
   const outcome = await resumeRunGroup({
     adapter: swarmLaunchAdapter({ projectId, deps, ports, localHarness }),
     projectId,

@@ -11,6 +11,7 @@ import {
 } from "@mcpjam/sdk";
 import { extractInsufficientScopeChallenge } from "../../utils/mcp-error-serialize.js";
 import {
+  isRequestSignalAbort,
   markOriginCaptureHandled,
   maybeCaptureOriginError,
   type CapturePolicy,
@@ -43,6 +44,13 @@ export const ErrorCode = {
   // rejections this way; the more specific ENVIRONMENT_REVISION_CONFLICT below
   // stays for the hosted UI, and collapses onto this code publicly.
   CONFLICT: "CONFLICT",
+  JOURNEY_ACCESS_DENIED: "JOURNEY_ACCESS_DENIED",
+  JOURNEY_STALE_PIN: "JOURNEY_STALE_PIN",
+  JOURNEY_UNSUPPORTED_LAUNCH: "JOURNEY_UNSUPPORTED_LAUNCH",
+  JOURNEY_ISOLATION_UNAVAILABLE: "JOURNEY_ISOLATION_UNAVAILABLE",
+  JOURNEY_ISOLATION_BUSY: "JOURNEY_ISOLATION_BUSY",
+  JOURNEY_REQUIRED_JUDGE_UNAVAILABLE: "JOURNEY_REQUIRED_JUDGE_UNAVAILABLE",
+  IDEMPOTENCY_CONFLICT: "IDEMPOTENCY_CONFLICT",
   VALIDATION_ERROR: "VALIDATION_ERROR",
   RATE_LIMITED: "RATE_LIMITED",
   // The deployment issues no guest sessions; sign-in is the only way in.
@@ -533,6 +541,12 @@ export interface MapRuntimeErrorOptions {
    * would decide nothing. See `CapturePolicy`.
    */
   capture?: (mapped: MappedRuntimeError) => CapturePolicy | undefined;
+  /**
+   * The inbound request's signal (`c.req.raw.signal`). A failure caused by the
+   * caller leaving promotes nothing, whatever `boundary` declares. See
+   * `isRequestSignalAbort`.
+   */
+  requestSignal?: AbortSignal;
 }
 
 /** What `mapRuntimeError` hands a surface's `capture` rule. */
@@ -570,8 +584,12 @@ export interface MappedRuntimeError {
  */
 function effectiveBoundary(
   routeError: WebRouteError,
-  options: MapRuntimeErrorOptions | undefined
+  options: MapRuntimeErrorOptions | undefined,
+  // What the route threw. `routeError` is our own wrapper when the mapper
+  // built it, and never carries the caller's abort.
+  original: unknown,
 ): OriginCaptureBoundary | undefined {
+  if (isRequestSignalAbort(original, options?.requestSignal)) return undefined;
   if (options?.boundary !== "mcpjam_internal") return options?.boundary;
   return routeError.status >= 500 &&
     routeError.code === ErrorCode.INTERNAL_ERROR
@@ -627,7 +645,7 @@ export function mapRuntimeError(
     });
     const decision = maybeCaptureOriginError(error, error.normalized, {
       source: "web.mapRuntimeError",
-      boundary: effectiveBoundary(error, options),
+      boundary: effectiveBoundary(error, options, error),
       extra: { status: error.status, code: error.code },
       ...(capture ? { capture } : {}),
     });
@@ -650,7 +668,7 @@ export function mapRuntimeError(
   });
   const decision = maybeCaptureOriginError(routeError, routeError.normalized, {
     source: "web.mapRuntimeError",
-    boundary: effectiveBoundary(routeError, options),
+    boundary: effectiveBoundary(routeError, options, error),
     extra: { status: routeError.status, code: routeError.code },
     ...(capture ? { capture } : {}),
   });

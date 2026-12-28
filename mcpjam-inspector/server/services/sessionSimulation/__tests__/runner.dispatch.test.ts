@@ -1,4 +1,5 @@
 import { spendRefusalOf } from "../admission-retry";
+import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getCanonicalModelId, type ModelDefinition } from "@/shared/types";
@@ -852,7 +853,7 @@ describe("drainAssistantTurn — model-aware dispatch", () => {
         { command: "ls" },
         { toolCallId: "call-bash", messages: skillLoaded },
       ),
-    ).toEqual({ error: "approval-denied (synthetic session)" });
+    ).toEqual({ error: SYNTHETIC_SESSION_APPROVAL_DENIAL });
     expect(runCommand).not.toHaveBeenCalled();
     // Without the skill in the conversation the command runs as before.
     expect(

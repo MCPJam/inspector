@@ -14,6 +14,7 @@
 import type { Command } from "commander";
 import { MCPJAM_CLOUD_API_URL } from "@mcpjam/sdk/internal/deployment";
 import {
+  isPlatformApiError,
   PlatformApiError,
   runOperationWithPermalinks,
   withPermalinkEnvelope,
@@ -54,6 +55,12 @@ export type PlatformOperationContext = CloudClientContext & {
 };
 
 export type RunPlatformOperationExtras = {
+  /**
+   * What a timeout's message tells the caller to do, for a command the
+   * default advice does not fit: it says to retry with the same
+   * `--idempotency-key`, which only some commands take.
+   */
+  timeoutAdvice?: string;
   /**
    * Cancels the request from outside its own deadline — today that is Ctrl-C
    * during a poll. Without it the only way out of an in-flight request is the
@@ -194,9 +201,10 @@ export async function runPlatformOperation<TOutput>(
     controller.abort(
       new PlatformApiError(
         `Request timed out after ${timeoutMs}ms. Raise it with --timeout <ms>. ` +
-          "The server may still be working: a command that spends credits keeps " +
-          "running after the client gives up, so retry with the SAME " +
-          "--idempotency-key to replay that turn rather than start another.",
+          (extras.timeoutAdvice ??
+            "The server may still be working: a command that spends credits keeps " +
+              "running after the client gives up, so retry with the SAME " +
+              "--idempotency-key to replay that turn rather than start another."),
         "TIMEOUT",
         {
           status: 0,
@@ -230,9 +238,17 @@ export async function runPlatformOperation<TOutput>(
       throw toCliError(controller.signal.reason, { command: extras.command });
     }
     const mapped = toCliError(error, { command: extras.command });
+    // The SDK request can reach its own deadline before the command timer.
+    const message =
+      extras.timeoutAdvice &&
+      isPlatformApiError(error) &&
+      error.status === 0 &&
+      error.code === "TIMEOUT"
+        ? `${mapped.message}. ${extras.timeoutAdvice}`
+        : mapped.message;
     throw new CliError(
       mapped.code,
-      appendProjectLinkHint(mapped.message, extras.projectScope),
+      appendProjectLinkHint(message, extras.projectScope),
       mapped.exitCode,
       mapped.details
     );
@@ -344,6 +360,8 @@ export type BindOperationExtras<TOutput> = {
    * the run has STARTED, and the run is then polled.
    */
   defaultTimeoutMs?: number;
+  /** What a timeout's message tells the caller to do (`RunPlatformOperationExtras`). */
+  timeoutAdvice?: string;
 };
 
 /**
@@ -455,6 +473,7 @@ export function bindOperation<
         announce: bindExtras.announce ?? underCloud,
         quiet: globalOptions.quiet,
         command: commandPathOf(invoked),
+        timeoutAdvice: bindExtras.timeoutAdvice,
         ...(resolved
           ? {
               projectScope: resolved.projectScope,

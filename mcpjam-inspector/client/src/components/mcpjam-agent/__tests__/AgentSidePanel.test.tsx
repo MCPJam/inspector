@@ -153,6 +153,34 @@ it("opens a general chat when an eval chat is away from its case editor", () => 
   fireEvent.click(screen.getByRole("button", { name: "Start new chat" }));
   expect(useAgentPanelStore.getState().activeSessionId).toBeNull();
   expect(screen.getByText("General composer")).toBeVisible();
+  for (const name of ["New chat", "Back to compose"])
+    expect(screen.queryByRole("button", { name, exact: true })).toBeNull();
+});
+
+it("docks the general chat as a card that lines up with the working panel", () => {
+  narrow = false;
+  useAgentPanelStore.setState({ activeSessionId: null, activeSessionProjectId: null });
+  const { container } = render(
+    <AgentSidePanel projectId="p" organizationId={null} activeTab="servers" />,
+  );
+  const panel = container.querySelector('[data-slot="agent-side-panel"]')!;
+  expect(panel).toHaveClass("relative", "bg-sidebar");
+  expect(panel).not.toHaveClass("border-l");
+  expect(
+    container.querySelector('[data-slot="agent-side-panel-card"]'),
+  ).toHaveStyle({ borderTopLeftRadius: "var(--app-chrome-panel-radius, 0px)" });
+});
+
+it("overlays the working panel from its right edge", () => {
+  narrow = true;
+  useAgentPanelStore.setState({ activeSessionId: null, activeSessionProjectId: null });
+  const { container } = render(
+    <AgentSidePanel projectId="p" organizationId={null} activeTab="evaluate" />,
+  );
+  const panel = container.querySelector<HTMLElement>('[data-slot="agent-side-panel"]')!;
+  expect(panel).toHaveClass("absolute", "right-0");
+  expect(panel).not.toHaveClass("pr-2");
+  expect(panel).toHaveClass("inset-y-0");
 });
 
 it("opens a fresh eval chat when the eval chat is on its case editor", () => {
@@ -184,4 +212,41 @@ it("pauses an active generation on close and does not resume automatically on re
   expect(useDescribeFlow.getState().sessions["eval-panel"].needsResume).toBe(
     true,
   );
+});
+
+it("returns focus to Describe's own Ask when it is showing", () => {
+  narrow = false;
+  useAgentPanelStore.setState({ isOpen: true, activeSessionId: null, activeSessionProjectId: null });
+  const slot = document.createElement("div");
+  slot.dataset.slot = "ask-trigger-slot";
+  slot.append(document.createElement("button"));
+  const describeAsk = document.createElement("button");
+  describeAsk.dataset.slot = "describe-ask";
+  document.body.append(slot, describeAsk);
+  try {
+    render(<AgentSidePanel projectId="p" organizationId={null} activeTab="servers" />);
+    fireEvent.click(screen.getByRole("button", { name: "Close MCPJam Agent" }));
+    expect(document.activeElement).toBe(describeAsk);
+  } finally {
+    slot.remove();
+    describeAsk.remove();
+  }
+});
+
+it("returns focus to Ask when the panel closes", () => {
+  narrow = false;
+  useAgentPanelStore.setState({ isOpen: true, activeSessionId: null, activeSessionProjectId: null });
+  const slot = document.createElement("div");
+  slot.dataset.slot = "ask-trigger-slot";
+  const ask = document.createElement("button");
+  slot.append(ask);
+  document.body.append(slot);
+  try {
+    render(<AgentSidePanel projectId="p" organizationId={null} activeTab="servers" />);
+    fireEvent.click(screen.getByRole("button", { name: "Close MCPJam Agent" }));
+    expect(useAgentPanelStore.getState().isOpen).toBe(false);
+    expect(document.activeElement).toBe(ask);
+  } finally {
+    slot.remove();
+  }
 });

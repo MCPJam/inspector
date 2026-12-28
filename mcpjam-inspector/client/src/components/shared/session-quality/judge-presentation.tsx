@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { JudgeEvidence, type EvidenceSource } from "./judge-evidence";
 import { ChevronDown, Gavel } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -73,7 +74,31 @@ export type JudgeVerdict = {
  * its `JudgeCase` onto this) — the Swarms session viewer adapts its
  * denormalized `goalScore` the same way.
  */
-export function JudgeVerdictCard({ verdict }: { verdict: JudgeVerdict }) {
+export function JudgeVerdictCard({
+  verdict,
+  source,
+}: {
+  verdict: JudgeVerdict;
+  source?: EvidenceSource;
+}) {
+  return (
+    <JudgeEvidence source={source}>
+      {({ warning, disclosure }) => (
+        <Verdict verdict={verdict} warning={warning} disclosure={disclosure} />
+      )}
+    </JudgeEvidence>
+  );
+}
+
+function Verdict({
+  verdict,
+  warning,
+  disclosure,
+}: {
+  verdict: JudgeVerdict;
+  warning?: React.ReactNode;
+  disclosure?: React.ReactNode;
+}) {
   const { noRubric, text: reason } = parseJudgeReason(verdict.reason);
   const canExpand = Boolean(reason);
   const [expanded, setExpanded] = useState(false);
@@ -88,6 +113,7 @@ export function JudgeVerdictCard({ verdict }: { verdict: JudgeVerdict }) {
         {formatScore(verdict.score)}
       </span>
       <ScoreBadge passed={verdict.passed} />
+      {warning}
       {noRubric ? (
         <span
           className="shrink-0 rounded-sm bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
@@ -118,7 +144,7 @@ export function JudgeVerdictCard({ verdict }: { verdict: JudgeVerdict }) {
       {canExpand ? (
         <button
           type="button"
-          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted/25"
+          className="flex w-full flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted/25"
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
           aria-label={
@@ -128,13 +154,16 @@ export function JudgeVerdictCard({ verdict }: { verdict: JudgeVerdict }) {
           {header}
         </button>
       ) : (
-        <div className="flex items-center gap-2 px-3 py-2">{header}</div>
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+          {header}
+        </div>
       )}
       {canExpand && expanded ? (
         <div className="border-t border-border/40 px-3 py-2 text-muted-foreground leading-relaxed whitespace-pre-wrap break-words">
           {reason}
         </div>
       ) : null}
+      {disclosure}
     </div>
   );
 }

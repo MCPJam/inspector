@@ -81,6 +81,7 @@ import { requirePersonaInProject } from "./personas.js";
 import { requireSwarmInProject } from "./swarms.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { routeParam } from "./route-param.js";
+import { toGoalJudgeResultProjection } from "./goal-judge-result-projection.js";
 import {
   goalJudgeWriteSchema,
   judgeConfigForWrite,
@@ -88,6 +89,15 @@ import {
   toGoalJudgeDto,
   type GoalJudgeRowFields,
 } from "./goal-judge.js";
+import {
+  frozenGoalDto,
+  goalLineageArgs,
+  goalLineageCreateShape,
+  goalLineageFields,
+  goalLineageUpdateShape,
+  type FrozenGoalCriterion,
+  type GoalLineage,
+} from "./goal-lineage.js";
 
 const goals = new Hono();
 
@@ -185,7 +195,9 @@ function nextCursorFrom(result: {
 
 // ── Convex row shapes (hand-mirrored from convex/journeys.ts + journeyRuns.ts) ──
 
-type JourneyRow = GoalJudgeRowFields & {
+type GoalRowExtras = GoalJudgeRowFields & GoalLineage;
+
+type JourneyRow = GoalRowExtras & {
   _id: string;
   projectId: string;
   personaRefId: string;
@@ -230,7 +242,9 @@ type JourneyRunRow = {
     rateLimited: number;
   }>;
   error?: string;
-  snapshot?: {
+  snapshot?: GoalLineage & {
+    goal?: string;
+    rubric?: FrozenGoalCriterion[];
     hosts?: Array<{
       hostId: string;
       hostName?: string;
@@ -283,10 +297,13 @@ export type JourneySessionRow = {
   status?: string;
   readiness?: unknown;
   goalScore?: unknown;
+  judges?: unknown;
   startedAt?: number;
   lastActivityAt?: number;
   modelId?: string;
   messageCount?: number;
+  /** Stored tool results, from every server and the client's own tools. */
+  toolCallCount?: number;
   firstMessagePreview?: string;
   personaLabel?: string;
   synthetic?: boolean;
@@ -300,6 +317,7 @@ function toGoalDto(row: JourneyRow, surface: Surface) {
     projectId: row.projectId,
     name: row.name,
     goal: row.goal,
+    ...(surface.legacy ? {} : goalLineageFields(row)),
     personaId: row.personaRefId,
     // The swarm CONTAINER this goal was authored under, if any. Exposed as
     // an opaque id, not as a nested resource — see the header on why "swarm"
@@ -433,7 +451,17 @@ export function toGoalSessionDto(
     outcome: outcome ?? null,
     readiness: row.readiness ?? null,
     goalScore: row.goalScore ?? null,
+    // The session's grade as the platform decides it; `goalScore` above is
+    // the judge's stored record. OMITTED when the platform sends none.
+    ...toGoalJudgeResultProjection(row.judges),
     messageCount: row.messageCount ?? 0,
+    /**
+     * Tool results the session stored, from every server and from the
+     * client's own tools. Absent on rows that predate the counter.
+     */
+    ...(row.toolCallCount !== undefined
+      ? { toolCallCount: row.toolCallCount }
+      : {}),
     ...(row.firstMessagePreview !== undefined
       ? { preview: row.firstMessagePreview }
       : {}),
@@ -475,10 +503,29 @@ const maxTurnsField = z.number().int().min(1).max(200);
  */
 const iterationsField = z.number().int().min(1).max(100);
 
+const GOAL_NAME_MAX_CHARS = 120;
+const GOAL_TEXT_MAX_CHARS = 1000;
+const goalNameField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_NAME_MAX_CHARS,
+    `name: must be at most ${GOAL_NAME_MAX_CHARS} characters`,
+  );
+const goalTextField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(
+    GOAL_TEXT_MAX_CHARS,
+    `goal: must be at most ${GOAL_TEXT_MAX_CHARS} characters`,
+  );
+
 function createSchemaFor(surface: Surface) {
   return z.strictObject({
-    name: z.string().trim().min(1).max(200).optional(),
-    goal: z.string().trim().min(1).max(4000),
+    name: goalNameField.optional(),
+    goal: goalTextField,
     personaId: z.string().trim().min(1),
     /** Authoring provenance only — which swarm container this was made in. */
     swarmId: z.string().trim().min(1).optional(),
@@ -495,15 +542,24 @@ function createSchemaFor(surface: Surface) {
     setupWrites: z.boolean().optional(),
     /** The goal-completion judge; omitted means the managed defaults. */
     judge: goalJudgeWriteSchema.optional(),
+    ...(surface.legacy ? {} : goalLineageCreateShape),
   });
 }
 
 /** The per-target count off a parsed body, whichever surface parsed it. */
-function iterationsOf(body: {
-  iterations?: number;
-  sessionsPerTarget?: number;
-}): number | undefined {
-  return body.iterations ?? body.sessionsPerTarget;
+function iterationsOf(body: object): number | undefined {
+  // Each surface keys the count by its own name, so the parsed type names
+  // neither; read whichever is there.
+  if ("iterations" in body && typeof body.iterations === "number") {
+    return body.iterations;
+  }
+  if (
+    "sessionsPerTarget" in body &&
+    typeof body.sessionsPerTarget === "number"
+  ) {
+    return body.sessionsPerTarget;
+  }
+  return undefined;
 }
 
 const CREATE_SCHEMAS = {
@@ -527,8 +583,8 @@ function updateSchemaFor(surface: Surface) {
   const noun = surface.legacy ? "journey" : "goal";
   return z
     .strictObject({
-      name: z.string().trim().min(1).max(200).optional(),
-      goal: z.string().trim().min(1).max(4000).optional(),
+      name: goalNameField.optional(),
+      goal: goalTextField.optional(),
       environmentIds: z
         .union([z.array(z.string().min(1)).min(1), z.null()])
         .optional(),
@@ -540,6 +596,7 @@ function updateSchemaFor(surface: Surface) {
       maxTurns: maxTurnsField.optional(),
       setupWrites: z.boolean().optional(),
       judge: goalJudgeWriteSchema.nullable().optional(),
+      ...(surface.legacy ? {} : goalLineageUpdateShape),
     })
     .refine((value) => Object.keys(value).length > 0, {
       message: `Provide at least one ${noun} field to update.`,
@@ -866,12 +923,14 @@ both(
           ...(judge !== undefined
             ? { judgeConfig: judgeConfigForWrite(judge) }
             : {}),
+          ...goalLineageArgs(body),
           ...(idempotencyKey ? { idempotencyKey } : {}),
         } as never,
       )) as JourneyRow;
     } catch (error) {
       throw translateConvexWriteError(error, {
         resource: surface.legacy ? "Journey" : "Goal",
+        preserveNotFoundMessage: true,
       });
     }
 
@@ -914,6 +973,7 @@ both(
           journeyRefId: goalId,
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.goal !== undefined ? { goal: body.goal } : {}),
+          ...goalLineageArgs(body),
           ...(body.hostIds !== undefined ? { hostIds: body.hostIds } : {}),
           // `null` is forwarded VERBATIM — it is the clear signal upstream
           // too, so collapsing it to `undefined` here would turn "stop using
@@ -954,6 +1014,7 @@ both(
     } catch (error) {
       throw translateConvexWriteError(error, {
         resource: surface.legacy ? "Journey" : "Goal",
+        preserveNotFoundMessage: true,
       });
     }
 
@@ -1062,8 +1123,10 @@ both(
       ),
     );
 
+    const frozenGoal = surface.legacy ? undefined : frozenGoalDto(run.snapshot);
     return v1Resource(c, {
       ...toGoalRunDto(run, surface),
+      ...(frozenGoal ? { frozenGoal } : {}),
       ...(insights ? { insights } : {}),
     });
   },

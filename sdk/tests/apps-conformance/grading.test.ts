@@ -180,6 +180,8 @@ describe("gradeMCPApps", () => {
       "ui-resource-mime-type-valid": "passed",
       "ui-resource-contents-valid": "failed",
       "ui-resource-meta-valid": "failed",
+      // No tool call was given, so no UI tool was called.
+      "ui-tool-result-content-present": "skipped",
     });
     expect(grading.readiness.map((warning) => warning.id)).toEqual([
       "apps-readiness-deprecated-resource-uri",

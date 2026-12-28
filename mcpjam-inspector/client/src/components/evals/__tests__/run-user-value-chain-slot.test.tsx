@@ -240,7 +240,7 @@ describe("falling back says which it is", () => {
     );
     expect(
       screen.getByTestId("run-stage-analytics-legacy-label").textContent,
-    ).toContain("has no canonical stage analytics");
+    ).toContain("has no newer stage analytics");
     unmount();
 
     for (const kind of [
@@ -261,7 +261,7 @@ describe("falling back says which it is", () => {
       ).textContent;
       expect(text).toContain("could not be read");
       // The claim it must NOT make: a document may well exist.
-      expect(text).not.toContain("has no canonical");
+      expect(text).not.toContain("has no newer stage analytics");
       view.unmount();
     }
   });

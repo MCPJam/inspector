@@ -9,7 +9,13 @@
  *  - the person's prompt starts with a mention per plugin chosen in the
  *    composer, as `[$<slug>](app://<app id>)`;
  *  - the reply is the last assistant `text` message, after `thoughts` and a
- *    `reasoning_recap`, and can hold `<badge>` markup around a short status.
+ *    `reasoning_recap`, and can hold `<badge>` markup around a short status;
+ *  - each node names its `parent`, and `current_node` is the leaf of the
+ *    branch the chat shows: a regenerated reply leaves the old one on a side
+ *    branch.
+ *
+ * A chat continued across turns holds every earlier turn's messages. The
+ * turn's own are the ones after its prompt, the last one the person sees.
  */
 import { isMcpjamName } from "./mcpjam-connector.js";
 import type { ConversationToolCall } from "./page-module.js";
@@ -24,11 +30,29 @@ const BADGE = /<badge\b[^>]*>([\s\S]*?)<\/badge>/g;
 const roleOf = (message: Message) => text(record(message.author).role);
 const contentOf = (message: Message) => record(message.content);
 
-/** The messages of a saved chat, oldest first. */
+const isMessage = (message: Message) => Object.keys(message).length > 0;
+
+/**
+ * The messages of a saved chat's current branch, oldest first: from
+ * `current_node` up its parents. A chat saved without them is read in
+ * time order.
+ */
 export function chatgptMessages(saved: Record<string, unknown>): Message[] {
-  return Object.values(record(saved.mapping))
+  const mapping = record(saved.mapping);
+  const leaf = text(saved.current_node);
+  if (leaf && leaf in mapping) {
+    const branch: Message[] = [];
+    const seen = new Set<string>();
+    for (let id: string | undefined = leaf; id && !seen.has(id) && id in mapping; id = text(record(mapping[id]).parent)) {
+      seen.add(id);
+      const message = record(record(mapping[id]).message);
+      if (isMessage(message)) branch.unshift(message);
+    }
+    return branch;
+  }
+  return Object.values(mapping)
     .map((node) => record(record(node).message))
-    .filter((message) => Object.keys(message).length > 0)
+    .filter(isMessage)
     .sort((a, b) => Number(a.create_time ?? 0) - Number(b.create_time ?? 0));
 }
 
@@ -79,17 +103,24 @@ export function chatgptToolCalls(messages: readonly Message[]): ConversationTool
 }
 
 /**
- * The first prompt the person sees (ChatGPT files the account's custom
- * instructions as a hidden user message ahead of it), without its mentions.
+ * A prompt the person sees. ChatGPT files the account's custom instructions
+ * as a hidden user message ahead of the first one.
  */
+const isPrompt = (message: Message) =>
+  roleOf(message) === "user" &&
+  contentOf(message).content_type === "text" &&
+  record(message.metadata).is_visually_hidden_from_conversation !== true;
+
+/** The chat's first prompt, without its mentions: how a restart finds the chat. */
 export function chatgptUserPrompt(messages: readonly Message[]): string | undefined {
-  const human = messages.find(
-    (message) =>
-      roleOf(message) === "user" &&
-      contentOf(message).content_type === "text" &&
-      record(message.metadata).is_visually_hidden_from_conversation !== true,
-  );
+  const human = messages.find(isPrompt);
   return human ? withoutMentions(partsText(human)) : undefined;
+}
+
+/** The messages after the chat's last prompt: the latest turn's calls and reply. */
+export function chatgptLatestTurn(messages: readonly Message[]): Message[] {
+  const last = messages.reduce((at, message, index) => (isPrompt(message) ? index : at), -1);
+  return messages.slice(last + 1);
 }
 
 /** The last reply the person sees, its badges read as their text. */

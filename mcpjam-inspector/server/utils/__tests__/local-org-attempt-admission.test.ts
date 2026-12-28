@@ -23,6 +23,7 @@ import {
 const provider = vi.hoisted(() => ({
   /** One entry per provider call: the key that call ran with. */
   calls: [] as Array<{ apiKey?: string }>,
+  names: [] as string[][],
   /** What each provider call does, in order. */
   script: [] as Array<"tool-call" | "text" | "rate-limited">,
   /** Runs when a call is answered with a retryable rate limit. */
@@ -75,7 +76,8 @@ vi.mock("@mcpjam/sdk/model-factory", async (importOriginal) => {
               warnings: [],
             };
           },
-          doStream: async () => {
+          doStream: async ({ tools }) => {
+            provider.names.push(tools?.map((tool) => tool.name) ?? []);
             provider.calls.push({ apiKey: config.apiKey });
             const next = provider.script.shift() ?? "text";
             if (next === "rate-limited") {
@@ -102,6 +104,7 @@ vi.mock("@mcpjam/sdk/model-factory", async (importOriginal) => {
 });
 
 import { buildOrgModelFromResolvedConfig } from "@mcpjam/sdk/model-factory";
+import { prepareCustomModel } from "../custom-model-tools";
 import {
   admitEachLocalOrgAttempt,
   localOrgAttemptRefusal,
@@ -192,6 +195,7 @@ beforeEach(() => {
   });
   resolveBodies.length = 0;
   provider.calls.length = 0;
+  provider.names.length = 0;
   provider.script.length = 0;
   provider.onRateLimited = undefined;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -241,6 +245,57 @@ afterEach(() => {
 });
 
 describe("admitEachLocalOrgAttempt", () => {
+  it("uses each authorized protocol on retry and reserves hidden names", async () => {
+    const request = { ...nextRequest(), providerKey: "custom:proxy" };
+    for (const protocol of [
+      "anthropic-compatible",
+      "openai-compatible",
+      undefined,
+    ]) {
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+        Response.json({
+          ok: true,
+          runtimeLocation: "local",
+          provider: {
+            providerKey: request.providerKey,
+            baseUrl: "https://proxy.example/v1",
+            modelIds: [request.model],
+            protocol,
+          },
+        }),
+      );
+    }
+    provider.script.push("rate-limited", "rate-limited", "text");
+    const onRenames = vi.fn();
+    const model = prepareCustomModel(
+      turnModel(request),
+      () => ["item.search"],
+      onRenames,
+    );
+    if (!model) throw new Error("Missing custom model");
+    const lookup = tool({
+      inputSchema: jsonSchema({ type: "object", properties: {} }),
+    });
+    const result = streamText({
+      model,
+      prompt: "Look it up.",
+      tools: { "item.search": lookup, item_search: lookup },
+      maxRetries: 2,
+    });
+    expect(await result.text).toBe("Done.");
+    expect(provider.names).toEqual([
+      ["item_search_2"],
+      ["item_search_2"],
+      ["item.search"],
+    ]);
+    expect(onRenames.mock.calls.map(([renames]) => renames[0].reasons)).toEqual(
+      [
+        ["dots", "collision", "rule-anthropic"],
+        ["dots", "collision", "rule-openai"],
+      ],
+    );
+  });
+
   it("with the policy off, admits every step and runs each on the config its answer carried", async () => {
     const request = nextRequest();
     provider.script.push("tool-call", "text");

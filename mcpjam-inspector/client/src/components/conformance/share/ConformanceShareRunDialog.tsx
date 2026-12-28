@@ -21,7 +21,7 @@ import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
 import type { ShareMode } from "@/components/sharing/share-types";
 import { useShareSettings } from "@/hooks/useShares";
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import { buildConformanceSharePath } from "@/lib/app-navigation";
 import { copyToClipboard } from "@/lib/clipboard";
 import { HOSTED_MODE } from "@/lib/config";

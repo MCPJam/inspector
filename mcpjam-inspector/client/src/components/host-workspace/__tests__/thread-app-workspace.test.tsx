@@ -259,7 +259,7 @@ describe("caller-owned thread App lifetime", () => {
     await act(async () => {
       await result.current.launch(servers[0], declaration);
     });
-    expect(f.open).toHaveBeenCalledTimes(1);
+    expect(f.open).toHaveBeenCalledTimes(2);
     expect(f.invoke).toHaveBeenCalledTimes(1);
     expect(f.close).not.toHaveBeenCalled();
     unmount();
@@ -279,13 +279,95 @@ describe("caller-owned thread App lifetime", () => {
     expect(selected()).toBe("thread");
     await act(async () => result.current.launch(servers[0], global));
     expect(selected()).toBe("global");
-    expect(f.open).toHaveBeenCalledTimes(2);
+    expect(f.open).toHaveBeenCalledTimes(3);
     expect(f.invoke).toHaveBeenCalledTimes(2);
     expect(f.open.mock.calls.map((call) => call[3])).toEqual([
       "global",
       "thread",
+      "global",
     ]);
   });
+  it.each(["thread", "global"] as const)(
+    "adopts the fresh %s handle on a cached launch",
+    async (kind) => {
+      const fresh = {
+        ...handle,
+        instanceId: "new",
+        instanceToken: "next",
+        operationId: "second",
+      };
+      f.open.mockResolvedValueOnce(handle).mockResolvedValue(fresh);
+      const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+      const entry = { ...declaration, kind };
+      await act(async () => result.current.launch(servers[0], entry));
+      await act(async () => result.current.launch(servers[0], entry));
+      expect(result.current.apps[0].handle).toEqual(fresh);
+      expect(f.open).toHaveBeenCalledTimes(2);
+      expect(f.invoke.mock.calls.map(([value]) => value.operationId)).toEqual([
+        "operation",
+        "second",
+      ]);
+      expect(f.close).not.toHaveBeenCalled();
+    },
+  );
+  it("opens the new instance at the deep link destination", async () => {
+    const global = { ...declaration, kind: "global" as const };
+    f.discover.mockResolvedValue([global]);
+    f.open.mockResolvedValueOnce(handle).mockResolvedValue({
+      ...handle,
+      instanceId: "new",
+      operationId: "next",
+      deepLink: { url: "/parts" },
+    });
+    const { result } = renderHook(() => useThreadAppWorkspace(scope, servers));
+    await waitFor(() => expect(result.current.entries.saved).toEqual([global]));
+    await act(async () => result.current.launch(servers[0], global));
+    await act(async () =>
+      result.current.navigateDeepLink(
+        servers[0],
+        "chatgpt://plugins/p/app/app?path=%2Fparts",
+      ),
+    );
+    expect(result.current.apps[0].handle?.instanceId).toBe("new");
+    expect(f.invoke).toHaveBeenCalledTimes(2);
+  });
+  it.each([true, false])(
+    "rechecks a cross-tab replacement and reconnects when visible (shown: %s)",
+    async (shown) => {
+      const renew = vi.fn().mockRejectedValue(new ThreadAppError("INSTANCE_UNAVAILABLE"));
+      Object.assign(f, { renew });
+      const bus = new BroadcastChannel("mcpjam:app-replacement");
+      try {
+        f.open
+          .mockResolvedValueOnce(handle)
+          .mockResolvedValue({ ...handle, instanceId: "winner" });
+        const onLaunch = vi.fn();
+        const { result, rerender } = renderHook(
+          (ownerVisible: boolean) =>
+            useThreadAppWorkspace(scope, servers, { ownerVisible, onLaunch }),
+          { initialProps: true },
+        );
+        await act(async () => result.current.launch(servers[0], declaration));
+        rerender(shown);
+        bus.postMessage("unrelated");
+        bus.postMessage(handle.instanceId);
+        if (!shown) {
+          await waitFor(() => expect(result.current.apps[0].handle).toBeUndefined());
+          expect(f.open).toHaveBeenCalledOnce();
+          rerender(true);
+        }
+        await waitFor(() =>
+          expect(result.current.apps[0].handle?.instanceId).toBe("winner"),
+        );
+        expect(renew).toHaveBeenCalledTimes(1);
+        expect(f.invoke).toHaveBeenCalledTimes(2);
+        expect(onLaunch).toHaveBeenCalledOnce();
+      } finally {
+        bus.close();
+        Reflect.deleteProperty(f, "renew");
+      }
+    },
+  );
   it("retries failed delivery with the original immutable handle", async () => {
     f.invoke
       .mockRejectedValueOnce(new Error("response unknown"))

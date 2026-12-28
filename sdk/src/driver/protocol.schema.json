@@ -3009,6 +3009,9 @@
               "onFailure": {
                 "$ref": "#/$defs/CallbackRef"
               },
+              "onEvent": {
+                "$ref": "#/$defs/CallbackRef"
+              },
               "mcpjam": {
                 "$ref": "#/$defs/MCPJamReportingConfig"
               }
@@ -3332,6 +3335,9 @@
                 "$ref": "#/$defs/CallbackRef"
               },
               "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               },
               "mcpjam": {
@@ -4542,6 +4548,9 @@
                 "$ref": "#/$defs/CallbackRef"
               },
               "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               },
               "mcpjam": {
@@ -7389,14 +7398,40 @@
               "serverResources": {
                 "type": "boolean"
               },
+              "serverResourcesList": {
+                "type": "boolean"
+              },
               "logging": {
                 "type": "boolean"
               },
               "updateModelContext": {
                 "type": "boolean"
               },
+              "contextDelivery": {
+                "type": "boolean"
+              },
               "message": {
                 "type": "boolean"
+              },
+              "messageContent": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": "boolean"
+                  },
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "resource": {
+                    "type": "boolean"
+                  },
+                  "resourceLink": {
+                    "type": "boolean"
+                  }
+                }
               },
               "sandboxPermissions": {
                 "type": "boolean"
@@ -7930,14 +7965,40 @@
               "serverResources": {
                 "type": "boolean"
               },
+              "serverResourcesList": {
+                "type": "boolean"
+              },
               "logging": {
                 "type": "boolean"
               },
               "updateModelContext": {
                 "type": "boolean"
               },
+              "contextDelivery": {
+                "type": "boolean"
+              },
               "message": {
                 "type": "boolean"
+              },
+              "messageContent": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": "boolean"
+                  },
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "resource": {
+                    "type": "boolean"
+                  },
+                  "resourceLink": {
+                    "type": "boolean"
+                  }
+                }
               },
               "sandboxPermissions": {
                 "type": "boolean"
@@ -10002,7 +10063,8 @@
                     "protocol",
                     "apps",
                     "tasks",
-                    "oauth"
+                    "oauth",
+                    "events"
                   ]
                 }
               },
@@ -10059,11 +10121,16 @@
                           "enum": [
                             "server-initialize",
                             "ping",
+                            "meta-key-prefix-format",
+                            "meta-key-prefix-label-edges",
+                            "meta-key-prefix-label-chars",
                             "logging-set-level",
                             "logging-capability-declared",
                             "completion-complete",
                             "completions-capability-declared",
                             "capabilities-consistent",
+                            "messages-utf8-encoded",
+                            "meta-key-name-edges",
                             "tools-list",
                             "tools-input-schemas-valid",
                             "tools-x-mcp-header-declarations-valid",
@@ -10080,6 +10147,7 @@
                             "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
                             "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -10092,6 +10160,8 @@
                             "modern-declared-list-answered",
                             "modern-result-type-present",
                             "modern-result-type-known",
+                            "modern-input-required-only-on-mrtr-methods",
+                            "modern-no-server-requests-on-stream",
                             "modern-cacheable-result-hints",
                             "modern-cache-hint-coverage",
                             "modern-cache-hint-values-valid",
@@ -10099,20 +10169,40 @@
                             "modern-protocol-version-header-mismatch",
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
+                            "modern-param-header-mismatch",
+                            "modern-param-header-base64-decoded",
                             "modern-param-header-missing-rejected",
+                            "modern-missing-name-header-error-code",
+                            "modern-param-header-not-expected-when-absent",
+                            "progress-values-increase",
+                            "progress-token-from-active-request",
+                            "progress-only-while-in-progress",
+                            "modern-param-header-mismatch-rejected",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
+                            "modern-missing-name-header-status",
+                            "modern-missing-version-header-rejected",
                             "modern-header-names-case-insensitive",
                             "modern-undeclared-capability-error",
                             "modern-input-requests-known-kinds",
+                            "modern-server-requests-use-mrtr",
+                            "modern-input-request-keys-unique",
                             "modern-removed-methods-not-found",
                             "modern-resource-not-found-invalid-params",
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
-                            "wire-schema-valid"
+                            "modern-no-requests-on-listen-stream",
+                            "wire-schema-valid",
+                            "modern-missing-client-capabilities-rejected",
+                            "modern-missing-envelope-status-400",
+                            "modern-missing-meta-rejected",
+                            "modern-missing-protocol-version-rejected",
+                            "notification-refusal-http-error",
+                            "protocol-version-header-invalid-rejected"
                           ]
                         },
                         {},
@@ -10123,17 +10213,26 @@
                   "readinessIds": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "enum": [
-                        "readiness-tool-order-deterministic",
-                        "readiness-deprecated-feature-use",
-                        "readiness-session-termination",
-                        "readiness-protocol-version-header-required",
-                        "readiness-server-identity",
-                        "readiness-no-session-id",
-                        "readiness-tool-name-conventions",
-                        "readiness-log-level-filtering",
-                        "readiness-subscription-graceful-close"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-tool-order-deterministic",
+                            "readiness-deprecated-feature-use",
+                            "readiness-session-termination",
+                            "readiness-server-identity",
+                            "readiness-no-session-id",
+                            "readiness-tool-name-conventions",
+                            "readiness-log-level-filtering",
+                            "readiness-subscription-graceful-close"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-protocol-version-header-required"
+                          ]
+                        }
                       ]
                     }
                   },
@@ -10150,6 +10249,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -10291,11 +10409,16 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
+                        "meta-key-prefix-label-edges",
+                        "meta-key-prefix-label-chars",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
                         "completions-capability-declared",
                         "capabilities-consistent",
+                        "messages-utf8-encoded",
+                        "meta-key-name-edges",
                         "tools-list",
                         "tools-input-schemas-valid",
                         "tools-x-mcp-header-declarations-valid",
@@ -10312,6 +10435,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -10324,6 +10448,8 @@
                         "modern-declared-list-answered",
                         "modern-result-type-present",
                         "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
                         "modern-cacheable-result-hints",
                         "modern-cache-hint-coverage",
                         "modern-cache-hint-values-valid",
@@ -10331,20 +10457,40 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-mismatch",
+                        "modern-param-header-base64-decoded",
                         "modern-param-header-missing-rejected",
+                        "modern-missing-name-header-error-code",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
+                        "progress-only-while-in-progress",
+                        "modern-param-header-mismatch-rejected",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
+                        "modern-missing-name-header-status",
+                        "modern-missing-version-header-rejected",
                         "modern-header-names-case-insensitive",
                         "modern-undeclared-capability-error",
                         "modern-input-requests-known-kinds",
+                        "modern-server-requests-use-mrtr",
+                        "modern-input-request-keys-unique",
                         "modern-removed-methods-not-found",
                         "modern-resource-not-found-invalid-params",
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
-                        "wire-schema-valid"
+                        "modern-no-requests-on-listen-stream",
+                        "wire-schema-valid",
+                        "modern-missing-client-capabilities-rejected",
+                        "modern-missing-envelope-status-400",
+                        "modern-missing-meta-rejected",
+                        "modern-missing-protocol-version-rejected",
+                        "notification-refusal-http-error",
+                        "protocol-version-header-invalid-rejected"
                       ]
                     },
                     "additionalProperties": {
@@ -10756,9 +10902,38 @@
                         "ui-resources-readable",
                         "ui-resource-mime-type-valid",
                         "ui-resource-contents-valid",
-                        "ui-resource-meta-valid"
+                        "ui-resource-meta-valid",
+                        "ui-tool-result-content-present"
                       ]
                     }
+                  },
+                  "fixtures": {
+                    "type": "object",
+                    "properties": {
+                      "toolCalls": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "toolName": {
+                              "type": "string"
+                            },
+                            "arguments": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "toolName"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -10938,7 +11113,16 @@
                             "tasks-cancel-ack-shape",
                             "tasks-update-ack-shape",
                             "tasks-ttl-integer-shape",
-                            "tasks-undeclared-capability-names-requirements"
+                            "tasks-undeclared-capability-names-requirements",
+                            "tasks-created-task-readable",
+                            "tasks-get-status-valid",
+                            "tasks-input-request-key-not-reused",
+                            "tasks-input-request-key-one-request",
+                            "tasks-input-request-keys-unique",
+                            "tasks-input-requests-complete",
+                            "tasks-listen-no-progress-or-log",
+                            "tasks-partial-update-keeps-unanswered",
+                            "tasks-undeclared-unknown-task-rejected"
                           ]
                         },
                         {},
@@ -10981,7 +11165,15 @@
                         "tasks-cancel-ack-shape",
                         "tasks-update-ack-shape",
                         "tasks-ttl-integer-shape",
-                        "tasks-undeclared-capability-names-requirements"
+                        "tasks-undeclared-capability-names-requirements",
+                        "tasks-created-task-readable",
+                        "tasks-get-status-valid",
+                        "tasks-input-request-key-not-reused",
+                        "tasks-input-request-key-one-request",
+                        "tasks-input-request-keys-unique",
+                        "tasks-input-requests-complete",
+                        "tasks-listen-no-progress-or-log",
+                        "tasks-partial-update-keeps-unanswered"
                       ]
                     },
                     "additionalProperties": {
@@ -11829,6 +12021,18 @@
               "receiver": {
                 "$ref": "#/$defs/HandleRef"
               },
+              "targets": {
+                "$ref": "#/$defs/EventsConformanceTargets"
+              },
+              "checkInputs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/EventsConformanceModeTarget"
+                }
+              },
               "eventArguments": {
                 "type": "object",
                 "propertyNames": {
@@ -11848,7 +12052,7 @@
               "waitForEventMs": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 300000
               },
               "checkIds": {
                 "type": "array",
@@ -11858,6 +12062,7 @@
                     "events-capability-declared",
                     "events-list-shape",
                     "events-poll-null-cursor",
+                    "events-poll-delivery",
                     "events-subscribe-rejects-http-callback",
                     "events-subscribe-rejects-invalid-secret",
                     "events-subscribe-result-shape",
@@ -11875,6 +12080,7 @@
                     "events-delivery-content-type",
                     "events-delivery-body-size",
                     "events-unsubscribe-twice",
+                    "events-push-delivery",
                     "events-push-heartbeat",
                     "chatgpt-readiness-webhook-listed",
                     "chatgpt-readiness-protocol-version",
@@ -11883,6 +12089,11 @@
                 }
               },
               "pushHeartbeatWaitMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cleanupTimeoutMs": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991
@@ -11906,6 +12117,137 @@
               "$handle"
             ],
             "additionalProperties": false
+          },
+          "EventsConformanceTargets": {
+            "type": "object",
+            "properties": {
+              "webhook": {
+                "$ref": "#/$defs/EventsConformanceModeTarget"
+              },
+              "poll": {
+                "$ref": "#/$defs/EventsConformanceModeTarget"
+              },
+              "push": {
+                "$ref": "#/$defs/EventsConformanceModeTarget"
+              }
+            },
+            "additionalProperties": false
+          },
+          "EventsConformanceModeTarget": {
+            "type": "object",
+            "properties": {
+              "eventName": {
+                "type": "string"
+              },
+              "waitForEventMs": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 300000
+              },
+              "arguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "trigger": {
+                "$ref": "#/$defs/EventsConformanceTrigger"
+              }
+            },
+            "required": [
+              "eventName"
+            ],
+            "additionalProperties": false
+          },
+          "EventsConformanceTrigger": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "wait"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "tool"
+                  },
+                  "delayMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300000
+                  },
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "kind",
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "url"
+                  },
+                  "delayMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300000
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "headers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "body": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "kind",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            ]
           },
           "CallbackRef": {
             "type": "object",
@@ -12105,6 +12447,9 @@
                 "maximum": 9007199254740991
               },
               "onProgress": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onEvent": {
                 "$ref": "#/$defs/CallbackRef"
               }
             },
@@ -13814,9 +14159,38 @@
                         "ui-resources-readable",
                         "ui-resource-mime-type-valid",
                         "ui-resource-contents-valid",
-                        "ui-resource-meta-valid"
+                        "ui-resource-meta-valid",
+                        "ui-tool-result-content-present"
                       ]
                     }
+                  },
+                  "fixtures": {
+                    "type": "object",
+                    "properties": {
+                      "toolCalls": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "toolName": {
+                              "type": "string"
+                            },
+                            "arguments": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "toolName"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -13836,9 +14210,38 @@
                           "ui-resources-readable",
                           "ui-resource-mime-type-valid",
                           "ui-resource-contents-valid",
-                          "ui-resource-meta-valid"
+                          "ui-resource-meta-valid",
+                          "ui-tool-result-content-present"
                         ]
                       }
+                    },
+                    "fixtures": {
+                      "type": "object",
+                      "properties": {
+                        "toolCalls": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "toolName": {
+                                "type": "string"
+                              },
+                              "arguments": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "toolName"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "additionalProperties": false
                     },
                     "label": {
                       "type": "string"
@@ -14389,9 +14792,38 @@
                     "ui-resources-readable",
                     "ui-resource-mime-type-valid",
                     "ui-resource-contents-valid",
-                    "ui-resource-meta-valid"
+                    "ui-resource-meta-valid",
+                    "ui-tool-result-content-present"
                   ]
                 }
+              },
+              "fixtures": {
+                "type": "object",
+                "properties": {
+                  "toolCalls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "required": [
@@ -14564,9 +14996,38 @@
                     "ui-resources-readable",
                     "ui-resource-mime-type-valid",
                     "ui-resource-contents-valid",
-                    "ui-resource-meta-valid"
+                    "ui-resource-meta-valid",
+                    "ui-tool-result-content-present"
                   ]
                 }
+              },
+              "fixtures": {
+                "type": "object",
+                "properties": {
+                  "toolCalls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "required": [
@@ -17048,11 +17509,16 @@
                           "enum": [
                             "server-initialize",
                             "ping",
+                            "meta-key-prefix-format",
+                            "meta-key-prefix-label-edges",
+                            "meta-key-prefix-label-chars",
                             "logging-set-level",
                             "logging-capability-declared",
                             "completion-complete",
                             "completions-capability-declared",
                             "capabilities-consistent",
+                            "messages-utf8-encoded",
+                            "meta-key-name-edges",
                             "tools-list",
                             "tools-input-schemas-valid",
                             "tools-x-mcp-header-declarations-valid",
@@ -17069,6 +17535,7 @@
                             "resource-custom-uri-scheme-rfc3986",
                             "protocol-invalid-method-error",
                             "error-response-echoes-request-id",
+                            "late-cancellation-tolerated",
                             "localhost-host-rebinding-rejected",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
@@ -17081,6 +17548,8 @@
                             "modern-declared-list-answered",
                             "modern-result-type-present",
                             "modern-result-type-known",
+                            "modern-input-required-only-on-mrtr-methods",
+                            "modern-no-server-requests-on-stream",
                             "modern-cacheable-result-hints",
                             "modern-cache-hint-coverage",
                             "modern-cache-hint-values-valid",
@@ -17088,20 +17557,40 @@
                             "modern-protocol-version-header-mismatch",
                             "modern-method-header-mismatch",
                             "modern-name-header-mismatch",
+                            "modern-param-header-mismatch",
+                            "modern-param-header-base64-decoded",
                             "modern-param-header-missing-rejected",
+                            "modern-missing-name-header-error-code",
+                            "modern-param-header-not-expected-when-absent",
+                            "progress-values-increase",
+                            "progress-token-from-active-request",
+                            "progress-only-while-in-progress",
+                            "modern-param-header-mismatch-rejected",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
+                            "modern-missing-name-header-status",
+                            "modern-missing-version-header-rejected",
                             "modern-header-names-case-insensitive",
                             "modern-undeclared-capability-error",
                             "modern-input-requests-known-kinds",
+                            "modern-server-requests-use-mrtr",
+                            "modern-input-request-keys-unique",
                             "modern-removed-methods-not-found",
                             "modern-resource-not-found-invalid-params",
                             "modern-resource-read-no-empty-contents",
                             "modern-tool-output-schema-conformant",
                             "modern-logs-require-log-level",
+                            "modern-stream-notifications-relate-to-request",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
-                            "wire-schema-valid"
+                            "modern-no-requests-on-listen-stream",
+                            "wire-schema-valid",
+                            "modern-missing-client-capabilities-rejected",
+                            "modern-missing-envelope-status-400",
+                            "modern-missing-meta-rejected",
+                            "modern-missing-protocol-version-rejected",
+                            "notification-refusal-http-error",
+                            "protocol-version-header-invalid-rejected"
                           ]
                         },
                         {},
@@ -17112,17 +17601,26 @@
                   "readinessIds": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "enum": [
-                        "readiness-tool-order-deterministic",
-                        "readiness-deprecated-feature-use",
-                        "readiness-session-termination",
-                        "readiness-protocol-version-header-required",
-                        "readiness-server-identity",
-                        "readiness-no-session-id",
-                        "readiness-tool-name-conventions",
-                        "readiness-log-level-filtering",
-                        "readiness-subscription-graceful-close"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-tool-order-deterministic",
+                            "readiness-deprecated-feature-use",
+                            "readiness-session-termination",
+                            "readiness-server-identity",
+                            "readiness-no-session-id",
+                            "readiness-tool-name-conventions",
+                            "readiness-log-level-filtering",
+                            "readiness-subscription-graceful-close"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "readiness-protocol-version-header-required"
+                          ]
+                        }
                       ]
                     }
                   },
@@ -17139,6 +17637,25 @@
                     ]
                   },
                   "inputRequiredProbe": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progressProbe": {
                     "type": "object",
                     "properties": {
                       "toolName": {
@@ -17280,11 +17797,16 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
+                        "meta-key-prefix-label-edges",
+                        "meta-key-prefix-label-chars",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
                         "completions-capability-declared",
                         "capabilities-consistent",
+                        "messages-utf8-encoded",
+                        "meta-key-name-edges",
                         "tools-list",
                         "tools-input-schemas-valid",
                         "tools-x-mcp-header-declarations-valid",
@@ -17301,6 +17823,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17313,6 +17836,8 @@
                         "modern-declared-list-answered",
                         "modern-result-type-present",
                         "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
                         "modern-cacheable-result-hints",
                         "modern-cache-hint-coverage",
                         "modern-cache-hint-values-valid",
@@ -17320,20 +17845,40 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-mismatch",
+                        "modern-param-header-base64-decoded",
                         "modern-param-header-missing-rejected",
+                        "modern-missing-name-header-error-code",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
+                        "progress-only-while-in-progress",
+                        "modern-param-header-mismatch-rejected",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
+                        "modern-missing-name-header-status",
+                        "modern-missing-version-header-rejected",
                         "modern-header-names-case-insensitive",
                         "modern-undeclared-capability-error",
                         "modern-input-requests-known-kinds",
+                        "modern-server-requests-use-mrtr",
+                        "modern-input-request-keys-unique",
                         "modern-removed-methods-not-found",
                         "modern-resource-not-found-invalid-params",
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
-                        "wire-schema-valid"
+                        "modern-no-requests-on-listen-stream",
+                        "wire-schema-valid",
+                        "modern-missing-client-capabilities-rejected",
+                        "modern-missing-envelope-status-400",
+                        "modern-missing-meta-rejected",
+                        "modern-missing-protocol-version-rejected",
+                        "notification-refusal-http-error",
+                        "protocol-version-header-invalid-rejected"
                       ]
                     },
                     "additionalProperties": {
@@ -17407,11 +17952,16 @@
                             "enum": [
                               "server-initialize",
                               "ping",
+                              "meta-key-prefix-format",
+                              "meta-key-prefix-label-edges",
+                              "meta-key-prefix-label-chars",
                               "logging-set-level",
                               "logging-capability-declared",
                               "completion-complete",
                               "completions-capability-declared",
                               "capabilities-consistent",
+                              "messages-utf8-encoded",
+                              "meta-key-name-edges",
                               "tools-list",
                               "tools-input-schemas-valid",
                               "tools-x-mcp-header-declarations-valid",
@@ -17428,6 +17978,7 @@
                               "resource-custom-uri-scheme-rfc3986",
                               "protocol-invalid-method-error",
                               "error-response-echoes-request-id",
+                              "late-cancellation-tolerated",
                               "localhost-host-rebinding-rejected",
                               "server-sse-polling-session",
                               "server-sse-streams-functional",
@@ -17440,6 +17991,8 @@
                               "modern-declared-list-answered",
                               "modern-result-type-present",
                               "modern-result-type-known",
+                              "modern-input-required-only-on-mrtr-methods",
+                              "modern-no-server-requests-on-stream",
                               "modern-cacheable-result-hints",
                               "modern-cache-hint-coverage",
                               "modern-cache-hint-values-valid",
@@ -17447,20 +18000,40 @@
                               "modern-protocol-version-header-mismatch",
                               "modern-method-header-mismatch",
                               "modern-name-header-mismatch",
+                              "modern-param-header-mismatch",
+                              "modern-param-header-base64-decoded",
                               "modern-param-header-missing-rejected",
+                              "modern-missing-name-header-error-code",
+                              "modern-param-header-not-expected-when-absent",
+                              "progress-values-increase",
+                              "progress-token-from-active-request",
+                              "progress-only-while-in-progress",
+                              "modern-param-header-mismatch-rejected",
                               "modern-unsupported-version-error",
                               "modern-missing-method-header-rejected",
+                              "modern-missing-name-header-status",
+                              "modern-missing-version-header-rejected",
                               "modern-header-names-case-insensitive",
                               "modern-undeclared-capability-error",
                               "modern-input-requests-known-kinds",
+                              "modern-server-requests-use-mrtr",
+                              "modern-input-request-keys-unique",
                               "modern-removed-methods-not-found",
                               "modern-resource-not-found-invalid-params",
                               "modern-resource-read-no-empty-contents",
                               "modern-tool-output-schema-conformant",
                               "modern-logs-require-log-level",
+                              "modern-stream-notifications-relate-to-request",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
-                              "wire-schema-valid"
+                              "modern-no-requests-on-listen-stream",
+                              "wire-schema-valid",
+                              "modern-missing-client-capabilities-rejected",
+                              "modern-missing-envelope-status-400",
+                              "modern-missing-meta-rejected",
+                              "modern-missing-protocol-version-rejected",
+                              "notification-refusal-http-error",
+                              "protocol-version-header-invalid-rejected"
                             ]
                           },
                           {},
@@ -17471,17 +18044,26 @@
                     "readinessIds": {
                       "type": "array",
                       "items": {
-                        "type": "string",
-                        "enum": [
-                          "readiness-tool-order-deterministic",
-                          "readiness-deprecated-feature-use",
-                          "readiness-session-termination",
-                          "readiness-protocol-version-header-required",
-                          "readiness-server-identity",
-                          "readiness-no-session-id",
-                          "readiness-tool-name-conventions",
-                          "readiness-log-level-filtering",
-                          "readiness-subscription-graceful-close"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "readiness-tool-order-deterministic",
+                              "readiness-deprecated-feature-use",
+                              "readiness-session-termination",
+                              "readiness-server-identity",
+                              "readiness-no-session-id",
+                              "readiness-tool-name-conventions",
+                              "readiness-log-level-filtering",
+                              "readiness-subscription-graceful-close"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "readiness-protocol-version-header-required"
+                            ]
+                          }
                         ]
                       }
                     },
@@ -17498,6 +18080,25 @@
                       ]
                     },
                     "inputRequiredProbe": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "progressProbe": {
                       "type": "object",
                       "properties": {
                         "toolName": {
@@ -17639,11 +18240,16 @@
                         "enum": [
                           "server-initialize",
                           "ping",
+                          "meta-key-prefix-format",
+                          "meta-key-prefix-label-edges",
+                          "meta-key-prefix-label-chars",
                           "logging-set-level",
                           "logging-capability-declared",
                           "completion-complete",
                           "completions-capability-declared",
                           "capabilities-consistent",
+                          "messages-utf8-encoded",
+                          "meta-key-name-edges",
                           "tools-list",
                           "tools-input-schemas-valid",
                           "tools-x-mcp-header-declarations-valid",
@@ -17660,6 +18266,7 @@
                           "resource-custom-uri-scheme-rfc3986",
                           "protocol-invalid-method-error",
                           "error-response-echoes-request-id",
+                          "late-cancellation-tolerated",
                           "localhost-host-rebinding-rejected",
                           "server-sse-polling-session",
                           "server-sse-streams-functional",
@@ -17672,6 +18279,8 @@
                           "modern-declared-list-answered",
                           "modern-result-type-present",
                           "modern-result-type-known",
+                          "modern-input-required-only-on-mrtr-methods",
+                          "modern-no-server-requests-on-stream",
                           "modern-cacheable-result-hints",
                           "modern-cache-hint-coverage",
                           "modern-cache-hint-values-valid",
@@ -17679,20 +18288,40 @@
                           "modern-protocol-version-header-mismatch",
                           "modern-method-header-mismatch",
                           "modern-name-header-mismatch",
+                          "modern-param-header-mismatch",
+                          "modern-param-header-base64-decoded",
                           "modern-param-header-missing-rejected",
+                          "modern-missing-name-header-error-code",
+                          "modern-param-header-not-expected-when-absent",
+                          "progress-values-increase",
+                          "progress-token-from-active-request",
+                          "progress-only-while-in-progress",
+                          "modern-param-header-mismatch-rejected",
                           "modern-unsupported-version-error",
                           "modern-missing-method-header-rejected",
+                          "modern-missing-name-header-status",
+                          "modern-missing-version-header-rejected",
                           "modern-header-names-case-insensitive",
                           "modern-undeclared-capability-error",
                           "modern-input-requests-known-kinds",
+                          "modern-server-requests-use-mrtr",
+                          "modern-input-request-keys-unique",
                           "modern-removed-methods-not-found",
                           "modern-resource-not-found-invalid-params",
                           "modern-resource-read-no-empty-contents",
                           "modern-tool-output-schema-conformant",
                           "modern-logs-require-log-level",
+                          "modern-stream-notifications-relate-to-request",
                           "modern-subscription-ack-precedes-notifications",
                           "modern-subscription-filter-and-tagging",
-                          "wire-schema-valid"
+                          "modern-no-requests-on-listen-stream",
+                          "wire-schema-valid",
+                          "modern-missing-client-capabilities-rejected",
+                          "modern-missing-envelope-status-400",
+                          "modern-missing-meta-rejected",
+                          "modern-missing-protocol-version-rejected",
+                          "notification-refusal-http-error",
+                          "protocol-version-header-invalid-rejected"
                         ]
                       },
                       "additionalProperties": {
@@ -17840,11 +18469,16 @@
                       "enum": [
                         "server-initialize",
                         "ping",
+                        "meta-key-prefix-format",
+                        "meta-key-prefix-label-edges",
+                        "meta-key-prefix-label-chars",
                         "logging-set-level",
                         "logging-capability-declared",
                         "completion-complete",
                         "completions-capability-declared",
                         "capabilities-consistent",
+                        "messages-utf8-encoded",
+                        "meta-key-name-edges",
                         "tools-list",
                         "tools-input-schemas-valid",
                         "tools-x-mcp-header-declarations-valid",
@@ -17861,6 +18495,7 @@
                         "resource-custom-uri-scheme-rfc3986",
                         "protocol-invalid-method-error",
                         "error-response-echoes-request-id",
+                        "late-cancellation-tolerated",
                         "localhost-host-rebinding-rejected",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
@@ -17873,6 +18508,8 @@
                         "modern-declared-list-answered",
                         "modern-result-type-present",
                         "modern-result-type-known",
+                        "modern-input-required-only-on-mrtr-methods",
+                        "modern-no-server-requests-on-stream",
                         "modern-cacheable-result-hints",
                         "modern-cache-hint-coverage",
                         "modern-cache-hint-values-valid",
@@ -17880,20 +18517,40 @@
                         "modern-protocol-version-header-mismatch",
                         "modern-method-header-mismatch",
                         "modern-name-header-mismatch",
+                        "modern-param-header-mismatch",
+                        "modern-param-header-base64-decoded",
                         "modern-param-header-missing-rejected",
+                        "modern-missing-name-header-error-code",
+                        "modern-param-header-not-expected-when-absent",
+                        "progress-values-increase",
+                        "progress-token-from-active-request",
+                        "progress-only-while-in-progress",
+                        "modern-param-header-mismatch-rejected",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
+                        "modern-missing-name-header-status",
+                        "modern-missing-version-header-rejected",
                         "modern-header-names-case-insensitive",
                         "modern-undeclared-capability-error",
                         "modern-input-requests-known-kinds",
+                        "modern-server-requests-use-mrtr",
+                        "modern-input-request-keys-unique",
                         "modern-removed-methods-not-found",
                         "modern-resource-not-found-invalid-params",
                         "modern-resource-read-no-empty-contents",
                         "modern-tool-output-schema-conformant",
                         "modern-logs-require-log-level",
+                        "modern-stream-notifications-relate-to-request",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
-                        "wire-schema-valid"
+                        "modern-no-requests-on-listen-stream",
+                        "wire-schema-valid",
+                        "modern-missing-client-capabilities-rejected",
+                        "modern-missing-envelope-status-400",
+                        "modern-missing-meta-rejected",
+                        "modern-missing-protocol-version-rejected",
+                        "notification-refusal-http-error",
+                        "protocol-version-header-invalid-rejected"
                       ]
                     },
                     {},
@@ -17904,17 +18561,26 @@
               "readinessIds": {
                 "type": "array",
                 "items": {
-                  "type": "string",
-                  "enum": [
-                    "readiness-tool-order-deterministic",
-                    "readiness-deprecated-feature-use",
-                    "readiness-session-termination",
-                    "readiness-protocol-version-header-required",
-                    "readiness-server-identity",
-                    "readiness-no-session-id",
-                    "readiness-tool-name-conventions",
-                    "readiness-log-level-filtering",
-                    "readiness-subscription-graceful-close"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "readiness-tool-order-deterministic",
+                        "readiness-deprecated-feature-use",
+                        "readiness-session-termination",
+                        "readiness-server-identity",
+                        "readiness-no-session-id",
+                        "readiness-tool-name-conventions",
+                        "readiness-log-level-filtering",
+                        "readiness-subscription-graceful-close"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "readiness-protocol-version-header-required"
+                      ]
+                    }
                   ]
                 }
               },
@@ -17931,6 +18597,25 @@
                 ]
               },
               "inputRequiredProbe": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "toolName"
+                ],
+                "additionalProperties": false
+              },
+              "progressProbe": {
                 "type": "object",
                 "properties": {
                   "toolName": {
@@ -18072,11 +18757,16 @@
                   "enum": [
                     "server-initialize",
                     "ping",
+                    "meta-key-prefix-format",
+                    "meta-key-prefix-label-edges",
+                    "meta-key-prefix-label-chars",
                     "logging-set-level",
                     "logging-capability-declared",
                     "completion-complete",
                     "completions-capability-declared",
                     "capabilities-consistent",
+                    "messages-utf8-encoded",
+                    "meta-key-name-edges",
                     "tools-list",
                     "tools-input-schemas-valid",
                     "tools-x-mcp-header-declarations-valid",
@@ -18093,6 +18783,7 @@
                     "resource-custom-uri-scheme-rfc3986",
                     "protocol-invalid-method-error",
                     "error-response-echoes-request-id",
+                    "late-cancellation-tolerated",
                     "localhost-host-rebinding-rejected",
                     "server-sse-polling-session",
                     "server-sse-streams-functional",
@@ -18105,6 +18796,8 @@
                     "modern-declared-list-answered",
                     "modern-result-type-present",
                     "modern-result-type-known",
+                    "modern-input-required-only-on-mrtr-methods",
+                    "modern-no-server-requests-on-stream",
                     "modern-cacheable-result-hints",
                     "modern-cache-hint-coverage",
                     "modern-cache-hint-values-valid",
@@ -18112,20 +18805,40 @@
                     "modern-protocol-version-header-mismatch",
                     "modern-method-header-mismatch",
                     "modern-name-header-mismatch",
+                    "modern-param-header-mismatch",
+                    "modern-param-header-base64-decoded",
                     "modern-param-header-missing-rejected",
+                    "modern-missing-name-header-error-code",
+                    "modern-param-header-not-expected-when-absent",
+                    "progress-values-increase",
+                    "progress-token-from-active-request",
+                    "progress-only-while-in-progress",
+                    "modern-param-header-mismatch-rejected",
                     "modern-unsupported-version-error",
                     "modern-missing-method-header-rejected",
+                    "modern-missing-name-header-status",
+                    "modern-missing-version-header-rejected",
                     "modern-header-names-case-insensitive",
                     "modern-undeclared-capability-error",
                     "modern-input-requests-known-kinds",
+                    "modern-server-requests-use-mrtr",
+                    "modern-input-request-keys-unique",
                     "modern-removed-methods-not-found",
                     "modern-resource-not-found-invalid-params",
                     "modern-resource-read-no-empty-contents",
                     "modern-tool-output-schema-conformant",
                     "modern-logs-require-log-level",
+                    "modern-stream-notifications-relate-to-request",
                     "modern-subscription-ack-precedes-notifications",
                     "modern-subscription-filter-and-tagging",
-                    "wire-schema-valid"
+                    "modern-no-requests-on-listen-stream",
+                    "wire-schema-valid",
+                    "modern-missing-client-capabilities-rejected",
+                    "modern-missing-envelope-status-400",
+                    "modern-missing-meta-rejected",
+                    "modern-missing-protocol-version-rejected",
+                    "notification-refusal-http-error",
+                    "protocol-version-header-invalid-rejected"
                   ]
                 },
                 "additionalProperties": {
@@ -18338,7 +19051,16 @@
                         "tasks-cancel-ack-shape",
                         "tasks-update-ack-shape",
                         "tasks-ttl-integer-shape",
-                        "tasks-undeclared-capability-names-requirements"
+                        "tasks-undeclared-capability-names-requirements",
+                        "tasks-created-task-readable",
+                        "tasks-get-status-valid",
+                        "tasks-input-request-key-not-reused",
+                        "tasks-input-request-key-one-request",
+                        "tasks-input-request-keys-unique",
+                        "tasks-input-requests-complete",
+                        "tasks-listen-no-progress-or-log",
+                        "tasks-partial-update-keeps-unanswered",
+                        "tasks-undeclared-unknown-task-rejected"
                       ]
                     },
                     {},
@@ -18381,7 +19103,15 @@
                     "tasks-cancel-ack-shape",
                     "tasks-update-ack-shape",
                     "tasks-ttl-integer-shape",
-                    "tasks-undeclared-capability-names-requirements"
+                    "tasks-undeclared-capability-names-requirements",
+                    "tasks-created-task-readable",
+                    "tasks-get-status-valid",
+                    "tasks-input-request-key-not-reused",
+                    "tasks-input-request-key-one-request",
+                    "tasks-input-request-keys-unique",
+                    "tasks-input-requests-complete",
+                    "tasks-listen-no-progress-or-log",
+                    "tasks-partial-update-keeps-unanswered"
                   ]
                 },
                 "additionalProperties": {
@@ -18602,7 +19332,16 @@
                         "tasks-cancel-ack-shape",
                         "tasks-update-ack-shape",
                         "tasks-ttl-integer-shape",
-                        "tasks-undeclared-capability-names-requirements"
+                        "tasks-undeclared-capability-names-requirements",
+                        "tasks-created-task-readable",
+                        "tasks-get-status-valid",
+                        "tasks-input-request-key-not-reused",
+                        "tasks-input-request-key-one-request",
+                        "tasks-input-request-keys-unique",
+                        "tasks-input-requests-complete",
+                        "tasks-listen-no-progress-or-log",
+                        "tasks-partial-update-keeps-unanswered",
+                        "tasks-undeclared-unknown-task-rejected"
                       ]
                     },
                     {},
@@ -18645,7 +19384,15 @@
                     "tasks-cancel-ack-shape",
                     "tasks-update-ack-shape",
                     "tasks-ttl-integer-shape",
-                    "tasks-undeclared-capability-names-requirements"
+                    "tasks-undeclared-capability-names-requirements",
+                    "tasks-created-task-readable",
+                    "tasks-get-status-valid",
+                    "tasks-input-request-key-not-reused",
+                    "tasks-input-request-key-one-request",
+                    "tasks-input-request-keys-unique",
+                    "tasks-input-requests-complete",
+                    "tasks-listen-no-progress-or-log",
+                    "tasks-partial-update-keeps-unanswered"
                   ]
                 },
                 "additionalProperties": {

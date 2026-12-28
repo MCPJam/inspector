@@ -3,7 +3,7 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import {
   expectedTurnTraceSpanCount,
   hydrateTurnTraceSpans,
-  isHiddenResumedSpan,
+  isHiddenTimelineSpan,
   turnTraceWallClockRange,
 } from "../turn-trace-spans";
 
@@ -437,9 +437,10 @@ describe("expectedTurnTraceSpanCount", () => {
   });
 });
 
-describe("isHiddenResumedSpan", () => {
+describe("isHiddenTimelineSpan", () => {
   it.each([
     [{ pause: { reason: "scope_step_up", resumed: true } }, true],
+    [{ pause: { reason: "approval", paused: true } }, true],
     [{ pause: { reason: "approval", resumed: true } }, false],
     [{ pause: { reason: "sign_in", paused: true } }, false],
     [{ pause: { reason: "sign_in", resumed: "true" } }, false],
@@ -447,6 +448,6 @@ describe("isHiddenResumedSpan", () => {
     [{}, false],
     [null, false],
   ])("%j is hidden: %s", (span, hidden) => {
-    expect(isHiddenResumedSpan(span)).toBe(hidden);
+    expect(isHiddenTimelineSpan(span)).toBe(hidden);
   });
 });

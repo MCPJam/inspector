@@ -20,7 +20,6 @@ function renderPicker(
       annualSupported
       monthlySupported
       teamName="Team"
-      isStarting={false}
       onUpgrade={onUpgrade}
       {...overrides}
     />

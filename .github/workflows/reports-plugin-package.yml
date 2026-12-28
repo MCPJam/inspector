@@ -1,0 +1,47 @@
+name: Build Reports plugin packages
+
+on:
+  pull_request:
+    paths:
+      - "mcp/reports-plugin/**"
+      - "mcp/src/reports/**"
+      - "mcp/scripts/build-report-app.mjs"
+      - "cli/scripts/package-reports.mjs"
+      - "cli/src/reports-stdio.ts"
+      - "cli/src/lib/report-plugin-server.ts"
+      - "sdk/src/internal/report-plugin*"
+      - "sdk/src/internal/report-plugin/**"
+      - ".github/workflows/reports-plugin-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reports-plugin-packages-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npm run build -w @mcpjam/sdk
+      - run: node --import tsx --test cli/tests/report-plugin-package.test.ts
+      - name: Record package checksums
+        working-directory: cli/dist
+        run: sha256sum mcpjam-reports-local.zip mcpjam-reports-remote.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcpjam-reports-${{ github.sha }}
+          path: |
+            cli/dist/mcpjam-reports-local.zip
+            cli/dist/mcpjam-reports-remote.zip
+            cli/dist/SHA256SUMS
+          if-no-files-found: error

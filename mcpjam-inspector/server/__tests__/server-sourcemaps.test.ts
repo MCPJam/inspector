@@ -42,6 +42,9 @@ export const later = () => import("./lazy").then((lazy) => lazy.describe(3));\n`
   const parts = target.trim().split("/");
   return parts.filter((part) => part.length > 0).join("/");
 }\n`,
+  "eval-engine.ts": `export function runCase(steps: string[]) {
+  return steps.map((step, index) => \`\${index}:\${step}\`).join(";");
+}\n`,
 };
 const THROW = "throw new Error(detail.reason)";
 // esbuild resolves source symlinks, so the output root must use the same path.
@@ -58,7 +61,7 @@ async function buildServer(name: string, banner: string): Promise<string> {
     writeFileSync(join(root, "server", file), text);
   // Explicit entries avoid glob rewriting when Windows temp uses another drive.
   const entry = Object.fromEntries(
-    ["index", "harness-install-cli"].map((name) => [
+    ["index", "harness-install-cli", "eval-engine"].map((name) => [
       name,
       join(root, "server", `${name}.ts`),
     ]),
@@ -155,7 +158,7 @@ it("fails a shifted, mismatched, missing or uninjected map and any unowned outpu
   const mapB = readFileSync(join(b, "index.js.map"), "utf8");
 
   reset();
-  expect(verifyServerSourcemaps(broken)).toHaveLength(2);
+  expect(verifyServerSourcemaps(broken)).toHaveLength(3);
   // The other build's mappings under this build's ID.
   writeFileSync(
     mapPath,

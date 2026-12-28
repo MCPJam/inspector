@@ -389,11 +389,9 @@ export function CreateSuiteDialog({
                 inModal
                 slots={EVALS_COMPOSER_SLOTS}
                 environmentsVocabulary="client"
-                clientDefaultLabel={(() => {
-                  const previewed =
-                    hosts.find((h) => h.hostId === previewedHostId) ?? hosts[0];
-                  return previewed?.modelId ?? null;
-                })()}
+                clientDefaultHostId={
+                  (hosts.find((h) => h.hostId === previewedHostId) ?? hosts[0])?.hostId
+                }
               />
             </div>
           ) : hostsEnabled && projectId ? (

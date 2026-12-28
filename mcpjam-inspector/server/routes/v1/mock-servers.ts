@@ -14,14 +14,17 @@ import { logger } from "../../utils/logger.js";
 import { readJsonObjectBody } from "./adapter.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { v1Resource } from "./envelope.js";
-import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved } from "./mock-server-io.js";
+import { bearerOf, createConvexClient, fn, readMock, readRealServer, saved, withRealServer } from "./mock-server-io.js";
 import { patchBody, patchMock, refreshBody, refreshMock } from "./mock-server-edits.js";
+import { assertLiveCallsAllowed, refuseLiveCallsAtCreate } from "./mock-live-calls.js";
 import { readMockPage, readQuery, writeSummary } from "./mock-server-reads.js";
 import { readMockPolicy, readProjectPolicy, writeProjectPolicy } from "./mock-policy-backend.js";
 import {
   applyMergePatch,
   assertCallable,
   discoveryOf,
+  keepStoredAuth,
+  listedToolNames,
   savedTools,
   translateMockWriteError,
   validatedDefinition,
@@ -70,11 +73,23 @@ mockServers.post("/projects/:projectId/mock-servers", async (c) => {
   // token itself. The backend's project read verifies it and checks access and
   // the flag. A save or patch gets the same order by reading the mock first.
   await policyOf(async () => readProjectPolicy(await bearerOf(c), projectId));
-  const definition = validatedDefinition(body.definition);
+  const input = keepStoredAuth(body.definition, undefined).definition;
+  const first = validatedDefinition(input, body.serverId ? undefined : []);
+  refuseLiveCallsAtCreate(first.definition);
   // The base's listing is captured now and saved with the version, so a mock
   // can list it later while forwarding is blocked, without contacting the base.
-  const real = body.serverId ? await readRealServer(c, projectId, body.serverId) : undefined;
+  // So is its sign-in, unless the request sends `"auth": null`.
+  const real = body.serverId
+    ? await readRealServer(c, projectId, body.serverId, { signIn: body.definition.auth !== null })
+    : undefined;
   const discoveryJson = real ? discoveryOf(real) : undefined;
+  const { definition, warnings, anonymousListingJson } = withRealServer(
+    input,
+    first,
+    real,
+    "auth" in body.definition,
+    discoveryJson !== undefined,
+  );
   assertCallable(definition, real?.tools);
   let created: { mockId: string; version: number; contentHash: string; created: boolean; loosened?: PlatformMockLoosened[] };
   try {
@@ -84,6 +99,7 @@ mockServers.post("/projects/:projectId/mock-servers", async (c) => {
       name: body.name,
       definitionJson: JSON.stringify(definition),
       ...(discoveryJson ? { discoveryJson } : {}),
+      ...(anonymousListingJson ? { anonymousListingJson } : {}),
     });
   } catch (error) {
     throw translateMockWriteError(error);
@@ -97,7 +113,7 @@ mockServers.post("/projects/:projectId/mock-servers", async (c) => {
     contentHash: created.contentHash,
   };
   const policy = await policyOf(async () => readMockPolicy(await bearerOf(c), created.mockId));
-  const written = { ...saved(fields, created), policy };
+  const written = { ...saved(fields, created), policy, ...(warnings.length > 0 && { warnings }) };
   const summary = await writeSummary(c, created.mockId, created.version, definition, written);
   return v1Resource(c, { ...written, ...summary }, created.created ? 201 : 200);
 });
@@ -112,24 +128,28 @@ mockServers.post("/projects/:projectId/mock-servers/:mockId/versions", async (c)
   const body = parseWithSchema(saveBody, await readJsonObjectBody(c));
   const head = await readMock(c, projectId, mockId);
   // A patch is applied here so the checks run on exactly what will be stored;
-  // the backend merges the same patch against its own head.
-  const definition = validatedDefinition(
-    body.patch !== undefined ? applyMergePatch(JSON.parse(head.definitionJson), body.patch) : body.definition,
+  // the backend merges the same patch against its own head. A whole
+  // definition keeps the stored `auth` unless it names it.
+  const whole = body.definition && keepStoredAuth(body.definition, head.definitionJson);
+  const checked = validatedDefinition(
+    whole ? whole.definition : applyMergePatch(JSON.parse(head.definitionJson), body.patch),
+    listedToolNames(head.baseServerId, head.discovery?.listingJson),
   );
+  const { definition } = checked;
+  const warnings = [...(whole?.warnings ?? []), ...checked.warnings];
   // A stale save stores nothing: the backend answers it with a 409, or with the
   // head when it equals the head (a retry of a save that landed). It needs no
   // check of callability, and its caller learns of the newer head first.
   if (body.expectedVersion === head.headVersion) {
     assertCallable(definition, savedTools(head.discovery?.listingJson));
+    await assertLiveCallsAllowed(c, mockId, definition, head.definitionJson);
   }
   let result: { version: number; contentHash: string; created: boolean; loosened?: PlatformMockLoosened[] };
   try {
     result = await createConvexClient(await bearerOf(c)).mutation(fn.save, {
       mockId,
       expectedVersion: body.expectedVersion,
-      ...(body.patch !== undefined
-        ? { patchJson: JSON.stringify(body.patch) }
-        : { definitionJson: JSON.stringify(body.definition) }),
+      ...(whole ? { definitionJson: JSON.stringify(whole.definition) } : { patchJson: JSON.stringify(body.patch) }),
     });
   } catch (error) {
     throw translateMockWriteError(error);
@@ -143,7 +163,7 @@ mockServers.post("/projects/:projectId/mock-servers/:mockId/versions", async (c)
     contentHash: result.contentHash,
   };
   const policy = await policyOf(async () => readMockPolicy(await bearerOf(c), head.mockId));
-  const written = { ...saved(fields, result), policy };
+  const written = { ...saved(fields, result), policy, ...(warnings.length > 0 && { warnings }) };
   const summary = await writeSummary(c, head.mockId, result.version, definition, written);
   return v1Resource(c, { ...written, ...summary }, result.created ? 201 : 200);
 });

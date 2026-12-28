@@ -34,3 +34,16 @@ test("test:ordered and test:parallel:rest cover the same workspaces", () => {
     assert.ok(!rest.has(w), `${w} is allowlisted but in test:parallel:rest`);
   }
 });
+
+// CI gives the SDK and CLI suites their own machines (test.yml's `packages`
+// lanes) and runs test:parallel:small on another, so a workspace added only to
+// test:parallel:rest would never run in CI.
+test("test:parallel:small is test:parallel:rest without the SDK and CLI", () => {
+  const ownLane = ["@mcpjam/sdk", "@mcpjam/cli"];
+  assert.deepEqual(
+    [...workspaces(scripts["test:parallel:small"])],
+    [...workspaces(scripts["test:parallel:rest"])].filter(
+      (w) => !ownLane.includes(w)
+    )
+  );
+});

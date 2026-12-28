@@ -12,8 +12,8 @@ importers:
         specifier: 0.163.0
         version: 0.163.0
       ws:
-        specifier: 8.21.0
-        version: 8.21.0
+        specifier: 8.23.1
+        version: 8.23.1
 
 packages:
 
@@ -58,8 +58,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -99,4 +99,4 @@ snapshots:
   '@openai/codex@0.163.0-win32-x64':
     optional: true
 
-  ws@8.21.0: {}
+  ws@8.23.1: {}

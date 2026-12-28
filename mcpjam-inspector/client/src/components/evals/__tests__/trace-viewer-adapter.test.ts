@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  SYNTHETIC_SESSION_APPROVAL_DENIAL,
+} from "@/shared/tool-approval";
+import {
   adaptTraceToUiMessages,
   buildToolRenderOverridesFromSnapshots,
   type TraceEnvelope,
@@ -45,6 +48,49 @@ function makeWidgetSnapshot(
 }
 
 describe("adaptTraceToUiMessages", () => {
+  it.each([{ clientDenial: "refused" }, { clientRefused: true }] as const)(
+    "labels a refusal only when the matching tool span records %j",
+    (refusal) => {
+    const trace: TraceEnvelope = {
+      messages: [
+        { role: "assistant", content: [
+          { type: "tool-call", toolCallId: "blocked", toolName: "echo", input: {} },
+          { type: "tool-call", toolCallId: "failed", toolName: "echo", input: {} },
+        ] },
+        { role: "tool", content: [
+          { type: "tool-result", toolCallId: "blocked", toolName: "echo", output: {
+            type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+          } },
+          { type: "tool-result", toolCallId: "failed", toolName: "echo", output: {
+            type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+          } },
+        ] },
+      ],
+      spans: [
+        { id: "refusal", name: "echo", category: "tool", toolCallId: "blocked",
+          startMs: 0, endMs: 1, status: "error", ...refusal },
+      ],
+    };
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const parts = messages.flatMap((message) => message.parts);
+
+    expect(parts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        toolCallId: "blocked",
+        clientRefused: true,
+        state: "output-error",
+        errorText: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      }),
+      expect.objectContaining({
+        toolCallId: "failed",
+        state: "output-error",
+        errorText: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      }),
+    ]));
+    expect(parts.find((part) => "toolCallId" in part && part.toolCallId === "failed"))
+      .not.toHaveProperty("clientRefused");
+  });
+
   it("hides only successful internal screenshot calls with built-in provenance", () => {
     const trace: TraceEnvelope = {
       traceVersion: 1,

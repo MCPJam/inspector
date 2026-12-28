@@ -73,6 +73,31 @@ beforeEach(() => {
 });
 
 describe("review routes", () => {
+  it("reads the allowance without accepting a supplied identity", async () => {
+    const path = `${BASE}/eval-approval-status?planHash=plan&allowanceId=a`;
+    queries["evalRunStarts:approvalStatus"] = () => ({ status: "expired" });
+    expect(await json(request("GET", path))).toEqual({ status: "expired" });
+    expect((await request("GET", path + "&userId=other")).status).toBe(400);
+    expect(calls(mocks.query, "evalRunStarts:approvalStatus")).toEqual([
+      { projectId: PROJECT, planHash: "plan", allowanceId: "a" },
+    ]);
+  });
+
+  it("binds evidence and a saved acceptance to the route project and run", async () => {
+    const path = `${BASE}/eval-runs/run1/review-`;
+    const scope = { projectId: PROJECT, suiteId: "suite", runId: "run1" };
+    mutations["reviewQueue:searchEvidence"] = () => ({ current: [], previous: [] });
+    mutations["reviewQueue:decisionStatus"] = () => ({ status: "stale", nextAction: "refresh_review" });
+    expect((await request("GET", path + "evidence?suiteId=suite&sessionId=s")).status).toBe(200);
+    expect(calls(mocks.mutation, "reviewQueue:searchEvidence")).toEqual([{ ...scope, sessionId: "s" }]);
+    const url = path + "status?suiteId=suite&findingId=f&decidedAt=";
+    expect(await json(request("GET", url + "123"))).toEqual({ status: "stale", nextAction: "refresh_review" });
+    for (const value of ["", "12.5", "0", "123&projectId=other"]) {
+      expect((await request("GET", url + value)).status).toBe(400);
+    }
+    expect(calls(mocks.mutation, "reviewQueue:decisionStatus")).toEqual([{ ...scope, findingId: "f", decidedAt: 123 }]);
+  });
+
   it("reads the review queue of a run", async () => {
     const queue = { total: 2, items: [{ sessionId: "s1" }] };
     queries["reviewQueue:getForRun"] = () => queue;
@@ -84,6 +109,50 @@ describe("review routes", () => {
     expect(calls(mocks.query, "reviewQueue:getForRun")).toEqual([
       { runId: "run1", projectId: PROJECT },
     ]);
+  });
+
+  it("requires the exact acceptance to read a resolution", async () => {
+    const fn = "reviewFindings:getFindingResolution";
+    const url = BASE + "/review-findings/resolution?suiteId=s&runId=r&findingId=f";
+    const summary = { evaluator: { id: "duplicate", version: 1 }, state: "reopened", supportingRunId: "later" };
+    mutations[fn] = () => summary;
+    expect((await request("GET", url)).status).toBe(400);
+    expect(await json(await request("GET", url + "&decidedAt=100"))).toEqual(summary);
+    expect(calls(mocks.mutation, fn)).toEqual([
+      { suiteId: "s", findingId: "f", projectId: PROJECT, sourceRunId: "r", acceptedAt: 100 },
+    ]);
+  });
+
+  it("keeps the requested advisory run separate from the source", async () => {
+    const fn = "reviewFindings:getFindingResolution";
+    const url = BASE + "/review-findings/resolution?suiteId=s&runId=r&findingId=f&decidedAt=100";
+    const advisory = { runId: "later", iterations: [{ iterationId: "i", passed: false }] };
+    const summary = { evaluator: { id: "duplicate", version: 1 }, state: "open", supportingRunId: null, advisory };
+    mutations[fn] = () => summary;
+    expect((await request("GET", url + "&outcomeRunId=")).status).toBe(400);
+    const response = await request("GET", url + "&outcomeRunId=later");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await json(response)).toEqual(summary);
+    expect(calls(mocks.mutation, fn)).toEqual([
+      { suiteId: "s", findingId: "f", projectId: PROJECT, sourceRunId: "r", acceptedAt: 100, outcomeRunId: "later" },
+    ]);
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it("maps the exact Review acceptance to a read-only draft", async () => {
+    const fn = "reviewFindings:proposeHostedFindingEvaluator";
+    const url = BASE + "/review-findings/evaluator-draft";
+    const scope = { suiteId: "suite", findingId: "finding", toolName: "lookup" };
+    const body = { ...scope, runId: "run", decidedAt: 100 };
+    const draft = { assertions: { mode: "extend", list: [] } };
+    mutations[fn] = () => draft;
+    expect((await request("POST", url, { ...body, projectId: OTHER })).status).toBe(400);
+    expect((await request("POST", url, scope)).status).toBe(400);
+    expect((await request("POST", url, body)).status).toBe(200);
+    expect(calls(mocks.mutation, fn)).toEqual([
+      { ...scope, projectId: PROJECT, sourceRunId: "run", acceptedAt: 100 },
+    ]);
+    expect(mocks.query).not.toHaveBeenCalled();
   });
 
   it("lists notes by session or by run, and only this project's", async () => {
@@ -245,4 +314,60 @@ describe("review routes", () => {
       "Session review is off for this account.",
     );
   });
+});
+
+it("explains changed targets without creating another Experiment", async () => {
+  mutations["evalRunStarts:requestBenchmarkApproval"] = () => {
+    throw new ConvexError({ code: "EVAL_PAIR_NEW_EXPERIMENT", message: "internal" });
+  };
+  const response = await request("POST", `${BASE}/benchmark-approvals`, {
+    suiteId: "suite", repetitions: 1, planHash: "a".repeat(64), inputHash: "b".repeat(64),
+  });
+  expect(response.status).toBe(409);
+  expect(await json(response)).toEqual({
+    code: "CONFLICT",
+    message: "Start a new Experiment on the original Benchmark to use different targets. The same spending limit applies.",
+    details: { code: "EVAL_PAIR_NEW_EXPERIMENT" },
+  });
+  expect(mocks.mutation).toHaveBeenCalledTimes(1);
+});
+
+it("lets an agent request but never decide a Benchmark allowance", async () => {
+  const path = `${BASE}/benchmark-approvals`;
+  const planHash = "a".repeat(64);
+  const inputHash = "b".repeat(64);
+  const selection = { suiteId: "suite", repetitions: 1 };
+  const body = { ...selection, planHash, inputHash };
+  const ref = { projectId: PROJECT, requestId: "request" };
+  mutations["evalRunStarts:requestBenchmarkApproval"] = () => ref;
+  expect(await json(request("POST", path, body))).toEqual(ref);
+  expect((await request("POST", path, { ...body, approve: true })).status).toBe(400);
+  expect(calls(mocks.mutation, "evalRunStarts:requestBenchmarkApproval")).toEqual([
+    { request: { ...selection, projectId: PROJECT }, planHash, inputHash },
+  ]);
+  mutations["evalRunStarts:resumeBenchmarkApproval"] = () => ({
+    ...ref, status: "declined", selection, allowanceId: "hidden", cells: ["not exposed"],
+  });
+  expect(await json(request("GET", path + "/request"))).toEqual({ ...ref, status: "declined" });
+});
+
+it("forwards an original ceiling separately from the plan and reads its balance", async () => {
+  const path = `${BASE}/benchmark-approvals`;
+  const ref = { projectId: PROJECT, requestId: "request" };
+  const selection = { suiteId: "suite", repetitions: 1 };
+  const hashes = { planHash: "a".repeat(64), inputHash: "b".repeat(64) };
+  const body = { ...selection, ...hashes, limitMicros: 0 };
+  mutations["evalRunStarts:requestBenchmarkApproval"] = () => ref;
+  for (const invalid of [{ verificationOf: "original" }, { limitMicros: -1 }, { limitMicros: 0.5 }, { limitMicros: Number.MAX_SAFE_INTEGER + 1 }]) {
+    expect((await request("POST", path, { ...body, ...invalid })).status).toBe(400);
+  }
+  expect(await json(request("POST", path, body))).toEqual(ref);
+  expect(calls(mocks.mutation, "evalRunStarts:requestBenchmarkApproval")).toEqual([
+    { request: { ...selection, projectId: PROJECT }, ...hashes, limitMicros: 0 },
+  ]);
+  const status = { ...ref, selection: { ...selection, caseIds: ["b","a"], environmentIds: ["e2","e1"], repetitions: 3 },
+    pins: [{ testCaseId: "b", evalScenarioRevisionId: "r" }, { testCaseId: "a" }],
+    status: "pending", limitMicros: 3000000, remainingMicros: 2500000, requiredMicros: 2000000 };
+  mutations["evalRunStarts:resumeBenchmarkApproval"] = () => ({ ...status, allowanceId: "hidden" });
+  expect(await json(request("GET", path + "/request"))).toEqual(status);
 });

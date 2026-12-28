@@ -17,22 +17,22 @@
  * still passing.
  */
 
-import { render, screen } from "@testing-library/react";
+import { render as renderBare, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { withPageServices } from "@/test/page-services";
 
 const convex = vi.hoisted(() => ({ useQuery: vi.fn() }));
 vi.mock("convex/react", () => convex);
 
-// The probe's boundary must not FILE the dark-ship window. Mocked rather than
-// spied so the assertion is about what the boundary decided, not about whether
-// Sentry happened to be configured in this test process.
-const { reportBoundaryError } = vi.hoisted(() => ({
-  reportBoundaryError: vi.fn(),
-}));
-vi.mock("@/lib/error-reporting", () => ({
-  reportBoundaryError,
-  reportCaught: vi.fn(),
-}));
+// The probe's boundary must not FILE the dark-ship window. A fake sink, so
+// the assertion is about what the boundary decided, not about whether Sentry
+// happened to be configured in this test process.
+const reportBoundaryError = vi.fn();
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({ telemetry: { reportError: reportBoundaryError } }),
+  });
 
 const {
   isConvexQueryUnavailable,

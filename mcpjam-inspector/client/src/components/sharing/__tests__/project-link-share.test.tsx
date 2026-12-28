@@ -14,6 +14,7 @@ vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
 
 const target = {
   projectId: "projectsource1234",
+  resourceType: "eval run" as const,
   resourceName: "Checkout · Run #12",
   path: "/evaluate/suite/checkout/runs/run-12",
 };
@@ -68,7 +69,7 @@ describe("project sharing", () => {
       await user.click(trigger);
       expect(screen.getByRole("menuitem", { name: "Delete run" })).toBeVisible();
       await user.click(screen.getByRole("menuitem", { name: "Share" }));
-      await screen.findByRole("dialog", { name: "Share Checkout · Run #12" });
+      await screen.findByRole("dialog", { name: "Share eval run" });
     }
 
     await openShare();
@@ -100,7 +101,7 @@ describe("project sharing", () => {
     expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
     await user.click(trigger);
     expect(
-      screen.getByRole("dialog", { name: "Share Checkout · Run #12" }),
+      screen.getByRole("dialog", { name: "Share eval run" }),
     ).toBeVisible();
     expect(onOpenRow).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");

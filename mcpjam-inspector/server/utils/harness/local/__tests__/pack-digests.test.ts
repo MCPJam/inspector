@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // eslint-disable-next-line import/extensions -- plain ESM script with a hand-written .d.mts
 import {
   archiveListArgs,
+  collectPackLicenses,
   CYCLONEDX_NPM,
   computeTreeDigest as buildScriptDigest,
   flattenHardLinks,
@@ -247,5 +248,26 @@ describe("the SBOM generator cannot change what is signed", () => {
     expect(generated).toBeGreaterThan(sealed);
     expect(source).toMatch(/cwd: scratch,/);
     expect(source).toMatch(/computeTreeDigest\(packRoot\)\.digest !== digest/);
+  });
+});
+
+describe("pack inventory", () => {
+  it("lists packages from both the vendor tree and the staged OpenCode config kit", async () => {
+    const root = join(base, "inventory");
+    const kit = "mcpjam-plugin-config";
+    for (const [path, name, version] of [
+      ["node_modules/vendor", "vendor", "1.0.0"],
+      [`${kit}/node_modules/@opencode-ai/plugin`, "@opencode-ai/plugin", "1.18.34"],
+      [`${kit}/node_modules/@opencode-ai/plugin/node_modules/effect`, "effect", "4.0.0-beta.83"],
+    ]) {
+      await mkdir(join(root, path), { recursive: true });
+      await writeFile(join(root, path, "package.json"), JSON.stringify({ name, version, license: "MIT" }));
+    }
+
+    expect(collectPackLicenses(root, ["", kit])).toEqual({
+      "vendor@1.0.0": "MIT",
+      "@opencode-ai/plugin@1.18.34": "MIT",
+      "effect@4.0.0-beta.83": "MIT",
+    });
   });
 });

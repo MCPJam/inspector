@@ -1,3 +1,5 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { useMemo, useState } from "react";
 import { Info, TrendingUp, TriangleAlert, X } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
@@ -26,7 +28,9 @@ import {
 } from "@/lib/host-config-field-schema";
 import { CompactMatrixRows, CompactClientName, CompactVerifiedDate, revealFocusedCell, type MatrixSummaryColumn } from "./compact-matrix-rows";
 import { StackedMatrixResults } from "./stacked-matrix-results";
+import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
 import { SupportChip } from "./support-chip";
+import { ExtensionProbeCell } from "./caniuse-extension-cell";
 import { PRESET_HOST_ID_PREFIX } from "./host-compare-presets";
 import { buildHostVerifySearch } from "../host-verify-deep-link";
 import {
@@ -655,6 +659,11 @@ function FieldCell({
   const value = field.read(subject.config);
   const kind = field.kind;
 
+  if (field.id.startsWith("appsCap.messageContent.")) {
+    const level = value === undefined ? "untested" : value ? "supported" : "unsupported";
+    return <SupportChip level={level} label={getCaniuseSupportLabel(level, field.id)} />;
+  }
+
   // An explicit "we probed this host and it does not send this" — distinct
   // from the em dash below, which means nobody has looked.
   if (value === NOT_SUPPORTED) {
@@ -667,9 +676,13 @@ function FieldCell({
   if (
     value === undefined &&
     kind.kind !== "tri-state" &&
-    kind.kind !== "capability"
+    kind.kind !== "capability" &&
+    kind.kind !== "extension-probe"
   ) {
-    if (stacked) return <SupportChip level="unknown" label="No result" />;
+    if (field.id === "appsCap.contextDelivery") {
+      return <SupportChip level="untested" label="Not yet tested" />;
+    }
+    if (stacked) return <SupportChip level="untested" label="No result" />;
     return (
       <span className="text-xs text-muted-foreground">
         {compact && <span className="sr-only">No result</span>}
@@ -680,7 +693,7 @@ function FieldCell({
 
   switch (kind.kind) {
     case "boolean": {
-      if (compact) {
+      if (compact && field.id !== "sandbox.doubleIframed") {
         return value === true ? (
           <SupportChip level="supported" label="Supported" />
         ) : (
@@ -718,6 +731,9 @@ function FieldCell({
         </span>
       );
     }
+
+    case "extension-probe":
+      return <ExtensionProbeCell field={field} subject={subject} />;
 
     case "number":
       return (
@@ -900,9 +916,9 @@ function FieldCell({
             } ›`}
             mobileOptimized={mobileOptimized}
           >
-            <pre className="whitespace-pre-wrap text-[11.5px] leading-snug font-mono max-w-[480px] max-h-[320px] overflow-auto">
-              {JSON.stringify(value, null, 2)}
-            </pre>
+            <div className="text-[11.5px] max-w-[480px] max-h-[320px] overflow-auto">
+              <JsonEditor viewOnly value={value} height="auto" showLineNumbers={false} />
+            </div>
           </ExpandablePreview>
         );
       }
@@ -911,7 +927,9 @@ function FieldCell({
           {entries.map(([k, v]) => (
             <div key={k} className="break-all">
               <span className="text-muted-foreground">{k}: </span>
-              <span className="text-foreground">{formatObjectValue(v)}</span>
+              <span className="text-foreground">
+                <JsonText text={formatObjectValue(v)} />
+              </span>
             </div>
           ))}
         </div>
@@ -957,7 +975,7 @@ function CapabilityInfoTooltip({
           ) : null}
           {hasValue ? (
             <pre className="max-h-[240px] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-snug">
-              {JSON.stringify(value, null, 2)}
+              <JsonText text={JSON.stringify(value, null, 2)} />
             </pre>
           ) : null}
         </div>

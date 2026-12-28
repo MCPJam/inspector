@@ -129,7 +129,11 @@ describe("the features cache", () => {
   test("keeps the cache when the report can't be read", async () => {
     const env = await isolatedEnv();
     writeLogin(env);
-    writeCache(env, { apiUrl: API_URL, savedAt: 0, enabled: ["skills"] });
+    writeCache(env, {
+      apiUrl: API_URL,
+      savedAt: 0,
+      enabled: ["skills", "evals-preview"],
+    });
     globalThis.fetch = (async () =>
       new Response("not found", { status: 404 })) as typeof fetch;
     assert.equal(
@@ -140,6 +144,24 @@ describe("the features cache", () => {
       "unavailable",
     );
     assert.deepEqual(readCachedFeatures(env), { skills: true });
+  });
+
+  test("shows preview only for a fresh report with a saved login", async () => {
+    const env = await isolatedEnv();
+    writeCache(env, {
+      apiUrl: API_URL,
+      savedAt: Date.now(),
+      enabled: ["evals-preview"],
+    });
+    assert.deepEqual(readCachedFeatures(env), {});
+    writeLogin(env);
+    assert.deepEqual(readCachedFeatures(env), { "evals-preview": true });
+    stubReport([]);
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("login"), { env }),
+      "written",
+    );
+    assert.deepEqual(readCachedFeatures(env), {});
   });
 
   test("is removed on logout, and ignored outside cloud commands", async () => {

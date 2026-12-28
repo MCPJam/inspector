@@ -149,6 +149,7 @@ export type HostedWebClientDeps = {
     sites: readonly string[];
   }): Promise<{ driver: PageDriver; close(): Promise<void> }>;
   journal?: SendJournal;
+  frontDesk?: import("./front-desk.js").FrontDesk;
 };
 
 export function createHostedWebClientEnvironment(
@@ -216,6 +217,7 @@ export function createHostedWebClientEnvironment(
     restoredProfileVersion: (webAccountId) => restoredVersions.get(webAccountId),
 
     turnGate: {
+      ...(deps.frontDesk ? { frontDesk: deps.frontDesk } : {}),
       async open(window) {
         const answer = openAnswer.safeParse(
           await deps.service.apply({ action: "openWebTurnWindow", ...window, ...deps.actor }),

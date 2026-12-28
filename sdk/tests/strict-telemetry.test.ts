@@ -134,6 +134,21 @@ describe("strict telemetry reconstruction", () => {
     });
 
   });
+  it("groups XAA exceptions only by an allowlisted refusal reason", () => {
+    const capture = (reason: string) =>
+      rebuildSentryEvent({
+        ...dirty,
+        fingerprint: [secret],
+        tags: { xaa_failure: reason },
+      }).fingerprint;
+
+    expect(capture("authorization_rejected")).toEqual([
+      "xaa.connect.mint",
+      "authorization_rejected",
+    ]);
+    expect(capture(secret)).toEqual(["{{ default }}", "UnknownError"]);
+  });
+
   it("groups a frameless exception by the cataloged event that captured it", () => {
     const options = {
       ...catalog,

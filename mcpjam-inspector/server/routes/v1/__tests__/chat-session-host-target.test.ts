@@ -169,7 +169,7 @@ vi.mock("../../../services/environments/skills-delivered-event.js", () => ({
   reportBoxSkillsDelivered: () => {},
 }));
 
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { APP_HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { MCPJAM_HOSTED_ORIGIN } from "../../../config.js";
 import { harnessSurfaceRefusal } from "@/shared/harness-descriptors";
 import { ORG_KEY_MISSING_MESSAGE } from "@/shared/org-key-surfaces";
@@ -667,6 +667,26 @@ describe("host targeting dispatches the real harness", () => {
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
   });
 
+  it("returns the hosted model's tool refusal to CLI and API callers", async () => {
+    const message = "This model does not support tool calling. Choose a model that supports tools.";
+    runUnifiedAssistantTurnMock.mockImplementationOnce(async ({ onEngineError }) => {
+      onEngineError({
+        message,
+        code: "capability_missing",
+        httpStatus: 400,
+        infra: { source: "backend_model", code: "capability_missing" },
+      });
+      return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+    });
+    const response = await turn(firstTurn({ hostId: HOST }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "FEATURE_NOT_SUPPORTED",
+      message,
+      details: { code: "capability_missing" },
+    });
+  });
+
   it("returns a public configuration refusal from harness setup", async () => {
     runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
       onEngineError: (event: { message: string; infra: InfraFailureEvidence }) => void;
@@ -703,6 +723,49 @@ describe("host targeting dispatches the real harness", () => {
       expect.anything(),
     );
   });
+
+  it.each([502, 504] as const)(
+    "maps %i gateway capacity errors to RATE_LIMITED with Retry-After and LimitRefusal v2",
+    async (httpStatus) => {
+      const refusal = {
+        version: 2,
+        code: "mcpjam_rate_limit",
+        category: "platform_capacity",
+        title: "MCPJam's models are busy",
+        summary:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        facts: { retryAfterMs: 30000 },
+        recovery: {
+          version: 2,
+          primaryAction: "retry_after_wait",
+          actor: "time",
+        },
+      };
+      runUnifiedAssistantTurnMock.mockImplementationOnce(async (args: {
+        onEngineError: (event: Record<string, unknown>) => void;
+      }) => {
+        args.onEngineError({
+          message:
+            "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+          code: "provider_error",
+          httpStatus,
+          isRetryable: true,
+          retryAfterMs: 30000,
+          refusal,
+        });
+        return { messages: [], assistantMessages: [], toolCalls: [], toolResults: [], aborted: false };
+      });
+      const response = await turn(firstTurn({ hostId: HOST }));
+      expect(response.status).toBe(429);
+      expect(response.headers.get("retry-after")).toBe("30");
+      expect(await response.json()).toMatchObject({
+        code: "RATE_LIMITED",
+        message:
+          "MCPJam's models are busy right now. This isn't your credit limit. Retry in 30s.",
+        details: { refusal, retryAfterMs: 30000 },
+      });
+    },
+  );
 
   it("runs the harness an explicit hostId names, using the host's own servers", async () => {
     fetchHostRuntimeConfigMock.mockResolvedValue({
@@ -868,7 +931,7 @@ describe("a refused box provision", () => {
     expect(body.code).toBe("RATE_LIMITED");
     expect(body.details).toMatchObject({
       reason: "PLAYGROUND_SANDBOX_PROVISION_FAILED",
-      code: "at_capacity",
+      code: "sandbox_at_capacity",
     });
     expect(response.headers.get("retry-after")).toBe("3");
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
@@ -1052,7 +1115,7 @@ describe("a runtime on the customer's own account (Cursor CLI)", () => {
   });
 
   it("runs here: no runtime declares the API off", () => {
-    const ownAccount = HARNESS_IDS.filter(harnessUsesExternalAccount);
+    const ownAccount = RUNNABLE_HARNESS_IDS.filter(harnessUsesExternalAccount);
     expect(ownAccount.length).toBeGreaterThan(0);
     for (const id of ownAccount) {
       expect(harnessSurfaceRefusal(id, "api")).toBeUndefined();
@@ -1945,6 +2008,13 @@ describe("resolveChatSessionEngine", () => {
     __setHostedCatalogForTests([MODEL]);
   });
 
+  it.each(APP_HARNESS_IDS)("refuses %s before resolving an adapter", (id) => {
+    for (const config of [{ harness: id }, { agentLoop: id }]) {
+      expect(resolveChatSessionEngine({ ...base, hostTarget: hostTarget(config) }))
+        .toMatchObject({ ok: false, kind: "surface-unsupported", harness: id });
+    }
+  });
+
   it("is emulated when no host is targeted at all", () => {
     expect(resolveChatSessionEngine(base)).toEqual({
       ok: true,
@@ -2266,6 +2336,20 @@ describe("browser turn integration", () => {
     expect(sessionBrowser.provisionConversationBrowser).not.toHaveBeenCalled();
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
   });
+  it("honors the client WebMCP switch when attaching the browser", async () => {
+    const input = browserFixture();
+    resolveEnvironmentForRuntimeMock.mockResolvedValue(environmentSpec({
+      builtInToolIds: ["browser"],
+      browserToolPolicy: { mode: "allow_all" },
+      modelId: MODEL,
+      mcpProfile: { profileVersion: 1, webmcp: false },
+    }));
+    expect((await turn(input)).status).toBe(200);
+    expect(browserRegistry.resolveHostTools).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ browserWebmcp: false, browserSessionHandle: expect.anything() }),
+    );
+  });
   it("provisions before engine execution and strips screenshots from persistence and response", async () => {
     const input = browserFixture();
     runUnifiedAssistantTurnMock.mockImplementation(async args => {
@@ -2480,6 +2564,33 @@ describe("environment-normalized API compatibility", () => {
     } finally {
       intent.mockRestore();
       completed.mockRestore();
+    }
+  });
+
+  it("names the rule a refused send broke", async () => {
+    const rejected = vi.spyOn(chatSendTelemetry, "markChatSendRejected");
+    const schema = vi.spyOn(chatSendTelemetry, "markChatSendSchemaRejected");
+    const thrown = vi.spyOn(chatSendTelemetry, "markThrownChatSendRejection");
+    try {
+      const { projectId: _omitted, ...noTarget } = firstTurn();
+      expect((await turn({ ...noTarget, projectId: PROJECT })).status).toBe(400);
+      expect(rejected).toHaveBeenCalledWith(expect.anything(), "first_turn_target_required");
+
+      expect((await turn({ ...firstTurn({ serverIds: [] }), message: "" })).status).toBe(400);
+      expect(schema).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ message: "" }),
+      );
+
+      const { projectId: _project, ...noProject } = firstTurn({ serverIds: [] });
+      expect((await turn(noProject)).status).toBe(400);
+      expect(rejected).toHaveBeenCalledWith(expect.anything(), "project_required");
+      expect(thrown).toHaveBeenCalled();
+    } finally {
+      rejected.mockRestore();
+      schema.mockRestore();
+      thrown.mockRestore();
     }
   });
 

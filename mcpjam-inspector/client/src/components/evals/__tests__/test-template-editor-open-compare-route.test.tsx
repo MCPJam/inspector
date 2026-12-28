@@ -20,6 +20,7 @@ import {
 } from "../quick-run-summary";
 import { STAGE_ANALYZER_VERSION } from "@mcpjam/sdk/contract";
 import { toast } from "sonner";
+import { deferred } from "@mcpjam/testing/unit";
 
 function renderWithProviders(
   ui: ReactElement,
@@ -49,14 +50,6 @@ function rerenderWithProviders(
       {ui}
     </PreferencesStoreProvider>,
   );
-}
-
-function createDeferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 const useMutationMock = vi.hoisted(() => vi.fn(() => vi.fn()));
@@ -160,6 +153,7 @@ vi.mock("../run-cost-estimate-hint", async (importOriginal) => ({
 }));
 
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));
@@ -2491,7 +2485,8 @@ describe("TestTemplateEditor run view from route", () => {
       ],
     } as typeof activeCaseDoc;
     const user = userEvent.setup();
-    renderGoldenCase();
+    const onRunCase = vi.fn();
+    renderGoldenCase({ onRunCase });
 
     await waitFor(() => {
       expect(screen.getByTestId("case-spine")).toBeInTheDocument();
@@ -2501,6 +2496,18 @@ describe("TestTemplateEditor run view from route", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("simple-case-route-locked")).toBeInTheDocument();
 
+    expect(
+      screen.getByText("Add an assertion to say what this case checks."),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByTestId("case-run-block")).toHaveTextContent(
+      "Add an assertion to say what this case checks.",
+    );
+    await user.click(screen.getByRole("button", { name: "Run test case" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Add an assertion to say what this case checks.",
+    );
+    expect(onRunCase).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText("Expected outcome"), "renders");
     await user.click(screen.getAllByRole("button", { name: /^save/i })[0]!);
     await waitFor(() => {
@@ -2670,6 +2677,7 @@ describe("TestTemplateEditor run view from route", () => {
   });
 
   it("shows the quick-run chain in the latest-traced pane", async () => {
+    const user = userEvent.setup();
     const quickRun: EvalIteration = {
       ...baseIteration,
       _id: "quick-1",
@@ -2717,12 +2725,12 @@ describe("TestTemplateEditor run view from route", () => {
     );
 
     fireEvent.click((await screen.findAllByTestId("case-run-row"))[0]);
-    await waitFor(() => {
-      expect(
-        screen.getAllByTestId("scorecard-group-state").length,
-      ).toBeGreaterThan(0);
-    });
-    // The chain is a strip inside the Scorecard now, not a slot above it.
+    await user.click(
+      await screen.findByRole("tab", { name: "User-value chain" }),
+    );
+    expect(await screen.findByTestId("user-value-stage-call")).toHaveTextContent(
+      "failed",
+    );
     expect(screen.queryByTestId("iteration-trial-chain")).toBeNull();
     expect(screen.getByTestId("trial-scorecard")).toBeInTheDocument();
   });
@@ -2806,14 +2814,15 @@ describe("TestTemplateEditor run view from route", () => {
     await waitFor(() => expect(streamEvalTestCaseMock).toHaveBeenCalled());
     // The finished run lands in the timeline; its evidence opens in the drawer.
     fireEvent.click((await screen.findAllByTestId("case-run-row"))[0]);
-    await waitFor(() => {
-      expect(
-        screen.getAllByTestId("scorecard-group-state").length,
-      ).toBeGreaterThan(0);
-    });
+    await user.click(
+      await screen.findByRole("tab", { name: "User-value chain" }),
+    );
+    expect(await screen.findByTestId("user-value-stage-call")).toHaveTextContent(
+      "failed",
+    );
   });
 
-  it("opens a just-finished quick run on its Scorecard, with the chain above it", async () => {
+  it("opens a just-finished quick run on Evaluator results with the chain available", async () => {
     // The run stays in RunColumn after it finishes (`showRunInPreview`), so
     // without a scorecard here the most common trial on the page would be the
     // one that has none.
@@ -2889,12 +2898,16 @@ describe("TestTemplateEditor run view from route", () => {
     await waitFor(() => expect(streamEvalTestCaseMock).toHaveBeenCalled());
     fireEvent.click((await screen.findAllByTestId("case-run-row"))[0]);
 
-    const card = await screen.findByTestId("trial-scorecard");
-    expect(card).toBeInTheDocument();
-    // The chain describes the iteration, so its state words open with the Scorecard.
     expect(
-      screen.getAllByTestId("scorecard-group-state").length,
-    ).toBeGreaterThan(0);
+      await screen.findByRole("tab", {
+        name: "Evaluator results",
+        selected: true,
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "User-value chain" }));
+    expect(await screen.findByTestId("user-value-stage-call")).toHaveTextContent(
+      "passed",
+    );
   });
 
   it("retries one result from a saved five-repeat compare in the same session", async () => {
@@ -3734,7 +3747,7 @@ describe("TestTemplateEditor run view from route", () => {
 
   it("renders running status in the preview card header while a compare run is in flight", async () => {
     const user = userEvent.setup();
-    const finalModelDeferred = createDeferred();
+    const finalModelDeferred = deferred();
 
     streamEvalTestCaseMock.mockImplementation(
       async (
@@ -3865,7 +3878,7 @@ describe("TestTemplateEditor run view from route", () => {
 
   it("clears running status after a running record completes", async () => {
     const user = userEvent.setup();
-    const finalModelDeferred = createDeferred();
+    const finalModelDeferred = deferred();
 
     streamEvalTestCaseMock.mockImplementation(
       async (
@@ -3996,7 +4009,7 @@ describe("TestTemplateEditor run view from route", () => {
 
   it("does not apply cross-model winner accents after all models finish running", async () => {
     const user = userEvent.setup();
-    const finalModelDeferred = createDeferred();
+    const finalModelDeferred = deferred();
 
     streamEvalTestCaseMock.mockImplementation(
       async (
@@ -5607,7 +5620,7 @@ describe("TestTemplateEditor run view from route", () => {
     expect(savedX.result).not.toBe(savedY.result);
     const summaryX = summarizeIteration(savedX);
     const summaryY = summarizeIteration(savedY);
-    const preparation = createDeferred();
+    const preparation = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     prepareSingleTestCaseRunMock.mockImplementationOnce(async (...args) => {
@@ -5696,7 +5709,7 @@ describe("TestTemplateEditor run view from route", () => {
     });
     const failedSummary = summarizeIteration(savedX);
     const passedSummary = summarizeIteration(savedY);
-    const preparation = createDeferred();
+    const preparation = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     prepareSingleTestCaseRunMock.mockImplementation(async (...args) => {
@@ -5850,9 +5863,9 @@ describe("TestTemplateEditor run view from route", () => {
         },
       ]),
     };
-    const xPreparationGate = createDeferred();
-    const retryPreparationGate = createDeferred();
-    const xStreamGate = createDeferred();
+    const xPreparationGate = deferred();
+    const retryPreparationGate = deferred();
+    const xStreamGate = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     let xPreparationCount = 0;
@@ -6144,9 +6157,9 @@ describe("TestTemplateEditor run view from route", () => {
         },
       ]),
     };
-    const xPreparationGate = createDeferred();
-    const zPreparationGate = createDeferred();
-    const duplicateZGate = createDeferred();
+    const xPreparationGate = deferred();
+    const zPreparationGate = deferred();
+    const duplicateZGate = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     let zPreparationCount = 0;
@@ -6304,8 +6317,8 @@ describe("TestTemplateEditor run view from route", () => {
     expect(resultX._id).not.toBe(resultY._id);
     expect(resultX.result).not.toBe(resultY.result);
 
-    const preparation = createDeferred();
-    const xStream = createDeferred();
+    const preparation = deferred();
+    const xStream = deferred();
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();
     prepareSingleTestCaseRunMock.mockImplementationOnce(async (...args) => {
@@ -6483,7 +6496,7 @@ describe("TestTemplateEditor run view from route", () => {
     expect(savedA._id).not.toBe(savedB._id);
     expect(savedA.result).not.toBe(savedB.result);
 
-    const preparationA = createDeferred();
+    const preparationA = deferred();
     let preparationASettled = false;
     const prepare = prepareSingleTestCaseRunMock.getMockImplementation();
     expect(prepare).toBeDefined();

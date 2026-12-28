@@ -1,3 +1,5 @@
+import { JsonEditor } from "@/components/ui/json-editor";
+import { watchReplacements } from "./app-replacement";
 import "./host-workspace.css";
 import { createFileViewerServices } from "./file-viewer-services";
 import { withFileViewerHost } from "./file-viewer-host";
@@ -10,13 +12,12 @@ import {
 } from "./use-plugin-onboarding";
 import { useWorkspaceSettings } from "./use-workspace-settings";
 import { useAppContext, withAppContext } from "./use-app-context";
-import { withAppMessages, prepareNewAppMessage } from "./app-message";
+import { withAppMessages } from "./app-message";
+import { createThreadAppApi, prepareNewAppMessage } from "./inspector-apps";
+import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
 import type { ContextAttachment } from "../chat-v2/chat-input/attachments/context-attachment-chip";
-type AppMessageSender = (
-  intent: PluginMessageIntent,
-  isLive: () => boolean,
-) => Promise<boolean>;
+
 type PublishContext = (
   token: string,
   attachments: ContextAttachment[] | null,
@@ -59,7 +60,6 @@ import type { WidgetHost, MCPAppsRendererProps } from "@mcpjam/widget-react";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import { useWidgetHost } from "@/components/chat-v2/thread/mcp-apps/use-widget-host";
 import {
-  createThreadAppApi,
   ThreadAppError,
   type ThreadAppApi,
   type ThreadAppToolResult,
@@ -92,14 +92,19 @@ import {
   maskPluginAppHandle,
 } from "@/lib/client-config-v2-plugin-extensions";
 import { describeExtensionError, logExtensionEvent } from "./extension-log";
-import { withPluginDeadline } from "@/shared/plugin-operation";
+import {
+  waitForPluginOperation,
+  withPluginDeadline,
+} from "@/shared/plugin-operation";
 import type { PluginIcons } from "@/lib/plugins/plugin-api-types";
 import { useServerIconSources } from "./plugin-icon-directory";
 import {
   ExtensionLaunchHealth,
+  trackLaunchOutcome,
   type ExtensionLaunchObservation,
   type ExtensionLaunchProfile,
 } from "@/lib/extension-launch-health";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 
 export interface WorkspaceServer {
   serverId: string;
@@ -129,6 +134,15 @@ export interface AppRow {
   error?: string;
   retryable?: boolean;
   closing?: boolean;
+  /** A refused activation whose close resolves to its failure, if any. The
+   * next launch waits for it, and closes again after a failure, before it
+   * opens a new copy: until then the host hands back the refused one. */
+  refused?: {
+    handle: ThreadAppHandle;
+    closed: Promise<unknown>;
+    /** The deep link it was opened with; the new copy opens there too. */
+    deepLink?: string;
+  };
   abort: AbortController;
   /** The handle's lease deadline. A handle is never reused after it. */
   expiresAt?: number;
@@ -217,6 +231,7 @@ interface ViewerChoiceWait {
 }
 
 export interface ThreadAppWorkspaceOptions {
+  ownerVisible?: boolean;
   canInvoke?: () => boolean;
   runOnboarding?: RunPluginOnboarding;
   sendMessage?: AppMessageSender;
@@ -275,6 +290,7 @@ export function useThreadAppWorkspace(
     options.settings === false || !capabilities.settings ? null : scope,
     servers,
     options.launchProfile,
+    options.hostRevision,
   );
   const onboardingOn = !!options.runOnboarding && capabilities.onboarding;
   const onboarding = usePluginOnboarding(
@@ -290,8 +306,21 @@ export function useThreadAppWorkspace(
   );
   const invokeGate = useRef(options.canInvoke);
   invokeGate.current = options.canInvoke;
+  const profileRef = useRef<ExtensionLaunchProfile>(
+    options.launchProfile ?? "chatgpt",
+  );
+  profileRef.current = options.launchProfile ?? "chatgpt";
+  const { telemetry } = useClientPageServices();
   const api = useMemo(
-    () => (scope ? createThreadAppApi(scope, "", () => invokeGate.current?.() ?? true) : null),
+    () =>
+      scope
+        ? createThreadAppApi(
+            scope,
+            "",
+            () => invokeGate.current?.() ?? true,
+            () => profileRef.current,
+          )
+        : null,
     [scope],
   );
   const lifetime = useMemo(
@@ -301,19 +330,15 @@ export function useThreadAppWorkspace(
       controller: new AbortController(),
       timer: null as ReturnType<typeof setTimeout> | null,
       // H9: one outcome per logical launch for this owner's lifetime.
-      health: new ExtensionLaunchHealth(),
+      health: new ExtensionLaunchHealth(trackLaunchOutcome(telemetry)),
       /** Rows whose failed renewal was already logged. */
       warned: new WeakSet<AppRow>(),
     }),
-    [api],
+    [api, telemetry],
   );
   const { rows, waits, controller } = lifetime;
   const capabilitiesRef = useRef(capabilities);
   capabilitiesRef.current = capabilities;
-  const profileRef = useRef<ExtensionLaunchProfile>(
-    options.launchProfile ?? "chatgpt",
-  );
-  profileRef.current = options.launchProfile ?? "chatgpt";
   /** The App's first render finished; with its execution, the launch counts. */
   const renderOutcome = (rowKey: string, outcome: "ready" | "error") => {
     const row = rows.get(rowKey);
@@ -409,7 +434,17 @@ export function useThreadAppWorkspace(
   const activeRef = useRef(active);
   activeRef.current = active;
   // An inline App is on screen whenever its chat is, without being active.
-  const shown = (row: AppRow) => row.inline || activeRef.current === row.key;
+  const ownerVisible = useRef(options.ownerVisible);
+  ownerVisible.current = options.ownerVisible;
+  const shown = (row: AppRow) =>
+    ownerVisible.current !== false &&
+    !document.hidden &&
+    (row.inline || activeRef.current === row.key);
+  function resumeVisible() {
+    for (const row of rows.values()) {
+      if (row.reopen && shown(row)) reopen(row);
+    }
+  }
   // The latest launch, for lease timers armed by an earlier render.
   const launchRef = useRef<typeof launch>(null!);
   /** Track a handle's lease and act the moment it ends, shown or not. */
@@ -432,7 +467,7 @@ export function useThreadAppWorkspace(
       (row.expiresAt !== undefined && Date.now() >= row.expiresAt));
   /** Drop a row's handle so nothing reuses it; the next launch opens a
    * fresh activation (and, for a file viewer, a fresh file grant). */
-  function retire(row: AppRow) {
+  function retire(row: AppRow, closeHandle = true) {
     const handle = row.handle;
     if (row.leaseTimer) clearTimeout(row.leaseTimer);
     row.abort.abort();
@@ -452,8 +487,42 @@ export function useThreadAppWorkspace(
     ] as const)
       delete row[field];
     // Usually already gone; closing a session that ended is harmless.
-    if (handle && api)
+    if (handle && api && closeHandle)
       void api.close(handle, AbortSignal.timeout(15_000)).catch(() => {});
+  }
+  function closeRefused(
+    row: AppRow,
+    handle: ThreadAppHandle,
+    deepLink?: string,
+  ) {
+    if (!api) return;
+    row.refused = {
+      handle,
+      ...(deepLink ? { deepLink } : {}),
+      closed: api.close(handle, AbortSignal.timeout(15_000)).then(
+        () => undefined,
+        // The host says it already ended: nothing is left to replay.
+        (error: unknown) =>
+          error instanceof ThreadAppError &&
+          error.fromHost &&
+          error.code === "INSTANCE_UNAVAILABLE"
+            ? undefined
+            : error,
+      ),
+    };
+  }
+  /** A cancelled launch stops waiting; the close itself carries on. */
+  async function settleRefused(row: AppRow, signal: AbortSignal) {
+    const refused = row.refused;
+    if (!refused) return;
+    if (await waitForPluginOperation(signal, () => refused.closed))
+      closeRefused(row, refused.handle, refused.deepLink);
+    const failure = await waitForPluginOperation(
+      signal,
+      async () => row.refused?.closed,
+    );
+    if (failure) throw failure;
+    delete row.refused;
   }
   /** H10: an App whose lease ended never keeps its expired handle. */
   function expire(row: AppRow) {
@@ -507,16 +576,19 @@ export function useThreadAppWorkspace(
   }
   /** Reopen an expired App the user can see, as a fresh activation. */
   function reopen(row: AppRow) {
-    void launchRef.current(row.server, row.declaration).catch(() => {});
+    void launchRef.current(row.server, row.declaration, undefined, false, "resume")
+      .catch(() => {});
   }
   /** Selecting an App first makes sure its lease is still live. */
   function selectApp(key: string | null) {
     settings.hide();
+    activeRef.current = key;
     setActive(key);
     const row = key === null ? undefined : rows.get(key);
     if (!row || row.closing) return;
     if (leaseEnded(row)) expire(row);
     if (row.reopen) reopen(row);
+    else if (row.status === "live") void refreshRetained(row);
   }
   // H10: keep every retained, authorized App's lease alive (visible or not:
   // hidden tabs, Apps kept while another chat is shown, quick-action and
@@ -529,7 +601,17 @@ export function useThreadAppWorkspace(
       if (controller.signal.aborted) return;
       for (const row of rows.values()) renew(row);
     }, APP_LEASE_RENEW_INTERVAL_MS);
-    return () => clearInterval(timer);
+    const stop = watchReplacements((id) => {
+      for (const row of rows.values()) {
+        if (row.handle?.instanceId === id) renew(row);
+      }
+    });
+    document.addEventListener("visibilitychange", resumeVisible);
+    return () => {
+      clearInterval(timer);
+      stop?.();
+      document.removeEventListener("visibilitychange", resumeVisible);
+    };
   }, [api, lifetime]);
   /**
    * Renew one App's lease. The server re-checks its binding on every renewal,
@@ -620,7 +702,8 @@ export function useThreadAppWorkspace(
       return;
     }
     const transparent = appReopensTransparently(row);
-    retire(row);
+    // The replacement write owns retirement. A separate close races other tabs.
+    retire(row, row.declaration.kind !== "thread" && row.declaration.kind !== "global");
     if (transparent) {
       row.status = "loading";
       row.reopen = true;
@@ -639,12 +722,13 @@ export function useThreadAppWorkspace(
   const hostRevision = options.hostRevision;
   const seenHostRevision = useRef(hostRevision);
   useEffect(() => {
+    resumeVisible();
     const previous = seenHostRevision.current;
     seenHostRevision.current = hostRevision;
     if (previous === undefined || previous === hostRevision) return;
     if (controller.signal.aborted) return;
     for (const row of rows.values()) renew(row);
-  }, [hostRevision, lifetime]);
+  }, [hostRevision, lifetime, options.ownerVisible]);
   // Fresh discovery (list_changed, reconnect, retry) refreshes the retained
   // conversation Apps of that server so their tool metadata stays current.
   // File and quick-action activations are per request and are never reopened.
@@ -656,47 +740,69 @@ export function useThreadAppWorkspace(
       if ((previous[serverId] ?? 0) < revision) void refreshServerApps(serverId);
   }, [discovery.revisions]);
   async function refreshServerApps(serverId: string) {
-    if (!api || controller.signal.aborted) return;
     for (const row of rows.values()) {
+      if (row.server.serverId === serverId) await refreshRetained(row);
+    }
+  }
+  async function refreshRetained(row: AppRow, deepLink?: string) {
+    const handle = row.handle;
+    const { kind, toolName } = row.declaration;
+    if (
+      !api ||
+      !handle ||
+      row.status !== "live" ||
+      row.closing ||
+      (kind !== "thread" && kind !== "global")
+    )
+      return;
+    const signal = AbortSignal.any([controller.signal, row.abort.signal]);
+    const sequence = (row.navigationSequence ?? 0) + 1;
+    row.navigationSequence = sequence;
+    try {
+      const fresh = await withPluginDeadline(
+        signal,
+        APP_OPEN_TIMEOUT_MS,
+        appOpenTimedOut,
+        (bounded) => api.open(row.server.serverId, toolName, bounded, kind, deepLink),
+      );
       if (
-        row.server.serverId !== serverId ||
-        row.status !== "live" ||
-        !row.handle ||
-        (row.declaration.kind !== "thread" && row.declaration.kind !== "global")
+        signal.aborted ||
+        rows.get(row.key) !== row ||
+        row.handle !== handle ||
+        row.navigationSequence !== sequence
       )
-        continue;
-      const handle = row.handle;
-      const signal = AbortSignal.any([controller.signal, row.abort.signal]);
-      try {
-        const fresh = await api.open(
-          row.server.serverId,
-          row.declaration.toolName,
-          signal,
-          row.declaration.kind,
-        );
-        signal.throwIfAborted();
-        if (rows.get(row.key) !== row || row.handle !== handle) continue;
-        if (
-          fresh.instanceId !== handle.instanceId ||
-          fresh.generation !== handle.generation
-        )
-          throw new ThreadAppError("INSTANCE_BINDING_CHANGED");
+        return;
+      if (
+        fresh.instanceId === handle.instanceId &&
+        fresh.generation === handle.generation
+      ) {
         row.handle = {
           ...handle,
+          ...(deepLink ? { deepLink: fresh.deepLink } : {}),
           toolMetadata: fresh.toolMetadata,
           toolsMetadata: fresh.toolsMetadata,
         };
         refresh();
-      } catch (error) {
-        if (signal.aborted || rows.get(row.key) !== row) continue;
-        logExtensionEvent({
-          serverId: row.server.serverId,
-          serverName: row.server.name,
-          label: "refresh",
-          level: "warning",
-          message: `${row.declaration.title}: ${describeExtensionError(error)}`,
-        });
+        return;
       }
+      retire(row, false);
+      row.status = "loading";
+      row.reopen = true;
+      refresh();
+      if (shown(row) || deepLink) {
+        row.handle = fresh;
+        await launchRef.current(row.server, row.declaration, deepLink, false, "resume");
+      }
+    } catch (error) {
+      if (signal.aborted || rows.get(row.key) !== row) return;
+      if (deepLink) throw error;
+      logExtensionEvent({
+        serverId: row.server.serverId,
+        serverName: row.server.name,
+        label: "refresh",
+        level: "warning",
+        message: `${row.declaration.title}: ${describeExtensionError(error)}`,
+      });
     }
   }
   useEffect(() => {
@@ -712,11 +818,13 @@ export function useThreadAppWorkspace(
         controller.abort();
         for (const row of rows.values())
           if (row.leaseTimer) clearTimeout(row.leaseTimer);
-        for (const row of rows.values())
-          if (row.handle)
+        for (const row of rows.values()) {
+          const handle = row.handle ?? row.refused?.handle;
+          if (handle)
             void api
-              ?.close(row.handle, AbortSignal.timeout(15_000))
+              ?.close(handle, AbortSignal.timeout(15_000))
               .catch(() => {});
+        }
         rows.clear();
       }, 0);
     };
@@ -726,9 +834,10 @@ export function useThreadAppWorkspace(
     declaration: ThreadAppDeclaration,
     deepLink?: string,
     waitForAdmission = false,
-    presentation?: "inline",
+    presentation?: "inline" | "resume",
   ) {
-    settings.hide();
+    // Refreshing an existing view must not take focus or hide Settings.
+    if (presentation !== "resume") settings.hide();
     if (
       !api ||
       controller.signal.aborted ||
@@ -764,8 +873,11 @@ export function useThreadAppWorkspace(
     }
     // Retries and reopens of an inline App stay inline.
     const inline = presentation === "inline" || rows.get(key)?.inline;
-    if (!inline) setActive(key);
-    if (!inline) options.onLaunch?.(key, declaration);
+    if (!inline && presentation !== "resume") {
+      activeRef.current = key;
+      setActive(key);
+      options.onLaunch?.(key, declaration);
+    }
     const retained = rows.get(key);
     // H10: a handle whose lease ended is never reused. Launching it again
     // opens a fresh activation (and, for a file viewer, a fresh file grant),
@@ -789,30 +901,9 @@ export function useThreadAppWorkspace(
       retire(retained);
       retained.status = "loading";
     }
-    if (deepLink && retained?.status === "live" && retained.handle) {
-      const signal = AbortSignal.any([
-        controller.signal,
-        retained.abort.signal,
-      ]);
-      const navigationSequence = (retained.navigationSequence ?? 0) + 1;
-      retained.navigationSequence = navigationSequence;
-      const refreshed = await api.open(
-        server.serverId,
-        declaration.toolName,
-        signal,
-        "global",
-        deepLink,
-      );
-      signal.throwIfAborted();
-      if (
-        retained.navigationSequence !== navigationSequence ||
-        rows.get(key) !== retained ||
-        refreshed.instanceId !== retained.handle.instanceId ||
-        refreshed.generation !== retained.handle.generation
-      )
-        throw new ThreadAppError("INSTANCE_BINDING_CHANGED");
-      retained.handle = { ...retained.handle, deepLink: refreshed.deepLink };
-      refresh();
+    if (retained?.status === "live" && !waits.has(key) &&
+        (declaration.kind === "thread" || declaration.kind === "global")) {
+      await refreshRetained(retained, deepLink);
       return;
     }
     if (
@@ -853,8 +944,10 @@ export function useThreadAppWorkspace(
     // also receive the refusal. No rejected admission promise is left unobserved.
     void admission.catch(() => {});
     row.admission = admission;
+    const destination = deepLink ?? row.refused?.deepLink;
     const task = (async () => {
       try {
+        await settleRefused(row, signal);
         row.handle ??= await withPluginDeadline(
           signal,
           APP_OPEN_TIMEOUT_MS,
@@ -865,7 +958,7 @@ export function useThreadAppWorkspace(
               declaration.toolName,
               bounded,
               declaration.kind,
-              deepLink,
+              destination,
               declaration.resourceUri,
             ),
         );
@@ -876,7 +969,8 @@ export function useThreadAppWorkspace(
         }
         if (row.expiresAt === undefined)
           armLease(row, row.handle.expiresAt ?? Date.now() + APP_LEASE_MS);
-        // Retries and reopen reuse the activation, so they share its outcome.
+        // A reopen, or a Retry after a lost response, reuses the activation,
+        // so they share its outcome.
         row.launch ??= lifetime.health.begin(
           row.handle.operationId,
           declaration.kind,
@@ -926,6 +1020,19 @@ export function useThreadAppWorkspace(
               : "execution",
           );
         if (!signal.aborted && rows.get(key) === row) {
+          // The host recorded this activation's answer and would replay it, so
+          // end the copy: Retry opens a fresh one. A lost or unreadable
+          // response keeps it, and Retry repeats the same activation.
+          const handle = row.handle;
+          if (
+            error instanceof ThreadAppError &&
+            error.fromHost &&
+            error.code !== "APPROVAL_DENIED" &&
+            handle
+          ) {
+            retire(row, false);
+            closeRefused(row, handle, destination);
+          }
           row.status = "error";
           row.retryable = !(
             error instanceof ThreadAppError && error.code === "APPROVAL_DENIED"
@@ -949,7 +1056,10 @@ export function useThreadAppWorkspace(
         }
       } finally {
         waits.delete(key);
-        if (!controller.signal.aborted) refresh();
+        if (!controller.signal.aborted) {
+          refresh();
+          if (row.reopen && rows.get(key) === row && shown(row)) reopen(row);
+        }
       }
     })();
     waits.set(key, task);
@@ -976,7 +1086,8 @@ export function useThreadAppWorkspace(
     if (row.leaseTimer) clearTimeout(row.leaseTimer);
     row.leaseTimer = undefined;
     // An inline App is never the rail's selection, so closing one leaves it be.
-    if (!api || !row.handle) {
+    const handle = row.handle ?? row.refused?.handle;
+    if (!api || !handle) {
       rows.delete(row.key);
       refresh();
       if (!row.inline && currentLifetime.current === lifetime) setActive(null);
@@ -985,7 +1096,7 @@ export function useThreadAppWorkspace(
     try {
       // Drop current presentation synchronously; failed durable close remains retryable.
       if (!row.inline && currentLifetime.current === lifetime) setActive(null);
-      await api.close(row.handle, AbortSignal.timeout(15_000));
+      await api.close(handle, AbortSignal.timeout(15_000));
       rows.delete(row.key);
       refresh();
     } catch (error) {
@@ -1147,9 +1258,9 @@ export function useThreadAppWorkspace(
             {approval?.value.serverName ?? "Connected server"}
           </DialogDescription>
         </DialogHeader>
-        <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-words">
-          {JSON.stringify(approval?.value.params ?? {}, null, 2)}
-        </pre>
+        <div className="max-h-64 overflow-auto rounded-md bg-muted text-xs">
+          <JsonEditor viewOnly value={approval?.value.params ?? {}} height="auto" showLineNumbers={false} />
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => approval?.finish(false)}>
             Deny
@@ -1388,6 +1499,7 @@ export function AppRegistration({
   ) => void;
 }) {
   const workspace = useWidgetWorkspace();
+  const { telemetry } = useClientPageServices();
   const rowHandle = row.handle!;
   // The extensions on when the App opened are the ones it negotiated: its
   // handle grants (context, messages, local files, deep links) and the
@@ -1604,6 +1716,7 @@ export function AppRegistration({
           {
             displayBehavior: negotiatedDisplayBehavior,
             projectId: scope.projectId,
+            telemetry,
           },
         ),
         host,
@@ -1627,7 +1740,9 @@ export function AppRegistration({
         threadId: () =>
           presentationCallbacks.current.currentThreadId?.() ?? scope.threadId,
         isLive: () => !liveSignal.aborted,
+        signal: liveSignal,
         profile: () => profile?.() ?? "unknown",
+        telemetry,
         send: (...args) => {
           const send = presentationCallbacks.current.sendMessage;
           if (!send) throw new Error("This App can't send messages here.");
@@ -1669,6 +1784,7 @@ export function AppRegistration({
     negotiatedCapabilities,
     negotiatedDisplayBehavior,
     refuse,
+    telemetry,
   ]);
   // What the bridge is built from is negotiated with the first composition
   // and kept for the App's lifetime (a new client snapshot, theme or toggle

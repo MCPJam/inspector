@@ -40,6 +40,12 @@ export async function recoverAuthProviderSession<T>(input: {
 
 const declinedRefreshes = new WeakSet<object>();
 
+/** Mark a recovery hook's error when it did not attempt a token refresh. */
+export function markAuthRefreshDeclined<T extends object>(rejection: T): T {
+  declinedRefreshes.add(rejection);
+  return rejection;
+}
+
 /**
  * A refresh handler declines by rethrowing the error it was given, as the
  * hosted handler does for a sign-in with no refresh token. Marks that
@@ -49,7 +55,7 @@ const declinedRefreshes = new WeakSet<object>();
 export function declineIfGiven(given: unknown): (rejection: unknown) => never {
   return (rejection) => {
     if (rejection === given && typeof rejection === "object" && rejection)
-      declinedRefreshes.add(rejection);
+      markAuthRefreshDeclined(rejection);
     throw rejection;
   };
 }

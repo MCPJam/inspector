@@ -1,5 +1,6 @@
 import { clientLogo } from "./CaniuseSite";
 import type { HostComparisonSubject } from "@/lib/host-config-field-schema";
+import type { ThemeMode } from "@/types/preferences/theme";
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
@@ -10,8 +11,13 @@ const STATUS_COLORS = {
   supported: "--success",
   partial: "--warning",
   unsupported: "--destructive",
-  unknown: "--muted-foreground",
+  beta: "--info",
+  untested: "--muted-foreground",
 };
+
+// Lucide's `flag`, the icon the page marks these clients with, on its 24px grid.
+const FLAG_PATH =
+  "M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528";
 
 export function shareTextLines(
   value: string, measure: (line: string) => number, width: number, { identifier = false } = {},
@@ -61,16 +67,18 @@ export async function prepareShareCanvas(
   canvas: HTMLCanvasElement,
   clients: readonly HostComparisonSubject[],
   signal: AbortSignal,
+  mode: ThemeMode = "dark",
 ) {
   const context = canvas.getContext("2d");
   if (!context) {
     throw new Error("Couldn't create the share image. Try again.");
   }
   const ctx = context;
+  const wordmark = `/mcp_jam_${mode}.png`;
   const sources = [...new Set([
     "/caniuse-jar.webp",
-    "/mcp_jam_dark.png",
-    ...clients.map(clientLogo),
+    wordmark,
+    ...clients.map((client) => clientLogo(client, mode)),
   ])];
   const [images] = await Promise.all([
     Promise.all(sources.map(async (src) => [src, await loadImage(src)] as const)),
@@ -139,6 +147,17 @@ export async function prepareShareCanvas(
     const h = asset.naturalHeight * scale;
     ctx.drawImage(asset, x + (width - w) / 2, y + (height - h) / 2, w, h);
   }
+  function flag(x: number, y: number, size: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size / 24, size / 24);
+    ctx.strokeStyle = color("--info");
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke(new Path2D(FLAG_PATH));
+    ctx.restore();
+  }
   function divider(y: number) {
     rect(CARD_INSET, y, CARD_RIGHT - CARD_INSET, 1, 0, "--border");
   }
@@ -148,7 +167,7 @@ export async function prepareShareCanvas(
   glow.addColorStop(0, color("--primary"));
   glow.addColorStop(1, "transparent");
   ctx.fillStyle = glow;
-  ctx.globalAlpha = 0.2;
+  ctx.globalAlpha = mode === "light" ? 0.08 : 0.2;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
   ctx.globalAlpha = 1;
 
@@ -156,8 +175,8 @@ export async function prepareShareCanvas(
   text("caniuse.dev", 89, 69, 30, 700);
   divider(91);
   divider(549);
-  image("/mcp_jam_dark.png", CARD_RIGHT - 147, 564, 147, 32);
+  image(wordmark, CARD_RIGHT - 147, 564, 147, 32);
 
-  return { ctx, text, fit, fitSize, rect, statusPill, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
-    image(clientLogo(client), x, y, size, size) };
+  return { ctx, text, fit, fitSize, rect, statusPill, flag, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
+    image(clientLogo(client, mode), x, y, size, size) };
 }

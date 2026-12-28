@@ -10,6 +10,7 @@ const { mockGetBlob } = vi.hoisted(() => ({ mockGetBlob: vi.fn() }));
 vi.mock("convex/react", () => ({
   useAction: () => mockGetBlob,
   useQuery: () => undefined,
+  useQueries: () => ({}),
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
 }));
 vi.mock("@/components/ui/json-editor", () => ({

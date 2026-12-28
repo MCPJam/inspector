@@ -62,12 +62,31 @@ it("retires an unready process at the MCP deadline without supplying a prompt", 
   const f = await fixture();
   vi.useFakeTimers();
   f.query.mcpServerStatus.mockResolvedValue([{ name: "fixture", status: "pending" }]);
-  const pending = expect(f.open()).rejects.toThrow("did not confirm");
+  const pending = expect(f.open()).rejects.toThrow(
+    "did not confirm the message configuration while waiting for MCP servers to connect",
+  );
   await vi.advanceTimersByTimeAsync(30_000);
   await pending;
   expect(f.writes).toEqual([]);
   expect(f.query.close).toHaveBeenCalledOnce();
   expect(f.runtime.state()).toBeUndefined();
+});
+
+it("recovers with a fresh query when a reused warm query fails MCP reconfiguration", async () => {
+  const f = await fixture();
+  const freshQuery = {
+    setMcpServers: vi.fn(async () => ({ errors: {} })),
+    mcpServerStatus: vi.fn(async () => [{ name: "fixture", status: "connected" }]),
+    close: vi.fn(),
+    [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true }) }),
+  };
+  f.runtime.state().sessionId = "sess-prev";
+  f.query.setMcpServers.mockResolvedValueOnce({ errors: { fixture: "stale" } });
+  f.sdk.query.mockReturnValueOnce(freshQuery);
+  await f.open();
+  expect(f.query.close).toHaveBeenCalledOnce();
+  expect(f.sdk.query).toHaveBeenCalledTimes(2);
+  expect(f.sdk.query.mock.calls[1][0].options.resume).toBe("sess-prev");
 });
 
 it("restarts the CLI from disk when a warm turn's environment changes, such as Claude Code's quiet start", async () => {

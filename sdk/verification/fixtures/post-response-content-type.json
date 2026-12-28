@@ -1,0 +1,159 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "post-response-content-type",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2025-11-25/basic/transports.mdx",
+      "lines": "101-103",
+      "excerptSha256": "c87bc8d07df72f204c1cb7b37e6a01b8fd1281e1e00995bef776bb57b941615f"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "json",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "application/json",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "passed"
+    },
+    {
+      "id": "json-with-charset",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "passed"
+    },
+    {
+      "id": "json-tab-before-parameter",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "application/json\t; charset=utf-8",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "passed"
+    },
+    {
+      "id": "json-upper-case",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "Application/JSON",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "passed"
+    },
+    {
+      "id": "event-stream",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "text/event-stream",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "passed"
+    },
+    {
+      "id": "streamish",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "text/event-streamish",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "failed"
+    },
+    {
+      "id": "nested-type",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "application/text/event-stream",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "failed"
+    },
+    {
+      "id": "html",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "text/html",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "failed"
+    },
+    {
+      "id": "no-content-type",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "failed"
+    },
+    {
+      "id": "error-400-as-html",
+      "protocolVersion": "2026-07-28",
+      "status": 400,
+      "contentType": "text/html",
+      "jsonRpcError": true,
+      "unreachable": false,
+      "expected": "failed"
+    },
+    {
+      "id": "error-400-as-json",
+      "protocolVersion": "2026-07-28",
+      "status": 400,
+      "contentType": "application/json",
+      "jsonRpcError": true,
+      "unreachable": false,
+      "expected": "passed"
+    },
+    {
+      "id": "gateway-401-page",
+      "protocolVersion": "2026-07-28",
+      "status": 401,
+      "contentType": "text/html",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "could-not-run"
+    },
+    {
+      "id": "gateway-502-page",
+      "protocolVersion": "2026-07-28",
+      "status": 502,
+      "contentType": "text/html",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "could-not-run"
+    },
+    {
+      "id": "unreachable",
+      "protocolVersion": "2026-07-28",
+      "status": 200,
+      "contentType": "",
+      "jsonRpcError": false,
+      "unreachable": true,
+      "expected": "could-not-run"
+    },
+    {
+      "id": "legacy-json",
+      "protocolVersion": "2025-11-25",
+      "status": 200,
+      "contentType": "application/json",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "passed"
+    },
+    {
+      "id": "legacy-html",
+      "protocolVersion": "2025-11-25",
+      "status": 200,
+      "contentType": "text/html",
+      "jsonRpcError": false,
+      "unreachable": false,
+      "expected": "failed"
+    }
+  ]
+}

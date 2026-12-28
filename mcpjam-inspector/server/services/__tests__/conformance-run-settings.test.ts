@@ -32,6 +32,13 @@ const SAVED_ROW = {
   defaultAdvice: { protocolAdvice: [] },
   defaultInputs: {
     toolCallProbe: { toolName: "echo", arguments: '{"message":"hi"}' },
+    tasksOverrides: {
+      "tasks-partial-update-keeps-unanswered": {
+        toolName: "long-job",
+        arguments: '{"seconds":2}',
+        inputResponses: '{"confirm":{"action":"accept"}}',
+      },
+    },
   },
   runTimeoutSeconds: 45,
   updatedAt: 1,
@@ -83,6 +90,13 @@ describe("readConformanceRunSettings", () => {
       },
       probes: {
         toolCallProbe: { toolName: "echo", arguments: { message: "hi" } },
+        tasksOverrides: {
+          "tasks-partial-update-keeps-unanswered": {
+            toolName: "long-job",
+            arguments: { seconds: 2 },
+            inputResponses: { confirm: { action: "accept" } },
+          },
+        },
       },
       runTimeoutSeconds: 45,
     });
@@ -183,6 +197,30 @@ describe("suiteConfigsForRun", () => {
       readinessIds: [],
       fixtures: {
         toolCalls: [{ toolName: "echo", arguments: { message: "hi" } }],
+      },
+    });
+  });
+
+  it("sends each Tasks check's saved tool and answers to the run", async () => {
+    checkConformanceConnectionMock.mockResolvedValue({
+      status: "ready",
+      protocolVersion: "2026-07-28",
+    });
+    const settings = await readConformanceRunSettings(
+      convexReturning(SAVED_ROW),
+      { ...IDS, mode: "saved" },
+    );
+    const configs = await suiteConfigsForRun(
+      settings,
+      SERVER,
+      "2026-07-28",
+      new AbortController().signal,
+    );
+    expect(configs.tasks).toHaveProperty("checkOverrides", {
+      "tasks-partial-update-keeps-unanswered": {
+        toolName: "long-job",
+        toolArguments: { seconds: 2 },
+        inputResponses: { confirm: { action: "accept" } },
       },
     });
   });

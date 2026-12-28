@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 
 /**
  * The published harness ids must match what the routes actually accept.
  *
  * Two sites, one failure mode. `PATCH /clients/{id}` validates its body with
- * `z.enum(HARNESS_IDS)`, and `GET /harness/{harnessId}/builtin-tools` resolves
+ * `z.enum(RUNNABLE_HARNESS_IDS)`, and `GET /harness/{harnessId}/builtin-tools` resolves
  * its path segment through `getHarnessAdapter` — but
  * `docs/reference/openapi.json` is HAND-AUTHORED, and no other guard covers
  * either one. `openapi-drift` compares paths and methods, and checks path
@@ -65,7 +65,7 @@ const spec = JSON.parse(
   };
 };
 
-describe("openapi.json ClientFieldSet.harness ↔ HARNESS_IDS", () => {
+describe("openapi.json ClientFieldSet.harness ↔ RUNNABLE_HARNESS_IDS", () => {
   const harness = spec.components.schemas.ClientFieldSet?.properties?.harness;
 
   it("documents the field at all", () => {
@@ -80,9 +80,9 @@ describe("openapi.json ClientFieldSet.harness ↔ HARNESS_IDS", () => {
 
   it("lists exactly the harness ids the route accepts, plus null", () => {
     // `null` is the documented clear-this-field sentinel, so it belongs in the
-    // enum and nowhere in HARNESS_IDS.
+    // enum and nowhere in RUNNABLE_HARNESS_IDS.
     const documented = (harness?.enum ?? []).filter((v) => v !== null);
-    expect(new Set(documented)).toEqual(new Set(HARNESS_IDS));
+    expect(new Set(documented)).toEqual(new Set(RUNNABLE_HARNESS_IDS));
     expect(harness?.enum).toContain(null);
   });
 
@@ -122,7 +122,7 @@ const harnessIdParameters = Object.entries(spec.paths).flatMap(
       .map((param) => [route, param] as const),
 );
 
-describe("openapi.json harnessId path parameters ↔ HARNESS_IDS", () => {
+describe("openapi.json harnessId path parameters ↔ RUNNABLE_HARNESS_IDS", () => {
   // No "finds at least one" guard while `/harness/{harnessId}/builtin-tools`
   // is off the public spec (KNOWN_UNDOCUMENTED in openapi-drift.test.ts), so
   // these checks find nothing today. They pick up the route again as soon as
@@ -131,13 +131,13 @@ describe("openapi.json harnessId path parameters ↔ HARNESS_IDS", () => {
   it("lists exactly the harness ids the routes accept", () => {
     // These routes resolve the segment through `getHarnessAdapter`, which
     // accepts every key of HARNESS_ADAPTERS — a set that
-    // server/utils/harness/__tests__/registry.test.ts pins to HARNESS_IDS. So
+    // server/utils/harness/__tests__/registry.test.ts pins to RUNNABLE_HARNESS_IDS. So
     // every registered harness is a valid segment on every one of them.
     for (const [route, param] of harnessIdParameters) {
       expect(
         new Set(param.schema?.enum ?? []),
-        `${route}: the documented harnessId enum has drifted from HARNESS_IDS`,
-      ).toEqual(new Set(HARNESS_IDS));
+        `${route}: the documented harnessId enum has drifted from RUNNABLE_HARNESS_IDS`,
+      ).toEqual(new Set(RUNNABLE_HARNESS_IDS));
     }
   });
 

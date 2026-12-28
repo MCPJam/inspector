@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
-  query: vi.fn(), actor: vi.fn(), authorization: vi.fn(), grant: vi.fn(), rollout: vi.fn(),
+  query: vi.fn(), actor: vi.fn(), authorization: vi.fn(), revoked: vi.fn(() => false), grant: vi.fn(), rollout: vi.fn(),
   status: vi.fn(), install: vi.fn(), startInstall: vi.fn(), register: vi.fn(), rolloutAnswer: vi.fn(),
   workspace: vi.fn(async () => ({ ok: true, grant: { workspaceGrantId: "set-up-workspace" } })),
   resolveWorkspace: vi.fn(),
@@ -13,7 +13,13 @@ vi.mock("convex/browser", () => ({ ConvexHttpClient: class { setAuth() {} query 
 const killSwitch = vi.hoisted(() => ({ enabled: true }));
 vi.mock("../../../../config.js", () => ({ HOSTED_MODE: false, get LOCAL_HARNESS_ENABLED() { return killSwitch.enabled; } }));
 vi.mock("../acting-user.js", () => ({ resolveLocalHarnessActor: mocks.actor }));
-vi.mock("../authorization.js", () => ({ readLocalHarnessAuthorization: mocks.authorization, authorizeLocalHarness: mocks.authorize }));
+vi.mock("../authorization.js", () => ({
+  readLocalHarnessConsentState: async (...args: unknown[]) => ({
+    authorization: await mocks.authorization(...args),
+    revoked: mocks.revoked(),
+  }),
+  authorizeLocalHarness: mocks.authorize,
+}));
 vi.mock("../../../analytics.js", () => ({ evaluateLocalHarnessRollout: mocks.rollout, localHarnessRolloutAnswer: mocks.rolloutAnswer }));
 const flagSource = vi.hoisted(() => ({ kind: "posthog" as "posthog" | "off" | "file" }));
 vi.mock("../../../feature-flag-source.js", async (original) => ({
@@ -99,6 +105,16 @@ it("refuses a removed durable authorization before starting any runtime", async 
   mocks.authorization.mockResolvedValue(null);
   await expect(ensureLocalHarnessTarget({ bearer: "session", projectId: "project", scope: "attended" })).rejects.toThrow(/Add client/);
   expect(mocks.install).not.toHaveBeenCalled();
+  expect(mocks.grant).not.toHaveBeenCalled();
+});
+it("returns a typed refusal before starting the runtime when folder consent was revoked", async () => {
+  mocks.authorization.mockResolvedValue(null);
+  mocks.revoked.mockReturnValueOnce(true);
+  await expect(ensureLocalHarnessTarget({ bearer: "session", projectId: "project", scope: "attended", harnessId: "codex" })).rejects.toMatchObject({
+    code: "local_folder_consent_revoked",
+    message: "Local folder consent was revoked. Re-authorize the folder to continue.",
+  });
+  expect(mocks.status).not.toHaveBeenCalled();
   expect(mocks.grant).not.toHaveBeenCalled();
 });
 it("refuses rollout removal before issuing a grant", async () => {
