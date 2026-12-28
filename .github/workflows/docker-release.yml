@@ -99,6 +99,8 @@ jobs:
     if: inputs.stage != 'publish'
     name: Build ${{ matrix.arch }}
     timeout-minutes: 60
+    env:
+      MCPJAM_BUILD_SURFACE: docker
     strategy:
       matrix:
         include:
@@ -141,14 +143,14 @@ jobs:
           target: server-build
           load: true
           build-args: |
-            MCPJAM_BUILD_SURFACE=local
+            MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}
           tags: mcpjam-server-sourcemaps:local
 
       - name: Upload server source maps
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
-          docker run --rm --env SENTRY_AUTH_TOKEN --entrypoint node \
+          docker run --rm --env SENTRY_AUTH_TOKEN --env MCPJAM_BUILD_SURFACE --entrypoint node \
             mcpjam-server-sourcemaps:local mcpjam-inspector/scripts/server-sourcemaps.mjs
 
       # By digest: no tag names the image until `publish` adds them, so a
@@ -166,7 +168,7 @@ jobs:
           # values in an attestation published next to the image.
           provenance: mode=min
           build-args: |
-            MCPJAM_BUILD_SURFACE=local
+            MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}

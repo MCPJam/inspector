@@ -3,6 +3,20 @@ import { resolveBrowserHostCapabilities, resolveBrowserWidgetSettings } from "..
 import { logger } from "../logger";
 
 describe("browser host capabilities", () => {
+  it("applies page and widget WebMCP switches independently", () => {
+    const base = { mcpProfile: { webmcp: false } };
+    const override = { mcpProfile: { apps: { appTools: { webmcp: false } } } };
+    expect(resolveBrowserWidgetSettings(base)).toMatchObject({
+      browserWebmcp: false, enableViewTools: true,
+    });
+    expect(resolveBrowserWidgetSettings(base, override)).toMatchObject({
+      browserWebmcp: true, enableViewTools: false,
+    });
+    expect(resolveBrowserWidgetSettings()).toMatchObject({
+      browserWebmcp: true, enableViewTools: true,
+    });
+  });
+
   it("keeps widget policy local and applies case overrides", () => {
     const base = { hostStyle: "claude", mcpProfile: { apps: { blockModelOnlyCalls: true } } };
     const override = { mcpProfile: { apps: { blockModelOnlyCalls: false } } };

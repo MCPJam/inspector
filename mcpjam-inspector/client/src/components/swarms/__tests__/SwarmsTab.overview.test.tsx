@@ -323,6 +323,10 @@ vi.mock("convex/react", () => {
         return personasData;
       case "hosts:listHosts":
         return [{ hostId: "host-1", name: "Host One" }];
+      case "journeys:getJourney": {
+        const { journeyRefId } = args as { journeyRefId: string };
+        return { name: `Planned ${journeyRefId}`, goal: "Verify the tool", personaRefId: "p1" };
+      }
       case "journeyRuns:getSwarmOverview":
         if (overviewThrows) {
           throw new Error("Could not find public function getSwarmOverview");
@@ -1252,9 +1256,9 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     const live = await screen.findByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     // Terminal attempts, not just successes: 1 + 3 + 1 of 20.
-    expect(live.textContent).toMatch(/5 of 20 sessions/);
+    expect(within(live).getByText("5 of 20 sessions finished")).toBeVisible();
     expect(
       screen
         .getByTestId("swarm-run-detail-live-progress")
@@ -1280,6 +1284,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     expect(await screen.findByTestId("new-swarm-running-step")).toBeTruthy();
+    expect(screen.getByTestId("swarm-running-hero")).toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-running-stream")).toBeTruthy();
     expect(screen.queryByTestId("swarm-findings-tab")).toBeNull();
     expect(
@@ -1339,7 +1344,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     const live = await screen.findByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     expect(live.textContent).not.toMatch(/Finishing up/);
     // No fan-out to report, so the count is omitted rather than reading 0 of 0.
     expect(live.textContent).not.toMatch(/sessions/);
@@ -1356,6 +1361,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Run" }));
     expect(window.location.search).toBe("?tab=run");
     expect(await screen.findByTestId("new-swarm-running-step")).toBeTruthy();
+    expect(screen.queryByTestId("swarm-running-hero")).toBeNull();
     expect(screen.getByTestId("new-swarm-running-stream")).toBeTruthy();
   });
 
@@ -2017,12 +2023,45 @@ describe("Swarm run page and Overview — read from the server", () => {
     expect(screen.queryByTestId("swarm-run-detail-missing")).toBeNull();
     // Still launching, so there is a launch to stop.
     const live = screen.getByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(live.textContent).toMatch(/Starting swarm/i);
+    expect(within(live).getByTestId("swarm-running-hero")).toBeInTheDocument();
+    const first = screen.getByRole("region", { name: "Planned journey-1" });
+    const second = screen.getByRole("region", { name: "Planned journey-2" });
+    expect(within(first).getByTestId("swarm-pending-launch-row")).toHaveTextContent("Starting");
+    expect(within(second).getByTestId("swarm-pending-launch-row")).toHaveTextContent("Queued");
     expect(
       screen.getByTestId("swarm-run-detail-stop").hasAttribute("disabled"),
     ).toBe(false);
     expect(screen.queryByTestId("swarm-launch-notice")).toBeNull();
   });
+
+  it.each([false, true])(
+    "shows the history notice for a run outside the overview window (unstarted goal: %s)",
+    async (hasUnstartedGoal) => {
+      const launch = stoppedLaunch({
+        state: hasUnstartedGoal ? "partial" : "launched",
+        canResume: false,
+      });
+      if (!hasUnstartedGoal) {
+        launch.goals = launch.goals.filter(({ status }) => status === "started");
+      }
+      overviewData = { ...overview, runs: [] };
+      swarmRunOverride = (id) => swarmRunViewOf(overview.runs, id, {
+        launch,
+        state: hasUnstartedGoal ? "issues" : "complete",
+      });
+      window.history.replaceState({}, "", "/swarms/sr_wave?tab=run");
+      renderTab("sr_wave");
+
+      expect(await screen.findByTestId("swarm-run-window-notice")).toBeVisible();
+      expect(screen.queryByText(/Waiting for client targets/)).toBeNull();
+      if (hasUnstartedGoal) {
+        expect(screen.getByRole("region", { name: "Planned journey-3" })).toBeVisible();
+      } else {
+        expect(screen.queryByTestId("new-swarm-running-step")).toBeNull();
+      }
+    },
+  );
 
   it("still opens a swarm run by the id of one of its goal runs", async () => {
     // A link from before swarm run ids names a goal run; the server answers
@@ -2345,7 +2384,7 @@ describe("Swarm run page — Resume launch", () => {
 
     expect(screen.queryByTestId("swarm-launch-notice")).toBeNull();
     expect(screen.getByTestId("swarm-run-detail-live").textContent).toMatch(
-      /still running/i,
+      /Starting swarm/i,
     );
   });
 
@@ -2356,7 +2395,7 @@ describe("Swarm run page — Resume launch", () => {
     await screen.findByTestId("swarm-run-detail");
 
     const live = screen.getByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     expect(notice().textContent).toContain("1 of 3 goals did not start");
     expect(resumeButton()).toBeTruthy();
     // The strip is the work in flight, so it comes first.

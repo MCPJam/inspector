@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { sanitizePredicate } from "@mcpjam/sdk/predicates";
 import { TOOL_CALL_ENTRYPOINT_UNSUPPORTED, type TestStep } from "@/shared/steps";
 import {
   createStepExecutionState,
@@ -232,7 +233,7 @@ describe("step-executor", () => {
     ]);
   });
 
-  it("fails a step that opens an App from an entrypoint instead of calling its tool", async () => {
+  it.each([undefined, "approve", "deny"] as const)("refuses unsupported entrypoints before saved approval %s", async (approval) => {
     const steps: TestStep[] = [
       {
         id: "s1",
@@ -241,19 +242,23 @@ describe("step-executor", () => {
         toolName: "show_parts",
         arguments: {},
         entrypoint: "global",
+        ...(approval ? { approval } : {}),
       },
       { id: "s2", kind: "prompt", prompt: "Which part is open?" },
     ];
     const handlers = makeHandlers();
+    const onScriptedApproval = vi.fn();
     const result = await executeSteps({
       steps,
       state: createStepExecutionState(),
       browser: makeBrowser(),
       handlers,
+      onScriptedApproval,
     });
     // Both the local and the hosted handlers are reached only through here, so
     // neither runs the entrypoint tool as a plain call.
     expect(result.iterationError).toBe(TOOL_CALL_ENTRYPOINT_UNSUPPORTED);
+    expect(onScriptedApproval).not.toHaveBeenCalled();
     expect(handlers.onToolCall).not.toHaveBeenCalled();
     expect(handlers.onPrompt).not.toHaveBeenCalled();
   });
@@ -1128,4 +1133,79 @@ describe("step-executor — result and timing checks at an assert step", () => {
     expect(state.assertionResults[1]!.passed).toBe(false);
     expect(state.assertionResults[1]!.reason).toContain("not");
   });
+});
+
+it("stops before the next prompt when a negative assertion lacks evidence", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolNeverCalled", toolName: "echo" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.predicateResult?.status).toBe("error");
+  expect(state.skippedSteps[0]?.stepId).toBe("next");
+});
+
+it("stores a check it could not run with its argument values redacted, as an evaluated check is", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  const assertion = {
+    type: "toolCalledWith" as const,
+    toolName: "echo",
+    args: { args: { apiToken: "sk-live-secret", note: "hello" } },
+  };
+  await executeSteps({
+    steps: [{ id: "check", kind: "assert", assertion }],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  const stored = state.assertionResults[0]?.predicateResult;
+  expect(stored?.status).toBe("error");
+  expect(stored?.reason).toBe("The turn's tool call record is incomplete.");
+  expect(JSON.stringify(stored)).not.toContain("sk-live-secret");
+  // The scorer a check hashes to is the same whether it ran or not.
+  expect(stored?.predicate).toEqual(sanitizePredicate(assertion));
+  expect(stored?.predicate).toMatchObject({ args: { args: { note: "hello" } } });
+});
+
+it("uses a pinned result even when earlier web evidence is missing", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  state.pinnedCalls.push({
+    stepId: "read",
+    stepIndex: 0,
+    toolName: "echo",
+    callIndices: [],
+    result: { content: [{ type: "text", text: "verified" }] },
+    isError: false,
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolResultContains", toolName: "echo", needle: "verified" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.passed).toBe(true);
+  expect(state.skippedSteps).toHaveLength(0);
 });

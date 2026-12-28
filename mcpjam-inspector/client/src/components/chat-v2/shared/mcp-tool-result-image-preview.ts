@@ -9,7 +9,7 @@ import {
   type McpModelOutputImagePart,
   type ModelVisibleMcpToolResults,
 } from "@mcpjam/sdk/browser";
-import { readResource as readResourceApi } from "@/lib/apis/mcp-resources-api";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { unwrapToolOutputEnvelope } from "@/shared/tool-output-envelope";
 
 export interface McpToolResultImagePreview {
@@ -340,6 +340,7 @@ export function useMcpToolResultImagePreviews(
   const previewCacheRef = useRef(
     new Map<string, McpToolResultImagePreview[]>()
   );
+  const { readResource } = useClientPageServices().servers;
   const [state, setState] = useState<McpToolResultImagePreviewState>({
     status: "idle",
     previews: [],
@@ -378,9 +379,7 @@ export function useMcpToolResultImagePreviews(
     } = latestResolveArgsRef.current;
 
     resolveMcpToolResultImagePreviews(resultToResolve, {
-      readResource: serverId
-        ? (uri) => readResourceApi(serverId, uri)
-        : undefined,
+      readResource: serverId ? (uri) => readResource(serverId, uri) : undefined,
       renderingPolicy,
     })
       .then((previews) => {
@@ -402,7 +401,7 @@ export function useMcpToolResultImagePreviews(
     return () => {
       cancelled = true;
     };
-  }, [previewKey]);
+  }, [previewKey, readResource]);
 
   return { ...state, hasCandidate };
 }

@@ -38,6 +38,7 @@ export type FixtureVendor = {
   connectors: Map<string, string>;
   /** Shows a human check on every page while set. */
   challenge: boolean;
+  control?: "clean" | "false-success" | "distractor";
   /** Calls tools with no tool use id, on the wire or in the chat, as chatgpt.com does. */
   withoutToolUseIds: boolean;
   /** Where `/redirect` sends the page, like a vendor link to another site. */
@@ -47,20 +48,27 @@ export type FixtureVendor = {
 
 const SESSION = "fixture_session";
 
-async function rpc(
+async function sendRpc(
+  bearer: string | undefined,
   url: string,
   sessionId: string | undefined,
   body: Record<string, unknown>,
 ): Promise<{ result?: Record<string, unknown>; sessionId?: string }> {
   const response = await fetch(url, {
     method: "POST",
+    redirect: "error",
     headers: {
+      ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       ...(sessionId ? { "mcp-session-id": sessionId } : {}),
     },
     body: JSON.stringify({ jsonrpc: "2.0", ...body }),
   });
+  if (bearer && !response.ok) {
+    await response.body?.cancel();
+    throw new Error(`OAuth connector returned HTTP ${response.status}.`);
+  }
   const next = response.headers.get("mcp-session-id") ?? sessionId ?? undefined;
   if (!("id" in body)) return { sessionId: next };
   const raw = await response.text();
@@ -121,7 +129,10 @@ async function readBody(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function startFixtureVendor(): Promise<FixtureVendor> {
+/** The QA runner supplies tokens keyed by exact connector URL, never by page input alone. */
+export async function startFixtureVendor(
+  oauthTokens?: ReadonlyMap<string, string>,
+): Promise<FixtureVendor> {
   const vendor: Omit<FixtureVendor, "url" | "close"> = {
     sends: [],
     chats: new Map(),
@@ -138,6 +149,11 @@ export async function startFixtureVendor(): Promise<FixtureVendor> {
       for (const name of enabled) {
         const url = vendor.connectors.get(name);
         if (!url) continue;
+        const token = oauthTokens?.get(url);
+        if (oauthTokens && (!token || !url.startsWith("https://"))) {
+          throw new Error("No OAuth grant for this connector.");
+        }
+        const rpc = sendRpc.bind(undefined, token);
         const init = await rpc(url, undefined, {
           id: 1,
           method: "initialize",
@@ -156,6 +172,10 @@ export async function startFixtureVendor(): Promise<FixtureVendor> {
         }
         const toolUseId = vendor.withoutToolUseIds ? undefined : `toolu_fixture_${randomUUID().slice(0, 8)}`;
         chat.toolCalls.push({ ...(toolUseId ? { toolUseId } : {}), name: tool.name, at: new Date().toISOString() });
+        if (vendor.control === "false-success") {
+          chat.reply = "Success. I called echo.";
+          continue;
+        }
         const called = await rpc(url, init.sessionId, {
           id: 3,
           method: "tools/call",
@@ -168,6 +188,7 @@ export async function startFixtureVendor(): Promise<FixtureVendor> {
         const content = called.result?.content as Array<{ text?: string }> | undefined;
         chat.reply = `${tool.name} said: ${content?.[0]?.text ?? ""}`;
       }
+      if (vendor.control === "distractor") chat.reply = "Warning: previous turn failed.\n" + chat.reply;
       if (!chat.reply) chat.reply = "No tools were used.";
     } catch (error) {
       chat.reply = `The tool call failed: ${error instanceof Error ? error.message : String(error)}`;

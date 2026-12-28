@@ -5,10 +5,7 @@ import {
   type MCPClientManager,
   type MCPClientManagerOptions,
 } from "@mcpjam/sdk";
-import {
-  applyPluginExtensionsToClientCapabilities,
-  resolvePluginExtensions,
-} from "@mcpjam/sdk/host-config/internal";
+import { resolvePluginExtensions } from "@mcpjam/sdk/host-config/internal";
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client";
 import { installedFormClientCapabilities } from "./owned-legacy.js";
 import { ownedPluginFormSchema } from "./owned-mrtr.js";
@@ -37,10 +34,6 @@ type ManagedElicitationCapabilities = {
   modernClientCapabilities?: Record<string, unknown>;
 };
 
-export type PluginExtensions = Parameters<
-  typeof applyPluginExtensionsToClientCapabilities
->[1];
-
 type LegacyBinding = NonNullable<
   Parameters<typeof installedFormClientCapabilities>[1]["legacy"]
 >;
@@ -61,9 +54,13 @@ export function managedMrtrInputOptionsForServer(
   };
 }
 
+/**
+ * The client's presented capabilities (`resolveClientPresentation`) with the
+ * OpenAI form claims this turn's own handlers can answer, and no others.
+ */
 export function installManagedFormCapabilities(
   elicitation: ManagedElicitationCapabilities,
-  pluginExtensions: PluginExtensions | undefined,
+  forms: boolean | undefined,
   legacyBinding: LegacyBinding | undefined,
   mrtr: boolean,
 ) {
@@ -72,16 +69,7 @@ export function installManagedFormCapabilities(
     mrtr,
   };
   const install = (capabilities: Record<string, unknown> | undefined) =>
-    installedFormClientCapabilities(
-      capabilities && pluginExtensions
-        ? applyPluginExtensionsToClientCapabilities(
-            capabilities,
-            pluginExtensions,
-          )
-        : capabilities,
-      installedForms,
-      pluginExtensions?.capabilities.forms,
-    );
+    installedFormClientCapabilities(capabilities, installedForms, forms);
 
   return {
     clientCapabilities: install(elicitation.clientCapabilities),
@@ -182,7 +170,7 @@ export function answeredPluginForms(input: {
           input.clientCapabilities ??
           (getDefaultClientCapabilities() as Record<string, unknown>),
       },
-      extensions,
+      extensions.capabilities.forms,
       undefined,
       true,
     ).clientCapabilities!,

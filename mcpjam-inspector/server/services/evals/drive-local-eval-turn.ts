@@ -10,6 +10,7 @@ import {
 import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
 import {
   NoOutputGeneratedError,
+  type LanguageModel,
   type ModelMessage,
   type Tool as AiTool,
   type ToolChoice,
@@ -34,7 +35,6 @@ import {
   type UnifiedTurnResult,
 } from "../../utils/turn-execution.js";
 import { describeTurnResult } from "../../utils/turn-result.js";
-import type { createLlmModel } from "../../utils/chat-helpers.js";
 import { createDirectCallPricer } from "../../utils/call-cost/direct-call-pricer.js";
 import {
   withCallCosts,
@@ -206,7 +206,7 @@ export type DriveLocalEvalTurnParams = {
     pinned: NonNullable<PromptTurn["pinnedToolCall"]>
   ) => string | undefined;
   prepared: PrepareChatV2Result | null;
-  llmModel: ReturnType<typeof createLlmModel> | null;
+  llmModel: LanguageModel | null;
   test: {
     model: string;
     provider: string;
@@ -252,7 +252,7 @@ export type DriveLocalEvalTurnParams = {
   beforeModelCall?: (workload: {
     tools: ToolSet;
     messages: ModelMessage[];
-  }) => Promise<ReturnType<typeof createLlmModel>>;
+  }) => Promise<LanguageModel>;
   toolPolicyGate?: ToolPolicyGate | null;
   extractToolCalls: (params: {
     steps?: ReadonlyArray<any>;

@@ -1,4 +1,4 @@
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import type {
   ChatHistoryDetailSession,
