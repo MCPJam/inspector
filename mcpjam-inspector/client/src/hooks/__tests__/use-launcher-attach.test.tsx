@@ -1,3 +1,4 @@
+import { deferred } from "@mcpjam/testing/unit";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -370,6 +371,35 @@ describe("useLauncherAttach", () => {
     );
   });
 
+  it("keeps both project undos when the first removal is still running", async () => {
+    const first = deferred();
+    const removeServer = vi.fn(async () => {}).mockImplementationOnce(() => first.promise);
+    respondOnce([
+      { kind: "release", attachId: "a1", server: SERVER, decision: decision(true) },
+    ]);
+    const { update } = setup({
+      servers: { [SERVER.name]: serverEntry(SERVER.name, SERVER.url, "connected") },
+      removeServer,
+    });
+    await waitFor(() => expect(removeServer).toHaveBeenCalledTimes(1));
+    update({ project: BILLING });
+    respondOnce([
+      { kind: "release", attachId: "a1", server: SERVER, decision: decision(true, BILLING) },
+    ]);
+    await waitFor(() =>
+      expect(api.pollLauncherTasks).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ project: BILLING, releasing: true }),
+      ),
+    );
+    first.resolve();
+    await waitFor(() => expect(api.reportLauncherReleased).toHaveBeenCalledTimes(2));
+    expect(api.reportLauncherReleased.mock.calls.map((call) => call.at(2))).toEqual([
+      ACME.id,
+      BILLING.id,
+    ]);
+  });
+
   it("removes a server the dev command added when it quits, and offers to keep it", async () => {
     respondOnce([
       { kind: "release", attachId: "a1", server: SERVER, decision: decision(true) },
@@ -380,7 +410,7 @@ describe("useLauncherAttach", () => {
     });
 
     await waitFor(() =>
-      expect(api.reportLauncherReleased).toHaveBeenCalledWith("a1", expect.any(String)),
+      expect(api.reportLauncherReleased).toHaveBeenCalledWith("a1", expect.any(String), decision(true).projectId),
     );
     expect(props().removeServer).toHaveBeenCalledWith("billing-mcp");
     expect(props().disconnectServer).not.toHaveBeenCalled();

@@ -13,9 +13,13 @@ import { WebRouteError } from "../routes/web/errors.js";
 export function withConnectFailure(
   normalized: NormalizedError,
   error: unknown,
-  step: ConnectFailureStep,
+  attemptedStep: ConnectFailureStep,
 ): ConnectFailureError {
   return addConnectDiagnostics(normalized, () => {
+    const step =
+      error instanceof WebRouteError && error.setupFailureSource
+        ? "setup"
+        : attemptedStep;
     const cause =
       step !== "setup" && error instanceof Error ? error.cause : undefined;
     const recovered =
