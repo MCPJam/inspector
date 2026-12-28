@@ -17,6 +17,7 @@ import {
   UNKNOWN_COMMAND,
   type CommandOutcome,
 } from "./command-outcome.js";
+import { isEvalRunErrorCode } from "./eval-run-telemetry.js";
 import type { McpJamToolCall } from "./mcp-tool-runner.js";
 import {
   getUpdateCacheDir,
@@ -333,7 +334,7 @@ export function captureCommandEvent(
 
     const safeErrorCode =
       outcome === "error" || outcome === "usage_error"
-        ? normalizeTelemetryErrorCode(errorCode)
+        ? normalizeTelemetryErrorCode(errorCode, run.command)
         : undefined;
     if (safeErrorCode) {
       properties.error_code = safeErrorCode;
@@ -638,8 +639,11 @@ function detectTransport(actionCommand: Command): TelemetryTransport | undefined
   return undefined;
 }
 
-function normalizeTelemetryErrorCode(value: string | undefined): string {
-  if (value && SAFE_ERROR_CODES.has(value)) {
+function normalizeTelemetryErrorCode(
+  value: string | undefined,
+  command = "",
+): string {
+  if (value && (SAFE_ERROR_CODES.has(value) || isEvalRunErrorCode(command, value))) {
     return value;
   }
 
