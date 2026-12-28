@@ -28,6 +28,9 @@ vi.mock("../no-backend", async (original) => {
   };
 });
 
+import { prepareLocalHarnessRun } from "../../../../utils/harness/local/run-resources.js";
+vi.mock("../../../../utils/harness/local/run-resources.js", { spy: true });
+
 import { runSuiteFileCaseLocally } from "../run-case-locally";
 
 const NOTES_SERVER = fileURLToPath(
@@ -235,6 +238,34 @@ describe("runSuiteFileCaseLocally", () => {
       expect(iteration.passed).toBe(false);
     }
     expect(backendAttempts).toEqual([]);
+  });
+
+  it("settles every unstarted row when headless preparation fails", async () => {
+    const testCase = suiteCase(
+      `      - id: s1
+        kind: prompt
+        prompt: Read note 1
+`,
+      { iterations: 2 },
+    );
+    vi.mocked(prepareLocalHarnessRun).mockRejectedValue(new Error("Consent revoked"));
+    try {
+      const result = await runSuiteFileCaseLocally({
+        testCase,
+        model: { id: "claude-haiku-4.5", provider: "anthropic" },
+        createModel: () => notesModel(),
+        manager,
+        serverIds: ["notes"],
+        hostConfig: { harness: "claude-code" },
+        localHarness: { projectId: "project", subject: "member", modelFetch: vi.fn() },
+      });
+      expect(result.iterations).toHaveLength(2);
+      for (const row of result.iterations) {
+        expect(row).toMatchObject({ status: "setup_failed", error: "Consent revoked" });
+      }
+    } finally {
+      vi.mocked(prepareLocalHarnessRun).mockRestore();
+    }
   });
 
   it("skips an iteration the caller refused before it ran, and every later one, with the refusal", async () => {

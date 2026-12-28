@@ -5202,6 +5202,9 @@ export const runEvalSuiteWithAiSdk = async ({
         ) {
           throw result.reason;
         }
+        // A headless run owns a single case. Its setup failure must settle
+        // every unstarted row through the run-level failure handler.
+        if (headlessLocalHarness()) throw result.reason;
         // Test failed entirely - log error but continue. A refusal the user
         // or organization fixes in its own settings is recorded, never paged.
         if (
