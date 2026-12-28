@@ -254,7 +254,7 @@ export function SuiteStageFactsList({
     return (
       <div className="mt-3 flex items-baseline gap-2" data-stage-facts={stage}>
         <p className="text-xs text-muted-foreground">
-          No run target yet — attach{" "}
+          No run target yet. Attach{" "}
           {composeCapable ? "an environment" : "a client"} under Clients and models.
         </p>
         <button

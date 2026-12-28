@@ -37,6 +37,7 @@ export function createPlaygroundSuiteNavigation(): SuiteNavigation {
           insightsFocus: options?.insightsFocus,
           compareToRunId: options?.compareToRunId,
           comparison: options?.comparison,
+          view: options?.view,
         },
         { replace: options?.replace },
       );

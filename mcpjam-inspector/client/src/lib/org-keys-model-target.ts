@@ -16,11 +16,12 @@ import type {
 } from "@mcpjam/sdk/browser";
 import { compactModelLabel } from "@/components/chat-v2/shared/model-helpers";
 import {
+  applyWorkloadCapabilityLocks,
   isOrgKeysDisallowedRow,
   orgKeysDisallowedRow,
   savedModelRow,
 } from "@/components/chat-v2/shared/available-models";
-import { isRuntimeAccountModel } from "@/shared/model-provider";
+import { isVendorAccountModel } from "@/shared/model-provider";
 import {
   applyHarnessModelLocks,
   type HarnessModelTarget,
@@ -68,7 +69,7 @@ export function orgKeysSavableRows(
 ): ModelDefinition[] {
   if (!requireOrgKeys) return models;
   return models.filter(
-    (row) => row.disabled === true || isRuntimeAccountModel(String(row.id)) || orgSelectionTarget(row, purpose),
+    (row) => row.disabled === true || isVendorAccountModel(String(row.id)) || orgSelectionTarget(row, purpose),
   );
 }
 
@@ -105,7 +106,7 @@ export function orgSavableModels(
   if (!requireOrgKeys) return models;
   return models.filter(
     (model) =>
-      isRuntimeAccountModel(String(model.id)) ||
+      isVendorAccountModel(String(model.id)) ||
       isOrgKeysDisallowedRow(model) ||
       modelSelectionFromDefinition(model, undefined, "evalTarget")?.source ===
         "org",
@@ -113,21 +114,30 @@ export function orgSavableModels(
 }
 
 /**
- * The rows an eval model picker offers: {@link orgSavableModels}, with a
- * harness's lock on each row it can't run (under the policy, a harness runs
- * only on an organization connection that serves its API).
+ * The rows an eval target picker offers, with the same harness and tool
+ * calling requirements used to check whether a run can use a model.
  */
 export function evalModelRows(
   models: ModelDefinition[],
   harnessTargets: ReadonlyArray<HarnessModelTarget | null | undefined>,
   requireOrgKeys: boolean,
 ): ModelDefinition[] {
-  return applyHarnessModelLocks(
-    orgSavableModels(models, requireOrgKeys),
-    harnessTargets,
-    "eval",
-    { requireOrgKeys },
+  return applyWorkloadCapabilityLocks(
+    applyHarnessModelLocks(
+      orgSavableModels(models, requireOrgKeys),
+      harnessTargets,
+      "eval",
+      { requireOrgKeys },
+    ),
+    "evalTarget",
   );
+}
+
+export function selectableOrgEvalModelRows(
+  models: ModelDefinition[],
+  harnessTargets: ReadonlyArray<HarnessModelTarget | null | undefined> = [],
+): ModelDefinition[] {
+  return evalModelRows(models, harnessTargets, true).filter((row) => !row.disabled);
 }
 
 /** A saved strict target must name its source and connection, not just a model id. */
@@ -144,12 +154,12 @@ export function resolveEvalModelChoice(
     ? findModelForStoredChoice({ modelId, selection }, models, undefined, {
         exactSelection: requireOrgKeys,
       })
-    : requireOrgKeys && saved && !isRuntimeAccountModel(modelId)
+    : requireOrgKeys && saved && !isVendorAccountModel(modelId)
       ? undefined
       : models.find((model) => String(model.id) === modelId);
   return (
     row ??
-    (requireOrgKeys && saved && !isRuntimeAccountModel(modelId)
+    (requireOrgKeys && saved && !isVendorAccountModel(modelId)
       ? orgKeysDisallowedRow(savedModelRow(modelId, models))
       : { id: modelId, name: compactModelLabel(modelId), provider: "unknown" })
   );

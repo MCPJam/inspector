@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   closeMockRunOperation,
   createMockServerOperation,
+  endMockSignInOperation,
+  expireMockSignInOperation,
   getMockServerOperation,
+  listMockSignInsOperation,
   openMockRunOperation,
   patchMockServerOperation,
   refreshMockServerOperation,
@@ -129,6 +132,35 @@ describe("test runs", () => {
       ["POST", `/${mock}/runs/run-1/reset`, { expectedEpoch: 1 }],
       ["POST", `/${mock}/runs/run-1/close`, {}],
     ]);
+  });
+});
+
+describe("sign-ins", () => {
+  it("expire_mock_sign_in matches the shared fixture and sends the caller's own sign-in route", async () => {
+    const requests = stubApi(() => Response.json(fixture.signInExpired));
+    const expired = await call(expireMockSignInOperation, { mock: "markets (mock)" });
+    expect(withoutProject(expired.structuredContent!)).toEqual(fixture.signInExpired);
+    expect(requests.map((r) => [r.method, r.path.replace(ROOT, ""), r.body])).toEqual([
+      ["POST", `/${mock}/sign-ins/mine/expire`, {}],
+    ]);
+  });
+
+  it("list_mock_sign_ins and end_mock_sign_in match the shared fixture and send the mock's sign-in routes", async () => {
+    const requests = stubApi((method) => Response.json(method === "GET" ? fixture.signIns : fixture.signInEnded));
+    const listed = await call(listMockSignInsOperation, { mock: "markets (mock)" });
+    expect(withoutProject(listed.structuredContent!)).toEqual(fixture.signIns);
+    const ended = await call(endMockSignInOperation, { mock: "markets (mock)", signIn: "signin-2" });
+    expect(withoutProject(ended.structuredContent!)).toEqual(fixture.signInEnded);
+    expect(requests.map((r) => [r.method, r.path.replace(ROOT, ""), r.body])).toEqual([
+      ["GET", `/${mock}/sign-ins`, undefined],
+      ["POST", `/${mock}/sign-ins/signin-2/end`, {}],
+    ]);
+  });
+
+  it("expire_mock_sign_in with signIn sends that sign-in's route", async () => {
+    const requests = stubApi(() => Response.json(fixture.signInExpired));
+    await call(expireMockSignInOperation, { mock: "markets (mock)", signIn: "signin-1" });
+    expect(requests.map((r) => [r.method, r.path])).toEqual([["POST", `${ROOT}/${mock}/sign-ins/signin-1/expire`]]);
   });
 });
 

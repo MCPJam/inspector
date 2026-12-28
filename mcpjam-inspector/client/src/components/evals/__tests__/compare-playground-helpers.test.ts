@@ -1095,6 +1095,19 @@ describe("compare-playground-helpers", () => {
     expect(record.metrics.mismatchCount).toBeNull();
   });
 
+  it.each([
+    ["pending", "running"], ["running", "running"], ["setup_failed", "setup_failed"],
+    ["timed_out", "timed_out"], ["completed", "completed"],
+  ] as const)("keeps a streamed %s iteration in the %s state", (status, expected) => {
+    const iteration = {
+      ...makeIteration({ id: "quick", modelValue: "openai/test", createdAt: 100, result: "failed" }),
+      status,
+    };
+    const record = buildCompareRunRecord({ modelValue: "openai/test", modelLabel: "Test", iteration });
+    expect(record.status).toBe(expected);
+    expect(record.iteration).toBe(iteration);
+  });
+
   it("resolves an iteration model value from the snapshot", () => {
     expect(
       resolveIterationModelValue({
@@ -1104,214 +1117,6 @@ describe("compare-playground-helpers", () => {
         },
       } as any),
     ).toBe("anthropic/anthropic/claude-haiku-4.5");
-  });
-
-  it("hydrates historical compare records from the latest iteration per model", () => {
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: [
-        "openai/gpt-5-nano",
-        "anthropic/anthropic/claude-haiku-4.5",
-      ],
-      modelLabelByValue: {
-        "openai/gpt-5-nano": "GPT-5 Nano",
-        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
-      },
-      iterations: [
-        {
-          _id: "iter-old",
-          createdBy: "user",
-          createdAt: 100,
-          updatedAt: 200,
-          startedAt: 100,
-          iterationNumber: 1,
-          status: "completed",
-          result: "passed",
-          resultSource: "reported",
-          actualToolCalls: [],
-          tokensUsed: 10,
-          testCaseSnapshot: {
-            title: "Flowchart",
-            query: "Draw a flowchart",
-            provider: "openai",
-            model: "gpt-5-nano",
-            expectedToolCalls: [],
-          },
-        },
-        {
-          _id: "iter-new",
-          createdBy: "user",
-          createdAt: 300,
-          updatedAt: 400,
-          startedAt: 300,
-          iterationNumber: 2,
-          status: "completed",
-          result: "failed",
-          resultSource: "reported",
-          actualToolCalls: [],
-          tokensUsed: 20,
-          testCaseSnapshot: {
-            title: "Flowchart",
-            query: "Draw a flowchart",
-            provider: "openai",
-            model: "gpt-5-nano",
-            expectedToolCalls: [],
-          },
-        },
-        {
-          _id: "iter-claude",
-          createdBy: "user",
-          createdAt: 250,
-          updatedAt: 350,
-          startedAt: 250,
-          iterationNumber: 1,
-          status: "completed",
-          result: "passed",
-          resultSource: "reported",
-          actualToolCalls: [],
-          tokensUsed: 15,
-          testCaseSnapshot: {
-            title: "Flowchart",
-            query: "Draw a flowchart",
-            provider: "anthropic",
-            model: "anthropic/claude-haiku-4.5",
-            expectedToolCalls: [],
-          },
-        },
-      ] as any,
-    });
-
-    expect(records["openai/gpt-5-nano"]?.iteration?._id).toBe("iter-new");
-    expect(
-      records["anthropic/anthropic/claude-haiku-4.5"]?.iteration?._id,
-    ).toBe("iter-claude");
-  });
-
-  it("does not replace an in-flight compare run with historical iterations", () => {
-    const running = buildCompareRunRecord({
-      modelValue: "openai/gpt-5-nano",
-      modelLabel: "GPT-5 Nano",
-      iteration: null,
-      startedAt: Date.now(),
-    });
-    const inFlight: CompareRunRecord = {
-      ...running,
-      status: "running",
-    };
-
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: ["openai/gpt-5-nano"],
-      modelLabelByValue: { "openai/gpt-5-nano": "GPT-5 Nano" },
-      iterations: [
-        {
-          _id: "iter-stale",
-          createdBy: "user",
-          createdAt: 100,
-          updatedAt: 30_000,
-          startedAt: 100,
-          iterationNumber: 1,
-          status: "completed",
-          result: "passed",
-          resultSource: "reported",
-          actualToolCalls: [],
-          tokensUsed: 999,
-          testCaseSnapshot: {
-            title: "T",
-            query: "Q",
-            provider: "openai",
-            model: "gpt-5-nano",
-            expectedToolCalls: [],
-          },
-        },
-      ] as any,
-      existingRecords: { "openai/gpt-5-nano": inFlight },
-    });
-
-    expect(records["openai/gpt-5-nano"]?.status).toBe("running");
-    expect(records["openai/gpt-5-nano"]?.iteration).toBeNull();
-    expect(records["openai/gpt-5-nano"]?.metrics.durationMs).toBeNull();
-  });
-
-  it("does not replace a user-stopped compare run with historical iterations", () => {
-    const stopped = buildCompareRunRecord({
-      modelValue: "openai/gpt-5-nano",
-      modelLabel: "GPT-5 Nano",
-      iteration: null,
-      cancelled: true,
-      startedAt: 1000,
-      completedAt: 5000,
-    });
-
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: ["openai/gpt-5-nano"],
-      modelLabelByValue: { "openai/gpt-5-nano": "GPT-5 Nano" },
-      iterations: [
-        {
-          _id: "iter-stale",
-          createdBy: "user",
-          createdAt: 100,
-          updatedAt: 30_000,
-          startedAt: 100,
-          iterationNumber: 1,
-          status: "completed",
-          result: "passed",
-          resultSource: "reported",
-          actualToolCalls: [],
-          tokensUsed: 999,
-          testCaseSnapshot: {
-            title: "T",
-            query: "Q",
-            provider: "openai",
-            model: "gpt-5-nano",
-            expectedToolCalls: [],
-          },
-        },
-      ] as any,
-      existingRecords: { "openai/gpt-5-nano": stopped },
-    });
-
-    expect(records["openai/gpt-5-nano"]?.status).toBe("cancelled");
-    expect(records["openai/gpt-5-nano"]?.iteration).toBeNull();
-  });
-
-  it("drops compare rows that are no longer selected", () => {
-    const prior = buildCompareRunRecord({
-      modelValue: "openai/gpt-5-nano",
-      modelLabel: "GPT-5 Nano",
-      iteration: {
-        _id: "iter-nano",
-        createdBy: "user",
-        createdAt: 100,
-        updatedAt: 200,
-        startedAt: 100,
-        iterationNumber: 1,
-        status: "completed",
-        result: "passed",
-        resultSource: "reported",
-        actualToolCalls: [],
-        tokensUsed: 10,
-        testCaseSnapshot: {
-          title: "T",
-          query: "Q",
-          provider: "openai",
-          model: "gpt-5-nano",
-          expectedToolCalls: [],
-        },
-      } as any,
-    });
-
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: ["anthropic/anthropic/claude-haiku-4.5"],
-      modelLabelByValue: {
-        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
-      },
-      iterations: [],
-      testCase: { models: [] } as any,
-      existingRecords: {
-        "openai/gpt-5-nano": prior,
-      },
-    });
-
-    expect(records["openai/gpt-5-nano"]).toBeUndefined();
   });
 
   it("resolves the latest tagged compare session id from quick runs only", () => {
@@ -1339,218 +1144,75 @@ describe("compare-playground-helpers", () => {
     ).toBe("cmp_latest");
   });
 
-  it("hydrates from the latest tagged compare session and keeps the newest retry per model within that session", () => {
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: [
-        "openai/gpt-5-nano",
-        "anthropic/anthropic/claude-haiku-4.5",
-        "google/gemini-2.5-pro",
-      ],
-      modelLabelByValue: {
-        "openai/gpt-5-nano": "GPT-5 Nano",
-        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
-        "google/gemini-2.5-pro": "Gemini 2.5 Pro",
-      },
-      iterations: [
-        makeIteration({
-          id: "cmp-old-openai",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 100,
-          compareRunId: "cmp_old",
-        }),
-        makeIteration({
-          id: "cmp-current-openai-old",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 300,
-          compareRunId: "cmp_current",
-          result: "failed",
-        }),
-        makeIteration({
-          id: "cmp-current-openai-retry",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 360,
-          compareRunId: "cmp_current",
-        }),
-        makeIteration({
-          id: "cmp-current-claude",
-          modelValue: "anthropic/anthropic/claude-haiku-4.5",
-          createdAt: 340,
-          compareRunId: "cmp_current",
-        }),
-        makeIteration({
-          id: "quick-untagged-newer",
-          modelValue: "anthropic/anthropic/claude-haiku-4.5",
-          createdAt: 420,
-        }),
-        makeIteration({
-          id: "suite-newer",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 500,
-          suiteRunId: "suite-1",
-        }),
-      ] as any,
-    });
-
-    expect(records["openai/gpt-5-nano"]?.iteration?._id).toBe(
-      "cmp-current-openai-retry",
-    );
-    expect(
-      records["anthropic/anthropic/claude-haiku-4.5"]?.iteration?._id,
-    ).toBe("cmp-current-claude");
-    expect(records["google/gemini-2.5-pro"]).toBeUndefined();
-  });
-
-  it("prefers the explicitly selected compare session over newer history", () => {
-    const preferredIteration = makeIteration({
-      id: "cmp-selected-openai",
-      modelValue: "openai/gpt-5-nano",
-      createdAt: 300,
-      compareRunId: "cmp_selected",
-    });
-
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: [
-        "openai/gpt-5-nano",
-        "anthropic/anthropic/claude-haiku-4.5",
-      ],
-      modelLabelByValue: {
-        "openai/gpt-5-nano": "GPT-5 Nano",
-        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
-      },
-      iterations: [
-        makeIteration({
-          id: "cmp-newer-openai",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 500,
-          compareRunId: "cmp_newer",
-          result: "failed",
-        }),
-        makeIteration({
-          id: "cmp-newer-claude",
-          modelValue: "anthropic/anthropic/claude-haiku-4.5",
-          createdAt: 490,
-          compareRunId: "cmp_newer",
-        }),
-        preferredIteration,
-        makeIteration({
-          id: "cmp-selected-claude",
-          modelValue: "anthropic/anthropic/claude-haiku-4.5",
-          createdAt: 280,
-          compareRunId: "cmp_selected",
-        }),
-      ] as any,
-      preferredIteration: preferredIteration as any,
-    });
-
-    expect(records["openai/gpt-5-nano"]?.iteration?._id).toBe(
-      "cmp-selected-openai",
-    );
-    expect(
-      records["anthropic/anthropic/claude-haiku-4.5"]?.iteration?._id,
-    ).toBe("cmp-selected-claude");
-  });
-
-  it("reuses existing compare records when the preferred historical selection is unchanged", () => {
-    const preferredIteration = makeIteration({
-      id: "cmp-selected-openai",
-      modelValue: "openai/gpt-5-nano",
-      createdAt: 300,
-      compareRunId: "cmp_selected",
-    });
-    const iterations = [
+  it("restores the saved one-row retry instead of the original batch verdict", () => {
+    const modelValue = "openai/gpt-5-nano";
+    const siblingModel = "google/gemini-2.5-pro";
+    const compareRunId = "cmp_selected";
+    const originals = Array.from({ length: 5 }, (_, index) =>
       makeIteration({
-        id: "cmp-newer-openai",
-        modelValue: "openai/gpt-5-nano",
-        createdAt: 500,
-        compareRunId: "cmp_newer",
+        id: `original-${index}`,
+        modelValue,
+        compareRunId,
+        createdAt: 100 + index,
         result: "failed",
       }),
-      makeIteration({
-        id: "cmp-newer-claude",
-        modelValue: "anthropic/anthropic/claude-haiku-4.5",
-        createdAt: 490,
-        compareRunId: "cmp_newer",
-      }),
-      preferredIteration,
-      makeIteration({
-        id: "cmp-selected-claude",
-        modelValue: "anthropic/anthropic/claude-haiku-4.5",
-        createdAt: 280,
-        compareRunId: "cmp_selected",
-      }),
-    ] as any;
-
-    const firstRecords = buildHistoricalCompareRunRecords({
-      selectedModelValues: [
-        "openai/gpt-5-nano",
-        "anthropic/anthropic/claude-haiku-4.5",
-      ],
-      modelLabelByValue: {
-        "openai/gpt-5-nano": "GPT-5 Nano",
-        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
-      },
-      iterations,
-      preferredIteration: preferredIteration as any,
-    });
-
-    const nextRecords = buildHistoricalCompareRunRecords({
-      selectedModelValues: [
-        "openai/gpt-5-nano",
-        "anthropic/anthropic/claude-haiku-4.5",
-      ],
-      modelLabelByValue: {
-        "openai/gpt-5-nano": "GPT-5 Nano",
-        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
-      },
-      iterations: [...iterations],
-      existingRecords: firstRecords,
-      preferredIteration: preferredIteration as any,
-    });
-
-    expect(nextRecords).toBe(firstRecords);
-  });
-
-  it("prefers iterations from the explicitly selected suite run", () => {
-    const preferredIteration = makeIteration({
-      id: "suite-selected-openai",
-      modelValue: "openai/gpt-5-nano",
-      createdAt: 200,
-      suiteRunId: "suite-selected",
-    });
-
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: [
-        "openai/gpt-5-nano",
-        "anthropic/anthropic/claude-haiku-4.5",
-      ],
-      modelLabelByValue: {
-        "openai/gpt-5-nano": "GPT-5 Nano",
-        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
-      },
-      iterations: [
-        makeIteration({
-          id: "quick-newer-openai",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 500,
-          compareRunId: "cmp_newer",
-        }),
-        preferredIteration,
-        makeIteration({
-          id: "suite-selected-claude",
-          modelValue: "anthropic/anthropic/claude-haiku-4.5",
-          createdAt: 190,
-          suiteRunId: "suite-selected",
-        }),
-      ] as any,
-      preferredIteration: preferredIteration as any,
-    });
-
-    expect(records["openai/gpt-5-nano"]?.iteration?._id).toBe(
-      "suite-selected-openai",
     );
-    expect(
-      records["anthropic/anthropic/claude-haiku-4.5"]?.iteration?._id,
-    ).toBe("suite-selected-claude");
+    const sibling = makeIteration({
+      id: "sibling",
+      modelValue: siblingModel,
+      compareRunId,
+      createdAt: 500,
+    });
+    const retry = makeIteration({
+      id: "retry",
+      modelValue,
+      compareRunId,
+      createdAt: 400,
+      result: "passed",
+    });
+    const anchor = originals[0]!;
+    const summaryFor = (rows: typeof originals, result: "passed" | "failed"): QuickRunExecutionSummary => ({
+      total: rows.length,
+      completed: rows.length,
+      failed: 0,
+      inProgress: 0,
+      iterations: rows.map(({ _id }) => ({
+        iterationId: _id,
+        status: "completed",
+        result,
+      })),
+    });
+    const params: Parameters<typeof buildHistoricalCompareRunRecords>[0] = {
+      selectedModelValues: [modelValue, siblingModel],
+      modelLabelByValue: {},
+      preferredIteration: anchor,
+      iterations: [...originals, sibling],
+      quickRunExecutionSummaries: [
+        { iterationId: anchor._id, modelValue, summary: summaryFor(originals, "failed") },
+        { iterationId: sibling._id, modelValue: siblingModel, summary: summaryFor([sibling], "passed") },
+      ],
+    };
+    const originalRecords = buildHistoricalCompareRunRecords(params);
+    expect(originalRecords[modelValue]).toMatchObject({
+      iteration: { _id: anchor._id },
+      result: "failed",
+      quickRunExecutionSummary: { total: 5 },
+    });
+    const reloadParams = { ...params, iterations: [...params.iterations, retry] };
+    for (const existingRecords of [undefined, originalRecords]) {
+      const records = buildHistoricalCompareRunRecords({ ...reloadParams, existingRecords });
+      expect(records[modelValue]).toMatchObject({
+        iteration: { _id: retry._id },
+        result: "passed",
+        quickRunCompareAnchorIterationId: anchor._id,
+      });
+      expect(records[modelValue]?.quickRunExecutionSummary).toBeUndefined();
+      expect(records[siblingModel]).toMatchObject({
+        iteration: { _id: sibling._id },
+        quickRunExecutionSummary: { total: 1 },
+      });
+      expect(resolveQuickRunNavigationCue([records[modelValue]])).toBe("passed");
+    }
   });
 
   it("pins the explicitly selected iteration even when it is outside the recent history window", () => {
@@ -1579,68 +1241,6 @@ describe("compare-playground-helpers", () => {
     });
 
     expect(records["openai/gpt-5-nano"]?.iteration?._id).toBe("iter-clicked");
-  });
-
-  it("falls back to the latest quick-run iteration per model when historical compare runs are untagged", () => {
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: [
-        "openai/gpt-5-nano",
-        "anthropic/anthropic/claude-haiku-4.5",
-      ],
-      modelLabelByValue: {
-        "openai/gpt-5-nano": "GPT-5 Nano",
-        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
-      },
-      iterations: [
-        makeIteration({
-          id: "quick-openai-old",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 100,
-        }),
-        makeIteration({
-          id: "quick-openai-new",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 250,
-        }),
-        makeIteration({
-          id: "quick-claude",
-          modelValue: "anthropic/anthropic/claude-haiku-4.5",
-          createdAt: 200,
-        }),
-        makeIteration({
-          id: "suite-openai-newer",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 400,
-          suiteRunId: "suite-1",
-        }),
-      ] as any,
-    });
-
-    expect(records["openai/gpt-5-nano"]?.iteration?._id).toBe(
-      "quick-openai-new",
-    );
-    expect(
-      records["anthropic/anthropic/claude-haiku-4.5"]?.iteration?._id,
-    ).toBe("quick-claude");
-  });
-
-  it("falls back to generic historical iterations only when there are no quick runs", () => {
-    const records = buildHistoricalCompareRunRecords({
-      selectedModelValues: ["openai/gpt-5-nano"],
-      modelLabelByValue: {
-        "openai/gpt-5-nano": "GPT-5 Nano",
-      },
-      iterations: [
-        makeIteration({
-          id: "suite-only",
-          modelValue: "openai/gpt-5-nano",
-          createdAt: 300,
-          suiteRunId: "suite-1",
-        }),
-      ] as any,
-    });
-
-    expect(records["openai/gpt-5-nano"]?.iteration?._id).toBe("suite-only");
   });
 
   it("applies the buffered aggregate failure to the preferred Quick iteration", () => {

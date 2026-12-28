@@ -2,7 +2,7 @@
  * THE FORK GUARD for surface-core's user-value-chain vocabulary.
  *
  * `surface-core/src/copy.js` carries its own copy of three closed vocabularies
- * — the six stages, the seven failure categories and the twenty-nine stage
+ * — the six stages, the seven failure categories and the thirty stage
  * reasons — because that package has ZERO dependencies on purpose so a bot can
  * vendor the directory. A hand-maintained copy of a closed vocabulary is fine
  * exactly as long as something fails when it drifts, and the only place that

@@ -6,6 +6,7 @@ import {
   Trash2,
   Download,
 } from "lucide-react";
+import { JsonPreviewDetails } from "./ui/json-editor/json-fullscreen-button";
 import { LogRow } from "@/components/ui/log-row";
 import { LogToolbar } from "@/components/ui/log-toolbar";
 import { JsonEditor } from "@/components/ui/json-editor";
@@ -60,6 +61,7 @@ import { HttpExchangeDetails } from "@/components/tracing/HttpExchangeDetails";
 import { InlineFrameHeaders } from "@/components/tracing/InlineFrameHeaders";
 import type { HttpExchangeLogEvent } from "@mcpjam/sdk/browser";
 import { isWebMcpError } from "@/lib/webmcp-traffic";
+import { useLocalServerNameForId } from "@/hooks/use-local-server-name-for-id";
 
 type TrafficSource =
   | "mcp-server"
@@ -396,12 +398,15 @@ export function LoggerView({
     }));
   }, [uiLogItems]);
 
+  const serverNameForId = useLocalServerNameForId();
   // Convert MCP server RPC items to renderable format
   const mcpServerItems = useMemo<RenderableRpcItem[]>(() => {
     return mcpServerRpcItems.map((item) => ({
       id: item.id,
       serverId: item.serverId,
-      serverName: item.serverName,
+      // A local web client turn files its frames under the project server's
+      // id; label and filter them by the server's name, as its cards do.
+      serverName: item.serverName ?? serverNameForId(item.serverId),
       direction: item.direction,
       method: item.method,
       timestamp: item.timestamp,
@@ -419,7 +424,7 @@ export function LoggerView({
       oauthStatus: item.oauthStatus,
       oauthRecovered: item.oauthRecovered,
     }));
-  }, [mcpServerRpcItems]);
+  }, [mcpServerRpcItems, serverNameForId]);
 
   const connectedServers = useMemo<
     Array<{ id: string; server: ServerWithName }>
@@ -943,6 +948,9 @@ export function LoggerView({
           <>
             {filteredItems.map((it) => {
               const isExpanded = expanded.has(it.id);
+              const notice = isExpanded && isTruncatedRpcPayload(it.payload)
+                ? describeTruncatedRpcPayload(it.payload)
+                : undefined;
               const isAppsTraffic = it.source === "mcp-apps";
               const isOAuthTraffic = it.source === "oauth";
               const isHttpExchange = it.source === "http";
@@ -1087,20 +1095,29 @@ export function LoggerView({
                           JSON-RPC envelope is preserved, so the frame's
                           id and method are still worth rendering.
                         */}
-                        {isTruncatedRpcPayload(it.payload) && (
+                        {notice && (
                           <p className="text-muted-foreground px-1 text-xs">
-                            {describeTruncatedRpcPayload(it.payload)}
+                            {notice}
                           </p>
                         )}
-                        <JsonEditor
-                          height="100%"
-                          value={normalizePayload(it.payload) as object}
-                          readOnly
-                          showToolbar={false}
-                          collapsible
-                          defaultExpandDepth={2}
-                          collapseStringsAfterLength={100}
-                        />
+                        <JsonPreviewDetails.Provider
+                          value={{
+                            title: it.source === "mcp-server"
+                              ? `${it.direction === "SEND" ? "Request" : "Response"} · ${it.method}`
+                              : displayMethod,
+                            description: `${getDisplayServerLabel(it)} · ${new Date(it.timestamp).toLocaleTimeString()}`,
+                            notice,
+                          }}
+                        >
+                          <JsonEditor
+                            height="100%"
+                            value={normalizePayload(it.payload)}
+                            viewOnly
+                            collapsible
+                            defaultExpandDepth={2}
+                            collapseStringsAfterLength={100}
+                          />
+                        </JsonPreviewDetails.Provider>
                         {/*
                           The headers this frame rode in, when they can be
                           correlated confidently. Collapsed by default: the

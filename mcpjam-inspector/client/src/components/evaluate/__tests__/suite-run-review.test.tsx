@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SuiteRunReview, selectReviewTargets } from "../suite-run-review";
+import { supportsLiveSkillCases } from "@/lib/evals/case-run-steps";
 import type { EvalSuite, EvalCase } from "../../evals/types";
 import { toast } from "sonner";
 import { useCaseLaunches } from "../case-workspace/pending-case-launches";
@@ -26,6 +27,26 @@ const environments = [
 const names = new Map([["claude", "Claude"]]);
 
 describe("suite run review", () => {
+  it("does not offer live skills for a mixed suite", () => {
+    expect(supportsLiveSkillCases(cases)).toBe(true);
+    expect(
+      supportsLiveSkillCases([
+        cases[0],
+        {
+          steps: [
+            {
+              kind: "toolCall",
+              id: "step",
+              serverName: "Widget",
+              toolName: "render",
+              arguments: {},
+            },
+          ],
+        },
+      ]),
+    ).toBe(false);
+  });
+
   beforeEach(() => {
     localStorage.clear();
     useCaseLaunches.setState({ launches: [] });
@@ -133,10 +154,43 @@ describe("suite run review", () => {
       preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
         outOfCreditsReason: reason, serverName: (ref) => ref }}
       onStart={onStart} onClose={vi.fn()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    expect(screen.getByText("Out of MCPJam credits")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upgrade to Pro" })).toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Run test case" });
     expect(button).toBeDisabled();
     await userEvent.setup().click(button);
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("blocks launch with the specific setup notice and no repeated footer alert", async () => {
+    const onStart = vi.fn();
+    const reason = "Choose a judge model from an organization provider.";
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[cases[0]]}
+        caseTitle=""
+        environments={environments}
+        hostNamesById={names}
+        preflight={{
+          disconnected: [],
+          removed: [],
+          refused: [],
+          disabledProviders: [],
+          orgConfigProblems: [reason],
+          serverName: (ref) => ref,
+        }}
+        onStart={onStart}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
+      "Choose an organization judge model in suite settings.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    const button = screen.getByRole("button", { name: "Run test case" });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
     expect(onStart).not.toHaveBeenCalled();
   });
 
@@ -176,6 +230,44 @@ describe("suite run review", () => {
     ]);
     expect(suite.environmentIds).toEqual(["env-sonnet", "env-opus"]);
   });
+  it("distinguishes unnamed render setups without displaying their models", async () => {
+    const onStart = vi.fn();
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[
+          {
+            ...cases[0],
+            steps: [
+              {
+                kind: "toolCall",
+                id: "step",
+                serverName: "Widget",
+                toolName: "render",
+                arguments: {},
+              },
+            ],
+          },
+        ]}
+        environments={environments}
+        hostNamesById={names}
+        onStart={onStart}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Claude #1")).toBeVisible();
+    expect(screen.getByText("Claude #2")).toBeVisible();
+    expect(screen.queryByText(/sonnet|opus/i)).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("checkbox", { name: "Claude #1" }));
+    expect(screen.getByRole("checkbox", { name: "Claude #2" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Start run" }));
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentIds: ["env-opus"] }),
+      expect.anything(),
+    );
+  });
+
   it("launches selected targets with a validated one-off iteration count", async () => {
     const user = userEvent.setup();
     const start = vi.fn();
@@ -216,6 +308,20 @@ describe("suite run review", () => {
       { iterationOverride: 4, throwOnFailure: true },
     );
     expect(close).toHaveBeenCalledOnce();
+  });
+  it("waits for a check of an uncertain write before running again", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    render(
+      <SuiteRunReview suite={suite} cases={cases} environments={environments}
+        hostNamesById={names} onStart={start} onClose={vi.fn()} uncertainWrites={["create_item"]} />,
+    );
+    expect(screen.getByText("Running again can repeat create_item.")).toBeVisible();
+    const startRun = screen.getByRole("button", { name: "Start run" });
+    expect(startRun).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "I checked my server. Run it again." }));
+    await user.click(startRun);
+    expect(start).toHaveBeenCalledOnce();
   });
   it("reopens with the iteration count of the last started run", async () => {
     const user = userEvent.setup();
@@ -392,5 +498,26 @@ describe("suite run review", () => {
     );
     expect(onClose).toHaveBeenCalledOnce();
     expect(onEditSettings).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Suite settings on the row naming the servers", () => {
+    render(
+      <SuiteRunReview
+        suite={{ ...suite, projectId: undefined }}
+        cases={cases}
+        environments={environments}
+        hostNamesById={names}
+        preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
+          serverNames: ["everything"], serverName: (ref) => ref }}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+        onEditSettings={vi.fn()}
+      />,
+    );
+    const servers = screen.getByTestId("run-review-servers");
+    expect(servers).toHaveTextContent("everything");
+    expect(servers).toContainElement(
+      screen.getByRole("button", { name: "Suite settings" }),
+    );
   });
 });

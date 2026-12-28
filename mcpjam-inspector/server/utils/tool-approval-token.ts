@@ -366,6 +366,21 @@ export function mintToolApprovalId(args: {
   return `${TOOL_APPROVAL_TOKEN_PREFIX}.${issuedAt}.${nonce}.${mac}`;
 }
 
+/**
+ * Epoch ms, to the second, a signed approval id was issued: when the server
+ * asked the user to approve. Read without verifying, so use it only to
+ * describe a call already approved; undefined for an id of another shape.
+ */
+export function approvalIssuedAt(approvalId: string): number | undefined {
+  const [prefix, issuedAt, nonce, mac, ...rest] = approvalId.split(".");
+  if (prefix !== TOOL_APPROVAL_TOKEN_PREFIX || !nonce || !mac || rest.length) {
+    return undefined;
+  }
+  if (!issuedAt || !/^[0-9a-z]+$/.test(issuedAt)) return undefined;
+  const ms = parseInt(issuedAt, 36) * 1000;
+  return Number.isSafeInteger(ms) ? ms : undefined;
+}
+
 /** Whether an id has the SHAPE of a signed approval (says nothing about validity). */
 export function isSignedToolApprovalId(approvalId: string): boolean {
   return approvalId.startsWith(`${TOOL_APPROVAL_TOKEN_PREFIX}.`);

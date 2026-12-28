@@ -30,6 +30,7 @@ const actualToolCalls = [
 vi.mock("convex/react", () => ({
   useAction: () => mockGetBlob,
   useQuery: () => undefined,
+  useQueries: () => ({}),
   // No Convex identity: nothing to wait on, so `useActorCanQuery` lets the
   // suite-config read through exactly as it did before it was gated.
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
@@ -179,6 +180,26 @@ describe("IterationDetails full layout (trace-first)", () => {
     mockGetBlob.mockResolvedValue({
       messages: [{ role: "user", content: "hello" }],
     });
+  });
+
+  it("shows tool renames from a saved trial without changing the graded calls", async () => {
+    mockGetBlob.mockResolvedValueOnce({
+      messages: [{ role: "user", content: "hello" }],
+      spans: [{
+        id: "model", category: "llm", name: "LLM", startMs: 0, endMs: 1,
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add" }],
+      }],
+    });
+    render(
+      <IterationDetails
+        layoutMode="full"
+        iteration={{ ...iteration, blob: "saved-trace" }}
+        testCase={testCase}
+      />,
+    );
+    expect(await screen.findByText("cart.add")).toBeInTheDocument();
+    expect(screen.getByText("cart_add")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-trace-viewer")).toHaveAttribute("data-actual-tool-count", "1");
   });
 
   it("places trace first when layout is full and a blob exists (tool compare lives in TraceViewer)", async () => {

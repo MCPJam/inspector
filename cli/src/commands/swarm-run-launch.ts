@@ -7,6 +7,11 @@
  * goals again) or `--goal` alone (exactly those goals). With a swarm or a
  * swarm run, `--goal` narrows which of its goals launch.
  */
+import {
+  addSwarmComposeOptions,
+  swarmComposeField,
+  type SwarmComposeOptions,
+} from "../lib/compose.js";
 import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
 import {
@@ -34,6 +39,8 @@ type SelectorOptions = PlatformOptions & {
   iterations?: string;
   environment?: string[];
   expectedSponsored?: string;
+  mcpRequestsPerMinute?: string;
+  mcpBackoff?: string;
 };
 
 const collect = (value: string, previous: string[] = []) => [
@@ -64,6 +71,14 @@ function addSelectorOptions(command: Command): Command {
         "--expected-sponsored <n>",
         "Refuse the launch, starting nothing, if fewer than this many conversations would be sponsored."
       )
+      .option(
+        "--mcp-requests-per-minute <n>",
+        "Cap request starts per minute to each MCP server (1-600)"
+      )
+      .option(
+        "--mcp-backoff <on|off>",
+        "Pause when an MCP server rate-limits requests (on by default when a rate is set)"
+      )
   );
 }
 
@@ -87,6 +102,15 @@ function selectorInput(options: SelectorOptions, swarm: string | undefined) {
     SPONSORED_BOUNDS
   );
   const narrowed = Boolean(swarm || options.swarmRun);
+  const requestsPerMinute = parseIntegerOption(
+    options.mcpRequestsPerMinute,
+    "--mcp-requests-per-minute",
+    { min: 1, max: 600 }
+  );
+  const backoff = options.mcpBackoff;
+  if (backoff !== undefined && backoff !== "on" && backoff !== "off") {
+    throw usageError("--mcp-backoff must be on or off.");
+  }
   return {
     project: options.project,
     ...(swarm ? { swarm } : {}),
@@ -101,16 +125,23 @@ function selectorInput(options: SelectorOptions, swarm: string | undefined) {
       ? { environmentIds: options.environment }
       : {}),
     ...(expectedSponsored !== undefined ? { expectedSponsored } : {}),
+    ...(requestsPerMinute !== undefined || backoff !== undefined
+      ? {
+          mcpTraffic: {
+            ...(requestsPerMinute !== undefined ? { requestsPerMinute } : {}),
+            ...(backoff !== undefined ? { backoff: backoff === "on" } : {}),
+          },
+        }
+      : {}),
   };
 }
 
 export function registerSwarmRunLaunchCommands(swarms: Command): void {
   bindOperation(
     addSelectorOptions(
-      swarms
-        .command("run")
+      addSwarmComposeOptions(swarms.command("run"))
         .description(
-          "Launch a swarm run: every goal of a swarm, of a swarm run, or a list of goals. Returns once the first goal started; the rest start on the server. Spends credits on every session: run `swarms plan` with the same flags first to see the count."
+          "Launch a swarm run: every goal of a swarm, of a swarm run, or a list of goals. Returns once the first goal started; the rest start on the server. Every session spends credits. `swarms plan` previews saved targets only, not --compose-*."
         )
         .option(
           "--idempotency-key <key>",
@@ -119,7 +150,7 @@ export function registerSwarmRunLaunchCommands(swarms: Command): void {
     ),
     launchSwarmRunOperation,
     (
-      options: SelectorOptions & { idempotencyKey?: string },
+      options: SelectorOptions & SwarmComposeOptions & { idempotencyKey?: string },
       swarm?: string
     ) => {
       const input = selectorInput(options, swarm);
@@ -131,7 +162,7 @@ export function registerSwarmRunLaunchCommands(swarms: Command): void {
           `Swarm launch idempotency key: ${idempotencyKey} (pass --idempotency-key ${idempotencyKey} to retry it)\n`
         );
       }
-      return { ...input, idempotencyKey };
+      return { ...input, ...swarmComposeField(options), idempotencyKey };
     }
   );
 

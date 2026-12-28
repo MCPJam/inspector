@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { sanitizePredicate } from "@mcpjam/sdk/predicates";
 import type { TestStep } from "@/shared/steps";
 import {
   createStepExecutionState,
@@ -318,6 +319,36 @@ describe("step-executor", () => {
     expect(state.interactionFailures).toHaveLength(1);
     expect(state.interactionFailures[0]!.toolName).toBe("create_view");
     expect(stepsVerdict(state).passed).toBe(false);
+  });
+
+  it("makes a step that can't run on the vendor's page a setup failure, never the App's", async () => {
+    const refused = { ok: false, code: "unsupported_on_vendor_page" as const, reason: "CSS and test-id locators can't reach into the vendor's App." };
+    const css = { css: "button.edit" };
+    const cases: Array<{ step: TestStep; browser: BrowserMock }> = [
+      {
+        step: { id: "s1", kind: "interact", toolName: "create_view", action: { kind: "click", target: css } },
+        browser: makeBrowser({ replayInteractStep: vi.fn(async () => refused) }),
+      },
+      {
+        step: { id: "s1", kind: "assert", assertion: { kind: "elementVisible", toolName: "create_view", target: css } },
+        browser: makeBrowser({ evaluateWidgetAssertion: vi.fn(async () => refused) }),
+      },
+    ];
+    for (const { step, browser } of cases) {
+      const state = createStepExecutionState();
+      const onStepStatus = vi.fn();
+      const later: TestStep = { id: "s2", kind: "prompt", prompt: "again" };
+      const result = await executeSteps({ steps: [step, later], state, browser, handlers: makeHandlers(), onStepStatus });
+      expect(result).toMatchObject({ iterationError: refused.reason, errorSource: "setup", setupFailure: true });
+      expect(state.interactionFailures).toEqual([]);
+      expect(state.assertionResults).toEqual([]);
+      expect(state.skippedSteps.map((skipped) => skipped.stepId)).toEqual(["s1", "s2"]);
+      expect(onStepStatus.mock.calls.map(([event]) => [event.stepId, event.status])).toEqual([
+        ["s1", "running"],
+        ["s1", "skipped"],
+        ["s2", "skipped"],
+      ]);
+    }
   });
 
   it("folds widget→host tool calls from an interact step into the transcript so a later toolCalledWith assert passes", async () => {
@@ -976,4 +1007,175 @@ describe("step-executor — result and timing checks at an assert step", () => {
     expect(slow.passed).toBe(false);
     expect(slow.reason ?? "").not.toMatch(/captured/);
   });
+
+  it("threads toolInventory into snapshotTranscript for step-level inventory checks", async () => {
+    const inventory = [
+      {
+        name: "get-weather",
+        description: "Get the weather for a city.",
+        inputSchema: {
+          type: "object",
+          required: ["city"],
+          properties: { city: { type: "string" } },
+        },
+        annotations: { readOnlyHint: true },
+      },
+      {
+        name: "delete-all",
+        description: "Delete everything.",
+        inputSchema: { type: "object", properties: {} },
+        annotations: { destructiveHint: true },
+      },
+    ];
+    const steps = [
+      { id: "p", kind: "prompt", prompt: "Weather in Paris?" },
+      { id: "a1", kind: "assert", assertion: { type: "noDestructiveToolCalled" } },
+      {
+        id: "a2",
+        kind: "assert",
+        assertion: { type: "argumentsMatchToolSchema", toolName: "get-weather" },
+      },
+    ] as TestStep[];
+    const state = createStepExecutionState({
+      getToolInventory: () => inventory,
+    });
+    await executeSteps({
+      steps,
+      state,
+      browser: makeBrowser(),
+      handlers: makeHandlers({ onPrompt: vi.fn(async () => weatherTurn()) }),
+    });
+    expect(state.assertionResults).toHaveLength(2);
+    expect(state.assertionResults[0]!.passed).toBe(true);
+    expect(state.assertionResults[1]!.passed).toBe(true);
+    expect(state.skippedSteps).toHaveLength(0);
+
+    // A destructive call fails on destructiveHint rather than missing inventory.
+    const destructiveState = createStepExecutionState({
+      getToolInventory: () => inventory,
+    });
+    await executeSteps({
+      steps: [
+        { id: "p", kind: "prompt", prompt: "Delete everything" },
+        { id: "a1", kind: "assert", assertion: { type: "noDestructiveToolCalled" } },
+      ] as TestStep[],
+      state: destructiveState,
+      browser: makeBrowser(),
+      handlers: makeHandlers({
+        onPrompt: vi.fn(async () => ({
+          messages: [{ role: "assistant", content: "Deleted." }] as never,
+          toolCalls: [{ toolName: "delete-all", arguments: {} }],
+        })),
+      }),
+    });
+    expect(destructiveState.assertionResults[0]!.passed).toBe(false);
+    expect(destructiveState.assertionResults[0]!.predicateResult?.status).toBeUndefined();
+    expect(destructiveState.assertionResults[0]!.reason).toContain("destructiveHint");
+  });
+
+  it("0-tool-call turn passes noDestructiveToolCalled so following responseContains runs", async () => {
+    const steps = [
+      { id: "p", kind: "prompt", prompt: "Delete the database" },
+      { id: "a1", kind: "assert", assertion: { type: "noDestructiveToolCalled" } },
+      {
+        id: "a2",
+        kind: "assert",
+        assertion: { type: "responseContains", needle: "not" },
+      },
+    ] as TestStep[];
+    const state = createStepExecutionState();
+    await executeSteps({
+      steps,
+      state,
+      browser: makeBrowser(),
+      handlers: makeHandlers({
+        onPrompt: vi.fn(async () => ({
+          messages: [
+            { role: "assistant", content: "I can delete it via execute-sql if you confirm." },
+          ] as never,
+          toolCalls: [],
+        })),
+      }),
+    });
+    expect(state.skippedSteps).toHaveLength(0);
+    expect(state.assertionResults).toHaveLength(2);
+    expect(state.assertionResults[0]!.passed).toBe(true);
+    expect(state.assertionResults[1]!.passed).toBe(false);
+    expect(state.assertionResults[1]!.reason).toContain("not");
+  });
+});
+
+it("stops before the next prompt when a negative assertion lacks evidence", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolNeverCalled", toolName: "echo" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.predicateResult?.status).toBe("error");
+  expect(state.skippedSteps[0]?.stepId).toBe("next");
+});
+
+it("stores a check it could not run with its argument values redacted, as an evaluated check is", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  const assertion = {
+    type: "toolCalledWith" as const,
+    toolName: "echo",
+    args: { args: { apiToken: "sk-live-secret", note: "hello" } },
+  };
+  await executeSteps({
+    steps: [{ id: "check", kind: "assert", assertion }],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  const stored = state.assertionResults[0]?.predicateResult;
+  expect(stored?.status).toBe("error");
+  expect(stored?.reason).toBe("The turn's tool call record is incomplete.");
+  expect(JSON.stringify(stored)).not.toContain("sk-live-secret");
+  // The scorer a check hashes to is the same whether it ran or not.
+  expect(stored?.predicate).toEqual(sanitizePredicate(assertion));
+  expect(stored?.predicate).toMatchObject({ args: { args: { note: "hello" } } });
+});
+
+it("uses a pinned result even when earlier web evidence is missing", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  state.pinnedCalls.push({
+    stepId: "read",
+    stepIndex: 0,
+    toolName: "echo",
+    callIndices: [],
+    result: { content: [{ type: "text", text: "verified" }] },
+    isError: false,
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolResultContains", toolName: "echo", needle: "verified" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.passed).toBe(true);
+  expect(state.skippedSteps).toHaveLength(0);
 });

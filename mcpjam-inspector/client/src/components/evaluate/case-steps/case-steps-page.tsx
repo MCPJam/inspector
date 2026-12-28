@@ -277,6 +277,7 @@ function CasePage({
         <NewCaseHeader
           title={draft.title}
           saving={data.saving}
+          saveBlockedReason={data.assertionBlockReason}
           lockedReason={
             recordingOn
               ? "Stop recording to save this case."

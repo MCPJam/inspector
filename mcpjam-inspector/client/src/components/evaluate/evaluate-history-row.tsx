@@ -5,8 +5,12 @@ import {
   TableHeader,
   TableRow,
 } from "@mcpjam/design-system/table";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { Trash2 } from "lucide-react";
+import { DropdownMenuItem } from "@mcpjam/design-system/dropdown-menu";
+import { ProjectLinkRowActions } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
 import { runClientIdentity } from "../evals/helpers";
 import { InfoHint } from "../evals/global-gates-info";
@@ -182,6 +186,7 @@ export function EvaluateHistoryRowSkeleton({
 /** One row per launch, preserving fan-out client/model pairs and loaded-data gaps. */
 export function EvaluateHistoryRow({
   rows,
+  projectId,
   details,
   historyRows,
   hostNamesById,
@@ -194,6 +199,7 @@ export function EvaluateHistoryRow({
   highlighted = false,
 }: {
   rows: ProjectRunRow[];
+  projectId?: string | null;
   details: Map<string, ProjectRunHistoryDetail<EvalSuiteRunListItem>>;
   historyRows: Map<string, SuiteRunHistoryRow>;
   /** Current names for named hosts, so a renamed host is not shown stale. */
@@ -216,6 +222,7 @@ export function EvaluateHistoryRow({
   if (!representative) return null;
   const rollup = projectRunRollup(rows, details);
   const result = historyResult(rows);
+  const resultTone = result === "Passed" ? "passed" : result === "Failed" ? "failed" : "neutral";
   // Parsed once per row and carried: the dedup key and the chips below read
   // the same value rather than re-parsing the CI metadata.
   const commits: { row: ProjectRunRow; git: RunGitMetadataValue | null }[] = [
@@ -294,18 +301,7 @@ export function EvaluateHistoryRow({
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              "whitespace-nowrap rounded px-1.5 py-1 text-[10px] font-semibold uppercase",
-              result === "Passed"
-                ? "bg-success/15 text-foreground"
-                : result === "Failed"
-                  ? "bg-destructive/10 text-destructive"
-                  : "bg-muted text-muted-foreground",
-            )}
-          >
-            {result}
-          </span>
+          <ResultBadge tone={resultTone}>{result}</ResultBadge>
         </div>
       </TableCell>
       <TableCell
@@ -386,21 +382,32 @@ export function EvaluateHistoryRow({
       </TableCell>
       {showActions && (
         <TableCell className="w-px pr-3">
-          {onDelete ? (
-            <button
-              type="button"
-              // The row itself opens the run; the button must not.
-              onClick={(event) => {
-                event.stopPropagation();
-                onDelete();
-              }}
-              title="Delete run"
-              aria-label={`Delete run #${representative.runNumber}`}
-              className="flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive"
-            >
-              <Trash2 className="size-3.5" />
-            </button>
-          ) : null}
+          <ProjectLinkRowActions
+            target={{
+              projectId: onOpen
+                ? (representative.runSummary?.projectId ?? projectId)
+                : null,
+              resourceType: "eval run",
+              resourceName: [
+                representative.suiteName,
+                `Run #${representative.runNumber}`,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              path: buildEvaluatePath({
+                type: "run-detail",
+                suiteId: representative.suiteId,
+                runId: representative._id,
+              }),
+            }}
+          >
+            {onDelete && (
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <Trash2 aria-hidden />
+                Delete run
+              </DropdownMenuItem>
+            )}
+          </ProjectLinkRowActions>
         </TableCell>
       )}
     </TableRow>

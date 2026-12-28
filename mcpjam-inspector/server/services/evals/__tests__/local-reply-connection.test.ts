@@ -5,10 +5,48 @@ import { expect, it, vi } from "vitest";
 import { inputAnswerResolverOf, openInputAnswerConnection } from "../input-answers.js";
 import { openLocalEvalRun } from "../local-run-manager.js";
 
+const { resolveEnvironment, findLocalHarness } = vi.hoisted(() => ({
+  resolveEnvironment: vi.fn(),
+  findLocalHarness: vi.fn(async () => true),
+}));
+
+vi.mock("../../environments/resolve.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../environments/resolve.js")>()),
+  resolveEnvironmentForLaunch: resolveEnvironment,
+}));
+
+vi.mock("../../../utils/harness/local/run-resources.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/harness/local/run-resources.js")>()),
+  anyUnattendedLocalHarness: findLocalHarness,
+}));
+
 vi.mock("../route-helpers.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../route-helpers.js")>()),
   createConvexClient: () => ({ query: async () => null }),
 }));
+
+it("resolves a desktop-hosted retry before consulting a local runner", async () => {
+  const beforeConnecting = new Error("environment unavailable");
+  resolveEnvironment.mockRejectedValueOnce(beforeConnecting);
+
+  await expect(
+    openLocalEvalRun({} as Context, {
+      convexAuthToken: "test",
+      projectId: "project-1",
+      environmentId: "environment-1",
+      retryTarget: { venue: "hosted" },
+    }),
+  ).rejects.toBe(beforeConnecting);
+
+  expect(resolveEnvironment).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      environmentId: "environment-1",
+      runtimeVenue: "hosted",
+    }),
+  );
+  expect(findLocalHarness).not.toHaveBeenCalled();
+});
 
 it("opens a separate stdio connection for saved replies in a suite without a project", async () => {
   const app = new MCPClientManager();

@@ -15,7 +15,7 @@ import { ProtocolVersionPinUnsupported } from "../mcp-client-manager/managed-mcp
 import { isKnownProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import {
   couldNotRunResult,
-  eraSkipMessage,
+  notApplicableMessage,
   notApplicableResult,
 } from "./checks/helpers.js";
 import { MCP_ERROR_CODES } from "../mcp-client-manager/mcp-error-codes.js";
@@ -24,7 +24,6 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "./raw-http.js";
-import { CHECK_ERAS } from "./types.js";
 import type {
   MCPCheckCategory,
   MCPCheckId,
@@ -91,10 +90,10 @@ export function describePinRefusal(
 /**
  * One result per selected check when `error` is a pinned run's version
  * refusal, otherwise undefined. A setup gap costs no points and keeps the
- * run incomplete, like a missing login. Checks the pinned era rules out stay
- * not-applicable, as on any run, except that when NO selected check applies,
- * the first one carries the refusal: a run that tested nothing must never
- * read as passed.
+ * run incomplete, like a missing login. Checks the pin rules out (by era or by
+ * first version) stay not-applicable, as on any run, except that when NO
+ * selected check applies, the first one carries the refusal: a run that
+ * tested nothing must never read as passed.
  */
 export function pinRefusalChecks(
   error: unknown,
@@ -147,8 +146,12 @@ export function pinRefusalResults(
     ...(setupGap ? needsSetupDetails("protocolVersion", message) : {}),
   };
   const ids = [...options.selectedCheckIds];
-  const applies = (id: MCPCheckId) => CHECK_ERAS[id].includes(config.era);
-  const anchor = ids.some(applies) ? undefined : ids[0];
+  // The same rule as the client gate: the era, then the check's first version.
+  const skipReason = (id: MCPCheckId) =>
+    notApplicableMessage(id, config.era, config.protocolVersion);
+  const anchor = ids.some((id) => skipReason(id) === undefined)
+    ? undefined
+    : ids[0];
 
   return ids.map((id) => {
     const metadata = selectedClientChecks.find((check) => check.id === id) ?? {
@@ -156,12 +159,10 @@ export function pinRefusalResults(
       category: options.categoryOf(id),
       ...PROTOCOL_CHECK_CATALOG[id],
     };
-    return applies(id) || id === anchor
+    const reason = skipReason(id);
+    return reason === undefined || id === anchor
       ? couldNotRunResult(metadata, message, details)
-      : notApplicableResult(
-          metadata,
-          eraSkipMessage(config.era, config.protocolVersion)
-        );
+      : notApplicableResult(metadata, reason);
   });
 }
 

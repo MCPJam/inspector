@@ -23,9 +23,10 @@ const claimSchema = z
     turnId: z.string().min(1),
     expiresAt: z.number().finite(),
     body: z.string(),
+    interrupted: z.literal(true).optional(),
   })
   .strict();
-type Owner = Omit<z.infer<typeof claimSchema>, "expiresAt" | "body">;
+type Owner = Omit<z.infer<typeof claimSchema>, "expiresAt" | "body" | "interrupted">;
 const keys = () =>
   resolveSigningKeyRing({
     secretEnv: HISTORY_PROVENANCE_SECRET_ENV,
@@ -39,12 +40,14 @@ const keys = () =>
 export function createCompletedTurnTicket(
   owner: Owner,
   body: string,
+  interrupted = false,
 ): string | undefined {
   const ring = keys();
   if (!ring || Buffer.byteLength(body) > MAX_BODY_BYTES) return;
   const claim = claimSchema.safeParse({
     ...owner,
     body,
+    ...(interrupted ? { interrupted: true } : {}),
     expiresAt: Date.now() + COMPLETED_TURN_RETRY_TTL_MS,
   });
   if (!claim.success) return;
@@ -65,7 +68,7 @@ export function createCompletedTurnTicket(
 export function readCompletedTurnTicket(
   ticket: string,
   owner: Owner,
-): string | undefined {
+): { body: string; interrupted?: true } | undefined {
   if (
     !ticket.startsWith(HOSTED_PERSIST_RETRY_PREFIX) ||
     ticket.length > MAX_PERSIST_RETRY_HANDLE_CHARS
@@ -118,7 +121,7 @@ export function readCompletedTurnTicket(
         claim.turnId !== owner.turnId
       )
         return;
-      return claim.body;
+      return { body: claim.body, interrupted: claim.interrupted };
     } catch {
       // A tampered ticket or a different rotation key is an expected refusal.
     }

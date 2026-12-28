@@ -17,6 +17,11 @@ import { handleRoute } from "./auth.js";
 import { resolveUserByExternalId } from "../../services/identity.js";
 import { resolveWorkosApiBaseUrl } from "../../services/workos-api-base.js";
 import {
+  resolveWorkosKeyRelay,
+  WorkosKeyRelayConfigError,
+  type WorkosKeyRelay,
+} from "../../services/workos-key-relay.js";
+import {
   ApiKeysRelayError,
   relayApiKeysRequest,
   shouldRelayApiKeys,
@@ -152,6 +157,16 @@ function getWorkOSRestKey(): string {
   return key;
 }
 
+/** The relay that stands in for the admin key, when one is configured (workos-key-relay.ts). */
+function workosKeyRelay(): WorkosKeyRelay | null {
+  try {
+    return resolveWorkosKeyRelay(process.env);
+  } catch (error) {
+    if (!(error instanceof WorkosKeyRelayConfigError)) throw error;
+    throw new WebRouteError(500, ErrorCode.INTERNAL_ERROR, error.message);
+  }
+}
+
 interface SessionContext {
   userId: string;
 }
@@ -206,14 +221,18 @@ async function callWorkOS(
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body: any }> {
-  const key = getWorkOSRestKey();
+  const relay = workosKeyRelay();
+  const key = relay?.token ?? getWorkOSRestKey();
   // Resolved per call so a test that stubs the env after this module
   // loaded is still honoured.
-  const baseUrl = resolveWorkosApiBaseUrl(process.env).baseUrl;
+  const baseUrl =
+    relay?.baseUrl ?? resolveWorkosApiBaseUrl(process.env).baseUrl;
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     // A stalled WorkOS call must not pin a user request open indefinitely.
     signal: AbortSignal.timeout(WORKOS_CALL_TIMEOUT_MS),
+    // The relay's token goes to the relay, never to wherever a redirect points.
+    ...(relay ? { redirect: "error" as const } : {}),
     headers: {
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",

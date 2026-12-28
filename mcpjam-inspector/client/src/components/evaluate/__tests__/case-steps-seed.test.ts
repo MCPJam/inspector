@@ -16,7 +16,10 @@ import {
   isCaseStepsDirty,
   seedCaseStepsDraft,
 } from "../case-steps/case-steps-seed";
-import { matchOptionsForKind } from "../simple-case/simple-case-model";
+import {
+  isNegativeCase,
+  matchOptionsForKind,
+} from "../simple-case/simple-case-model";
 
 const steps: TestStep[] = [
   { id: "p1", kind: "prompt", prompt: "List my workspaces" },
@@ -93,6 +96,28 @@ describe("isCaseStepsDirty", () => {
     expect(isCaseStepsDirty(seedCaseStepsDraft(testCase), testCase)).toBe(
       false,
     );
+  });
+
+  it("does not treat a saved model-free case as dirty because of a stale no-tools choice", () => {
+    const testCase = makeCase({
+      isNegativeTest: false,
+      steps: [
+        {
+          id: "call",
+          kind: "toolCall",
+          serverName: "stateless",
+          toolName: "echo",
+          arguments: {},
+        },
+        { id: "check", kind: "assert", assertion: { type: "noToolErrors" } },
+      ],
+    });
+    expect(
+      isCaseStepsDirty(
+        { ...seedCaseStepsDraft(testCase), toolsChoice: "noTool" },
+        testCase,
+      ),
+    ).toBe(false);
   });
 
   it.each([
@@ -194,7 +219,7 @@ const C2: Predicate = { type: "responseContains", needle: "two" };
 const payload = (draft: CaseStepsDraft) =>
   JSON.stringify(
     buildCaseSavePayload(draft, {
-      isNegativeTest: draft.toolsChoice === "noTool",
+      isNegativeTest: isNegativeCase(draft.steps, draft.toolsChoice),
     }),
   );
 

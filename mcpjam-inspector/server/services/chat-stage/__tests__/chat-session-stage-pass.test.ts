@@ -16,6 +16,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
+import { emulatedAutoDeniedToolSpan } from "../../../utils/emulated-approval-trace.js";
 import {
   deriveClaimedSession,
   runChatSessionStagePass,
@@ -110,6 +111,26 @@ describe("one claimed session", () => {
     const p = ports();
     await deriveClaimedSession(claimFor(), p);
     expect(p.applied[0].sourceStamp).toBe(STAMP);
+  });
+
+  it("does not blame the server for an emulated Swarm refusal", async () => {
+    const p = ports();
+    const claim = claimFor({ source: "swarm" });
+    const span = emulatedAutoDeniedToolSpan({
+      parentId: "step-1",
+      promptIndex: 0,
+      stepIndex: 0,
+      toolCallId: "echo-1",
+      toolName: "echo",
+      offsetMs: 10,
+    });
+    claim.envelope = { ...claim.envelope, spans: [span] };
+
+    expect(await deriveClaimedSession(claim, p)).toBe("applied");
+    expect(p.applied[0].stageResults).toContainEqual(expect.objectContaining({
+      stage: "response",
+      state: "notMeasured",
+    }));
   });
 
   it("a superseded apply is a success — no retry, no failure report", async () => {

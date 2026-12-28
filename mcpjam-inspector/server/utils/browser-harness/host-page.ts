@@ -2,6 +2,7 @@ import "./strict-zod.js";
 import { createViewToolsPage } from "../webmcp-view/view-tools-page.js";
 import type { HarnessPresentation, RunWorkspaceIntent } from "../../../shared/unattended-workspace";
 import { mountHarnessWorkspace } from "./host-workspace";
+import { APP_MOUNT_ATTRIBUTE } from "./app-frames";
 import type { RailAppTab } from "@/components/host-workspace/use-extension-rail";
 /**
  * host-page.ts — page-side MCP Apps host runtime for the eval browser harness.
@@ -85,11 +86,21 @@ export interface HostPageRenderResult {
 interface ActiveWidget {
   updatePresentation: (value: HarnessPresentation) => void;
   iframe: HTMLIFrameElement;
-  isolated: boolean;
   dispose: () => void;
 }
 
 const activeWidgets = new Map<string, ActiveWidget>();
+const pendingFollowUpForwarding = new Set<Promise<void>>();
+const followUpForwardingErrors: unknown[] = [];
+
+async function waitForPendingFollowUps(): Promise<void> {
+  while (pendingFollowUpForwarding.size > 0) {
+    await Promise.all([...pendingFollowUpForwarding]);
+  }
+  if (followUpForwardingErrors.length > 0) {
+    throw followUpForwardingErrors.shift();
+  }
+}
 
 declare global {
   interface Window {
@@ -134,7 +145,7 @@ declare global {
       dismissWidget: (widgetId: string) => boolean;
       selectWidget: (widgetId: string) => boolean;
       setAppTabs: (tabs: readonly RailAppTab[], activeId: string | null) => void;
-      isBlank: (widgetId: string) => boolean;
+      waitForPendingFollowUps: () => Promise<void>;
       updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
     };
   }
@@ -198,6 +209,8 @@ async function renderWidget(
   workspace.openApp(opts.presentation ?? {});
   const root = workspace.panel;
   const iframe = document.createElement("iframe");
+  // How the harness finds this App's mount and document (`app-frames.ts`).
+  iframe.setAttribute(APP_MOUNT_ATTRIBUTE, opts.widgetId);
   iframe.setAttribute("sandbox", policy.sandbox);
   if (policy.allow) iframe.setAttribute("allow", policy.allow);
   iframe.style.width = "100%";
@@ -288,8 +301,20 @@ async function renderWidget(
       // run it as a new turn, instead of silently dropping it.
       onSendFollowUp: (text) => {
         const forward = window.__mcpjamHostFollowUp;
-        if (!forward) return;
-        void forward({ widgetId: opts.widgetId, text }).catch(() => {});
+        if (!forward) {
+          followUpForwardingErrors.push(new Error("Host follow-up binding unavailable"));
+          return;
+        }
+        const receipt = Promise.resolve().then(() =>
+          forward({ widgetId: opts.widgetId, text }),
+        ).then(
+          () => undefined,
+          (error: unknown) => {
+            followUpForwardingErrors.push(error);
+          },
+        );
+        pendingFollowUpForwarding.add(receipt);
+        void receipt.then(() => pendingFollowUpForwarding.delete(receipt));
       },
     },
   });
@@ -338,7 +363,6 @@ async function renderWidget(
 
   activeWidgets.set(opts.widgetId, {
     iframe,
-    isolated: !!opts.viewUrl,
     updatePresentation: (value) => {
       if (value.theme === "light" || value.theme === "dark")
         bridge.setHostContext({ theme: value.theme });
@@ -387,12 +411,6 @@ function selectWidget(widgetId: string): boolean {
   return true;
 }
 
-function isBlank(widgetId: string): boolean {
-  const w = activeWidgets.get(widgetId);
-  if (!w) return true;
-  return !w.isolated && isDocumentBlank(w.iframe.contentDocument);
-}
-
 // Paint host chrome before Node records its blank-screen baseline.
 ensureWorkspace();
 window.__mcpjamHarness = {
@@ -400,7 +418,7 @@ window.__mcpjamHarness = {
   dismissWidget,
   selectWidget,
   setAppTabs: (tabs, activeId) => ensureWorkspace().setAppTabs(tabs, activeId),
-  isBlank,
+  waitForPendingFollowUps,
   updatePresentation: (value, controlsOnly) => {
     currentWorkspaceId = value.sharedWorkspace?.id;
     if (controlsOnly || value.sharedWorkspace)

@@ -61,6 +61,33 @@ export function serverSkillState(environments: readonly SuiteSkillsSource[]) {
   return { value: value && asServer(value), across };
 }
 
+function evalAsLibrary(selection: SuiteSkillsSource["evalServerSkillSelection"]): ProjectEnvironmentSkillSelection | null {
+  if (!selection?.length) return null;
+  return {
+    mode: "explicit",
+    skillIds: selection.map(({ selectionId }) => selectionId),
+    versionPins: selection.flatMap(({ selectionId, versionId }) =>
+      versionId ? [{ skillId: selectionId, versionId }] : []),
+  };
+}
+
+export function evalServerSkillState(environments: readonly SuiteSkillsSource[]) {
+  return sharedPicks(environments.map((row) => evalAsLibrary(row.evalServerSkillSelection)),
+    environments.map(selectedSkillCount));
+}
+
+export function evalServerChange(row: SuiteSkillsSource, edit: SkillSelectionEdit): SuiteSkillsChange | undefined {
+  const next = editedSkillSelection(evalAsLibrary(row.evalServerSkillSelection), edit);
+  if (next === undefined) return undefined;
+  const pins = new Map(next?.versionPins?.map(({ skillId, versionId }) => [skillId, versionId]));
+  return {
+    evalServerSkillSelection: next?.skillIds.map((selectionId) => {
+      const versionId = pins.get(selectionId);
+      return { selectionId, ...(versionId ? { versionId } : {}) };
+    }) ?? null,
+  };
+}
+
 /** The same rules as a Library selection: Latest on add, `null` clears. */
 export function editedServerSkillSelection(
   selection: ProjectEnvironmentServerSkillSelection | null | undefined,
@@ -87,7 +114,7 @@ export function scopedServerSkillCount(
     0,
     ...environments.flatMap((row) =>
       row.skillScope
-        ? [row.serverSkillSelection?.serverSkillIds.length ?? 0]
+        ? [(row.serverSkillSelection?.serverSkillIds.length ?? 0) + (row.evalServerSkillSelection?.length ?? 0)]
         : [],
     ),
   );
@@ -100,6 +127,7 @@ export function suiteSkillsMixed(
   return (
     suiteSkillState(environments).across.partialIds.size > 0 ||
     serverSkillState(environments).across.partialIds.size > 0 ||
+    evalServerSkillState(environments).across.partialIds.size > 0 ||
     skillScopeState(environments) === "partial"
   );
 }

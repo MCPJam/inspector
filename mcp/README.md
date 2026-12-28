@@ -91,7 +91,7 @@ beta; they are listed [after the table](#held-tools).
 | `update_eval_case` | Edit an eval test case. | — |
 | `delete_eval_case` | Permanently delete one test case from an eval suite. | — |
 | `generate_eval_cases` | AI-generate test cases from the suite's server tools and persist them into the suite. | — |
-| `import_eval_cases` | Turn a markdown, JSON or CSV document into runnable test cases with MCPJam's AI and persist them into the suite. Costs customer credits. | — |
+| `import_eval_cases` | Turn a markdown, JSON or CSV document into runnable test cases with MCPJam's AI and persist them into the suite. | — |
 | `get_eval_run` | Get the status, pass/fail result, and summary counts of an eval run. | ✅ |
 | `get_eval_run_stage_analytics` | Get one run's user-value chain funnel: per stage, how many trials it applied to, reached it, were measured there, passed, failed, and were excluded and why — overall and by intent, model and host. Counts only; a zero denominator means not measured, never 0. | — |
 | `get_eval_run_gate` | Get one run's stored suite quality-gate report: passed, failed, non_gateable, or not_configured. `not_configured` is a real report, never an absent route. A deployment that does not serve the route is a different fact — do not report it as no policy. A run waiver never covers this report. | — |
@@ -100,7 +100,7 @@ beta; they are listed [after the table](#held-tools).
 | `list_eval_suite_stage_analytics` | List a suite's chain funnels newest-first, one document per run — a trend series, never an aggregate. Partition on the parity fields before claiming a trend; runs that do not share them are separate observations. | — |
 | `compare_eval_run` | Compare an eval run against a baseline run: per-case status (regressed, fixed, new, removed, changed), per-scorer pass-rate and mean deltas from the evaluation contract, and whether the evaluation config changed. | — |
 | `get_eval_gate_waiver` | Read the audited override in force over an eval run's release gate — who granted it, why, and until when — or null. Available to anyone who can view the run. | — |
-| `list_eval_run_iterations` | List per-iteration results for an eval run: pass/fail, expected vs actual tool calls, token usage, and latency. | ✅ |
+| `list_eval_run_iterations` | List per-iteration results for an eval run: pass/fail, expected vs actual tool calls, token usage, latency, and where each iteration stands with the goal judge (`judges.goalCompletion`). | ✅ |
 | `get_eval_iteration_trace` | Fetch the full trace for one eval iteration: the complete message history plus expected-vs-actual tool-call analysis. | — |
 | `get_eval_run_steps` | Fetch one row per authored test step for an eval iteration, in order: each step's status (ok / fail / skipped / pending), the reason, and evidence (screenshot/video URLs, widget tool calls). | — |
 | `cancel_eval_run` | Cancel an in-flight eval run. | — |
@@ -123,6 +123,7 @@ beta; they are listed [after the table](#held-tools).
 | `get_session_export` | Read an export's status and counts. Once ready, each read returns fresh part links that work without credentials for about an hour. | — |
 | `summarize_recorded_app_actions` | Count the app actions and client decisions recorded in goal-run sessions. | — |
 | `propose_eval_case` | Turn a Playground chat or goal-run session into a proposed eval case: prompts, replies, capped approvals, app clicks and proposed checks. Save it with `create_eval_case`. | — |
+| `propose_eval_cases` | Turn a settled swarm run, a finished goal run, or up to 20 sessions, into proposed eval cases. A goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Pages after 3 goals (`limit`), 25 seconds or 20,000 characters. | — |
 | `get_capabilities` | Your role, which betas this organization has, your plan's limits, and a `can` block of booleans. Ask this before planning work that authors, launches or publishes — the tool list is the same for every caller and cannot tell you a beta is off. | — |
 | `list_personas` | List the project's reusable synthetic characters — the cast Swarms goals run as. | — |
 | `get_persona` | Get one persona in full, including its behavioural notes. | — |
@@ -146,10 +147,12 @@ beta; they are listed [after the table](#held-tools).
 | `cancel_goal_run` | Stop a running goal run, settling its in-flight and pending sessions. | — |
 | `get_swarm_run` | Get one swarm run: its state, session and grading counts per goal run, and the launch that started it. Counts are final once `settled` is true. | — |
 | `list_swarm_run_sessions` | List the sessions of every goal run in a swarm run, oldest first. The list is complete once the swarm run is settled. | — |
+| `get_tool_errors` | Group the failed tool calls of a swarm run or an eval run by client, server, tool, where the call stopped and its cause, with one example call, the schema the tool advertised and how often the agent recovered. One page of up to 200 sessions; the counts cover that page, and `nextCursor` reads the next. | — |
 | `plan_swarm_run` | Work out what a swarm run launch would start, with nothing launched: each goal's targets, iterations and sessions, any problem that would refuse it, and its funding. | — |
 | `launch_swarm_run` | Launch every goal of a swarm run, of a swarm, or of a list in one call, returning once the first goal starts. Spends credits on every session; requires an idempotency key, so a retry answers with the same launch. | — |
 | `stop_swarm_run` | Stop a swarm run: its launch starts no more goals and every goal run still running stops. Results already collected are kept. | — |
 | `resume_swarm_run` | Start the goals a stopped or interrupted launch did not start, so none starts twice. Spends credits on their sessions. | — |
+| `request_swarm_run_judge` | Grade a swarm run's sessions that have no verdict again, or only the ones named, optionally on another judge. Spends credits on each grade; returns once the grades are queued. | — |
 | `list_swarms` | List swarm containers — the groups goals are authored under, holding their shared execution config. | — |
 | `get_swarm` | Get one swarm container: its name, defaults and fan-out. | — |
 | `create_swarm` | Create a container to author goals under. Runs nothing. | — |
@@ -265,7 +268,11 @@ This worker serves MCPJam's own Agent Skills alongside its tools, so an agent th
 
 and implements `skills/list`, `skills/get`, and `resources/read` for every URI in a skill's manifest. `resources/directory/read` is **not** implemented, so `directoryRead` is not declared — the manifest already enumerates every file.
 
-The catalog has six skills. `drive-mcpjam-playground` teaches agent-driven session turns, browser commands, handoff, and screenshot evidence; the browser tools are [held](#held-tools) on this surface, so it points browser commands at the CLI and here it covers the session turns. `user-value-chain-glossary` is reference material: the meaning of every wire enum the eval reads return. The eval skills are `run-mcpjam-evals`, `mcpjam-eval-import`, `create-mcp-eval`, and `explore-to-sdk-evals`. Among the eval skills, only the first teaches this server's *tools* — the eval-run loop, what bills, and how to triage a failure. The other three teach authoring the eval files and suites those tools then operate on, which is the adjacency that matters for a caller working on evals. `mcp-inspector` is excluded because its subject is interpreting probe / doctor / OAuth / conformance output, and this server exposes none of those tools. `mcpjam-eval-import` is served by both venues deliberately: it spans them, producing a suite the platform tools run.
+The public catalog has six skills. `drive-mcpjam-playground` teaches agent-driven session turns, browser commands, handoff, and screenshot evidence; the browser tools are [held](#held-tools) on this surface, so it points browser commands at the CLI and here it covers the session turns. `user-value-chain-glossary` is reference material: the meaning of every wire enum the eval reads return. The eval skills are `run-mcpjam-evals`, `mcpjam-eval-import`, `create-mcp-eval`, and `explore-to-sdk-evals`. Among the eval skills, only the first teaches this server's *tools* — the eval-run loop, what bills, and how to triage a failure. The other three teach authoring the eval files and suites those tools then operate on, which is the adjacency that matters for a caller working on evals. `mcp-inspector` is excluded because its subject is interpreting probe / doctor / OAuth / conformance output, and this server exposes none of those tools. `mcpjam-eval-import` is served by both venues deliberately: it spans them, producing a suite the platform tools run.
+
+The hosted guides `review-an-mcp-run` and `climb-an-mcp-server` appear only alongside `get_review_queue` and `get_climb`, respectively. The worker applies the same check to manifest and resource reads. Skill results are private and expire immediately because availability depends on the caller.
+
+The hosted Benchmark, Review and Experiment guides follow the same gates as their tools. Compound gates require one organization with all required flags. Approval and project permissions are checked by the backend at call time.
 
 **The bundle is generated and committed.** `scripts/generate-skills-bundle.mjs` reads the SKILL.md sources, computes SHA-256 digests and byte sizes, and writes `src/generated/SkillsBundle.generated.ts`. After editing a skill, run `npm run bundle:skills -w @mcpjam/mcp` and commit the result; `tests/skillsBundleDrift.test.ts` fails if you forget. The generator is not a build hook because `build:ui` and `deploy` do not build `@mcpjam/sdk`, which it imports on purpose — it must parse frontmatter with the same function a host re-parses with, or we manufacture our own `frontmatter_drift`.
 

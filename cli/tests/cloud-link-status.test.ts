@@ -57,7 +57,7 @@ async function startProjectFixture(): Promise<{
       return;
     }
     const suites = url.pathname.match(
-      /^\/api\/v1\/projects\/([^/]+)\/eval-suites$/
+      /^\/api\/v1\/projects\/([^/]+)\/(?:eval-suites|eval-journeys)$/
     );
     if (suites) {
       suitePaths.push(decodeURIComponent(suites[1] ?? ""));
@@ -598,6 +598,37 @@ test("eval list uses MCPJAM_PROJECT then a project link, and --project wins", as
     );
     assert.equal(fromFlag.exitCode, 0, fromFlag.stderr);
     assert.deepEqual(fixture.suitePaths, ["proj-beta"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("saved Journey list uses the linked project, MCPJAM_PROJECT, and --project", async () => {
+  const fixture = await startProjectFixture();
+  const cwd = mkdtempSync(path.join(tmpdir(), "mcpjam-eval-journey-link-"));
+  writeLink(cwd, {
+    version: 1,
+    project: { id: "proj-beta", name: "Beta" },
+    apiUrl: fixture.baseUrl,
+  });
+  try {
+    for (const [envProject, flagProject] of [
+      [undefined, undefined],
+      ["Alpha", undefined],
+      ["Alpha", "Beta"],
+    ]) {
+      const run = await withEnv(
+        isolatedEnv({ MCPJAM_PROJECT: envProject }),
+        () => withCwd(cwd, () => runCli([
+          "cloud", "eval", "journeys", "list",
+          "--api-key", "sk_test", "--api-url", fixture.baseUrl,
+          "--format", "json",
+          ...(flagProject ? ["--project", flagProject] : []),
+        ]))
+      );
+      assert.equal(run.exitCode, 0, run.stderr);
+    }
+    assert.deepEqual(fixture.suitePaths, ["proj-beta", "proj-alpha", "proj-beta"]);
   } finally {
     await fixture.close();
   }

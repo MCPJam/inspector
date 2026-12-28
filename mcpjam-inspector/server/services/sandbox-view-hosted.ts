@@ -1,3 +1,5 @@
+import { AdmissionFailure } from "./admission-failure.js";
+import type { LeaseState } from "../../shared/admission-reasons.js";
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
 import { reportRouteFailure } from "../utils/route-error-report.js";
 import type { PreparedSandboxView } from "@mcpjam/sdk/widget-runtime";
@@ -34,8 +36,9 @@ function unavailable(error: unknown): never {
   );
 }
 async function service(
-  operation: "create" | "read" | "renew" | "release",
+  operation: "recover" | "create" | "read" | "renew" | "release",
   body: unknown,
+  onMiss?: (state: LeaseState) => void,
 ): Promise<unknown> {
   const base = process.env.CONVEX_HTTP_URL;
   const credential = getServiceCredential();
@@ -58,11 +61,32 @@ async function service(
       redirect: "error",
     },
   ).catch(unavailable);
-  if (operation === "read" && response.status === 409) return null;
+  if (response.status === 409) {
+    let result: unknown;
+    try {
+      result = await response.json();
+    } catch {
+      if (operation === "read") return null;
+      throw new WebRouteError(409, ErrorCode.CONFLICT,
+        "App document lease is unavailable. Reopen the App and try again.", { admissionReason: "lease_conflict" });
+    }
+    const code = result && typeof result === "object" && "code" in result ? result.code : undefined;
+    if (operation === "read") {
+      const state = code === "SANDBOX_VIEW_LEASE_UNAVAILABLE" && result && typeof result === "object" && "leaseState" in result
+        ? result.leaseState : undefined;
+      if (state === "closed" || state === "expired" || state === "missing") onMiss?.(state);
+      return null;
+    }
+    const admissionReason = code === "SANDBOX_VIEW_LEASE_LIMIT"
+      ? "too_many_views" : code === "SANDBOX_VIEW_LEASE_UNAVAILABLE"
+      ? "admission_inactive" : "lease_conflict";
+    throw new WebRouteError(409, ErrorCode.CONFLICT,
+      "App document lease is unavailable. Reopen the App and try again.", { admissionReason });
+  }
   if (!response.ok)
     throw new WebRouteError(
-      response.status === 409 ? 409 : 503,
-      response.status === 409 ? ErrorCode.CONFLICT : ErrorCode.INTERNAL_ERROR,
+      503,
+      ErrorCode.INTERNAL_ERROR,
       "App document lease is unavailable. Reopen the App and try again.",
     );
   return response.json().catch(unavailable);
@@ -89,16 +113,14 @@ export function configuredSandboxOrigin(): string | undefined {
 function viewOrigin(keyHash: string): string {
   const configured = configuredSandboxOrigin();
   if (!configured)
-    throw new Error(
-      "Configure the hosted App sandbox origin before opening Apps",
-    );
+    throw new AdmissionFailure("configuration_error", "Configure the hosted App sandbox origin before opening Apps");
   const base = new URL(configured);
   if (
     base.protocol !== "https:" ||
     base.origin !== configured ||
     !SANDBOX_HOSTS.has(base.hostname)
   )
-    throw new Error("The hosted App sandbox origin is not allowed");
+    throw new AdmissionFailure("configuration_error", "The hosted App sandbox origin is not allowed");
   return `https://v-${keyHash.slice(0, 16)}.${base.hostname}`;
 }
 function response(
@@ -112,6 +134,7 @@ function response(
   );
   return {
     admissionId: input.viewInstanceId,
+    recoverable: true,
     proxyUrl: `${lease.viewOrigin}/api/web/apps/mcp-apps/sandbox-proxy?view_token=${claim}`,
     htmlSha256: lease.htmlHash,
     expiresAt: lease.expiresAt,
@@ -124,12 +147,16 @@ export async function prepareHostedSandboxView(
   const keyHash = sandboxDigest(
     JSON.stringify([ownerHash, input.viewInstanceId]),
   );
-  const found = await service("read", { keyHash, ownerHash });
+  let leaseState: LeaseState | undefined;
+  const found = await service("read", { keyHash, ownerHash }, (state) => { leaseState = state; });
   const existing = found ? unpack(found) : undefined;
-  if (!existing && input.admissionId)
-    throw new Error("App admission is no longer active; reopen the App");
+  if (input.recover && input.admissionId !== input.viewInstanceId)
+    throw new AdmissionFailure("invalid_request", "Invalid recovery request");
+  const recovering = input.recover && leaseState === "expired";
+  if (!existing && input.admissionId && !recovering)
+    throw new AdmissionFailure("admission_inactive", "App admission is no longer active; reopen the App", leaseState);
   const policy = checkedSandboxPolicy(
-    `${resolveSandboxViewPolicy(input, ownerHash, existing !== undefined)}, frame-ancestors 'self' ${input.hostOrigin}`,
+    `${resolveSandboxViewPolicy(input, ownerHash, existing !== undefined || recovering)}, frame-ancestors 'self' ${input.hostOrigin}`,
   );
   const expected: SandboxViewLeaseInput = {
     keyHash,
@@ -146,7 +173,7 @@ export async function prepareHostedSandboxView(
       keyof SandboxViewLeaseInput
     >)
       if (existing[key] !== expected[key])
-        throw new Error("App admission changed; reopen the App");
+        throw new AdmissionFailure("admission_changed", "App admission changed; reopen the App");
     const renewed = unpack(
       await service("renew", {
         keyHash,
@@ -155,13 +182,13 @@ export async function prepareHostedSandboxView(
       }),
     );
     if (renewed.identityHash !== existing.identityHash)
-      throw new Error("App admission identity changed while renewing");
+      throw new AdmissionFailure("admission_changed", "App admission identity changed while renewing");
     return response(input, renewed);
   }
-  const created = unpack(await service("create", expected));
+  const created = unpack(await service(recovering ? "recover" : "create", expected));
   for (const key of Object.keys(expected) as Array<keyof SandboxViewLeaseInput>)
     if (created[key] !== expected[key])
-      throw new Error("Hosted App document lease differs from its admission");
+      throw new AdmissionFailure("invalid_lease", "Hosted App document lease differs from its admission");
   return response(input, created);
 }
 export async function readHostedSandboxView(

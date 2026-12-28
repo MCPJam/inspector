@@ -12,6 +12,7 @@ import { convexErrorData } from "../../routes/v1/convex-errors.js";
 import type {
   LaunchProblem,
   PlanSwarmLaunchResult,
+  SwarmMcpTraffic,
 } from "../../../shared/swarm-launch.js";
 
 /** A goal's iterations and environments for this launch only. */
@@ -33,6 +34,7 @@ export type PlanSwarmLaunchArgs = GoalOverrides & {
   projectId: string;
   source: PlanSwarmLaunchSource;
   goalIds?: string[];
+  mcpTraffic?: SwarmMcpTraffic;
 };
 
 const PLAN = makeFunctionReference<

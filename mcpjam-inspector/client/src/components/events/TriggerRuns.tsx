@@ -1,13 +1,15 @@
-import { useQuery } from "convex/react";
+import { getFunctionName } from "convex/server";
 import { cn } from "@mcpjam/design-system/cn";
 import { AlertTriangle } from "lucide-react";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import {
   EVENT_TRIGGER_RUNS_API,
   microsToDollars,
+  type EventTriggerRunDetail,
   type EventTriggerRunRow,
 } from "@/lib/apis/event-triggers-api";
 import { EventDataView } from "./EventsFeedPanel";
-import { formatTime, safeJson } from "./event-utils";
+import { formatTime } from "./event-utils";
 
 export const PARKED_EXPLANATION =
   "The run stopped because a tool call's outcome is unknown. Check whether the tool made its change.";
@@ -62,10 +64,17 @@ export function RunHistory({
   selectedRunId: string | null;
   onSelectRun: (runId: string) => void;
 }) {
-  const runs = useQuery(EVENT_TRIGGER_RUNS_API.listForTrigger, {
-    triggerId,
-    limit: 50,
-  });
+  const { data: runs, error } = useSoftQuery<EventTriggerRunRow[]>(
+    getFunctionName(EVENT_TRIGGER_RUNS_API.listForTrigger),
+    { triggerId, limit: 50 },
+  );
+  if (error) {
+    return (
+      <p role="alert" className="text-xs text-destructive">
+        Could not load runs. Reload the page to try again.
+      </p>
+    );
+  }
   if (runs === undefined) {
     return <p className="text-xs text-muted-foreground">Loading runs…</p>;
   }
@@ -142,7 +151,17 @@ function resultText(result: unknown): string | null {
 }
 
 export function RunDetail({ runId }: { runId: string }) {
-  const detail = useQuery(EVENT_TRIGGER_RUNS_API.get, { runId });
+  const { data: detail, error } = useSoftQuery<EventTriggerRunDetail | null>(
+    getFunctionName(EVENT_TRIGGER_RUNS_API.get),
+    { runId },
+  );
+  if (error) {
+    return (
+      <p role="alert" className="text-xs text-destructive">
+        Could not load this run. Reload the page to try again.
+      </p>
+    );
+  }
   if (detail === undefined) {
     return <p className="text-xs text-muted-foreground">Loading run…</p>;
   }
@@ -208,9 +227,7 @@ export function RunDetail({ runId }: { runId: string }) {
           <summary className="cursor-pointer text-muted-foreground">
             Trigger settings when the run was scheduled
           </summary>
-          <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-            {safeJson(input.trigger)}
-          </pre>
+          <EventDataView data={input.trigger} />
         </details>
       ) : null}
 
@@ -252,9 +269,7 @@ export function RunDetail({ runId }: { runId: string }) {
                     <summary className="cursor-pointer text-muted-foreground">
                       Result
                     </summary>
-                    <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-                      {safeJson(call.result)}
-                    </pre>
+                    <EventDataView data={call.result} />
                   </details>
                 ) : null}
               </li>
@@ -270,9 +285,7 @@ export function RunDetail({ runId }: { runId: string }) {
             {text}
           </pre>
         ) : result !== null && result !== undefined ? (
-          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-            {safeJson(result)}
-          </pre>
+          <EventDataView data={result} />
         ) : (
           <p className="text-[11px] text-muted-foreground">No result yet.</p>
         )}

@@ -36,6 +36,7 @@ type RecordWrite = Held & { generation: number };
 export type BeginArgs<P> = Scope & {
   swarmId?: string;
   sourceRunGroupId?: string;
+  mcpTraffic?: RunGroupLaunchRecord<P>["mcpTraffic"];
   idempotencyKey?: string;
   /** What the record fingerprints, so a reused key with another request is refused. */
   request: Record<string, unknown>;

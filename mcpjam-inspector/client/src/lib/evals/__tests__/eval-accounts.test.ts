@@ -39,6 +39,19 @@ const names = (serverId: string) =>
   })[serverId] ?? serverId;
 
 describe("checkedAccountIds", () => {
+  it("does not pick the first share or reuse a revoked suite choice as the owner's private default", () => {
+    const server = asana({
+      mode: "shared", managed: true,
+      accounts: [{ ...dummy, access: "shared" }],
+    });
+    expect(checkedAccountIds(server)).toEqual([]);
+    expect(checkedAccountIds({
+      ...server,
+      suiteConnectionId: live.connectionId,
+      accounts: [...server.accounts, { ...live, access: "personal" }],
+    })).toEqual([]);
+  });
+
   it("preselects the default account when nothing is saved", () => {
     expect(checkedAccountIds(asana())).toEqual(["conn-live"]);
     expect(checkedAccountIds(asana({ chosen: [] }))).toEqual(["conn-live"]);

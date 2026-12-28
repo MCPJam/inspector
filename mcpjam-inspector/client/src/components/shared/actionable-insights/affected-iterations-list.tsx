@@ -28,6 +28,8 @@ export type AffectedIterationRow = {
   client: string | null;
   model: string | null;
   result: string;
+  /** Names the result where the eval outcome words don't fit, as for a report session. */
+  resultLabel?: string;
   canOpen: boolean;
 };
 
@@ -37,6 +39,7 @@ export function AffectedIterationsList({
   rows,
   total,
   ariaLabel,
+  unit = "iteration",
   onOpen,
   detail,
 }: {
@@ -44,6 +47,8 @@ export function AffectedIterationsList({
   /** The finding's own affected count, when more were counted than named. */
   total?: number;
   ariaLabel: string;
+  /** What each row is, for the empty line. */
+  unit?: "iteration" | "session";
   onOpen?: (iterationId: string) => void;
   detail?: (row: AffectedIterationRow) => React.ReactNode;
 }) {
@@ -51,7 +56,7 @@ export function AffectedIterationsList({
   if (rows.length === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        No iteration ids were recorded for this finding.
+        No {unit} ids were recorded for this finding.
       </p>
     );
   }
@@ -99,7 +104,7 @@ export function AffectedIterationsList({
                   outcomeTextTone(row.result),
                 )}
               >
-                {outcomeLabel(row.result)}
+                {row.resultLabel ?? outcomeLabel(row.result)}
               </span>
               {row.canOpen && onOpen ? (
                 <Button

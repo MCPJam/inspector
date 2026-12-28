@@ -13,4 +13,7 @@ export const HOSTED_FEATURE_AUTH_PATH_PATTERNS = [
   // server names.
   /^\/api\/v1\/chat-sessions\/[^/]+(\/trace)?$/,
   /^\/api\/v1\/projects\/[^/]+\/servers$/,
+  // The Reports tab starting a report and answering its checkpoints; approving
+  // checkpoint 2 also launches the runs (`components/reports/report-api.ts`).
+  /^\/api\/v1\/projects\/[^/]+\/reports(\/[^/]+\/(?:continue|export))?$/,
 ];

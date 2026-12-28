@@ -58,6 +58,16 @@ describe("NetworkAccessError", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
+  it("centers the logo with auto side margins", () => {
+    render(<NetworkAccessError />);
+
+    expect(screen.getByAltText("MCPJam Logo")).toHaveStyle({
+      display: "block",
+      marginLeft: "auto",
+      marginRight: "auto",
+    });
+  });
+
   it("copies the env value and confirms when the clipboard is available", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     // Set this AFTER any test-runner clipboard setup so it's the stub the

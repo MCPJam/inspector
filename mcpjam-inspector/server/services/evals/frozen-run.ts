@@ -54,6 +54,12 @@ export type FrozenRunPlan = {
   skippedSteps: SkippedStep[];
   /** Case-level checks the run left out, each with why. */
   skippedChecks: Array<{ type: string; reason: string }>;
+  /**
+   * The case has prompt steps. A live run of it is model-driven, so it has no
+   * default render check, and a frozen run keeps none either. A case of only
+   * toolCall steps keeps the check in both.
+   */
+  hasPromptSteps?: boolean;
   /** Why the case can't run frozen at all. */
   refusal?: string;
 };
@@ -149,7 +155,12 @@ export function freezeEvalCase<T extends FreezableCase>(
     ...test,
     steps,
     ...(successPredicates ? { successPredicates } : {}),
-    frozenRun: { skippedSteps, skippedChecks, ...(refusal ? { refusal } : {}) },
+    frozenRun: {
+      skippedSteps,
+      skippedChecks,
+      hasPromptSteps: authoredSteps.some((step) => step.kind === "prompt"),
+      ...(refusal ? { refusal } : {}),
+    },
   };
 }
 

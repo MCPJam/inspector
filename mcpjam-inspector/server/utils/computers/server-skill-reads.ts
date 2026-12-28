@@ -17,7 +17,7 @@
  * PIN: modelcontextprotocol/ext-skills @ c1aa87e (`specification/stable/skills.mdx`).
  */
 
-import type { MCPClientManager } from "@mcpjam/sdk";
+import type { MCPClientManager, ServerSkillFileReader } from "@mcpjam/sdk";
 import { buildServerSkillBanner } from "../../../shared/server-skill-banner.js";
 import { manifestDigestSetHash } from "../../../shared/server-skill-refs.js";
 import {
@@ -36,6 +36,26 @@ import { resolveSkillRelativeReference } from "./server-skill-held-entry.js";
 export interface CatalogEntry extends ServerSkillSummary {
   ref: string;
   serverLabel: string;
+  /** Reviewed runs must recheck authorization even when the digest is unchanged. */
+  readFresh?: ServerSkillFileReader;
+  onRead?: (uri: string, status: SkillReadStatus) => void;
+}
+
+export type SkillReadStatus = "verified" | "changed" | "missing" | "error";
+
+function readFailure(error: unknown): SkillReadStatus {
+  if (!isServerSkillRefusalError(error)) return "error";
+  switch (error.refusal.kind) {
+    case "digest_mismatch":
+    case "size_mismatch":
+    case "identity_mismatch":
+    case "frontmatter_drift":
+      return "changed";
+    case "not_found":
+      return "missing";
+    default:
+      return "error";
+  }
 }
 
 /**
@@ -129,6 +149,7 @@ async function loadEntry(
     return await getVerifiedServerSkill(manager, {
       serverId: entry.serverId,
       uri: entry.skillUri,
+      ...(entry.readFresh && { read: entry.readFresh, cacheMode: "bypass" }),
       // A LISTED skill is loaded against the listing entry we already have,
       // so the frontmatter compared is the one the catalog showed the user.
       entry: {
@@ -138,6 +159,7 @@ async function loadEntry(
       },
     });
   } catch (error) {
+    entry.onRead?.(entry.skillUri, readFailure(error));
     return refusalText(error);
   }
 }
@@ -165,6 +187,7 @@ export async function loadLiveServerSkill(
     loaded.content,
     `Skill "${entry.ref}"`
   );
+  entry.onRead?.(entry.skillUri, budgeted.ok ? "verified" : "error");
   if (!budgeted.ok) return budgeted.error;
   return (
     serverSkillBanner({
@@ -246,6 +269,7 @@ export async function readLiveServerSkillFile(
   try {
     const file = await readVerifiedServerSkillFile(manager, {
       serverId: entry.serverId,
+      ...(entry.readFresh && { read: entry.readFresh, cacheMode: "bypass" }),
       // The read is confined to the skill's OWN manifest:
       // `readVerifiedServerSkillFile` refuses anything absent from it, so an
       // unlisted file stays unreadable.
@@ -253,6 +277,7 @@ export async function readLiveServerSkillFile(
       resourceUri,
     });
     const budgeted = withinPromptBudget(file.text, `"${file.uri}"`);
+    entry.onRead?.(file.uri, budgeted.ok ? "verified" : "error");
     if (!budgeted.ok) return budgeted.error;
     // Origin on the file too: it is skill content entering context.
     return (
@@ -262,6 +287,7 @@ export async function readLiveServerSkillFile(
       budgeted.text
     );
   } catch (error) {
+    entry.onRead?.(resourceUri, readFailure(error));
     return refusalText(error);
   }
 }

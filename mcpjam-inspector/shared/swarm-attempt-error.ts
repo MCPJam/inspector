@@ -34,6 +34,16 @@ import {
   isOrgKeyPolicyRefusalCode,
 } from "./ai-execution-refusal.js";
 import { describeAiRefusal } from "./ai-refusal-copy.js";
+import {
+  formatCreditRecovery,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
+import {
+  describeMcpQueueWait,
+  isMcpQueueWaitExhausted,
+  MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+} from "./mcp-queue-wait.js";
 
 /** Matches the `SwarmAgentError` message envelope the runner throws. */
 const AGENT_ERROR_ENVELOPE =
@@ -62,6 +72,8 @@ const ENGINE_DETAIL_SUFFIX =
  * of every available tool.
  */
 const UNAVAILABLE_TOOL_CALL = /Model tried to call unavailable tool '([^']+)'/;
+const STORED_UNAVAILABLE_TOOL_CALL =
+  /^The model called `([^`]+)`, which was unavailable in this step\.$/;
 
 export const SPEND_REFUSAL_REASONS = [
   "holds_committed",
@@ -133,7 +145,7 @@ export const MCPJAM_LIMIT_PHRASES: readonly RegExp[] = [
  * the sentence; these three do.
  */
 const EXHAUSTION_ONLY_CODES =
-  /\b(?:mcpjam_rate_limit|org_rate_limit|billing_limit_reached)\b/i;
+  /\b(?:org_rate_limit|billing_limit_reached)\b/i;
 
 /**
  * Does this text state an exhaustion once the held-credits sentence is taken
@@ -251,6 +263,10 @@ export function isBusyReservation(code?: string | null): boolean {
   return code === "spending_reservation_busy";
 }
 
+/** The sentence MCPJam words a busy reservation with. */
+export const BUSY_RESERVATION_MESSAGE =
+  "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.";
+
 /**
  * The busy reservation's own sentences: the backend's ("could not reserve
  * spending capacity because ...", and its older "spend capacity" and "MCPJam
@@ -301,10 +317,13 @@ export function isTransientSpendRefusal(
 }
 
 export const MAX_ATTEMPT_ERROR_CHARS = 500;
+const COULD_NOT_RUN = "The session could not run.";
 
 export type SwarmAttemptErrorInfo = {
-  /** Clean, user-facing sentence. Always non-empty. */
+  /** Cleaned error text. Always non-empty. */
   message: string;
+  /** The humanizer supplied the wording itself. */
+  hasUserFacingMessage?: true;
   /**
    * The failure is a handshake to re-run, not a breakage to investigate (an
    * expired sign-in in front of an XAA-protected server). Surfaces use it to
@@ -322,6 +341,12 @@ export type SwarmAttemptErrorInfo = {
   outstandingHolds?: number;
   /** HTTP status from the failing call, when the envelope carried one. */
   httpStatus?: number;
+  /**
+   * MCPJam's structured credit recovery, when the refusal carried one. The
+   * prose scrubber strips the link from {@link message}, so this is where the
+   * link survives for a surface that renders the step as an action.
+   */
+  recovery?: CreditRecovery;
 };
 
 /**
@@ -356,9 +381,24 @@ function num(value: unknown): number | undefined {
     : undefined;
 }
 
+/**
+ * A colon that introduced a URL goes with it, and the sentence's own closing
+ * punctuation stays: the backend's credit refusal reads "Upgrade to Pro to
+ * keep going: <url>. BYOK …", which scrubbed to "keep going: BYOK …".
+ */
+const INTRODUCED_URL_PATTERN = /:\s*https?:\/\/\S+?([.,;]?)(?=\s|$)/g;
+
 function scrub(text: string): string {
-  return text.replace(URL_PATTERN, "").replace(/\s+/g, " ").trim();
+  return text
+    .replace(INTRODUCED_URL_PATTERN, "$1")
+    .replace(URL_PATTERN, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
+
+/** The length a row stores, without a space left where the cut fell. */
+const capped = (text: string): string =>
+  text.slice(0, MAX_ATTEMPT_ERROR_CHARS).trim();
 
 /**
  * Compose the sentence. `error` is the headline ("Daily MCPJam model limit
@@ -459,8 +499,17 @@ export function humanizeSwarmAttemptError(
   if (errorCode === "stale_runner") {
     return {
       code: errorCode,
+      hasUserFacingMessage: true,
       message:
         "The runner stopped reporting progress, so this run was marked interrupted. Sessions may have run before the interruption; inspect their saved traces. The reason contact was lost was not recorded.",
+    };
+  }
+  if (errorCode === "persona_approval_unavailable") {
+    return {
+      code: errorCode,
+      hasUserFacingMessage: true,
+      message:
+        "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
     };
   }
   if (errorCode && isOrgKeyPolicyRefusalCode(errorCode)) {
@@ -470,7 +519,11 @@ export function humanizeSwarmAttemptError(
     ? SANDBOX_ERROR_CODE_MESSAGES[errorCode]
     : undefined;
   if (sandboxMessage && errorCode) {
-    return { message: sandboxMessage, code: errorCode };
+    return {
+      message: sandboxMessage,
+      code: errorCode,
+      hasUserFacingMessage: true,
+    };
   }
   const input = (raw ?? "").trim();
   if (
@@ -480,14 +533,14 @@ export function humanizeSwarmAttemptError(
   ) {
     return {
       code: "unfinished_turn",
-      message: scrub(input).slice(0, MAX_ATTEMPT_ERROR_CHARS),
+      message: capped(scrub(input)),
     };
   }
   if (errorCode === "spending_reservation_busy") {
     return {
       code: errorCode,
-      message:
-        "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.",
+      hasUserFacingMessage: true,
+      message: BUSY_RESERVATION_MESSAGE,
     };
   }
   // Older backend failures were truncated JSON envelopes. Recognize this
@@ -498,23 +551,34 @@ export function humanizeSwarmAttemptError(
   ) {
     return {
       code: "spending_reservation_busy",
+      hasUserFacingMessage: true,
       message:
         "MCPJam could not reserve spending capacity because concurrent requests kept changing it. This is an internal execution failure. Retry this attempt.",
     };
   }
+  if (
+    errorCode === MCP_QUEUE_WAIT_EXHAUSTED_CODE ||
+    isMcpQueueWaitExhausted(input)
+  ) {
+    return {
+      code: MCP_QUEUE_WAIT_EXHAUSTED_CODE,
+      hasUserFacingMessage: true,
+      message: describeMcpQueueWait(input).message,
+    };
+  }
   if (isXaaConnectFailureReason(errorCode)) {
     return {
-      message: (scrub(input) || XAA_REASON_FALLBACK_MESSAGES[errorCode]).slice(
-        0,
-        MAX_ATTEMPT_ERROR_CHARS,
-      ),
+      message: capped(scrub(input) || XAA_REASON_FALLBACK_MESSAGES[errorCode]),
       code: errorCode,
       ...(isRerunnableXaaFailure(errorCode) ? { rerunnable: true } : {}),
     };
   }
   if (!input) return { message: "The session failed for an unknown reason." };
 
-  const unavailableTool = UNAVAILABLE_TOOL_CALL.exec(input)?.[1];
+  // The runner stores the humanized sentence on failed attempts.
+  const unavailableTool =
+    UNAVAILABLE_TOOL_CALL.exec(input)?.[1] ??
+    STORED_UNAVAILABLE_TOOL_CALL.exec(input)?.[1];
   if (unavailableTool !== undefined) {
     // The runner stores `info.code` when it has no reason of its own, so keep
     // the engine's "(provider_empty_response)" suffix code rather than drop it.
@@ -525,11 +589,10 @@ export function humanizeSwarmAttemptError(
       envelope?.[1] ?? envelope?.[2] ?? suffix?.[2] ?? suffix?.[3];
     const toolName = scrub(unavailableTool) || "a tool";
     return {
-      message:
-        `The model called \`${toolName}\`, which was unavailable in this step.`.slice(
-          0,
-          MAX_ATTEMPT_ERROR_CHARS,
-        ),
+      hasUserFacingMessage: true,
+      message: capped(
+        `The model called \`${toolName}\`, which was unavailable in this step.`,
+      ),
       ...(code ? { code } : {}),
       ...(status ? { httpStatus: Number(status) } : {}),
     };
@@ -547,6 +610,7 @@ export function humanizeSwarmAttemptError(
   if (looksLikeErrorPage(body)) {
     return {
       code: "upstream_error_page",
+      hasUserFacingMessage: true,
       message: `The request was answered with an HTML error page instead of a response${
         httpStatus ? ` (HTTP ${httpStatus})` : ""
       }. This usually means a proxy or CDN blocked it.`,
@@ -575,17 +639,14 @@ export function humanizeSwarmAttemptError(
         : ""
       : stripped || scrub(input);
     return {
-      message: (cleaned || "The session failed for an unknown reason.").slice(
-        0,
-        MAX_ATTEMPT_ERROR_CHARS,
-      ),
+      message: capped(cleaned || "The session failed for an unknown reason."),
       ...(engineCode ? { code: engineCode } : {}),
       ...(httpStatus !== undefined ? { httpStatus } : {}),
     };
   }
 
   const headline =
-    str(parsed.error) ?? str(parsed.message) ?? "The session could not run.";
+    str(parsed.error) ?? str(parsed.message) ?? COULD_NOT_RUN;
   const code = str(parsed.code);
   if (code && isOrgKeyPolicyRefusalCode(code)) {
     return orgKeyPolicyRefusalInfo(code, httpStatus);
@@ -598,16 +659,27 @@ export function humanizeSwarmAttemptError(
     code === "provider_not_allowlisted" ? undefined : str(parsed.details);
   const retryAfterMs = num(parsed.retryAfter);
   const canTopUp = parsed.canTopUp === true;
+  // MCPJam's credit refusal carries its next step as a structured `recovery`.
+  // Its sentence is the one action to show, and the structured field below is
+  // where its link survives. A refusal without one keeps the backend's prose,
+  // and so do a hold and a declined card: a stored row keeps only the message
+  // and code, and their sentences are how the card recognizes them.
+  const recovery = parseCreditRecovery(parsed.recovery);
+  const prose = scrub(compose(headline, details));
+  const refusalReason = str(parsed.refusalReason);
+  const keepsProse =
+    isHeldCreditsRefusal(code, refusalReason, prose) ||
+    isDeclinedCardRefusal(refusalReason, prose);
 
   return {
-    message: scrub(compose(headline, details)).slice(
-      0,
-      MAX_ATTEMPT_ERROR_CHARS,
+    message: capped(
+      recovery && !keepsProse
+        ? scrub(storedRecoveryMessage(headline, recovery))
+        : prose || COULD_NOT_RUN,
     ),
+    ...(recovery ? { recovery } : {}),
     ...(code ? { code } : {}),
-    ...(str(parsed.refusalReason)
-      ? { refusalReason: str(parsed.refusalReason) }
-      : {}),
+    ...(refusalReason ? { refusalReason } : {}),
     ...(typeof parsed.isRetryable === "boolean"
       ? { isRetryable: parsed.isRetryable }
       : {}),
@@ -618,6 +690,24 @@ export function humanizeSwarmAttemptError(
     ...(canTopUp ? { canTopUp } : {}),
     ...(httpStatus !== undefined ? { httpStatus } : {}),
   };
+}
+
+/**
+ * The refusal's lead ("Daily MCPJam model limit reached.") followed by its
+ * recovery step without the link. The backend writes `error` as the lead then
+ * the step (anything after the step is dropped, as before); a stored row is
+ * recognized as a limit by that lead. The scrubber
+ * would strip the URL and leave "Send them this link" with nothing after it,
+ * so the step is rendered linkless instead ("Ask one of them.").
+ */
+function storedRecoveryMessage(
+  headline: string,
+  recovery: CreditRecovery,
+): string {
+  const at = headline.indexOf(formatCreditRecovery(recovery));
+  const lead = at > 0 ? headline.slice(0, at).trim() : "";
+  const linklessStep = formatCreditRecovery({ ...recovery, url: undefined });
+  return lead ? `${lead} ${linklessStep}` : linklessStep;
 }
 
 /** Convenience for the producer, which stores a string and nothing else. */

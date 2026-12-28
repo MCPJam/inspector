@@ -1,5 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { failedHarnessPersist, requirePersistedHarnessTurn } from "../harness-persistence.js";
+import {
+  failedHarnessPersist,
+  hasConfirmedTraceReceipt,
+  requirePersistedHarnessTurn,
+} from "../harness-persistence.js";
 import { releaseUncommittedHarnessLane } from "../../../utils/harness/harness-session-state.js";
 import { logger } from "../../../utils/logger.js";
 
@@ -28,12 +32,31 @@ const UNSAVED_RESULT =
   "Couldn't save this turn's result. Verify whether the original tool action completed before starting another run; another run could repeat that action.";
 beforeEach(() => vi.clearAllMocks());
 
+it("requires a receipt before accepting a trace cache update", () => {
+  expect(hasConfirmedTraceReceipt({ outcome: "saved", version: 1 })).toBe(false);
+  expect(hasConfirmedTraceReceipt({
+    outcome: "duplicate",
+    version: 1,
+    turnTraceReceipt: {
+      chatSessionId: "session",
+      sessionId: "doc",
+      turnId: "turn",
+      updateId: "update",
+      previousUpdateId: null,
+    },
+  })).toBe(true);
+});
+
 it("marks an unsaved lane unknown without releasing while preserving the turn refusal", async () => {
   const turnError = Object.assign(new Error("rate limit"), {
     errorRefusal: { code: "rate_limit" },
   });
   await expect(requirePersistedHarnessTurn({
-    outcome: { outcome: "failed", failureKind: "exception" },
+    outcome: {
+      outcome: "failed",
+      failureKind: "exception",
+      commitDisposition: "unknown",
+    },
     commit,
     requestId: "request-1",
     projectId: "project",

@@ -1,19 +1,20 @@
 import { act, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-const reportBoundaryError = vi.hoisted(() => vi.fn());
+const reportCaught = vi.hoisted(() => vi.fn());
 const capabilityPage = vi.hoisted(() => vi.fn());
 
 beforeEach(() => {
   vi.resetModules();
-  reportBoundaryError.mockReset();
+  reportCaught.mockReset();
   capabilityPage.mockReset();
   document.body.innerHTML = '<div id="root"></div>';
   vi.doMock("../lib/sentry", () => ({ initSentry: vi.fn() }));
-  vi.doMock("../lib/error-reporting", () => ({
-    reportBoundaryError,
-    reportCaught: vi.fn(),
+  vi.doMock("../lib/error-reporting", () => ({ reportCaught }));
+  vi.doMock("posthog-js", () => ({
+    default: {
+      init: () => ({ __loaded: true, has_opted_out_capturing: () => false }),
+    },
   }));
-  vi.doMock("posthog-js", () => ({ default: { init: vi.fn() } }));
   vi.doMock("../lib/posthog-bundled-extensions", () => ({
     preloadPosthogBundledExtensions: vi.fn(async () => {}),
   }));
@@ -33,6 +34,36 @@ beforeEach(() => {
   }));
 });
 
+it.each(["permitted", "opted-out", "failed"])(
+  "settles early catalog telemetry when PostHog is %s",
+  async (outcome) => {
+    const capture = vi.fn();
+    const { handleCaniuseDegradation } =
+      await import("../lib/host-compat/caniuse-analytics");
+    vi.doMock("../lib/PosthogUtils", () => ({
+      getPostHogKey: vi.fn(),
+      getPostHogOptions: vi.fn(),
+      isPostHogDisabled: false,
+    }));
+    const init = vi.fn(() => {
+      handleCaniuseDegradation(capture);
+      if (outcome === "failed") throw new Error("init failed");
+      return {
+        __loaded: true,
+        has_opted_out_capturing: () => outcome === "opted-out",
+      };
+    });
+    vi.doMock("posthog-js", () => ({ default: { init } }));
+    window.history.replaceState({}, "", "/capabilities/elicitation");
+    await act(async () => {
+      await import("../caniuse-bootstrap");
+      await vi.waitFor(() => expect(init).toHaveBeenCalledOnce());
+    });
+    expect(capture).toHaveBeenCalledTimes(outcome === "permitted" ? 1 : 0);
+    expect(await screen.findByText("Capability page")).toBeTruthy();
+  },
+);
+
 it("renders the capability page with its slug", async () => {
   window.history.replaceState({}, "", "/capabilities/elicitation");
   await act(async () => {
@@ -50,10 +81,10 @@ it("reports a crashing page and shows the error fallback", async () => {
       await import("../caniuse-bootstrap");
     });
     expect(await screen.findByText("Something went wrong")).toBeTruthy();
-    expect(reportBoundaryError).toHaveBeenCalledWith(
+    // The root boundary reports through the Inspector's services.
+    expect(reportCaught).toHaveBeenCalledWith(
       expect.objectContaining({ message: "compare crashed" }),
-      expect.anything(),
-      "caniuse",
+      expect.objectContaining({ source: "react_boundary:caniuse" }),
     );
   } finally {
     logged.mockRestore();

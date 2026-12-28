@@ -99,6 +99,29 @@ describe("compare route: baseCommitSha", () => {
     convexQueryMock.mockResolvedValue(RUN_DOC);
   });
 
+  it("forwards a summary only when the comparison action supplies one", async () => {
+    const baseline = { policy: "commit_sha", baseRunId: "base", baseCommitSha: SHA };
+    const legacy = { status: "ok", diff: DIFF, baseline };
+    const environmentSummary = {
+      client: "same",
+      model: "changed",
+      serverVersions: "unknown",
+      skillPins: "same",
+      accounts: "redacted",
+    };
+    convexActionMock.mockResolvedValueOnce(legacy).mockResolvedValueOnce({
+      ...legacy,
+      environmentSummary: { ...environmentSummary, accountId: "fixture-account" },
+    });
+    const oldResponse = await get(`${BASE}?baseCommitSha=${SHA}`);
+    const previewResponse = await get(`${BASE}?baseCommitSha=${SHA}`);
+    expect(oldResponse.status).toBe(200);
+    expect(previewResponse.status).toBe(200);
+    const oldBody = await oldResponse.json();
+    expect(oldBody).not.toHaveProperty("environmentSummary");
+    expect(await previewResponse.json()).toEqual({ ...oldBody, environmentSummary });
+  });
+
   it("forwards the SHA under the BACKEND's own argument name", async () => {
     convexActionMock.mockResolvedValue({
       status: "ok",

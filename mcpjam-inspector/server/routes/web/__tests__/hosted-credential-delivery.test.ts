@@ -58,7 +58,7 @@ describe("hostedCredentialDeliveryHeaders", () => {
 describe("deliveryContractHeaders", () => {
   it("names the delivery contract only for a local Inspector", () => {
     expect(deliveryContractHeaders(false)).toEqual({
-      "x-mcpjam-delivery-contract": "1",
+      "x-mcpjam-delivery-contract": "2",
     });
     expect(deliveryContractHeaders(true)).toEqual({});
   });
@@ -215,7 +215,7 @@ describe("a local Inspector's calls never claim managed delivery", () => {
       "Content-Type": "application/json",
       Authorization: "Bearer user-jwt",
       // It names the delivery contract instead (see `deliveryContractHeaders`).
-      "x-mcpjam-delivery-contract": "1",
+      "x-mcpjam-delivery-contract": "2",
     });
   });
 });

@@ -693,3 +693,20 @@ describe("selection-only tool grading across turns", () => {
     ).toMatchObject({ comparable: true, flipped: true });
   });
 });
+
+it.each([
+  ["first", false],
+  ["second", true],
+] as const)("backtests the advisory draft with second lookup key %s", (key, passed) => {
+  const lookup = (key: string) => ({ toolName: "lookup", arguments: { key } });
+  const differences = backtestIteration(
+    { ...row, actualToolCalls: [lookup("first"), lookup(key)] },
+    {
+      assertions: {
+        mode: "extend",
+        list: [{ type: "noRepeatedIdenticalCall", role: "advisory", toolName: "lookup" }],
+      },
+    },
+  );
+  expect(differences.find((d) => d.change === "added")?.draft).toMatchObject({ passed });
+});

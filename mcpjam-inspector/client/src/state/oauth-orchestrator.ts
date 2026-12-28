@@ -5,6 +5,7 @@ import {
   readStoredDiscoveryScopes,
   readStoredOAuthConfig,
   resolveStoredIssuer,
+  type OAuthFlowControl,
 } from "@/lib/oauth/mcp-oauth";
 import { normalizeRegistrationMode } from "@/shared/xaa.js";
 import { resolveOAuthProtocolSelection } from "@/shared/types.js";
@@ -222,6 +223,7 @@ function buildReconnectOAuthOptions(
    */
   resourceMetadataUrl?: string,
   onTraceUpdate?: (trace: OAuthTrace) => void,
+  requestEverySupportedScope?: boolean,
 ): BuiltOAuthRequest {
   const oauthConfig = readStoredOAuthConfig(server.name);
   const storedClientInfo = readStoredClientInfo(server.name);
@@ -292,6 +294,7 @@ function buildReconnectOAuthOptions(
       // Preserve `undefined` as the default so a non-step-up reconnect never
       // pins an override and discovery keeps deriving the URL as it does today.
       resourceMetadataUrl: nonEmptyString(resourceMetadataUrl),
+      requestEverySupportedScope,
     },
   );
 }
@@ -339,10 +342,13 @@ export async function ensureAuthorizedForReconnect(
      * explicit Connect click.
      */
     forceInteractiveFlow?: boolean;
+    /** See `MCPOAuthOptions.requestEverySupportedScope`: a mock's sign-in. */
+    requestEverySupportedScope?: boolean;
     /** See `MCPOAuthOptions.onAuthorizationRedirect`. */
     onAuthorizationRedirect?: (flow: {
       state?: string;
     }) => void | Promise<void>;
+    control?: OAuthFlowControl;
   },
 ): Promise<OAuthResult> {
   // If server is explicitly configured without OAuth, skip OAuth flow entirely
@@ -406,6 +412,7 @@ export async function ensureAuthorizedForReconnect(
         options?.stepUpScopes,
         options?.resourceMetadataUrl,
         options?.onTraceUpdate,
+        options?.requestEverySupportedScope,
       );
     } catch (error) {
       return {
@@ -414,6 +421,13 @@ export async function ensureAuthorizedForReconnect(
           error instanceof Error
             ? error.message
             : "Failed to build the OAuth request",
+      };
+    }
+    // Clearing on behalf of a canceled attempt would clear its replacement.
+    if (options?.control?.shouldContinue?.() === false) {
+      return {
+        kind: "error",
+        error: "Sign-in was canceled. Connect again to finish signing in.",
       };
     }
     if (options?.preserveExistingAuthorization) {
@@ -426,6 +440,7 @@ export async function ensureAuthorizedForReconnect(
       options?.onAuthorizationRedirect
         ? { ...opts, onAuthorizationRedirect: options.onAuthorizationRedirect }
         : opts,
+      options?.control,
     );
     if (init.success && init.serverConfig) {
       return {
@@ -880,6 +895,7 @@ export async function applyToolCallStepUp(
      * `authorizationFlowDigest`.
      */
     onAuthorizationFlow?: (flow: { digest: string }) => void;
+    control?: OAuthFlowControl;
     /**
      * Exact MCP operation whose retry budget this challenge consumes.
      * Defaults to a server-wide tools/call bucket only for compatibility with
@@ -986,6 +1002,7 @@ export async function applyToolCallStepUp(
       onTraceUpdate: options?.onTraceUpdate,
       beforeRedirect: options?.beforeRedirect,
       onAuthorizationRedirect: flowDigestHook(options?.onAuthorizationFlow),
+      control: options?.control,
     });
   } catch (error) {
     writeStepUpAttempts(server.name, issuer, decision.attempt, operationKey);

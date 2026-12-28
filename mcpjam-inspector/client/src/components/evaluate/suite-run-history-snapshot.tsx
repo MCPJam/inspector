@@ -95,7 +95,7 @@ export function buildSuiteHistoryLaunches(
       };
       if (!metrics) return [{ ...launch, point: null }];
       // `resultCounts` over the launch: a timeout counts as a failure, and
-      // the denominator is every trial.
+      // a setup failure never reached the question.
       let passed = 0;
       let failed = 0;
       let total = 0;
@@ -104,7 +104,7 @@ export function buildSuiteHistoryLaunches(
         if (!memberMetrics) continue;
         passed += memberMetrics.results.passed;
         failed += memberMetrics.results.failed + memberMetrics.results.timedOut;
-        total += memberMetrics.iterationCount;
+        total += memberMetrics.iterationCount - memberMetrics.results.setupFailed;
       }
       return [
         {
@@ -117,7 +117,7 @@ export function buildSuiteHistoryLaunches(
                 total,
                 passRate: Math.round((passed / total) * 100),
               }
-            : metrics.latest,
+            : null,
         },
       ];
     });

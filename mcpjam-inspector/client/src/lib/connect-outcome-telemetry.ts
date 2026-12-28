@@ -14,12 +14,29 @@
  */
 import type { Dispatch } from "react";
 import type { AppAction } from "@/state/app-types";
-import type { MCPServerConfig } from "@mcpjam/sdk/browser";
+import {
+  describeError,
+  isNormalizedError,
+  type MCPServerConfig,
+} from "@mcpjam/sdk/browser";
 import { track } from "@/lib/analytics";
 import { HOSTED_MODE } from "@/lib/config";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
+import {
+  CONNECT_ERROR_SLUGS,
+  CONNECT_ERROR_TYPES,
+  CONNECT_FAILURE_STEPS,
+  CONNECT_OUTCOMES,
+  addConnectDiagnostics,
+  connectErrorType,
+  httpStatus,
+  resolveConnectStep,
+  type ConnectErrorType,
+  type ConnectFailureStep,
+  type ConnectFailureError,
+} from "@/shared/connect-failure";
 
-export type ConnectOutcome = "success" | "failure" | "timeout" | "cancelled";
+export type ConnectOutcome = (typeof CONNECT_OUTCOMES)[number];
 type ConnectFlow = "connect" | "reconnect" | "background";
 
 type PendingAttempt = {
@@ -43,9 +60,129 @@ function transportOf(config: MCPServerConfig | undefined): "http" | "stdio" {
   return config && "url" in config && config.url ? "http" : "stdio";
 }
 
+/**
+ * Extract a valid `NormalizedError` from a server response object, a thrown
+ * `WebApiError`/Error, or a fallback message string so every `CONNECT_FAILURE`
+ * dispatch carries a classified `normalized` block for both telemetry and UI.
+ */
+export function resolveConnectFailureNormalized(
+  source: unknown,
+  fallbackMessage?: string,
+): ConnectFailureError {
+  if (isNormalizedError(source)) return source;
+  if (source && typeof source === "object") {
+    const candidate = (source as { normalized?: unknown }).normalized;
+    if (isNormalizedError(candidate)) return candidate;
+  }
+  if (source instanceof Error) {
+    const normalized = describeError(source, { surface: "mcpServer" });
+    return addConnectDiagnostics(normalized, () => ({
+      errorType: connectErrorType(source),
+    }));
+  }
+  return describeError(
+    new Error(
+      fallbackMessage || "Couldn't connect to the server. Try connecting again.",
+    ),
+    {
+      surface: "mcpServer",
+    },
+  );
+}
+
+type Failure = Extract<AppAction, { type: "CONNECT_FAILURE" }>;
+
+function knownSlug(value: unknown) {
+  return CONNECT_ERROR_SLUGS.find(
+    (slug) => slug === value && slug !== "internal/unknown",
+  );
+}
+
+function resolveTelemetryError(action: Failure) {
+  const normalized: ConnectFailureError | undefined = action.normalized;
+  const info = normalized?.connectFailure;
+  const errorType = CONNECT_ERROR_TYPES.find(
+    (type) => info?.errorType === type,
+  );
+  const step = CONNECT_FAILURE_STEPS.find(
+    (step) => (action.failureStep ?? info?.step) === step,
+  );
+  const inspectorStatus = httpStatus(normalized?.inspectorStatus);
+  const upstreamStatus = httpStatus(info?.upstreamStatus);
+  const status = httpStatus(normalized?.rawCode) ?? upstreamStatus;
+  let slug = knownSlug(normalized?.slug) ?? knownSlug(info?.causeSlug);
+  let derivedStatus: number | undefined;
+  // An unclassified wrapper can hide a specific cause or a client deadline.
+  // A hosted internal error includes only a reference ID. Its digits are
+  // never evidence of an upstream response.
+  if (!slug && !normalized?.requestId) {
+    for (const message of [
+      normalized?.cause?.message,
+      action.error,
+      normalized?.rawMessage,
+    ]) {
+      if (typeof message !== "string" || !message) continue;
+      const derived = describeError(new Error(message), {
+        surface: "mcpServer",
+      });
+      slug = knownSlug(derived.slug);
+      if (slug) {
+        derivedStatus = httpStatus(derived.rawCode);
+        break;
+      }
+    }
+  }
+  if (!slug && CLIENT_TIMEOUT.test(action.error)) slug = "transport/etimedout";
+  if (!slug && upstreamStatus && upstreamStatus >= 400)
+    slug = "server/http_error";
+  return {
+    slug: slug ?? "internal/unknown",
+    errorType,
+    step,
+    status: step === "setup" || normalized?.inspectorOnly
+      ? undefined
+      : (status ?? derivedStatus),
+    inspectorStatus,
+  };
+}
+
+function failureProperties(
+  {
+    slug,
+    step,
+    errorType,
+    status,
+    inspectorStatus,
+  }: ReturnType<typeof resolveTelemetryError>,
+  timeout: boolean,
+) {
+  let type: ConnectErrorType =
+    errorType ?? (inspectorStatus ? "http" : "other");
+  let phase: ConnectFailureStep =
+    resolveConnectStep(step, slug) ?? (inspectorStatus ? "connect" : "unknown");
+  if (slug.startsWith("auth/") || slug.startsWith("oauth/")) type = "auth";
+  else if (slug.startsWith("transport/")) type = "network";
+  else if (slug.startsWith("jsonrpc/")) type = "jsonrpc";
+  else if (status !== undefined) type = "http";
+  if (!step || step === "connect") {
+    if (slug.startsWith("oauth/") || slug === "auth/oauth_refresh_failed")
+      phase = "sign_in";
+  }
+  return {
+    error_slug: slug,
+    failure_step: phase,
+    error_type: timeout ? "timeout" : type,
+    ...(status !== undefined ? { http_status: status } : {}),
+    ...(inspectorStatus !== undefined
+      ? { inspector_http_status: inspectorStatus }
+      : {}),
+  };
+}
+
 /** How a failed attempt ended, from what the failure action carries. */
 export function classifyConnectFailure(
   action: Extract<AppAction, { type: "CONNECT_FAILURE" }>,
+  resolvedSlug?: string,
 ): Exclude<ConnectOutcome, "success"> {
   const error = action.error ?? "";
   if (
@@ -53,8 +190,9 @@ export function classifyConnectFailure(
     DECLINED_AUTHORIZATION.test(error)
   )
     return "cancelled";
+  const slug = resolvedSlug ?? action.normalized?.slug;
   if (
-    (action.normalized?.slug && TIMEOUT_SLUGS.has(action.normalized.slug)) ||
+    (slug && TIMEOUT_SLUGS.has(slug)) ||
     CLIENT_TIMEOUT.test(error)
   )
     return "timeout";
@@ -79,18 +217,20 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
         const attempt = pending.get(action.name);
         pending.delete(action.name);
         const isSuccess = action.type === "CONNECT_SUCCESS";
-        const rawCode = isSuccess ? undefined : action.normalized?.rawCode;
+        const resolved = isSuccess ? undefined : resolveTelemetryError(action);
+        const outcome = isSuccess
+          ? "success"
+          : classifyConnectFailure(action, resolved?.slug);
         track("server_connect_outcome", {
-          outcome: isSuccess ? "success" : classifyConnectFailure(action),
+          outcome,
           flow: attempt?.flow ?? "background",
           hosted: HOSTED_MODE,
           transport: isSuccess
             ? transportOf(action.config)
             : (attempt?.transport ?? null),
-          ...(!isSuccess && action.normalized?.slug
-            ? { error_slug: action.normalized.slug }
+          ...(resolved && outcome !== "cancelled"
+            ? failureProperties(resolved, outcome === "timeout")
             : {}),
-          ...(typeof rawCode === "number" ? { http_status: rawCode } : {}),
           ...(attempt ? { duration_ms: now() - attempt.startedAt } : {}),
         });
         return;

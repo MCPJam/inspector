@@ -23,6 +23,7 @@ export type BlobUploadScope =
       accessVersion?: number;
     }
   | { purpose: "mcp-app-view" }
+  | { purpose: "report-pdf"; reportId: string; version: number }
   | { purpose: "eval-attachment"; suiteId: string }
   | { purpose: "skill-file"; projectId: string; skillId: string };
 
@@ -114,6 +115,10 @@ export function blobUploadUrl(siteUrl: string, scope: BlobUploadScope): string {
     case "skill-file":
       url.searchParams.set("projectId", scope.projectId);
       url.searchParams.set("skillId", scope.skillId);
+      break;
+    case "report-pdf":
+      url.searchParams.set("reportId", scope.reportId);
+      url.searchParams.set("version", String(scope.version));
       break;
     case "mcp-app-view":
       break;

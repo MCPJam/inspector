@@ -391,6 +391,13 @@ export interface BrowserToolsOptions {
    * later, where the engine is known. Absent ⇒ follow `dynamicPageTools`.
    */
   retireInvokeVerb?: boolean;
+  /**
+   * The client's `mcpProfile.webmcp`. `false` builds a browser that cannot see
+   * or call a page's WebMCP tools at all: no `webmcp_*` tools, neither legacy
+   * verb, and no note about them in an observation — a note would name tools
+   * this toolset does not have. Absent ⇒ on.
+   */
+  webmcp?: boolean;
   /** Which provider's tool-schema subset to report page schemas against. */
   provider?: DeclaredToolProvider;
 }
@@ -491,6 +498,14 @@ export interface BrowserToolsResult {
  * turn can be decided after the set is built (see `retireInvokeVerb`). Both
  * verbs go together — see `LEGACY_WEBMCP_TOOL_NAMES`.
  */
+/** The same options with the page's WebMCP tools left out. */
+function withoutPageTools(opts: BrowserToolsOptions): BrowserToolsOptions {
+  const next = { ...opts };
+  delete next.pageTools;
+  delete next.dynamicPageTools;
+  return next;
+}
+
 export function withoutLegacyWebmcpVerbs(tools: ToolSet): ToolSet {
   const kept: ToolSet = {};
   for (const [name, definition] of Object.entries(tools)) {
@@ -1015,8 +1030,12 @@ function isOriginAllowed(
  * attested how approval reaches the user (see the module docstring).
  */
 export function buildBrowserTools(
-  opts: BrowserToolsOptions,
+  given: BrowserToolsOptions,
 ): BrowserToolsResult | undefined {
+  // Decided once, here, so no later branch can build a page tool or a
+  // refresher from a snapshot a caller passed anyway.
+  const webmcpOff = given.webmcp === false;
+  const opts = webmcpOff ? withoutPageTools(given) : given;
   const delivery = opts.approvalDelivery;
   if (!delivery) {
     // The fail-closed default that keeps every unthreaded surface safe.
@@ -1223,7 +1242,10 @@ export function buildBrowserTools(
   const names = BROWSER_TOOL_NAMES.filter((name) => {
     if (!allowedNames.has(name)) return false;
     if (readOnly && !isObservational(name)) return false;
-    if (retireLegacyWebmcpVerbs && LEGACY_WEBMCP_TOOL_NAMES.has(name)) {
+    if (
+      (webmcpOff || retireLegacyWebmcpVerbs) &&
+      LEGACY_WEBMCP_TOOL_NAMES.has(name)
+    ) {
       return false;
     }
     return true;
@@ -1669,6 +1691,7 @@ export function buildBrowserTools(
       dynamic: refresher !== undefined,
       listVerb: built.includes("browser_webmcp_tools"),
       invokeVerb: built.includes("browser_webmcp_invoke"),
+      webmcp: !webmcpOff,
     });
     if (!serverScrubber) return shown;
     // Skip the base64 screenshot; a value cannot occur in it.
@@ -3412,6 +3435,8 @@ function present(
     listVerb?: boolean;
     /** `browser_webmcp_invoke` was built. */
     invokeVerb?: boolean;
+    /** `false` ⇒ WebMCP is off for this client: say nothing about page tools. */
+    webmcp?: boolean;
   } = {},
 ): Record<string, unknown> {
   if (!outcome.ok) {
@@ -3466,8 +3491,10 @@ function pageToolsNote(
     dynamic?: boolean;
     listVerb?: boolean;
     invokeVerb?: boolean;
+    webmcp?: boolean;
   },
 ): Record<string, unknown> {
+  if (options.webmcp === false) return {};
   const revision = outcome.webmcpTools;
   // NOT GATED ON `firstClass`. Verbs mode has `browser_webmcp_tools` to learn
   // the names from, and a count riding the observation it already made is

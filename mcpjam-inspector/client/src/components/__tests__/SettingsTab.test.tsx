@@ -27,6 +27,7 @@ vi.mock("@/stores/preferences/preferences-provider", () => ({
     selector({
       themePreference: "light",
       setThemePreference: mockSetThemeMode,
+      themePreset: "default",
       autoCollapseSidebarEnabled: false,
       setAutoCollapseSidebarEnabled: mockSetAutoCollapse,
     }),
@@ -89,6 +90,24 @@ vi.mock("@/hooks/useGithubChecksSettings", () => ({
 describe("SettingsTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("shows the theme preset picker only in development builds", () => {
+    vi.stubEnv("DEV", true);
+    try {
+      const { rerender } = render(<SettingsTab />);
+      expect(
+        screen.getByRole("combobox", { name: "Theme preset" }),
+      ).toHaveTextContent("Default");
+
+      vi.stubEnv("DEV", false);
+      rerender(<SettingsTab />);
+      expect(
+        screen.queryByRole("combobox", { name: "Theme preset" }),
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("shows version on About without appearance controls", () => {

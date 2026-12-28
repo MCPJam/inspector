@@ -259,7 +259,7 @@ function verdictNote(row: EvaluateCaseRow): string | null {
       return `counted in ${measurementUnitLabel(
         "trial",
         0,
-      )} — this run has no per-case verdict`;
+      )}. This run has no per-case verdict`;
     case "noMatch":
       return "no verdict row matched this case";
     case "identityNotEncodable":

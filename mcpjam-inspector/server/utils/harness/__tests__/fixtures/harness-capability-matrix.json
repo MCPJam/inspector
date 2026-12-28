@@ -204,7 +204,13 @@
         "trailingNewline": false,
         "writeFolder": ""
       },
-      "supportedReasoningEfforts": [],
+      "supportedReasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
       "supportsHostExecutedToolApproval": false,
       "supportsMcpToolApproval": true,
       "supportsNativeToolApproval": false,
@@ -217,8 +223,7 @@
     "descriptor": {
       "controls": {
         "modelId": {
-          "enforced": false,
-          "note": "Claude web uses the model the account picks on claude.ai."
+          "enforced": true
         },
         "progressiveToolDiscovery": {
           "enforced": false,
@@ -245,7 +250,13 @@
       "modelAccess": "external-account",
       "orgKeys": false,
       "protocol": null,
-      "reasoningEfforts": [],
+      "reasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
       "runtimeName": "claude.ai",
       "runtimeVersion": "page-2026-11-30",
       "unavailableOn": {
@@ -266,6 +277,7 @@
       "defaultPermissionMode": "allow-all",
       "displayName": "Codex",
       "durableApiApprovalVersion": "0.163.0",
+      "durableManagedToolResultVersion": "0.163.0",
       "forwardingRuntime": {
         "configurationVersion": "native-mcp-v1",
         "correlationKey": "callId",
@@ -474,6 +486,7 @@
       },
       "hostToolApprovalAtRuntime": true,
       "id": "cursor",
+      "liveApprovalRuntime": true,
       "mcpDelivery": "harness",
       "mcpNativeDelivery": "session-config",
       "modelAccess": "external-account",
@@ -556,6 +569,7 @@
       "defaultPermissionMode": "allow-all",
       "displayName": "OpenCode",
       "durableApiApprovalVersion": "1.18.34",
+      "durableManagedToolResultVersion": "1.18.34",
       "id": "opencode",
       "liveApprovalRuntime": true,
       "mcpDelivery": "mcpjam",

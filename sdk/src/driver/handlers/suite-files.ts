@@ -9,7 +9,12 @@ import {
   evaluatorResultSchema,
   scoreResultSchema,
 } from "../../contract/index.js";
-import { traceMessagePartIndicatesToolFailure } from "../../eval-tool-execution.js";
+import type { EvalTraceInput } from "../../eval-reporting-types.js";
+import {
+  finalizePassedForEval,
+  traceIndicatesToolExecutionFailure,
+  traceMessagePartIndicatesToolFailure,
+} from "../../eval-tool-execution.js";
 import {
   renderStructuredRunHtml,
   renderStructuredRunJson,
@@ -29,7 +34,7 @@ import {
   type suiteFileMethods,
 } from "../protocol/suite-files.js";
 import { runOptions } from "./evals.js";
-import { notifier } from "./notify.js";
+import { awaited, notifier } from "./notify.js";
 import { serverConfigFromWire } from "./server-config.js";
 
 const REPORT = "StructuredRunReport";
@@ -68,10 +73,11 @@ function mcpjamResolver(
 
 export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
   {
-    async "functions.runSuiteFile"({ sourceText, options }, ctx) {
+    async "functions.runSuiteFile"({ sourceText, options }, ctx, signal) {
       const {
         servers,
         onProgress,
+        onEvent,
         inference: { resolveMcpjam, ...inference },
         ...rest
       } = options;
@@ -84,6 +90,7 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
           }),
         },
         surface: "sdk",
+        signal,
         servers: Object.fromEntries(
           Object.entries(servers).map(([name, { config, source }]) => [
             name,
@@ -96,6 +103,7 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
         ...(onProgress && {
           onProgress: notifier(ctx, onProgress, "onProgress"),
         }),
+        ...(onEvent && { onEvent: awaited(ctx, onEvent) }),
       });
       return {
         ...result,
@@ -124,6 +132,19 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
     async "functions.traceMessagePartIndicatesToolFailure"({ part }) {
       return traceMessagePartIndicatesToolFailure(part);
     },
+    // A trace is engine-shaped data; the engine reads it defensively.
+    async "functions.traceIndicatesToolExecutionFailure"({ trace }) {
+      return traceIndicatesToolExecutionFailure(
+        trace as EvalTraceInput | undefined
+      );
+    },
+    async "functions.finalizePassedForEval"({ params }) {
+      const { trace, ...rest } = params;
+      return finalizePassedForEval({
+        ...rest,
+        ...(trace !== undefined && { trace: trace as EvalTraceInput }),
+      });
+    },
     async "functions.allGatingEvaluatorsPassed"({ results, config }) {
       return allGatingEvaluatorsPassed(
         z
@@ -142,14 +163,14 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
           .getServerReplayConfigs() ?? null
       );
     },
-    async "EvalSuite.runWithClient"({ self, client, options }, ctx) {
+    async "EvalSuite.runWithClient"({ self, client, options }, ctx, signal) {
       const suite = ctx.get<EvalSuite>(self, "EvalSuite");
       const { manager, client: names, ...rest } = client;
       const resolved = {
         ...rest,
         manager: ctx.get<MCPClientManager>(manager, "MCPClientManager"),
       };
-      const run = runOptions(ctx, options ?? {});
+      const run = runOptions(ctx, options ?? {}, signal);
       // The two overloads differ only in whether `client` is one name or many.
       return typeof names === "string"
         ? suite.runWithClient({ ...resolved, client: names }, run)

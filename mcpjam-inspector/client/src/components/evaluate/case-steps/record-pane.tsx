@@ -14,6 +14,8 @@ type RecordPaneProps = Pick<EvalLiveChatPanelProps, "projectId" | "caseServerNam
   recording: ReturnType<typeof useCaseRecording>;
 };
 
+const RECORD_GUTTER = "px-4 sm:px-6";
+
 export function RecordPane({ recording, ...chat }: RecordPaneProps) {
   if (recording.phase === "idle") {
     return (
@@ -44,13 +46,15 @@ export function RecordPane({ recording, ...chat }: RecordPaneProps) {
   const added = recording.picks.length;
   return (
     <>
-      <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3 py-1.5">
-        <Circle className="size-2.5 shrink-0 fill-destructive text-destructive" aria-hidden />
-        <span className="text-xs font-medium">{stopping ? "Stopping after this turn" : "Recording"}</span>
-        {added > 0 ? (
-          <span className="text-[11px] text-muted-foreground">{`${added} ${added === 1 ? "check" : "checks"} added`}</span>
-        ) : null}
-        <span className="ml-auto flex items-center gap-1.5">
+      <header className={`flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 py-2 ${RECORD_GUTTER}`}>
+        <div className="flex flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <Circle className="size-2.5 shrink-0 fill-destructive text-destructive" aria-hidden />
+          <span className="whitespace-nowrap text-xs font-medium">{stopping ? "Stopping after this turn" : "Recording"}</span>
+          {added > 0 ? (
+            <span className="whitespace-nowrap text-xs text-muted-foreground">{`${added} ${added === 1 ? "check" : "checks"} added`}</span>
+          ) : null}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           <Button
             type="button"
             variant="outline"
@@ -72,10 +76,10 @@ export function RecordPane({ recording, ...chat }: RecordPaneProps) {
             {stopping ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Square className="size-3 fill-current" aria-hidden />}
             Stop
           </Button>
-        </span>
+        </div>
       </header>
       {recording.picking ? (
-        <p className="shrink-0 border-b border-border/60 px-3 py-2 text-xs text-muted-foreground">
+        <p className={`shrink-0 border-b border-border/60 py-2 text-xs text-muted-foreground ${RECORD_GUTTER}`}>
           Click anything in the app to check it.
         </p>
       ) : null}
@@ -86,6 +90,7 @@ export function RecordPane({ recording, ...chat }: RecordPaneProps) {
       ) : null}
       <EvalLiveChatPanel
         {...chat}
+        composerGutter={RECORD_GUTTER}
         recorder={recording.panel.recorder}
         onChatChange={recording.panel.onChatChange}
         onStreamingChange={recording.panel.onStreamingChange}

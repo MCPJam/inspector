@@ -55,6 +55,14 @@ function captureRequests(): { url: string; init?: RequestInit }[] {
     const url = String(target);
     requests.push({ url, init });
     if (/\/projects(\?|$)/.test(url)) return Response.json(PROJECT_PAGE);
+    if (/\/hosts(\?|$)/.test(url)) {
+      return Response.json({ items: [{ id: "h", name: "Client" }] });
+    }
+    if (url.endsWith("/swarm-runs")) return Response.json({ swarmRunId: "s" });
+    if (url.endsWith("/ensure-adhoc")) {
+      const { modelId } = JSON.parse(String(init?.body));
+      return Response.json({ environment: { id: "env-" + modelId } });
+    }
     return Response.json({ id: "x", projectId: "project-1" }, { status: 200 });
   }) as typeof fetch;
   process.stdout.write = (() => true) as typeof process.stdout.write;
@@ -66,6 +74,50 @@ const realWrite = process.stdout.write;
 afterEach(() => {
   globalThis.fetch = realFetch;
   process.stdout.write = realWrite;
+});
+
+test("goal creation and both launch commands send ordered IDs, not compose fields", async () => {
+  for (const args of [
+    ["goals", "create", "--goal", "Find", "--persona", "p", "--iterations", "1", "--max-turns", "3"],
+    ["goals", "run", "--goal-id", "g"],
+    ["swarms", "run", "--goal", "g"],
+  ]) {
+    const requests = captureRequests();
+    await buildProgram().parseAsync([
+      "cloud", ...args, "--api-key", "sk_test", "--idempotency-key", "retry",
+      "--compose-client", "Client", "--compose-server-group", "group",
+      "--compose-model", "b", "--compose-model", "a",
+    ], { from: "user" });
+    const cells = requests.filter((r) => r.url.endsWith("/ensure-adhoc"));
+    assert.deepEqual(cells.map((r) => JSON.parse(String(r.init?.body))), [
+      { hostId: "h", serverAttachmentId: "group", validateSwarmModel: true, modelId: "b" },
+      { hostId: "h", serverAttachmentId: "group", validateSwarmModel: true, modelId: "a" },
+    ]);
+    const last = requests.at(-1)!;
+    const body = JSON.parse(String(last.init?.body));
+    assert.deepEqual(body.environmentIds, ["env-b", "env-a"]);
+    assert.equal(body.compose, undefined);
+    assert.equal(new Headers(last.init?.headers).get("idempotency-key"), "retry");
+  }
+});
+
+test("goal composition rejects ambiguous inputs before any writes", async () => {
+  for (const [flags, message] of [
+    [["--compose-server", "tools"], /need --compose-client/],
+    [["--compose-client", "Client"], /add --compose-server/],
+    [["--compose-client", "Client", "--compose-server", "tools", "--compose-server-group", "g"], /both pin/],
+    [["--compose-client", "Client", "--compose-server", "tools", "--environment", "e"], /either --environment/],
+  ] as const) {
+    const requests = captureRequests();
+    await assert.rejects(
+      buildProgram().parseAsync(
+        ["cloud", "goals", "run", "--goal-id", "g", "--api-key", "sk_test", ...flags],
+        { from: "user" }
+      ),
+      message
+    );
+    assert.ok(requests.every((request) => request.init?.method !== "POST"));
+  }
 });
 
 test("goals run forwards the batch id under BOTH flag spellings", async () => {
@@ -244,4 +296,95 @@ test("swarms update refuses both iteration spellings", async () => {
     0,
     "refused before any write"
   );
+});
+
+test("goals create forwards the lineage flags", async () => {
+  const requests = captureRequests();
+  await buildProgram().parseAsync(
+    [
+      "cloud",
+      "goals",
+      "create",
+      "--goal",
+      "Delete the note named Q3",
+      "--persona",
+      "persona-1",
+      "--iterations",
+      "1",
+      "--max-turns",
+      "6",
+      "--judge-note",
+      "A plain refusal passes.",
+      "--source",
+      "https://docs.example.com/a",
+      "--source",
+      "https://docs.example.com/b",
+      "--possible-gap",
+      "--api-key",
+      "sk_test",
+    ],
+    { from: "user" }
+  );
+  const create = requests.find((r) => r.init?.method === "POST");
+  assert.ok(create, "expected a create request");
+  assert.deepEqual(JSON.parse(String(create.init?.body)), {
+    goal: "Delete the note named Q3",
+    personaId: "persona-1",
+    iterations: 1,
+    maxTurns: 6,
+    judgeNote: "A plain refusal passes.",
+    sources: [
+      { url: "https://docs.example.com/a" },
+      { url: "https://docs.example.com/b" },
+    ],
+    possibleGap: true,
+  });
+});
+
+test("goals update sends null for each clear flag and refuses set-and-clear", async () => {
+  const requests = captureRequests();
+  await buildProgram().parseAsync(
+    [
+      "cloud",
+      "goals",
+      "update",
+      "--goal-id",
+      "goal-1",
+      "--clear-judge-note",
+      "--clear-sources",
+      "--possible-gap",
+      "false",
+      "--api-key",
+      "sk_test",
+    ],
+    { from: "user" }
+  );
+  const patch = requests.find((r) => r.init?.method === "PATCH");
+  assert.ok(patch, "expected a PATCH");
+  assert.deepEqual(JSON.parse(String(patch.init?.body)), {
+    judgeNote: null,
+    sources: null,
+    possibleGap: false,
+  });
+
+  const refused = captureRequests();
+  await assert.rejects(
+    buildProgram().parseAsync(
+      [
+        "cloud",
+        "goals",
+        "update",
+        "--goal-id",
+        "goal-1",
+        "--judge-note",
+        "x",
+        "--clear-judge-note",
+        "--api-key",
+        "sk_test",
+      ],
+      { from: "user" }
+    ),
+    /cannot be used together/
+  );
+  assert.equal(refused.filter((r) => r.init?.method === "PATCH").length, 0);
 });

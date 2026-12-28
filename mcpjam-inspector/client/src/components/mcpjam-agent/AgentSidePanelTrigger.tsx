@@ -7,8 +7,11 @@ import { useDescribeSurface } from "@/lib/mcpjam-agent/describe-surface";
  * Header sparkle button that toggles the MCPJam Agent side panel.
  */
 import { useCallback } from "react";
+import { flushSync } from "react-dom";
+import { focusAgentPanel } from "./ask-focus";
 import { MessageCircle } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { cn } from "@mcpjam/design-system/cn";
 import {
   Tooltip,
   TooltipContent,
@@ -42,43 +45,61 @@ export function AgentSidePanelTrigger() {
         tab: activeTab,
       });
     }
-    if (context) openEvalChat(context);
-    else {
-      const sessionId = useAgentPanelStore.getState().activeSessionId;
-      if (
-        next &&
-        sessionId &&
-        (sessionId.startsWith("eval-") ||
-          useEvalAgentScopes.getState().scopes[sessionId])
-      ) {
-        useAgentPanelStore.getState().setActiveSession(null, null);
+    // Ask turns inert once open, so commit the open panel now and hand it
+    // focus instead of dropping focus to the page.
+    flushSync(() => {
+      if (context) openEvalChat(context);
+      else {
+        const sessionId = useAgentPanelStore.getState().activeSessionId;
+        if (
+          next &&
+          sessionId &&
+          (sessionId.startsWith("eval-") ||
+            useEvalAgentScopes.getState().scopes[sessionId])
+        ) {
+          useAgentPanelStore.getState().setActiveSession(null, null);
+        }
+        toggle();
       }
-      toggle();
-    }
+    });
+    if (next) focusAgentPanel();
   }, [activeTab, describeScope, isOpen, toggle]);
 
   if (!isPlatformAgentEnabled()) return null;
-  if (activeTab === "evaluate" && !describeScope) return null;
 
+  // While chat is open the panel's close button takes over, so Ask fades out
+  // and collapses, letting the actions beside it slide into the corner.
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="chrome"
-          size="sm"
-          aria-label="Ask MCPJam"
-          aria-pressed={isOpen}
-          onClick={onClick}
-          className="gap-1.5 px-2.5"
-        >
-          <MessageCircle className="h-4 w-4" aria-hidden data-chrome-icon />
-          <span>Ask</span>
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">
-        Ask MCPJam ({SHORTCUT_LABEL})
-      </TooltipContent>
-    </Tooltip>
+    <div
+      data-slot="ask-trigger-slot"
+      inert={isOpen}
+      className={cn(
+        "grid transition-[grid-template-columns,opacity,margin] duration-300 ease-out motion-reduce:transition-none",
+        isOpen ? "-ml-2 grid-cols-[0fr] opacity-0" : "grid-cols-[1fr]",
+      )}
+    >
+      <div className="min-w-0 overflow-hidden">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="chrome"
+              size="sm"
+              aria-label="Ask MCPJam"
+              onClick={onClick}
+              className="gap-1.5 px-2.5"
+            >
+              <MessageCircle className="h-4 w-4" aria-hidden data-chrome-icon />
+              <span>Ask</span>
+            </Button>
+          </TooltipTrigger>
+          {!isOpen && (
+            <TooltipContent side="bottom">
+              Ask MCPJam ({SHORTCUT_LABEL})
+            </TooltipContent>
+          )}
+        </Tooltip>
+      </div>
+    </div>
   );
 }

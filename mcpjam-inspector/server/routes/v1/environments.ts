@@ -44,6 +44,11 @@ import { ConvexHttpClient } from "convex/browser";
 import type { RequestedModelSelection } from "@mcpjam/sdk";
 import { parseWithSchema, ErrorCode, WebRouteError } from "../web/errors.js";
 import { looksLikeConvexId, requireProjectIdArg } from "./convex-id-param.js";
+import { isHostedCatalogModel } from "../../services/hosted-model-catalog.js";
+import {
+  matchOrgProviderForModelId,
+  resolveOrgModelConfig,
+} from "../../utils/org-model-config.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { v1PageJson, v1Resource } from "./envelope.js";
 import { translateConvexWriteError } from "./convex-errors.js";
@@ -584,7 +589,9 @@ const updateEnvironmentSchema = z
  * translator can only answer with a 500.
  */
 const ensureAdhocEnvironmentSchema = z.strictObject({
+  validateSwarmModel: z.boolean().optional(),
   hostId: convexIdSchema,
+  serverSelection: z.strictObject({ mode: z.literal("none") }).optional(),
   serverAttachmentId: convexIdSchema.optional(),
   modelId: z.string().trim().min(1).optional(),
   /** See the create schema: the saved selection behind `modelId`. */
@@ -593,7 +600,10 @@ const ensureAdhocEnvironmentSchema = z.strictObject({
   secretSelection: secretSelectionSchema.optional(),
   pluginVersionIds: pluginVersionIdsSchema.optional(),
   sandboxImageId: convexIdSchema.optional(),
-}).superRefine(refineSelectionMatchesModel);
+}).superRefine(refineSelectionMatchesModel).refine(
+  (body) => !(body.serverSelection && body.serverAttachmentId),
+  "Choose either a server group or no servers, not both.",
+);
 
 /**
  * Promotion of an ad-hoc row to a named one. `expectedRevision` for the same
@@ -658,10 +668,17 @@ environments.get(
       // is not merely unhelpful but wrong, and sends them to upgrade something
       // that is already current instead of fixing their access.
       if (!isMissingConvexFunctionError(error)) {
-        throw translateConvexError(
-          error,
-          "Environment capabilities could not be read",
-        );
+        // `getCapabilities` checks membership and no role, and refuses a
+        // missing project and a non-member with the same `opaqueRefusal`
+        // (`kind: 'forbidden'`). Both answer 404, so this route never says
+        // whether a project id exists.
+        throw translateConvexWriteError(error, {
+          resource: "Environment",
+          fallbackMessage: "Environment capabilities could not be read",
+          notFoundMessage:
+            "Environment or project not found, or you do not have access to it.",
+          adminFailureIsForbidden: false,
+        });
       }
       capabilities = {};
     }
@@ -842,12 +859,19 @@ environments.post(
     const body = pinSelectionModel(
       parseWithSchema(ensureAdhocEnvironmentSchema, await readJsonObjectBody(c)),
     );
-    const convexClient = createConvexClient(await getConvexBearerForRequest(c));
-
-    // Same boundary rename as create: the public `sandboxImageId` is the
-    // internal `computerEnvironmentId`, and the spread must not forward the
-    // public name.
-    const { sandboxImageId, ...stack } = body;
+    const bearerToken = await getConvexBearerForRequest(c);
+    const { validateSwarmModel, sandboxImageId, ...stack } = body;
+    if (validateSwarmModel && stack.modelId && !isHostedCatalogModel(stack.modelId)) {
+      const config = await resolveOrgModelConfig({ projectId }, { bearerToken });
+      if (!matchOrgProviderForModelId(config, stack.modelId)) {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          `Model "${stack.modelId}" is unavailable. Choose a hosted model or one configured by your organization.`,
+        );
+      }
+    }
+    const convexClient = createConvexClient(bearerToken);
     let result: { environment: EnvironmentRow; created: boolean };
     try {
       result = (await convexClient.mutation(

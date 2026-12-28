@@ -57,6 +57,31 @@ async function openForm() {
 }
 
 describe("ServerPickerPanel — Servers tab", () => {
+  it("disables one server without disabling the others", () => {
+    const onConnect = vi.fn();
+    render(
+      <ServerPickerPanel
+        {...panelProps({
+          servers: ["A", "B"].map((name) => ({
+            id: name,
+            name: `Server ${name}`,
+            status: DISCONNECTED,
+            onConnect,
+            disabled: name === "A",
+          })),
+        })}
+      />,
+    );
+    expect(screen.getByText("Server A").closest("button")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Connect Server A" }),
+    ).toBeDisabled();
+    expect(screen.getByText("Server B").closest("button")).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Connect Server B" }),
+    ).toBeEnabled();
+  });
+
   it("renders one row per server", () => {
     render(<ServerPickerPanel {...panelProps()} />);
     expect(screen.getByText("Excalidraw (App)")).toBeInTheDocument();
@@ -349,6 +374,30 @@ describe("ServerPickerPanel — Server Groups tab", () => {
     render(<ServerPickerPanel {...onGroups({ onSelectGroup })} />);
     fireEvent.click(screen.getByText("Group 1"));
     expect(onSelectGroup).toHaveBeenCalledWith("g_1");
+  });
+
+  it("disables groups with disabledReason and shows the reason without firing onSelectGroup", () => {
+    const onSelectGroup = vi.fn();
+    render(
+      <ServerPickerPanel
+        {...onGroups({
+          onSelectGroup,
+          groups: [
+            {
+              id: "g_dead",
+              name: "Broken group",
+              serverNames: ["[deleted server]", "live-srv"],
+              disabledReason: 'Server "billing" was deleted.',
+            },
+          ],
+        })}
+      />,
+    );
+    const row = screen.getByRole("button", { name: /Broken group/ });
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText('Server "billing" was deleted.')).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(onSelectGroup).not.toHaveBeenCalled();
   });
 
   it("opens the create form here rather than submitting straight away", async () => {

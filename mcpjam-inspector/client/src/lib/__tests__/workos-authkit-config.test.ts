@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  authkitTargetsPageOrigin,
   resolveWorkosClientOptions,
   WORKOS_DEV_MODE,
 } from "../workos-authkit-config";
@@ -120,5 +121,50 @@ describe("workos authkit config", () => {
         { hostname: "127.0.0.1", port: "5173", protocol: "http:" }
       )
     ).toEqual({});
+  });
+
+  describe("authkitTargetsPageOrigin", () => {
+    const local = { hostname: "localhost", port: "6274", protocol: "http:" };
+
+    it("is true when AuthKit goes through this page's own proxy", () => {
+      expect(
+        authkitTargetsPageOrigin(
+          resolveWorkosClientOptions({ DEV: false }, local),
+          local,
+        ),
+      ).toBe(true);
+    });
+
+    // The proxy default covers only `localhost` and `127.0.0.1`; on any other
+    // loopback address AuthKit calls WorkOS directly.
+    it("is false on a loopback address the proxy default does not cover", () => {
+      const ipv6 = { hostname: "[::1]", port: "6274", protocol: "http:" };
+      expect(
+        authkitTargetsPageOrigin(
+          resolveWorkosClientOptions({ DEV: false }, ipv6),
+          ipv6,
+        ),
+      ).toBe(false);
+    });
+
+    it("is false with an explicit WorkOS API hostname", () => {
+      expect(
+        authkitTargetsPageOrigin(
+          resolveWorkosClientOptions(
+            { DEV: false, VITE_WORKOS_API_HOSTNAME: "auth.mcpjam.com" },
+            local,
+          ),
+          local,
+        ),
+      ).toBe(false);
+    });
+
+    // A runtime hostname carries no port, so AuthKit sends it to 443 even when
+    // it names this host.
+    it("is false for a runtime hostname that names this host on another port", () => {
+      expect(
+        authkitTargetsPageOrigin({ apiHostname: "localhost" }, local),
+      ).toBe(false);
+    });
   });
 });

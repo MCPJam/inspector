@@ -475,6 +475,9 @@ describe("checkEvalHarnessAdmission — the pinned model must be canonical", () 
     if (verdict.ok) throw new Error("unreachable");
     expect(verdict.reason).toContain('"claude-haiku-4.5"');
     expect(verdict.reason).toContain('"anthropic/claude-haiku-4.5"');
+    // Read by the person who pressed Run: no lease, box or runtime talk.
+    expect(verdict.reason).toMatch(/^Couldn't start this run on /);
+    expect(verdict.reason).not.toMatch(/lease|box|runtime|harness/i);
   });
 
   it("admits the same model written canonically", () => {
@@ -500,7 +503,7 @@ describe("checkEvalHarnessAdmission — the pinned model must be canonical", () 
     expect(verdict.ok).toBe(false);
     if (verdict.ok) throw new Error("unreachable");
     expect(verdict.reason).toContain("byok");
-    expect(verdict.reason).not.toContain("Save the case with the full id");
+    expect(verdict.reason).not.toContain("choose the model again");
   });
 
   it("does not fire for an EMULATED host — no lease is ever requested", () => {

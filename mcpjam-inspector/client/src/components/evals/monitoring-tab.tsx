@@ -142,7 +142,7 @@ export function MonitoringTab({
         </p>
         <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
           Enable a schedule in Suite settings and results will appear here as
-          an uptime strip — every segment is one unattended run of this suite.
+          an uptime strip. Each segment shows one scheduled run of this suite.
         </p>
       </div>
     );
@@ -188,7 +188,7 @@ export function MonitoringTab({
                   "min-w-[6px] flex-1 rounded-[3px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
                   segmentClass(stat),
                 )}
-                title={`${formatTimestamp(stat.completedAt ?? stat.createdAt)} — ${
+                title={`${formatTimestamp(stat.completedAt ?? stat.createdAt)}, ${
                   stat.result === "pending" ? stat.status : stat.result
                 }${
                   stat.summary
@@ -246,7 +246,7 @@ export function MonitoringTab({
             Render latency
           </h3>
           <p className="text-xs text-muted-foreground">
-            One run recorded — the latency trend appears once there are at least
+            One run recorded. The latency trend appears once there are at least
             two.
           </p>
         </section>

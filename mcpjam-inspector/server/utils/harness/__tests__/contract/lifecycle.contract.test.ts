@@ -49,6 +49,10 @@ vi.mock("../../harness-connection-profile", async (original) => ({
     clientCapabilities: {},
     timeout: 300_000,
   }),
+  harnessProxyConnectionProfile: () => ({
+    clientCapabilities: {},
+    timeout: 300_000,
+  }),
 }));
 
 it("covers every registered harness", assertFullMatrix);
@@ -150,21 +154,22 @@ describe.each(CASES)("$id lifecycle", ({ id, adapter }) => {
       ...tools.list,
       { name: "write", inputSchema: { type: "object" } },
     ];
-    const changed = await configuration("turn-3");
+    const changed = (await configuration("turn-3")).servers;
+    const firstServers = first.servers;
     if (adapter.fingerprintsMcpConfig) {
       // The runtime refuses to resume a session whose configuration changed,
       // so nothing in it varies, the catalog included.
-      expect(changed).toEqual(first);
+      expect(changed).toEqual(firstServers);
       return;
     }
     // Only the catalog version moved, and every request opens its own
     // connection, since the agent can outlive the turn.
-    expect(changed[0]!.proxyUrl).not.toBe(first[0]!.proxyUrl);
+    expect(changed[0]!.proxyUrl).not.toBe(firstServers[0]!.proxyUrl);
     expect({ ...changed[0], proxyUrl: "" }).toEqual({
-      ...first[0],
+      ...firstServers[0],
       proxyUrl: "",
     });
-    expect(first[0]).toMatchObject({ closeConnection: true });
+    expect(firstServers[0]).toMatchObject({ closeConnection: true });
   });
 });
 

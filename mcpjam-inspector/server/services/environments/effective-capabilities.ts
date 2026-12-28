@@ -138,6 +138,7 @@ export interface RuntimeLocalSkill extends RuntimeSkillBase {
 
 /** A captured skill selected from one connected MCP server. */
 export interface RuntimeServerSkill extends RuntimeSkillBase {
+  frozenManifest?: true;
   serverId: string;
   serverLabel: string;
   skillUri: string;

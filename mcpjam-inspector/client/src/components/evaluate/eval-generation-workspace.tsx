@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "@mcpjam/design-system/button";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { extractGenerationLimitRefusal } from "@/lib/limit-refusal-adapter";
 import { useAgentPanelStore } from "@/stores/agent-panel/agent-panel-store";
 import {
   evalSuiteKey,
@@ -13,11 +15,18 @@ import {
   toGenerationOptions,
   type GenerateCasesConfig,
 } from "@/lib/evals/eval-generation-config";
-import { EvalGeneratedDrafts } from "./eval-generated-drafts";
-import { describeMCPJamLimitMessage } from "@/lib/mcpjam-limit";
-import { isUnretryableGenerationScope } from "@/shared/eval-generation-errors";
+import {
+  describeEvalDraftError,
+  EvalGeneratedDrafts,
+} from "./eval-generated-drafts";
+import { navigateApp, routePaths } from "@/lib/app-navigation";
+import {
+  isGenerationServerDiscoveryError,
+  isUnretryableGenerationScope,
+} from "@/shared/eval-generation-errors";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { GuestSignInMessage } from "@/components/auth/GuestSignInMessage";
+import { isDeletedServerError } from "../evals/deleted-server-helpers";
 
 export function EvalGenerationWorkspace(
   props: Omit<
@@ -66,6 +75,7 @@ function MemberEvalGenerationWorkspace({
   config,
   environmentId,
   onChangeSettings,
+  onChangeServers,
   onDone,
   started,
   startError,
@@ -80,6 +90,8 @@ function MemberEvalGenerationWorkspace({
   environmentId?: string;
   /** Reopen the scope dialog, for a failure that retrying cannot fix. */
   onChangeSettings?: () => void;
+  /** Open suite settings so the user can pick another server when one is unreachable. */
+  onChangeServers?: () => void;
   /** Back to the suite, once there is nothing left to do here. */
   onDone?: () => void;
   started: RefObject<boolean>;
@@ -144,12 +156,17 @@ function MemberEvalGenerationWorkspace({
   }, [nextDraftId]);
 
   const error = startError || generation?.error;
-  // The limit dialog already opened on the refusal; the inline line only has
-  // to say why generation stopped, not echo the raw JSON body.
-  const errorText = error
-    ? (describeMCPJamLimitMessage(error) ?? error)
-    : undefined;
+  const running = generation?.status === "running" || (!generation && !error);
   const scopeIsUnfixableByRetry = isUnretryableGenerationScope(error);
+  const serverDiscoveryFailed = isGenerationServerDiscoveryError(error);
+  // The limit dialog already opened on the refusal; the inline line only has
+  // to say why generation stopped, not echo the raw JSON body. Skip model-error
+  // rewording for discovery failures so a server's JSON refusal stays intact.
+  const errorText = error
+    ? serverDiscoveryFailed
+      ? error
+      : describeEvalDraftError(error, { retrying: running })
+    : undefined;
   /**
    * An empty list reads as "nothing was generated", but the usual way to
    * reach it is the opposite: every draft was saved or discarded, and the
@@ -166,7 +183,6 @@ function MemberEvalGenerationWorkspace({
     if (draftCount > 0) setSawDraft(true);
     else if (generationStatus === "running") setSawDraft(false);
   }, [draftCount, generationStatus]);
-  const running = generation?.status === "running" || (!generation && !error);
   const revealing = Boolean(nextDraftId);
   const busy = running || revealing;
   const revealedCount = [...visibleIds].filter(
@@ -212,16 +228,61 @@ function MemberEvalGenerationWorkspace({
             <div className="h-3 w-4/5 animate-pulse rounded bg-muted motion-reduce:animate-none" />
           </div>
         ))}
-        {error && (
+        {error && (() => {
+          const generationLimitRefusal = isGenerationServerDiscoveryError(error)
+            ? null
+            : extractGenerationLimitRefusal(error, errorText);
+          if (generationLimitRefusal) {
+            return (
+              <SurfaceLimitNotice
+                refusal={generationLimitRefusal}
+                activity="evaluate"
+                onRetry={start}
+              />
+            );
+          }
+          return (
           <div className="space-y-3">
-            {(startError || !generation?.drafts.length) && (
+            {(startError ||
+              (!generation?.drafts.length && !generation?.authoringJobId)) && (
               <p role="alert" className="text-sm text-destructive">
                 {errorText}
               </p>
             )}
-            {/* Retrying a scope the servers cannot satisfy fails identically
-                every time. Offer the setting that would fix it instead. */}
-            {scopeIsUnfixableByRetry && onChangeSettings ? (
+            {/* Server discovery failures need reconnection, server fixes, or a
+                different server. Retrying a scope the servers cannot satisfy
+                fails identically every time. Offer the action that would fix
+                it instead. */}
+            {serverDiscoveryFailed ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigateApp(routePaths.servers)}
+                  disabled={busy}
+                >
+                  Open servers
+                </Button>
+                {onChangeServers && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={onChangeServers}
+                    disabled={busy}
+                  >
+                    Suite settings
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={start}
+                  disabled={busy}
+                >
+                  Retry generation
+                </Button>
+              </div>
+            ) : scopeIsUnfixableByRetry && onChangeSettings ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -229,6 +290,15 @@ function MemberEvalGenerationWorkspace({
                 disabled={busy}
               >
                 Change generation settings
+              </Button>
+            ) : isDeletedServerError(error) && onChangeServers ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onChangeServers}
+                disabled={busy}
+              >
+                Suite settings
               </Button>
             ) : (
               <Button
@@ -241,7 +311,8 @@ function MemberEvalGenerationWorkspace({
               </Button>
             )}
           </div>
-        )}
+          );
+        })()}
         {!busy && !error && !generation?.drafts.length && (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">

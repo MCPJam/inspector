@@ -33,6 +33,15 @@ import {
   toServedFromCache,
   withCacheEventCapture,
 } from "../../utils/cache-events.js";
+import { broadcastElicitation } from "./elicitation.js";
+import {
+  deleteCompletedExecutionResult,
+  publishFinishedExecution,
+  registerCompletedExecutionResultRoute,
+  serializeTerminalExecutionError,
+  storeCompletedExecutionResult,
+  type FinishedExecutionContext,
+} from "./completed-execution-results.js";
 
 const tools = new Hono();
 
@@ -44,26 +53,23 @@ type ElicitationPayload = {
   serverId: string;
 };
 
-type ExecutionContext = {
-  id: string;
-  serverId: string;
-  toolName: string;
-  startedAtMs: number;
+type ExecutionContext = FinishedExecutionContext & {
+  handlerToken: symbol;
   execPromise: Promise<ListToolsResult>;
   queue: ElicitationPayload[];
   waiter?: (payload: ElicitationPayload) => void;
 };
 
-const activeExecutions = new Map<string, ExecutionContext>();
+type PendingResponse = {
+  executionId: string;
+  resolve: (value: ElicitResult) => void;
+  reject: (error: unknown) => void;
+};
 
-const pendingResponses = new Map<
-  string,
-  {
-    serverId: string;
-    resolve: (value: ElicitResult) => void;
-    reject: (error: unknown) => void;
-  }
->();
+const activeExecutions = new Map<string, ExecutionContext>();
+const activeElicitationHandlerTokens = new Map<string, symbol>();
+
+const pendingResponses = new Map<string, PendingResponse>();
 
 function makeExecutionId() {
   return `exec_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -98,15 +104,31 @@ function enqueueRequest(
 }
 
 function resetExecution(context: ExecutionContext, clear: () => void) {
-  clear();
+  if (
+    activeElicitationHandlerTokens.get(context.serverId) ===
+    context.handlerToken
+  ) {
+    activeElicitationHandlerTokens.delete(context.serverId);
+    clear();
+  }
   activeExecutions.delete(context.id);
   if (context.queue.length > 0) {
     context.queue.length = 0;
   }
   context.waiter = undefined;
   for (const [requestId, pending] of Array.from(pendingResponses.entries())) {
-    if (pending.serverId !== context.serverId) continue;
+    if (
+      pending.executionId !== context.id ||
+      pendingResponses.get(requestId) !== pending
+    ) {
+      continue;
+    }
     pendingResponses.delete(requestId);
+    broadcastElicitation({
+      type: "elicitation_expired",
+      executionId: context.id,
+      requestId,
+    });
     pending.reject(new Error("Execution finished"));
   }
 }
@@ -200,10 +222,12 @@ tools.post("/execute", async (c) => {
 
   const executionId = makeExecutionId();
   const startedAtMs = Date.now();
+  const handlerToken = Symbol(executionId);
 
   const context: ExecutionContext = {
     id: executionId,
     serverId,
+    handlerToken,
     toolName,
     startedAtMs,
     execPromise: (allowTaskResult
@@ -218,11 +242,13 @@ tools.post("/execute", async (c) => {
           taskOptions, // task options for background task creation
         )) as unknown as Promise<ListToolsResult>,
     queue: [],
+    ownerSession: c.req.header("X-MCP-Tools-Session"),
   };
 
   activeExecutions.set(executionId, context);
+  activeElicitationHandlerTokens.set(serverId, handlerToken);
 
-  manager.setElicitationHandler(serverId, async (params) => {
+  manager.setElicitationHandler(serverId, async (params, signal) => {
     const payload: ElicitationPayload = {
       executionId,
       requestId: makeRequestId(),
@@ -234,19 +260,64 @@ tools.post("/execute", async (c) => {
     enqueueRequest(context, payload);
 
     return new Promise<ElicitResult>((resolve, reject) => {
-      pendingResponses.set(payload.requestId, {
-        serverId,
+      let abortListener: (() => void) | undefined;
+      const cleanup = () => {
+        if (abortListener) signal?.removeEventListener("abort", abortListener);
+      };
+      const pending: PendingResponse = {
+        executionId,
         resolve: (value) => {
           pendingResponses.delete(payload.requestId);
+          cleanup();
           resolve(value);
         },
         reject: (err) => {
           pendingResponses.delete(payload.requestId);
+          cleanup();
           reject(err);
         },
-      });
+      };
+      pendingResponses.set(payload.requestId, pending);
+      abortListener = () => {
+        if (pendingResponses.get(payload.requestId) !== pending) return;
+        const queuedIndex = context.queue.findIndex(
+          (queued) => queued.requestId === payload.requestId,
+        );
+        if (queuedIndex !== -1) context.queue.splice(queuedIndex, 1);
+        pending.reject(new Error("Elicitation request ended"));
+        broadcastElicitation({
+          type: "elicitation_expired",
+          executionId,
+          requestId: payload.requestId,
+        });
+      };
+      signal?.addEventListener("abort", abortListener, { once: true });
+      if (signal?.aborted) abortListener();
     });
   });
+
+  const finishExecution = (
+    outcome: { result: ListToolsResult } | { error: unknown },
+  ) => {
+    if ("result" in outcome) context.finalResult = outcome.result;
+    else {
+      stampErrorAuthChallenge(
+        outcome.error,
+        connectionEffectiveAuth(manager, serverId),
+      );
+      context.finalError = serializeTerminalExecutionError(
+        outcome.error,
+        getExecutionDurationMs(context),
+      );
+    }
+    context.executionFinished = true;
+    resetExecution(context, () => manager.clearElicitationHandler(serverId));
+    publishFinishedExecution(context, broadcastElicitation);
+  };
+  void context.execPromise.then(
+    (result) => finishExecution({ result }),
+    (error) => finishExecution({ error }),
+  );
 
   try {
     const next = await Promise.race([
@@ -261,6 +332,8 @@ tools.post("/execute", async (c) => {
     ]);
 
     if (next.kind === "done") {
+      context.resultDelivered = true;
+      deleteCompletedExecutionResult(context.id);
       resetExecution(context, () => manager.clearElicitationHandler(serverId));
 
       // Check if result is a CreateTaskResult (MCP Tasks spec 2025-11-25)
@@ -348,6 +421,8 @@ tools.post("/execute", async (c) => {
       });
     }
 
+    context.elicitationReturned = true;
+    publishFinishedExecution(context, broadcastElicitation);
     return c.json(
       {
         status: "elicitation_required",
@@ -387,10 +462,17 @@ tools.post("/respond", async (c) => {
   }
 
   const pending = pendingResponses.get(requestId);
-  if (!pending) {
-    return c.json({ error: "No pending elicitation for requestId" }, 404);
+  if (!pending || pending.executionId !== executionId) {
+    return c.json(
+      {
+        error:
+          "Couldn't send the response. The request ended. Run the tool again to request a new form.",
+      },
+      410,
+    );
   }
 
+  context.responseInProgress = true;
   pending.resolve(response as ElicitResult);
 
   try {
@@ -406,6 +488,20 @@ tools.post("/respond", async (c) => {
     ]);
 
     if (next.kind === "done") {
+      context.responseInProgress = false;
+      context.resultDelivered = true;
+      if (context.ownerSession) {
+        storeCompletedExecutionResult(context.id, {
+          ownerSession: context.ownerSession,
+          response: {
+            status: "completed",
+            result: next.result,
+            durationMs: getExecutionDurationMs(context),
+          },
+          serverId: context.serverId,
+          toolName: context.toolName,
+        });
+      }
       resetExecution(context, () =>
         c.mcpClientManager.clearElicitationHandler(context.serverId),
       );
@@ -423,6 +519,9 @@ tools.post("/respond", async (c) => {
       });
     }
 
+    context.responseInProgress = false;
+    context.elicitationReturned = true;
+    publishFinishedExecution(context, broadcastElicitation);
     return c.json(
       {
         status: "elicitation_required",
@@ -435,16 +534,52 @@ tools.post("/respond", async (c) => {
       202,
     );
   } catch (error) {
+    context.responseInProgress = false;
     resetExecution(context, () =>
       c.mcpClientManager.clearElicitationHandler(context.serverId),
     );
+    const finalError = context.finalError;
+    const terminalExecutionFailure = finalError !== undefined;
+    if (finalError) {
+      context.resultDelivered = true;
+      if (context.ownerSession) {
+        storeCompletedExecutionResult(context.id, {
+          ownerSession: context.ownerSession,
+          response: finalError,
+          serverId: context.serverId,
+          toolName: context.toolName,
+        });
+      }
+    }
+    publishFinishedExecution(context, broadcastElicitation);
     stampErrorAuthChallenge(
       error,
       connectionEffectiveAuth(c.mcpClientManager, context.serverId),
     );
-    return jsonError(c, error, 500);
+    const response = jsonError(c, error, 500);
+    if (terminalExecutionFailure) {
+      response.headers.set("x-mcp-tools-terminal-failure", "true");
+    }
+    return response;
   }
 });
+
+tools.get("/execution/:executionId/elicitation/:requestId/status", (c) => {
+  const { executionId, requestId } = c.req.param();
+  const ownerSession = c.req.header("X-MCP-Tools-Session");
+  const context = activeExecutions.get(executionId);
+  const pending = pendingResponses.get(requestId);
+  return c.json({
+    pending:
+      Boolean(
+        ownerSession &&
+          context?.ownerSession === ownerSession &&
+          pending?.executionId === executionId,
+      ),
+  });
+});
+
+registerCompletedExecutionResultRoute(tools, activeExecutions);
 
 tools.post("/", async () => {
   return new Response(

@@ -17,6 +17,7 @@ export type {
   OAuthConformanceSuiteDefaults,
   OAuthConformanceSuiteFlow,
   OAuthConformanceSuiteResult,
+  OAuthInsufficientScopeProbe,
   OAuthVerificationConfig,
   StepResult,
   VerificationResult,

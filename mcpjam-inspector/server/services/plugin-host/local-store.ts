@@ -275,6 +275,22 @@ export class LocalPluginControlStore {
     return { token: candidate.childToken!, control: this.view(candidate) };
   }
 
+  private retire(row: ControlRow) {
+    Object.assign(row, {
+      closed: true,
+      snapshotJson: undefined,
+      activationToken: undefined,
+      contextToken: undefined,
+      contextJson: undefined,
+      contextVersion: undefined,
+      settingsVersion: undefined,
+      settingsJson: undefined,
+      childToken: undefined,
+      modelToken: undefined,
+      modelThreadHash: undefined,
+    });
+  }
+
   private live(row: ControlRow | undefined, identityHash: string) {
     if (!row) return undefined;
     if (row.identityHash !== identityHash) fail("INSTANCE_DENIED");
@@ -343,22 +359,7 @@ export class LocalPluginControlStore {
     }
     if (c.action === "close") {
       if (row) {
-        Object.assign(row, {
-          closed: true,
-          snapshotJson: undefined,
-          activationToken: undefined,
-          contextToken: undefined,
-          contextJson: undefined,
-          contextVersion: undefined,
-          settingsVersion: undefined,
-          settingsJson: undefined,
-          childToken: undefined,
-          modelToken: undefined,
-          modelThreadHash: undefined,
-        });
-        if (row.activationAnchorHash)
-          this.anchors.delete(row.activationAnchorHash);
-        row.activationAnchorHash = undefined;
+        this.retire(row);
       } else if (c.reserveUnknown) {
         this.controls.set(c.controlHash, {
           controlHash: c.controlHash,
@@ -485,7 +486,13 @@ export class LocalPluginControlStore {
       hash(c.modelThreadHash);
     }
     const activation = c.activation as
-      | { token: string; anchorHash: string; bindingHash: string; renewable: boolean }
+      | {
+          token: string;
+          anchorHash: string;
+          bindingHash: string;
+          renewable: boolean;
+          expectedControlHash?: string | null;
+        }
       | undefined;
     if (
       c.settings &&
@@ -495,7 +502,10 @@ export class LocalPluginControlStore {
         c.modelToken)
     )
       fail("INVALID_SETTINGS_CONTROL");
+    let detach: ControlRow | undefined;
+    let replacing = false;
     if (activation) {
+      if (row) this.live(row, c.identityHash);
       hash(activation.anchorHash);
       hash(activation.bindingHash);
       if (
@@ -508,14 +518,13 @@ export class LocalPluginControlStore {
       const original = originalHash
         ? this.controls.get(originalHash)
         : undefined;
-      if (original) {
-        if (original.identityHash !== c.identityHash) fail("INSTANCE_DENIED");
-        if (!original.closed && original.expiresAt > now) {
-          if (
-            original.activationBindingHash !== activation.bindingHash ||
-            original.activationRenewable !== activation.renewable
-          )
-            fail("ACTIVATION_BINDING_CHANGED");
+      const expected = activation.expectedControlHash;
+      if (typeof expected === "string") hash(expected);
+      if (original && original.identityHash !== c.identityHash) fail("INSTANCE_DENIED");
+      if (original && !original.closed && original.expiresAt > now) {
+        if (original.activationRenewable !== activation.renewable)
+          fail("ACTIVATION_BINDING_CHANGED");
+        if (original.activationBindingHash === activation.bindingHash) {
           // A Settings App opened before its row kept settings gains the
           // slot, when a fresh settings issue would accept its row.
           if (
@@ -530,11 +539,30 @@ export class LocalPluginControlStore {
             control: this.view(original),
           };
         }
-        if (!original.activationRenewable || !activation.renewable)
-          fail("INSTANCE_UNAVAILABLE");
-        this.anchors.delete(activation.anchorHash);
-        original.activationAnchorHash = undefined;
+        if (!original.activationRenewable || expected === undefined)
+          fail("ACTIVATION_BINDING_CHANGED");
+        const previous = JSON.parse(original.snapshotJson!);
+        const next = JSON.parse(c.snapshotJson);
+        const kind = next.instance?.activation?.selector?.kind;
+        const instanceId = previous.instance?.owner?.instanceId;
+        if (
+          previous.kind !== undefined ||
+          next.kind !== undefined ||
+          !["thread", "global", "settings"].includes(kind) ||
+          previous.instance?.activation?.selector?.kind !== kind ||
+          typeof instanceId !== "string"
+        )
+          fail("INVALID_INSTANCE_CONTROL");
+        if (original.controlHash !== expected)
+          return { conflict: { controlHash: original.controlHash, instanceId } };
+        replacing = true;
+      } else if (typeof expected === "string") {
+        fail("INSTANCE_UNAVAILABLE");
+      } else if (original && (!original.activationRenewable || !activation.renewable)) {
+        fail("INSTANCE_UNAVAILABLE");
       }
+      if (original && row) fail("INSTANCE_CONTROL_CHANGED");
+      detach = original;
     }
     if (row) {
       this.live(row, c.identityHash);
@@ -553,7 +581,8 @@ export class LocalPluginControlStore {
         [...this.controls.values()].some((other) => other.ownerHash === c.ownerHash)
       )
         fail("INSTANCE_CONTROL_CHANGED");
-      if (this.liveFor(c.identityHash, now) >= 512) fail("INSTANCE_LIMIT");
+      if (!replacing && this.liveFor(c.identityHash, now) >= 512)
+        fail("INSTANCE_LIMIT");
       const inserted: ControlRow = {
         controlHash: c.controlHash,
         identityHash: c.identityHash,
@@ -578,6 +607,13 @@ export class LocalPluginControlStore {
           : {}),
         ...(c.settings ? { settingsVersion: 0 } : {}),
       };
+      // All checks must pass before either map changes. A failed issue leaves
+      // the original activation reachable, including at the live-row limit.
+      if (detach) {
+        if (replacing) this.retire(detach);
+        detach.activationAnchorHash = undefined;
+        detach.activationToken = undefined;
+      }
       this.controls.set(c.controlHash, inserted);
       if (activation) this.anchors.set(activation.anchorHash, c.controlHash);
     }

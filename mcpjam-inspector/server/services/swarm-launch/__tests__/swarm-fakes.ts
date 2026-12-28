@@ -200,6 +200,10 @@ export function createSwarmFakes(options: SwarmFakeOptions = {}) {
       if (preview instanceof Error) throw preview;
       return preview;
     }),
+    estimateGoal: vi.fn(async (bearer, args) => {
+      engine.calls.push({ fn: "estimate", bearer, args });
+      return { lines: [] };
+    }),
     resolveLocalHarness: vi.fn(async () => ({ eligibleHarnessIds: [] })),
     launchGoal: vi.fn((deps, input) =>
       launcher.launch(input.journeyRefId, deps.bearerToken, { deps, input }),

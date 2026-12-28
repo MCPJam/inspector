@@ -32,10 +32,10 @@ import {
 } from "@mcpjam/design-system/table";
 import { ShareUsageThreadDetail } from "@/components/connection/share-usage/ShareUsageThreadDetail";
 import { modelLabelForSession } from "@/components/connection/share-usage/session-client-model";
-import { buildSwarmSessionPath } from "@/lib/app-navigation";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
+import { buildSwarmPath } from "@/lib/app-navigation";
 import { SWARM_QUERIES, type JourneySessionRow } from "@/lib/swarm-api";
 import { JourneyHostLogoMark } from "./journey-host-logo";
+import { SwarmFilters } from "./swarm-filters";
 import { lifecycleChip } from "./swarm-verdict-presentation";
 
 const conversationsQuery = makeFunctionReference<
@@ -128,22 +128,24 @@ export function SwarmPersonaConversations({
         >
           Conversations
         </h3>
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {filters.map(({ label, placeholder, value, set, options }) => (
-            <Select key={label} value={value} onValueChange={set}>
-              <SelectTrigger aria-label={label} className="h-8 w-auto min-w-0 max-w-44 shrink-0 gap-1.5 px-2.5 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="end">
-                <SelectItem value={all}>{placeholder}</SelectItem>
-                {options.map((option) => (
-                  <SelectItem key={option} value={`value:${option}`}>
-                    {option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ))}
+        <div className="ml-auto">
+          <SwarmFilters activeCount={filters.filter(({ value }) => value !== all).length}>
+            {filters.map(({ label, placeholder, value, set, options }) => (
+              <Select key={label} value={value} onValueChange={set}>
+                <SelectTrigger aria-label={label} className="w-full min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  <SelectItem value={all}>{placeholder}</SelectItem>
+                  {options.map((option) => (
+                    <SelectItem key={option} value={`value:${option}`}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ))}
+          </SwarmFilters>
         </div>
       </div>
       {visible.length ? (
@@ -242,15 +244,18 @@ export function SwarmPersonaConversations({
                 threadId={selected.row.id}
                 hideHeader
                 actionMenuContainer={actionMenuContainer}
-                sessionLink={
-                  selected.row.journeyRunId && selected.row.hostId
-                    ? `${getShareableAppOrigin()}${buildSwarmSessionPath({
-                        personaRefId,
-                        runId: selected.row.journeyRunId,
-                        hostId: selected.row.hostId,
-                        threadId: selected.row.id,
-                      })}`
-                    : undefined
+                shareTarget={
+                  selected.row.journeyRunId
+                    ? {
+                        projectId: selected.row.projectId,
+                        resourceType: "swarm session",
+                        resourceName: `${personaName} session`,
+                        path: buildSwarmPath(selected.row.journeyRunId, {
+                          tab: "sessions",
+                          session: selected.row.id,
+                        }),
+                      }
+                    : null
                 }
                 hideInternalScreenshotCalls
                 promote={

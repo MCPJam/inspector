@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { ProtocolError } from "@modelcontextprotocol/server";
+import type { MockAuthCaller } from "./auth/gate.js";
 import type {
   JsonObject,
   JsonValue,
@@ -96,6 +97,38 @@ export const fillInputs = <T extends JsonValue | undefined>(
   input: Obj
 ): T => fillScope(value, input, INPUT_PLACEHOLDERS);
 
+/** What a tool call's answer reads: `{{input.x}}`, and `{{auth.x}}` for a signed-in caller. */
+export interface AnswerRefs {
+  input: Obj;
+  auth?: Obj;
+}
+
+const AUTH_PLACEHOLDERS = placeholders("auth");
+
+/** The `{{auth.x}}` fields of a signed-in caller, or undefined without one. */
+export function authRefs(caller: MockAuthCaller | undefined): Obj | undefined {
+  if (!caller) return undefined;
+  const { subject, email, name } = caller;
+  return {
+    subject,
+    ...(email !== undefined && { email }),
+    ...(name !== undefined && { name }),
+  };
+}
+
+/**
+ * Fills `{{auth.x}}`, then `{{input.x}}`. Without a caller, `{{auth.x}}` is
+ * left as written, like any placeholder the scope does not hold.
+ */
+export const fillRefs = <T extends JsonValue | undefined>(
+  value: T,
+  refs: AnswerRefs
+): T =>
+  fillInputs(
+    refs.auth ? fillScope(value, refs.auth, AUTH_PLACEHOLDERS) : value,
+    refs.input
+  );
+
 /** `{{steps.<id>.x}}`: what the client replied to a step's question. */
 export const fillSteps = <T extends JsonValue | undefined>(
   value: T,
@@ -121,17 +154,19 @@ export function chooseCase(
 
 /**
  * What a chosen case answers once its steps are done: `{{input.x}}` is filled
- * from the call, and `{{steps.<id>.x}}` from `replies` (what the client said
- * to each question by step id). A case that holds a protocol error throws it,
- * as a real server would.
+ * from the call, `{{auth.x}}` from the signed-in caller's `auth` fields, and
+ * `{{steps.<id>.x}}` from `replies` (what the client said to each question by
+ * step id). A case that holds a protocol error throws it, as a real server
+ * would.
  */
 export function finishCase(
   chosen: MockSavedCase,
   input: Obj,
-  replies: Obj = {}
+  replies: Obj = {},
+  auth?: Obj
 ): CallToolResult {
   const fill = <T extends JsonValue | undefined>(value: T): T =>
-    fillSteps(fillInputs(value, input), replies);
+    fillSteps(fillRefs(value, { input, auth }), replies);
   if (chosen.error) {
     const { code, message, data } = chosen.error;
     throw new ProtocolError(

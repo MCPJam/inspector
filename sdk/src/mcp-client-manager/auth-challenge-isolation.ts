@@ -4,14 +4,16 @@ import {
   isUnauthorized401,
 } from "./errors.js";
 import type { AuthChallengeRecorder } from "./http-error-fetch.js";
+const queues = new WeakMap<object, Map<string, Promise<void>>>();
+
 /**
  * The transport's auth-provider error drops its JSON-RPC id. Serialize calls
  * on that transport so reset cannot close a sibling call in flight.
  * Different servers remain concurrent.
  */
-const queues = new WeakMap<object, Map<string, Promise<void>>>();
+export const isolateAuthChallenge = serializeByServer;
 
-export async function isolateAuthChallenge<T>(
+export async function serializeByServer<T>(
   manager: object,
   key: string,
   operation: () => Promise<T>,

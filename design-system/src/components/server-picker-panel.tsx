@@ -26,12 +26,19 @@ export type ServerPickerServerRow = {
   status: { label: string; indicatorClassName: string };
   /** Absent means "nothing to do here" — the panel owns no status rules. */
   onConnect?: () => void;
+  /** Greys out this row alone, as `busy` does the whole panel. */
+  disabled?: boolean;
 };
 
 export type ServerPickerGroupRow = {
   id: string;
   name: string;
   serverNames: string[];
+  /**
+   * Set when this group cannot be selected (for example, a server in the group
+   * was deleted). The row is greyed out, refuses clicks, and shows this reason.
+   */
+  disabledReason?: string;
   /**
    * Set when the backend would refuse the delete. The control is greyed out
    * and this shows on hover. Copy, not a flag: the reason is a product rule.
@@ -197,7 +204,7 @@ export function ServerPickerServerList({
             <button
               type="button"
               onClick={() => onSelectServer(server.id)}
-              disabled={busy}
+              disabled={busy || server.disabled}
               aria-current={selected ? "true" : undefined}
               className={cn(ROW, "min-w-0 flex-1 text-sm disabled:opacity-50")}
             >
@@ -224,7 +231,7 @@ export function ServerPickerServerList({
                 // `busy` freezes every other control in the panel, and this
                 // was the one that stayed live: a handshake could be started
                 // from a popover that was refusing all of its own actions.
-                disabled={busy}
+                disabled={busy || server.disabled}
                 className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline"
               >
                 Connect
@@ -463,30 +470,68 @@ export function ServerPickerPanel({
                 chipRoomPx,
               );
               const hidden = rest.length;
-              return (
-                <div key={group.id} className={ROW_WRAP}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectGroup(group.id)}
-                    disabled={busy}
-                    aria-current={selected ? "true" : undefined}
-                    className={cn(
-                      ROW,
-                      "min-w-0 flex-1 flex-col !items-start gap-1 disabled:opacity-50",
-                    )}
-                  >
-                    <span className="truncate text-sm">{group.name}</span>
-                    <span className="flex flex-wrap items-center gap-1">
-                      {shown.map((name, i) => (
-                        <Badge key={`${group.id}-${i}`} className={CHIP}>
-                          {name}
-                        </Badge>
-                      ))}
-                      {hidden > 0 ? (
-                        <Badge className={CHIP}>{`+${hidden}`}</Badge>
-                      ) : null}
+              const rowBody = (
+                <>
+                  <span className="truncate text-sm">{group.name}</span>
+                  <span className="flex flex-wrap items-center gap-1">
+                    {shown.map((name, i) => (
+                      <Badge key={`${group.id}-${i}`} className={CHIP}>
+                        {name}
+                      </Badge>
+                    ))}
+                    {hidden > 0 ? (
+                      <Badge className={CHIP}>{`+${hidden}`}</Badge>
+                    ) : null}
+                  </span>
+                  {group.disabledReason ? (
+                    <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                      {group.disabledReason}
                     </span>
-                  </button>
+                  ) : null}
+                </>
+              );
+              return (
+                <div
+                  key={group.id}
+                  className={cn(
+                    "group flex items-center gap-1 rounded pr-1",
+                    !group.disabledReason && "hover:bg-accent",
+                  )}
+                >
+                  {group.disabledReason ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          aria-disabled="true"
+                          aria-current={selected ? "true" : undefined}
+                          className={cn(
+                            ROW,
+                            "min-w-0 flex-1 cursor-not-allowed flex-col !items-start gap-1 opacity-55",
+                          )}
+                        >
+                          {rowBody}
+                        </div>
+                      </TooltipTrigger>
+                      <TooltipContent variant="muted">
+                        {group.disabledReason}
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onSelectGroup(group.id)}
+                      disabled={busy}
+                      aria-current={selected ? "true" : undefined}
+                      className={cn(
+                        ROW,
+                        "min-w-0 flex-1 flex-col !items-start gap-1 disabled:opacity-50",
+                      )}
+                    >
+                      {rowBody}
+                    </button>
+                  )}
                   {selected ? <SelectionDot /> : null}
                   {onDeleteGroup && (canDeleteSelected || !selected) ? (
                     group.deleteDisabledReason ? (

@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router/dom";
 import { describe, expect, it, vi } from "vitest";
 import { AnnouncementQueueProvider, useAnnouncementSlot } from "@/components/announcement-slot";
 import { CaniuseComparePage } from "../CaniuseComparePage";
+import * as comparisonCard from "../caniuse-comparison-card";
 
 const { captureSnapshot } = vi.hoisted(() => ({ captureSnapshot: vi.fn() }));
 vi.mock("@/lib/webmcp/use-surface-agent-bridge", () => ({
@@ -19,6 +20,37 @@ vi.mock("@/lib/host-compat/use-host-catalog", async () => {
 });
 
 describe("CaniuseComparePage", () => {
+  it("redraws the open comparison artwork when the system theme changes", async () => {
+    const media = Object.assign(new EventTarget(), { matches: false });
+    const matchMedia = window.matchMedia;
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(prefers-color-scheme: dark)" ? media : matchMedia(query),
+    );
+    const draw = vi.spyOn(comparisonCard, "drawCaniuseComparisonCard").mockResolvedValue(undefined);
+    try {
+      render(
+        <MemoryRouter initialEntries={["/compare?q=Events"]}>
+          <CaniuseComparePage />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Share comparison" }));
+      const card = screen.getByRole("img", { name: /Compare MCP client capability support/ });
+      const download = screen.getByRole("button", { name: "Download image" });
+      await vi.waitFor(() => expect(download).toBeEnabled());
+      expect(card).toHaveClass("light", "caniuse-artwork");
+      expect(draw.mock.lastCall?.[5]).toBe("light");
+
+      media.matches = true;
+      act(() => { media.dispatchEvent(new Event("change")); });
+      await vi.waitFor(() => expect(download).toBeEnabled());
+      expect(card).toHaveClass("dark", "caniuse-artwork");
+      expect(draw.mock.lastCall?.[5]).toBe("dark");
+    } finally {
+      draw.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("plays the intro only on the initial Compare load", () => {
     vi.useFakeTimers();
     try {
@@ -50,7 +82,9 @@ describe("CaniuseComparePage", () => {
       rerender(<TestPage announcement={false} />);
       expect(screen.getByText("elicitation", { exact: true, selector: ".caniuse-prompt span" })).toBeVisible();
       expect(matrixSearch()).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Skip intro" })).toBeNull();
+      const skip = screen.getByRole("button", { name: "Skip intro" });
+      act(() => skip.focus());
+      expect(skip).toHaveFocus();
       act(() => vi.advanceTimersByTime(1400));
       expect(screen.getByText("MCP Apps", { exact: true, selector: ".caniuse-prompt span" })).toBeVisible();
       fireEvent.focus(matrixSearch());
@@ -62,6 +96,23 @@ describe("CaniuseComparePage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(["ArrowRight", "Escape", "click"])("skips the intro with %s", async (action) => {
+    vi.resetModules();
+    const { CaniuseComparePage: FreshPage } = await import("../CaniuseComparePage");
+    render(
+      <MemoryRouter initialEntries={["/compare"]}>
+        <FreshPage />
+      </MemoryRouter>,
+    );
+    const skip = screen.getByRole("button", { name: "Skip intro" });
+    expect(fireEvent.keyDown(window, { key: "ArrowRight", altKey: true })).toBe(true);
+    expect(skip).toBeVisible();
+    if (action === "click") fireEvent.click(skip);
+    else expect(fireEvent.keyDown(window, { key: action })).toBe(false);
+    expect(skip).not.toBeInTheDocument();
+    expect(fireEvent.keyDown(window, { key: "ArrowRight" })).toBe(true);
   });
 
   it("fades the intro out after its last prompt", async () => {
@@ -90,45 +141,31 @@ describe("CaniuseComparePage", () => {
     }
   });
 
-  it("qualifies the Events score with the probed-client denominator", () => {
+  it("lists one Skills over MCP and one Events row, none of them advertised", () => {
     render(
-      <MemoryRouter initialEntries={["/compare?capability=event-delivery"]}>
+      <MemoryRouter initialEntries={["/compare"]}>
         <CaniuseComparePage />
       </MemoryRouter>,
     );
-    const score = screen.getByRole("link", { name: /^\d+%, \d+ of \d+ probed clients/ });
-    const adoptionHeader = screen.getByRole("columnheader", {
-      name: "Client adoption",
-    });
-    expect(screen.getAllByRole("columnheader")[1]).toBe(adoptionHeader);
-    expect(score.closest("tr")?.children[1]).toContainElement(score);
-    expect(score).toHaveTextContent(/\d+\/\d+/);
-    expect(score).toHaveTextContent(/\d+ with no published result/);
-    expect(score).toHaveAttribute("href", "/capabilities/event-delivery");
-    const modes = screen.getByRole("group", { name: "Adoption by mode" });
-    expect(score.closest("td")).toContainElement(modes);
-    expect(within(modes).getAllByRole("link").map((link) => link.getAttribute("href")))
-      .toEqual(["poll", "push", "webhook"].map((slice) => `/capabilities/event-delivery?slice=${slice}`));
-    expect(score).toHaveAttribute(
-      "title",
-      expect.stringMatching(
-        /probed clients have confirmed support for at least one delivery mode/,
-      ),
-    );
+    const matrix = within(screen.getByTestId("compare-matrix"));
+    expect(matrix.getAllByText("Skills over MCP", { exact: true })).toHaveLength(1);
+    expect(matrix.getAllByText("Events", { exact: true })).toHaveLength(1);
+    expect(matrix.queryByText(/advertised/i)).not.toBeInTheDocument();
+    expect(matrix.queryByText("Event delivery")).not.toBeInTheDocument();
   });
 
-  it("stacks the selected clients and preserves Events adoption links on mobile", () => {
+  it("stacks the selected clients and preserves adoption links on mobile", () => {
     const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(320);
     try {
       render(
-        <MemoryRouter initialEntries={["/compare?capability=event-delivery"]}>
+        <MemoryRouter initialEntries={["/compare?capability=sampling"]}>
           <CaniuseComparePage />
         </MemoryRouter>,
       );
       const matrix = within(screen.getByTestId("compare-matrix"));
-      const events = within(matrix.getByRole("article", { name: "MCP Events" }));
+      const sampling = within(matrix.getByRole("article", { name: "Sampling" }));
       expect(matrix.queryByRole("table")).not.toBeInTheDocument();
-      const rows = events.getAllByRole("listitem");
+      const rows = sampling.getAllByRole("listitem");
       expect(rows).toHaveLength(3);
       for (const [index, client] of ["Claude", "ChatGPT", "Cursor"].entries()) {
         expect(rows[index]).toHaveTextContent(client);
@@ -142,11 +179,8 @@ describe("CaniuseComparePage", () => {
           /^\d{4}-\d{2}-\d{2}$/,
         );
       }
-      expect(events.getByRole("link", { name: /^\d+%, \d+ of \d+ probed clients/ }))
-        .toHaveAttribute("href", "/capabilities/event-delivery");
-      const modes = within(events.getByRole("group", { name: "Adoption by mode" }));
-      expect(modes.getByRole("link", { name: /^webhook:/i }))
-        .toHaveAttribute("href", "/capabilities/event-delivery?slice=webhook");
+      expect(sampling.getByRole("link", { name: /^\d+%, \d+ of \d+ probed clients/ }))
+        .toHaveAttribute("href", "/capabilities/sampling");
     } finally {
       width.mockRestore();
     }
@@ -305,6 +339,21 @@ describe("CaniuseComparePage", () => {
     expect(
       screen.getByRole("button", { name: "Add client" }),
     ).toBeInTheDocument();
+  });
+
+  it("distinguishes nested, direct and unknown frames in the matrix", () => {
+    const url = "/compare?hosts=preset:goose,preset:codex,preset:mistral&q=Double%20iframed";
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <CaniuseComparePage />
+      </MemoryRouter>,
+    );
+    const row = within(screen.getByRole("row", { name: /^Double iframed/ }));
+    const [, goose, codex, mistral] = row.getAllByRole("cell");
+    expect(goose).toHaveTextContent(/^Yes$/);
+    expect(codex).toHaveTextContent(/^No$/);
+    expect(mistral).toHaveTextContent("No result—");
+    expect(row.getByText("16 Yes · 3 No")).toHaveAttribute("href", "/capabilities/double-iframed");
   });
 
   it("includes the displayed protocol date in the comparison snapshot", () => {

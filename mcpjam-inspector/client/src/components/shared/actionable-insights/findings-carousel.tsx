@@ -244,7 +244,8 @@ export function FindingsAllSheet({
                       <span
                         aria-hidden="true"
                         className={`size-1.5 shrink-0 rounded-full ${
-                          finding.severity === "high"
+                          finding.severity === "high" ||
+                          finding.severity === "critical"
                             ? "bg-destructive"
                             : finding.severity === "medium"
                             ? "bg-warning"

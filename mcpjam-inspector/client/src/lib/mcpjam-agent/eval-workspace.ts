@@ -407,7 +407,13 @@ export function startEvalGeneration(
     throw new Error(
       "Generation is already running. Read context for progress; do not start another job.",
     );
-  updateGeneration(key, (s) => ({ ...s, status: "running", error: undefined }));
+  updateGeneration(key, (s) => ({
+    ...s,
+    authoringJobId: undefined,
+    authoringSource: undefined,
+    status: "running",
+    error: undefined,
+  }));
   void authoringRequest({
     operation: "start",
     input: {

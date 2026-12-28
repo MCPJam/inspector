@@ -1,3 +1,4 @@
+import { patchClaudeReadiness } from "./claude-readiness.js";
 /**
  * Claude Code bootstrap shared by runtime dispatch, pack builds and conformance.
  * Keep this module independent of the application registry: pack CI does not
@@ -552,7 +553,7 @@ export function patchClaudeCodeHarnessBootstrap(
               ? {
                   ...file,
                   content: enforceStrictMcpConfig(
-                    patchClaudeCodeElicitation(patchClaudeCodeBridgeContent(file.content)),
+                    patchClaudeReadiness(patchClaudeCodeElicitation(patchClaudeCodeBridgeContent(file.content))),
                   ),
                 }
               : file.path.endsWith("/pnpm-lock.yaml")

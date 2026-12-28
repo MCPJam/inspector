@@ -107,9 +107,12 @@ test("review guidance and the PR template link to the Storybook surface section"
   assert.match(checkSurfaceGuide(storybook, reviewer, "")[0], /pull_request_template\.md/);
   assert.match(checkSurfaceGuide(storybook, "", template)[0], /error-message-review\/SKILL\.md/);
   assert.match(checkSurfaceGuide("", reviewer, template)[0], /must define the Pick the surface section/);
-  const hiddenLink = template.replace(/\[Storybook's error surface guide\]\([^)]*\)/, "<!-- $& -->");
+  const storybookLink = /\[Storybook's error surface guide\]\([^)]*\)/;
+  const hiddenLink = template.replace(storybookLink, "<!-- $& -->");
   assert.match(checkSurfaceGuide(storybook, reviewer, hiddenLink)[0], /pull_request_template\.md/);
-  const interruptedLink = template.replace("](https://github.com/", "](<!-- comment -->https://github.com/");
+  const interruptedLink = template.replace(storybookLink, (link) =>
+    link.replace("](", "](<!-- comment -->"),
+  );
   assert.match(checkSurfaceGuide(storybook, reviewer, interruptedLink)[0], /pull_request_template\.md/);
   const gluedHeading = "prefix<!-- note -->## Pick the surface\n";
   assert.match(checkSurfaceGuide(gluedHeading, reviewer, template)[0], /must define the Pick the surface section/);

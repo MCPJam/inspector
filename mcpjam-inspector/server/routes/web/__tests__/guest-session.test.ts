@@ -8,6 +8,8 @@ import {
   vi,
 } from "vitest";
 import { Hono } from "hono";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { stagingBuild } from "../../../utils/staging-guest.js";
 import guestSession from "../guest-session.js";
 import { resetGuestAuthorityForTests } from "../../../utils/guest-authority.js";
 
@@ -132,6 +134,117 @@ describe("POST /guest-session", () => {
       const parts = data.token.split(".");
       expect(parts.length).toBe(3);
     });
+  });
+
+  it("isolates only signed staging setups and keeps IP accounting", async () => {
+    const url = "https://staging.mcpjam.com";
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const sha = "a".repeat(40);
+    const proof = (id: string, timestamp = Date.now(), build = sha) => {
+      const payload = `${id}:1:${timestamp}`;
+      return (
+        payload +
+        ":" +
+        sign(
+          null,
+          Buffer.from(`staging-guest:${build}:${payload}`),
+          privateKey,
+        ).toString("base64url")
+      );
+    };
+    const post = (value?: string) =>
+      app.request(url + "/guest-session", {
+        method: "POST",
+        headers: {
+          "x-real-ip": "192.0.2.53",
+          "x-mcpjam-staging-attempt": "forged",
+          ...(value ? { "x-mcpjam-staging-proof": value } : {}),
+        },
+      });
+    onTestFinished(() => {
+      Object.assign(stagingBuild, { sha: "", verifier: "" });
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv("VITE_ENVIRONMENT", "staging");
+    vi.stubEnv("MCPJAM_INSPECTOR_PUBLIC_URL", url);
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-inspector-service");
+    vi.stubEnv("GUEST_SESSION_HASH_PEPPER", "test-pepper-for-staging");
+    expect((await post(proof("1"))).status).toBe(403);
+    stagingBuild.sha = sha;
+    stagingBuild.verifier = publicKey
+      .export({ type: "spki", format: "der" })
+      .toString("base64");
+    for (const env of ["production", "preview", "development"]) {
+      vi.stubEnv("VITE_ENVIRONMENT", env);
+      expect((await post(proof("1"))).status).toBe(403);
+    }
+    vi.stubEnv("VITE_ENVIRONMENT", "staging");
+    for (const invalid of [
+      "forged",
+      proof("1").replace(/^1/, "9"),
+      proof("1", Date.now() - 130000),
+      proof("1", Date.now(), "old"),
+    ]) {
+      expect((await post(invalid)).status).toBe(403);
+    }
+    expect(global.fetch).not.toHaveBeenCalled();
+    const upstream = vi.mocked(global.fetch);
+    for (let i = 0; i < 10; i++) expect((await post()).status).toBe(200);
+    expect((await post()).status).toBe(429);
+    const normal = new Headers(upstream.mock.calls[0][1]?.headers);
+    expect(normal.has("x-mcpjam-staging-attempt")).toBe(false);
+    expect(normal.has("x-mcpjam-guest-ip-hash")).toBe(true);
+    expect((await post(proof("9"))).status).toBe(503);
+    upstream.mockImplementation(async (_, init) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.has("x-mcpjam-staging-proof")).toBe(false);
+      expect(headers.get("x-mcpjam-guest-ip-hash")).toBe(
+        normal.get("x-mcpjam-guest-ip-hash"),
+      );
+      return Response.json(
+        { token: "test", expiresAt: Date.now() + 60000 },
+        {
+          headers: {
+            "x-mcpjam-staging-attempt":
+              headers.get("x-mcpjam-staging-attempt") ?? "",
+            "Set-Cookie": SAMPLE_COOKIE,
+          },
+        },
+      );
+    });
+    const responses = await Promise.all(
+      ["10", "11"].map((id) => post(proof(id))),
+    );
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    expect(
+      responses.map((r) => r.headers.get("x-mcpjam-staging-attempt")),
+    ).toEqual(["10:1", "11:1"]);
+    expect(responses[0].headers.get("set-cookie")).toContain(
+      "cookie-set-by-convex",
+    );
+
+    vi.stubEnv("GUEST_SESSION_HASH_PEPPER", "");
+    vi.stubEnv("MCPJAM_EDGE_SECRET", "");
+    vi.stubEnv("MCPJAM_EDGE_SECRET_PREVIOUS", "");
+    upstream.mockImplementation(async (_, init) => {
+      const headers = new Headers(init?.headers);
+      const attempt = headers.get("x-mcpjam-staging-attempt");
+      if (
+        !attempt ||
+        headers.get("x-inspector-service-token") !== "test-inspector-service"
+      )
+        return new Response(null, { status: 403 });
+      return Response.json(
+        { token: "test", expiresAt: Date.now() + 60000 },
+        { headers: { "x-mcpjam-staging-attempt": attempt } },
+      );
+    });
+    expect((await post(proof("12"))).status).toBe(200);
+    const withoutIp = new Headers(upstream.mock.lastCall?.[1]?.headers);
+    expect(withoutIp.has("x-mcpjam-guest-ip-hash")).toBe(false);
+    expect(upstream.mock.lastCall?.[1]?.redirect).toBe("error");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "");
+    expect((await post(proof("13"))).status).toBe(503);
   });
 
   it("returns 429 with Retry-After and RATE_LIMITED when the upstream refuses creation (per-IP cap)", async () => {
@@ -389,32 +502,39 @@ describe("POST /guest-session", () => {
 
   // The browser treats a revoke as final and drops the guest's promotion
   // marker; a 403 that says nothing about the guest must not look like one.
-  it("answers a 403 that is not a revoke as a 503", async () => {
-    global.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ error: "Forbidden" }), {
-        status: 403,
-        headers: { "Content-Type": "application/json" },
-      }),
-    ) as typeof fetch;
+  it.each(["lookup_only", "lookup_or_create"])(
+    "keeps an unknown 403 retryable for %s",
+    async (mode) => {
+      global.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ) as typeof fetch;
 
-    const res = await app.request(`${HOSTED}/guest-session`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-forwarded-for": "10.0.98.2",
-      },
-      body: JSON.stringify({ mode: "lookup_only" }),
-    });
-    expect(res.status).toBe(503);
-    expect(res.headers.get("x-mcpjam-guest-refusal")).toBeNull();
-    const body = (await res.json()) as { details?: Record<string, unknown> };
-    expect(body.details).toMatchObject({
-      reason: "upstream_status",
-      upstreamStatus: 403,
-    });
-  });
+      const res = await app.request(`${HOSTED}/guest-session`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "10.0.98.2",
+        },
+        body: JSON.stringify({ mode }),
+      });
+      expect(res.status).toBe(503);
+      expect(res.headers.get("x-mcpjam-guest-refusal")).toBeNull();
+      const body = (await res.json()) as { details?: Record<string, unknown> };
+      expect(body.details).toMatchObject({
+        reason: "upstream_status",
+        upstreamStatus: 403,
+      });
+    },
+  );
 
   it.each([
+    [
+      "a deployment with guest access off",
+      { error: "Guest access is off. Sign in to continue." },
+    ],
     [
       "the backend's non-production lockdown",
       { error: "Guest access is disabled in non-production environments" },
@@ -435,6 +555,8 @@ describe("POST /guest-session", () => {
 
       const res = await app.request(`${HOSTED}/guest-session`, {
         method: "POST",
+        headers: { "x-forwarded-for": "10.0.98.3" },
+        body: JSON.stringify({ mode: "lookup_or_create" }),
       });
       expect(res.status).toBe(403);
       const data = await res.json();

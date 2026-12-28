@@ -4,7 +4,10 @@ import type { TestStep } from "@/shared/steps";
 import type { EvalIteration } from "@/components/evals/types";
 import type { SelectedTrial } from "../case-workspace/selected-trial";
 import { authoredForTrial } from "../case-scorecard/trial-authored";
-import type { CaseScorecardInput } from "../case-scorecard/case-scorecard-model";
+import {
+  buildCaseScorecard,
+  type CaseScorecardInput,
+} from "../case-scorecard/case-scorecard-model";
 
 const prompt = (id: string, text: string): TestStep =>
   ({ id, kind: "prompt", prompt: text }) as TestStep;
@@ -42,6 +45,23 @@ function persisted(
 }
 
 describe("authoredForTrial", () => {
+  it("counts a frozen required grade without a suite role", () => {
+    const trial = persisted({
+      expectedOutput: draft.expectedOutput,
+      acceptancePolicy: {
+        goalCompletion: { role: "required" },
+        toolExecution: { role: "advisory" },
+      },
+    });
+    const { authored } = authoredForTrial({
+      trial,
+      draft,
+      run: null,
+      forceSnapshot: true,
+    });
+    expect(buildCaseScorecard(authored).judge.role).toBe("required");
+  });
+
   it("uses the draft when the trial still matches it, so both panes agree", () => {
     const trial = persisted({
       steps: draft.steps,
@@ -51,6 +71,31 @@ describe("authoredForTrial", () => {
     const result = authoredForTrial({ trial, draft, run: null });
     expect(result.basis).toBe("draft");
     expect(result.authored).toBe(draft);
+  });
+
+  // How the backend stores them: every option filled in, fields in name order.
+  const stored = {
+    argumentMatching: "partial" as const,
+    maxExtraToolCalls: 0,
+    toolCallOrder: "ignore" as const,
+  };
+
+  it("an unedited case matches its trial when the suite sets the match options", () => {
+    const trial = persisted({
+      steps: draft.steps,
+      predicates: [noToolErrors, finalNonEmpty],
+      matchOptions: stored,
+      expectedOutput: "states the email",
+    });
+    const underSuite = (maxExtraToolCalls: number) =>
+      authoredForTrial({
+        trial,
+        draft: { ...draft, suiteDefaultMatchOptions: { maxExtraToolCalls } },
+        run: null,
+      }).basis;
+    expect(underSuite(0)).toBe("draft");
+    // The suite allows one more call now than when the trial was graded.
+    expect(underSuite(1)).toBe("snapshot");
   });
 
   it("falls back to what the trial actually graded once the case has been edited", () => {

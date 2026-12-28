@@ -13,5 +13,10 @@
     "opencode-linux-arm64": "1.18.34",
     "opencode-linux-x64": "1.18.34",
     "opencode-windows-x64": "1.18.34"
+  },
+  "pnpm": {
+    "overrides": {
+      "cross-spawn": "^7.1.0"
+    }
   }
 }

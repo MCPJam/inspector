@@ -5,6 +5,7 @@ import { Switch } from "@mcpjam/design-system/switch";
 import { HostCompatContent } from "@/components/compat/HostCompatContent";
 import { ServerSettingsPanel } from "../host-workspace/ServerSettingsPanel";
 import { ConnectionAccountsSection } from "./ConnectionAccountsSection";
+import { PendingSignInNotice } from "./PendingSignInNotice";
 import { EditServerFormContent } from "./EditServerFormContent";
 import { ServerAuthSummary } from "./ServerAuthSummary";
 import { ServerHistoryContent } from "./ServerHistoryContent";
@@ -130,10 +131,11 @@ export function ServerConfigTabBody({
  * server with no edits. Submits the enclosing form when saving.
  */
 export function ServerConfigSaveButton({ controller }: ControllerProps) {
-  const { form, connection } = controller;
+  const { form, connection, server } = controller;
   const hintId = useId();
   return (
     <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+      <PendingSignInNotice serverName={server.name} />
       {form.saveHint && (
         <p
           ref={form.saveHintRef}
@@ -155,7 +157,7 @@ export function ServerConfigSaveButton({ controller }: ControllerProps) {
           form.offersReconnect
             ? () =>
                 void connection.connect({
-                  allowInteractiveOAuthFlow: false,
+                  allowInteractiveOAuthFlow: true,
                 })
             : undefined
         }
@@ -205,18 +207,11 @@ export function ServerSettingsTabBody({ controller }: ControllerProps) {
       serverId={hostedServerId}
       serverName={server.name}
       launchProfile={settings.launchProfile}
-      launchObservation={settings.launch}
     />
   );
 }
 
-export function ServerOverviewTabBody({
-  controller,
-  evaluatedCapabilities,
-}: ControllerProps & {
-  /** The server canvas's capability names; the modal leaves this unset. */
-  evaluatedCapabilities?: readonly string[];
-}) {
+export function ServerOverviewTabBody({ controller }: ControllerProps) {
   const { server, connection, projectId, hostedServerId } = controller;
   return !connection.isConnected &&
     !server.lastError &&
@@ -230,7 +225,6 @@ export function ServerOverviewTabBody({
       server={server}
       projectId={projectId}
       hostedServerId={hostedServerId}
-      evaluatedCapabilities={evaluatedCapabilities}
     />
   );
 }
@@ -252,7 +246,9 @@ export function ServerAuthTabBody({ controller }: ControllerProps) {
         enabled={isUserReady && server.useOAuth === true}
         onAuthenticate={auth.authenticate}
         onSwitch={auth.switchAccount}
+        signInPending={auth.signInPending}
       />
+      <PendingSignInNotice serverName={server.name} />
       <ServerInfoContent
         sections="auth"
         server={server}

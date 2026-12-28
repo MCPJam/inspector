@@ -36,6 +36,15 @@ export type PlatformMockSaved = {
   contentHash: string;
   created: boolean;
   loosened: PlatformMockLoosened[];
+  /**
+   * What the save accepted but you may not expect: `auth_kept` (a whole
+   * definition left out `auth`, so the stored sign-in was kept; send
+   * `"auth": null` to remove it) and `unchecked` (a name that could not be
+   * checked against the real server's saved listing). A create that copies
+   * the real server's sign-in adds `auth_not_copied` (nothing was copied, and
+   * why) and `auth_rule_not_copied` (one tool rule left out).
+   */
+  warnings?: { code: string; path: string; message: string }[];
 };
 
 /**
@@ -194,6 +203,29 @@ export type PlatformMockRefresh = PlatformMockReadBase & {
   }[];
   brokenOverrides: PlatformMockBinding[];
   brokenTotal: number;
+  /**
+   * For a mock whose sign-in was copied from the real server: how that sign-in
+   * differs now. Applying updates each copied value nobody edited (`edited:
+   * false`), keeps each edited one, and saves the lists anonymous callers see.
+   */
+  signIn?: {
+    /** False when the real server's sign-in could not be read; applying changes no sign-in setting. */
+    read: boolean;
+    /** False when the real server no longer asks for sign-in; applying keeps `auth` as saved. */
+    realServerAsks: boolean;
+    /** Each copied setting (`ask`, `scopes`, `tools.<name>`, ...) the real server now answers differently. */
+    changes: { path: string; saved: unknown; real: unknown; edited: boolean }[];
+    /** `saved`: applying saves the lists read now; `cleared`: the real server asks on connect, so they are removed. */
+    anonymousLists: "saved" | "cleared" | "unchanged";
+    /** Set when applying changes how the mock asks for sign-in, which a climb on the mock refuses. */
+    warning?: string;
+    /**
+     * Set when the sign-in changes do not fit this definition (an edit it keeps
+     * conflicts with a value it updates, or a rule names a tool that is now
+     * public); applying then saves the listing and keeps `auth` as saved.
+     */
+    notApplied?: string;
+  };
   /** Set when `apply` saved the new listing as a new version. */
   saved?: PlatformMockSaved;
 };
@@ -227,3 +259,53 @@ export type PlatformMockRun = {
 };
 
 export type PlatformMockRunClosed = { runId: string; projectId: string; closed: true };
+
+/** A sign-in to a mock had its access token expired; the sign-in and its refresh token go on. */
+export type PlatformMockSignInExpired = {
+  projectId: string;
+  mockId: string;
+  signInId: string;
+  expired: true;
+};
+
+/** One sign-in to a mock: who signed in, as which identity, from which client. */
+export type PlatformMockSignIn = {
+  id: string;
+  /** The caller's own sign-in. */
+  mine: boolean;
+  /** The sign-in MCPJam's hosted runs, Playground and hosted clients use. */
+  runSignIn: boolean;
+  /** The MCPJam member who signed in. */
+  person: { name: string };
+  /** The identity they chose on the consent page: a test identity or the Test user. */
+  identity: { name?: string; email?: string; subject: string };
+  /** The real-server account live calls use; absent when the mock makes none. */
+  realAccount?: { name: string; state: "ok" | "needs-reconnect" | "removed" };
+  client: { id: string; name?: string };
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt?: number;
+  /** The last time MCPJam refused this sign-in: the OAuth error, and the fault that caused it, if any. */
+  lastRefusal?: { at: number; error: string; fault?: string };
+  /** Set once the sign-in ended; ended sign-ins stay listed for 30 days. */
+  endedAt?: number;
+  endedReason?: string;
+};
+
+/** A mock's sign-ins the caller can see: their own, or everyone's for an editor of the mock. */
+export type PlatformMockSignIns = {
+  projectId: string;
+  mockId: string;
+  /** The caller can end and expire other people's sign-ins. */
+  canEndOthers: boolean;
+  /** Newest first, the caller's run sign-in first among their own. */
+  signIns: PlatformMockSignIn[];
+};
+
+/** A sign-in to a mock was ended; its client has to sign in again. Ending one already ended answers the same. */
+export type PlatformMockSignInEnded = {
+  projectId: string;
+  mockId: string;
+  signInId: string;
+  ended: true;
+};

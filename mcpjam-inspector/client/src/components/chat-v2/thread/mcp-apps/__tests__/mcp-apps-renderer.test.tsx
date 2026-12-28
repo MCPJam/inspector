@@ -1,12 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  render,
+  render as renderBare,
   act,
   screen,
   fireEvent,
   cleanup,
 } from "@testing-library/react";
 import React from "react";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+
+// The renderer's host sends its requests through the Inspector's services.
+const render = (ui: React.ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 import {
   CHATGPT_HOST_STYLE,
   CLAUDE_HOST_STYLE,
@@ -136,7 +141,7 @@ const mockPlaygroundStoreState = {
 };
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), dismiss: vi.fn() } }));
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
 
 // ── Module mocks ───────────────────────────────────────────────────────────
 vi.mock(
@@ -318,7 +323,7 @@ const OPENAI_RULES: DisplayBehavior = {
 import type { ThreadAppHandle } from "@/components/host-workspace/thread-app-api";
 import { useWidgetDebugStore } from "@/stores/widget-debug-store";
 import { toast } from "sonner";
-import { captureSentryMessage } from "@/lib/sentry";
+import { captureSentryMessage } from "@/lib/sentry-message";
 import {
   registerArtifactUrls,
   resetArtifactUrlsForTests,
@@ -1641,6 +1646,11 @@ describe("MCPAppsRenderer tool input streaming", () => {
                     }}
                     displayMode={mode}
                     onDisplayModeChange={setMode}
+                    fullscreenWidgetId={owner}
+                    onRequestFullscreen={setOwner}
+                    onExitFullscreen={(id) =>
+                      setOwner((current) => (current === id ? null : current))
+                    }
                     appSupportedDisplayModes={modes}
                     minimalMode
                   />
@@ -1795,6 +1805,45 @@ describe("MCPAppsRenderer tool input streaming", () => {
           await Promise.resolve();
         });
       };
+
+      it.each([
+        { modes: ["fullscreen"], inline: false },
+        { modes: ["inline", "fullscreen"], inline: true },
+      ])(
+        "reopens a closed model App from the row's Fullscreen button with $modes",
+        async ({ modes, inline }) => {
+          mockPreferencesState.hostStyle = "chatgpt";
+          mockPlaygroundStoreState.isPlaygroundActive = true;
+          declare({
+            preferredDisplayMode: "fullscreen",
+            availableDisplayModes: modes,
+          });
+          const { container, entered } = mountChat("model", OPENAI_RULES, true);
+          await initialize(modes);
+          const frame = screen.getByTestId("sandboxed-iframe");
+          const requests = vi.mocked(authFetch).mock.calls.length;
+
+          for (let cycle = 0; cycle < 2; cycle++) {
+            expect(entered.current?.label).toBe(baseProps.serverName);
+            act(() => entered.current!.exit());
+            expect(entered.current).toBeNull();
+            expect(placedApp(container)).toBeNull();
+            if (inline) expect(frame).toBeVisible();
+            else expect(frame).not.toBeVisible();
+
+            fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
+            expect(placedApp(container)).toContainElement(frame);
+            expect(frame).toBeVisible();
+            expect(entered.current?.label).toBe(baseProps.serverName);
+            expect(
+              screen.queryByRole("button", { name: "Open App" }),
+            ).toBeNull();
+          }
+          expect(sandboxedIframeMountsRef.current).toBe(1);
+          expect(mockBridge.connect).toHaveBeenCalledTimes(1);
+          expect(authFetch).toHaveBeenCalledTimes(requests);
+        },
+      );
 
       it("starts a model App fullscreen when its resource declares both modes", async () => {
         declare({ availableDisplayModes: ["inline", "fullscreen"] });
@@ -2641,13 +2690,20 @@ describe("MCPAppsRenderer tool input streaming", () => {
   });
 
   it("locks a permissive replay down when the host actually blocks a subtype", async () => {
-    // Counter-test: Goose blocks every connect subtype, so the emulation MUST
-    // win over the widget's permissive flag. Guards against the fix above
-    // disabling the feature outright.
+    // Counter-test: a profile that blocks a connect subtype MUST win over the
+    // widget's permissive flag. Guards against the fix above disabling the
+    // feature outright. No probed preset blocks one today, so the row's
+    // stored override does.
+    const profile: HostConfigMcpProfileV1 = {
+      profileVersion: 1,
+      apps: { mcpAppsOverrides: { cspConnectDomains: { fetch: false } } },
+    };
     render(
-      <ScenarioHostStyleProvider value="goose">
-        <HostedRenderer {...baseProps} cachedWidgetHtmlUrl="blob:cached" />
-      </ScenarioHostStyleProvider>,
+      <ActiveMcpProfileProvider value={profile}>
+        <ScenarioHostStyleProvider value="goose">
+          <HostedRenderer {...baseProps} cachedWidgetHtmlUrl="blob:cached" />
+        </ScenarioHostStyleProvider>
+      </ActiveMcpProfileProvider>,
     );
     await vi.waitFor(() => {
       expect(sandboxedIframePropsRef.current?.html).toBe(

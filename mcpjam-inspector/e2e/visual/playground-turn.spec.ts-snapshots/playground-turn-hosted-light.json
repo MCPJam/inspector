@@ -1,0 +1,62 @@
+{
+  "harnessStartupRequestId": "<id-1>",
+  "hostedTaskOwnerVersion": 1,
+  "hostedTaskOwnerRequestId": "<id-2>",
+  "hostedTaskOwnerScope": "[\"owned-task-v1\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"cccccccccccccccccccccccccccccccc\"]",
+  "model": {
+    "id": "anthropic/claude-haiku-4.5",
+    "name": "Claude Haiku 4.5",
+    "provider": "anthropic",
+    "hosted": true,
+    "guestAllowed": true
+  },
+  "systemPrompt": "You are a helpful assistant with access to MCP tools.",
+  "projectId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "clientCapabilities": {
+    "extensions": {
+      "io.modelcontextprotocol/ui": {
+        "mimeTypes": [
+          "text/html;profile=mcp-app"
+        ]
+      }
+    }
+  },
+  "accessScope": "chat_v2",
+  "selectedServerIds": [
+    "dddddddddddddddddddddddddddddddd"
+  ],
+  "selectedServerNames": [
+    "Weather"
+  ],
+  "chatSessionId": "<id-3>",
+  "browserScope": "conversation",
+  "hostedElicitationVersion": 1,
+  "hostedHarnessInputVersion": 1,
+  "hostedPlaygroundFormConsumerVersion": 1,
+  "hostedMrtrVersion": 1,
+  "hostedTasksVersion": 1,
+  "directVisibility": "private",
+  "hostId": "visualclient0000000000001",
+  "requireToolApproval": false,
+  "respectToolVisibility": true,
+  "progressiveToolDiscovery": false,
+  "builtInToolIds": [],
+  "appTools": [],
+  "id": "<id-3>",
+  "messages": [
+    {
+      "parts": [
+        {
+          "type": "text",
+          "text": "What's the weather in Lisbon this weekend?"
+        }
+      ],
+      "id": "<id-4>",
+      "role": "user",
+      "metadata": {
+        "timestampMs": "<timestamp>"
+      }
+    }
+  ],
+  "trigger": "submit-message"
+}

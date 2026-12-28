@@ -4,7 +4,7 @@ import type { ModelSelection } from "@mcpjam/sdk/browser";
 import type { EvalSuiteRun } from "./types";
 
 export interface GoalCompletionRunOverride {
-  /** Per-run model override from the "⚙ Override for this run" disclosure. */
+  /** Per-run model override. */
   judgeModel?: string;
   /**
    * The judge's full selection for this run (source, connection, reasoning
@@ -13,6 +13,9 @@ export interface GoalCompletionRunOverride {
   judgeSelection?: ModelSelection;
   /** Per-run threshold override from the same disclosure. */
   threshold?: number;
+  role?: "advisory";
+  severity?: "warn";
+  enabled?: boolean;
 }
 
 export interface GoalCompletionRequestArgs {
@@ -34,14 +37,8 @@ export interface GoalCompletionRequestArgs {
  * `autoRequest: false` — this judge spends an LLM call, so it only runs when the
  * user explicitly clicks "Run judge".
  *
- * V2 arg shape (suite-as-authoritative-config): `requestGoalCompletion(
- * { runOverride? }, force?)`. The bare `{ judgeModel, threshold }` form is
- * gone — those fields now live on the suite (authoring) and run.configSnapshot
- * (snapshotted at run start). Callers passing only the override disclosure's
- * values can omit `runOverride` entirely to grade against the suite config;
- * the backend explicitly clears any previously persisted run override on
- * such a call, so re-running without re-confirming exploration returns to
- * the suite contract on its own.
+ * Failed-only retries retain the stored settings and accept no override.
+ * Full regrades clear the stored override unless it is sent again.
  */
 export function useGoalCompletion(run: EvalSuiteRun | null) {
   const hook = useInsight(
@@ -70,6 +67,10 @@ export function useGoalCompletion(run: EvalSuiteRun | null) {
           cleaned.judgeSelection = args.runOverride.judgeSelection;
         if (typeof args.runOverride.threshold === "number")
           cleaned.threshold = args.runOverride.threshold;
+        if (args.runOverride.role === "advisory") cleaned.role = "advisory";
+        if (args.runOverride.severity === "warn") cleaned.severity = "warn";
+        if (typeof args.runOverride.enabled === "boolean")
+          cleaned.enabled = args.runOverride.enabled;
         if (Object.keys(cleaned).length > 0) {
           extraArgs.runOverride = cleaned;
         }

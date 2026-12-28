@@ -33,6 +33,21 @@ describe("shouldRelayApiKeys", () => {
   it("never relays from a hosted deployment", () => {
     expect(shouldRelayApiKeys({}, true)).toBe(false);
   });
+  it("handles keys itself through a WorkOS key relay instead of the admin key", () => {
+    const relay = {
+      WORKOS_KEY_RELAY_URL: "https://relay.example/workos-relay/qa",
+      WORKOS_KEY_RELAY_TOKEN: "jr_token",
+      INSPECTOR_SERVICE_TOKEN: "t",
+    };
+    expect(shouldRelayApiKeys(relay, false)).toBe(false);
+    // Half a relay is refused where it is used, never sent to the hosted app.
+    expect(
+      shouldRelayApiKeys(
+        { WORKOS_KEY_RELAY_TOKEN: "jr_token", INSPECTOR_SERVICE_TOKEN: "t" },
+        false,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("resolveHostedApiOrigin", () => {

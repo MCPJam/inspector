@@ -70,7 +70,8 @@ export function PersonaReviewSummary({
   goals: readonly { key: string; label: string }[];
   loadingGoals?: boolean;
   graded?: boolean;
-  onEdit: () => void;
+  /** Omit where the persona can't be edited or opened from here. */
+  onEdit?: () => void;
   onRemove?: () => void;
   editLabel: string;
   removeLabel: string;
@@ -87,9 +88,17 @@ export function PersonaReviewSummary({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button type="button" variant="ghost" size="sm" aria-label={editLabel} onClick={onEdit}>
-            {readOnly ? "View" : "Edit"}
-          </Button>
+          {onEdit ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={editLabel}
+              onClick={onEdit}
+            >
+              {readOnly ? "View" : "Edit"}
+            </Button>
+          ) : null}
           {onRemove ? (
             <Button type="button" variant="outline" size="sm" aria-label={removeLabel} onClick={onRemove}>
               Remove
@@ -124,14 +133,20 @@ export function PersonaReviewWorkspace({
   choices,
   details,
   conversations,
+  ariaLabel = "Swarm personas",
 }: {
   choices: ReactNode;
   details: ReactNode;
   conversations?: ReactNode;
+  /** Names the persona list; other flows than New swarm name their own. */
+  ariaLabel?: string;
 }) {
   return (
     <div className="grid overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-[minmax(0,1fr)_minmax(0,2.6fr)]">
-      <nav aria-label="Swarm personas" className="min-w-0 space-y-1 border-b border-border p-2 sm:border-b-0 sm:border-r">
+      <nav
+        aria-label={ariaLabel}
+        className="min-w-0 space-y-1 border-b border-border p-2 sm:border-b-0 sm:border-r"
+      >
         {choices}
       </nav>
       <div className="flex min-w-0 flex-col">

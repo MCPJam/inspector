@@ -18,13 +18,16 @@
  * finishes the caller's own stopped or interrupted launch by its swarm run id,
  * for a caller that no longer has the key.
  */
+import { estimateJudgeSpend } from "./judge-estimate.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import type {
   LaunchRecordView,
   PlanSwarmLaunchResult,
   SwarmLaunchPlanReply,
   SwarmLaunchReply,
+  SwarmMcpTraffic,
 } from "../../../shared/swarm-launch.js";
+import { mcpAdmissionAvailable } from "../../utils/mcp-backpressure.js";
 import {
   isRunGroupRefusal,
   launchRunGroup,
@@ -91,6 +94,11 @@ export function isSwarmLaunchRefusal(
   return "error" in result.body;
 }
 
+/** A Reports OAuth launch is executed in the cloud and has no authority on the user's device. */
+function resolveSwarmLocalHarness(deps: SwarmLaunchDeps, ports: SwarmLaunchPorts, projectId: string) {
+  return deps.bindJourneyBearer ? { eligibleHarnessIds: [] } : ports.resolveLocalHarness(deps.bearerToken, projectId);
+}
+
 const refuse = (error: WebRouteError) => refusalOf<SwarmItemParams>(error);
 
 function toSwarmRefusal(
@@ -132,7 +140,20 @@ function checkRequest(
       problem ?? "Name what to launch: swarmRun, swarm, or goals.",
     );
   }
-  return { identity: launchIdentityOf(request, source) };
+  const identity = launchIdentityOf(request, source);
+  return mcpTrafficUnavailable(identity.mcpTraffic) ?? { identity };
+}
+
+/** Request limits need the shared admission coordinator to pace anything. */
+function mcpTrafficUnavailable(
+  mcpTraffic: SwarmMcpTraffic | undefined,
+): WebRouteError | undefined {
+  if (!mcpTraffic || mcpAdmissionAvailable()) return undefined;
+  return new WebRouteError(
+    400,
+    ErrorCode.VALIDATION_ERROR,
+    "MCP request limits aren't available on this Inspector. Clear the request limits, or launch the Swarm from the hosted MCPJam app.",
+  );
 }
 
 type Planning = { plan: PlanSwarmLaunchResult; goals: FundedGoal[] };
@@ -191,11 +212,21 @@ export async function planSwarmRun(
     return toSwarmRefusal(refuse(planning));
   }
   const { plan, goals } = planning;
-  const pricing = await price(input.projectId, goals, deps.bearerToken, ports);
+  const [pricing, judgeSpendEstimate] = await Promise.all([
+    price(input.projectId, goals, deps.bearerToken, ports),
+    estimateJudgeSpend(goals, (args, signal) =>
+      ports.estimateGoal(deps.bearerToken, args, signal),
+    ),
+  ]);
   const funding = fundingSummary(pricing, plan.sessionTotal);
   return {
     status: 200,
-    body: { dryRun: true, plan, ...(funding ? { funding } : {}) },
+    body: {
+      dryRun: true,
+      plan,
+      ...(funding ? { funding } : {}),
+      ...(judgeSpendEstimate ? { judgeSpendEstimate } : {}),
+    },
   };
 }
 
@@ -207,10 +238,7 @@ export async function launchSwarmRun(
   const { projectId, request } = input;
   const checked = checkRequest(request);
   if (checked instanceof WebRouteError) return toSwarmRefusal(refuse(checked));
-  const localHarness = await ports.resolveLocalHarness(
-    deps.bearerToken,
-    projectId,
-  );
+  const localHarness = await resolveSwarmLocalHarness(deps, ports, projectId);
   // Filled in only when this call plans the launch, not on a replay.
   let sponsoredInPreview: boolean | undefined;
   let planReply: Pick<SwarmLaunchReply, "plan" | "funding"> = {};
@@ -241,6 +269,8 @@ export async function launchSwarmRun(
       if (plan.problems.length > 0 || goals.length === 0) {
         return refuse(problemsRefusal(plan.problems));
       }
+      const unavailable = mcpTrafficUnavailable(plan.mcpTraffic);
+      if (unavailable) return refuse(unavailable);
       const pricing = await price(projectId, goals, deps.bearerToken, ports);
       const refused = fundingRefusal(request.expectedSponsored, pricing);
       if (refused) return refuse(refused);
@@ -264,6 +294,7 @@ export async function launchSwarmRun(
           request.expectedSponsored,
         ).map(swarmItemOf),
         ...(plan.swarmId ? { swarmId: plan.swarmId } : {}),
+        ...(plan.mcpTraffic ? { mcpTraffic: plan.mcpTraffic } : {}),
         ...(plan.sourceSwarmRunId
           ? { sourceRunGroupId: plan.sourceSwarmRunId }
           : {}),
@@ -284,10 +315,7 @@ export async function resumeSwarmRun(
   ports: SwarmLaunchPorts = defaultSwarmLaunchPorts(),
 ): Promise<SwarmLaunchResult> {
   const { projectId, swarmRunId } = input;
-  const localHarness = await ports.resolveLocalHarness(
-    deps.bearerToken,
-    projectId,
-  );
+  const localHarness = await resolveSwarmLocalHarness(deps, ports, projectId);
   const outcome = await resumeRunGroup({
     adapter: swarmLaunchAdapter({ projectId, deps, ports, localHarness }),
     projectId,

@@ -6,7 +6,7 @@ import { MCP_PRESERVE_RAW_RESULT_FOR_UI } from "@mcpjam/sdk";
 import type { StageResultRow } from "@mcpjam/sdk/contract";
 import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
 import { executeToolCallsFromMessages } from "@/shared/http-tool-calls";
-import { CLIENT_DENIAL_MARKER, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { CLIENT_DENIAL_MARKER, RECORDED_APPROVAL_DENIAL, SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import { consumeDirectChatTurnHeadless, runDirectChatTurn } from "../../../utils/direct-chat-turn.js";
 import { createClientDecisionLog } from "../client-decisions";
 import { buildIterationFinishParams } from "../finalize-iteration";
@@ -22,7 +22,7 @@ const TEXT = [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }];
 /** A call no rule decided: it fails, as it always has. */
 const DENIED = { isError: true, content: TEXT, [CLIENT_DENIAL_MARKER]: "refused" };
 /** A call a deny rule decided: the case's own decision, so not a failure. */
-const RULE_DENIED = { content: TEXT, [CLIENT_DENIAL_MARKER]: "denied" };
+const RULE_DENIED = { content: [{ type: "text", text: RECORDED_APPROVAL_DENIAL }], [CLIENT_DENIAL_MARKER]: "denied" };
 
 function fixture() {
   const execute = vi.fn(async () => "saved");
@@ -89,7 +89,7 @@ describe("approval rules by tool", () => {
     // The model reads the denial the way a Playground denial reads: the call never ran.
     expect(f.outputs).toEqual([
       { type: "text", value: "saved" },
-      { type: "execution-denied", reason: SYNTHETIC_SESSION_APPROVAL_DENIAL },
+      { type: "execution-denied", reason: RECORDED_APPROVAL_DENIAL },
     ]);
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.performClientAction.mock.calls.map(([action]) => action.expected)).toEqual([true, false]);
@@ -361,7 +361,7 @@ describe("a replayed iteration, graded", () => {
     expect(run.execute).toHaveBeenCalledTimes(1);
     // The model is told the call never ran, in the AI SDK's own words for it.
     expect(resultOf(run.messages, "c2")).toMatchObject({
-      output: { type: "execution-denied", reason: SYNTHETIC_SESSION_APPROVAL_DENIAL },
+      output: { type: "execution-denied", reason: RECORDED_APPROVAL_DENIAL },
     });
     // A call that never ran is no tool span, as in the Playground.
     expect(run.spans.filter((span) => span.category === "tool" || span.category === "error")

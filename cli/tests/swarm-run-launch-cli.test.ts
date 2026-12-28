@@ -91,6 +91,17 @@ function run(args: string[]) {
 
 const SWARM_RUNS = "/projects/project-1/swarm-runs";
 
+for (const command of ["plan", "run"]) {
+  test(`swarms ${command} sends the request limit and backoff flags`, async () => {
+    const { sent } = capture();
+    await run([command, "swarm-1", "--mcp-requests-per-minute", "120", "--mcp-backoff", "off"]);
+    assert.deepEqual(sent[0]?.body, {
+      swarm: "swarm-1",
+      mcpTraffic: { requestsPerMinute: 120, backoff: false },
+    });
+  });
+}
+
 test("swarms run launches a swarm's goals, narrowed, with the key given", async () => {
   const { sent, stderr } = capture();
   await run([

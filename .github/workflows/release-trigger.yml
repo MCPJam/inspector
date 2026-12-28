@@ -75,7 +75,9 @@ jobs:
             // Only the tip can be released, so everything below is gathered for
             // it alone; decideRelease turns the empty defaults into the reason.
             const unpublished = isTip
-              ? unpublishedVersions((path) => JSON.parse(readFileSync(`${workspace}/${path}`, "utf8")))
+              ? unpublishedVersions((path) => JSON.parse(readFileSync(`${workspace}/${path}`, "utf8")), undefined, {
+                  python: true,
+                })
               : [];
             const label = unpublished.length > 0 ? releaseLabel(unpublished) : "";
 
@@ -84,7 +86,7 @@ jobs:
             // pull request counts: the release App is the only actor that can
             // push one. Without it, nothing deploys and the checks are waited
             // for: an unasked production deploy is the worse mistake.
-            let options = { deploy_backend_prod: false, deploy_webapp: false, skip_verify: false };
+            let options = { deploy_backend_prod: false, deploy_webapp: false, skip_verify: false, python_ignore_deferred: false };
             let optionsNote = `No version commit names ${label}; releasing without deploys.`;
             let requestedBy = "";
             if (label) {
@@ -142,6 +144,7 @@ jobs:
                 deploy_backend_prod: String(options.deploy_backend_prod),
                 deploy_webapp: String(options.deploy_webapp),
                 skip_verify: String(options.skip_verify),
+                python_ignore_deferred: String(options.python_ignore_deferred),
                 versions: decision.label,
                 trigger_sha: headSha,
                 requested_by: requestedBy,

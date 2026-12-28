@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { FinalizeEvalPassedParams } from "../../eval-tool-execution.js";
 import type { EvalSuiteClientOptions } from "../../saved-client-runner.js";
 import type {
   McpjamInferenceConnection,
@@ -12,6 +13,7 @@ import {
   handleRef,
   type Expect,
   type KeysCovered,
+  type PassesThrough,
 } from "./common.js";
 import { evalSuiteRunOptions } from "./evals.js";
 import { serverConfig } from "./mcp-client-manager.js";
@@ -42,7 +44,7 @@ type _ConnectionKeys = Expect<
   KeysCovered<
     z.infer<typeof mcpjamConnection>,
     McpjamInferenceConnection,
-    never
+    "projectName"
   >
 >;
 
@@ -83,6 +85,11 @@ export const runSuiteFileOptions = z
     setupTimeoutMs: z.number().int().positive().optional(),
     /** Called with each setup, case and iteration event; not waited on. */
     onProgress: callbackRef.optional(),
+    /**
+     * Called with each event of the run, in order; the run waits for it only
+     * once it ends, for 10 seconds at most.
+     */
+    onEvent: callbackRef.optional(),
   })
   .strict()
   .meta({ id: "RunSuiteFileOptions" });
@@ -97,7 +104,12 @@ type _RunSuiteFileKeys = Expect<
   KeysCovered<
     z.infer<typeof runSuiteFileOptions>,
     RunSuiteFileOptions,
-    "signal" | "surface" | "clientVersion"
+    | "signal"
+    | "surface"
+    | "clientVersion"
+    | "filePath"
+    | "upload"
+    | "uploadReporter"
   >
 >;
 
@@ -123,6 +135,54 @@ const query = {
   result: z.unknown(),
 };
 
+/**
+ * A trace as `EvalResultInput.trace` takes it: a string, a message list, or
+ * an object with `messages` and `spans`. Engine-shaped data.
+ */
+const traceInput = z
+  .union([
+    z.string(),
+    z.array(z.object({ role: z.string(), content: z.unknown() }).loose()),
+    record,
+  ])
+  .meta({ id: "EvalTraceInput" });
+
+const finalizeParams = z
+  .object({
+    matchPassed: z.boolean(),
+    trace: traceInput.optional(),
+    iterationError: z.string().nullable().optional(),
+    failOnToolError: z.boolean().optional(),
+    predicateResults: z
+      .array(
+        z
+          .object({
+            passed: z.boolean(),
+            predicate: z
+              .object({
+                role: z.enum(["gating", "advisory", "required"]).optional(),
+              })
+              .loose()
+              .optional(),
+          })
+          .loose()
+      )
+      .optional(),
+  })
+  .strict()
+  .meta({ id: "FinalizeEvalPassedParams" });
+
+type _FinalizeKeys = Expect<
+  KeysCovered<z.infer<typeof finalizeParams>, FinalizeEvalPassedParams, never>
+>;
+type _FinalizePasses = Expect<
+  PassesThrough<
+    z.infer<typeof finalizeParams>,
+    FinalizeEvalPassedParams,
+    "trace"
+  >
+>;
+
 export const suiteFileMethods = {
   /**
    * The result's `report` comes back as `{ handle, data }`: the renderers
@@ -140,6 +200,15 @@ export const suiteFileMethods = {
   "StructuredRunReport.formatLocalSummary": query,
   "functions.traceMessagePartIndicatesToolFailure": {
     params: z.object({ part: z.unknown() }).strict(),
+    result: z.boolean(),
+  },
+  "functions.traceIndicatesToolExecutionFailure": {
+    params: z.object({ trace: traceInput.optional() }).strict(),
+    result: z.boolean(),
+  },
+  /** Deprecated in the engine: derive pass/fail from score rows instead. */
+  "functions.finalizePassedForEval": {
+    params: z.object({ params: finalizeParams }).strict(),
     result: z.boolean(),
   },
   /**
@@ -172,4 +241,6 @@ export type SuiteFileDriftChecks = [
   _InferenceKeys,
   _RunSuiteFileKeys,
   _ClientKeys,
+  _FinalizeKeys,
+  _FinalizePasses,
 ];

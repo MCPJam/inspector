@@ -13,6 +13,7 @@ import type { McpCallSpanFields } from "@mcpjam/evaluators/internal/eval-reporti
 import type { ManagedMcpClient } from "./managed-mcp-client.js";
 import { isStatelessProtocolVersion } from "./mcp-protocol-version.js";
 import type { McpCallWire } from "./tool-call-answers.js";
+import type { ToolCallSummary } from "./tool-call-summary.js";
 import type { MCPServerConfig } from "./types.js";
 
 export type McpCallTarget = Pick<
@@ -36,6 +37,8 @@ export type McpCallFacts = {
   outputSchemaDeclared: boolean;
   /** Answers from this server since the call started, matched by time. */
   wire: McpCallWire;
+  /** The call's requests, user wait and task, when the manager metered it. */
+  summary?: ToolCallSummary;
 };
 
 /**

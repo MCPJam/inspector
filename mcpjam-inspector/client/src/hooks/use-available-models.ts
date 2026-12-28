@@ -1,4 +1,6 @@
+import { hasReadyOrgDefault } from "@/components/chat-v2/shared/org-ai-policy";
 import { useCursorModels } from "./use-cursor-models";
+import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
 import { useMemo } from "react";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import type { ModelDefinition } from "@/shared/types";
@@ -55,6 +57,7 @@ export function useAvailableModels(options?: {
    * the list holds only organization models (and may be empty).
    */
   requireOrgKeys: boolean;
+  orgDefaultReady: boolean;
   /**
    * Opens the scoped organization's AI providers. Present only while the
    * organization requires its own keys and the viewer may manage its
@@ -162,11 +165,19 @@ export function useAvailableModels(options?: {
   const pending =
     hostedOrgModelConfig?.pending === true ||
     (requireOrgKeys && modelSelectionsCapability === undefined);
+  const claudeWeb = options?.harnessTargets?.some((target) => target?.harnessId === "claude-web") === true;
+  const claudeWebModels = useMemo(
+    () => (claudeWeb ? claudeWebModelRows(savedModelIds) : []),
+    [claudeWeb, savedModelIds],
+  );
   return {
-    availableModels: [...baseModels, ...cursor.models],
+    availableModels: withClaudeWebRows([...baseModels, ...cursor.models], claudeWebModels),
     modelSelectionsSupported,
     outOfCreditsReason,
     requireOrgKeys,
+    orgDefaultReady:
+      requireOrgKeys &&
+      hasReadyOrgDefault(hostedOrgModelConfig?.aiReadiness?.operations),
     pending: pending || cursor.pending,
     ...(requireOrgKeys && manageOrgProviders
       ? { onManageOrgProviders: manageOrgProviders }

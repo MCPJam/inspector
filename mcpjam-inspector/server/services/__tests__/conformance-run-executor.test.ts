@@ -41,8 +41,9 @@ function convexClient(started: {
     return {};
   });
   const action = vi.fn(async () => undefined);
-  createConvexClientMock.mockReturnValue({ mutation, action });
-  return { mutation, action };
+  const setAuth = vi.fn();
+  createConvexClientMock.mockReturnValue({ mutation, action, setAuth });
+  return { mutation, action, setAuth };
 }
 
 const SERVER = { url: "https://connector.example.com/mcp" };
@@ -56,6 +57,32 @@ describe("executePersistedConformanceRun replay", () => {
     });
   });
 
+  it("binds a fresh protocol run before announcing its receipt", async () => {
+    const { setAuth } = convexClient({ runId: "protocol-run", status: "queued" });
+    const bindRunBearer = vi.fn(async () => "worker-token");
+    const onRunStarted = vi.fn(async () => { expect(setAuth).toHaveBeenCalledWith("worker-token"); });
+    await executePersistedConformanceRun({
+      convexToken: "named-report", projectId: "project", server: SERVER as never,
+      source: "api", suites: ["protocol"], target: { kind: "server", serverId: "server" },
+      bindRunBearer, onRunStarted,
+    });
+    expect(bindRunBearer).toHaveBeenCalledExactlyOnceWith("protocol-run");
+    expect(onRunStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("finalizes the empty run after a refused worker grant without executing any protocol checks", async () => {
+    const { mutation, setAuth } = convexClient({ runId: "protocol-run" });
+    const bindRunBearer = vi.fn(async () => { throw new Error("No execution grant"); });
+    const onRunStarted = vi.fn();
+    await expect(executePersistedConformanceRun({
+      convexToken: "named-report", projectId: "project", server: SERVER as never,
+      source: "api", target: { kind: "server", serverId: "server" }, bindRunBearer, onRunStarted,
+    })).rejects.toThrow("No execution grant");
+    expect(setAuth).not.toHaveBeenCalled(); expect(onRunStarted).not.toHaveBeenCalled();
+    expect(runConformanceMock).not.toHaveBeenCalled();
+    expect(mutation).toHaveBeenCalledWith("conformanceRuns:finalizeRun", { runId: "protocol-run" });
+  });
+
   it("does not re-enter runConformance when startRun reuses a queued row", async () => {
     const { mutation, action } = convexClient({
       runId: "run_1",
@@ -63,6 +90,7 @@ describe("executePersistedConformanceRun replay", () => {
       status: "queued",
     });
     const onRunStarted = vi.fn();
+    const bindRunBearer = vi.fn();
 
     const result = await executePersistedConformanceRun({
       convexToken: "tok",
@@ -71,9 +99,10 @@ describe("executePersistedConformanceRun replay", () => {
       source: "api",
       target: { kind: "server", serverId: "s1" },
       externalRunId: "api:p1:s1:k1",
-      onRunStarted,
+      onRunStarted, bindRunBearer,
     });
 
+    expect(bindRunBearer).not.toHaveBeenCalled();
     expect(result).toEqual({
       runId: "run_1",
       reused: true,
