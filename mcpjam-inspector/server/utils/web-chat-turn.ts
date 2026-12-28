@@ -32,6 +32,7 @@ import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
+import { mcpResourceToolsEnabledFor } from "./built-in-tools/mcp-resource-tools.js";
 import {
   createUiChunkProvenanceSigner,
   historyVerificationFor,
@@ -956,6 +957,7 @@ export async function streamChatTurn(
       pageTools: prepare.pageTools,
       eventTools: prepare.eventTools,
       builtInTools: prepare.builtInTools,
+      mcpResourceTools: mcpResourceToolsEnabledFor(persist.origin),
       // The prompt section that explains `webmcp_*` tools has to be there
       // BEFORE a navigation adds them; the refresher's presence is the fact.
       pageToolsMayGrow: Boolean(prepare.refreshTools),

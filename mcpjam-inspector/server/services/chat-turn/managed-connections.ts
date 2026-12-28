@@ -712,6 +712,7 @@ export async function prepareManagedConnections(args: {
                   : {}),
                 emit,
                 ...(run?.paused ? { onPause: run.paused } : {}),
+                call: run?.call,
               }),
           }
         : undefined;

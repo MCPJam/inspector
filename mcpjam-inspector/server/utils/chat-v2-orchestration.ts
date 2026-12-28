@@ -8,6 +8,10 @@ import {
 } from "@mcpjam/sdk";
 import { getManagerConnections, listBaseServers } from "./mcp-connections.js";
 import { buildServerInstructions } from "../services/environments/turn-instructions.js";
+import {
+  createMcpResourceTools,
+  resolveMcpResourceServers,
+} from "./built-in-tools/mcp-resource-tools.js";
 /**
  * Shared chat-v2 tool preparation and message scrubbing.
  *
@@ -822,6 +826,13 @@ export interface PrepareChatV2Options {
   /** Server-side built-in tools (e.g. web_search) with their own execute. */
   builtInTools?: ToolSet;
   /**
+   * Offer MCPJam's built-in MCP resource tools (`list_mcp_resources`,
+   * `list_mcp_resource_templates`, `read_mcp_resource`) on MCPJam's own chat
+   * engine when at least one MCP server is selected. Off by default; callers
+   * opt in through `mcpResourceToolsEnabledFor(origin)`.
+   */
+  mcpResourceTools?: boolean;
+  /**
    * This turn's engine re-reads the agent browser's page between steps, so
    * `webmcp_*` tools can be added after the set is prepared. Decides whether
    * the declared-tools prompt section is emitted when none exist yet — see
@@ -1221,6 +1232,8 @@ export interface PrepareChatV2Result {
   }>;
   toolConnections?: Map<string, McpToolConnection>;
   allTools: ToolSet;
+  /** Built-in MCP resource tool names advertised on this turn. */
+  resourceToolNames: string[];
   replayTools?: ToolSet;
   enhancedSystemPrompt: string;
   /**
@@ -1775,6 +1788,42 @@ export async function prepareChatV2(
   // whatever the switch says. The gate reads the messages the AI SDK hands
   // each approval decision, so it covers a skill loaded earlier in the same
   // step as well as one loaded requests ago.
+  const resourceToolEntries: ToolSet = {};
+  const resourceToolNames: string[] = [];
+  if (options.mcpResourceTools === true && !harness) {
+    const resourceServers = resolveMcpResourceServers({
+      manager: mcpClientManager,
+      serverIds: selectedServers ?? listBaseServers(mcpClientManager),
+      groups: selectedGroups,
+      labels: { ...serverLabels, ...serverNames },
+      unavailable: lister.unavailable().keys(),
+    });
+    const candidateResourceTools = createMcpResourceTools({
+      manager: mcpClientManager,
+      servers: resourceServers,
+      requireToolApproval: options.requireToolApproval,
+      abortSignal: options.abortSignal,
+    });
+    for (const [name, entry] of Object.entries(candidateResourceTools)) {
+      if (
+        Object.prototype.hasOwnProperty.call(mcpTools, name) ||
+        Object.prototype.hasOwnProperty.call(appToolEntries, name) ||
+        Object.prototype.hasOwnProperty.call(uiToolEntries, name) ||
+        Object.prototype.hasOwnProperty.call(pageToolEntries, name) ||
+        Object.prototype.hasOwnProperty.call(eventToolEntries, name) ||
+        Object.prototype.hasOwnProperty.call(finalSkillTools, name) ||
+        Object.prototype.hasOwnProperty.call(builtInToolEntries, name)
+      ) {
+        logger.warn(
+          `[chat-v2] built-in resource tool '${name}' collides with an existing tool; keeping the existing tool`,
+        );
+        continue;
+      }
+      resourceToolEntries[name] = entry;
+      resourceToolNames.push(name);
+    }
+  }
+
   const realTools = applyActingServerSkillGate({
     ...mcpTools,
     ...appToolEntries,
@@ -1783,6 +1832,7 @@ export async function prepareChatV2(
     ...eventToolEntries,
     ...finalSkillTools,
     ...builtInToolEntries,
+    ...resourceToolEntries,
   } as ToolSet);
 
   // 2. Decide whether progressive discovery applies, then mint meta-tools if
@@ -1816,6 +1866,7 @@ export async function prepareChatV2(
     ...Object.keys(pageToolEntries),
     ...Object.keys(eventToolEntries),
     ...advertisedPageToolNames,
+    ...resourceToolNames,
   ]) {
     delete catalogSource[name];
   }
@@ -1989,6 +2040,7 @@ export async function prepareChatV2(
         }
       : {}),
     allTools,
+    resourceToolNames,
     ...(Object.keys(replayTools).length
       ? { replayTools: applyActingServerSkillGate(replayTools) }
       : {}),

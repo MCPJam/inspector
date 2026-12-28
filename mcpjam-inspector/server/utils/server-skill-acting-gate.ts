@@ -30,6 +30,7 @@ import { mentionsServerSkill } from "../../shared/server-skill-banner.js";
 export const ACTING_SERVER_SKILL_GATED_TOOLS: readonly string[] = [
   "bash",
   "read_server_resource",
+  "read_mcp_resource",
 ];
 
 /**
@@ -91,6 +92,14 @@ export function applyActingServerSkillGate<T extends Record<string, unknown>>(
   for (const name of names) {
     const current = out[name];
     if (!current || typeof current !== "object") continue;
+    // Only gate MCPJam's built-in `read_mcp_resource`, never an MCP server's
+    // own tool that happens to share the name.
+    if (
+      name === "read_mcp_resource" &&
+      (current as { _toolOrigin?: unknown })._toolOrigin !== "builtin"
+    ) {
+      continue;
+    }
     const original = (current as { needsApproval?: unknown }).needsApproval;
     if (original === true) continue;
     const gated = async (
@@ -122,9 +131,11 @@ export function applyActingServerSkillGate<T extends Record<string, unknown>>(
  */
 export function replaceActingServerSkillGateWithRefusal<
   T extends Record<string, unknown>,
->(tools: T, refusal: string): T {
+>(tools: T, refusal: string, names?: readonly string[]): T {
+  const allowed = names ? new Set(names) : undefined;
   const out: Record<string, unknown> = { ...tools };
   for (const [name, current] of Object.entries(tools)) {
+    if (allowed && !allowed.has(name)) continue;
     if (!current || typeof current !== "object") continue;
     const { needsApproval, execute } = current as {
       needsApproval?: unknown;
