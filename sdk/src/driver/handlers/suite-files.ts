@@ -25,7 +25,9 @@ import {
   formatLocalEvalRunSummary,
   isLocalEvalRunReport,
 } from "../../suite-file-run/report.js";
-import { runSuiteFile } from "../../suite-file-run/run-suite-file.js";
+import { runSuiteFileOn } from "../../suite-file-run/run-suite-file.js";
+import { SuiteFileRunError } from "../../suite-file-run/errors.js";
+import { loadDriverEvalEngine } from "../app-engine.js";
 import type { McpjamInferenceConnection } from "../../suite-file-run/types.js";
 import type { DriverContext, MethodHandlers } from "../context.js";
 import type { CallbackRef, HandleRef } from "../protocol/common.js";
@@ -81,7 +83,16 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
         inference: { resolveMcpjam, ...inference },
         ...rest
       } = options;
-      const result = await runSuiteFile(sourceText, {
+      // The app's engine when it's installed, as `mcpjam test` runs it.
+      const engine = await loadDriverEvalEngine().catch((error: unknown) => {
+        throw new SuiteFileRunError({
+          code: "SETUP_FAILED",
+          phase: "setup",
+          category: "setup",
+          message: `MCPJam's eval engine could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      });
+      const result = await runSuiteFileOn(engine.runtime, sourceText, {
         ...rest,
         inference: {
           ...inference,
@@ -105,6 +116,7 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
         }),
         ...(onEvent && { onEvent: awaited(ctx, onEvent) }),
       });
+      if (engine.warning) result.warnings.push(engine.warning);
       return {
         ...result,
         report: {
