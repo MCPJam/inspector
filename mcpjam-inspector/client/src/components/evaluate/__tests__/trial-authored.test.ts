@@ -73,6 +73,31 @@ describe("authoredForTrial", () => {
     expect(result.authored).toBe(draft);
   });
 
+  // How the backend stores them: every option filled in, fields in name order.
+  const stored = {
+    argumentMatching: "partial" as const,
+    maxExtraToolCalls: 0,
+    toolCallOrder: "ignore" as const,
+  };
+
+  it("an unedited case matches its trial when the suite sets the match options", () => {
+    const trial = persisted({
+      steps: draft.steps,
+      predicates: [noToolErrors, finalNonEmpty],
+      matchOptions: stored,
+      expectedOutput: "states the email",
+    });
+    const underSuite = (maxExtraToolCalls: number) =>
+      authoredForTrial({
+        trial,
+        draft: { ...draft, suiteDefaultMatchOptions: { maxExtraToolCalls } },
+        run: null,
+      }).basis;
+    expect(underSuite(0)).toBe("draft");
+    // The suite allows one more call now than when the trial was graded.
+    expect(underSuite(1)).toBe("snapshot");
+  });
+
   it("falls back to what the trial actually graded once the case has been edited", () => {
     const trial = persisted({
       steps: [prompt("p1", "an older prompt")],

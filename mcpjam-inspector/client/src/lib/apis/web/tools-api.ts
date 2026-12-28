@@ -33,6 +33,7 @@ export async function executeHostedTool(request: {
   taskOptions?: Record<string, unknown>;
   /** SEP-2663 per-request declaration that a task response is acceptable. */
   allowTaskResult?: boolean;
+  onDispatch?: () => void;
 }): Promise<any> {
   const serverRequest = buildServerRequest(request.serverNameOrId);
   // Carries the hosted-MRTR handshake and drives any `input_required` rounds
@@ -50,6 +51,7 @@ export async function executeHostedTool(request: {
     },
     {
       serverNameOrId: request.serverNameOrId,
+      ...(request.onDispatch && { onDispatch: request.onDispatch }),
       wrapResult: (result) => ({ status: "completed", result }),
     },
   );

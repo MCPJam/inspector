@@ -117,12 +117,10 @@ export function connectionLabels(
   const seen = new Map<string, number>();
   for (const label of base) seen.set(label, (seen.get(label) ?? 0) + 1);
 
-  const taken = new Set<string>();
+  // A longer name must not repeat one that another account already has.
+  const taken = new Set(base);
   return connections.map((c, index) => {
-    if ((seen.get(base[index]) ?? 0) < 2) {
-      taken.add(base[index]);
-      return base[index];
-    }
+    if ((seen.get(base[index]) ?? 0) < 2) return base[index];
     const qualifiers = [
       c.profile?.name,
       c.profile?.nickname,
@@ -136,8 +134,12 @@ export function connectionLabels(
       taken.add(candidate);
       return candidate;
     }
-    // Every qualifier collided too; the id is the last thing that cannot.
-    const fallback = `${base[index]} (${c.connectionId})`;
+    // A custom label can even spell out the full id.
+    const full = `${base[index]} (${c.connectionId})`;
+    let fallback = full;
+    for (let suffix = 2; taken.has(fallback); suffix++) {
+      fallback = `${full} ${suffix}`;
+    }
     taken.add(fallback);
     return fallback;
   });

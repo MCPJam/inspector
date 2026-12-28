@@ -21,6 +21,8 @@ import type { UsageTotals } from "./types";
 export interface PinnedTurnSseDeps {
   emit: (event: EvalStreamEvent) => void;
   withSystemPrefix: (msgs: ModelMessage[]) => ModelMessage[];
+  /** Every call so far: a snapshot replaces the viewer's list and count. */
+  extractToolCalls: (messages: ModelMessage[]) => ToolCall[];
   /** The runner's local `buildTraceSnapshotEvent` (unexported → passed in to
    *  avoid a cycle, same pattern as `HostedEvalSinksDeps`). */
   buildTraceSnapshotEvent: (params: {
@@ -55,7 +57,8 @@ export function emitPinnedTurnSse(
   deps: PinnedTurnSseDeps,
   payload: PinnedTurnSsePayload
 ): void {
-  const { emit, withSystemPrefix, buildTraceSnapshotEvent } = deps;
+  const { emit, withSystemPrefix, extractToolCalls, buildTraceSnapshotEvent } =
+    deps;
   const {
     turnIndex,
     prompt,
@@ -100,7 +103,7 @@ export function emitPinnedTurnSse(
       snapshotKind: failureDetail ? "failure" : "turn_finish",
       messages: withSystemPrefix(messages),
       spans,
-      actualToolCalls: toolCall ? [toolCall] : [],
+      actualToolCalls: extractToolCalls(messages),
       usage,
     })
   );

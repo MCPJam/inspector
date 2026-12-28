@@ -1143,6 +1143,7 @@ describe("PlaygroundMain", () => {
     it("hands the chat hook the composition beside the ordinary client-turn context", () => {
       installBits();
       render(<PlaygroundMain {...defaultProps} />);
+      expect(capturedChatSessionOptions.requestLocation).toBe("ui_playground");
       const hosted = capturedChatSessionOptions.hostedContext;
       expect(hosted.hiddenEnvironment).toEqual({
         environmentId: "env_hidden",

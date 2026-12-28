@@ -1,5 +1,5 @@
 import { liveTelemetryContentPolicy } from "./telemetry-transport-policy";
-import { TELEMETRY_POLICY_HEADER } from "../../../shared/strict-posthog";
+import { TELEMETRY_POLICY_HEADER } from "../../../shared/posthog-project";
 
 let restore: (() => void) | undefined;
 

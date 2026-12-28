@@ -3879,7 +3879,10 @@ export function TestTemplateEditor({
           savePayload.suppressedSuiteStandardCheckIds ??
             currentTestCase?.suppressedSuiteStandardCheckIds,
         ),
-        matchOptions: savePayload.matchOptions,
+        matchOptions: resolveMatchOptions(
+          suite?.defaultMatchOptions,
+          savePayload.matchOptions,
+        ),
         expectedOutput: savePayload.expectedOutput,
         isNegativeTest: savePayload.isNegativeTest,
         runs,

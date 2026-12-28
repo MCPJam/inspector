@@ -138,7 +138,7 @@ test("a link opens the screen it was made for", async () => {
       }
       if (text(got) !== text(route)) return "opened another screen";
     },
-    { runs: 4000, seed: 91 },
+    { runs: 4000, seed: 91, maxMs: 150 },
   );
   expect(report.saw["sent to the list"]).toBeGreaterThan(200);
 });
@@ -227,7 +227,7 @@ test("any address belongs to one mode, and its own link opens the same screen", 
       if (text(parse(home, link)) !== text(route))
         return "its own link opens another screen";
     },
-    { runs: 8000, seed: 92 },
+    { runs: 8000, seed: 92, maxMs: 150 },
   );
   expect(report.saw["run-detail"]).toBeGreaterThan(200);
   expect(report.saw["suite-edit"]).toBeGreaterThan(100);

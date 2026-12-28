@@ -207,6 +207,7 @@ import { seedEvalCaseAttachments } from "../utils/computers/eval-attachments-see
 import { logger } from "../utils/logger";
 import { isUserServerHopFault } from "../utils/route-error-report.js";
 import { admitNativeEvalIteration } from "./evals/native-iteration-admission.js";
+import { headlessLocalHarness } from "../utils/harness/local/headless.js";
 import { getHarnessAdapter, isHarnessId } from "../utils/harness/registry.js";
 import {
   describeError,
@@ -367,6 +368,7 @@ import type { BenchmarkWriteGuard } from "./evals/artifact-ledger.js";
 import { deferredViewToolPolicyNames } from "./evals/view-tool-policy-name.js";
 import { buildStageAuthoredCase } from "./evals/stage-inputs.js";
 import { resolveEvalCaseModelDefinition } from "./evals/harness-admission.js";
+import { evalPluginForms } from "./evals/eval-plugin-forms.js";
 import { resolveBrowserSecrets } from "../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../utils/harness/runtime-secrets.js";
 import type { ServerToolSnapshot } from "../utils/export-helpers.js";
@@ -4099,7 +4101,10 @@ const executeTestCase = async (params: {
         : undefined;
     // An external-account case runs the hosted iteration too, where its
     // harness turn takes the box; it carries no billing target or selection.
-    if (isJamModel || externalAccount) {
+    // So does a headless run's real client on this machine (`headless.ts`).
+    const headlessHarness = headlessLocalHarness() !== undefined &&
+      harnessRuntimeVenue === "local" && Boolean(harnessOfHostConfig(suiteHostConfig));
+    if (isJamModel || externalAccount || headlessHarness) {
       const backendParams = {
         test,
         runIndex,
@@ -4982,7 +4987,9 @@ export const runEvalSuiteWithAiSdk = async ({
         try {
           let replySetup: Awaited<ReturnType<typeof prepareManager>>;
           try {
-            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds);
+            // OpenAI forms too, where this run's client answers them itself.
+            const pluginForms = await evalPluginForms(bearerNow(convexAuthToken), workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride));
+            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds, pluginForms);
             abortController.signal.throwIfAborted();
             replySetup = await setupFor(manager);
           } catch (cause) {
@@ -5198,6 +5205,9 @@ export const runEvalSuiteWithAiSdk = async ({
         ) {
           throw result.reason;
         }
+        // A headless run owns a single case. Its setup failure must settle
+        // every unstarted row through the run-level failure handler.
+        if (headlessLocalHarness()) throw result.reason;
         // Test failed entirely - log error but continue. A refusal the user
         // or organization fixes in its own settings is recorded, never paged.
         if (
@@ -6106,6 +6116,20 @@ const runLocalIteration = async ({
       };
     };
 
+    // A snapshot replaces the viewer's call list. This engine's transcript keeps
+    // a pinned call only as text, so earlier turns come from the run's own list.
+    const callsSoFar = (
+      turnIndex: number,
+      messages: ModelMessage[],
+    ): ToolCall[] =>
+      mergeToolCalls(
+        acc.toolsCalledByPrompt.slice(0, turnIndex + 1).flat(),
+        routeToolCalls(
+          extractToolCallsFromConversation({ messages }),
+          accountRouting,
+        ),
+      );
+
     // Streaming play-by-play, built once and consumed by the executeSteps handlers
     // (per turn). `undefined` in batch mode (no `emit`) → headless. The per-turn
     // `step_status` it emits coexists with executeSteps' per-step status (different
@@ -6133,10 +6157,7 @@ const runLocalIteration = async ({
                   snapshotKind: "step_finish",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6155,10 +6176,7 @@ const runLocalIteration = async ({
                   snapshotKind: "failure",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6178,10 +6196,7 @@ const runLocalIteration = async ({
                   snapshotKind: "turn_finish",
                   messages: withSystemPrefix(messages),
                   spans,
-                  actualToolCalls: routeToolCalls(
-                    extractToolCallsFromConversation({ messages }),
-                    accountRouting,
-                  ),
+                  actualToolCalls: callsSoFar(turnIndex, messages),
                   usage,
                 }),
               );
@@ -6195,7 +6210,13 @@ const runLocalIteration = async ({
             },
             onPinnedTurn: (ctx) =>
               emitPinnedTurnSse(
-                { emit, withSystemPrefix, buildTraceSnapshotEvent },
+                {
+                  emit,
+                  withSystemPrefix,
+                  extractToolCalls: (messages) =>
+                    callsSoFar(turnIndex, messages),
+                  buildTraceSnapshotEvent,
+                },
                 { turnIndex, ...ctx },
               ),
           })
@@ -7634,7 +7655,10 @@ const runHostedIterationWithBrowser = async (
     // First, so the failed read records as this iteration's setup failure
     // before anything is provisioned and before any turn reaches the vendor.
     if (startRefusal) throw startRefusal;
-    if (iterationParams.requireRuntimeStartAck) {
+    // A headless run has no backend row to admit; its recorder names the ids.
+    if (iterationParams.requireRuntimeStartAck && headlessLocalHarness()) {
+      nativeHostConfigId = iterationId ? recorder?.hostConfigIdFor?.(iterationId) : undefined;
+    } else if (iterationParams.requireRuntimeStartAck) {
       nativeHostConfigId = await admitNativeEvalIteration({
         convexClient,
         iterationId,
@@ -7675,7 +7699,7 @@ const runHostedIterationWithBrowser = async (
     if (harnessExecutionTarget) {
       assertLocalHarnessCapabilities({ builtInToolIds: resolvedExecution.builtInToolIds, computerEnvironmentId: pinnedEnvironmentId, browserToolPolicy: resolvedExecution.browserToolPolicy, harnessId: resolvedExecution.harness });
       assertLocalHarnessCapabilities({ codeGradingFeatures: localRunUnsupportedCodeGrading(recorder?.codeGrading), harnessId: resolvedExecution.harness });
-      if (runId) {
+      if (runId && !headlessLocalHarness()) {
         const attachments = await resolveEvalRunAttachments({ bearer: bearerNow(convexAuthToken), runId: String(runId), signal: abortSignal });
         if (!attachments.ok) throw new Error("Could not verify this run's attachment requirements");
         assertLocalHarnessCapabilities({ hasAttachments: attachments.value.cases.some(entry => entry.attachments.length > 0), harnessId: resolvedExecution.harness });
@@ -8226,6 +8250,14 @@ const runHostedIterationWithBrowser = async (
   const evidenceHadHole = { value: false };
   // PR 4d review fix (Codex P2 / Cursor Medium): see hoist above the
   // `prepareChatV2` try.
+  const extractHostedToolCalls = (messages: ModelMessage[]): ToolCall[] =>
+    routeToolCalls(
+      extractToolCallsExcludingPolicyBlocks(
+        { messages },
+        toolPolicyGate?.blockedToolCallIds() ?? new Set(),
+      ),
+      accountRouting,
+    );
   // Per-turn streaming play-by-play for the executeSteps handlers (headless in batch).
   const hostedBuildSinks = emit
     ? buildHostedEvalSinks({
@@ -8234,14 +8266,7 @@ const runHostedIterationWithBrowser = async (
         capturedSpans,
         accumulatedUsage,
         withSystemPrefix,
-        extractToolCalls: (messages) =>
-          routeToolCalls(
-            extractToolCallsExcludingPolicyBlocks(
-              { messages },
-              toolPolicyGate?.blockedToolCallIds() ?? new Set(),
-            ),
-            accountRouting,
-          ),
+        extractToolCalls: extractHostedToolCalls,
         buildTraceSnapshotEvent,
       })
     : undefined;
@@ -8458,14 +8483,7 @@ const runHostedIterationWithBrowser = async (
       ? { environmentUnresolvedReason: projectEnvironmentUnresolvedReason }
       : {}),
     logSuffix: emit ? " (stream)" : "",
-    extractToolCalls: (messages) =>
-      routeToolCalls(
-        extractToolCallsExcludingPolicyBlocks(
-          { messages },
-          toolPolicyGate?.blockedToolCallIds() ?? new Set(),
-        ),
-        accountRouting,
-      ),
+    extractToolCalls: extractHostedToolCalls,
     // The evidence reconciler's exclusion set, read fresh per turn — a
     // policy-refused call never reached a server, so its absence from the
     // wire record must not degrade the turn to narration grading.
@@ -8493,7 +8511,12 @@ const runHostedIterationWithBrowser = async (
       ? {
           emitPinnedTurn: (payload: PinnedTurnSsePayload) =>
             emitPinnedTurnSse(
-              { emit, withSystemPrefix, buildTraceSnapshotEvent },
+              {
+                emit,
+                withSystemPrefix,
+                extractToolCalls: extractHostedToolCalls,
+                buildTraceSnapshotEvent,
+              },
               payload,
             ),
         }

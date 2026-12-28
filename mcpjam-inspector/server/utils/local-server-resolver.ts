@@ -1,3 +1,4 @@
+import { withConnectFailure } from "./connect-failure.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
   hasDirectAccount,
@@ -1985,6 +1986,13 @@ export function respondWithLocalRouteError(c: Context, error: WebRouteError) {
   );
 }
 
+function respondWithLocalSetupError(c: Context, error: WebRouteError) {
+  const normalized =
+    error.normalized ?? describeError(error, { surface: "mcpServer" });
+  error.normalized = withConnectFailure(normalized, error, "setup");
+  return respondWithLocalRouteError(c, error);
+}
+
 /**
  * Standard success envelope for local connect/reconnect responses. Mirrors
  * the hosted `/api/web/servers/validate` shape so the inspector client's
@@ -2150,7 +2158,7 @@ async function executeLocalServerConnectAttempt(
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof WebRouteError) {
-      return respondWithLocalRouteError(c, error);
+      return respondWithLocalSetupError(c, error);
     }
     logger.error("Error resolving server config", error, { serverId });
     return c.json(
@@ -2158,7 +2166,11 @@ async function executeLocalServerConnectAttempt(
         success: false,
         error: "Failed to resolve server config",
         details: error instanceof Error ? error.message : "Unknown error",
-        normalized: describeError(error, { surface: "mcpServer" }),
+        normalized: withConnectFailure(
+          describeError(error, { surface: "mcpServer" }),
+          error,
+          "setup",
+        ),
       },
       500
     );
@@ -2171,7 +2183,7 @@ async function executeLocalServerConnectAttempt(
     resolved,
     { serverId, serverName: serverDisplayName },
   );
-  if (moved) return respondWithLocalRouteError(c, moved);
+  if (moved) return respondWithLocalSetupError(c, moved);
   registerLocalConnectionScope(mcpClientManager, serverDisplayName, {
     serverId,
     projectId,
@@ -2315,7 +2327,11 @@ async function executeLocalServerConnectAttempt(
         error: failureMessage,
         serverName: serverDisplayName,
         details: failureMessage,
-        normalized: describeError(error, { surface: "mcpServer" }),
+        normalized: withConnectFailure(
+          describeError(error, { surface: "mcpServer" }),
+          error,
+          "connect",
+        ),
       },
       500
     );
