@@ -35,7 +35,7 @@ export type SentryDeployment = "hosted" | "self_hosted";
 /**
  * Which build produced the bundle, shipped as Sentry's `dist`.
  *
- * Six independent builds publish into `inspector-client` under one bare
+ * Seven independent builds publish into `inspector-client` under one bare
  * `release` (the app version), and `release` alone cannot tell their artifacts
  * apart — so Sentry resolves an event against whichever bundle it happens to
  * pick and symbolicates client frames onto files from a different build.
@@ -47,6 +47,7 @@ export type SentryDeployment = "hosted" | "self_hosted";
  * are separately compiled need separate names even when their sources match:
  *
  * - `web`          hosted Railway image, `dist/client`
+ * - `docker`       Docker Hub image, `dist/client`
  * - `npm`          published tarball, `dist/client`
  * - `desktop-mac`  mac installer's embedded-server UI, `dist/client`
  * - `desktop-win`  Windows installer's embedded-server UI, `dist/client`
@@ -60,13 +61,12 @@ export type SentryDeployment = "hosted" | "self_hosted";
  * where the same two-platform collision applies.
  *
  * `local` is the default for a build that names no surface (a contributor
- * checkout, or a self-hosted user building from source), and what the Docker
- * Hub image passes. Those have no uploaded artifacts, and saying so is better
- * than borrowing another build's.
+ * checkout, or a self-hosted user building from source).
  */
 export const SENTRY_BUILD_SURFACES = [
   "web",
   "npm",
+  "docker",
   "desktop-mac",
   "desktop-win",
   "electron-mac",
@@ -96,6 +96,7 @@ export function isSentryBuildSurface(
 export const CLIENT_BUILD_SURFACES = [
   "web",
   "npm",
+  "docker",
   "desktop-mac",
   "desktop-win",
   "local",

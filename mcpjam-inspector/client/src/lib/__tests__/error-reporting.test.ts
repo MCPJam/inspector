@@ -1,3 +1,8 @@
+import { checkProperty } from "@mcpjam/testing/property";
+import {
+  BROWSER_SENTRY_CATALOG,
+  rebuildSentryEvent,
+} from "../../../../shared/strict-sentry";
 import { useSessionRefreshStore } from "@/stores/session-refresh-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,18 +20,14 @@ vi.mock("posthog-js", () => ({
 
 // Default the surface ON so the existing assertions exercise the full
 // fan-out; the gated cases re-mock below.
-vi.mock("../PosthogUtils", () => ({
+vi.mock("../session-privacy", () => ({
   isErrorCaptureSurface: () => true,
   isCredentialBearingPath: () => false,
 }));
 
 import { ConvexError } from "convex/values";
 
-import {
-  reportBoundaryError,
-  reportCaught,
-  reportPossiblyOurFailure,
-} from "../error-reporting";
+import { reportCaught, reportPossiblyOurFailure } from "../error-reporting";
 
 // A refusal is not a defect. The backend says so explicitly with
 // `kind: 'forbidden'`; everything else — including a Convex error that carries
@@ -49,16 +50,6 @@ describe("authorization refusals", () => {
 
     expect(captureException).not.toHaveBeenCalled();
     expect(posthogCaptureException).not.toHaveBeenCalled();
-  });
-
-  it("drops it through the boundary entry point too", () => {
-    reportBoundaryError(
-      new ConvexError({ kind: "forbidden", message: "nope" }),
-      { componentStack: "\n  at GithubChecksCard" },
-      "integrations_github_checks",
-    );
-
-    expect(captureException).not.toHaveBeenCalled();
   });
 
   it("drops a signed-out session refusal before it reaches either sink", () => {
@@ -246,7 +237,7 @@ describe("reportCaught", () => {
     // window.onerror handler — an explicit captureException still sends. A
     // self-hosted npx/Docker install must not ship caught errors.
     vi.resetModules();
-    vi.doMock("../PosthogUtils", () => ({
+    vi.doMock("../session-privacy", () => ({
       isErrorCaptureSurface: () => false,
       isCredentialBearingPath: () => false,
     }));
@@ -256,12 +247,12 @@ describe("reportCaught", () => {
 
     expect(captureException).toHaveBeenCalledTimes(1);
     expect(posthogCaptureException).not.toHaveBeenCalled();
-    vi.doUnmock("../PosthogUtils");
+    vi.doUnmock("../session-privacy");
   });
 
   it("does not send to PostHog from a credential-bearing path", async () => {
     vi.resetModules();
-    vi.doMock("../PosthogUtils", () => ({
+    vi.doMock("../session-privacy", () => ({
       isErrorCaptureSurface: () => true,
       isCredentialBearingPath: () => true,
     }));
@@ -271,7 +262,7 @@ describe("reportCaught", () => {
 
     expect(captureException).toHaveBeenCalledTimes(1);
     expect(posthogCaptureException).not.toHaveBeenCalled();
-    vi.doUnmock("../PosthogUtils");
+    vi.doUnmock("../session-privacy");
   });
 
   it("never throws when a sink is broken", () => {
@@ -291,7 +282,7 @@ describe("reportCaught", () => {
     // This runs inside componentDidCatch, where throwing would escape the
     // boundary that just caught something. Fail closed: no PostHog send.
     vi.resetModules();
-    vi.doMock("../PosthogUtils", () => ({
+    vi.doMock("../session-privacy", () => ({
       isErrorCaptureSurface: () => {
         throw new Error("config module was mocked away");
       },
@@ -304,43 +295,7 @@ describe("reportCaught", () => {
     ).not.toThrow();
     expect(captureException).toHaveBeenCalledTimes(1);
     expect(posthogCaptureException).not.toHaveBeenCalled();
-    vi.doUnmock("../PosthogUtils");
-  });
-});
-
-describe("reportBoundaryError", () => {
-  beforeEach(() => {
-    captureException.mockReset();
-    posthogCaptureException.mockReset();
-  });
-
-  it("namespaces the source by boundary name and keeps the component stack", () => {
-    reportBoundaryError(
-      new Error("render blew up"),
-      {
-        componentStack: "\n  at Billing\n  at App",
-      },
-      "org_billing",
-    );
-
-    expect(captureException).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({
-        tags: { source: "react_boundary:org_billing" },
-        extra: expect.objectContaining({
-          componentStack: "\n  at Billing\n  at App",
-          boundary: "org_billing",
-        }),
-      }),
-    );
-  });
-
-  it("falls back to an unnamed source for boundaries with no name", () => {
-    reportBoundaryError(new Error("x"), { componentStack: null });
-    expect(captureException).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ tags: { source: "react_boundary" } }),
-    );
+    vi.doUnmock("../session-privacy");
   });
 });
 
@@ -424,6 +379,51 @@ describe("reportPossiblyOurFailure — server-attached normalization", () => {
 });
 
 describe("query correlation", () => {
+  it("keeps only first-party query and reporter names through repeated strict sends", async () => {
+    const result = await checkProperty(
+      (draw) => {
+        const query = draw.pick([
+          "users:getCurrentUser",
+          "chatSessions:getSession",
+          "serverCatalogQueries:searchCatalogServers",
+        ]);
+        const knownQuery = draw.pick([true, false]);
+        const knownSource = draw.pick([true, false]);
+        const source = "convex_query_subscription";
+        const suffix = "PRIVATE_" + draw.choice(10000);
+        const tags = {
+          source: knownSource ? source : source + suffix,
+          convex_function: knownQuery ? query : query + suffix,
+        };
+        draw.saw(knownQuery ? "known" : "unknown");
+        draw.saw(knownSource ? "reporter" : "other");
+        const event = {
+          tags,
+          exception: { values: [{ type: "Error", value: suffix }] },
+          fingerprint: [suffix],
+        };
+        const strict = rebuildSentryEvent(event, BROWSER_SENTRY_CATALOG);
+        expect(strict.tags).toEqual({
+          ...(knownQuery ? { convex_function: query } : {}),
+          ...(knownSource ? { source } : {}),
+        });
+        expect(strict.exception.values[0].value).toBe(
+          knownQuery ? query : knownSource ? source : "Error",
+        );
+        expect(strict.fingerprint).toEqual([
+          "{{ default }}",
+          "Error",
+          ...(knownQuery ? [query] : []),
+        ]);
+        expect(JSON.stringify(strict)).not.toContain(suffix);
+        expect(rebuildSentryEvent(strict, BROWSER_SENTRY_CATALOG)).toEqual(strict);
+      },
+      { runs: 100, seed: 2644, maxMs: 100 },
+    );
+    for (const key of ["known", "unknown", "reporter", "other"])
+      expect(result.saw[key]).toBeGreaterThan(0);
+  });
+
   it("enriches and sanitizes both sinks and suppresses repeat boundary reports", () => {
     captureException.mockReset();
     posthogCaptureException.mockReset();
@@ -446,6 +446,18 @@ describe("query correlation", () => {
       convex_function: "scenarios:listScenarios",
       convex_backend: "example.convex.cloud",
     });
+    const [reported, context] = captureException.mock.calls[0];
+    const strict = rebuildSentryEvent(
+      { ...context, exception: { values: [{ type: reported.name, value: reported.message }] } },
+      BROWSER_SENTRY_CATALOG,
+    );
+    expect(strict.tags).toEqual({
+      source: "convex_query_subscription",
+      convex_function: "scenarios:listScenarios",
+    });
+    expect(strict.exception.values[0].value).toBe("scenarios:listScenarios");
+    expect(strict.fingerprint).toEqual(["{{ default }}", "Error", "scenarios:listScenarios"]);
+    expect(JSON.stringify(strict)).not.toMatch(/SECRET|example.convex.cloud|c0ffee/);
     expect(captureException.mock.calls[0][0].message).not.toContain("SECRET");
     expect(JSON.stringify(captureException.mock.calls)).not.toContain("SECRET");
     expect(JSON.stringify(posthogCaptureException.mock.calls)).not.toContain(

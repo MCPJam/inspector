@@ -132,7 +132,7 @@ describe("the local report", () => {
     const xml = renderStructuredRunJUnitXml(result.report);
     expect(html).toContain('<details class="case-evidence">');
     expect(html).toContain("<code>read_note</code>");
-    expect(html).toContain("&quot;id&quot;: &quot;7&quot;");
+    expect(html).toContain("<dt>id</dt><dd>7</dd>");
     expect(xml).toContain("<system-out>case c_read: passed · 2 iterations");
     expect(xml).toContain("tool call read_note {&quot;id&quot;:&quot;7&quot;}");
     for (const iteration of result.cases[0]!.iterations) {
@@ -143,9 +143,17 @@ describe("the local report", () => {
       expect(xml).toContain(tokens);
       expect(iteration.scores.length).toBeGreaterThan(0);
       for (const score of iteration.scores) {
-        expect(html).toContain(`<td>${score.scorerId}</td>`);
         expect(xml).toContain(`scorer ${score.scorerId}`);
       }
+      expect(html).toContain(
+        `source sha256 ${result.report.metadata.suite.sourceHash}`
+      );
+      expect(html).toContain("<td>Tool execution</td>");
+      expect(html).toContain("<td>Iteration error</td>");
+      expect(html).not.toContain("platform:toolExecution");
+      expect(html).not.toContain("eval-local-run");
+      expect(html).not.toContain("local-policy-v2");
+      expect(html).not.toContain("eval-case");
     }
   });
 
@@ -171,9 +179,20 @@ describe("the local report", () => {
       expect(renderStructuredRunJUnitXml(result.report)).toContain(
         `<property name="mcpjam.verdict" value="${verdict}"/>`
       );
-      expect(renderStructuredRunHtml(result.report)).toContain(
-        `>${verdict}</span>`
-      );
+      const htmlLabel =
+        verdict === "passed"
+          ? "Passed"
+          : verdict === "failed"
+            ? "Failed"
+            : "Inconclusive";
+      const html = renderStructuredRunHtml(result.report);
+      expect(html).toContain(`>${htmlLabel}</span>`);
+      if (verdict === "failed") {
+        // Failure cards show readable metadata, never a raw JSON dump.
+        expect(html).not.toContain('"caseId"');
+        expect(html).not.toContain('"billingPaymentId"');
+        expect(html).not.toContain('"rail"');
+      }
     }
     expect(interrupted.verdict).toBe("notEstablished");
     expect(formatLocalEvalRunSummary(interrupted.report)).toContain("PARTIAL");

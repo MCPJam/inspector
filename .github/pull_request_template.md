@@ -88,6 +88,7 @@ flowchart LR
   Verify the visible message and recovery in the full screen, including the
   footer and any raw diagnostics. Mark N/A if no error path changed.
 - [ ] I can explain every line of this diff without the agent that wrote it.
+- [ ] Logic with many inputs, orders or states has a property test, and I saw it fail on broken code. Mark N/A otherwise.
 - [ ] Under 800 changed lines of hand-written source, not counting tests (`npm run slop:size`), or labelled `large-pr` / `mechanical`.
 - [ ] No new `as any`, empty `catch`, `.catch(() => {})` or raw `console` on the server.
 - [ ] Comments say why the code is this way, not how it got here.

@@ -1,3 +1,5 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { useMemo, useState } from "react";
 import { Info, TrendingUp, TriangleAlert, X } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
@@ -914,9 +916,9 @@ function FieldCell({
             } ›`}
             mobileOptimized={mobileOptimized}
           >
-            <pre className="whitespace-pre-wrap text-[11.5px] leading-snug font-mono max-w-[480px] max-h-[320px] overflow-auto">
-              {JSON.stringify(value, null, 2)}
-            </pre>
+            <div className="text-[11.5px] max-w-[480px] max-h-[320px] overflow-auto">
+              <JsonEditor viewOnly value={value} height="auto" showLineNumbers={false} />
+            </div>
           </ExpandablePreview>
         );
       }
@@ -925,7 +927,9 @@ function FieldCell({
           {entries.map(([k, v]) => (
             <div key={k} className="break-all">
               <span className="text-muted-foreground">{k}: </span>
-              <span className="text-foreground">{formatObjectValue(v)}</span>
+              <span className="text-foreground">
+                <JsonText text={formatObjectValue(v)} />
+              </span>
             </div>
           ))}
         </div>
@@ -971,7 +975,7 @@ function CapabilityInfoTooltip({
           ) : null}
           {hasValue ? (
             <pre className="max-h-[240px] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-snug">
-              {JSON.stringify(value, null, 2)}
+              <JsonText text={JSON.stringify(value, null, 2)} />
             </pre>
           ) : null}
         </div>

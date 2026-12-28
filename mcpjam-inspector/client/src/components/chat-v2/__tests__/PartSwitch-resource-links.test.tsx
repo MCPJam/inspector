@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { PartSwitch } from "../thread/part-switch";
 import { WorkspaceFileActionsProvider } from "@/components/host-workspace/file-actions";
 import { createThreadAppApi } from "@/components/host-workspace/thread-app-api";
+import { testPageServices } from "@/test/page-services";
 import { setApiContext } from "@/lib/apis/web/context";
 
 const { observeToolPart } = vi.hoisted(() => ({ observeToolPart: vi.fn() }));
@@ -79,7 +80,7 @@ const props: ComponentProps<typeof PartSwitch> = {
 };
 
 function workspace(serverIds: string[]) {
-  const api = createThreadAppApi({
+  const api = createThreadAppApi(testPageServices(), {
     projectId: "project-1",
     hostId: "host-1",
     threadId: "chat-1",

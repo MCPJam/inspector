@@ -10,7 +10,7 @@ vi.mock("../../../utils/shared-client-rollout.js", () => ({
   sharedInterfaceEnabled: async () => (rollout.reads++, rollout.workspace),
   sharedInterfaceAppsEnabled: async () => (rollout.reads++, rollout.apps),
 }));
-import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
+import { HARNESS_IDS, isAppHarness } from "@mcpjam/sdk/host-config/internal";
 import { appCheckLaunchRefusal } from "../app-check-admission";
 import {
   checkEvalExecutionAdmission,
@@ -950,8 +950,12 @@ describe("App features need MCPJam's client workspace", () => {
     );
   });
 
-  it.each(Object.keys(HARNESS_DESCRIPTORS))("refuses every App feature on %s before reading any rollout", async (harness) => {
+  it.each(HARNESS_IDS)("refuses every App feature on %s before reading any rollout", async (harness) => {
     for (const [does, use] of USES) {
+      if (isAppHarness(harness)) {
+        await expect(refusal(harness, use)).rejects.toThrow("unsupported agent runtime");
+        continue;
+      }
       await expect(refusal(harness, use)).resolves.toBe(
         `Open Parts Library ${does}, which evals can run only on clients without a harness. Choose another client for this suite, or move the case to its own suite.`,
       );

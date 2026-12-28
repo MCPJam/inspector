@@ -51,15 +51,24 @@ describe("the verified-checks list", () => {
   });
 
   it("is separate from what the profiles score", () => {
-    // Every verified protocol or Tasks check is already scored, and listing it
-    // here changes neither profile.
+    // Listing a check here changes neither profile. Every verified protocol or
+    // Tasks check is scored, except those a profile ships pending, which are
+    // named here so a new one is a deliberate entry: Lean verifies what a check
+    // reports, not whether the profile counts it.
+    const pending = new Set(["tasks-undeclared-unknown-task-rejected"]);
     const scored = new Set<string>([
       ...conformanceProfile("mcp-protocol").scored,
       ...conformanceProfile("mcp-tasks").scored,
     ]);
     for (const entry of VERIFIED_CONFORMANCE_CHECKS) {
-      if (!entry.advice) expect(scored).toContain(entry.checkId);
+      if (entry.advice) continue;
+      if (pending.has(entry.checkId))
+        expect(scored).not.toContain(entry.checkId);
+      else expect(scored).toContain(entry.checkId);
     }
+    expect(VERIFIED_CONFORMANCE_CHECKS.map((entry) => entry.checkId)).toEqual(
+      expect.arrayContaining([...pending])
+    );
   });
 
   it("looks a check up by id", () => {

@@ -35,6 +35,8 @@ import {
   markWorkosSessionSeen,
 } from "./lib/auth/workos-refresh-failure";
 import { ErrorBoundary } from "./components/ui/error-boundary";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import { IframeRouterError } from "./components/IframeRouterError.jsx";
 import { initializeSessionToken } from "./lib/session-token.js";
 import { resolveBootstrapErrorScreen } from "./components/SessionBootstrapError";
@@ -549,16 +551,18 @@ if (isInIframe) {
     root.render(
       <StrictMode>
         {/* OUTSIDE PostHogProvider on purpose: a crash while the provider
-            initializes must still be caught and reported, and Sentry capture
-            needs no React context. */}
-        <ErrorBoundary name="root">
-          <PostHogProvider
-            apiKey={getPostHogKey()}
-            options={getPostHogOptions(serverFeatureFlags)}
-          >
-            {Providers}
-          </PostHogProvider>
-        </ErrorBoundary>
+            initializes must still be caught and reported. The boundary
+            reports through the services above it, a constant value. */}
+        <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+          <ErrorBoundary name="root">
+            <PostHogProvider
+              apiKey={getPostHogKey()}
+              options={getPostHogOptions(serverFeatureFlags)}
+            >
+              {Providers}
+            </PostHogProvider>
+          </ErrorBoundary>
+        </ClientPageServicesProvider>
       </StrictMode>,
     );
   }

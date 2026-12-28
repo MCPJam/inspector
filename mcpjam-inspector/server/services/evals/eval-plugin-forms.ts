@@ -3,6 +3,7 @@ import {
   sharedInterfaceAppsEnabled,
   sharedInterfaceEnabled,
 } from "../../utils/shared-client-rollout.js";
+import { workspacePresentationHostConfig } from "../../../shared/unattended-workspace.js";
 import { harnessOfHostConfig } from "./harness-admission.js";
 
 /**
@@ -14,8 +15,10 @@ import { harnessOfHostConfig } from "./harness-admission.js";
  */
 export async function evalPluginForms(
   trustedBearer: string,
-  host: Record<string, unknown> | null | undefined,
+  base: Record<string, unknown> | null | undefined,
+  override?: Record<string, unknown>,
 ): Promise<{ host: Parameters<typeof resolvePluginExtensions>[0] } | undefined> {
+  const host = override ? workspacePresentationHostConfig(base, override) : base;
   if (harnessOfHostConfig(host)) return undefined;
   const [shared, apps] = await Promise.all([
     sharedInterfaceEnabled(trustedBearer),

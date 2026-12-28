@@ -708,7 +708,7 @@ function makeClient(overrides: FixtureOverrides = {}): {
       });
     }
     if (
-      /^\/api\/v1\/projects\/[^/]+\/servers\/[^/]+\/tools\/call$/.test(path)
+      /^\/api\/v1\/projects\/[^/]+\/servers\/[^/]+\/tools\/call(?:-with-account)?$/.test(path)
     ) {
       const requestBody = JSON.parse(String(init?.body)) as Record<
         string,
@@ -2571,6 +2571,9 @@ describe("operation catalog consistency", () => {
     get_mock_forwarding_policy: {},
     set_mock_forwarding_policy: { forwarding: "block" },
     get_eval_coverage: { project: "p" },
+    explore_eval_goals: { project: "p", requestId: "r",personaId:"a",input:{manualGoal:"Plan"} },
+    review_eval_goals: { project: "p", requestId: "r" },
+    decide_eval_goal: { project: "p", requestId: "r",suggestionId:"manual",decision:{action:"reject"} },
     plan_eval_benchmark: { project: "p", suiteId: "s", repetitions: 1 },
     run_eval_benchmark: {
       project: "p", suiteId: "s", repetitions: 1, planHash: "a".repeat(64),
@@ -2618,6 +2621,15 @@ describe("operation catalog consistency", () => {
     list_reports: {},
     continue_report: { report: "r", step: "coverage", action: "cancel" },
     export_report: { report: "r" },
+    list_held_connectors: { project: "p" },
+    settle_held_send: {
+      project: "p",
+      leaseId: "lease",
+      generation: 1,
+      sendKey: "send",
+      state: "sent",
+      reason: "Checked chat",
+    },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -3065,6 +3077,20 @@ describe("operation catalog consistency", () => {
     send_feedback: { kind: "bug", summary: "the run page crashes" },
   };
 
+  it("keeps goal research and decisions out of read-only tools", () => {
+    const operation = (name: string) =>
+      ALL_OPERATIONS.find((op) => op.name === name);
+    expect(operation("explore_eval_goals")).toMatchObject({
+      readOnly: false,
+      risk: "spend",
+    });
+    expect(operation("decide_eval_goal")).toMatchObject({
+      readOnly: false,
+      risk: "none",
+    });
+    expect(operation("review_eval_goals")?.readOnly).toBe(true);
+  });
+
   it("keeps tool-safe names and accepts each operation's minimal input", () => {
     expect(Object.keys(MINIMAL_INPUTS).sort()).toEqual(
       ALL_OPERATIONS.map((operation) => operation.name).sort()
@@ -3260,6 +3286,7 @@ describe("operation catalog consistency", () => {
       "upload_server_account_tokens",
       "update_server_account",
       "delete_server_account",
+      "settle_held_send",
       // Trace-destination writes. `create` and `update` carry vendor
       // credentials in their INPUT and decide whether customer content leaves
       // the platform (risk: exposure); `resume` is exposure too, because it
@@ -3290,6 +3317,8 @@ describe("operation catalog consistency", () => {
       "add_session_note",
       "update_session_note",
       "remove_session_note",
+      "explore_eval_goals",
+      "decide_eval_goal",
       "run_eval_benchmark",
       "pin_eval_benchmark_journey",
       "request_benchmark_approval",
@@ -3480,6 +3509,43 @@ describe("server live operations", () => {
 
     expect(result.nextCursor).toBe("");
     expect("nextCursor" in result).toBe(true);
+  });
+
+  it("never retries a selected call on a legacy endpoint that ignores accounts", async () => {
+    const { client, fetchMock } = makeClient();
+    fetchMock.mockImplementation(async (target: unknown) =>
+      String(target).endsWith("/tools/call")
+        ? Response.json({ content: [] })
+        : Response.json({ code: "NOT_FOUND", message: "Unknown route" }, { status: 404 })
+    );
+    await expect(client.callServerTool({
+      projectId: "p",
+      serverId: "s",
+      body: { toolName: "echo", account: "Support" },
+    })).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/tools\/call-with-account$/);
+  });
+
+  it("call_server_tool forwards a selected account outside tool arguments", async () => {
+    const { client } = makeClient({ servers: HTTP_SERVERS });
+    const input = {
+      project: "new",
+      server: "Echo",
+      toolName: "echo",
+      account: "Support",
+    };
+    const schema = callServerToolOperation.inputSchema;
+    expect(schema.safeParse({ ...input, account: " " }).success).toBe(false);
+    const { result } = await callServerToolOperation.execute(
+      schema.parse(input),
+      { client }
+    );
+    expect(result.requestBody).toEqual({
+      toolName: "echo",
+      parameters: {},
+      account: "Support",
+    });
   });
 
   it("call_server_tool defaults parameters and posts the call body", async () => {

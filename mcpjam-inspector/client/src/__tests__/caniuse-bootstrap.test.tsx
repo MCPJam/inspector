@@ -1,18 +1,15 @@
 import { act, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-const reportBoundaryError = vi.hoisted(() => vi.fn());
+const reportCaught = vi.hoisted(() => vi.fn());
 const capabilityPage = vi.hoisted(() => vi.fn());
 
 beforeEach(() => {
   vi.resetModules();
-  reportBoundaryError.mockReset();
+  reportCaught.mockReset();
   capabilityPage.mockReset();
   document.body.innerHTML = '<div id="root"></div>';
   vi.doMock("../lib/sentry", () => ({ initSentry: vi.fn() }));
-  vi.doMock("../lib/error-reporting", () => ({
-    reportBoundaryError,
-    reportCaught: vi.fn(),
-  }));
+  vi.doMock("../lib/error-reporting", () => ({ reportCaught }));
   vi.doMock("posthog-js", () => ({
     default: {
       init: () => ({ __loaded: true, has_opted_out_capturing: () => false }),
@@ -84,10 +81,10 @@ it("reports a crashing page and shows the error fallback", async () => {
       await import("../caniuse-bootstrap");
     });
     expect(await screen.findByText("Something went wrong")).toBeTruthy();
-    expect(reportBoundaryError).toHaveBeenCalledWith(
+    // The root boundary reports through the Inspector's services.
+    expect(reportCaught).toHaveBeenCalledWith(
       expect.objectContaining({ message: "compare crashed" }),
-      expect.anything(),
-      "caniuse",
+      expect.objectContaining({ source: "react_boundary:caniuse" }),
     );
   } finally {
     logged.mockRestore();

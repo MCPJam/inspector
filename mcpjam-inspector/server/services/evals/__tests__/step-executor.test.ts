@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { sanitizePredicate } from "@mcpjam/sdk/predicates";
 import type { TestStep } from "@/shared/steps";
 import {
   createStepExecutionState,
@@ -65,9 +66,10 @@ function makeHandlers(
 const chromiumAvailable = await isChromiumInstalled();
 
 describe("step-executor", () => {
-  it("records a saved denial without calling the tool and resumes at the next step", async () => {
+  it.each([undefined, "global"] as const)("replays saved decisions before calling the tool (entrypoint %s)", async (entrypoint) => {
     const denied: TestStep = {
       id: "denied",
+      ...(entrypoint ? { entrypoint } : {}),
       kind: "toolCall",
       serverName: "viewer",
       toolName: "discard_view",
@@ -85,7 +87,9 @@ describe("step-executor", () => {
     });
     const handlers = makeHandlers();
     const onClientDecision = vi.fn();
+    const onScriptedApproval = vi.fn();
     await executeSteps({
+      onScriptedApproval,
       steps: [denied, approved],
       state,
       browser: makeBrowser(),
@@ -93,6 +97,7 @@ describe("step-executor", () => {
       onClientDecision,
       resolveDeniedToolServer: () => "viewer",
     });
+    expect(onScriptedApproval.mock.calls).toEqual([[denied, false], [approved, true]]);
     expect(handlers.onToolCall).toHaveBeenCalledExactlyOnceWith({
       step: approved, stepIndex: 1, turnOrdinal: 1,
     });
@@ -1328,4 +1333,79 @@ describe("step-executor — toolCall steps that open an App", () => {
     },
     60_000,
   );
+});
+
+it("stops before the next prompt when a negative assertion lacks evidence", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolNeverCalled", toolName: "echo" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.predicateResult?.status).toBe("error");
+  expect(state.skippedSteps[0]?.stepId).toBe("next");
+});
+
+it("stores a check it could not run with its argument values redacted, as an evaluated check is", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  const assertion = {
+    type: "toolCalledWith" as const,
+    toolName: "echo",
+    args: { args: { apiToken: "sk-live-secret", note: "hello" } },
+  };
+  await executeSteps({
+    steps: [{ id: "check", kind: "assert", assertion }],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  const stored = state.assertionResults[0]?.predicateResult;
+  expect(stored?.status).toBe("error");
+  expect(stored?.reason).toBe("The turn's tool call record is incomplete.");
+  expect(JSON.stringify(stored)).not.toContain("sk-live-secret");
+  // The scorer a check hashes to is the same whether it ran or not.
+  expect(stored?.predicate).toEqual(sanitizePredicate(assertion));
+  expect(stored?.predicate).toMatchObject({ args: { args: { note: "hello" } } });
+});
+
+it("uses a pinned result even when earlier web evidence is missing", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  state.pinnedCalls.push({
+    stepId: "read",
+    stepIndex: 0,
+    toolName: "echo",
+    callIndices: [],
+    result: { content: [{ type: "text", text: "verified" }] },
+    isError: false,
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolResultContains", toolName: "echo", needle: "verified" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.passed).toBe(true);
+  expect(state.skippedSteps).toHaveLength(0);
 });

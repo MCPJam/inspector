@@ -11,6 +11,8 @@ import { Wrench } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PlaygroundSkeleton } from "@/components/playground/PlaygroundSkeleton";
 import { PlaygroundMain } from "@/components/ui-playground/PlaygroundMain";
+import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 import SaveRequestDialog from "@/components/tools/SaveRequestDialog";
 import {
   PLAYGROUND_FIRST_RUN_PROMPT,
@@ -25,6 +27,12 @@ import {
   readHomeChecklistAutorun,
 } from "@/components/home/checklist/playground-autorun";
 import { updateChecklistProgress } from "@/components/home/checklist/checklist-progress";
+
+/** The Playground shows every Playground tool, as its registry entry says. */
+const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
+  "playground",
+  PLAYGROUND_TOOL_VIEWS,
+);
 
 interface PlaygroundCenterProps {
   activeProjectId?: string | null;
@@ -93,6 +101,7 @@ export function PlaygroundCenter({
     <div className="relative flex h-full flex-col overflow-hidden">
       <PlaygroundMain
         playgroundFormConsumer
+        devtools={PLAYGROUND_DEVTOOLS}
         activeProjectId={activeProjectId}
         serverName={serverName || ""}
         syncConversationToUrl

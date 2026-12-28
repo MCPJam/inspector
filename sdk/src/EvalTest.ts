@@ -27,6 +27,18 @@ import {
 } from "./eval-capture-limit.js";
 import { formatRunSummaryTable } from "./eval-summary.js";
 import {
+  EvalObserverErrors,
+  EvalRunEvents,
+  callObserver,
+  caseProgress,
+  eventsForRun,
+} from "./eval-run-events.js";
+import type {
+  EvalObserverError,
+  EvalRunEvent,
+} from "./eval-run-event-types.js";
+import { trackIteration, type IterationEvents } from "./eval-test-events.js";
+import {
   evaluateCaseRun,
   RunEvaluatorContextError,
   unavailableCaseRunEvaluation,
@@ -517,6 +529,13 @@ export interface EvalTestRunOptions extends EvalIdentityOptions {
   onProgress?: (completed: number, total: number) => void;
   /** Called with a failure report if any iterations fail */
   onFailure?: (report: string) => void;
+  /**
+   * Called with each event of the run, in order: the run, the case and each
+   * iteration starting and finishing, and the agent's trace before grading.
+   * It watches: it gets copies, its errors become `observerErrors`, and the
+   * run waits for it only once the run ends, for 10 seconds at most.
+   */
+  onEvent?: (event: EvalRunEvent) => void | Promise<void>;
   mcpjam?: MCPJamReportingConfig;
   /** Max scorers in flight per iteration. Default 4. */
   scorerConcurrency?: number;
@@ -625,7 +644,7 @@ export interface EvalRunResult {
   captureCompleteness?: "partial";
   runEvaluation?: CaseRunEvaluation;
   /** Observer failures never rewrite measured iteration outcomes. */
-  observerErrors?: { callback: "onProgress" | "onFailure"; message: string }[];
+  observerErrors?: EvalObserverError[];
   iterations: number;
   successes: number;
   failures: number;
@@ -929,6 +948,15 @@ export class EvalTest {
     if (cancelledBeforeRun) cancel();
     else externalSignal?.addEventListener("abort", cancel, { once: true });
     let started = false;
+    const observerErrors = new EvalObserverErrors();
+    const joined = eventsForRun(options.__evalRunContext);
+    const events =
+      joined ??
+      new EvalRunEvents(
+        options.onProgress ? [caseProgress(options.onProgress)] : [],
+        { onEvent: options.onEvent, errors: observerErrors }
+      );
+    let failure: { error: unknown } | undefined;
     const deadline =
       options.runTimeoutMs === undefined
         ? undefined
@@ -941,6 +969,10 @@ export class EvalTest {
     options = { ...options, signal: controller.signal };
     const identityOptions = options;
     try {
+      if (!joined) {
+        events.startRun(options.surface, 1, options.iterations);
+        events.startCase(this.config.id, 0, 1, options.iterations);
+      }
       if (
         !cancelledBeforeAdmission &&
         !options.__suppressMcpjamAutoSave &&
@@ -979,27 +1011,6 @@ export class EvalTest {
         controller.signal.throwIfAborted();
       started = true;
       this.lastReportingReceipt = notRequestedReceipt("disabled");
-      const observerErrors: NonNullable<EvalRunResult["observerErrors"]> = [];
-      const observe = (
-        callback: "onProgress" | "onFailure",
-        invoke: () => unknown
-      ) => {
-        const recordFailure = () =>
-          observerErrors.push({
-            callback,
-            message: `${callback} callback failed`,
-          });
-        try {
-          const observed = invoke();
-          if (
-            typeof (observed as { then?: unknown } | null)?.then === "function"
-          ) {
-            void Promise.resolve(observed).catch(recordFailure);
-          }
-        } catch {
-          recordFailure();
-        }
-      };
       const runTelemetry = options.__suppressTelemetry
         ? undefined
         : startSdkRunTelemetry("eval_test", { iterations: options.iterations });
@@ -1013,9 +1024,8 @@ export class EvalTest {
         const concurrency = options.concurrency ?? 5;
         const retries = options.retries ?? 0;
         const timeoutMs = options.timeoutMs ?? 30000;
-        const onProgress = options.onProgress;
 
-        let completedCount = 0;
+        const progress = { completed: 0, total: options.iterations };
         const billingState: { error?: unknown } = {};
 
         const testFn =
@@ -1037,8 +1047,9 @@ export class EvalTest {
           ? toMcpjamFallbackAuth(runContext.connection)
           : undefined;
 
-        const runSingleIteration = async (
-          iterationIndex: number
+        const executeIteration = async (
+          iterationIndex: number,
+          iteration: IterationEvents
         ): Promise<IterationResult> => {
           let captureAttempt = 0;
           try {
@@ -1055,6 +1066,7 @@ export class EvalTest {
               }
               attempts = attempt;
               captureAttempt = attempt;
+              iteration.attemptStarted(attempt);
               const abortController = new AbortController();
               const timeoutError = new Error(
                 `Operation timed out after ${timeoutMs}ms`
@@ -1141,6 +1153,19 @@ export class EvalTest {
                     ? undefined
                     : timeoutError.message
                   : derivePromptErrors(promptResults);
+                const executionStatus =
+                  timeoutTriggered && !passed
+                    ? "timed_out"
+                    : iterationError
+                      ? "failed"
+                      : "completed";
+                iteration.executed(attempt, {
+                  status: controller.signal.aborted
+                    ? "cancelled"
+                    : executionStatus,
+                  prompts: promptResults,
+                  error: iterationError,
+                });
                 const graded = await this.scoreIteration({
                   iterationIndex,
                   promptResults,
@@ -1190,11 +1215,7 @@ export class EvalTest {
                   // retroactively reclassified as stopped.
                   status: controller.signal.aborted
                     ? "cancelled"
-                    : timeoutTriggered && !passed
-                      ? "timed_out"
-                      : iterationError
-                        ? "failed"
-                        : "completed",
+                    : executionStatus,
                   ...promptMetrics,
                   ...(iterationError ? { error: iterationError } : {}),
                   retryCount: attempt,
@@ -1227,6 +1248,15 @@ export class EvalTest {
                 lastError =
                   error instanceof Error ? error.message : String(error);
                 lastAttemptTimedOut = timeoutTriggered;
+                iteration.executed(attempt, {
+                  status: controller.signal.aborted
+                    ? "cancelled"
+                    : timeoutTriggered
+                      ? "timed_out"
+                      : "failed",
+                  prompts: budget?.executor.getPromptHistory() ?? [],
+                  error: lastError,
+                });
 
                 if (controller.signal.aborted) break;
                 if (attempt < retries) {
@@ -1291,6 +1321,12 @@ export class EvalTest {
             // number over a truncated run means nothing. A gating judge skipped
             // here fails closed by default, which is the correct reading of "the
             // gate never ran".
+            const executionStatus = lastAttemptTimedOut ? "timed_out" : "failed";
+            iteration.executed(attempts, {
+              status: controller.signal.aborted ? "cancelled" : executionStatus,
+              prompts: failedPromptResults,
+              error: lastError ?? "iteration failed",
+            });
             const graded = await this.scoreIteration({
               iterationIndex,
               promptResults: failedPromptResults,
@@ -1309,11 +1345,7 @@ export class EvalTest {
               // being graded down. `timed_out` when the last attempt was stopped by
               // the iteration budget — the same distinction the run-level verdict
               // policy draws when it decides which trials it could measure.
-              status: controller.signal.aborted
-                ? "cancelled"
-                : lastAttemptTimedOut
-                  ? "timed_out"
-                  : "failed",
+              status: controller.signal.aborted ? "cancelled" : executionStatus,
               ...promptMetrics,
               error: lastError,
               retryCount: attempts,
@@ -1346,13 +1378,20 @@ export class EvalTest {
               scores,
               evaluatorResults: scores.map(toEvaluatorResult),
             };
-          } finally {
-            const completed = ++completedCount;
-            if (onProgress) {
-              observe("onProgress", () => onProgress(completed, total));
-            }
           }
         };
+        const runSingleIteration = (iterationIndex: number) =>
+          trackIteration(
+            {
+              events,
+              errors: observerErrors,
+              caseId: this.config.id,
+              iterationNumber: iterationIndex + 1,
+              admitted: runContext !== undefined,
+              progress,
+            },
+            (iteration) => executeIteration(iterationIndex, iteration)
+          );
 
         if (runContext) {
           iterationResults.push(
@@ -1422,14 +1461,16 @@ export class EvalTest {
         }
 
         // Call onFailure callback if there are any failures
-        if (options.onFailure && runResult.failures > 0) {
-          observe("onFailure", () =>
-            options.onFailure!(this.getFailureReport())
+        const { onFailure } = options;
+        if (onFailure && runResult.failures > 0) {
+          callObserver(
+            () => onFailure(this.getFailureReport()),
+            () => observerErrors.record("onFailure")
           );
         }
 
-        if (options.onProgress || options.onFailure)
-          runResult.observerErrors = observerErrors;
+        if (events.observed || onFailure)
+          runResult.observerErrors = observerErrors.errors;
         try {
           if (runContext)
             await this.autoSaveRunIfConfigured(runResult, options, agent);
@@ -1465,9 +1506,15 @@ export class EvalTest {
           controller.signal.aborted ? "aborted" : "errored"
         );
       }
+    } catch (error) {
+      failure = { error };
+      throw error;
     } finally {
       clearTimeout(deadline);
       externalSignal?.removeEventListener("abort", cancel);
+      if (!joined)
+        await events.finishRun({ aborted: controller.signal.aborted, failure });
+      observerErrors.seal();
       this.running = false;
     }
   }

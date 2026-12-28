@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   saveDefaults: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  useSharedAccountCheckBlock: () => undefined,
+}));
 vi.mock("@/hooks/useViews", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useViews")>()),
   useProjectServers: mocks.servers,
@@ -57,6 +60,9 @@ vi.mock("convex/react", async (importOriginal) => ({
 }));
 vi.mock("@/components/conformance/PersistConformanceRun", () => ({
   PersistConformanceRun: () => null,
+}));
+vi.mock("@/components/conformance/PersistEventsConformanceRun", () => ({
+  PersistEventsConformanceRun: () => null,
 }));
 vi.mock("@/components/connection/ServerDetailModal", () => ({
   ServerDetailModal: (props: ComponentProps<typeof ServerDetailModal>) => (

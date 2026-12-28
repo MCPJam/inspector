@@ -75,6 +75,19 @@ describe("resolveHostLogoByName", () => {
     );
   });
 
+  it.each(["Grok Build", "Cursor"])("distinguishes %s from its CLI", (name) => {
+    expect(resolveHostStyleByName(name)).toBe("cursor");
+    expect(resolveHostStyleByName(`${name} Client`)).toBe("cursor");
+    expect(resolveHostStyleByName(`${name} CLI`)).toBe("cursor-cli");
+    expect(resolveHostStyleByName(`${name}-cli (QA)`)).toBe("cursor-cli");
+  });
+
+  it("places Grok Build as Cursor, not Grokbot", () => {
+    expect(resolveHostStyleByName("grok-build")).toBe("cursor");
+    expect(resolveHostLogoByName("Grok Build")).toBe(getHostLogoSrc("cursor"));
+    expect(resolveHostStyleByName("Grokbot")).toBe("grokbot");
+  });
+
   it("routes each variant client's name to its own id, not its family's", () => {
     // Same ordering trap as Claude Desktop: the bare /claude code/ and
     // /chatgpt/ hints would swallow these names.

@@ -1,5 +1,205 @@
 # `@mcpjam/sdk` changelog
 
+## 12.11.0
+
+### Minor Changes
+
+- [#7942](https://github.com/MCPJam/inspector/pull/7942) [`7445451`](https://github.com/MCPJam/inspector/commit/7445451977be0cf5e55a50e35f4f5adeb6d214df) Thanks [@olartgabo](https://github.com/olartgabo)! - Credit refusals now tell agents how to recover, with one action and an exact resume command. When MCPJam credits refuse an `mcpjam cloud eval run` launch, or stop a run partway, and the step is one a person must take (anything but `wait`), the CLI exits `6` (blocked) and `eval status` on the run exits `6` too. Human output prints the one-action `Recovery:` line and a `Resume:` command; JSON carries `resumeCommand` and the same command as `resumeArgv`. The resume command is the same launch with `--resume` (a refused launch, reusing the idempotency key) or `--resume --resume-from <runId>` (a stopped run, which reruns only that run's unfinished cases with the launch's grading flags and the key `resume:<runId>`). A refused launch that ran with nothing attached resumes with the new `--require-no-attachments` flag, which refuses the run if an environment or client has been attached since. Running a resume that is refused again prints `Still blocked:` and exits `6`, never retrying on its own; a run the resume started that later stops gets its own resume command. `eval status` JSON adds `resumeNeedsInput` when the command has placeholders a person must replace, and its resume keeps the accounts chosen for the run. The SDK exports `accountsChosenForRun`, which lists them, and the `resume` call on `get_eval_run` names them too.
+
+- [#9559](https://github.com/MCPJam/inspector/pull/9559) [`ca6d581`](https://github.com/MCPJam/inspector/commit/ca6d5811e0064cd54380d7cfede9990845d21f05) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` runs a suite file on the project's client, as a hosted run of the file does: the client the file names in `target.hosts`, else the project's default client as saved in the app, edits included. The report and the summary line name the client. A client the file names that the project doesn't have, or one with a custom agent loop, stops the run before it starts. What a local run can't give a client (its computer, browser or saved skills) is left out with a warning, and when the server can't say which client is the default the run uses the default client's starting settings and says so.
+  
+  The API's client list marks the project's default client (`isDefault`).
+
+## 12.10.0
+
+### Minor Changes
+
+- [#9649](https://github.com/MCPJam/inspector/pull/9649) [`029cafc`](https://github.com/MCPJam/inspector/commit/029cafc6267d9f9c84d6c02db175f2c991ff451c) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Configure Events conformance inputs per check in Python and TypeScript. Delivery checks now honor the configured wait and ignore replayed events. The CLI explains how local HTTP callbacks affect HTTPS grading.
+
+- [#9607](https://github.com/MCPJam/inspector/pull/9607) [`32c1833`](https://github.com/MCPJam/inspector/commit/32c1833cc3d187a0b0928033a921bee226a77a42) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add per-delivery trigger selection, optional pre-trigger `delayMs`, per-mode `waitForEventMs`, and catalog-resolved trigger preview grouping for Events conformance.
+
+- [#9596](https://github.com/MCPJam/inspector/pull/9596) [`d8501de`](https://github.com/MCPJam/inspector/commit/d8501dea47c01e94b62818879db34167f1b04f40) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add unified Events conformance verification across webhook, polling, and push delivery modes with shared trigger grouping, isolated local and hosted receivers, composite conformance reporting, and Inspector UI support.
+
+### Patch Changes
+
+- [#9657](https://github.com/MCPJam/inspector/pull/9657) [`38f0f11`](https://github.com/MCPJam/inspector/commit/38f0f11d0635e6528abb1dc3592cf72996a96345) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Keep Events discovery on the selected protocol revision, preserve mixed-run results, and clean up webhook subscriptions when a follow-up probe fails. Saved checkpoints now reflect HTTP callback violations immediately.
+
+## 12.9.1
+
+### Patch Changes
+
+- [#9617](https://github.com/MCPJam/inspector/pull/9617) [`a3887ea`](https://github.com/MCPJam/inspector/commit/a3887eab90c4af8932d4a9db86ba245ee0ed732f) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Filter unactionable AI SDK warnings and deduplicate remaining warnings during SDK model calls without replacing developer-configured `AI_SDK_LOG_WARNINGS` handlers, and share the warning filter with `@mcpjam/cli`.
+
+## 12.9.0
+
+### Minor Changes
+
+- [#9355](https://github.com/MCPJam/inspector/pull/9355) [`b1fe028`](https://github.com/MCPJam/inspector/commit/b1fe0284d1b7f73a4a6c5036542ecaf727af6d2b) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add opt-in `--upload` and TTY confirmation prompt to `mcpjam test` (bound strictly to the suite file's `suite.id`), and remove internal identifiers and raw JSON dumps from local HTML eval reports.
+
+### Patch Changes
+
+- [#9626](https://github.com/MCPJam/inspector/pull/9626) [`2061596`](https://github.com/MCPJam/inspector/commit/20615961c348d5b621814eec0c8900ebffd45a57) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Choose a saved account by ID or name for one tool call without changing the default. Resuming a stopped suite through the API keeps its one-off account unless you choose another.
+
+## 12.8.0
+
+### Minor Changes
+
+- [#7878](https://github.com/MCPJam/inspector/pull/7878) [`0cfbc81`](https://github.com/MCPJam/inspector/commit/0cfbc815930ff22cd9216c5c95f7b10f2e210f88) Thanks [@olartgabo](https://github.com/olartgabo)! - A run stopped by MCPJam credits now says how to recover. Credit refusals carry a structured `recovery` (what to do, who does it, and the link), and every surface leads with the same one-action sentence built from it, such as "Upgrade to Pro to keep going: <link>": the run's notes, each skipped trial, the decision summary's next action, the error describer's first step, and a new `Recovery:` line in `mcpjam cloud eval status` and `eval run --wait`. Before, the notes and skipped trials said "add credits or upgrade" with no link whatever the plan or role, and the next action pointed at the run notes. `get_eval_run` and the CLI's JSON carry the field as `creditRecovery`; an iteration's `infraError` carries it as `recovery`, and a launch the platform fee refuses as `details.recovery`. A swarm attempt's error no longer reads "keep going: BYOK …" once its link is stripped. The sentence offers no BYOK or reset time; the reset time stays in the `recovery` field. A refusal from a deployment that sends no `recovery` says to upgrade the plan at https://app.mcpjam.com/billing. `parseCreditRecovery`, `formatCreditRecovery`, `creditRecoveryOfRefusal`, `creditRecoveryOfIterations` and `readEvalRunCreditRecovery` are exported from `@mcpjam/sdk`. Exit codes are unchanged.
+
+- [#8215](https://github.com/MCPJam/inspector/pull/8215) [`a9373be`](https://github.com/MCPJam/inspector/commit/a9373be4c40c2703a7307a064c6ab8325ee5e767) Thanks [@olartgabo](https://github.com/olartgabo)! - A credit block now carries the exact call that resumes it. `run_eval_suite` accepts `resumeFromRunId`, which reruns only a credit-stopped run's unfinished cases on that run's own target. `get_eval_run` reads `creditRecovery` from the run record when the backend stores it, falling back to the per-iteration read, and returns `resume` and `incompleteCases` for a credit stop a person must clear. A refused launch, and a fan-out target refused for credits, return `resume`: the same launch replayed under the same idempotency key, which starts only the targets that did not start. `run_eval_suite` mints an idempotency key when the caller gives none, and an `allAttached` replay names the targets the launch resolved to. A replay of a launch that ran with nothing attached sets the new `requireNoAttachments` input, which refuses the launch if an environment or client has been attached since. New exports: `isCreditBlock`, `replayLaunchResumeInstruction`, `stoppedRunResumeInstruction`, `parseResumeSelection`, `incompleteCasesOfRun`, `incompleteCasesOfIterations`, `readEvalRunIncompleteCases` and `INCOMPLETE_CASES_LIMIT`.
+
+- [#7874](https://github.com/MCPJam/inspector/pull/7874) [`00eeba1`](https://github.com/MCPJam/inspector/commit/00eeba15201a5c3be6af0ed1a9f2d070ea460b0b) Thanks [@olartgabo](https://github.com/olartgabo)! - `mcpjam cloud eval validate --project` now checks the servers a suite file targets, not only its deterministic tool calls. A server the project lacks is a `SERVER_UNRESOLVED` finding and a disabled one is `SERVER_DISABLED`, in `projectValidation.findings`, and either makes the file invalid. Before, a prompt-only suite naming a missing server validated clean, and a tool call on a missing server was reported as "not part of the target". `eval run --file` refuses the same targets before it writes or launches anything. Without `--project`, validation stays offline. `@mcpjam/sdk/platform` exports `resolveSuiteHostTargets`, the launch's own resolution of a host selector against a suite's attachments, so the CLI checks the environment a `--host` run actually launches.
+
+- [#9584](https://github.com/MCPJam/inspector/pull/9584) [`658f35f`](https://github.com/MCPJam/inspector/commit/658f35fc81770509eaa3a6d3d6fa5287c7516cdb) Thanks [@leggetter](https://github.com/leggetter)! - Add `--secret-file <path>` to `mcpjam events watch`, with the same rules as `events subscribe`: read a valid `whsec_` secret from the file, or generate one and write it with mode 0600; the secret is never printed. Webhook mode only. Pass the secret of a gateway that verifies deliveries on the receiver's behalf, with the gateway's source URL as `--public-url`, so watch can sit behind it. `MemoryEventInbox` gains a `webhookSecret` option that every slot uses instead of a generated secret; a fixed secret cannot be rotated.
+
+- [#9576](https://github.com/MCPJam/inspector/pull/9576) [`e0883e2`](https://github.com/MCPJam/inspector/commit/e0883e298a1df6003aed8a79376968f73887492b) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Project admins can list held connectors and record whether a message reached the chat.
+
+- [#9553](https://github.com/MCPJam/inspector/pull/9553) [`1a7ba60`](https://github.com/MCPJam/inspector/commit/1a7ba6012a08bd1f4cde93d90edf41fdb657af2b) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - - Poll tasks and reconnect when Inspector reopens, just like the Tasks tab.
+  - Keep completed Tasks suite results even if the run times out.
+
+### Patch Changes
+
+- [#9488](https://github.com/MCPJam/inspector/pull/9488) [`3f73fb1`](https://github.com/MCPJam/inspector/commit/3f73fb1bccd39539fd9d84f85a16d085d86b5395) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add the Tasks conformance check `tasks-undeclared-unknown-task-rejected`, graded by MCPJam's spec ruling CQT-185-B of 18 Dec. A client that did not declare the Tasks extension asks `tasks/get`, `tasks/update` or `tasks/cancel` for a task the server does not have, and the server must answer -32021 on HTTP 400. `tasks/get` may answer -32602 instead, because the extension makes both errors a MUST there and does not order them. The check is unscored for now: `mcp-tasks` moves to `2026-12-18.1` with the same scored checks, so no score changes. `CONFORMANCE_RULINGS` records the ruling, and `mcpjam tasks conformance --category lifecycle` runs the check.
+
+- [#9587](https://github.com/MCPJam/inspector/pull/9587) [`521f380`](https://github.com/MCPJam/inspector/commit/521f380ec6a9bb1ccea9a92db5c5e5c63b1c4a7b) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Apply Anthropic and OpenAI tool naming rules to custom providers using the matching API. Chat and evals send compatible aliases and call MCP tools by their original names.
+
+- [#9556](https://github.com/MCPJam/inspector/pull/9556) [`d3b7c40`](https://github.com/MCPJam/inspector/commit/d3b7c4016613955fce21150a921f0e62b12b0c56) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test`: when an iteration's model calls hit a rate limit or a provider outage and never recover, the report labels that iteration `rateLimited` or `unavailable`, as it already did on the SDK's own runner. The app's eval engine now tells the caller which iteration each model is for, and a call that recovers on retry leaves no label.
+
+- [#7873](https://github.com/MCPJam/inspector/pull/7873) [`96b96f3`](https://github.com/MCPJam/inspector/commit/96b96f36e38eedb452d278b6dbe042093686de3a) Thanks [@olartgabo](https://github.com/olartgabo)! - An eval step whose model call, tool call, widget follow-up turn or saved approval failed is now recorded as failed, with the error as its reason, instead of `ok`. Before, a single-prompt case that hit a provider error showed the error on no step at all. When MCPJam's own infrastructure failed a trial, the decision summary's next action now says what broke (provider unavailable, rate limit, capacity, API key, hosted client sign-in, model settings, sandbox or usage limit) instead of telling you to check a server connection that worked. `NEXT_ACTION_BY_INFRA_CLASS` and `DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION` are exported from `@mcpjam/sdk/contract`.
+
+- [#9614](https://github.com/MCPJam/inspector/pull/9614) [`a7cb4bd`](https://github.com/MCPJam/inspector/commit/a7cb4bd91bca022fc892df1c4d1f88756d4c3ac9) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add internal runtime ID constants for desktop and mobile apps.
+
+- [#9212](https://github.com/MCPJam/inspector/pull/9212) [`dcb2c74`](https://github.com/MCPJam/inspector/commit/dcb2c748fdad9d7e257c4e6f51023ecc403169cd) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Let each client turn off WebMCP, App tools (MCP Apps) and App tools (WebMCP). All three stay on by default, and their settings and caniuse rows stay hidden until a client other than MCPJam has results.
+
+## 12.7.0
+
+### Minor Changes
+
+- [#9505](https://github.com/MCPJam/inspector/pull/9505) [`2d64f5a`](https://github.com/MCPJam/inspector/commit/2d64f5aaa5c052fa88c804e1d6c65698cd92e439) Thanks [@chelojimenez](https://github.com/chelojimenez)! - The Inspector package exports its eval engine as `@mcpjam/inspector/eval-engine`. It runs one suite-file case on this machine with the same runner the app uses, and records nothing to a backend: results stay in the calling process. The SDK exports the engine's contract, `SuiteFileCaseEngine` with its input, iteration and result types, and its version, `SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION`. A case with saved replies (`inputAnswers`) answers its servers' questions with them, as in the app.
+
+- [#9482](https://github.com/MCPJam/inspector/pull/9482) [`74cc7dd`](https://github.com/MCPJam/inspector/commit/74cc7dd6fae627b443063ae57353621c3bd6c443) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add `onEvent` to `EvalTest.run`, `EvalSuite.run` (including `runWithClient`) and `runSuiteFile`. It receives one event as the run, each case and each iteration start and finish, and each attempt's trace as soon as the agent finishes, before grading: `runStart`, `caseStart`, `iterationStart`, `executionFinish`, `iterationFinish`, `caseFinish` and `runFinish` (suite files also send `identity` and `setup`). Every event names its run, and iteration events name their case, iteration and, across saved clients, the client.
+  
+  The callback only watches: it receives copies, a throw or rejection becomes one warning (`observerErrors`, which `EvalSuiteResult` now has too, or a suite file's `warnings`), and the run waits for it only once the run ends, for 10 seconds at most, then drops and counts what is left. The returned result stays the record; ignore event types you don't recognize.
+
+- [#9465](https://github.com/MCPJam/inspector/pull/9465) [`055fd69`](https://github.com/MCPJam/inspector/commit/055fd69dcdf42f4be3ef7db5eb318586a0e9eb80) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Preview, review and explicitly accept or reject Coverage goals in hosted Evals Preview.
+
+- [#9506](https://github.com/MCPJam/inspector/pull/9506) [`4375b53`](https://github.com/MCPJam/inspector/commit/4375b53b6a4cf4216cfb6207abd6e7737ce5ce80) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` now runs each case on MCPJam's own eval engine, so a suite file is graded the way the app grades it:
+  
+  - Each assertion is graded at its step, and a case stops after a failed gating assertion. Before, every assertion was graded against the whole conversation, so a tool call made in a later turn could pass an earlier assertion.
+  - A turn may take up to 20 model steps (was 10), and an iteration may run for the app's limit, 10 minutes (was 120 seconds). `--iteration-timeout` still sets it, up to 2 hours; `--max-steps` is ignored, with a warning in the report.
+  - With no `--host`, a case runs on the app's default client, as a file suite does in the app: temperature 0.7 unless the file sets one (was the provider's default).
+  - A case with saved replies (`inputAnswers`) answers its servers' questions with them.
+  
+  Results are still never uploaded, and a run still needs an MCPJam login or API key for metering. `runSuiteFile` takes the engine through `createSuiteFileRunner({ caseEngine })`; without one, cases run on the SDK's `EvalTest` as before. A report from the engine names it in `metadata.execution.runner` (`"mcpjam-app"`).
+
+### Patch Changes
+
+- [#9491](https://github.com/MCPJam/inspector/pull/9491) [`676e0e0`](https://github.com/MCPJam/inspector/commit/676e0e011d3dc66d0a3059b5c8c7c6ac7090984e) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Keep compatible hosts in the live catalog when another host requires a harness the SDK does not recognize.
+
+- [#9533](https://github.com/MCPJam/inspector/pull/9533) [`b495fa1`](https://github.com/MCPJam/inspector/commit/b495fa1f3b32494edcce7b034cecfa791435dfe7) Thanks [@chelojimenez](https://github.com/chelojimenez)! - On a case engine (`createSuiteFileRunner({ caseEngine })`, as `mcpjam test` runs), a suite file reports what the SDK's own case path reports:
+  
+  - A model refusal raises the same run issue: `CREDENTIALS_REJECTED`, `AI_POLICY_REFUSED` or `BILLING_REFUSED`. `mcpjam test` reads those for its exit codes, so a rejected key exits 3 again instead of with the verdict's code.
+  - `onEvent` receives each iteration's `iterationStart` and `iterationFinish` events, with the iteration's status, verdict and evaluator results, and the run's totals count them.
+
+- [#9477](https://github.com/MCPJam/inspector/pull/9477) [`9fd9707`](https://github.com/MCPJam/inspector/commit/9fd9707704b196f1dd8ff636b4926a30d1ae5f04) Thanks [@chelojimenez](https://github.com/chelojimenez)! - An eval run's `observerErrors` is final when `run()` resolves. An async `onProgress` or `onFailure` callback that rejects after that is no longer added to a result you already hold.
+
+- [#9483](https://github.com/MCPJam/inspector/pull/9483) [`e6f3063`](https://github.com/MCPJam/inspector/commit/e6f30633ffdaf2b230ade42dd905242768f883b6) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Pass `on_event` in the run options of `EvalTest.run`, `EvalSuite.run`, `EvalSuite.run_with_client` and `run_suite_file` to receive each event of the run, typed as `mcpjam.EvalRunEvent`. A `def` callback runs on a thread of its own and an `async def` one on your event loop; the run waits for it only once the run ends, for 10 seconds at most.
+  
+  Cancelling the task that runs one of these calls now stops the run in the engine too: it sends `runFinish` with `"aborted"`, and the call raises `CancelledError`.
+
+## 12.6.0
+
+### Minor Changes
+
+- [#9289](https://github.com/MCPJam/inspector/pull/9289) [`4da025e`](https://github.com/MCPJam/inspector/commit/4da025ec3abbe49a493e80e9c89613bc350beaa0) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Lower public API, SDK, and CLI length limits for goal text (4,000 → 1,000 characters) and goal/swarm names (200 → 120 characters) to match what the backend stores. Longer text now returns a validation error naming the field and limit (for example, `goal: must be at most 1000 characters` or `name: must be at most 120 characters`). Before, text past the backend limit was silently cut and saved.
+
+- [#9411](https://github.com/MCPJam/inspector/pull/9411) [`7f4a412`](https://github.com/MCPJam/inspector/commit/7f4a412e335c7709474bc0e942d7bfbc706e107e) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Draft an advisory repeated-call check from an accepted Benchmark finding with `proposeFindingEvaluator`. Preview it with `backtestEvalRun` before a member saves it.
+  
+  After a member saves the check, pass `outcomeRunId` to `getFindingResolution` to read its recorded result for each iteration. A passing advisory result does not verify a fix.
+
+- [#9415](https://github.com/MCPJam/inspector/pull/9415) [`6ff40db`](https://github.com/MCPJam/inspector/commit/6ff40dbde9abf1d373ad872f4a9cbb5ecf78f098) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Request a Benchmark approval, review the exact plan in Evals Preview and check the member decision without starting a run.
+
+- [#9455](https://github.com/MCPJam/inspector/pull/9455) [`3348b3d`](https://github.com/MCPJam/inspector/commit/3348b3d70f4ee2a69200b14e5ee495acb7710743) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Pass `cacheMode: "bypass"` to verified skill reads to fetch the current file without reusing or storing cached bytes. Supporting files also accept a custom reader so the host can check access on each request.
+
+- [#9405](https://github.com/MCPJam/inspector/pull/9405) [`8ab0b49`](https://github.com/MCPJam/inspector/commit/8ab0b49579cf6590bed3f168d048b4db4b2f82e3) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Apps conformance results now carry a full profile stamp, `mcp-apps@2026-12-17.1`, like the protocol and Tasks results. It scores every shipped Apps check, so no Apps score changes. `CONFORMANCE_PROFILE_IDS` gains `mcp-apps`.
+
+- [#9400](https://github.com/MCPJam/inspector/pull/9400) [`8225be5`](https://github.com/MCPJam/inspector/commit/8225be53a58972f3163344a394ea03586cc02778) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add `CONFORMANCE_RULINGS`, the record of spec questions MCPJam rules on, with each ruling's date, chosen reading and reason. While a ruling is open, an answer it decides is graded by the current reading, marked `awaitingRuling` on the check result and left out of the score. `ConformanceProfile.openRulings` lists the open rulings, and the profile stamp's `awaitingRuling` maps each affected check to its ruling.
+
+- [#9453](https://github.com/MCPJam/inspector/pull/9453) [`59f361e`](https://github.com/MCPJam/inspector/commit/59f361ec11a0f81222b6e815069b1a3abc2eddc1) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Two conformance checks now grade by MCPJam's spec rulings of 18 Dec, under `mcp-protocol@2026-12-18.1`. Protocol Version Header Mismatch passes a refusal with HTTP 400 and -32022 as well as -32020. Subscription Acknowledgement Ordering fails a log or progress message tagged with the subscription before its acknowledgement. Both answers are scored again; neither awaits a ruling.
+
+- [#9404](https://github.com/MCPJam/inspector/pull/9404) [`be47fb3`](https://github.com/MCPJam/inspector/commit/be47fb391c2c3e5527cccff78cb61b65c7a128ec) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add `VERIFIED_CONFORMANCE_CHECKS` and `verifiedConformanceCheck()`: the conformance checks whose expected verdicts follow from a Lean model of the spec text, with each model's fixture count and the spec rules it quotes. The list ships with each release; it doesn't change what is scored.
+
+- [#9313](https://github.com/MCPJam/inspector/pull/9313) [`643061d`](https://github.com/MCPJam/inspector/commit/643061dc8932d7d370c6ae99a1967a9ec22ed3c3) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add saved Journey authoring and reads for organizations with Evals Preview enabled.
+
+- [#9407](https://github.com/MCPJam/inspector/pull/9407) [`d293119`](https://github.com/MCPJam/inspector/commit/d293119ad8bcd081c7e2d11475f1dbbb8c46cb9c) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Search comparable Benchmark sessions and check a finding's current decision without retrieving session notes.
+
+- [#9467](https://github.com/MCPJam/inspector/pull/9467) [`24caa6b`](https://github.com/MCPJam/inspector/commit/24caa6b378a5c5ad6ab56ebe0b5edc69a57ac360) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Read approved persona test accounts and set or clear a server mapping for a Benchmark environment in Evals Preview.
+
+- [#9461](https://github.com/MCPJam/inspector/pull/9461) [`bcc3d93`](https://github.com/MCPJam/inspector/commit/bcc3d9374f51580fab8acc7e4ec40e556c8ae820) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Read goal evidence and compare selected Benchmarks with `getEvalCoverage` in Evals Preview. Hosted MCP callers with multiple memberships select one organization with the `McpJam-Organization-Id` request header.
+
+- [#9458](https://github.com/MCPJam/inspector/pull/9458) [`cc6b630`](https://github.com/MCPJam/inspector/commit/cc6b6306f38c03a49379bd400e85c9cace22a87a) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Review the skills, files and exclusions on eligible hosted Journeys before approving a Benchmark. Recheck live skill metadata when resuming a saved plan or requesting approval.
+
+- [#9409](https://github.com/MCPJam/inspector/pull/9409) [`e11d2bc`](https://github.com/MCPJam/inspector/commit/e11d2bc74e3e07ae6abe46de85aa8a2f39d42ca6) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Plan hosted Benchmarks with pinned Journeys, review exclusions, and resume an approved selection with the original request key.
+
+- [#9384](https://github.com/MCPJam/inspector/pull/9384) [`5a06d0d`](https://github.com/MCPJam/inspector/commit/5a06d0d5b55064712961cf789e67a8b862acf7c8) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Estimate and run a single pinned scripted Journey in Evals Preview after reviewing its target and grading.
+
+- [#9406](https://github.com/MCPJam/inspector/pull/9406) [`946a893`](https://github.com/MCPJam/inspector/commit/946a893f6ee2ff5995644d7e12ac442e23104098) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Hosted Journey saves can specify a simulated user after zero or more fixed prompts. Scripted saves retain their original format.
+
+- [#9298](https://github.com/MCPJam/inspector/pull/9298) [`88dc2f5`](https://github.com/MCPJam/inspector/commit/88dc2f5fb6edd48d6f1e751bd0057d64eeefeba5) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Inside `EvalSuite` and `EvalTest`, `mcpjam/` models now use the eval run's credential in this order: explicit runner `mcpjamAuth`/`apiKey`, explicit run `mcpjam.apiKey`/`mcpjamAuth`, `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`. Runs that set both a run credential and `MCPJAM_API_KEY` now bill the run's credential instead of `MCPJAM_API_KEY`. Standalone `HostRunner` calls remain key-only.
+
+- [#9390](https://github.com/MCPJam/inspector/pull/9390) [`a9f9d54`](https://github.com/MCPJam/inspector/commit/a9f9d5437379a1cc62b76a9dbe5026bc4530d5ee) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Host profiles can now specify which content types a client declares for `ui/message`. The Apps tab and caniuse show these declarations separately from widget tool results.
+
+- [#9408](https://github.com/MCPJam/inspector/pull/9408) [`a99f6f3`](https://github.com/MCPJam/inspector/commit/a99f6f39134d4cd3c130e2900953bd6bc1b909a3) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Support paired Experiment rounds on registered preview builds and pinned mocks behind Preview access.
+  
+  Expose comparison evidence in the SDK and distinguish member selections from measured improvements in mock handovers.
+
+- [#9392](https://github.com/MCPJam/inspector/pull/9392) [`d74a140`](https://github.com/MCPJam/inspector/commit/d74a140781f84bb374abe0faa21012c82276805b) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Clients can accept widget context updates without passing them to the model. The Clients tab and caniuse.dev show acceptance and delivery separately.
+
+### Patch Changes
+
+- [#9476](https://github.com/MCPJam/inspector/pull/9476) [`949df1e`](https://github.com/MCPJam/inspector/commit/949df1e2585c2f0fa685fff60ea6523e14148949) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Subscription Acknowledgement Ordering now fails a stream that carries a message tagged with the subscription but no acknowledgement, instead of reporting that it could not run: the acknowledgement can no longer be the first such message. The subscription checks also no longer throw on a malformed subscription tag.
+
+- [#9418](https://github.com/MCPJam/inspector/pull/9418) [`b69a8b4`](https://github.com/MCPJam/inspector/commit/b69a8b40b69a8aa8ac46c2a9fe22c8f47266eee8) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Lead post-run human `cloud eval run --wait` output with the verdict and run link (omitting the raw JSON dump), show the pre-run data-handling disclosure once per disclosure digest, and render `Trace:` as a clickable app URL.
+
+- [#9295](https://github.com/MCPJam/inspector/pull/9295) [`8a23b7e`](https://github.com/MCPJam/inspector/commit/8a23b7e8cd24c85b96b5198ab8e1950fe1573c38) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Populate `IterationResult.error` and the `platform:iterationError` score from prompt-level errors in `EvalTest.run` when no iteration timeout fired, matching `promptsToEvalResult` on upload so model/runner errors surface locally and in run verdicts. An iteration with a prompt error now fails even when `test()` returns true, unless an iteration timeout fired or the run sets `failOnToolError: false`.
+
+- [#9359](https://github.com/MCPJam/inspector/pull/9359) [`f7d11d8`](https://github.com/MCPJam/inspector/commit/f7d11d832d250ebacaaf0223a8b5a50561248299) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Record Goose Desktop 1.63.0 text message acceptance and refresh GitHub Copilot Desktop 1.8.0 with its fonts, host context, storage support, and advertised Tasks extension. Align widget previews with the measured CSP, cancellation, and border settings.
+  
+  Show Tasks as supported for any client that advertises it, unless a completed Tasks probe gives a different result.
+
+- [#9438](https://github.com/MCPJam/inspector/pull/9438) [`d01fa97`](https://github.com/MCPJam/inspector/commit/d01fa973b3d7448a4ebcda6ed1b8a0ebb1d7e3c6) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - The built-in host catalog matches the 2026-12-17 probes of ChatGPT, ChatGPT Desktop, Codex, Le Chat, Claude, Claude Code Desktop, GitHub Copilot Desktop, Goose and Gemini. Each row now says whether a widget can list server resources, whether widget context reaches the model, and whether the host blocks widget calls to model-only tools. Le Chat, Goose and Copilot Desktop record the ui/message content types they accept.
+  
+  Corrections from the same runs: Claude denies both declared widget permissions and keeps a widget inline when it asks for fullscreen. Claude Code Desktop advertises `downloadFile`. Goose advertises resources and logging and honors every declared CSP origin. Gemini advertises server tools and honors `baseUriDomains`. Le Chat sends safe-area insets and grants microphone. Copilot Desktop hides app-only tools from the model. Claude web and Claude Code Desktop use the new neutral greys, and Le Chat sends 70 style tokens in both themes, up from 15, with seven light colors and three dark colors changed.
+
+- [#9412](https://github.com/MCPJam/inspector/pull/9412) [`3e3b576`](https://github.com/MCPJam/inspector/commit/3e3b576372a848e29522f3c8b10ca38b731c16b1) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Expose gated Benchmark, Review and Experiment operations to hosted MCP. Check compound feature requirements within a single organization.
+
+- [#9387](https://github.com/MCPJam/inspector/pull/9387) [`5e8e347`](https://github.com/MCPJam/inspector/commit/5e8e347e28bf048409e8e6c974644e780b7779ed) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Clients can now block widget calls to model-only tools independently of hiding app-only tools from the model. Existing clients keep blocking these calls by default.
+
+- [#9425](https://github.com/MCPJam/inspector/pull/9425) [`320c351`](https://github.com/MCPJam/inspector/commit/320c351155342951c887bcf625265b102e83062d) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Clarify that update_eval_suite cannot switch a legacy suite to per-case grading by pairing repetitions with passThreshold.
+
+- [#9161](https://github.com/MCPJam/inspector/pull/9161) [`1f25f10`](https://github.com/MCPJam/inspector/commit/1f25f103f7f66ad1075e9b5085ef21dd596fbcc4) Thanks [@olartgabo](https://github.com/olartgabo)! - GPT-6.3 Astra (`gpt-6.3-astra`), which OpenAI released on 2026-12-11, is
+  selectable on your own or your organization's OpenAI key, with the
+  1,050,000-token context OpenAI documents. It leads the OpenAI group.
+  
+  Token counting maps it to GPT-5, the closest id ai-tokenizer knows, and the SDK
+  resolves `openai/gpt-6.3-astra` to the native `gpt-6.3-astra`. The hosted
+  `openai/gpt-6.3-astra` row comes from the live catalog, which lists it already.
+  Codex does not offer the model until it has a harness qualification run.
+
+- [#9410](https://github.com/MCPJam/inspector/pull/9410) [`7792c8d`](https://github.com/MCPJam/inspector/commit/7792c8da0d318cdffafbd867d7b9489351a7ea97) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Mark run, finding and Climb history as bounded. Build project-scoped links to Preview experiments and findings on Benchmark runs.
+
+- [#9419](https://github.com/MCPJam/inspector/pull/9419) [`bacce52`](https://github.com/MCPJam/inspector/commit/bacce526c89ba9fcc25159d1733e7aab67518329) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Subscribe or resume after a server ends an event subscription without losing its triggers. MCPJam shows Connecting until the new subscription is live and ignores deliveries to the old callback.
+
+- [#9377](https://github.com/MCPJam/inspector/pull/9377) [`79adda3`](https://github.com/MCPJam/inspector/commit/79adda375d08a2adf2e13a3ef28ca9b224a1d2d1) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Add the “Double iframed” row to caniuse.dev to show whether a widget has an intermediate frame. This observation does not change widget rendering or saved host settings.
+
+- [#9340](https://github.com/MCPJam/inspector/pull/9340) [`ce78878`](https://github.com/MCPJam/inspector/commit/ce78878225a3a3e60cad239deafc57655cf7faf3) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Keep retrying requests refused with a short Retry-After during rate limit bursts within the original request timeout, unless you set a retry count.
+
+- [#9287](https://github.com/MCPJam/inspector/pull/9287) [`b517ead`](https://github.com/MCPJam/inspector/commit/b517eada22055f4d378a4dfe66f0485f4d8d8eb4) Thanks [@olartgabo](https://github.com/olartgabo)! - Changing a swarm's or goal's iterations and max turns no longer turns `setupWrites` off. An update that leaves the field out keeps its current value, and sending `false` turns it off. The `update_swarm`, `update_goal` and `update_journey` tool descriptions now say so.
+
+- [#9391](https://github.com/MCPJam/inspector/pull/9391) [`85e5a37`](https://github.com/MCPJam/inspector/commit/85e5a370d1299d7cfa85c972ca1b958aa171dd40) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Control widget resource listing independently from resource reads in Clients and compare support on caniuse.dev.
+- Updated dependencies [[`bdf28b7`](https://github.com/MCPJam/inspector/commit/bdf28b7a62af50b038b9860249a31d9872adcc8a)]:
+  - @mcpjam/evaluators@0.12.1
+
 ## 12.5.0
 
 ### Minor Changes

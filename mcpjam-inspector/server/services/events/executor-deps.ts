@@ -21,6 +21,7 @@ import type {
   UnifiedTurnResult,
 } from "../../utils/turn-execution.js";
 import type { EventRunClaim, EventRunInput, EventsBackendClient } from "./backend-client.js";
+import type { NoScreenPresentation } from "../no-screen-presentation.js";
 import type { TranscriptPort } from "./run-transcript.js";
 import { shortError } from "./run-turn.js";
 import {
@@ -75,6 +76,8 @@ export interface EventExecutorDeps {
     connectionIds?: Record<string, string>;
     /** The host config to act as; absent or null is MCPJam (built-in). */
     hostConfig?: Record<string, unknown> | null;
+    /** How the host config presents itself, where `client-presentation-api` is on. */
+    presentation?: NoScreenPresentation;
   }) => Promise<EventRunConnection>;
   resolveModel?: (args: {
     modelId: string;
@@ -182,9 +185,12 @@ export async function defaultConnect(args: {
   serverNames?: string[];
   connectionIds?: Record<string, string>;
   hostConfig?: Record<string, unknown> | null;
+  presentation?: NoScreenPresentation;
 }): Promise<EventRunConnection> {
   const { createAuthorizedManager } = await import("../../routes/web/auth.js");
-  const host = args.hostConfig ? hostManagerArgs(args.hostConfig) : undefined;
+  const host = args.hostConfig
+    ? hostManagerArgs(args.hostConfig, WEB_CALL_TIMEOUT_MS, args.presentation)
+    : undefined;
   const options = {
     ...(args.serverNames && args.serverNames.length > 0
       ? { serverNames: args.serverNames }

@@ -21,6 +21,7 @@ export type SavedSuiteReport = {
   passed: number;
   failed: number;
   couldNotRun: number;
+  revision?: string;
   reportUrl?: string | null;
 };
 
@@ -41,8 +42,11 @@ export function SavedSuiteRow({
 }) {
   return (
     <SavedSuiteRowView report={report} runSettled={runSettled}>
-      {(opened) => (
+      {(opened) => !runSettled && !report.reportUrl && report.status === "running" ? (
+        <p role="status" className="py-2 pl-7 text-sm text-muted-foreground">Waiting for the first result…</p>
+      ) : (
         <SuiteReportCases
+          key={report.revision}
           suiteKind={report.suiteKind}
           reportUrl={report.reportUrl}
           loadReport={loadReport}
@@ -80,7 +84,7 @@ export function SavedSuiteRowView({
   const noResult = !settled && report.status !== "skipped" && runSettled;
   const notApplicable =
     report.status === "skipped" ||
-    (settled && report.score == null && report.applicable === 0);
+    (settled && report.outcome !== "incomplete" && report.score == null && report.applicable === 0);
   const absentApps =
     report.suiteKind === "apps" &&
     report.status === "completed" &&
