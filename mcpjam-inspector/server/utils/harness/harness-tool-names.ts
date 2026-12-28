@@ -14,6 +14,7 @@
  * widgets, evals and tool policies find it. This module owns the rename rule,
  * the names MCPJam registers, and the way back.
  */
+import { harnessWireApi } from "@/shared/harness-connection-api";
 import { createToolNameAliases } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
@@ -81,6 +82,17 @@ export function findHarnessToolNameCollisions(
     }
   }
   return collisions;
+}
+
+export function gatewayToolNameTarget(harness: Harness) {
+  const api = harnessWireApi(harness);
+  const protocol =
+    api === "anthropicMessages"
+      ? "anthropic-compatible"
+      : api === "responses"
+        ? "openai-compatible"
+        : undefined;
+  return { provider: "custom", protocol, harness };
 }
 
 /** Server and tool behind a name MCPJam registered with a runtime. */

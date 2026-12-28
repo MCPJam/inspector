@@ -4,12 +4,11 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/client";
 import { z } from "zod";
-import { authFetch } from "@/lib/session-token";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { parseSSEStream } from "@/lib/sse";
 import type { RetainedResourceProof } from "@/shared/retained-app-resources";
 import type { McpWidgetExecutionContext } from "@/shared/mcp-tool-origin-metadata";
 import { ToolPart } from "./parts/tool-part";
-import { toast } from "@/lib/toast";
 import { HOSTED_HARNESS_INPUT_VERSION } from "@/shared/hosted-elicitation";
 
 type Pending = {
@@ -33,6 +32,7 @@ export function useForwardedWidgetCalls(
 ) {
   const [pending, setPending] = useState<Pending[]>([]);
   const requests = useRef(new Set<AbortController>());
+  const { authFetch, notifyError } = useClientPageServices();
   useEffect(() => {
     const activeRequests = requests.current;
     setPending([]);
@@ -129,7 +129,7 @@ export function useForwardedWidgetCalls(
                     );
                 })
                 .catch(() =>
-                  toast.error(
+                  notifyError(
                     "Could not confirm App cancellation. Check its status before trying again.",
                   ),
                 );

@@ -1198,6 +1198,7 @@ export interface UseChatSessionReturn {
   confirmOtherChatsChecked: () => Promise<void>;
   confirmingOtherChatsChecked: boolean;
   submitBlocked: boolean;
+  submitBlockReason?: string;
   inputDisabled: boolean;
   /**
    * The surface supplied a hidden environment and this chat's turns carry it
@@ -2873,7 +2874,7 @@ export function useChatSession(
   const [turnAuthorizationRenewal] = useState(() => createTurnAuthorizationRenewal(() => ({
     chatSessionId: chatSessionIdRef.current,
     requestId: harnessStartupRequestRef.current,
-  })));
+  }), authFetch));
   useEffect(() => () => turnAuthorizationRenewal.stop(), [turnAuthorizationRenewal]);
   const [harnessStartupPhase, setHarnessStartupPhase] = useState<HarnessStartupPhase | null>(null);
 
@@ -3550,7 +3551,7 @@ export function useChatSession(
   const outOfCredits = outOfCreditsReason !== null;
   const freeTierOnly = useFreeTierOnly();
   const { hostedCatalog } = useHostedModelCatalog();
-  const cursorCatalog = useCursorModels(hostedProjectId, !isHostedGuest, [...savedModelIds, initialModelId ?? "", preferredModelId ?? ""]);
+  const cursorCatalog = useCursorModels(hostedProjectId, !isHostedGuest && !hostedScenarioId, [...savedModelIds, initialModelId ?? "", preferredModelId ?? ""]);
   const baseModels = useMemo(
     () =>
       composeAvailableModels({
@@ -7869,6 +7870,18 @@ export function useChatSession(
     confirmOtherChatsChecked,
     confirmingOtherChatsChecked,
     submitBlocked,
+    submitBlockReason: submitBlocked
+      ? stoppedTurnSendBlock ||
+        (disableForAuthentication
+          ? "Sign in to send messages in this chat."
+          : stoppingHarness || stopFailed
+            ? "Check that the previous reply stopped before sending another message."
+            : orgPolicyPending || isAuthLoading || authHeadersNotReady || hostedContextNotReady
+              ? "Wait for this chat to finish loading."
+              : orgPolicyBlocksSend
+                ? "Choose a model your organization allows."
+                : "Choose a model this client can use.")
+      : undefined,
     inputDisabled,
     hiddenEnvironmentActive,
   };

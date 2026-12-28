@@ -84,6 +84,7 @@ const DEPENDENCY_ERRORS = [
   // DOMException from `AbortSignal.timeout`
   "TimeoutError",
 ];
+const QUERY_HOOKS = new Set(["useQuery", "useSoftQuery", "useArtifactQuery", "usePaginatedQuery"]);
 const LOG_METHODS = ["error", "warn", "info", "debug"];
 export const SOURCE = /\.[cm]?tsx?$/;
 const EXCLUDED = /(?:__tests__|\.test\.|\.generated\.|\/tests\/|\.bundled\.)/;
@@ -117,6 +118,7 @@ function walk(root, dir, files = []) {
   for (const entry of entries) {
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) {
+      if (path === "mcpjam-inspector/server/utils/harness/copilot-cli/generated") continue;
       // A nested checkout (worktree, submodule) is someone else's source.
       if (!SKIP_DIRS.has(entry.name) && !existsSync(join(root, path, ".git"))) walk(root, path, files);
     } else if (entry.isFile() && SOURCE.test(entry.name) && !EXCLUDED.test(path)) files.push(path);
@@ -143,6 +145,7 @@ function catalogFacts(source, file) {
       : undefined;
   const path = posix(file);
   const facts = { errors: [], messages: [], codes: [] };
+  const client = path.includes("/mcpjam-inspector/client/src/") && !path.includes("/src/test/");
   const appRoutes = path.endsWith("/client/src/lib/app-routes.ts");
   // An event map entry can name a payload type declared beside `log-events.ts`
   // in `log-events/`, so its fields get rules too.
@@ -176,12 +179,37 @@ function catalogFacts(source, file) {
       node.heritageClauses?.some((clause) => clause.types.some((type) => /Error$/.test(type.expression.getText(source))))
     )
       facts.errors.push(node.name.text);
+    if (client && ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const name = node.expression.text;
+      const kind = node.typeArguments?.[0];
+      const queryRef = name === "makeFunctionReference" && kind && literal(kind) === "query";
+      if (QUERY_HOOKS.has(name) || queryRef) {
+        let query = node.arguments[0];
+        while (query && (ts.isAsExpression(query) || ts.isParenthesizedExpression(query))) query = query.expression;
+        if (query && ts.isStringLiteralLike(query) && /^[\w/.-]+:[\w.-]+$/.test(query.text))
+          (facts.queries ??= []).push(query.text);
+      }
+      const options = node.arguments[1];
+      if ((name === "reportCaught" || name === "reportPossiblyOurFailure") && options && ts.isObjectLiteralExpression(options)) {
+        for (const property of options.properties)
+          if (ts.isPropertyAssignment(property) && property.name.getText(source) === "source" && ts.isStringLiteral(property.initializer))
+            (facts.reporters ??= []).push(property.initializer.text);
+      }
+    }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const owner = node.expression.expression.getText(source);
       const method = node.expression.name.text;
       const message = node.arguments[0];
-      if ((method === "captureMessage" || (owner === "logger" && LOG_METHODS.includes(method))) && message && ts.isStringLiteral(message))
+      const logger = owner === "logger" && LOG_METHODS.includes(method);
+      if ((method === "captureMessage" || logger) && message && ts.isStringLiteral(message))
         facts.messages.push(message.text);
+      // Debug rows without an exact message are intentionally suppressed by logger.ts.
+      if (logger && method !== "debug" && message && ts.isTemplateExpression(message) && path.includes("/mcpjam-inspector/server/")) {
+        const parts = [message.head.text, ...message.templateSpans.map((span) => span.literal.text)];
+        // Require a descriptive fixed prefix or suffix, never just delimiters.
+        if ([parts[0], parts.at(-1)].some((part) => /[a-z]{4}/i.test(part) && part.length >= 12))
+          (facts.templates ??= []).push(parts);
+      }
     }
     if (appRoutes && ts.isObjectLiteralExpression(node)) {
       const values = Object.fromEntries(node.properties.flatMap((property) =>
@@ -232,6 +260,9 @@ export function buildTelemetryCatalogs({ root = ROOT, cache = createCatalogCache
   const events = [];
   const browserRoutes = [];
   const browserMessages = [];
+  const queries = [];
+  const reporters = [];
+  const templates = new Map();
   const slugs = [];
   const codes = [];
   for (const file of sourceFiles(root, full)) {
@@ -239,6 +270,9 @@ export function buildTelemetryCatalogs({ root = ROOT, cache = createCatalogCache
     const catalog = catalogs[sdk ? "sdk" : "inspector"];
     const found = facts(file);
     catalog.errors.push(...found.errors);
+    queries.push(...(found.queries ?? []));
+    reporters.push(...(found.reporters ?? []));
+    for (const parts of found.templates ?? []) templates.set(JSON.stringify(parts), parts);
     catalog.messages.push(...found.messages);
     if (file.includes("/client/") || file.includes("/shared/")) browserMessages.push(...found.messages);
     // Diagnostic codes are shared by both catalogs, so only SDK and shared code declares them.
@@ -261,6 +295,7 @@ export function buildTelemetryCatalogs({ root = ROOT, cache = createCatalogCache
     outputs[OUTPUTS.inspector] = {
       ...catalogs.inspector,
       messages: [...catalogs.inspector.messages, ...events],
+      logTemplates: [...templates.values()],
       slugs,
       // `event` names the typed log event that captured an error to Sentry.
       diagnosticFields: { ...diagnosticFields, event: sortUnique(events) },
@@ -268,6 +303,7 @@ export function buildTelemetryCatalogs({ root = ROOT, cache = createCatalogCache
       fields,
     };
     outputs[OUTPUTS.browser] = {
+      convexQueries: sortUnique(queries), reporterSources: sortUnique(reporters),
       files: [], errors: catalogs.inspector.errors, messages: browserMessages, routes: browserRoutes, slugs, diagnosticFields,
     };
     outputs[OUTPUTS.browserFiles] = catalogs.inspector.files.filter((file) => /^(client|shared)\//.test(file)).sort();

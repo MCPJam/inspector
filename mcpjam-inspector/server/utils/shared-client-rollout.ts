@@ -10,6 +10,13 @@ export function sharedInterfaceAppsEnabled(trustedBearer: string): Promise<boole
   return rolloutEnabled("plugin-extensions-enabled", trustedBearer);
 }
 
+/** Whether the v1 API and events present the session's client (HARN-266). */
+export function clientPresentationApiEnabled(
+  trustedBearer: string,
+): Promise<boolean> {
+  return rolloutEnabled("client-presentation-api", trustedBearer);
+}
+
 async function rolloutEnabled(flag: string, trustedBearer: string): Promise<boolean> {
   let subject: string | undefined;
   try {

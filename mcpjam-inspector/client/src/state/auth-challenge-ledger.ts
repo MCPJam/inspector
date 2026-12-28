@@ -3,7 +3,10 @@
  * server's auth method, and `applyToolCallAuthChallenge`, which starts OAuth
  * after a Connect click. Re-exported from `oauth-orchestrator`.
  */
-import { resolveStoredIssuer } from "@/lib/oauth/mcp-oauth";
+import {
+  resolveStoredIssuer,
+  type OAuthFlowControl,
+} from "@/lib/oauth/mcp-oauth";
 import type { ServerWithName } from "./app-types";
 import type { OAuthTrace } from "@/lib/oauth/oauth-trace";
 import type { BuiltOAuthRequest } from "@/lib/oauth/oauth-request";
@@ -340,6 +343,7 @@ export async function applyToolCallAuthChallenge(
      * credential. Its scopes are kept, exactly as for browser tokens.
      */
     existingGrant?: boolean;
+    control?: OAuthFlowControl;
   },
 ): Promise<AuthChallengeOutcome> {
   const gate = gateAuthChallenge(signal.effectiveAuth);
@@ -406,6 +410,7 @@ export async function applyToolCallAuthChallenge(
       ),
       onTraceUpdate: options.onTraceUpdate,
       beforeRedirect: options.beforeRedirect,
+      control: options.control,
       onAuthorizationRedirect: flowDigestHook((flow) => {
         const current = readAuthChallengeLedger(operationKey);
         // Thrown here, the redirect does not start.

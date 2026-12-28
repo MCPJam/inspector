@@ -16,10 +16,9 @@ export function LiveTraceTimelineEmptyState({ testId }: { testId: string }) {
       data-testid={testId}
     >
       <p className="shrink-0 px-1 text-center text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">Sample trace</span>
-        {". "}
-        Example layout with steps and latency (the same preview as Evaluate →
-        Runs). Yours appears here after you send a message.
+        Sample user → agent → server timeline, including tool calls,
+        latency, and token usage. Your live trace appears after you send a
+        message.
       </p>
       <div
         className="relative flex min-h-64 flex-1 flex-col overflow-hidden rounded-xl border bg-card"

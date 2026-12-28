@@ -58,6 +58,12 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   widget: "eval step picker widget check ids",
 };
 
+// These routes have no UI caller, so the app scan alone cannot guard them.
+export const HELD_CONNECTOR_OPERATIONS = {
+  "webClientTurns:heldLeases": "list_held_connectors",
+  "webClientTurns:settleHeldSend": "settle_held_send",
+};
+
 /**
  * App calls whose capability agents reach through a DIFFERENT function: the
  * backend function → the operation that covers it.
@@ -72,6 +78,12 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "servers:setAccountSharing":
+    "Only a project admin in Inspector can consent to sharing a sign-in or allowing local token delivery.",
+  "conformanceTaskProgress:load":
+    "Only the owner can restore a checkpoint from an active Tasks run started in Inspector.",
+  "conformanceTaskProgress:save":
+    "Only the owner can checkpoint an active Inspector Tasks run for browser recovery.",
   "testSuites:getJourneyPin":
     "Signed-in Preview selection for the Benchmark dialog. Agents read explicit pins.",
   "testSuites:addJourney":
@@ -84,6 +96,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Private member-only Evals Preview authoring save; does not launch or adopt revisions into suites.",
   "testSuites:getTestIterationImportOrigin":
     "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
+  "conformancePosts:*":
+    "Personal hosted trigger settings. Agents provide their own POST input.",
+  "conformancePostsNode:*":
+    "Stores the signed-in user's POST credentials. Agents provide their own POST input.",
   "serverSkills:manualSkillReport":
     "Signed-in Preview run history for manual and Journey skills; this panel does not start a run.",
   "serverSkills:getEvalSkillEvidence":
@@ -112,6 +128,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Agents get the same draft through proposeHostedFindingEvaluator, which rechecks history access on every request.",
   "reviewFindings:verifyFix": "Only a member can confirm a fix after reviewing traces.",
   "testSuites:addFindingCheck": "Only a member can link an assertion to a private finding.",
+  "eventSubscriptions:get":
+    "Playground rechecks permission before sending a live event to an open chat. Background runs check the same subscription before dispatch.",
   "eventSubscriptions:access":
     "Gates the signed-in Events UI and supplies the allowlist for its inbox token; Events operations enforce access independently",
   "harnessApprovalCancellation:stoppedTurnBlocksSend":
@@ -136,6 +154,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Drives the Playground's repeat-prompt tip; agents save a prompt as a test case directly instead of being nudged",
   "serverFeatureEvidence:getForServer":
     "Feeds the server canvas page, behind the server-canvas flag; an agent route follows if agents need the same saved evidence",
+  "organizations:getDesktopDomains":
+    "Preview of an admin-only desktop network setting. Agent access will follow.",
+  "organizations:setDesktopDomains":
+    "Preview of an admin-only desktop network setting. Agent access will follow.",
   "credentials:getCredentialExportPolicy":
     "Organization security setting; agents see its effect when a credential delivery is refused",
   "credentials:setCredentialExportPolicy":
@@ -174,4 +196,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 313;
+export const BACKLOG_MAX = 311;

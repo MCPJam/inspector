@@ -6,6 +6,7 @@ import { Hammer, History, PanelLeftClose, Radio } from "lucide-react";
 import { track } from "@/lib/analytics";
 import { ChatHistoryRail } from "@/components/chat-v2/history/ChatHistoryRail";
 import { PlaygroundServerConnectButton } from "./PlaygroundServerConnectButton";
+import { usePendingSignIns } from "@/lib/oauth/sign-in-claims";
 import { getConnectionStatusMeta } from "@/components/connection/server-card-utils";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
 import { PlaygroundLeft } from "@/components/ui-playground/PlaygroundLeft";
@@ -103,7 +104,12 @@ export function PlaygroundLeftRail({
       </div>
       <div className="flex-1 min-h-0">
         {activeTab === "events" && events ? (
-          <PlaygroundEventsPane />
+          <div className="flex h-full min-h-0 flex-col">
+            {comparePane ? <ComparePaneSelect selected={comparePane} /> : null}
+            <div className="min-h-0 flex-1">
+              <PlaygroundEventsPane key={events.draftKey} />
+            </div>
+          </div>
         ) : activeTab === "sessions" ? (
           <SessionsBody />
         ) : (
@@ -208,12 +214,20 @@ function ToolsBody({
     [scope],
   );
   const paneServerNames = comparePane?.serverNames ?? null;
-  const activeServerNames = paneServerNames
-    ? paneServerNames.filter((name) => {
-        const status = state.servers[name]?.connectionStatus;
-        return status === "connected" || status === "connecting";
-      })
-    : state.activeServerNames;
+  const pendingSignIn = usePendingSignIns();
+  const activeServerNames = (
+    paneServerNames
+      ? paneServerNames.filter((name) => {
+          const status = state.servers[name]?.connectionStatus;
+          return status === "connected" || status === "connecting";
+        })
+      : state.activeServerNames
+  ).filter(
+    // Switching panes for a retried sign-in would close the picker it runs in.
+    (name) =>
+      state.servers[name]?.connectionStatus !== "connecting" ||
+      !pendingSignIn(name)?.restarted,
+  );
   const offlinePaneServers = Object.fromEntries(
     (paneServerNames ?? []).flatMap((name) => {
       const server = state.servers[name];

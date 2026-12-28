@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useEffect, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -242,7 +243,7 @@ export function SubscriptionCard({
           <div className="min-w-0">
             <dt className="mb-1 text-muted-foreground">Arguments</dt>
             <dd className="line-clamp-2 font-mono">
-              {JSON.stringify(subscription.arguments ?? {})}
+              <JsonText text={JSON.stringify(subscription.arguments ?? {})} />
             </dd>
           </div>
           {isWebhook && (

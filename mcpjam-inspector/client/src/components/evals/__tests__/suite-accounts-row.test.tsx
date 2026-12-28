@@ -5,6 +5,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { SuiteAccountsRow } from "../suite-accounts-row";
+import { CaseAccountPicker } from "../shared-account-pickers";
 import type { EvalSuite } from "../types";
 import type { SuiteAccountsView } from "@/lib/evals/eval-accounts";
 import { createWebAccountView } from "@/test/factories";
@@ -175,6 +176,42 @@ describe("SuiteAccountsRow", () => {
     await userEvent.click(await screen.findByRole("menuitemradio", { name: /Dummy/ }));
     expect(edit).toHaveBeenCalledWith([{ serverId: "srv-asana", connectionId: dummy.connectionId }]);
     expect(state.save).not.toHaveBeenCalled();
+  });
+
+  it.each(["suite", "case"])("keeps a revoked %s pin unavailable to its owner and offers shared replacements", async (surface) => {
+    const serverId = "srv-asana";
+    state.view = view({ servers: [{
+      serverId,
+      mode: "shared",
+      managed: true,
+      accounts: [{ ...live, access: "personal" }, { ...dummy, access: "sharedByYou" }],
+      chosen: null,
+    }] });
+    const edit = vi.fn();
+    const saved = [{ serverId, connectionId: live.connectionId }];
+    const user = userEvent.setup();
+    if (surface === "suite") {
+      render(<SuiteAccountsRow suite={suite} sharedDefaults={{ value: saved, onChange: edit, disabled: false }} />);
+    } else {
+      render(<CaseAccountPicker suite={suite} selections={saved} onChange={edit} disabled={false} />);
+    }
+    await user.click(screen.getByRole("button", { name: /Asana account: Account unavailable/ }));
+    expect(screen.queryByRole("menuitemradio", { name: /Live/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitemradio", { name: /Dummy Shared by you/ }));
+    expect(edit).toHaveBeenCalledWith([{ serverId, connectionId: dummy.connectionId }]);
+  });
+
+  it("allows pinning the only shared account on a case", async () => {
+    state.view = view({ servers: [{
+      serverId: "srv-asana", mode: "shared", managed: true,
+      accounts: [{ ...dummy, access: "project" }], chosen: null,
+    }] });
+    const edit = vi.fn();
+    const user = userEvent.setup();
+    render(<CaseAccountPicker suite={suite} onChange={edit} disabled={false} />);
+    await user.click(screen.getByRole("button", { name: /Asana account: Each member's default/ }));
+    await user.click(screen.getByRole("menuitemradio", { name: /Dummy Shared with project/ }));
+    expect(edit).toHaveBeenCalledWith([{ serverId: "srv-asana", connectionId: dummy.connectionId }]);
   });
 
   it("preselects the default account and keeps it chosen while it is the only one", () => {

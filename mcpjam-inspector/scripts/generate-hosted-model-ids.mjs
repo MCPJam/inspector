@@ -79,6 +79,14 @@ async function main() {
     );
   }
 
+  const withoutTools = new Set(
+    items
+      .filter((model) =>
+        ["unsupported", "none"].includes(model?.observations?.tools?.status)
+      )
+      .map((model) => model.id)
+  );
+
   const body = `// AUTO-GENERATED — do not edit by hand.
 //
 // The canonical ids of every MCPJam-hosted model, emitted by
@@ -93,6 +101,11 @@ async function main() {
 export const HOSTED_MODEL_IDS = [
 ${ids.map((id) => `  ${JSON.stringify(id)},`).join("\n")}
 ] as const;
+
+// Picker fallback only. All hosted ids above still count for billing.
+export const HOSTED_MODELS_WITHOUT_TOOLS: ReadonlySet<string> = new Set([
+${ids.filter((id) => withoutTools.has(id)).map((id) => `  ${JSON.stringify(id)},`).join("\n")}
+]);
 `;
 
   await writeFile(OUTPUT_PATH, body, "utf8");

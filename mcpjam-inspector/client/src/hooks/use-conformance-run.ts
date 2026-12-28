@@ -1,4 +1,5 @@
-import { runTaskConformanceGroups } from "./run-task-conformance-groups";
+import { TaskRecovery } from "./task-conformance-recovery";
+import { useTaskConformance } from "./use-task-conformance";
 import { useShownSelectionRef } from "./use-shown-selection-ref";
 /** Run state, scores, and OAuth authorization for the four conformance suites. */
 import { useConformanceOAuthSession } from "./use-conformance-oauth-session";
@@ -88,6 +89,7 @@ export type {
 } from "@/hooks/conformance-suite-state";
 
 export interface UseConformanceRunOptions {
+  taskTarget?: {projectId:string;serverId:string};
   runTimeoutSeconds?: number;
   server: ServerWithName;
   /** Where runs start from, for analytics. Defaults to the Conformance tab. */
@@ -104,6 +106,7 @@ export interface UseConformanceRunOptions {
 }
 
 export interface UseConformanceRunResult {
+  taskRecovery?: TaskRecovery;
   runTimeoutSeconds?: number;
   protocol: ProtocolSuiteState;
   apps: AppsSuiteState;
@@ -138,6 +141,7 @@ export interface UseConformanceRunResult {
 }
 
 export function useConformanceRun({
+  taskTarget,
   server,
   analyticsLocation = "conformance_tab",
   deferOAuthAuthorization = false,
@@ -148,6 +152,10 @@ export function useConformanceRun({
   runTimeoutSeconds,
 }: UseConformanceRunOptions): UseConformanceRunResult {
   const httpServer = isHttpServer(server);
+  const serverConfigKey = conformanceTargetKey(server);
+  const taskRecovery=useMemo(()=>new TaskRecovery(serverConfigKey,
+    taskTarget && {projectId:taskTarget.projectId,serverId:taskTarget.serverId}),
+    [serverConfigKey,taskTarget?.projectId,taskTarget?.serverId]);
   const [protocol, setProtocol] = useState<ProtocolSuiteState>(() =>
     createProtocolState(server),
   );
@@ -205,7 +213,11 @@ export function useConformanceRun({
       state.status === "running" || state.status === "needs-authorization"
         ? { ...state, status: "error", error: message, verdict: "incomplete", waitingForAuth: false }
         : state;
-    setProtocol(expire); setApps(expire); setTasks(expire); setOAuth((state) => expiredDeferredOAuth(state) ?? expire(state));
+    setProtocol(expire); setApps(expire); setTasks(state=>{
+      const result=taskRecovery.preview;
+      return state.status==="running" && result ? {status:"done",result,verdict:verdictOf(result)} : expire(state);
+    });
+    void taskRecovery.finish(); setOAuth((state) => expiredDeferredOAuth(state) ?? expire(state));
   });
   const { clear: clearDeadline, budget: runBudget, isExpired } = deadline;
 
@@ -254,20 +266,24 @@ export function useConformanceRun({
       setTasks(createTasksState(currentServer));
       setOAuth(createOAuthState(currentServer));
       activeServerNameRef.current = effectiveServerName;
+      return latestRunTokenRef.current;
     },
     [clearOAuthListeners, clearDeadline, cancelSession],
   );
 
-  const serverConfigKey = useMemo(
-    () => conformanceTargetKey(server),
-    [server.name, server.config],
-  );
-
-  useEffect(() => {
-    resetStates(server.name);
-    // `serverConfigKey` is the trigger; `server.name` is read through it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverConfigKey, resetStates]);
+  const resume = useCallback((version?: McpProtocolVersion) => {
+    const token = beginRun();
+    setRunVersion(value => value + 1);
+    setProtocol(NOT_SELECTED);
+    setApps(NOT_SELECTED);
+    setOAuth(NOT_SELECTED);
+    setResolvedProtocolVersion(version);
+    return token;
+  }, [beginRun]);
+  const runTasks = useTaskConformance({
+    serverName: server.name, taskRecovery, resetStates, isRunActive, runBudget,
+    setTasks, resume, startDeadline: deadline.start,
+  });
 
   useEffect(
     () => () => {
@@ -312,26 +328,6 @@ export function useConformanceRun({
       } catch (err) {
         if (!isRunActive(runToken, serverName)) return;
         setApps({ status: "error", error: suiteErrorMessage(err) });
-      }
-    },
-    [isRunActive, runBudget],
-  );
-
-  const runTasks = useCallback(
-    async (
-      runToken: number,
-      serverName: string,
-      options: Parameters<typeof runTaskConformanceGroups>[1],
-    ) => {
-      if (!isRunActive(runToken, serverName)) return;
-      setTasks({ status: "running" });
-      try {
-        const result = await runTaskConformanceGroups(serverName, options, () => isRunActive(runToken, serverName), runBudget);
-        if (!result || !isRunActive(runToken, serverName)) return;
-        setTasks({ status: "done", result, verdict: verdictOf(result) });
-      } catch (err) {
-        if (!isRunActive(runToken, serverName)) return;
-        setTasks({ status: "error", error: suiteErrorMessage(err) });
       }
     },
     [isRunActive, runBudget],
@@ -595,6 +591,7 @@ export function useConformanceRun({
 
   const runAll = useCallback(async () => {
     const runToken = beginRun();
+    taskRecovery.start();
     deadline.start(runTimeoutSeconds);
     const currentServer = server;
     const httpServerNow = isHttpServer(currentServer);
@@ -706,6 +703,7 @@ export function useConformanceRun({
   }, [
     analyticsLocation,
     beginRun,
+    taskRecovery,
     deadline.start,
     runTimeoutSeconds,
     isRunActive,
@@ -772,6 +770,7 @@ export function useConformanceRun({
   }, [isRunning, oauth.status, clearDeadline, runVersion]);
 
   return {
+    taskRecovery,
     runTimeoutSeconds: deadline.runTimeoutSeconds,
     protocol,
     apps,

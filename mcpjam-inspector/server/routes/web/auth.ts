@@ -13,6 +13,12 @@ import {
 } from "../../utils/mcp-connections.js";
 import { nameServerRefusal } from "../../utils/server-refusal.js";
 import {
+  hasDirectAccount,
+  isHostedProxied,
+  isSharedProxyConnection,
+  pointAtSharedProxy,
+} from "../../utils/shared-sign-in-proxy.js";
+import {
   serverCheckScope,
   withServerCheckSignal,
 } from "../../utils/server-check-scope.js";
@@ -555,6 +561,7 @@ export type ConvexAuthorizeResponse = {
   oauthConnections?: AuthorizedOAuthConnection[];
   /** The single-server route sends it too; see `ConvexOAuthUnavailableReason`. */
   oauthUnavailableReason?: ConvexOAuthUnavailableReason;
+  oauthDelivery?: "hosted_proxy";
   permissions: {
     chatOnly: boolean;
   };
@@ -640,6 +647,7 @@ export type ConvexBatchAuthorizeFailure = {
  * dispatch is a silent regression.
  */
 export type ConvexOAuthUnavailableReason =
+  | "account_choice_required"
   /** The token expired and the authorization server issued no refresh token. */
   | "refresh_token_unavailable"
   /** The authorization server rejected the refresh, so the backend cleared the credential. */
@@ -694,6 +702,8 @@ export type ConvexBatchAuthorizeSuccess = {
   oauthAccountKind?: "shared" | "uploaded";
   /** Set for an uploaded account, including one on a shared server. */
   oauthAccountUploaded?: boolean;
+  /** Set when the token stays in MCPJam; see `shared-sign-in-proxy.ts`. */
+  oauthDelivery?: "hosted_proxy";
   permissions: {
     chatOnly: boolean;
   };
@@ -1499,6 +1509,8 @@ export interface AuthorizedManagerResult {
   /** Private, freshly authorized configs for explicit connection ownership. */
   authorizedServerConfigs?: Record<string, MCPServerConfig>;
   authorizedServerIdentities?: Record<string, unknown>;
+  /** The saved account behind each config's token; absent for a person's own. */
+  authorizedAccountKinds?: Record<string, "shared" | "uploaded" | undefined>;
 }
 
 function resolveEffectiveInitializePinsForServer(
@@ -1635,10 +1647,11 @@ function isServerRefusal(error: unknown, id: string, tolerate: Tolerate) {
  * about, and an XAA server replaces whatever token it is given with its mint.
  */
 export function callerOAuthTokenUnlessRefused(
-  auth: { oauthUnavailableReason?: ConvexOAuthUnavailableReason },
+  auth: { oauthUnavailableReason?: ConvexOAuthUnavailableReason; oauthDelivery?: string },
   effectiveAuth: EffectiveAuthMethod,
   callerToken: string | undefined,
 ): string | undefined {
+  if (isHostedProxied(auth.oauthDelivery)) return undefined;
   if (
     auth.oauthUnavailableReason &&
     (effectiveAuth === "oauth" || effectiveAuth === "discover")
@@ -2029,7 +2042,7 @@ export async function createAuthorizedManager(
         if (
           !auth.oauthConnections &&
           auth.oauthCredentialId &&
-          auth.oauthAccessToken &&
+          (auth.oauthAccessToken || isHostedProxied(auth.oauthDelivery)) &&
           auth.accessLevel === "project_member" &&
           ["oauth", "discover"].includes(
             resolveEffectiveAuthMethod(auth.serverConfig, options?.xaaPolicy),
@@ -2044,14 +2057,18 @@ export async function createAuthorizedManager(
             boundOrigins: auth.oauthBoundOrigins,
             accountKind: auth.oauthAccountKind,
             accountUploaded: auth.oauthAccountUploaded,
+            delivery: auth.oauthDelivery,
           };
           auth.oauthConnections = [implicit];
         }
         const live = (auth.oauthConnections ?? []).filter(
-          (c) => c.accessToken && !c.needsReauth,
+          (c) => (c.accessToken || isHostedProxied(c.delivery)) && !c.needsReauth,
         );
         // A disconnected default must not hide another usable account.
-        auth.oauthAccessToken ||= live[0]?.accessToken;
+        if (!auth.oauthAccessToken && !isHostedProxied(auth.oauthDelivery)) {
+          auth.oauthAccessToken = live[0]?.accessToken;
+          auth.oauthDelivery = live[0]?.delivery;
+        }
         // Every row dead (no token, or all needing reauthorization) is NOT a
         // multi-connection server. Recording an empty group here would drop
         // the server from the manager entirely, which contradicts the
@@ -2103,6 +2120,19 @@ export async function createAuthorizedManager(
   // on each server's flow (a re-resolution could drift if the predicate ever
   // gains an input one pass forgets to thread).
   const effectiveAuthByServerId = new Map<string, EffectiveAuthMethod>();
+  const authorizedAccountKinds: AuthorizedManagerResult["authorizedAccountKinds"] = {};
+  // Servers whose default account's token stays in MCPJam (local apps only).
+  const proxiedServers = new Set<string>();
+  const toProxy = (
+    config: MCPServerConfig,
+    serverId: string,
+    connectionId: string | undefined,
+  ) =>
+    pointAtSharedProxy(
+      config as HttpServerConfig,
+      { projectId, serverId, serverName: serverNamesById[serverId] ?? serverId, connectionId },
+      options?.refreshBearer ?? bearerToken,
+    );
   // Servers whose authorization server only this machine can reach. Collected
   // in PASS 1, refreshed in PASS 1b, consumed by PASS 2.
   const privateAuthorizationServerRecoveries: Array<{
@@ -2149,11 +2179,19 @@ export async function createAuthorizedManager(
         serverNamesById,
         auth.serverConfig,
       );
+      if (auth.oauthUnavailableReason === "account_choice_required") {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          `Choose an account for ${displayServerName} in Connected accounts and try again.`,
+        );
+      }
       const effectiveAuth = resolveEffectiveAuthMethod(
         auth.serverConfig,
         options?.xaaPolicy,
       );
       effectiveAuthByServerId.set(serverId, effectiveAuth);
+      authorizedAccountKinds[serverId] = auth.oauthAccountKind;
       const isHttp = auth.serverConfig.transportType === "http";
       // Never a way around the reason checks below.
       const callerToken = callerOAuthTokenUnlessRefused(
@@ -2250,6 +2288,16 @@ export async function createAuthorizedManager(
             );
           }
         }
+      }
+
+      // No token arrives here, so nothing below applies to it.
+      if (
+        isHttp &&
+        effectiveAuth !== "xaa" &&
+        isHostedProxied(auth.oauthDelivery)
+      ) {
+        proxiedServers.add(serverId);
+        continue;
       }
 
       // A credential EXISTS but the backend cannot refresh it: its authorization
@@ -2638,6 +2686,7 @@ export async function createAuthorizedManager(
         }
 
         const usesOAuthFlow = effectiveAuth === "oauth";
+        const proxied = proxiedServers.has(serverId) && !hasDirectAccount(auth);
         // "discover" (non-XAA auto) rides the OAuth rails only when a stored
         // token exists; tokenless discover connects unauthenticated instead of
         // failing pre-connect — a live 401 then surfaces from the connect
@@ -2880,6 +2929,7 @@ export async function createAuthorizedManager(
         // answers with the origins they are bound to — which the transport then
         // holds them to, hop by hop (see `credentialBindings` below).
         const revealed =
+          !proxied &&
           auth.serverConfig.hasHeaders === true &&
           !hasNonEmptyStringRecord(auth.serverConfig.headers)
             ? await fetchRuntimeServerSecrets({
@@ -2948,19 +2998,17 @@ export async function createAuthorizedManager(
           });
         }
 
-        return [
-          serverId,
-          toHttpConfig(
-            authForConfig,
-            effectiveTimeoutMs,
-            connectToken,
-            perServerCapabilities,
-            connectOnUnauthorized,
-            effectiveInitializePins,
-            pluginRuntime,
-            mockDialFor(serverId),
-          ),
-        ] as const;
+        const config = toHttpConfig(
+          authForConfig,
+          effectiveTimeoutMs,
+          connectToken,
+          perServerCapabilities,
+          connectOnUnauthorized,
+          effectiveInitializePins,
+          pluginRuntime,
+          mockDialFor(serverId),
+        );
+        return [serverId, config] as const;
       } catch (error) {
         nameServerRefusal(
           error,
@@ -2988,12 +3036,19 @@ export async function createAuthorizedManager(
     .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
     .flatMap<readonly [string, MCPServerConfig]>(([serverId, config]) => {
       const group = connectionsByServerId[serverId];
-      if (!group?.length) return [[serverId, config] as const];
       const auth = batch.results[serverId] as ConvexBatchAuthorizeSuccess;
+      if (!group?.length) {
+        if (!proxiedServers.has(serverId)) return [[serverId, config] as const];
+        const account = options?.connectionIds?.[serverId] ?? auth.oauthCredentialId;
+        return [[serverId, toProxy(config, serverId, account)] as const];
+      }
       return group.map((connection) => {
         const credential = auth.oauthConnections!.find(
           (c) => c.connectionId === connection.connectionId,
         )!;
+        if (isHostedProxied(credential.delivery)) {
+          return [connection.key, toProxy(config, serverId, connection.connectionId)] as const;
+        }
         const requestHeaders = new Headers(
           (config as HttpServerConfig).requestInit?.headers,
         );
@@ -3113,7 +3168,9 @@ export async function createAuthorizedManager(
       // hop is guarded before the stored headers are (or are not) attached.
       // The observer goes OUTSIDE it: the challenge capture is keyed to the
       // fetch the transport is actually given, and records the final response.
-      const binding = credentialBindings.get(serverId);
+      const binding = isSharedProxyConnection(config)
+        ? undefined
+        : credentialBindings.get(serverId);
       const delivered = HOSTED_MODE ? undefined : deliveredTokens.get(id);
       let fetchFn = binding
         ? bindCredentialHeaders(
@@ -3374,7 +3431,7 @@ export async function createAuthorizedManager(
   return {
     manager,
     ...(options?.lazyConnect
-      ? { authorizedServerConfigs: observedConfigs, authorizedServerIdentities }
+      ? { authorizedServerConfigs: observedConfigs, authorizedServerIdentities, authorizedAccountKinds }
       : {}),
     ...(Object.keys(connectionsByServerId).length
       ? { connectionsByServerId }
@@ -3623,6 +3680,7 @@ export async function runEphemeralConnection<S extends z.ZodTypeAny, T>(
       rawBody: Record<string, unknown>,
     ) => Promise<Record<string, unknown> | undefined>;
     /** See `createManualHostedConnection`'s option of the same name. */
+    accountSetRefusal?: string;
     connectionIdSetsForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<ConnectionIdSets | undefined>;
@@ -3725,6 +3783,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     hostConfigForBody?: (
       rawBody: Record<string, unknown>,
     ) => Promise<Record<string, unknown> | undefined>;
+    accountSetRefusal?: string;
     /** The accounts each server runs with, for a launcher that has a saved choice. */
     connectionIdSetsForBody?: (
       rawBody: Record<string, unknown>,
@@ -3918,7 +3977,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
       ...(pinnedSets
         ? { connectionIdSets: pinnedSets, accountSetRefusal: SAVED_ACCOUNT_UNAVAILABLE }
         : chosenSets
-          ? { connectionIdSets: chosenSets }
+          ? { connectionIdSets: chosenSets, accountSetRefusal: options?.accountSetRefusal }
           : {}),
       accessScope,
       ...(refreshBearer ? { refreshBearer } : {}),

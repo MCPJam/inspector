@@ -1,4 +1,4 @@
-import { track } from "./analytics";
+import type { TelemetrySink } from "@/components/client-workspace/client-page-services";
 import { EXTENSION_OPERATION_ERROR_CODES } from "@/shared/extension-operation-event";
 
 /**
@@ -47,8 +47,8 @@ export function extensionOperationErrorCode(error: unknown): string {
   return typeof code === "string" && KNOWN_CODES.has(code) ? code : "other";
 }
 
-function emit(outcome: ExtensionOperationOutcome) {
-  track("extension_operation_completed", {
+function emit(telemetry: TelemetrySink, outcome: ExtensionOperationOutcome) {
+  telemetry.track("extension_operation_completed", {
     ...outcome,
     location: "host_workspace",
   });
@@ -70,6 +70,8 @@ export async function observeExtensionOperation<T>(
     profile?: ExtensionOperationProfile;
     choice?: ExtensionOperationChoice;
     applied?: (value: T) => Promise<unknown> | undefined;
+    /** The page's sink, which records the outcome. */
+    telemetry: TelemetrySink;
   },
   run: () => Promise<T>,
   accepted: (value: T) => boolean = () => true,
@@ -81,14 +83,14 @@ export async function observeExtensionOperation<T>(
   const failed = (error: unknown) => {
     if (error instanceof DOMException && error.name === "AbortError") return;
     const code = extensionOperationErrorCode(error);
-    emit({
+    emit(input.telemetry, {
       ...base,
       outcome: USER_CHOICE_CODES[code] ?? "failure",
       error_code: code,
     });
   };
   const succeeded = () =>
-    emit({
+    emit(input.telemetry, {
       ...base,
       outcome:
         input.choice === "decline"
@@ -106,7 +108,7 @@ export async function observeExtensionOperation<T>(
     throw error;
   }
   if (!accepted(value)) {
-    emit({ ...base, outcome: "failure", error_code: "refused" });
+    emit(input.telemetry, { ...base, outcome: "failure", error_code: "refused" });
     return value;
   }
   const applied = input.applied?.(value);

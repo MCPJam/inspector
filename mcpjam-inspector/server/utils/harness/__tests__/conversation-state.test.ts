@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { HARNESS_CONVERSATION_STATE } from "../conversation-state";
 import { getHarnessAdapter, harnessConversationState } from "../registry";
 import {
@@ -8,12 +8,12 @@ import {
 } from "../session-snapshot/session-files";
 
 const HOME = "/home/user";
-const declared = HARNESS_IDS.filter(
+const declared = RUNNABLE_HARNESS_IDS.filter(
   (id) => HARNESS_CONVERSATION_STATE[id] !== null,
 );
 
 /** A committed session the way each runtime's resume state names it. */
-function specFor(id: (typeof HARNESS_IDS)[number]) {
+function specFor(id: (typeof RUNNABLE_HARNESS_IDS)[number]) {
   const state = HARNESS_CONVERSATION_STATE[id];
   return sessionFileSpec({
     harnessId: id,
@@ -30,7 +30,7 @@ function specFor(id: (typeof HARNESS_IDS)[number]) {
 
 describe("conversation-state declarations", () => {
   it("are what each registry entry declares, and nothing for an unknown id", () => {
-    for (const id of HARNESS_IDS) {
+    for (const id of RUNNABLE_HARNESS_IDS) {
       expect(getHarnessAdapter(id).conversationState, id).toBe(
         HARNESS_CONVERSATION_STATE[id],
       );

@@ -7,7 +7,7 @@ import type { ContentBlock } from "@modelcontextprotocol/client";
 
 import { Button } from "@mcpjam/design-system/button";
 import { CopyMessageAction } from "@/components/chat-v2/shared/copy-message-action";
-import { EditMessageAction } from "@/components/chat-v2/shared/edit-message-action";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import { MessageTimestamp, getMessageTimestampMs } from "@mcpjam/chat-ui";
 import { UserMessageBubble } from "./user-message-bubble";
 import { UserContextCard } from "./user-context-card";
@@ -329,6 +329,7 @@ function UserMessageRow({
   const [submitting, setSubmitting] = useState(false);
   const [draft, setDraft] = useState(originalText);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const EditMessageAction = useClientPageDevtools()?.view("message-edit");
 
   // Size the textarea to its content and drop the caret at the end on open,
   // so a long prompt is fully visible and ready to append to.
@@ -447,7 +448,7 @@ function UserMessageRow({
             <div className="flex max-w-[min(100%,48rem)] items-center justify-end gap-1 opacity-0 transition-opacity duration-150 group-hover/user-message:opacity-100 focus-within:opacity-100">
               <MessageTimestamp message={message} />
               <CopyMessageAction getText={() => originalText} />
-              {onEditUserMessage ? (
+              {onEditUserMessage && EditMessageAction ? (
                 <EditMessageAction
                   onClick={startEditing}
                   disabled={editDisabled}

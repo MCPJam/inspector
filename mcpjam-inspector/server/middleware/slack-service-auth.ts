@@ -21,7 +21,6 @@
  * `/api/v1/*` AND on ~25 `/api/web/*` groups, so a default-allow posture would
  * silently expose the whole web surface to the bot's credential.
  */
-import { createHash, timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
 import { ErrorCode } from "../routes/web/errors.js";
 import {
@@ -32,6 +31,7 @@ import { logger } from "../utils/logger.js";
 import { scrubCredentialUrl } from "../../shared/credential-urls.js";
 import { setRequestLogContext } from "../utils/request-logger.js";
 import { logConvexId } from "../utils/log-convex-id.js";
+import { tokenHashMatches } from "./service-token-hash.js";
 import {
   composeAllowedPaths,
   SLACK_ALLOWED_PATH_DELTAS,
@@ -188,20 +188,8 @@ export function resetSlackRateLimitForTests(): void {
   slackLinkBuckets.clear();
 }
 
-/**
- * Constant-time comparison of the presented token's hash against the
- * configured one. A plain `!==` bails on the first mismatched byte, leaking
- * the divergence position through response latency.
- */
-function tokenHashMatches(token: string): boolean {
-  const configured = process.env.MCPJAM_SLACK_SERVICE_TOKEN_HASH;
-  if (!configured) return false;
-  const presented = createHash("sha256").update(token).digest("hex");
-  const left = Buffer.from(presented, "utf8");
-  const right = Buffer.from(configured.trim().toLowerCase(), "utf8");
-  if (left.length !== right.length) return false;
-  return timingSafeEqual(left, right);
-}
+const isSlackToken = (token: string): boolean =>
+  tokenHashMatches(token, "MCPJAM_SLACK_SERVICE_TOKEN_HASH");
 
 /**
  * Verify a presented `slk_` value outside this middleware's own dispatch.
@@ -214,7 +202,7 @@ function tokenHashMatches(token: string): boolean {
  * entry in the path allowlist instead.
  */
 export function isValidSlackServiceToken(token: string): boolean {
-  return token.startsWith(SLACK_TOKEN_PREFIX) && tokenHashMatches(token);
+  return token.startsWith(SLACK_TOKEN_PREFIX) && isSlackToken(token);
 }
 
 /**
@@ -229,7 +217,7 @@ export async function handleSlackServiceAuth(
   // proving the token genuine before reaching it keeps an anonymous caller
   // from writing unbounded log lines (and forging them with CRLF) by sending
   // `Bearer slk_x` at arbitrary paths.
-  if (!tokenHashMatches(token)) {
+  if (!isSlackToken(token)) {
     return c.json(
       { code: ErrorCode.UNAUTHORIZED, message: "Invalid API key" },
       401

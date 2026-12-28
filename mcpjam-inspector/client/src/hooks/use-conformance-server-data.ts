@@ -1,5 +1,6 @@
 /** Project/server scoped defaults, loaded only for servers the operator opens. */
 import { useCallback, useMemo, useState } from "react";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import { useConvex, useMutation, useQueries } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { ConformanceSelection } from "@/hooks/use-conformance-run";
@@ -77,6 +78,23 @@ export function useConformanceServerData({
     "conformanceRuns:latestRunPerServer",
     projectId ? { projectId } : "skip",
   );
+  // Overview may open on another device with no remembered server.
+  // Only the owner's matching login can load a checkpoint.
+  const findPendingTask = useCallback(async () => {
+    if (!projectId || !latestRuns || !isHostedMode()) return;
+    const candidates = latestRuns.filter((run) =>
+      run.source === "ui" && (run.status === "running" || run.status === "queued") &&
+      run.requestedSuites.includes("tasks") && run.serverId
+    ).sort((a,b) => b.createdAt - a.createdAt);
+    for (const run of candidates) {
+      const serverId = run.serverId!;
+      const saved = await client.mutation(
+        makeFunctionReference<"mutation", {projectId: string; serverId: string}, {runId: string} | null>("conformanceTaskProgress:load"),
+        { projectId, serverId },
+      );
+      if (saved?.runId === run._id) return serversById.get(serverId);
+    }
+  }, [client, latestRuns, projectId, serversById]);
   const saveSettings = useMutation(
     makeFunctionReference<"mutation">("conformanceSettings:setServerSettings"),
   );
@@ -167,6 +185,7 @@ export function useConformanceServerData({
     inputsByServer: Object.fromEntries(inputs),
     loadDefaults,
     lastRunByServer,
+    findPendingTask: latestRuns && !serversLoading ? findPendingTask : undefined,
     saveDefaults: projectId ? saveDefaults : undefined,
   };
 }
