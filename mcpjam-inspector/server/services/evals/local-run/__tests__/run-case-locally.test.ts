@@ -28,6 +28,7 @@ vi.mock("../no-backend", async (original) => {
   };
 });
 
+import { runAsHeadlessLocalHarness } from "../../../../utils/harness/local/headless.js";
 import { prepareLocalHarnessRun } from "../../../../utils/harness/local/run-resources.js";
 vi.mock("../../../../utils/harness/local/run-resources.js", { spy: true });
 
@@ -268,7 +269,7 @@ describe("runSuiteFileCaseLocally", () => {
     }
   });
 
-  it("skips an iteration the caller refused before it ran, and every later one, with the refusal", async () => {
+  it.each([false, true])("skips an iteration the caller refused before it ran, and every later one, with the refusal (headless %s)", async (headless) => {
     const testCase = suiteCase(
       `      - id: s1
         kind: prompt
@@ -277,7 +278,7 @@ describe("runSuiteFileCaseLocally", () => {
       { iterations: 3 },
     );
     const createModel = vi.fn(() => notesModel());
-    const result = await runSuiteFileCaseLocally({
+    const run = () => runSuiteFileCaseLocally({
       testCase,
       model: { id: "claude-haiku-4.5", provider: "anthropic" },
       createModel,
@@ -287,6 +288,14 @@ describe("runSuiteFileCaseLocally", () => {
         if (iterationNumber === 2) throw new Error("Platform billing is unavailable.");
       },
     });
+
+    // Exercise headless case settlement with the same deterministic model.
+    const result = headless
+      ? await runAsHeadlessLocalHarness(
+          { projectId: "project", subject: "member", modelFetch: vi.fn() },
+          run,
+        )
+      : await run();
 
     expect(result.iterations.map(({ status, passed, error }) => ({ status, passed, error }))).toEqual([
       { status: "completed", passed: true, error: undefined },

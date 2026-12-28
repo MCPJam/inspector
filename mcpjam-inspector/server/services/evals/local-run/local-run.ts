@@ -129,6 +129,22 @@ export function createLocalRun(options: CreateLocalRunOptions): LocalRun {
         row.status = "skipped";
         row.update = { status: "skipped", error: message };
         row.endedAt = Date.now();
+        // Headless case failures trigger a run-wide setup failure sweep.
+        // Settle only this case's unstarted tail before that sweep runs.
+        if (headlessLocalHarness()) {
+          for (const later of rows) {
+            if (
+              later.testCaseId === row.testCaseId &&
+              later.iterationNumber > row.iterationNumber &&
+              later.status === "pending" &&
+              later.startedAt === undefined
+            ) {
+              later.status = "skipped";
+              later.update = { status: "skipped", error: message };
+              later.endedAt = row.endedAt;
+            }
+          }
+        }
         throw error;
       }
       row.status = "running";
