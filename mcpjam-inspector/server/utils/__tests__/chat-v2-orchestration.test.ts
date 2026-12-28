@@ -2395,6 +2395,23 @@ describe("built-in MCP resource tools in prepareChatV2", () => {
     expect(harnessTurn.allTools.list_mcp_resources).toBeUndefined();
   });
 
+  it("offers only what the client's saved setting allows", async () => {
+    const result = await prepareChatV2({
+      mcpClientManager: mockManager({}),
+      selectedServers: ["docs"],
+      modelDefinition: baseModel,
+      mcpResourceTools: true,
+      modelResources: {
+        list: true,
+        templates: false,
+        read: false,
+        omitUiFromLists: true,
+      },
+    });
+    expect(result.resourceToolNames).toEqual(["list_mcp_resources"]);
+    expect(result.allTools.read_mcp_resource).toBeUndefined();
+  });
+
   it("lets an existing server tool win on a name clash", async () => {
     const customTool = { description: "Server's own tool", execute: vi.fn() };
     const manager = mockManager({ list_mcp_resources: customTool });

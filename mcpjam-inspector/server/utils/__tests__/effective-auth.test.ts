@@ -9,6 +9,7 @@ import {
   withXaaExtensionCapability,
   xaaConfigured,
   xaaPolicyRequiresConfiguration,
+  modelResourcesPolicyFromMcpProfile,
   webmcpPolicyFromMcpProfile,
 } from "../effective-auth";
 
@@ -397,5 +398,32 @@ describe("webmcpPolicyFromMcpProfile", () => {
     expect(webmcpPolicyFromMcpProfile({ profileVersion: 1 })).toBe(true);
     expect(webmcpPolicyFromMcpProfile({ webmcp: true })).toBe(true);
     expect(webmcpPolicyFromMcpProfile({ webmcp: false })).toBe(false);
+  });
+});
+
+describe("modelResourcesPolicyFromMcpProfile", () => {
+  const allOn = { list: true, templates: true, read: true, omitUiFromLists: true };
+
+  it("turns every tool on for a client without the setting", () => {
+    expect(modelResourcesPolicyFromMcpProfile(undefined)).toEqual(allOn);
+    expect(modelResourcesPolicyFromMcpProfile({ profileVersion: 1 })).toEqual(
+      allOn
+    );
+  });
+
+  it("needs an explicit true per operation once set, and hides ui:// by default", () => {
+    expect(
+      modelResourcesPolicyFromMcpProfile({ modelResources: { list: true } })
+    ).toEqual({
+      list: true,
+      templates: false,
+      read: false,
+      omitUiFromLists: true,
+    });
+    expect(
+      modelResourcesPolicyFromMcpProfile({
+        modelResources: { ...allOn, omitUiFromLists: false },
+      })
+    ).toEqual({ ...allOn, omitUiFromLists: false });
   });
 });

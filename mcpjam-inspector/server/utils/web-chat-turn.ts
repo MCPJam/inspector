@@ -33,6 +33,7 @@ import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
 import { mcpResourceToolsEnabledFor } from "./built-in-tools/mcp-resource-tools.js";
+import type { ModelResourcesPolicy } from "./effective-auth.js";
 import {
   createUiChunkProvenanceSigner,
   historyVerificationFor,
@@ -514,6 +515,11 @@ export interface WebChatTurnPrepareInputs {
    */
   toolCallCancellation?: { legacy?: boolean; modern?: boolean };
   /**
+   * Which resource tools this client's model gets, resolved for this turn from
+   * the server-side host config, so a saved change applies on the next turn.
+   */
+  modelResources?: ModelResourcesPolicy;
+  /**
    * Whether the client sends trace context on tool calls, resolved from the
    * server-side host config. Only `true` sends; the MCPJam agent route sets
    * nothing, so its turns send nothing.
@@ -958,6 +964,9 @@ export async function streamChatTurn(
       eventTools: prepare.eventTools,
       builtInTools: prepare.builtInTools,
       mcpResourceTools: mcpResourceToolsEnabledFor(persist.origin),
+      ...(prepare.modelResources
+        ? { modelResources: prepare.modelResources }
+        : {}),
       // The prompt section that explains `webmcp_*` tools has to be there
       // BEFORE a navigation adds them; the refresher's presence is the fact.
       pageToolsMayGrow: Boolean(prepare.refreshTools),

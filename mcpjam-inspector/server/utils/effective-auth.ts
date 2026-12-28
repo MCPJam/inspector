@@ -297,6 +297,39 @@ export function webmcpPolicyFromMcpProfile(mcpProfile: unknown): boolean {
   return !("webmcp" in mcpProfile && mcpProfile.webmcp === false);
 }
 
+/** Which MCP resource tools a client's model gets. */
+export interface ModelResourcesPolicy {
+  list: boolean;
+  templates: boolean;
+  read: boolean;
+  omitUiFromLists: boolean;
+}
+
+/**
+ * The client's `mcpProfile.modelResources`. A client without the setting gets
+ * every resource tool, as MCPJam behaves today. Once it is set, each operation
+ * needs an explicit `true`, and `ui://` entries stay hidden unless
+ * `omitUiFromLists` is `false`.
+ */
+export function modelResourcesPolicyFromMcpProfile(
+  mcpProfile: unknown,
+): ModelResourcesPolicy {
+  const setting =
+    mcpProfile !== null && typeof mcpProfile === "object"
+      ? (mcpProfile as { modelResources?: unknown }).modelResources
+      : undefined;
+  if (setting === undefined || setting === null) {
+    return { list: true, templates: true, read: true, omitUiFromLists: true };
+  }
+  const saved = setting as Partial<Record<keyof ModelResourcesPolicy, unknown>>;
+  return {
+    list: saved.list === true,
+    templates: saved.templates === true,
+    read: saved.read === true,
+    omitUiFromLists: saved.omitUiFromLists !== false,
+  };
+}
+
 export function conformanceKnobsFromMcpProfile(mcpProfile: unknown): {
   firstPageOnly: true | undefined;
   supportsMrtr: false | undefined;

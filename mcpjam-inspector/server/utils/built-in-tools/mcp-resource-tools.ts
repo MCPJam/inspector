@@ -13,6 +13,10 @@ import {
   truncateMiddleForModel,
 } from "@/shared/mcp-resource-tools";
 import type { ChatOrigin } from "../chat-origin.js";
+import {
+  modelResourcesPolicyFromMcpProfile,
+  type ModelResourcesPolicy,
+} from "../effective-auth.js";
 import { isScopeStepUpSuspendSignal } from "../scope-step-up-continuation.js";
 import { toToolError } from "./mcpjam.js";
 
@@ -120,6 +124,8 @@ export function resolveMcpResourceServers(
 export interface CreateMcpResourceToolsOptions {
   manager: MCPClientManager;
   servers: readonly McpResourceServerEntry[];
+  /** The client's saved setting. Absent: every tool, `ui://` hidden. */
+  policy?: ModelResourcesPolicy;
   requireToolApproval?: boolean;
   abortSignal?: AbortSignal;
 }
@@ -141,6 +147,9 @@ export function createMcpResourceTools(
 ): ToolSet {
   const { manager, servers, requireToolApproval, abortSignal } = options;
   if (servers.length === 0) return {};
+  const policy = options.policy ?? modelResourcesPolicyFromMcpProfile(undefined);
+  const isListed = (uri: string) =>
+    !policy.omitUiFromLists || !isUiResourceUri(uri);
 
   const sortedServers = [...servers].sort((a, b) =>
     a.name.localeCompare(b.name),
@@ -197,7 +206,7 @@ export function createMcpResourceTools(
               signal,
             });
             const filtered = resources
-              .filter((r) => !isUiResourceUri(r.uri))
+              .filter((r) => isListed(r.uri))
               .map((r) => ({ server: entry.name, ...r }));
             return { resources: filtered, error: undefined };
           } catch (error) {
@@ -269,7 +278,7 @@ export function createMcpResourceTools(
               },
             );
             const filtered = resourceTemplates
-              .filter((t) => !isUiResourceUri(t.uriTemplate))
+              .filter((t) => isListed(t.uriTemplate))
               .map((t) => ({ server: entry.name, ...t }));
             return { resourceTemplates: filtered, error: undefined };
           } catch (error) {
@@ -360,9 +369,11 @@ export function createMcpResourceTools(
   });
 
   const result: ToolSet = {
-    list_mcp_resources: listResourcesTool,
-    list_mcp_resource_templates: listResourceTemplatesTool,
-    read_mcp_resource: readResourceTool,
+    ...(policy.list ? { list_mcp_resources: listResourcesTool } : {}),
+    ...(policy.templates
+      ? { list_mcp_resource_templates: listResourceTemplatesTool }
+      : {}),
+    ...(policy.read ? { read_mcp_resource: readResourceTool } : {}),
   };
   for (const name of Object.keys(result)) {
     Object.assign(result[name]!, { _toolOrigin: "builtin" as const });

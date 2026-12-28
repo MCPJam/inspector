@@ -36,6 +36,7 @@ import { createHostedRpcLogCollector } from "../../routes/web/hosted-rpc-logs.js
 import { getSpendClientIp } from "../../utils/client-ip.js";
 import {
   authChallengeFromMcpProfile,
+  modelResourcesPolicyFromMcpProfile,
   toolCallCancellationFromMcpProfile,
 } from "../../utils/effective-auth.js";
 import { harnessSupportsSkills } from "../../utils/harness/registry.js";
@@ -467,6 +468,9 @@ export async function handleManagedChatTurn(
                   toolCallCancellationFromMcpProfile(
                     (hostRuntimeConfig as { mcpProfile?: unknown }).mcpProfile,
                   ) ?? {},
+                modelResources: modelResourcesPolicyFromMcpProfile(
+                  hostRuntimeConfig.mcpProfile,
+                ),
               }
             : {}),
           // Server-resolved, never from the body, and always set: whether
