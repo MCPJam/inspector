@@ -603,8 +603,8 @@ export const ANALYTICS_EVENTS = {
   // How a connect, reconnect or OAuth completion ended — one per attempt, from
   // `lib/connect-outcome-telemetry.ts`. Props: outcome (success | failure |
   // timeout | cancelled), flow (connect | reconnect | background), hosted,
-  // transport, error_slug?, http_status?, duration_ms?. Never a server
-  // name, URL or error text.
+  // transport, duration_ms?, error_slug?, error_type?, failure_step?,
+  // http_status? (upstream), inspector_http_status?. No server name, URL or text.
   server_connect_outcome: { source: "client" },
   server_detail_modal_closed: { source: "client" },
   server_detail_modal_connect_clicked: { source: "client" },
