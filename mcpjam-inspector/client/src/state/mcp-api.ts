@@ -1,6 +1,7 @@
 import { serverCheckQueue, isServerCheckQueueError } from "@/lib/server-check-queue";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import { observeDesktopOperation } from "@/lib/desktop-diagnostics";
+import { addConnectDiagnostics, connectErrorType } from "@/shared/connect-failure";
 import { describeError } from "@mcpjam/sdk/browser";
 import type {
   HttpServerConfig,
@@ -71,6 +72,28 @@ function normalizeHostedValidationError(error: unknown): string {
   }
 
   return "Hosted validation failed";
+}
+
+function hostedValidationDiagnostics(
+  error: unknown,
+  message: string,
+  dispatched: boolean,
+) {
+  if (error instanceof WebApiError) {
+    if (error.normalized)
+      return { ...error.normalized, inspectorStatus: error.status };
+    return readCredentialRefusal(error.details)
+      ? undefined
+      : bareInspectorError(message, error.status);
+  }
+
+  // Match the reducer's fallback. The original exception may contain private
+  // bootstrap details. Only its bounded class belongs in the diagnostics.
+  const fallback = { ...describeError(new Error(message)), inspectorOnly: true };
+  return addConnectDiagnostics(fallback, () => ({
+    step: dispatched ? "connect" : "setup",
+    errorType: connectErrorType(error),
+  }));
 }
 
 function buildHostedValidationContext(
@@ -169,27 +192,25 @@ async function safeValidateHostedServer(
     oauthServerUrl?: string;
   }
 > {
+  // A queued check or a failed token lookup has not sent the validate request.
+  let dispatched = false;
   try {
     const oauthToken = extractOAuthToken(serverConfig);
     return await validateHostedServer(
-        serverId,
-        oauthToken,
-        serverConfig.capabilities as Record<string, unknown> | undefined,
-        hostedContext,
-      );
+      serverId,
+      oauthToken,
+      serverConfig.capabilities as Record<string, unknown> | undefined,
+      hostedContext,
+      undefined,
+      () => {
+        dispatched = true;
+      },
+    );
   } catch (error) {
     if (hostedContext?.queueSignal?.aborted) throw hostedContext.queueSignal.reason;
     if (hostedContext?.queueSignal && isServerCheckQueueError(error)) throw error;
-    // Preserve the server-attached `normalized` block when the wrapped
-    // error is a WebApiError. The string form (kept for back-compat) is
-    // populated from the existing normalizer; the rich block flows to
-    // the ErrorCard via `lastNormalizedError` on the server reducer.
-    const normalized =
-      error instanceof WebApiError && error.normalized
-        ? { ...error.normalized, inspectorStatus: error.status }
-        : error instanceof WebApiError && !readCredentialRefusal(error.details)
-          ? bareInspectorError(normalizeHostedValidationError(error), error.status)
-          : undefined;
+    const message = normalizeHostedValidationError(error);
+    const normalized = hostedValidationDiagnostics(error, message, dispatched);
     // Thread the tagged-401 escalation flag through so the hosted connect
     // path can detect "needs interactive OAuth" structurally, matching the
     // local envelope's top-level `oauthRequired`.
@@ -209,7 +230,7 @@ async function safeValidateHostedServer(
         : null;
     return {
       success: false,
-      error: normalizeHostedValidationError(error),
+      error: message,
       ...(normalized ? { normalized } : {}),
       ...(oauthRequired ? { oauthRequired: true } : {}),
       ...(oauthServerUrl ? { oauthServerUrl } : {}),

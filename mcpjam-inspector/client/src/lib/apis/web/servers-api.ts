@@ -112,6 +112,7 @@ export async function validateHostedServer(
    * caller that gave up and retried would otherwise hold two open at once.
    */
   signal?: AbortSignal,
+  onDispatch?: () => void,
 ): Promise<HostedServerValidateResponse> {
   const request: Record<string, unknown> = hostedContext
     ? {
@@ -238,7 +239,7 @@ export async function validateHostedServer(
       return await webPost<typeof request, HostedServerValidateResponse>(
         "/api/web/servers/validate",
         { ...request, _serverCheck: metadata },
-        { signal: requestSignal },
+        { signal: requestSignal, onDispatch },
       );
     } finally {
       promotionDone.abort();
