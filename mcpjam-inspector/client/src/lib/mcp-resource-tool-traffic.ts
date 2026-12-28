@@ -8,25 +8,49 @@ import {
   probeSerializedSize,
   truncateRpcPayload,
 } from "@/shared/rpc-log-truncation";
+import {
+  TOOL_OUTPUT_TEXT_DEPTH,
+  unwrapToolOutputEnvelope,
+} from "@/shared/tool-output-envelope";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
+
+function unwrapOutput(value: unknown): unknown {
+  const unwrapped = unwrapToolOutputEnvelope(value, TOOL_OUTPUT_TEXT_DEPTH);
+  return unwrapped.status === "ok" ? unwrapped.value : value;
+}
 
 export function isMcpResourceToolError(payload: unknown): boolean {
   if (!payload || typeof payload !== "object") return false;
   const record = payload as Record<string, unknown>;
   if (record.error !== undefined) return true;
-  if (!record.output || typeof record.output !== "object") return false;
-  const output = record.output as Record<string, unknown>;
+  const candidate =
+    record.output !== undefined
+      ? unwrapOutput(record.output)
+      : unwrapOutput(payload);
+  if (!candidate || typeof candidate !== "object") return false;
+  const output = candidate as Record<string, unknown>;
   return (
-    output.isError === true || output.ok === false || output.error !== undefined
+    output.isError === true ||
+    output.ok === false ||
+    output.error !== undefined ||
+    output.type === "error-text" ||
+    output.type === "error-json"
   );
 }
 
 function extractTruncatedModelOutput(
   payload: unknown,
 ): TruncatedModelOutput | undefined {
-  if (isTruncatedForModel(payload)) return payload;
-  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
-    const output = (payload as Record<string, unknown>).output;
+  const unwrappedPayload = unwrapOutput(payload);
+  if (isTruncatedForModel(unwrappedPayload)) return unwrappedPayload;
+  if (
+    unwrappedPayload &&
+    typeof unwrappedPayload === "object" &&
+    !Array.isArray(unwrappedPayload)
+  ) {
+    const output = unwrapOutput(
+      (unwrappedPayload as Record<string, unknown>).output,
+    );
     if (isTruncatedForModel(output)) return output;
   }
   return undefined;

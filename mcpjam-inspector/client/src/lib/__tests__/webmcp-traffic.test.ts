@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
 import {
+  describeTruncatedResourceOutput,
+  isMcpResourceToolError,
+  isMcpResourceToolTruncated,
+} from "../mcp-resource-tool-traffic";
+import {
   isWebMcpError,
   logWebMcpTraffic,
   withWebMcpTraffic,
@@ -235,5 +240,46 @@ describe("WebMCP transport logs", () => {
         direction: "SEND",
       },
     ]);
+  });
+
+  it("unwraps hosted { type: 'json', value } tool output envelopes for error and truncation checks", () => {
+    const wrappedTruncated = {
+      toolCallId: "res-wrapped-trunc",
+      output: {
+        type: "json",
+        value: {
+          truncated: true,
+          totalChars: 30_000,
+          preview: "head…6000 chars truncated…tail",
+        },
+      },
+    };
+    expect(isMcpResourceToolTruncated(wrappedTruncated)).toBe(true);
+    expect(describeTruncatedResourceOutput(wrappedTruncated)).toContain(
+      "30,000 chars total",
+    );
+    expect(isMcpResourceToolError(wrappedTruncated)).toBe(false);
+
+    const wrappedError = {
+      toolCallId: "res-wrapped-err",
+      output: {
+        type: "json",
+        value: { error: "Resource not found" },
+      },
+    };
+    expect(isMcpResourceToolError(wrappedError)).toBe(true);
+    expect(isMcpResourceToolTruncated(wrappedError)).toBe(false);
+
+    const doubleWrappedError = {
+      toolCallId: "res-double-wrapped",
+      output: {
+        type: "json",
+        value: {
+          type: "json",
+          value: { isError: true },
+        },
+      },
+    };
+    expect(isMcpResourceToolError(doubleWrappedError)).toBe(true);
   });
 });
