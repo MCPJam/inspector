@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { checkProperty } from "@mcpjam/testing/property";
 import { evalExecutionBudgetsSchema } from "@mcpjam/sdk/contract";
 import {
   canCommit,
@@ -653,6 +654,33 @@ describe("a clear is spelled the way the mutation accepts", () => {
 });
 
 describe("describeChange: extra tool calls", () => {
+  test("removing any numeric cap keeps the argument matching description", async () => {
+    const report = await checkProperty(
+      (draw) => {
+        const cap = draw.pick([0, 1 + draw.choice(999)]);
+        draw.saw(cap === 0 ? "zero" : "positive");
+        const settings = (
+          maxExtraToolCalls: number | null,
+        ): SuiteSettingsValues => ({
+          ...BASE,
+          defaultMatchOptions: { argumentMatching: "exact", maxExtraToolCalls },
+        });
+        const row = describeChange(
+          "defaultMatchOptions",
+          settings(cap),
+          settings(null),
+        );
+        if (row.before !== `Exact, at most ${cap} extra calls`)
+          return "wrong numeric cap";
+        if (row.after !== "Exact, unlimited extra calls")
+          return "wrong unlimited description";
+      },
+      { runs: 200, seed: 42 },
+    );
+    expect(report.saw.zero).toBeGreaterThan(0);
+    expect(report.saw.positive).toBeGreaterThan(0);
+  });
+
   test("no limit reads as unlimited, and the older off setting as none", () => {
     const row = describeChange(
       "defaultMatchOptions",
