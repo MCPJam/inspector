@@ -362,6 +362,7 @@ import {
   buildOwnedMrtrChatResumeBody,
   createInlineFormOutcomes,
   createMrtrResumeOutcomes,
+  findSuspendedReadToolCallId,
   findUnresolvedMrtrToolCallId,
 } from "@/lib/mrtr-chat-resume";
 import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
@@ -5598,10 +5599,10 @@ export function useChatSession(
         throw new Error(refusal);
       };
       refuseIfPolicyBlocks();
-      const toolCallId = round.pluginModelOperation?.toolCallId ?? findUnresolvedMrtrToolCallId(
-        messagesRef.current,
-        round.operationLabel,
-      );
+      const toolCallId =
+        round.pluginModelOperation?.toolCallId ??
+        findSuspendedReadToolCallId(messagesRef.current, round) ??
+        findUnresolvedMrtrToolCallId(messagesRef.current, round.operationLabel);
       if (!toolCallId) {
         // Nothing to splice the driven result into (history was reset/forked
         // under the dialog). Withdraw rather than send a resume the server
