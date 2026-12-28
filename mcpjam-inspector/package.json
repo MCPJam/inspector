@@ -202,7 +202,7 @@
     "@modelcontextprotocol/server": "2.3.1",
     "@noble/hashes": "^2.4.0",
     "@novnc/novnc": "^1.7.0",
-    "@openai/mcp-extensions": "0.2.0",
+    "@openai/mcp-extensions": "0.2.2",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "@sentry/electron": "7.20.0",
     "@sentry/node": "10.75.0",
