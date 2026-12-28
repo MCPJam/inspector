@@ -31,12 +31,15 @@ let fixture: PolicyTargetFixture;
 let proxied: Array<{ url: string; lease: string | null }>;
 /** The client's saved config, as the project returns it. */
 let saved: Record<string, unknown>;
+/** Whether `/api/v1/me` fails, as a platform outage would. */
+let meFails: boolean;
 const SAVED = { hostStyle: "claude", harness: "claude-code", temperature: 0.7, computer: { kind: "personal" } };
 
 beforeEach(async () => {
   fixture = await servePolicyTargetFixture();
   proxied = [];
   saved = SAVED;
+  meFails = false;
   const realFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -47,6 +50,7 @@ beforeEach(async () => {
     }
     if (parsed.origin !== PLATFORM) return realFetch(input, init);
     const path = parsed.pathname;
+    if (path === "/api/v1/me" && meFails) return Response.json({ code: "UNAVAILABLE" }, { status: 503 });
     if (path === "/api/v1/me") return Response.json({ id: "u1", email: "dev@example.test", name: "Dev" });
     if (path === "/api/v1/projects/proj_1/clients") {
       return Response.json({ items: [{ id: "h1", name: "Claude Code client", isDefault: true }] });
@@ -213,6 +217,24 @@ describe("a client that runs a real agent", () => {
     const oldEngine = await refusalOf(runner().run(SUITE, options()));
     expect(oldEngine).toMatchObject({ category: "unsupported" });
     expect(oldEngine?.message).toContain("Update @mcpjam/cli");
+    expect(vi.mocked(startEvalRun)).not.toHaveBeenCalled();
+  });
+
+  it("stops at the setup deadline when the check hangs, before the run starts", async () => {
+    const { run, inputs } = runner(() => new Promise<never>(() => {}));
+    const error = await refusalOf(run(SUITE, options(LOGIN, { setupTimeoutMs: 50 })));
+    expect(error).toMatchObject({ code: "SETUP_TIMEOUT", category: "setup" });
+    expect(inputs).toEqual([]);
+    expect(vi.mocked(startEvalRun)).not.toHaveBeenCalled();
+  });
+
+  it("says the identity read failed, rather than checking without the member's email", async () => {
+    meFails = true;
+    const { run, checks } = runner(async () => ({ ok: true }));
+    const error = await refusalOf(run(SUITE, options()));
+    expect(error).toMatchObject({ code: "PLATFORM_UNAVAILABLE", category: "setup" });
+    expect(error?.message).toContain("Couldn't read who is signed in");
+    expect(checks).toEqual([]);
     expect(vi.mocked(startEvalRun)).not.toHaveBeenCalled();
   });
 });

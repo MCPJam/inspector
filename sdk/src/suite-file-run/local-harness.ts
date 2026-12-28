@@ -27,6 +27,7 @@ import type {
   SuiteFileLocalHarnessCheck,
 } from "./case-engine.js";
 import { refusal } from "./errors.js";
+import { setupStep } from "./deadline.js";
 import type { ClientPlan } from "./project-client.js";
 import type { McpjamInferenceConnection } from "./types.js";
 
@@ -124,17 +125,39 @@ export async function withLocalHarness(
       ? { extraHeaders: { ...args.connection.headers } }
       : {}),
   });
-  // The rollout is read with the member's email, as the app reads it.
-  const email = await api
-    .getMe({ signal: args.signal })
-    .then((me) => me.email || undefined, () => undefined);
+  const check = args.check;
   const projectId = args.connection.projectId;
-  const checked = await args.check({
-    harness: args.harness,
-    projectId,
-    subject,
-    ...(email ? { email } : {}),
-  });
+  // Inside the run's setup deadline, as the client read is: a slow read or
+  // check ends setup with a timeout, and a cancel lands at once.
+  const { email, checked } = await setupStep(
+    `Checking that ${name} can run on this machine`,
+    plan.settings.setupTimeoutMs,
+    args.signal,
+    async (signal) => {
+      // The rollout is read with the member's email, as the app reads it. A
+      // failed read stops here: without the email, the check could refuse
+      // for the wrong reason.
+      const me = await api.getMe({ signal }).catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        throw refusal({
+          code: "PLATFORM_UNAVAILABLE",
+          phase: "setup",
+          category: "setup",
+          summary: `Couldn't read who is signed in, to check that ${name} can run on this machine: ${error instanceof Error ? error.message : String(error)}`,
+          problems: [],
+          cause: error,
+        });
+      });
+      const email = me.email || undefined;
+      const checked = await check({
+        harness: args.harness,
+        projectId,
+        subject,
+        ...(email ? { email } : {}),
+      });
+      return { email, checked };
+    }
+  );
   if (!checked.ok) {
     throw refuse(
       `The client "${client}" runs ${name}, which can't run here: ${checked.message} ${fixes(name)}`,
