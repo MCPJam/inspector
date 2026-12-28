@@ -105,12 +105,15 @@ describe("a mock with sign-in behind the harness proxy", () => {
   it("after Expire, renews the token with one forced refresh and answers the call", async () => {
     const { registry } = await loadHosted();
     // Expire: the stored token is refused from now on; authorizing again would hand it back.
-    signIn.refused.add(signIn.token);
+    const expired = signIn.token;
+    signIn.refused.add(expired);
     const answer = await harnessRpc("tools/call", { name: "lookup_ticket", arguments: { id: "123" } });
     expect(answer.result.content[0].text).toBe("saved 123");
     expect(signIn.refreshes).toBe(1);
     expect(backend.calls.filter((call) => call.path === "/web/oauth/force-refresh")).toHaveLength(1);
-    expect(tokenDoorCalls().at(-1)?.body).toEqual({ token: testMockToken(2), resource: HOSTED_MOCK_ADDRESS });
+    // The token the refresh handed out: one made here could carry a later expiry second.
+    expect(signIn.token).not.toBe(expired);
+    expect(tokenDoorCalls().at(-1)?.body).toEqual({ token: signIn.token, resource: HOSTED_MOCK_ADDRESS });
     registry.registerMockInProcessHandler(undefined);
   });
 });

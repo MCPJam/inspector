@@ -36,19 +36,20 @@ import { handleMCPJamFreeChatModel } from "../mcpjam-stream-handler";
 import {
   createEmptyTurnWatcher,
   describeEmptyStepFailure,
-  EMPTY_STEP_SENTINEL,
   isMcpjamOwnedEmptyStep,
 } from "../empty-step-failure";
+import { EMPTY_STEP_SENTINEL, FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 let lastExecution: Promise<void> | null = null;
+const writeChunk = vi.fn();
 
 vi.mock("ai", async () => {
   const actual = await vi.importActual<typeof import("ai")>("ai");
   return {
     ...actual,
     createUIMessageStream: vi.fn(({ execute, onFinish }) => {
-      const writer = { write: vi.fn() };
+      const writer = { write: writeChunk };
       lastExecution = Promise.resolve(execute({ writer })).then(async () => {
         await onFinish?.();
       });
@@ -109,6 +110,7 @@ const sseOf = (events: unknown[]) =>
 async function runTurn(
   chunks: unknown[],
   messages: unknown[] = [{ role: "user", content: "Hi." }],
+  failureReporter?: ReturnType<typeof vi.fn>,
 ): Promise<{
   events: EngineErrorEvent[];
   spans: EvalTraceSpan[];
@@ -120,6 +122,7 @@ async function runTurn(
   global.fetch = vi.fn().mockResolvedValue(sseOf(chunks));
   await handleMCPJamFreeChatModel({
     messages: messages as any,
+    failureReporter,
     modelId: "google/gemini-2.5-flash-lite",
     systemPrompt: "You are helpful",
     tools: {},
@@ -446,6 +449,7 @@ describe("a quiet finish after settled tool work ends the turn normally", () => 
    *  `buildMcpToolResultMessage`: a real reply is `content`, never `error-`. */
   const historyWithToolResult = (
     output: Record<string, unknown> = { type: "content", value: [] },
+    result?: Record<string, unknown>,
   ) => [
     { role: "user", content: "Draw three boxes." },
     {
@@ -467,6 +471,7 @@ describe("a quiet finish after settled tool work ends the turn normally", () => 
           toolCallId: "call_1",
           toolName: "create_view",
           output,
+          ...(result && { result }),
         },
       ],
     },
@@ -516,6 +521,104 @@ describe("a quiet finish after settled tool work ends the turn normally", () => 
 
     expect(events).toHaveLength(1);
     expect(settledWithError).toEqual([true]);
+  });
+
+  const stopWithUsage = {
+    ...finishChunk("stop"),
+    totalUsage: { inputTokens: 7, outputTokens: 21, totalTokens: 28 },
+  };
+  const whitespaceOnly = [
+    { type: "text-delta", id: "t", delta: "  " },
+    stopWithUsage,
+  ];
+  const reasoningOnly = [
+    { type: "reasoning-start", id: "r" },
+    { type: "reasoning-delta", id: "r", delta: "internal reasoning" },
+    { type: "reasoning-end", id: "r" },
+    ...whitespaceOnly,
+  ];
+
+  it.each([
+    { reply: "an empty step", chunks: [stopWithUsage] },
+    { reply: "whitespace", chunks: whitespaceOnly },
+    { reply: "reasoning", chunks: reasoningOnly },
+  ])("fails a reply containing only $reply after an MCP error without reporting an incident", async ({ chunks }) => {
+    const report = vi.fn();
+    const { events, settledWithError } = await runTurn(
+      chunks,
+      historyWithToolResult({ type: "json", value: { isError: true } }),
+      report,
+    );
+    expect(settledWithError).toEqual([true]);
+    expect(events[0].message).toBe(FAILED_TOOL_EMPTY_STEP);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("accepts a whitespace-only stop only after a successful tool", async () => {
+    expect((await runTurn(whitespaceOnly)).settledWithError).toEqual([true]);
+    const history = historyWithToolResult({ type: "json", value: { isError: false } });
+    expect((await runTurn(whitespaceOnly, history)).settledWithError).toEqual([false]);
+  });
+
+  it("reports a reasoning-only reply after a failed tool to chat and the engine", async () => {
+    const { events, settledWithError } = await runTurn(
+      reasoningOnly,
+      historyWithToolResult({ type: "error-text", value: "private failure" }),
+    );
+    expect(settledWithError).toEqual([true]);
+    expect(events).toHaveLength(1);
+    expect(events[0].code).toBe("provider_empty_response");
+    expect(events[0].message).toContain("The tool call failed");
+    expect(events[0].message).not.toMatch(/private failure|internal reasoning/);
+    expect(writeChunk).toHaveBeenCalledWith({
+      type: "error",
+      errorText: events[0].message,
+    });
+    expect(writeChunk).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "finish", finishReason: "error" }),
+    );
+  });
+
+  it.each([true, false])(
+    "checks isError=%s on a returned MCP result before accepting reasoning alone",
+    async (isError) => {
+      const { events, settledWithError } = await runTurn(
+        reasoningOnly,
+        historyWithToolResult({ type: "json", value: { content: [], isError } }),
+      );
+      expect(settledWithError).toEqual([isError]);
+      if (isError) expect(events[0].message).toContain("The tool call failed");
+      else expect(events).toEqual([]);
+    },
+  );
+
+  it("checks the raw MCP result when the model only receives content", async () => {
+    const { events } = await runTurn(
+      reasoningOnly,
+      historyWithToolResult({ type: "content", value: [] }, { isError: true }),
+    );
+    expect(events[0].message).toContain("The tool call failed");
+  });
+
+  it("allows reasoning after a tool returned a result", async () => {
+    const { events, settledWithError } = await runTurn(
+      reasoningOnly,
+      historyWithToolResult(),
+    );
+    expect(events).toEqual([]);
+    expect(settledWithError).toEqual([false]);
+  });
+
+  it("keeps a visible explanation after a failed tool", async () => {
+    const { events } = await runTurn(
+      [
+        ...reasoningOnly.slice(0, -1),
+        { type: "text-delta", id: "t", delta: "Lookup failed." },
+        finishChunk("stop"),
+      ],
+      historyWithToolResult({ type: "error-json", value: { error: "boom" } }),
+    );
+    expect(events).toEqual([]);
   });
 
   it("still fails when the only tool ERRORED — trying to act and being refused is not acting", async () => {
@@ -655,7 +758,9 @@ describe("createEmptyTurnWatcher (direct BYOK turns)", () => {
     finishReason: string,
     settledToolBeforeStream = false,
   ) => {
-    const watcher = createEmptyTurnWatcher({ settledToolBeforeStream });
+    const watcher = createEmptyTurnWatcher({
+      toolOutcomeBeforeStream: settledToolBeforeStream ? "settled" : "none",
+    });
     for (const chunk of chunks) watcher.observe(chunk as any);
     return watcher.failureFor(finish(finishReason));
   };
@@ -691,6 +796,49 @@ describe("createEmptyTurnWatcher (direct BYOK turns)", () => {
     expect(message).toContain("started a call to `create_view`");
   });
 
+  it("checks returned MCP errors without discarding successful direct results", () => {
+    const afterTools = (...errors: boolean[]) =>
+      watch([
+        { type: "start-step" },
+        ...errors.map((isError, index) => ({
+          type: "tool-output-available",
+          toolCallId: String(index),
+          output: { content: [], isError },
+        })),
+        { type: "finish-step" },
+        { type: "start-step" },
+        { type: "reasoning-delta", id: "r", delta: "hm" },
+      ], "stop");
+    expect(afterTools(true)).toContain("The tool call failed");
+    expect(afterTools(true, false)).toBeUndefined();
+    expect(afterTools(false, true)).toBeUndefined();
+  });
+
+  it("treats whitespace as empty and preserves the direct tool outcome", () => {
+    const step = [
+      { type: "start-step" },
+      { type: "text-delta", id: "t", delta: "  " },
+    ];
+    expect(watch(step, "stop")).toContain(EMPTY_STEP_SENTINEL);
+    expect(watch(step, "stop", true)).toBeUndefined();
+    expect(watch([
+      { type: "start-step" },
+      { type: "tool-output-available", toolCallId: "c1", output: { isError: true } },
+      { type: "finish-step" },
+      ...step,
+    ], "stop")).toBe(FAILED_TOOL_EMPTY_STEP);
+  });
+
+  it("reports reasoning without an answer after a direct tool error", () => {
+    expect(watch([
+      { type: "start-step" },
+      { type: "tool-output-error", toolCallId: "c1", errorText: "boom" },
+      { type: "finish-step" },
+      { type: "start-step" },
+      { type: "reasoning-delta", id: "r", delta: "hm" },
+    ], "stop")).toContain("The tool call failed");
+  });
+
   it("judges only the LAST step, so earlier text does not hide an empty ending", () => {
     const message = watch(
       [
@@ -710,7 +858,7 @@ describe("createEmptyTurnWatcher (direct BYOK turns)", () => {
       "stop",
     );
 
-    expect(message).toContain("finishReason: stop");
+    expect(message).toBe(FAILED_TOOL_EMPTY_STEP);
   });
 
   it("passes a quiet `stop` after a tool came back, in this stream or before it", () => {

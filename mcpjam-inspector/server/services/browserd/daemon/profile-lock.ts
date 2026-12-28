@@ -186,7 +186,7 @@ export async function probeSingletonOwner(
  * way out. Generous about which Chromium; not generous about what a Chromium
  * is.
  */
-function looksLikeBrowser(command: string): boolean {
+export function looksLikeBrowser(command: string): boolean {
   return /chrom|headless_shell|brave|edge|msedge|opera|vivaldi|electron/i.test(
     command,
   );

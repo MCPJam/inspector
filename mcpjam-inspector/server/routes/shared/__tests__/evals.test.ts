@@ -20,6 +20,7 @@ import {
   storedSelectionForCaseModel,
   storedLegacySelectionForCaseModel,
   applyCommittedRoutingSelection,
+  generateEvalTestsWithManager,
 } from "../evals";
 import { WebRouteError } from "../../web/errors";
 import { SERVER_TOOL_SNAPSHOT_VERSION } from "../../../utils/export-helpers";
@@ -521,8 +522,14 @@ describe("assertTestCaseRunWithinCap", () => {
   });
 });
 
-function makeManagerStub(serverIds: string[]): MCPClientManager {
-  return { listServers: () => serverIds } as unknown as MCPClientManager;
+function makeManagerStub(
+  serverIds: string[],
+  overrides?: Partial<MCPClientManager>,
+): MCPClientManager {
+  return {
+    listServers: () => serverIds,
+    ...overrides,
+  } as unknown as MCPClientManager;
 }
 
 describe("buildUpsertCaseKey (probe/prompt dedupe identity)", () => {
@@ -1395,5 +1402,35 @@ describe("storedSelectionForCaseModel", () => {
         "openai",
       ),
     ).toMatchObject({ connectionRef: { id: "conn_openai" } });
+  });
+});
+
+describe("generateEvalTestsWithManager", () => {
+  it("names the failing server and error when every selected server fails tool listing", async () => {
+    const clientManager = makeManagerStub(["srv_broken"], {
+      getConnectionStatus: () => "connected",
+      listTools: async () => {
+        throw new Error("HTTP 502 Bad Gateway");
+      },
+      getServerConfig: () => undefined,
+      getServerCapabilities: () => undefined,
+      getServerVersion: () => undefined,
+      getInitializationInfo: () => undefined,
+    });
+
+    await expect(
+      generateEvalTestsWithManager(clientManager, {
+        serverIds: ["srv_broken"],
+        serverNames: ["broken-mcp"],
+        convexAuthToken: "tok",
+        generationOptions: { toolCoverage: "read-only" },
+      }),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "SERVER_UNREACHABLE",
+      message: expect.stringContaining(
+        "Couldn't list tools from broken-mcp: HTTP 502 Bad Gateway",
+      ),
+    });
   });
 });

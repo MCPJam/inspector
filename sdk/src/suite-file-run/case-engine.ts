@@ -16,6 +16,7 @@
 import type { LanguageModel } from "ai";
 import type { MCPClientManager } from "../mcp-client-manager/index.js";
 import type { EvalSuiteFileToolPolicy } from "../contract/suite-file.js";
+import type { EvalTraceInput } from "../eval-reporting-types.js";
 import type { ResolvedEvalSuiteFileCase } from "../suite-file-loader.js";
 
 /**
@@ -81,6 +82,8 @@ export type SuiteFileCaseEngineIteration = {
   usage: { inputTokens: number; outputTokens: number; totalTokens: number };
   /** The iteration row's metadata, as the app writes it. */
   metadata?: Record<string, unknown>;
+  /** Conversation, spans, prompts, and widget snapshots for opt-in upload. */
+  trace?: EvalTraceInput;
   durationMs: number;
 };
 

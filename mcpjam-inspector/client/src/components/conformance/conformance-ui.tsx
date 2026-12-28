@@ -36,6 +36,11 @@ export const SUITE_COPY = {
     description:
       "The authorization flow, from discovery to an authorized call.",
   },
+  events: {
+    title: "Events",
+    description:
+      "Webhook, polling, and push event delivery, signatures, and cleanup.",
+  },
 } as const;
 
 /**

@@ -80,6 +80,23 @@ describe("RedesignedHostCanvas", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ["Grok Build", "Cursor", "cursor_logo"],
+    ["Grokbot", "Cursor", "grokbot_logo"],
+    ["Grokbot", "Grok Build", "grokbot_logo"],
+    ["Grok Build", "Grokbot", "cursor_logo"],
+  ])("shows the logo for %s with clientInfo %s", (hostName, name, logo) => {
+    const draft = emptyHostConfigInputV2();
+    draft.mcpProfile = {
+      profileVersion: 1,
+      initialize: { clientInfo: { name, version: "1.0.0" } },
+    };
+    const { container } = renderCanvas({ hostName, draft });
+    expect(container.querySelector(".hp-glyph-img")?.getAttribute("src")).toContain(
+      logo,
+    );
+  });
+
   it("shows timeout on the identity subtitle beside client metadata", () => {
     const { container } = renderCanvas({});
     const node = container.querySelector(

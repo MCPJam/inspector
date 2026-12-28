@@ -38,7 +38,7 @@ export const CREATED_TASK_READABLE_ID =
 /** How the server answered the `tasks/get` sent right after the creation. */
 export type CreatedTaskRead =
   /** A result came back: the task resolves. */
-  | { outcome: "resolved"; durationMs: number }
+  | { outcome: "resolved"; durationMs: number; task?: Record<string,unknown> }
   /** A JSON-RPC error came back. */
   | { outcome: "refused"; code: number; message: string; durationMs: number }
   /** No JSON-RPC answer at all (a 401, a dropped connection, a time-out). */
@@ -90,7 +90,7 @@ export async function readCreatedTask(
           )
       : undefined;
   if (isRecord(answer) && isRecord(answer.result)) {
-    return { outcome: "resolved", durationMs };
+    return { outcome: "resolved", durationMs, task:answer.result };
   }
   if (isRecord(answer) && isRecord(answer.error)) {
     return {

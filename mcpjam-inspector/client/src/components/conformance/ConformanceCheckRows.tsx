@@ -284,13 +284,13 @@ export function NeedsInputTag({
   );
 }
 
-export function NotRunTag() {
+export function NotRunTag({ label = "Not run" }: { label?: string } = {}) {
   return (
     <span
       title="This check needs a setup change before it can run."
       className="shrink-0 rounded-sm border border-border/60 px-1 py-px text-xs leading-none text-muted-foreground"
     >
-      Not run
+      {label}
     </span>
   );
 }
@@ -319,6 +319,8 @@ export function CheckRow({
   const sourceVersion = useConformanceSourceVersion();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const missingInput = isMissingInputCheck(check);
+  const eventGap = missingInput && check.id.startsWith("events-");
+  const needsEvent = eventGap && (check.details as {missingInput?:string})?.missingInput === "eventsEvent";
   const detailEntries = Object.entries(check.details ?? {}).filter(
     ([key]) => key !== "missingInput" && key !== "missingInputMessage",
   );
@@ -339,7 +341,9 @@ export function CheckRow({
             muted={pending}
           />
         </span>
-        {missingInput ? <NotRunTag /> : pending ? <UnscoredTag /> : null}
+        {missingInput ? (
+          <NotRunTag label={needsEvent ? "Needs input" : eventGap ? "Needs setup" : undefined} />
+        ) : pending ? <UnscoredTag /> : null}
         {isTimedOutCheck(check) ? <TimedOutTag /> : null}
         <span
           className={cn(
@@ -365,7 +369,7 @@ export function CheckRow({
       <Collapse open={expanded}>
         <div className="space-y-2 pb-2 pl-14 pr-1">
           <div className="text-sm text-muted-foreground whitespace-pre-wrap break-words">
-            {check.description}
+            {eventGap && !check.error ? missingInputMessage(check) : check.description}
           </div>
           {check.error && (
             <ResultMessage

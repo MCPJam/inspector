@@ -10,10 +10,21 @@
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { UIMessageChunk } from "ai";
 import { normalizeFinishReason } from "@/shared/eval-trace";
+import { EMPTY_STEP_SENTINEL, FAILED_TOOL_EMPTY_STEP } from "@/shared/empty-step";
+
+type PromptToolOutcome = "none" | "failed" | "settled";
+
+function isMcpToolError(result: unknown): boolean {
+  return (
+    result !== null &&
+    typeof result === "object" &&
+    "isError" in result &&
+    result.isError === true
+  );
+}
 
 /**
- * Did THIS prompt already land a tool call that actually came back with a
- * result?
+ * One successful tool can supply the answer even if another tool failed.
  *
  * Scoped to the current prompt by `promptMessageStartIndex` — a tool call from
  * an earlier turn says nothing about whether this one acted, and the whole
@@ -28,17 +39,15 @@ import { normalizeFinishReason } from "@/shared/eval-trace";
  * whether any call is genuinely DONE. A call with no result is a turn still
  * mid-flight, which must not excuse an empty step.
  *
- * An `error-` output does NOT count. A tool that threw, or one auto-denied by
- * policy, is the model TRYING to act and being refused — the opposite of
- * having acted — so "every tool failed, then the model said nothing" stays a
- * failure. A domain error from a server that did reply travels the ordinary
- * `content` shape and counts as the completed round-trip it is.
+ * MCP can report failure in a normal response. Check the original result
+ * too, since projecting image content for the model drops the error flag.
  */
-export function hasSettledToolCallThisPrompt(
+export function promptToolOutcome(
   messageHistory: ModelMessage[],
   promptMessageStartIndex: number,
-): boolean {
+): PromptToolOutcome {
   const toolCallIds = new Set<string>();
+  let outcome: PromptToolOutcome = "none";
   for (
     let index = Math.max(0, promptMessageStartIndex);
     index < messageHistory.length;
@@ -57,28 +66,20 @@ export function hasSettledToolCallThisPrompt(
         if (part?.type !== "tool-result") continue;
         if (!toolCallIds.has(part.toolCallId)) continue;
         const outputType = part.output?.type;
-        if (typeof outputType === "string" && outputType.startsWith("error-")) {
+        if (
+          (typeof outputType === "string" && outputType.startsWith("error-")) ||
+          (outputType === "json" && isMcpToolError(part.output.value)) ||
+          isMcpToolError(part.result)
+        ) {
+          outcome = "failed";
           continue;
         }
-        return true;
+        return "settled";
       }
     }
   }
-  return false;
+  return outcome;
 }
-
-/**
- * The sentence every empty-step failure opens with, verbatim.
- *
- * This family is classified BY TEXT: `describe.ts`'s inspector-sentinel sniff
- * matches it to `provider/empty_response` ("The model returned no response, so
- * the turn could not complete"), and the eval runner's own fallback in
- * `drive-hosted-eval-turn.ts` emits the identical sentence when the engine
- * reported nothing structured. So detail is APPENDED to this prefix, never
- * substituted for it — a message that explains itself must stay classifiable.
- */
-export const EMPTY_STEP_SENTINEL =
-  "Backend step returned no content (stream error or empty response)";
 
 /**
  * Explain a step that produced zero content parts.
@@ -232,21 +233,22 @@ export function isMcpjamOwnedEmptyStep(facts: EmptyStepFacts): boolean {
  * ends on — an earlier empty step would have ended the turn itself. It keeps
  * the hosted engine's carve-out exactly: a clean `stop` after a tool actually
  * came back this prompt is a deliberate quiet finish, not a failure.
- * `settledToolBeforeStream` covers the resumed turn, whose settled tool is in
+ * `toolOutcomeBeforeStream` covers the resumed turn, whose tool result is in
  * the seeded history rather than in this stream.
  *
  * Unknown chunk types count as content, so a chunk this does not model can
  * only ever suppress the error, never invent one.
  */
 export function createEmptyTurnWatcher(options: {
-  settledToolBeforeStream: boolean;
+  toolOutcomeBeforeStream: PromptToolOutcome;
 }): {
   observe: (chunk: UIMessageChunk) => void;
   failureFor: (finishChunk: UIMessageChunk) => string | undefined;
 } {
   let sawStep = false;
   let sawError = false;
-  let settledTool = options.settledToolBeforeStream;
+  let toolOutcome = options.toolOutcomeBeforeStream;
+  let stepHasReasoning = false;
   let stepHasContent = false;
   let toolInputErrors: string[] = [];
   const unfinishedTools = new Map<string, string>();
@@ -257,6 +259,7 @@ export function createEmptyTurnWatcher(options: {
       switch (chunk.type) {
         case "start-step":
           sawStep = true;
+          stepHasReasoning = false;
           stepHasContent = false;
           toolInputErrors = [];
           unfinishedTools.clear();
@@ -284,8 +287,10 @@ export function createEmptyTurnWatcher(options: {
           sawError = true;
           return;
         case "text-delta":
+          if (chunk.delta?.trim()) stepHasContent = true;
+          return;
         case "reasoning-delta":
-          if (chunk.delta) stepHasContent = true;
+          if (chunk.delta) stepHasReasoning = true;
           return;
         case "tool-input-start":
           unfinishedTools.set(chunk.toolCallId, chunk.toolName);
@@ -301,8 +306,14 @@ export function createEmptyTurnWatcher(options: {
               "the model's tool input failed schema validation",
           );
           return;
+        case "tool-output-error":
+          if (toolOutcome !== "settled") toolOutcome = "failed";
+          stepHasContent = true;
+          return;
         case "tool-output-available":
-          settledTool = true;
+          if (toolOutcome !== "settled") {
+            toolOutcome = isMcpToolError(chunk.output) ? "failed" : "settled";
+          }
           stepHasContent = true;
           return;
         default:
@@ -311,13 +322,15 @@ export function createEmptyTurnWatcher(options: {
     },
     failureFor(finishChunk) {
       if (!sawStep || sawError || stepHasContent) return undefined;
+      if (toolOutcome === "failed") return FAILED_TOOL_EMPTY_STEP;
+      if (stepHasReasoning) return undefined;
       const finishReason = normalizeFinishReason(
         (finishChunk as { finishReason?: unknown }).finishReason,
       );
       if (
         finishReason === "stop" &&
         toolInputErrors.length === 0 &&
-        settledTool
+        toolOutcome === "settled"
       ) {
         return undefined;
       }
