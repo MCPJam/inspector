@@ -5873,6 +5873,80 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       });
     });
 
+    it("a snapshot lists every call so far, pinned ones included", async () => {
+      const searched = (toolCallId: string) => [
+        {
+          role: "assistant",
+          content: [
+            { type: "tool-call", toolCallId, toolName: "search", input: {} },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId,
+              toolName: "search",
+              output: { type: "text", value: "ok" },
+            },
+          ],
+        },
+        { role: "assistant", content: "Done" },
+      ];
+      streamTextMock.mockReset();
+      for (const id of ["first", "last"]) {
+        streamTextMock.mockImplementationOnce(() => ({
+          fullStream: (async function* () {})(),
+          steps: Promise.resolve([]),
+          response: Promise.resolve({
+            modelId: "gpt-4-turbo",
+            messages: searched(id),
+          }),
+          responseMessages: Promise.resolve(searched(id)),
+          totalUsage: Promise.resolve({}),
+          finishReason: Promise.resolve("stop"),
+        }));
+      }
+      const emitted: Array<Record<string, any>> = [];
+      await streamTestCase({
+        budgets: defaultEvalExecutionBudgets(),
+        ...streamBase,
+        selectedServers: ["amazon"],
+        modelApiKeys: { openai: "sk-test" },
+        test: {
+          title: "Pinned between prompts",
+          query: "",
+          runs: 1,
+          ...LOCAL_EVAL_MODEL,
+          expectedToolCalls: [],
+          steps: [
+            { id: "p1", kind: "prompt", prompt: "hi" },
+            {
+              id: "t1",
+              kind: "toolCall",
+              serverName: "amazon",
+              toolName: "pinned",
+              arguments: {},
+            },
+            { id: "p2", kind: "prompt", prompt: "again" },
+          ],
+          testCaseId: "case-calls-so-far",
+        },
+        testCaseId: "case-calls-so-far",
+        emit: (event: unknown) => emitted.push(event as Record<string, any>),
+      } as any);
+      expect(
+        emitted
+          .filter((e) => e.snapshotKind === "turn_finish")
+          .map((e) => e.actualToolCalls.map((c: any) => c.toolName)),
+      ).toEqual([
+        ["search"],
+        ["search", "pinned"],
+        ["search", "pinned", "search"],
+      ]);
+    });
+
     it("PR5: streams a model-free pinned-only case", async () => {
       const emitted: Array<Record<string, unknown>> = [];
       await expect(
