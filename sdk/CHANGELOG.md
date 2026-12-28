@@ -1,5 +1,15 @@
 # `@mcpjam/sdk` changelog
 
+## 12.11.0
+
+### Minor Changes
+
+- [#7942](https://github.com/MCPJam/inspector/pull/7942) [`7445451`](https://github.com/MCPJam/inspector/commit/7445451977be0cf5e55a50e35f4f5adeb6d214df) Thanks [@olartgabo](https://github.com/olartgabo)! - Credit refusals now tell agents how to recover, with one action and an exact resume command. When MCPJam credits refuse an `mcpjam cloud eval run` launch, or stop a run partway, and the step is one a person must take (anything but `wait`), the CLI exits `6` (blocked) and `eval status` on the run exits `6` too. Human output prints the one-action `Recovery:` line and a `Resume:` command; JSON carries `resumeCommand` and the same command as `resumeArgv`. The resume command is the same launch with `--resume` (a refused launch, reusing the idempotency key) or `--resume --resume-from <runId>` (a stopped run, which reruns only that run's unfinished cases with the launch's grading flags and the key `resume:<runId>`). A refused launch that ran with nothing attached resumes with the new `--require-no-attachments` flag, which refuses the run if an environment or client has been attached since. Running a resume that is refused again prints `Still blocked:` and exits `6`, never retrying on its own; a run the resume started that later stops gets its own resume command. `eval status` JSON adds `resumeNeedsInput` when the command has placeholders a person must replace, and its resume keeps the accounts chosen for the run. The SDK exports `accountsChosenForRun`, which lists them, and the `resume` call on `get_eval_run` names them too.
+
+- [#9559](https://github.com/MCPJam/inspector/pull/9559) [`ca6d581`](https://github.com/MCPJam/inspector/commit/ca6d5811e0064cd54380d7cfede9990845d21f05) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` runs a suite file on the project's client, as a hosted run of the file does: the client the file names in `target.hosts`, else the project's default client as saved in the app, edits included. The report and the summary line name the client. A client the file names that the project doesn't have, or one with a custom agent loop, stops the run before it starts. What a local run can't give a client (its computer, browser or saved skills) is left out with a warning, and when the server can't say which client is the default the run uses the default client's starting settings and says so.
+  
+  The API's client list marks the project's default client (`isDefault`).
+
 ## 12.10.0
 
 ### Minor Changes
