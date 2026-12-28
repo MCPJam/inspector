@@ -112,7 +112,11 @@ describe("the acting-skill gate", () => {
     const bashExec = vi.fn().mockResolvedValue({ ok: true });
     const tools: Record<string, unknown> = applyActingServerSkillGate({
       bash: { needsApproval: false, execute: bashExec },
-      read_mcp_resource: { needsApproval: false, execute: readExec },
+      read_mcp_resource: {
+        needsApproval: false,
+        execute: readExec,
+        _toolOrigin: "builtin",
+      },
     });
 
     const askRead = (
@@ -157,5 +161,19 @@ describe("the acting-skill gate", () => {
       ["read_mcp_resource"],
     );
     expect(actingServerSkillGateCanFire(onlyReadReplaced, acting)).toBe(true);
+  });
+
+  it("does not gate an MCP server's own tool named read_mcp_resource", () => {
+    const serverTool = {
+      needsApproval: false,
+      execute: vi.fn(async () => ({ ok: true })),
+      _serverId: "docs",
+    };
+    const tools = applyActingServerSkillGate({
+      read_mcp_resource: serverTool,
+    });
+
+    expect(tools.read_mcp_resource).toBe(serverTool);
+    expect(actingServerSkillGateCanFire(tools, acting)).toBe(false);
   });
 });

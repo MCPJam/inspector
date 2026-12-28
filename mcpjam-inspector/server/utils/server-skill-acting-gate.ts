@@ -92,6 +92,14 @@ export function applyActingServerSkillGate<T extends Record<string, unknown>>(
   for (const name of names) {
     const current = out[name];
     if (!current || typeof current !== "object") continue;
+    // Only gate MCPJam's built-in `read_mcp_resource`, never an MCP server's
+    // own tool that happens to share the name.
+    if (
+      name === "read_mcp_resource" &&
+      (current as { _toolOrigin?: unknown })._toolOrigin !== "builtin"
+    ) {
+      continue;
+    }
     const original = (current as { needsApproval?: unknown }).needsApproval;
     if (original === true) continue;
     const gated = async (
