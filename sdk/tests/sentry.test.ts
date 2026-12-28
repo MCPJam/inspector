@@ -188,6 +188,24 @@ describe("sdk sentry wrapper", () => {
     expect(loader).toHaveBeenCalledTimes(1);
   });
 
+  it("reports Anthropic tool name errors once without the raw message", async () => {
+    const { module, captureScopes } = createMockSentryModule();
+    __setSentryModuleLoaderForTests(jest.fn().mockResolvedValue(module));
+    await import("../src/internal/tool-name-reporter-node.js");
+    const { reportToolNameRejection } = await import("../src/internal/tool-name-rejection.js");
+    await reportToolNameRejection(
+      new Error("tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'"),
+      "anthropic"
+    );
+    expect(captureScopes).toHaveLength(1);
+    expect(captureScopes[0].captureMessage).toHaveBeenCalledExactlyOnceWith(
+      "MCPJam tool name rejected",
+      "error"
+    );
+    expect(captureScopes[0].setTag).toHaveBeenCalledWith("surface", "tool_naming");
+    expect(captureScopes[0].setTag).toHaveBeenCalledWith("tool_restriction", "characters");
+  });
+
   it("lazy initializes only once", async () => {
     const { client, module, scope } = createMockSentryModule();
     const loader = jest.fn().mockResolvedValue(module);

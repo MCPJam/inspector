@@ -132,13 +132,16 @@ function refreshHandler(
     });
 }
 
-/** Turns the wire config into the engine's: callbacks become functions. */
-export function serverConfigFromWire(
-  ctx: DriverContext,
-  config: WireServerConfig
-): MCPServerConfig {
-  if (!("url" in config)) return config;
-  const { authProvider, onUnauthorized, ...rest } = config;
+/**
+ * Turns the auth callbacks in any server fields into functions: a full HTTP
+ * config, or partial server options such as `runConformance`'s `apps`.
+ */
+export function serverOptionsFromWire<
+  T extends {
+    authProvider?: WireOAuthClientProvider;
+    onUnauthorized?: CallbackRef;
+  },
+>(ctx: DriverContext, { authProvider, onUnauthorized, ...rest }: T) {
   return {
     ...rest,
     ...(authProvider && { authProvider: oauthProvider(ctx, authProvider) }),
@@ -146,4 +149,13 @@ export function serverConfigFromWire(
       onUnauthorized: refreshHandler(ctx, onUnauthorized),
     }),
   };
+}
+
+/** Turns the wire config into the engine's: callbacks become functions. */
+export function serverConfigFromWire(
+  ctx: DriverContext,
+  config: WireServerConfig
+): MCPServerConfig {
+  if (!("url" in config)) return config;
+  return serverOptionsFromWire(ctx, config);
 }

@@ -6,7 +6,67 @@ vi.mock("../../../utils/logger.js", () => ({
 
 import { caseJobKey, joinCaseJob, startRunDeadline } from "../case-jobs";
 import { createAdmissionLine } from "../admission-line";
-import { createConcurrencyLimiter } from "../run-concurrency";
+import { createConcurrencyLimiter, sandboxCaseLimiter } from "../run-concurrency";
+
+describe("sandbox case default", () => {
+  const suite = {
+    runId: "run",
+    harness: "claude-code",
+    harnessRuntimeVenue: "hosted",
+    suiteHostConfig: {},
+    environment: {},
+  } as const;
+
+  it("leaves quick runs, local harnesses and box-free cases alone", () => {
+    expect(sandboxCaseLimiter({ ...suite, runId: null })).toBeUndefined();
+    expect(
+      sandboxCaseLimiter({ ...suite, harnessRuntimeVenue: "local" }),
+    ).toBeUndefined();
+    expect(sandboxCaseLimiter({ ...suite, harness: undefined })).toBeUndefined();
+  });
+
+  it("counts the advisory grading box even when the harness itself is local", () => {
+    expect(
+      sandboxCaseLimiter({
+        ...suite,
+        harnessRuntimeVenue: "local",
+        codeGrading: {
+          scripts: {},
+          codeEvaluators: [
+            { id: "report", fileName: "report.sh", script: "true", role: "advisory" },
+          ],
+          grading: {},
+        },
+      }),
+    ).toBeDefined();
+  });
+
+  it.each([undefined, 2, 6])(
+    "limits phase-only cases per run only when blank (%s)",
+    async (maxConcurrentCases) => {
+      const limit = sandboxCaseLimiter({
+        ...suite,
+        harness: undefined,
+        maxConcurrentCases,
+        codeGrading: {
+          scripts: { iterationSetup: "true" },
+          codeEvaluators: [],
+          grading: {},
+        },
+      });
+      const lane = joinCaseJob({ limit: maxConcurrentCases });
+      const counter = { active: 0, peak: 0 };
+      await Promise.all(
+        Array.from({ length: 8 }, () => {
+          const run = () => runCases(lane, 1, counter);
+          return limit ? limit(run) : run();
+        }),
+      );
+      expect(counter.peak).toBe(maxConcurrentCases ?? 4);
+      lane.leave();
+    },
+  );
+});
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 

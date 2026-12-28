@@ -216,32 +216,32 @@ describe("capabilities-consistent: a listing MCPJam got no answer to (5.W1)", ()
   });
 });
 
-describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07-28)", () => {
+describe("capabilities-consistent: a declared listing that errors is S007's to grade", () => {
+  // Whether a declared listing answers is `modern-declared-list-answered`
+  // (S007). Check 5 grades only listings the server did not declare, so one
+  // server bug fails one scored check.
   it.each([
     ["tools", "tools/list", { prompts: 1, resources: 1 }, ["tools"]],
     ["prompts", "prompts/list", { tools: 1, resources: 1 }, ["prompts"]],
     ["resources", "resources/list", { tools: 1, prompts: 1 }, ["resources"]],
   ] as const)(
-    "fails declared %s whose listing answers -32603",
-    async (capability, method, listed, unlisted) => {
-      const { result } = await grade({
+    "passes declared %s whose listing answers -32603",
+    async (capability, _method, listed, unlisted) => {
+      const { result, sent } = await grade({
         era: "modern",
         capabilities: ALL,
         listed,
         unlisted: [...unlisted],
         listingErrors: { [capability]: rpcError(-32603) },
-        answers: { [method]: { items: 1 } },
       });
 
-      expect(result.status).toBe("failed");
-      expect(result.error?.message).toBe(
-        `Capability mismatches: the server advertises capabilities.${capability} but ${method} answered with error -32603`
-      );
+      expect(result.status).toBe("passed");
+      expect(result.details).not.toHaveProperty("declaredListings");
+      expect(sent).toEqual([]);
     }
   );
 
-  it("fails a declared listing that answers Method not found", async () => {
-    // The manager records the error before returning its empty fallback.
+  it("passes a declared listing that answers Method not found", async () => {
     const { result } = await grade({
       era: "modern",
       capabilities: ALL,
@@ -249,13 +249,10 @@ describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07
       listingErrors: { tools: rpcError(-32601) },
     });
 
-    expect(result.status).toBe("failed");
-    expect(result.error?.message).toContain(
-      "the server advertises capabilities.tools but tools/list answered with error -32601"
-    );
+    expect(result.status).toBe("passed");
   });
 
-  it("fails a declared listing the server answered with a malformed result", async () => {
+  it("passes a declared listing the server answered with a malformed result", async () => {
     const { result } = await grade({
       era: "modern",
       capabilities: ALL,
@@ -268,10 +265,7 @@ describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07
       },
     });
 
-    expect(result.status).toBe("failed");
-    expect(result.details).toMatchObject({
-      declaredListings: { "tools/list": { outcome: "unreadable" } },
-    });
+    expect(result.status).toBe("passed");
   });
 
   it("passes a declared listing that is really empty", async () => {
@@ -295,7 +289,9 @@ describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07
     expect(sent).toEqual([]);
   });
 
-  it("warns on a declared listing error on 2025 without retrying", async () => {
+  it("passes a declared listing error on 2025 without retrying", async () => {
+    // No 2025 rule says a declared list must succeed, and the declaration it
+    // grades is already there.
     const { result, sent } = await grade({
       era: "legacy",
       capabilities: ALL,
@@ -305,9 +301,6 @@ describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07
     });
 
     expect(sent).toEqual([]);
-    expect(result).toMatchObject({
-      status: "skipped",
-      skipReason: "could-not-run",
-    });
+    expect(result.status).toBe("passed");
   });
 });

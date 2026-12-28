@@ -174,6 +174,24 @@ describe("server/index.ts <-> server/app.ts parity", () => {
     ).toEqual({ onlyIndex: [], onlyApp: [] });
   });
 
+  /**
+   * A 2025-era `initialize` declares `elicitation` only when a handler is
+   * registered at connect time. app.ts registered it at boot and index.ts did
+   * not, so on the standalone server (`npx`) the capability was missing until
+   * something hit `/api/mcp/elicitation/*`, and servers could not elicit.
+   */
+  it("both entry points register the elicitation callback at boot", () => {
+    for (const [name, source] of [
+      ["server/index.ts", indexSource],
+      ["server/app.ts", appSource],
+    ] as const) {
+      expect(
+        source,
+        `${name} must call initElicitationCallback(mcpClientManager) at boot, or 2025-era connections never declare elicitation.`,
+      ).toContain("initElicitationCallback(mcpClientManager);");
+    }
+  });
+
   it("neither entry point delivers session credentials", () => {
     for (const source of [indexSource, appSource]) {
       expect(source).not.toContain("__MCP_SESSION_TOKEN__");

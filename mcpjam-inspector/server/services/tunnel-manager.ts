@@ -8,11 +8,12 @@ import {
 
 /**
  * A tunnel is bound to one path scope. `adapter-http` (default) fronts the
- * desktop MCP adapter; `harness-web` fronts the hosted harness proxy route.
- * Both can be live for the same server simultaneously, so the manager keys
- * entries by `(scope, serverId)`.
+ * desktop MCP adapter; `harness-web` fronts the hosted harness proxy route;
+ * `web-clients` fronts the web client forwarding endpoint, keyed on this
+ * install rather than a server. They can be live for the same id at once,
+ * so the manager keys entries by `(scope, serverId)`.
  */
-export type TunnelScope = "adapter-http" | "harness-web";
+export type TunnelScope = "adapter-http" | "harness-web" | "web-clients";
 
 function entryKey(scope: TunnelScope, serverId: string): string {
   return `${scope}\x1f${serverId}`;
@@ -39,6 +40,8 @@ export interface CreateTunnelOptions {
   connectToken: string;
   publicUrl: string;
   secretVersion?: number;
+  /** Told after the relay ends this tunnel for good and its entry is dropped. */
+  onEnded?: (code: number) => void;
 }
 
 class TunnelManager {
@@ -84,6 +87,7 @@ class TunnelManager {
           return;
         }
         this.dropEntry(key, serverId, reason, code);
+        options.onEnded?.(code);
       },
     } satisfies RelayConnectionOptions);
 
@@ -204,6 +208,14 @@ class TunnelManager {
     return timingSafeEqual(
       entry.secretHash,
       createHash("sha256").update(secret).digest(),
+    );
+  }
+
+  /** Whether the tunnel's relay socket is up now; false while it reconnects. */
+  isTunnelConnected(serverId: string, scope: TunnelScope): boolean {
+    return (
+      this.tunnels.get(entryKey(scope, serverId))?.connection.isConnected ??
+      false
     );
   }
 

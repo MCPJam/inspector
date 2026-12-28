@@ -43,12 +43,16 @@ import {
 } from "./mrtr-hosted-collector.js";
 import { MRTR_CONTINUATION_TTL_MS } from "../config.js";
 import { logger } from "./logger.js";
+import type { BearerSource } from "./run-bearer.js";
 
 type ChunkWriter = { write: (chunk: UIMessageChunk) => void };
 
 export interface HostedMrtrBridgeOptions {
-  /** Convex-valid bearer (`getConvexBearerForRequest(c)`), NOT the raw header. */
-  bearer: string;
+  /**
+   * Convex-valid bearer (`getConvexBearerForRequest(c)`), NOT the raw header,
+   * or a function each store write resolves it with.
+   */
+  bearer: BearerSource;
   projectId: string;
   chatSessionId?: string;
   /** Display labels only; `serverId` stays the trusted anchor. */

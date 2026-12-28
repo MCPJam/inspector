@@ -7,30 +7,41 @@ import type {
 import type { MockRecordOp, MockRecordOutcome } from "./record-store.js";
 import { bindRefs } from "./state-refs.js";
 
-/** Binding a declaration to a call's input, and turning a store's answer into the tool's result. */
+/**
+ * Binding a declaration to a call's references (`input`, and `auth` when
+ * signed in), and turning a store's answer into the tool's result.
+ */
 
 type Obj = Record<string, unknown>;
+/** What references read: `{ input }`, plus `auth` for a signed-in caller. */
+export type RefScope = { input: Obj; auth?: Obj };
 
 export type Bind<T> = { ok: true; value: T } | { ok: false; message: string };
 
-const missingInput = (tool: string, ref: string): string =>
-  `The call to ${tool} has no value for ${ref}, which the mock's declaration reads. Pass it in the arguments and call again.`;
+const missingRef = (tool: string, ref: string): string =>
+  ref.startsWith("auth.")
+    ? `The call to ${tool} reads {{${ref}}}, and its sign-in has no such value. Sign in as an identity that has one, then call again.`
+    : `The call to ${tool} has no value for {{${ref}}}, which the mock's declaration reads. Pass it in the arguments and call again.`;
 
-/** Fills a field's references from the input; a reference the input lacks is named. */
-function bound(tool: string, value: JsonValue, input: Obj): Bind<JsonValue> {
-  const filled = bindRefs(value, { input });
+/** Fills a field's references; a reference the scope lacks is named. */
+function bound(
+  tool: string,
+  value: JsonValue,
+  scope: RefScope
+): Bind<JsonValue> {
+  const filled = bindRefs(value, scope);
   return filled.ok
     ? filled
-    : { ok: false, message: missingInput(tool, `{{${filled.missing}}}`) };
+    : { ok: false, message: missingRef(tool, filled.missing) };
 }
 
 function bindText(
   tool: string,
   field: string,
   value: string | undefined,
-  input: Obj
+  scope: RefScope
 ): Bind<string> {
-  const filled = bound(tool, value ?? "", input);
+  const filled = bound(tool, value ?? "", scope);
   if (!filled.ok) return filled;
   if (typeof filled.value === "string" && filled.value !== "")
     return { ok: true, value: filled.value };
@@ -43,9 +54,9 @@ function bindText(
 function bindObject(
   tool: string,
   value: JsonObject | undefined,
-  input: Obj
+  scope: RefScope
 ): Bind<JsonObject> {
-  const filled = bound(tool, value ?? {}, input);
+  const filled = bound(tool, value ?? {}, scope);
   if (!filled.ok) return filled;
   return {
     ok: true,
@@ -54,24 +65,24 @@ function bindObject(
 }
 
 /** A reference to `limit` or `cursor` the caller left out means "not given". */
-function bindOptional(value: JsonValue | undefined, input: Obj) {
+function bindOptional(value: JsonValue | undefined, scope: RefScope) {
   if (value === undefined) return undefined;
-  const filled = bindRefs(value, { input });
+  const filled = bindRefs(value, scope);
   return filled.ok ? filled.value : undefined;
 }
 
-/** The declaration with `input` filled in, ready for the store. */
+/** The declaration with its references filled in, ready for the store. */
 export function bindOperation(
   tool: string,
   state: MockToolState,
-  input: Obj
+  scope: RefScope
 ): Bind<MockRecordOp> {
   const { op, collection } = state;
   if (op === "list") {
-    const where = bindObject(tool, state.where, input);
+    const where = bindObject(tool, state.where, scope);
     if (!where.ok) return where;
     // Only a limit the call leaves out gets the default; a null the caller sent is its value and fails the check below.
-    const given = bindOptional(state.limit, input);
+    const given = bindOptional(state.limit, scope);
     const limit = given === undefined ? DEFAULT_LIST_LIMIT : given;
     if (
       typeof limit !== "number" ||
@@ -84,7 +95,7 @@ export function bindOperation(
         message: `The limit for ${tool} must be a whole number from 1 to ${MAX_LIST_LIMIT}, and it came out as ${JSON.stringify(limit)}. Pass a smaller number.`,
       };
     }
-    const cursor = bindOptional(state.cursor, input);
+    const cursor = bindOptional(state.cursor, scope);
     if (cursor !== undefined && typeof cursor !== "string") {
       return {
         ok: false,
@@ -103,21 +114,21 @@ export function bindOperation(
     };
   }
   if (op === "create") {
-    const value = bindObject(tool, state.value, input);
+    const value = bindObject(tool, state.value, scope);
     if (!value.ok) return value;
     if (state.key === undefined)
       return { ok: true, value: { op, collection, value: value.value } };
-    const key = bindText(tool, "key", state.key, input);
+    const key = bindText(tool, "key", state.key, scope);
     if (!key.ok) return key;
     return {
       ok: true,
       value: { op, collection, key: key.value, value: value.value },
     };
   }
-  const key = bindText(tool, "key", state.key, input);
+  const key = bindText(tool, "key", state.key, scope);
   if (!key.ok) return key;
   if (op === "patch") {
-    const set = bindObject(tool, state.set, input);
+    const set = bindObject(tool, state.set, scope);
     if (!set.ok) return set;
     return {
       ok: true,
@@ -148,18 +159,21 @@ export function shapeResult(
   tool: string,
   state: MockToolState,
   outcome: Extract<MockRecordOutcome, { ok: true }>,
-  input: Obj
+  refs: RefScope
 ): Bind<JsonObject> {
   const plain = recordOf(outcome);
   if (!state.result) return { ok: true, value: plain };
   const scope =
     outcome.kind === "page"
-      ? { input, records: outcome.records }
-      : { input, record: plain };
+      ? { ...refs, records: outcome.records }
+      : { ...refs, record: plain };
   const filled = bindRefs(state.result, scope);
   if (filled.ok) return { ok: true, value: filled.value };
+  const fix = filled.missing.startsWith("auth.")
+    ? "sign in as an identity that has it"
+    : "pass the missing argument";
   return {
     ok: false,
-    message: `The result template for ${tool} reads {{${filled.missing}}}, which this call does not have. Fix the template, or pass the missing argument.`,
+    message: `The result template for ${tool} reads {{${filled.missing}}}, which this call does not have. Fix the template, or ${fix}.`,
   };
 }

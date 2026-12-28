@@ -79,6 +79,11 @@ export function IterationRecordingSummary({
   const { effort, marks, frozenSkips } = recording;
   const left = iteration.status === "left_recording";
   const listed = left ? marks.slice(1) : marks;
+  const showEffort = Boolean(
+    effort &&
+      (effort.questions || effort.approvals || effort.clicks || effort.decisionMs),
+  );
+  if (!left && !listed.length && !showEffort && !frozenSkips) return null;
   return (
     <section
       aria-label="Recording"
@@ -107,7 +112,7 @@ export function IterationRecordingSummary({
           }))}
         />
       ) : null}
-      {effort ? (
+      {effort && showEffort ? (
         <p className="text-xs" data-testid="iteration-effort">
           <span className="font-semibold">Effort</span>{" "}
           <span className="text-muted-foreground">

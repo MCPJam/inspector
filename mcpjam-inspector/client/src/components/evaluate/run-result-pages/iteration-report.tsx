@@ -3,10 +3,13 @@ import type {
   EvalRunDecisionDiagnostic,
 } from "@mcpjam/sdk/contract";
 import { Button } from "@mcpjam/design-system/button";
-import { hostSnapshotFromStyle } from "@/lib/host-snapshot";
+import { runHostSnapshot } from "@/lib/host-snapshot";
 import type { IterationTab } from "@/lib/eval-route-types";
 import { runClientIdentity } from "../../evals/helpers";
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
+import { CaseJudgeAnswer } from "../case-scorecard/case-judge-answer";
+import { goalJudgeAwaiting } from "../../shared/session-quality/goal-judge-display";
+import { resolveIterationJudge } from "../../evals/goal-completion-presentation";
 import { IterationDetails } from "../../evals/iteration-details";
 import { setupScriptFailures } from "../../evals/code-grading/script-failures";
 import { SetupFailedIteration } from "../../evals/code-grading/script-failure-cards";
@@ -20,6 +23,7 @@ import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
 import { readRunExecutionEngine } from "../description-experiment-model";
 import { iterationOutcome, outcomeLabel } from "./outcome";
 import { modeForTab, tabForMode } from "./iteration-tab";
+import { SourceSessionAction } from "./source-session-action";
 
 /**
  * One iteration's full report: tabs, scorecard and trace. The caller gives it
@@ -29,12 +33,14 @@ export function IterationReport({
   iteration,
   target,
   fullIterationPage = false,
+  sourceProjectId,
   diagnostic,
   chain,
   chainDisplay = "settled",
   onRetryChain,
   onEditEvaluator,
   onEditScripts,
+  onEditJudge,
   traceDetailPlacement,
   tab,
   onTabChange,
@@ -42,6 +48,7 @@ export function IterationReport({
   iteration: EvalIteration;
   target: RunResultsMatrixData["targets"][number];
   fullIterationPage?: boolean;
+  sourceProjectId?: string | null;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
   /** The chain read's state, so a failed read shows its retry, not a blank. */
@@ -50,20 +57,28 @@ export function IterationReport({
   onEditEvaluator?: () => void;
   /** Opens suite settings from a failed setup or cleanup script's card. */
   onEditScripts?: () => void;
+  onEditJudge?: () => void;
   traceDetailPlacement?: TraceDetailPlacement;
   tab?: IterationTab;
   onTabChange?: (tab: IterationTab) => void;
 }) {
   const result = iterationOutcome(iteration);
-  const fullRun = useSelectedRun(target.run.suiteId, target.run._id).run;
+  const {
+    run: fullRun,
+    isLoading,
+    isUnavailable,
+  } = useSelectedRun(target.run.suiteId, target.run._id);
+  const judgeCase = resolveIterationJudge(iteration, fullRun ? [fullRun] : []);
   // The agent never ran: no transcript or scorecard to tab between.
   const setupFailures = setupScriptFailures(iteration, fullRun);
   if (setupFailures.length > 0) {
     return (
-      <SetupFailedIteration
-        failures={setupFailures}
-        onEditScripts={onEditScripts}
-      />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <SetupFailedIteration
+          failures={setupFailures}
+          onEditScripts={onEditScripts}
+        />
+      </div>
     );
   }
   const authored = authoredForTrial({
@@ -76,6 +91,8 @@ export function IterationReport({
     forceSnapshot: true,
   }).authored;
   const decisionChain = diagnostic?.chain ?? chain;
+  const goalJudge = iteration.judges?.goalCompletion;
+  const awaitingJudge = goalJudgeAwaiting(goalJudge);
 
   return (
     // The trace below names the account each tool call ran on.
@@ -85,9 +102,13 @@ export function IterationReport({
     >
       <div className="flex min-h-0 flex-1 flex-col">
         <IterationDetails
-          hostSnapshot={hostSnapshotFromStyle(
-            runClientIdentity(target.run).hostStyle,
-          )}
+          hostSnapshot={runHostSnapshot({
+            hostStyle: runClientIdentity(target.run).hostStyle,
+            modelIds: [
+              target.run.client?.modelId,
+              iteration.testCaseSnapshot?.model,
+            ],
+          })}
           iteration={iteration}
           testCase={null}
           layoutMode="full"
@@ -107,10 +128,37 @@ export function IterationReport({
           scorecard={{
             render: (context) => (
               <>
+                {fullIterationPage && (
+                  <SourceSessionAction
+                    iterationId={iteration._id}
+                    projectId={sourceProjectId}
+                    reviewActive={context.reviewActive}
+                  />
+                )}
                 <IterationReportScorecard
-                  presentation={fullIterationPage ? "inspector" : "legacy"}
                   authored={authored}
                   iteration={iteration}
+                  judgeCase={judgeCase}
+                  awaitingJudge={awaitingJudge}
+                  judgeSlot={
+                    isLoading ? (
+                      "Loading judge…"
+                    ) : isUnavailable ? (
+                      "Judge unavailable"
+                    ) : (
+                      <CaseJudgeAnswer
+                        iterationId={iteration._id}
+                        goalRole={
+                          iteration.testCaseSnapshot?.acceptancePolicy
+                            ?.goalCompletion.role
+                        }
+                        run={fullRun}
+                        goalJudge={goalJudge}
+                        hidden={context.reviewActive && context.judgeHidden}
+                        onOpenSuiteSettings={onEditJudge}
+                      />
+                    )
+                  }
                   steps={authored.steps}
                   chain={decisionChain}
                   chainDisplay={diagnostic?.chain ? "settled" : chainDisplay}

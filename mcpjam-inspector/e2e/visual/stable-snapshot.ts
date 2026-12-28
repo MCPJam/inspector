@@ -1,5 +1,5 @@
 import { expect } from "@chromatic-com/playwright";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { captureApp } from "./snapshot";
 
 // Text can arrive before resizable panels and animated icons settle. Require
@@ -10,6 +10,7 @@ export async function captureStableApp(
   screen: string,
   theme: string,
   failures: string[],
+  themeRoot?: Locator,
 ) {
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -26,5 +27,5 @@ export async function captureStableApp(
       { timeout: 120_000, intervals: [100, 100, 100] },
     )
     .toBeGreaterThanOrEqual(2);
-  await captureApp(page, testInfo, screen, theme, failures);
+  await captureApp(page, testInfo, screen, theme, failures, themeRoot);
 }

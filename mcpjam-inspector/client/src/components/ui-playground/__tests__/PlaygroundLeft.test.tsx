@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { Tool } from "@modelcontextprotocol/client";
+import { HarnessBuiltinToolsSection } from "@/components/playground/HarnessBuiltinToolsSection";
+import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
+import { useAgentToolPromptBridge } from "@/stores/agent-tool-prompt-bridge";
 import { PlaygroundLeft } from "../PlaygroundLeft";
 
 vi.mock("../TabHeader", () => ({
@@ -12,9 +16,13 @@ vi.mock("../ToolList", () => ({
   ToolList: ({
     toolNames,
     onSelectTool,
+    builtinTools,
+    onSelectBuiltin,
   }: {
     toolNames: string[];
     onSelectTool: (name: string) => void;
+    builtinTools: HarnessBuiltinToolInfo[];
+    onSelectBuiltin: (name: string) => void;
   }) => (
     <div data-testid="tool-list">
       {toolNames.map((name) => (
@@ -22,6 +30,12 @@ vi.mock("../ToolList", () => ({
           {name}
         </button>
       ))}
+      <HarnessBuiltinToolsSection
+        tools={builtinTools}
+        searchQuery=""
+        selectedKey={null}
+        onSelect={onSelectBuiltin}
+      />
     </div>
   ),
 }));
@@ -98,6 +112,31 @@ const makeTool = (name: string): Tool =>
   }) as Tool;
 
 describe("PlaygroundLeft", () => {
+  it("opens the reference with Enter without running the last selected example", async () => {
+    const user = userEvent.setup();
+    useAgentToolPromptBridge.getState().consume();
+    render(
+      <PlaygroundLeft
+        {...defaultProps}
+        hasConnectedServer={false}
+        builtinTools={[{ key: "grep", name: "Grep", description: "Search text" }]}
+      />,
+    );
+
+    const referenceButton = () =>
+      screen.getByRole("button", { name: "Agent tool reference" });
+    await user.click(referenceButton());
+    await user.click(screen.getByRole("button", { name: /Grep/ }));
+    await user.click(screen.getByRole("button", { name: "Expand tool list" }));
+    expect(referenceButton()).toHaveAttribute("aria-expanded", "false");
+
+    referenceButton().focus();
+    await user.keyboard("{Enter}");
+
+    expect(useAgentToolPromptBridge.getState().pending).toBeNull();
+    expect(referenceButton()).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("shows tool list when no tool is selected", () => {
     render(<PlaygroundLeft {...defaultProps} selectedToolName={null} />);
     expect(screen.getByTestId("tool-list")).toBeInTheDocument();

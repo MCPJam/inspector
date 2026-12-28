@@ -8,6 +8,7 @@ import {
 import { dirname, join } from "node:path";
 import type { Command } from "commander";
 import { deploymentPolicy } from "@mcpjam/sdk/internal/deployment";
+import { isV1ErrorCode } from "@mcpjam/sdk/public-api";
 import { PostHog } from "posthog-node";
 import {
   argvOptsOutOfTelemetry,
@@ -38,6 +39,8 @@ const INTERRUPTED_EXIT_CODE = 130;
 
 const SAFE_ERROR_CODES = new Set([
   "USAGE_ERROR",
+  "OPERATIONAL_ERROR",
+  "UNSUPPORTED",
   "TIMEOUT",
   "AUTH_FAILED",
   "TRANSPORT_ERROR",
@@ -664,7 +667,8 @@ function normalizeTelemetryErrorCode(value: string | undefined): string {
     return "SERVER_ERROR";
   }
 
-  return "UNKNOWN_ERROR";
+  // Keep the historical auth and connection buckets above for wire errors.
+  return isV1ErrorCode(value) ? value : "UNKNOWN_ERROR";
 }
 
 function isCi(env: NodeJS.ProcessEnv = process.env): boolean {

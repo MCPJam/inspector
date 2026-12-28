@@ -15,4 +15,5 @@ export const APPS_CHECK_FEATURES = {
     "apps.domain",
     "apps.prefers-border",
   ],
+  "ui-tool-result-content-present": ["apps.text-fallback"],
 } as const satisfies AppsCheckFeatureMap;

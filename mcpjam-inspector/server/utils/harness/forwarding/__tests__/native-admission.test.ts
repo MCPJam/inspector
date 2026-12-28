@@ -3,6 +3,8 @@ import type { MCPServerConfig } from "@mcpjam/sdk";
 import { DEFAULT_MODEL_VISIBLE_MCP_TOOL_RESULTS } from "@mcpjam/sdk";
 import { harnessPinnedVersion } from "@/shared/harness-model-support";
 import { nativeForwardingGaps } from "../native-admission";
+import { forwardingAdmission } from "../enhanced-admission";
+import { withMrtrCollectorSupport } from "../../../../routes/web/managed-mrtr-support.js";
 
 function candidate(
   config: MCPServerConfig = {
@@ -40,6 +42,7 @@ describe("native profile admission", () => {
     expect(harnessPinnedVersion("claude-code")).toBe("2.1.290");
   });
   const formConfig = () => ({
+    transportType: "http" as const,
     url: "https://mcp.example/mcp",
     clientCapabilities: { elicitation: { form: {} }, roots: { listChanged: true } },
   });
@@ -78,6 +81,27 @@ describe("native profile admission", () => {
   });
   it("admits only the qualified plain HTTP profile", () => {
     expect(nativeForwardingGaps(candidate())).toEqual([]);
+  });
+  it("keeps the admitted 2025 native profile when managed MRTR is unavailable", () => {
+    const managedConfig = withMrtrCollectorSupport(formConfig(), undefined);
+    const managedCandidate = candidate(managedConfig);
+    const admission = forwardingAdmission({
+      ...managedCandidate,
+      elicitationRuntimeVersion: "2.1.245",
+      modelVisibleMcpToolResults: DEFAULT_MODEL_VISIBLE_MCP_TOOL_RESULTS,
+    });
+    expect(admission).toEqual({ delivery: "native", gaps: [] });
+
+    const explicitOptOut = withMrtrCollectorSupport(
+      { ...formConfig(), supportsMrtr: false },
+      undefined,
+    );
+    expect(
+      nativeForwardingGaps({
+        ...candidate(explicitOptOut),
+        elicitationRuntimeVersion: "2.1.245",
+      }),
+    ).toContain("client-behavior");
   });
   it("admits the same default policy before and after host normalization", () => {
     expect(nativeForwardingGaps({ ...candidate(), modelVisibleMcpToolResults: DEFAULT_MODEL_VISIBLE_MCP_TOOL_RESULTS })).toEqual([]);

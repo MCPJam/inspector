@@ -27,7 +27,10 @@ vi.mock("../canvas-probes.js", () => ({ startCanvasProbes: mocks.startProbes }))
 
 import type { MCPClientManager, OAuthFlowSummary } from "@mcpjam/sdk";
 import { setManagerConnections } from "../../../utils/mcp-connections.js";
-import { recordConnectInspection } from "../connect-hook.js";
+import {
+  recordConnectInspection,
+  recordConnectInspectionRevision,
+} from "../connect-hook.js";
 import { doctorState } from "./probe-fixtures.js";
 
 const V2_SNAPSHOT = {
@@ -255,6 +258,113 @@ describe("recordConnectInspection", () => {
   it("writes nothing without a bearer", async () => {
     await recordConnectInspection({ ...input(true), convexBearer: undefined });
     await flushWrites();
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+});
+
+describe("recordConnectInspectionRevision", () => {
+  const recorded = (revisionId: string | null) => ({
+    status: "recorded",
+    snapshotId: "snap_1",
+    results: [
+      { serverId: "srv_other", revisionId: "rev_other", status: "created" },
+      {
+        serverId: "srv_1",
+        revisionId,
+        status: revisionId ? "created" : "skipped",
+      },
+    ],
+  });
+
+  it.each([false, true])(
+    "returns the server's revision once the write is recorded (rollout %s)",
+    async (canvas) => {
+      mocks.mutation.mockResolvedValue(recorded("rev_1"));
+      await expect(
+        recordConnectInspectionRevision(input(canvas)),
+      ).resolves.toEqual({
+        canvas,
+        revisionId: "rev_1",
+      });
+      expect(mocks.mutation).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("waits for the write, where recordConnectInspection does not", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mocks.mutation.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await expect(recordConnectInspection(input(false))).resolves.toEqual({
+      canvas: false,
+    });
+
+    let settled = false;
+    const pending = recordConnectInspectionRevision(input(false)).then(
+      (result) => {
+        settled = true;
+        return result;
+      },
+    );
+    await flushWrites();
+    expect(settled).toBe(false);
+    answer(recorded("rev_1"));
+    await expect(pending).resolves.toEqual({
+      canvas: false,
+      revisionId: "rev_1",
+    });
+  });
+
+  it.each([
+    [
+      "the backend rejected the snapshot",
+      { status: "rejected", reason: "too large" },
+    ],
+    ["the backend skipped the server", recorded(null)],
+  ])("returns null when %s", async (_label, answer) => {
+    mocks.mutation.mockResolvedValue(answer);
+    await expect(recordConnectInspectionRevision(input(true))).resolves.toEqual(
+      {
+        canvas: true,
+        revisionId: null,
+      },
+    );
+  });
+
+  it("returns null, and does not throw, when the write fails", async () => {
+    mocks.mutation.mockRejectedValue(new Error("convex down"));
+    await expect(
+      recordConnectInspectionRevision(input(false)),
+    ).resolves.toEqual({
+      canvas: false,
+      revisionId: null,
+    });
+  });
+
+  it("returns null without a bearer, writing nothing", async () => {
+    await expect(
+      recordConnectInspectionRevision({
+        ...input(true),
+        convexBearer: undefined,
+      }),
+    ).resolves.toEqual({ canvas: true, revisionId: null });
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("returns null for a connect cancelled during capture", async () => {
+    const controller = new AbortController();
+    mocks.exportV2.mockImplementation(async () => {
+      controller.abort();
+      return V2_SNAPSHOT;
+    });
+    await expect(
+      recordConnectInspectionRevision({
+        ...input(false),
+        signal: controller.signal,
+      }),
+    ).resolves.toEqual({ canvas: false, revisionId: null });
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 });

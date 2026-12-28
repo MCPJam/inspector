@@ -255,6 +255,7 @@ describe("GET /projects/:projectId/swarm-runs/:swarmRunId/sessions", () => {
     outcome: "failed",
     status: "active",
     messageCount: 3,
+    toolCallCount: 5,
     firstMessagePreview: "hello",
     startedAt: 1,
     lastActivityAt: 2,
@@ -287,6 +288,7 @@ describe("GET /projects/:projectId/swarm-runs/:swarmRunId/sessions", () => {
           readiness: null,
           goalScore: null,
           messageCount: 3,
+          toolCallCount: 5,
           preview: "hello",
           startedAt: 1,
           lastActivityAt: 2,
@@ -306,6 +308,23 @@ describe("GET /projects/:projectId/swarm-runs/:swarmRunId/sessions", () => {
       swarmRunId: "sr_1",
     });
     expect(await res.json()).toEqual({ items: [] });
+  });
+
+  it("answers 404 NOT_FOUND with the backend message when the swarm run is missing", async () => {
+    answer({
+      "swarmRuns:listSwarmRunSessions": new ConvexError({
+        code: "NOT_FOUND",
+        message: "Swarm run not found",
+      }),
+    });
+
+    const res = await get(`${BASE}/sessions`);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({
+      code: "NOT_FOUND",
+      message: "Swarm run not found",
+    });
   });
 
   it("answers 400 INVALID_CURSOR to a cursor the backend did not issue", async () => {

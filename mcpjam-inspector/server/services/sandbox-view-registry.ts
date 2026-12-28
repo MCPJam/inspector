@@ -1,3 +1,4 @@
+import { AdmissionFailure } from "./admission-failure.js";
 import {
   sandboxViewIdentity,
   type SandboxViewLease,
@@ -98,8 +99,10 @@ export class SandboxViewRegistry {
     const oldId = this.viewKeys.get(keyHash);
     const old = oldId ? this.entries.get(oldId) : undefined;
     if (old) {
-      if (old.fingerprint !== fingerprint || old.lease.expiresAt <= this.now())
-        throw new Error("App admission changed or expired; reopen the App");
+      if (old.lease.expiresAt <= this.now())
+        throw new AdmissionFailure("admission_inactive", "App admission changed or expired; reopen the App", "expired");
+      if (old.fingerprint !== fingerprint)
+        throw new AdmissionFailure("admission_changed", "App admission changed or expired; reopen the App");
       old.lease.expiresAt = this.now() + SANDBOX_VIEW_LEASE_MS;
       this.arm(old);
       return this.response(old);
@@ -115,16 +118,16 @@ export class SandboxViewRegistry {
     port: string,
   ): PreparedSandboxView {
     if (input.admissionId)
-      throw new Error("App admission is no longer active; reopen the App");
+      throw new AdmissionFailure("admission_inactive", "App admission is no longer active; reopen the App");
     if (
       this.entries.size >= MAX_VIEWS ||
       [...this.entries.values()].filter(
         (entry) => entry.lease.ownerHash === ownerHash,
       ).length >= MAX_OWNER_VIEWS
     )
-      throw new Error("Too many open Apps; close an App and try again");
+      throw new AdmissionFailure("too_many_views", "Too many open Apps; close an App and try again");
     if (!/^\d{0,5}$/.test(port))
-      throw new Error("App document port is invalid");
+      throw new AdmissionFailure("configuration_error", "App document port is invalid");
     const policy = checkedSandboxPolicy(
       `${resolveSandboxViewPolicy(input, ownerHash)}, frame-ancestors 'self' ${input.hostOrigin}`,
     );

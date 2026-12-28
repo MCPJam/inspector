@@ -43,10 +43,11 @@ function createTestApp(): Hono {
   app.get("/api/mcp/xaa/token", (c) => c.json({ ok: true }));
   app.get("/api/mcp/xaa/userinfo", (c) => c.json({ ok: true }));
 
+  app.get("/api/apps/mcp-apps/sandbox-proxy", (c) => c.text("sandbox"));
+
   // Unprotected prefixes
   app.get("/assets/main.js", (c) => c.text("console.log('hello')"));
   app.get("/api/mcp/oauth/callback", (c) => c.json({ oauth: "callback" }));
-  app.get("/api/apps/mcp-apps/widget", (c) => c.json({ widget: "data" }));
   app.get("/api/apps/mcp-apps/sandbox-proxy/content", (c) =>
     c.text("sandbox content"),
   );
@@ -299,16 +300,16 @@ describe("sessionAuthMiddleware", () => {
       expect(res.status).toBe(200);
     });
 
-    it("allows /api/apps/mcp-apps/ without token", async () => {
-      const res = await app.request("/api/apps/mcp-apps/widget");
+    it("allows the sandbox document without a session", async () => {
+      const res = await app.request("/api/apps/mcp-apps/sandbox-proxy");
 
       expect(res.status).toBe(200);
     });
 
-    it("allows /api/apps/mcp-apps/sandbox-proxy without token", async () => {
+    it("does not extend the sandbox exception to child paths", async () => {
       const res = await app.request("/api/apps/mcp-apps/sandbox-proxy/content");
 
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(401);
     });
 
     it("allows GET /api/apps/files/file/:fileId without token (iframe download)", async () => {

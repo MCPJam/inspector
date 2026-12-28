@@ -1,4 +1,13 @@
+import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
+import { refusedCallText } from "@/shared/tool-approval";
 import { toModelMessageToolOutput } from "../normalize-model-messages-for-convex.js";
+
+/** Claude Code's native MCP stream can report only the content blocks. */
+export function claudeNativeMcpContentResult(output: unknown) {
+  if (!Array.isArray(output)) return;
+  const result = { content: output };
+  if (mcpAppToolResultSchema.safeParse(result).success) return result;
+}
 
 /** Build the persisted `tool-result` `output` for a harness tool result, matching
  *  the emulated engine's canonical single-wrap shape (shared/http-tool-calls.ts).
@@ -21,7 +30,9 @@ export function toToolResultOutput(
     const text =
       typeof rawOutput === "string"
         ? rawOutput
-        : (harnessToolOutputError(rawOutput) ?? JSON.stringify(rawOutput));
+        : (harnessToolOutputError(rawOutput) ??
+          refusedCallText(rawOutput) ??
+          JSON.stringify(rawOutput));
     return {
       type: "error-text",
       value: text ?? "The tool reported an error with no payload.",

@@ -10,6 +10,8 @@ declare module "hono" {
 
   interface ContextVariableMap {
     bridgeCaller?: "local" | "tunnel";
+    /** Set by the mock door's gate for a request with a mock token or no bearer (`routes/web/mock-mcp.ts`). */
+    mockSignInDoor?: "mock-token" | "anonymous";
     guestId?: string;
     /**
      * `Date.now()` when a hosted server check reached the server, before its
@@ -104,6 +106,7 @@ declare module "hono" {
      */
     authMethod?:
       | "workos_api_key"
+      | "reports_oauth"
       // A WorkOS AuthKit agent-registration token (auth.md): `sub` is the
       // registration, `act.sub` the user who approved it, `org_id` the org
       // they chose. Org-bound like `workos_api_key`; see

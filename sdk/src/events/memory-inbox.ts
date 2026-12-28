@@ -21,7 +21,7 @@ import {
   classifyWebhookBody,
   isInvalidEventsPayloadError,
 } from "../mcp-client-manager/events-ext-guards.js";
-import { generateWebhookSecret } from "../mcp-client-manager/events-ext.js";
+import { generateWebhookSecret, isValidWebhookSecret } from "../mcp-client-manager/events-ext.js";
 import { normalizeCursor } from "../mcp-client-manager/events-ext-schemas.js";
 import { verifyWebhookDelivery } from "./standard-webhooks.js";
 import {
@@ -78,6 +78,14 @@ export interface MemoryInboxOptions {
   publicOrigin: string;
   resolveCallbackBase?: (args: { logicalSubscriptionId: string }) => string;
   independentWebhookIds?: boolean;
+  /**
+   * A signing secret chosen by the caller, given to every slot instead of a
+   * generated one. For a receiver behind a gateway that verifies deliveries
+   * with its own configured secret: the subscribe request must carry that
+   * secret. A fixed secret cannot be rotated: `rotate` throws rather than
+   * silently replacing it.
+   */
+  webhookSecret?: string;
   clock?: { now(): number };
   pendingTtlMs?: number;
   overlapMs?: number;
@@ -121,12 +129,19 @@ export class MemoryEventInbox implements InboxPort {
   readonly rejections: Rejection[] = [];
   private seq = 0;
   private readonly clock: { now(): number };
-  private readonly options: Required<Omit<MemoryInboxOptions, "clock" | "inboxId" | "resolveCallbackBase">>;
+  private readonly options: Required<
+    Omit<MemoryInboxOptions, "clock" | "inboxId" | "resolveCallbackBase" | "webhookSecret">
+  >;
+  private readonly fixedSecret: string | undefined;
 
   private readonly resolveCallbackBase: MemoryInboxOptions["resolveCallbackBase"];
 
   constructor(options: MemoryInboxOptions) {
     this.resolveCallbackBase = options.resolveCallbackBase;
+    if (options.webhookSecret !== undefined && !isValidWebhookSecret(options.webhookSecret)) {
+      throw new Error("webhookSecret must be whsec_ followed by base64 of 24-64 bytes");
+    }
+    this.fixedSecret = options.webhookSecret;
     this.inboxId = options.inboxId ?? randomId();
     this.clock = options.clock ?? { now: () => Date.now() };
     this.options = {
@@ -175,7 +190,7 @@ export class MemoryEventInbox implements InboxPort {
       slotId,
       ...tenant,
       state: "pending",
-      secret: generateWebhookSecret(),
+      secret: this.fixedSecret ?? generateWebhookSecret(),
       callbackUrl: this.slotUrl(
         this.resolveCallbackBase?.(tenant) ?? this.options.publicOrigin,
         slotId,
@@ -229,7 +244,12 @@ export class MemoryEventInbox implements InboxPort {
     return { state: slot.state };
   }
 
-  async unbind(slotId: string) {
+  async unbind(slotId: string, options?: { replace: true }) {
+    if (options?.replace) {
+      const slot = this.slots.get(slotId);
+      if (slot) slot.state = "expired";
+      return;
+    }
     // Pause (C3): the unsubscribed server id no longer binds this slot. It
     // waits, pending but never expiring, for resume's id — new or reused.
     const slot = this.requireLiveSlot(slotId);
@@ -239,6 +259,9 @@ export class MemoryEventInbox implements InboxPort {
   }
 
   async rotate(slotId: string) {
+    if (this.fixedSecret !== undefined) {
+      throw new Error("This inbox was given a fixed webhook secret, so it cannot be rotated");
+    }
     const slot = this.requireSlot(slotId);
     slot.previousSecret = slot.secret;
     slot.previousSecretUntil = this.clock.now() + this.options.overlapMs;
@@ -398,6 +421,9 @@ export class MemoryEventInbox implements InboxPort {
     });
     if (!verified.ok) return reject(401, verified.reason, slot.slotId);
 
+    // A restart can expire the receiver during signature verification.
+    if (slot.state === "expired") return reject(410, "expired_slot", slot.slotId);
+
     const text =
       typeof args.body === "string" ? args.body : new TextDecoder().decode(args.body);
     let parsed: unknown;
@@ -495,6 +521,10 @@ export class MemoryEventInbox implements InboxPort {
     }
     if (this.dedupe.has(row.deliveryKey)) {
       return { status: 200, body: { duplicate: true } };
+    }
+    if (row.kind === "terminated" && slot.state !== "removed") {
+      if (idConflict) return reject(409, "subscription_id_conflict", slot.slotId);
+      slot.state = "expired";
     }
     const committed = this.commit(row);
     return { status: 200, body: { accepted: true, seq: committed.seq } };

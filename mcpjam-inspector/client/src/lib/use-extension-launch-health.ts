@@ -1,14 +1,16 @@
 import { useEffect, useMemo } from "react";
-import { ExtensionLaunchHealth } from "./extension-launch-health";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
+import { ExtensionLaunchHealth, trackLaunchOutcome } from "./extension-launch-health";
 
 /** Keep launch tombstones with their owner, including a StrictMode remount. */
 export function useExtensionLaunchHealth(owner: string | null) {
+  const { telemetry } = useClientPageServices();
   const lifetime = useMemo(
     () => ({
-      health: new ExtensionLaunchHealth(),
+      health: new ExtensionLaunchHealth(trackLaunchOutcome(telemetry)),
       mounted: 0,
     }),
-    [owner],
+    [owner, telemetry],
   );
   useEffect(() => {
     lifetime.mounted++;
@@ -20,22 +22,4 @@ export function useExtensionLaunchHealth(owner: string | null) {
     };
   }, [lifetime]);
   return lifetime.health;
-}
-
-/** Observe discovery only when the person actually opens the settings entry. */
-export function useSettingsLaunchObservation(
-  owner: string,
-  profile: import("./extension-launch-health").ExtensionLaunchProfile,
-  active: boolean,
-  discoveryFailed: boolean,
-) {
-  const health = useExtensionLaunchHealth(owner);
-  const launch = useMemo(
-    () => health.begin("settings", "settings", profile),
-    [health, profile],
-  );
-  useEffect(() => {
-    if (active && discoveryFailed) launch.fail("execution");
-  }, [active, discoveryFailed, launch]);
-  return launch;
 }

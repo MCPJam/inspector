@@ -38,7 +38,8 @@ import { readRuntimeModelChoice } from "../../utils/runtime-model-choice.js";
  * refused: an API turn follows `turnApprovalPolicy("api")`, which leaves the
  * host's switch off.
  */
-import { isHarness, type Harness } from "@mcpjam/sdk/host-config/internal";
+import { isAppHarness, isHarness, type AppHarness, type Harness, type RunnableHarness } from "@mcpjam/sdk/host-config/internal";
+import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import {
   readXaaEnterprisePolicy,
   type ModelReasoningEffort,
@@ -86,7 +87,7 @@ export interface ChatSessionHostTarget {
 /** The engine a turn will actually run on. Closed on purpose. */
 export type ChatSessionEngine =
   | { kind: "emulated" }
-  | { kind: "harness"; harness: Harness; hostId: string };
+  | { kind: "harness"; harness: RunnableHarness; hostId: string };
 
 /**
  * How the response NAMES the engine that ran.
@@ -308,6 +309,15 @@ export function resolveChatSessionEngine(args: {
   // loop, which this route has never driven. Refused rather than run on the
   // emulated engine under that client's name.
   const agentLoop = args.hostTarget?.runtimeConfig.agentLoop;
+  const harness = harnessOfRuntimeConfig(args.hostTarget?.runtimeConfig);
+  const refuseApp = (id: AppHarness): ChatSessionEngineResult => ({
+    ok: false,
+    harness: id,
+    kind: "surface-unsupported",
+    reason: HARNESS_DESCRIPTORS[id].unavailableOn.api,
+  });
+  if (isAppHarness(agentLoop)) return refuseApp(agentLoop);
+  if (isAppHarness(harness)) return refuseApp(harness);
   if (isHarness(agentLoop)) {
     return {
       ok: false,
@@ -318,7 +328,6 @@ export function resolveChatSessionEngine(args: {
       } agent yet. Use the client in the Playground, or choose a different client.`,
     };
   }
-  const harness = harnessOfRuntimeConfig(args.hostTarget?.runtimeConfig);
   if (!harness || !args.hostTarget)
     return { ok: true, engine: { kind: "emulated" } };
   const hostConfig = args.hostTarget.runtimeConfig;

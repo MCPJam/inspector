@@ -109,9 +109,16 @@ export function readToolAuthChallenge(outcome: {
 }
 
 export function toolAuthChallengeRemediation(
-  challenge: Pick<AuthChallengeSignal, "source">,
+  challenge: Pick<AuthChallengeSignal, "source" | "error" | "requiredScope">,
 ): string {
-  return challenge.source === "http_403_insufficient_scope"
+  const stepUp = challenge.source === "http_403_insufficient_scope" || challenge.error === "insufficient_scope";
+  // A step-up names the scope it is missing (a mock with sign-in always does).
+  const scopes = challenge.requiredScope?.split(" ").filter(Boolean) ?? [];
+  if (stepUp && scopes.length > 0) {
+    const named = scopes.map((scope) => `"${scope}"`).join(", ");
+    return `Sign in to this server again in the eval environment and grant ${named}, then run again. Evals never sign in on their own.`;
+  }
+  return stepUp
     ? "Reconnect this server with OAuth in the eval environment and grant the scope it asked for, then run again. Evals never sign in on their own."
     : "Connect this server with OAuth in the eval environment, then run again. Evals never sign in on their own.";
 }

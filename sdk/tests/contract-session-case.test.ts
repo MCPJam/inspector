@@ -626,3 +626,21 @@ describe("stablePart", () => {
     expect(stablePart("Pick a seat ( - 12")).toBe("Pick a seat");
   });
 });
+
+describe("compiler issues", () => {
+  const messages = [
+    { role: "user", content: [{ type: "text", text: "Find the Q3 note" }] },
+    { role: "assistant", content: [{ type: "tool-call", toolCallId: "c1", toolName: "search", input: { q: "Q3" } }] },
+  ];
+
+  it("gives every note a code, in the same order and words", () => {
+    const compiled = compileSessionCase({ title: "t", messages });
+    expect(compiled.issues.map((issue) => issue.code)).toEqual(["server_unnamed"]);
+    expect(compiled.issues.map((issue) => issue.message)).toEqual(compiled.notes);
+  });
+
+  it("codes a session with no typed prompt as no_prompt", () => {
+    const compiled = compileSessionCase({ title: "t", messages: messages.slice(1) });
+    expect(compiled.issues).toEqual([{ code: "no_prompt", message: compiled.notes[0] }]);
+  });
+});

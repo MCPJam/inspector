@@ -7,6 +7,7 @@ import {
   decodeResumeState,
   encodeResumeState,
   redactContinuationForLog,
+  resumeStateSuspendedAt,
 } from "../mrtr-continuation-state";
 import { MRTR_CONTINUATION_ROUTE_TIMEOUT_MS } from "../../config";
 
@@ -66,6 +67,28 @@ describe("resumeState codec", () => {
     expect(() => decodeResumeState(JSON.stringify({ v: 2, state: {} }))).toThrow(
       MrtrResumeStateDecodeError,
     );
+  });
+});
+
+describe("resumeState pause time (KES-1101)", () => {
+  it("keeps when the operation paused, beside the state", () => {
+    const blob = encodeResumeState(makeState(), undefined, 1_765_108_800_000);
+    expect(decodeResumeState(blob)).toEqual(makeState());
+    expect(resumeStateSuspendedAt(blob)).toBe(1_765_108_800_000);
+  });
+
+  it("reads no time from a blob saved before it was recorded, or a bad one", () => {
+    expect(resumeStateSuspendedAt(encodeResumeState(makeState()))).toBeUndefined();
+    expect(resumeStateSuspendedAt("not json")).toBeUndefined();
+    expect(resumeStateSuspendedAt("null")).toBeUndefined();
+  });
+
+  it("rejects a pause time that is not a whole number", () => {
+    for (const suspendedAt of [1.5, "1765108800000"]) {
+      const blob = JSON.stringify({ v: 1, state: makeState(), suspendedAt });
+      expect(() => decodeResumeState(blob)).toThrow(MrtrResumeStateDecodeError);
+      expect(resumeStateSuspendedAt(blob)).toBeUndefined();
+    }
   });
 });
 

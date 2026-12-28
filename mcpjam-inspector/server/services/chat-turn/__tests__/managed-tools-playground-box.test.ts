@@ -45,10 +45,12 @@ vi.mock("../../../routes/web/mcpjam-platform-client.js", () => ({
   buildMcpjamPlatformClient: () => undefined,
 }));
 import { prepareManagedTools } from "../managed-tools.js";
+import { resolveClientPresentation } from "@/shared/client-presentation/resolve";
 import { startPlaygroundBoxEarly } from "../owned-playground-box.js";
 import { playgroundBoxPlan } from "../playground-box-plan.js";
 import { TurnResources } from "../resources.js";
 import { TurnTiming } from "../../../utils/turn-timing.js";
+import { deferred } from "@mcpjam/testing/unit";
 
 type Setup = Parameters<typeof prepareManagedTools>[0]["setup"];
 const harnessSetup = (harness: string) =>
@@ -71,14 +73,6 @@ const box = {
   binding: { sandboxRowId: "row", sandboxId: "sbx" },
   release: async () => {},
 };
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 async function prepareTurn(
   harness: string,
@@ -111,7 +105,10 @@ async function prepareTurn(
         resources,
         timing,
         setup: harnessSetup(harness),
-        connections: { validatedPageTools: [] },
+        connections: {
+          validatedPageTools: [],
+          presentation: resolveClientPresentation(null, "playground"),
+        },
       });
       sandboxId = tools.scenarioBox?.binding.sandboxId;
     } catch (error) {
@@ -178,7 +175,12 @@ describe("the Playground box and the secrets read", () => {
     m.secrets.mockResolvedValue({ ok: true, secrets: [] });
     m.acquire.mockResolvedValue({
       ok: false,
-      refusal: { status: 429, error: "busy", retryAfterMs: 2500 },
+      refusal: {
+        status: 429,
+        error: "busy",
+        code: "user_terminal_cap",
+        retryAfterMs: 2500,
+      },
     });
     const { failure } = await (await prepareTurn("codex")).done;
     expect(failure).toMatchObject({ status: 429 });

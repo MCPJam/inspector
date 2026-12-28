@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  evidenceWaitMs,
   findReleaseEvidence,
+  GITHUB_MACOS_EVIDENCE_WAIT_MS,
   isTrustedEvidenceRun,
   releaseEvidenceName,
 } from "./release-evidence.mjs";
@@ -149,6 +151,43 @@ test("stops waiting at the deadline and lets the release run the gate", async ()
   });
   assert.equal(found.runId, null);
   assert.match(found.reason, /still queued/);
+});
+
+test("waits for main's evidence run only when the release's macOS legs would share GitHub's macOS runners", () => {
+  assert.equal(evidenceWaitMs("macos-latest"), GITHUB_MACOS_EVIDENCE_WAIT_MS);
+  assert.equal(evidenceWaitMs("macos-15-xlarge"), GITHUB_MACOS_EVIDENCE_WAIT_MS);
+  // Empty is what the conformance workflow runs as `macos-latest`.
+  assert.equal(evidenceWaitMs(""), GITHUB_MACOS_EVIDENCE_WAIT_MS);
+  assert.equal(evidenceWaitMs(undefined), GITHUB_MACOS_EVIDENCE_WAIT_MS);
+  assert.equal(evidenceWaitMs("blacksmith-6vcpu-macos-latest"), 0);
+});
+
+test("with no wait, an evidence run in progress doesn't hold the release, and finished evidence is still reused", async () => {
+  const state = { markers: [], runs: {}, evidence: {}, active: [{ id: 22, status: "in_progress", head_sha: "abc" }] };
+  let slept = 0;
+  const lookup = () =>
+    findReleaseEvidence({
+      github: fakeGitHub(state),
+      owner: "MCPJam",
+      repo: "inspector",
+      name: NAME,
+      sha: "abc",
+      timeoutMs: evidenceWaitMs("blacksmith-6vcpu-macos-latest"),
+      sleep: async () => {
+        slept += 1;
+      },
+    });
+  const running = await lookup();
+  assert.equal(running.runId, null);
+  assert.match(running.reason, /still in_progress/);
+  assert.equal(slept, 0);
+
+  state.markers = [marker(22, "2026-12-08T00:00:00Z")];
+  state.runs = { 22: run(22) };
+  state.evidence = { 22: evidence() };
+  const finished = await lookup();
+  assert.equal(finished.runId, 22);
+  assert.equal(slept, 0);
 });
 
 test("cancels an evidence run that has not started and lets the release run the gate at once", async () => {

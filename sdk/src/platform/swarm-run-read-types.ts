@@ -101,6 +101,18 @@ export interface PlatformSwarmRunLaunchGoal {
 }
 
 /** The launch that started the swarm run. */
+export interface PlatformSwarmMcpTraffic {
+  requestsPerMinute?: number;
+  backoff: boolean;
+}
+
+export interface PlatformSwarmMcpTrafficServer {
+  serverId: string;
+  serverName: string;
+  resumeAt: number;
+  paymentRequired: boolean;
+}
+
 export interface PlatformSwarmRunLaunch {
   swarmRunId: string;
   swarmId: string | null;
@@ -110,6 +122,8 @@ export interface PlatformSwarmRunLaunch {
   createdAt: number;
   finishedAt?: number;
   stopReason?: PlatformSwarmRunLaunchError;
+  mcpTraffic?: PlatformSwarmMcpTraffic;
+  mcpTrafficServers?: PlatformSwarmMcpTrafficServer[];
   retryAfterAt?: number;
   goals: PlatformSwarmRunLaunchGoal[];
 }

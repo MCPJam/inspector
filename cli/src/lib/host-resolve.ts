@@ -1,6 +1,7 @@
 import { type MCPClientManager, type MCPServerConfig } from "@mcpjam/sdk";
 import {
   HOST_TEMPLATE_IDS,
+  retiredTemplateError,
   seedHostTemplate,
   type HostTemplateId,
 } from "@mcpjam/sdk/host-config/templates";
@@ -28,7 +29,8 @@ export interface ResolvedHost {
 export function resolveHostConnection(hostId: string): ResolvedHost {
   if (!(HOST_TEMPLATE_IDS as readonly string[]).includes(hostId)) {
     throw usageError(
-      `Unknown host "${hostId}". Valid hosts: ${HOST_TEMPLATE_IDS.join(", ")}.`,
+      retiredTemplateError(hostId) ??
+        `Unknown host "${hostId}". Valid hosts: ${HOST_TEMPLATE_IDS.join(", ")}.`,
     );
   }
   const id = hostId as HostTemplateId;

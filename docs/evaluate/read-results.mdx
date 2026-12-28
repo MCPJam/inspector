@@ -114,17 +114,18 @@ A run page reads top to bottom: how each client and model did, what broke, which
 
 ## The header
 
-The title reads "Run #N of" and the suite name, for example "Run #12 of Weather suite". The line under it counts what the run measured, for example "3 cases · 12 iterations · 2 client-model combos", followed by the server group the run connected. While a client and model pair has no pass or fail verdict, a pill beside the title names its [status](/evaluate/reference/runs-and-results#run-status).
+The suite name leads the header (falling back to the run label when a suite name is unavailable). The facts row below it shows the run number, case and iteration counts, each server the run connected alongside its accounts (up to two accounts per server, with overflow), and an activity badge when the run is **Running**, **Grading**, queued, **Cancelled**, **Inconclusive**, or **Completed** (a passed or failed run shows no header pill).
 
 | Control | What it does |
 |---|---|
+| **Run details** | Shown only when the run has a concurrency limit (`maxConcurrentCases`). Opens a popover stating "Max concurrent cases is N, shared by every client and model in this Run all." |
 | **Compare runs** | Opens a table of every run in the suite. Needs at least two runs. See [Compare runs](#compare-runs). |
 | **Run again** | Opens the Set up run sheet. See [Run a suite](/evaluate/run-a-suite). |
 | **Cancel run** | Replaces **Run again** while the run is pending, running or grading, and stops every pair of the launch. |
 | **Prompt to improve** | In the "Run actions" menu (⋯). Copies a prompt for your coding agent covering up to three failing cases: where each broke, the tools expected and called, and a suggested change. |
 | **Open failing trace** | In the "Run actions" menu. Opens the leading failing iteration in the case editor, under a "Viewing run · Iteration #N" banner. |
 
-Each client and model pair then gets a row with its pass rate, **Passed** and **Failed** counts (plus **Pending** and **Cancelled** when there are any), **P50**, **P95**, **Tokens** and **Calls**. After the run finishes, arrows show how each number moved since the pair's previous run.
+Each client and model pair gets a summary card with its pass rate, `X/Y passed` count (plus running, queued, pending, or cancelled counts when present), **P50**, **P95**, **Tokens**, and **Calls**. After the run finishes, deltas compare pass rate, **P50**, and **P95** against the previous run for that same client and model pair.
 
 ## Findings
 
@@ -148,9 +149,11 @@ Once a pair's run has finished, a line under the findings compares it with the p
   <img className="hidden dark:block" src="/images/evaluate/comparison-labels-dark.svg" alt="A 2 by 2 grid of the previous result against this run's result, giving Unchanged, Regressed, Fixed and Still failing, with New, Reconfigured and removed beside it" width="760" />
 </Frame>
 
-## The results matrix
+## Needs review and the results matrix
 
-The matrix has one row per case and one column per client and model. Each column header shows "x/y iters passed", the p95 latency and the cost.
+Above the full-width results matrix, a **Needs review** section lists cases that failed under the active filters and links each failure directly to its failed iteration (and accounts used, when recorded). When only one case failed, it expands by default; when no failures match the active filters, **Needs review** hides.
+
+The results matrix has one row per case and one column per client and model. Each column header shows "x/y iters passed", the p95 latency and the cost.
 
 - **Results and Metrics views**
   - **Results** shows each cell's verdict (Pass, Fail, Running or Cancelled) and passed count.
@@ -175,14 +178,16 @@ The report opens on its scorecard. Evaluators are grouped by the stage of the [u
 | Row state | Meaning |
 |---|---|
 | Passed | The evaluator passed. |
-| Failed | A required evaluator failed, so the iteration fails. |
-| Missed · advisory | An advisory evaluator failed. It is shown but does not fail the iteration. |
+| Failed | A **Must pass** evaluator failed, so the iteration fails. |
+| Missed · Report only | A **Report only** evaluator failed. It is shown but does not fail the iteration. |
 | Uncertain | A rubric check's answer was too close to even odds to call. |
 | Could not be evaluated | The evaluator errored. |
 | Skipped / Not applicable | The evaluator did not apply to this iteration. |
 | Not measured | Nothing recorded a result. It is not a pass. |
 
 When the iteration has a verified chain, a rail on the left lists the six stages, 01 to 06, and the scorecard opens on the stage where the chain broke. Without one, for example while the run is still going, the stages stack in order. **Configure test case evaluators**, under the scorecard, opens the case's evaluators in the case editor.
+
+Judge rows include a **What the judge saw** disclosure showing the message, tool-result, and screenshot counts sent to the judge, along with any omitted or shortened items and their original and sent sizes in KB. When evidence was shortened to fit, a **Graded on shortened evidence** badge appears on the grade. Select **Show exact text** inside the disclosure to inspect the exact text sent to the judge.
 
 {/* Screenshot: iteration report on the Scorecard tab with the stage rail open on Tool call and two evaluator rows showing Expected and Actual */}
 
@@ -198,6 +203,10 @@ The report's other tabs show the same iteration as evidence.
 | Trace | The timeline of turns, model calls and tool calls. |
 | Replay | Rendered MCP App views, when the run recorded them. |
 | Raw | The recorded data as JSON. |
+
+### Tool rename notices
+
+MCPJam keeps valid MCP tool names unchanged and renames a tool only when the model provider or harness rejects it (for example, due to length limits, disallowed characters, or name collisions). When any tool was renamed for an iteration, a warning banner appears above the tabs showing each original name, the model-facing name, and the rule that triggered the rename.
 
 ## Compare runs
 

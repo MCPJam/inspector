@@ -24,6 +24,7 @@ const OPTION_TRAILERS = [
   ["deploy_backend_prod", "Release-Deploy-Backend-Prod"],
   ["deploy_webapp", "Release-Deploy-Webapp"],
   ["skip_verify", "Release-Skip-Verify"],
+  ["python_ignore_deferred", "Release-Python-Ignore-Deferred"],
 ];
 
 /** `releases` is `changeset status` output: `{ name, type, newVersion }`. */
@@ -173,6 +174,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           deploy_backend_prod: env.DEPLOY_BACKEND_PROD === "true",
           deploy_webapp: env.DEPLOY_WEBAPP === "true",
           skip_verify: env.SKIP_VERIFY === "true",
+          python_ignore_deferred: env.PYTHON_IGNORE_DEFERRED === "true",
         },
         requestedBy: env.REQUESTED_BY ?? "",
       })

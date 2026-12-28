@@ -15,6 +15,8 @@ export interface Organization {
   updatedAt: number;
   myRole?: string;
   isCreator?: boolean;
+  /** Selection hint only, never a grant of access. */
+  isSessionOrganization?: true;
   /**
    * The user was invited by email to a paid-seat org, but the membership stays
    * unlinked until that seat is paid — so every org-scoped query for it is

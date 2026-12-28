@@ -546,6 +546,20 @@ describe("real upstream failures are still measured", () => {
     expect(rows.failureCategory).toBe("serverData");
   });
 
+  test("a call that broke the tool's input schema fails `call`", () => {
+    const span = {
+      ...domainErrorToolSpan("s1", "search"),
+      invalidArguments: ["limit"],
+    };
+    const rows = derive(base({ spans: [span] }));
+    expect(shape(rows.stageResults)).toMatchObject({
+      call: "failed",
+      response: "notReached",
+    });
+    expect(rowFor(rows.stageResults, "call").reason).toBe("invalidArguments");
+    expect(rows.failureCategory).toBe("arguments");
+  });
+
   test("an upstream failure discards a judge PASS rather than rendering it", () => {
     const rows = derive(
       base({
@@ -586,5 +600,39 @@ describe("lifecycle", () => {
       "direct",
     ];
     expect([...CHAT_SESSION_STAGE_SOURCES]).toEqual(expected);
+  });
+});
+
+describe("a call MCPJam refused because no one could approve it", () => {
+  test("is not the server's answer, so the response stage does not fail", () => {
+    const rows = derive(
+      base({
+        spans: [
+          {
+            ...domainErrorToolSpan("s1", "record_marker"),
+            clientDenial: "refused",
+          },
+        ],
+      })
+    );
+    expect(rowFor(rows.stageResults, "response").state).not.toBe("failed");
+  });
+
+  test("a server-reported error beside it still fails the response", () => {
+    const rows = derive(
+      base({
+        spans: [
+          {
+            ...domainErrorToolSpan("s1", "record_marker"),
+            clientDenial: "refused",
+          },
+          domainErrorToolSpan("s2", "search"),
+        ],
+      })
+    );
+    expect(rowFor(rows.stageResults, "response")).toMatchObject({
+      state: "failed",
+      reason: "toolError",
+    });
   });
 });

@@ -1,5 +1,10 @@
 import { checkCallbackUrl, type ReceiverChoice } from "@mcpjam/sdk/events";
-import { localEventsServerSegment } from "@/shared/local-events-hooks";
+import { SERVER_PORT } from "../../config.js";
+import { LOCAL_EVENTS_HOOKS_PATH, localEventsServerSegment } from "@/shared/local-events-hooks";
+
+export function localEventsCallbackBase(): string {
+  return `http://127.0.0.1:${SERVER_PORT}${LOCAL_EVENTS_HOOKS_PATH}`;
+}
 
 export interface LocalWebhookReceiver {
   callbackBase: string;

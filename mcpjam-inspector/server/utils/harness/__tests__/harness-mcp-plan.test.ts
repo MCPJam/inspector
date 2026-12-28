@@ -271,6 +271,14 @@ const ROUTE_ROWS: Row[] = [
     reasons: [],
     admitCalls: 1,
   },
+  // Native forwarding would reach the server past MCPJam's paced client.
+  {
+    name: "MCP request limits",
+    facts: { mcpTrafficLimited: true },
+    expected: notCandidate("native-proxy", true),
+    reasons: ["MCP request limits"],
+    admitCalls: 0,
+  },
   {
     name: "several refusals at once, in the planner's order",
     facts: {

@@ -66,6 +66,7 @@ export interface RunPinnedTurnParams {
   promptIndex: number;
   toolPolicyGate?: ToolPolicyGate | null;
   expectedQuestions?: number;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
 }
 
 export interface PinnedTurnResult {
@@ -262,7 +263,14 @@ export async function runPinnedTurn(
             } }
           : {}),
       },
-      () => mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args),
+      () => {
+        const timeout = params.toolCallTimeoutForServer?.(resolvedServerKey);
+        return timeout === undefined
+          ? mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args)
+          : mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args, {
+              toolCallTimeoutMs: timeout,
+            });
+      },
     );
     const isError =
       !!rawResult &&
@@ -353,4 +361,45 @@ export async function runPinnedTurn(
       : {}),
     summary: scrubCaseSecrets(summary),
   };
+}
+
+
+export function pinnedTraceMessages(
+  call: ToolCall,
+  toolCallId: string,
+  { summary, toolResult, toolResultIsError }: PinnedTurnResult,
+): ModelMessage[] {
+  const toolName = call.toolName;
+  const messages: ModelMessage[] = [
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: summary },
+        {
+          type: "tool-call",
+          toolCallId,
+          toolName,
+          input: scrubCaseSecrets(call.arguments),
+        },
+      ],
+    },
+  ];
+  if (toolResult !== undefined) {
+    const value =
+      typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult);
+    messages.push({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId,
+          toolName,
+          output: toolResultIsError
+            ? { type: "error-text", value }
+            : { type: "text", value },
+        },
+      ],
+    });
+  }
+  return messages;
 }

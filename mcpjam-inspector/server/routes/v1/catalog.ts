@@ -17,6 +17,7 @@
  * `{code, message, details?}`), enforced by the shared contract fixtures.
  */
 import { Hono } from "hono";
+import { getRequestLocal } from "../../middleware/request-local.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import {
   captureServerEvent,
@@ -38,9 +39,12 @@ catalog.get("/me", (c) => proxyConvexV1Read(c, "/v1/me"));
 // GET /v1/projects?organizationId=
 // Projects the caller can access (org-scoped for API keys).
 catalog.get("/projects", (c) =>
-  proxyConvexV1Read(c, "/v1/projects", (target) =>
-    forwardQueryParams(c, target, ["organizationId"]),
-  ),
+  proxyConvexV1Read(c, "/v1/projects", (target) => {
+    if (c.get("authMethod") !== "reports_oauth") return forwardQueryParams(c, target, ["organizationId"]);
+    const grant = getRequestLocal(c, "reportsGrant");
+    if (!grant) throw new WebRouteError(403, ErrorCode.FORBIDDEN, "Reconnect to the Reports service.");
+    target.searchParams.set("organizationId", grant.organizationId);
+  }),
 );
 
 // GET /v1/projects/:projectId/servers

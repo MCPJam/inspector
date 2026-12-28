@@ -426,16 +426,15 @@ describe("suite adapters", () => {
   /**
    * Advice about behavior the spec EXPLICITLY PERMITS — a MAY the server is
    * entitled to take, or a non-normative example — is reported but not listed
-   * as an advisory. `readiness.ts` says as much in prose about the
-   * protocol-version header ("reported and never scored").
+   * as an advisory.
    */
   it("leaves informational advice out of the advisory list", () => {
     const score = scoreFromProtocolResult(
       protocolResult({
         readiness: [
           {
-            id: "readiness-protocol-version-header-required",
-            title: "Protocol Version Header Required",
+            id: "readiness-session-termination",
+            title: "Explicit Session Termination",
             severity: "warning",
             specStrength: "SHOULD",
             message: "…",
@@ -778,6 +777,31 @@ describe("suite adapters", () => {
     expect(score.pending).toBe(1);
     expect(score.outcome).toBe("passed");
   });
+
+  it.each([
+    ["passed", undefined, "passed", 0, 0],
+    ["failed", undefined, "failed", 0, 0],
+    ["skipped", "could-not-run", "incomplete", 1, 0],
+    ["skipped", "not-applicable", "passed", 0, 1],
+  ] as const)(
+    "scores OAuth HTTPS checks using the normal status rules (%s, %s)",
+    (status, skipReason, outcome, couldNotRun, notApplicable) => {
+      const passedStep = oauthResult().steps[0]!;
+      const result = oauthResult({
+        outcome,
+        passed: outcome === "passed",
+        steps: [
+          passedStep,
+          { ...passedStep, step: "oauth_as_endpoints_https", status, skipReason },
+        ],
+      });
+      const score = scoreFromOAuthResult(result);
+      expect(score).toMatchObject({ pending: 0, notApplicable, couldNotRun, outcome });
+      const report = toConformanceReport(result);
+      expect(report.score).toEqual(score);
+      expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
+    }
+  );
 
   it("returns a scoreless result for a server without auth — OPTIONAL costs nothing", () => {
     const score = scoreFromOAuthResult(

@@ -1,6 +1,6 @@
 {
   "name": "@mcpjam/chat-ui",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "Reusable, read-only transcript renderer for AI SDK chat messages (MCPJam).",
   "license": "MIT",
   "repository": {
@@ -67,6 +67,7 @@
   },
   "devDependencies": {
     "@ai-sdk/react": "^4.0.140",
+    "@mcpjam/testing": "*",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19",

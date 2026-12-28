@@ -573,13 +573,14 @@ describe("JudgesSection — organization requires its own keys", () => {
     ).toHaveTextContent("Choose a judge model");
   });
 
-  it("warns about a saved hosted judge on the trigger only, by its catalog name", async () => {
+  it("prompts for a replacement without displaying the saved hosted judge", async () => {
     const user = userEvent.setup();
     renderOrgPicker("anthropic/claude-haiku-4.5");
     const trigger = screen.getByRole("button", { name: "Judge model" });
     expect(trigger).toHaveTextContent(
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
+      "Choose an organization model",
     );
+    expect(trigger).not.toHaveTextContent("Claude Haiku 4.5");
     expect(trigger).not.toHaveTextContent("anthropic/claude-haiku-4.5");
 
     await user.click(trigger);

@@ -40,7 +40,7 @@ export function notifyCaseUpsertPartial(
   const total = committed.length + failed.length;
   const context = options?.context ?? "Saved";
   toast.warning(
-    `${context} ${committed.length}/${total} cases — ${failed.length} failed`,
+    `${context} ${committed.length}/${total} cases, ${failed.length} failed`,
     {
       description:
         "The run started with the cases that saved. Open the console for the failure list.",

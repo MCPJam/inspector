@@ -131,6 +131,7 @@ export function parseEvalRouteFromUrl(
       iteration: params.get("iteration") || undefined,
       testCaseId: params.get("case") || undefined,
       ...(insightsFocus ? { insightsFocus: true } : {}),
+      ...(params.get("view") === "review" ? { view: "review" as const } : {}),
       ...(params.get("compareTo")
         ? { compareToRunId: params.get("compareTo") || undefined }
         : {}),

@@ -100,6 +100,7 @@ vi.mock("@mcpjam/sdk", async () => {
     isMCPAuthError: vi.fn().mockReturnValue(false),
     MCPClientManager: vi.fn().mockImplementation(function () {
       return {
+        setElicitationCallback: vi.fn(),
         disconnectAllServers: disconnectAllServersMock,
         listTools: vi.fn().mockResolvedValue({ tools: [] }),
         readResource: vi.fn().mockResolvedValue({ contents: [] }),

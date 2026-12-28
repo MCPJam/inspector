@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { memberClassifications } from "../src/driver/members.js";
 import {
   compareExports,
+  deferredItems,
   compareMemberTables,
   deferredSummary,
   parseExportsList,
@@ -94,23 +95,7 @@ if (stale.length > 0) {
   );
 }
 
-const deferred = [
-  ...[...list.entries]
-    .filter(([, value]) => value.startsWith("deferred "))
-    .map(([key, value]) => `${key} (${value})`),
-  ...Object.entries(memberClassifications).flatMap(([name, table]) =>
-    [
-      ...Object.entries(table.instance).map(
-        ([member, value]) => [`${name}#${member}`, value] as const
-      ),
-      ...Object.entries(table.static).map(
-        ([member, value]) => [`${name}.${member}`, value] as const
-      ),
-    ]
-      .filter(([, value]) => value.startsWith("deferred "))
-      .map(([member, value]) => `${member} (${value})`)
-  ),
-];
+const deferred = deferredItems(list, memberClassifications);
 const summary = deferredSummary(deferred);
 if (process.env.GITHUB_STEP_SUMMARY) {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);

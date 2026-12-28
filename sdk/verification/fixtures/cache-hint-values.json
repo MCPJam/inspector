@@ -1,0 +1,109 @@
+{
+  "generatedBy": "sdk/verification: lake exe export-fixtures",
+  "check": "modern-cache-hint-values-valid",
+  "rules": [
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/server/utilities/caching.mdx",
+      "lines": "43-44",
+      "excerptSha256": "7ed174232a32e10ccea52197b6bbe86a4a3a51a1234c4f5e1768359347cc4787"
+    },
+    {
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "commit": "8c5d07c80753556fa05e3f0445da224241a0c094",
+      "path": "docs/specification/2026-07-28/server/utilities/caching.mdx",
+      "lines": "60-60",
+      "excerptSha256": "5ddcedda1372a16e2ad8bf721852fd7269d79e807910fcc8675bbccd501fb3ee"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "valid",
+      "protocolVersion": "2026-07-28",
+      "ttlMs": {
+        "kind": "number",
+        "value": 60000
+      },
+      "cacheScope": "public",
+      "expected": "passed"
+    },
+    {
+      "id": "zero-ttl",
+      "protocolVersion": "2026-07-28",
+      "ttlMs": {
+        "kind": "number",
+        "value": 0
+      },
+      "cacheScope": "public",
+      "expected": "passed"
+    },
+    {
+      "id": "private-scope",
+      "protocolVersion": "2026-07-28",
+      "ttlMs": {
+        "kind": "number",
+        "value": 60000
+      },
+      "cacheScope": "private",
+      "expected": "passed"
+    },
+    {
+      "id": "no-hints-on-tools-list",
+      "protocolVersion": "2026-07-28",
+      "ttlMs": null,
+      "cacheScope": null,
+      "expected": "passed"
+    },
+    {
+      "id": "negative-ttl",
+      "protocolVersion": "2026-07-28",
+      "ttlMs": {
+        "kind": "number",
+        "value": -1
+      },
+      "cacheScope": "public",
+      "expected": "failed"
+    },
+    {
+      "id": "fractional-ttl",
+      "protocolVersion": "2026-07-28",
+      "ttlMs": {
+        "kind": "number",
+        "value": 1.5
+      },
+      "cacheScope": "public",
+      "expected": "failed"
+    },
+    {
+      "id": "ttl-as-string",
+      "protocolVersion": "2026-07-28",
+      "ttlMs": {
+        "kind": "string",
+        "value": "60000"
+      },
+      "cacheScope": "public",
+      "expected": "failed"
+    },
+    {
+      "id": "unknown-scope",
+      "protocolVersion": "2026-07-28",
+      "ttlMs": {
+        "kind": "number",
+        "value": 60000
+      },
+      "cacheScope": "shared",
+      "expected": "failed"
+    },
+    {
+      "id": "revision-2025-11-25",
+      "protocolVersion": "2025-11-25",
+      "ttlMs": {
+        "kind": "number",
+        "value": 60000
+      },
+      "cacheScope": "public",
+      "expected": "not-applicable"
+    }
+  ]
+}

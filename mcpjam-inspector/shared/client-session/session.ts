@@ -61,10 +61,11 @@ export function createClientSession({ view, subscribe, execute, now = Date.now, 
     };
     const failure = pendingFailure(state);
     if (failure) return { ok: false, reason: failure };
+    let requestKey: string | undefined;
     if ("request" in intent) {
       const { ownerId, requestId } = intent.request;
       const kind = pendingKind[intent.kind];
-      const requestKey = JSON.stringify([sessionId, selectionId, kind, ownerId, requestId]);
+      requestKey = JSON.stringify([sessionId, selectionId, kind, ownerId, requestId]);
       if (consumed.has(requestKey)) return { ok: false, reason: "not-pending" };
       consumed.add(requestKey);
     }
@@ -78,6 +79,11 @@ export function createClientSession({ view, subscribe, execute, now = Date.now, 
       return execute(intent);
     }).catch((): IntentReceipt => ({ ok: false, reason: "lost" }));
     applied.set(key, receipt);
+    void receipt.then((result) => {
+      if (result.ok || result.reason !== "refused") return;
+      applied.delete(key);
+      if (requestKey) consumed.delete(requestKey);
+    });
     if (onDecided && isDecision(intent)) {
       void receipt.then((result) => {
         if (result.ok) onDecided(intent);

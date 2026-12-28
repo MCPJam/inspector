@@ -1,3 +1,4 @@
+import { activationOpen } from "../../services/plugin-host/activation-replacement.js";
 import { pluginRuntimeProfile } from "@/shared/plugin-runtime-profile";
 import { pluginOperationRequest, pluginOperationAuthorization } from "../../../shared/plugin-operation-authorization.js";
 import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
@@ -86,7 +87,7 @@ import { ResourceGrantError } from "../../services/plugin-host/resource-grants.j
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { getToolVisibility } from "@mcpjam/sdk/widget-runtime";
+import { getToolVisibility, isWidgetToolBlocked } from "@mcpjam/sdk/widget-runtime";
 import { isAbortError } from "../../../shared/abort-errors.js";
 import {
   PluginActivationError,
@@ -953,7 +954,7 @@ export function pluginAppToolsMetadata(
 }
 
 instances.post("/activation/open", (c) =>
-  route(c, async () => {
+  route(c, activationOpen(async (attempt) => {
     const body = openSchema.parse(await c.req.json());
     const { admission, bearer, actor } = await admitted(c, body);
     const runtime = createPluginRequestRuntime(c, admission, bearer, body);
@@ -1087,6 +1088,8 @@ instances.post("/activation/open", (c) =>
         Buffer.byteLength(widgetContent.html) > PLUGIN_APP_UI_MAX_BYTES
       )
         throw new PluginInvocationError("INSTANCE_UI_UNAVAILABLE");
+      if (attempt.mode === "replace")
+        await runtime.verifyCurrent(c.req.raw.signal);
       const opened = await pluginInstances.openActivationPersistent(
         actor,
         {
@@ -1114,6 +1117,8 @@ instances.post("/activation/open", (c) =>
           },
         },
         c.req.raw.signal,
+        undefined,
+        attempt,
       );
       const toolsMetadata = pluginAppToolsMetadata(catalog.tools);
       // Final fence: ONE batched read proves the actor is still admitted and
@@ -1147,6 +1152,7 @@ instances.post("/activation/open", (c) =>
             }
           : {}),
 
+        ...(opened.replacedInstanceId ? { replacedInstanceId: opened.replacedInstanceId } : {}),
         instanceToken: opened.token,
         instanceId: opened.instance.owner.instanceId,
         generation: opened.instance.owner.generation,
@@ -1215,7 +1221,7 @@ instances.post("/activation/open", (c) =>
     } finally {
       await runtime.release();
     }
-  }),
+  })),
 );
 
 async function invoke(
@@ -1289,7 +1295,7 @@ async function invoke(
       if (origin === "app") {
         if (
           !resolved.appToolsEnabled ||
-          !getToolVisibility(resolved.tool._meta).includes("app")
+          isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls)
         )
           throw denied();
       } else if (origin === "quick-action") {
@@ -1701,7 +1707,7 @@ for (const action of ["execute", "call-tool"] as const)
           if (
             origin === "app" &&
             (!resolved.appToolsEnabled ||
-              !getToolVisibility(resolved.tool._meta).includes("app"))
+              isWidgetToolBlocked(resolved.tool._meta, resolved.blockModelOnlyCalls))
           )
             throw denied();
           pluginToolCallValidation(

@@ -11,6 +11,7 @@ const outcome = {
   outcome: "failure",
   error_code: "PLUGIN_FORM_SUBMIT_FAILED",
   deployment: "hosted",
+  environment: "staging",
   source: "client",
 };
 
@@ -47,12 +48,26 @@ describe("strict relay: extension operation outcomes", () => {
     },
   );
 
+  it.each(["production", "staging", "preview", "development"])(
+    "keeps the %s environment so staging can be told apart from production",
+    (environment) => {
+      expect(
+        rebuildStrictPostHogEvent({
+          event: "extension_operation_completed",
+          properties: { ...outcome, environment },
+        })?.properties,
+      ).toMatchObject({ environment, deployment: "hosted" });
+    },
+  );
+
   it("drops an outcome with a free-form, unknown or missing value", () => {
     for (const properties of [
       { ...outcome, error_code: secret },
       { ...outcome, outcome: "invented" },
       { ...outcome, operation: secret },
       { ...outcome, deployment: undefined },
+      { ...outcome, environment: secret },
+      { ...outcome, environment: undefined },
     ])
       expect(
         rebuildStrictPostHogEvent({

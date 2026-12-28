@@ -7,6 +7,7 @@ type PrecreatedIterationSnapshot = {
 
 type PrecreatedIterationRow = {
   _id?: string;
+  hostConfigId?: string;
   testCaseId?: string;
   iterationNumber?: number;
   testCaseSnapshot?: PrecreatedIterationSnapshot;

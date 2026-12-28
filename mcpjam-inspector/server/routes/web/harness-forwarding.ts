@@ -256,6 +256,7 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
                   serverId,
                   message: forwarded.message,
                   signal,
+                  toolCallTimeoutMs: sealed.toolCallTimeoutMs,
                   respectVisibility:
                     sealed.profile?.respectToolVisibility !== false,
                   settle,
@@ -281,7 +282,14 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
                   url: String(config.url),
                   serverId,
                   request: c.req.raw,
-                  signal,
+                  signal:
+                    forwarded.message?.method === "tools/call" &&
+                    sealed.toolCallTimeoutMs !== undefined
+                      ? AbortSignal.any([
+                          signal,
+                          AbortSignal.timeout(Math.min(2_147_483_647, Math.ceil(sealed.toolCallTimeoutMs))),
+                        ])
+                      : signal,
                   ...forwarded,
                   trustedHeaders: config.requestInit?.headers,
                   fetch: config.baseFetch!,

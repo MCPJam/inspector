@@ -11,6 +11,12 @@
 
 import { SectionLabel } from "@/components/shared/section-label";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { navigateApp, swarmsCreatePath } from "@/lib/app-navigation";
+import {
+  buildNativeHarnessTrialRefusal,
+  buildSpendBudgetRefusal,
+} from "@/lib/limit-refusal-adapter";
 
 export function FindingsSummaryCard({
   sessionCount,
@@ -94,14 +100,7 @@ export function FindingsSummaryCard({
               <FindingText text={headline} />
             </p>
           </div>
-          {launchReason?.trim() ? (
-            <div data-testid="findings-launch-reason">
-              <SectionLabel>Why sessions didn't run</SectionLabel>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                {launchReason.trim()}
-              </p>
-            </div>
-          ) : null}
+          <FindingsLaunchReason reason={launchReason} />
           {[...new Set(footnotes)].map((note) => (
             <p
               key={note}
@@ -124,5 +123,59 @@ export function FindingsSummaryCard({
         </div>
       </div>
     </section>
+  );
+}
+
+function detectLaunchLimitRefusal(message: string) {
+  if (/spend\s*budget|spending\s*cap|organization\s+budget/i.test(message)) {
+    return buildSpendBudgetRefusal({ summary: message });
+  }
+  if (
+    /native harness.*(trial|free|turns|limit)|free native harness|switch to mcpjam harness/i.test(
+      message,
+    )
+  ) {
+    return buildNativeHarnessTrialRefusal();
+  }
+  return null;
+}
+
+export function FindingsLaunchReason({
+  reason,
+  organizationId,
+  onSwitchHarness,
+}: {
+  reason?: string | null;
+  organizationId?: string | null;
+  onSwitchHarness?: () => void;
+}) {
+  const message = reason?.trim();
+  if (!message) return null;
+
+  const limitRefusal = detectLaunchLimitRefusal(message);
+  if (limitRefusal) {
+    return (
+      <div data-testid="findings-launch-reason" className="space-y-2">
+        <SectionLabel>Why sessions didn't run</SectionLabel>
+        <SurfaceLimitNotice
+          refusal={limitRefusal}
+          activity="swarms"
+          organizationId={organizationId}
+          onSwitchHarness={
+            onSwitchHarness ??
+            (() => navigateApp(`${swarmsCreatePath}?harness=mcpjam`))
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="findings-launch-reason">
+      <SectionLabel>Why sessions didn't run</SectionLabel>
+      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+        {message}
+      </p>
+    </div>
   );
 }

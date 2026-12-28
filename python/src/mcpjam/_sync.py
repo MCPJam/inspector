@@ -30,10 +30,7 @@ class SyncObject(Generic[_Async]):
 
     @classmethod
     def _wrap(cls, inner: _Async, driver: Driver | None) -> Self:
-        wrapped = cls.__new__(cls)
-        wrapped._mcpjam_async = inner
-        wrapped._driver = driver
-        return wrapped
+        return wrap(cls, inner, driver)
 
     def _wrap_optional(self, cls: type[_Wrapped], inner: Any) -> _Wrapped | None:
         return None if inner is None else cls._wrap(inner, self._driver)
@@ -50,11 +47,7 @@ class SyncObject(Generic[_Async]):
 
     @staticmethod
     def _remote(value: SyncObject[Any]) -> Remote:
-        """The async object a sync argument stands for."""
-        inner: object = getattr(value, "_mcpjam_async", None)
-        if not isinstance(inner, Remote):
-            raise TypeError(f"Expected an mcpjam.sync_api object, got {type(value).__name__}.")
-        return inner
+        return unwrap(value)
 
     @staticmethod
     def _execute_adapter(driver: Driver) -> Callable[[Any], Callable[[dict[str, Any]], None]]:
@@ -75,3 +68,21 @@ class SyncObject(Generic[_Async]):
             return run
 
         return adapt
+
+
+def wrap(cls: type[_Wrapped], inner: Any, driver: Driver | None) -> _Wrapped:
+    """The sync object of class ``cls`` for the async object ``inner``."""
+    wrapped = cls.__new__(cls)
+    # A generated class's own __init__ takes its constructor's arguments, so
+    # the attributes are set as SyncObject.__init__ sets them.
+    object.__setattr__(wrapped, "_mcpjam_async", inner)
+    object.__setattr__(wrapped, "_driver", driver)
+    return wrapped
+
+
+def unwrap(value: SyncObject[Any]) -> Remote:
+    """The async object a sync argument stands for."""
+    inner: object = getattr(value, "_mcpjam_async", None)
+    if not isinstance(inner, Remote):
+        raise TypeError(f"Expected an mcpjam.sync_api object, got {type(value).__name__}.")
+    return inner

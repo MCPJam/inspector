@@ -1,5 +1,28 @@
 import { expect, it } from "vitest";
 import { ToolDeclarationCapture } from "../src/mcp-client-manager/tool-declaration-capture.js";
+
+it("cancels a waiting refresh without blocking other servers or admitting a sibling early", async () => {
+  const capture = new ToolDeclarationCapture();
+  const controller = new AbortController();
+  const seen: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = capture.withIsolation("a", true, undefined, () => gate);
+  const read = (server: string, label: string, signal?: AbortSignal) =>
+    capture.withIsolation(server, true, signal, async () => seen.push(label));
+  const cancelled = read("a", "cancelled", controller.signal);
+  const next = read("a", "next");
+  controller.abort();
+  await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+  await read("b", "independent");
+  expect(seen).toEqual(["independent"]);
+  release();
+  await Promise.all([first, next]);
+  expect(seen).toEqual(["independent", "next"]);
+});
+
 it("retains raw names and output schemas across pages, servers and fresh snapshots", () => {
   const capture = new ToolDeclarationCapture();
   const send = (serverId: string, id: number, cursor?: string) =>

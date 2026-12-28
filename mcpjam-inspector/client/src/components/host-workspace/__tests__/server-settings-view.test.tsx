@@ -1,9 +1,22 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withPageServices } from "@/test/page-services";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NativeSettingsController } from "@/shared/plugin-settings-controller";
 import { settingsFixture } from "@/shared/__tests__/plugin-settings-fixture";
 const f = vi.hoisted(() => ({ open: vi.fn(), track: vi.fn() }));
-vi.mock("@/lib/analytics", () => ({ track: f.track }));
+// The page's telemetry sink records each launch.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      telemetry: { track: (...args) => f.track(...args) },
+    }),
+  });
 vi.mock("../server-settings-api", () => ({
   createServerSettingsApi: () => ({ open: f.open }),
 }));
@@ -48,6 +61,44 @@ beforeEach(() => {
   });
 });
 describe("shared server settings view", () => {
+  it("retains a matching draft and discards it when the setup changes", async () => {
+    const isCurrent = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const fresh = new NativeSettingsController(settingsFixture(), {
+      read: async () => settingsFixture(),
+      update: save,
+    });
+    f.open
+      .mockResolvedValueOnce({ controller, close, actions: [], isCurrent })
+      .mockResolvedValue({
+        controller: fresh,
+        close: vi.fn(async () => {}),
+        actions: [],
+        isCurrent,
+      });
+    const panel = (reopenKey: string) => (
+      <ServerSettingsView
+        scope={scope}
+        serverId="server"
+        serverName="Bits"
+        approve={approve}
+        reopenKey={reopenKey}
+      />
+    );
+    const view = render(panel("one"));
+    const field = await screen.findByLabelText("Count");
+    fireEvent.change(field, { target: { value: "7" } });
+    expect(controller.getSnapshot().dirty).toBe(true);
+    view.rerender(panel("two"));
+    await waitFor(() => expect(isCurrent).toHaveBeenCalledOnce());
+    expect(close).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().dirty).toBe(true);
+    view.rerender(panel("three"));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    await waitFor(() => expect(f.open).toHaveBeenCalledTimes(2));
+    expect(await screen.findByLabelText("Count")).toHaveValue(2);
+    expect(fresh.getSnapshot().dirty).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
   it("uses the catalog action title instead of a deprecated layout title", async () => {
     f.open.mockResolvedValue({
       controller,

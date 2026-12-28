@@ -53,11 +53,11 @@ import {
   InteractActionFields,
   invokableTools,
   STEP_META,
-  StepStatusBadge,
   summarizeStep,
   WidgetAssertionFields,
   type AvailableTool,
 } from "./step-fields";
+import { StepStatusBadge } from "./step-status-badge";
 
 type StepListEditorProps = {
   steps: TestStep[];
@@ -225,11 +225,11 @@ function StepRow({
             the step engine — show it on every card, including `assert`. The
             legacy turn-derived status is ambiguous on assert cards (a turn
             finishes "ok" even when an assertion in it fails), so there we still
-            only show the live "running" pip, never a turn-derived ok/fail. */}
+            only show the live running state, never a turn-derived ok/fail. */}
         {status &&
         (statusIsPerStep ||
           !(step.kind === "assert" && status !== "running")) ? (
-          <StepStatusBadge status={status} />
+          <StepStatusBadge status={status} assertion={step.kind === "assert"} />
         ) : null}
         {readOnly ? null : (
           <div className="flex shrink-0 items-center gap-0.5">
@@ -411,20 +411,12 @@ function ToolCallStepBody({
             ? { renderTimeoutMs: step.renderTimeoutMs }
             : {}),
         }}
-        onChange={(cfg) =>
-          onChange({
-            ...step,
-            ...(cfg.serverId
-              ? { serverId: cfg.serverId }
-              : { serverId: undefined }),
-            serverName: cfg.serverName,
-            toolName: cfg.toolName,
-            arguments: cfg.arguments as Record<string, unknown>,
-            ...(cfg.renderTimeoutMs
-              ? { renderTimeoutMs: cfg.renderTimeoutMs }
-              : { renderTimeoutMs: undefined }),
-          })
-        }
+        onChange={(cfg) => {
+          const next = { ...step, ...cfg };
+          if (!cfg.serverId) delete next.serverId;
+          if (cfg.renderTimeoutMs === undefined) delete next.renderTimeoutMs;
+          onChange(next);
+        }}
         suiteServers={suiteServers}
         availableTools={invokableTools(availableTools)}
         projectServers={projectServers}

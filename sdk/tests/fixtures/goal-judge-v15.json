@@ -1,0 +1,31 @@
+{
+  "templateHash": "f08431f92c0ace24d7663a91548acb66dec52ec8a6397876a7d145b54f7b5190",
+  "input": {
+    "caseKey": "create-ticket",
+    "gradingKey": "create-ticket#2",
+    "title": "Create ticket",
+    "query": "Create and verify the ticket",
+    "suiteRubric": { "instructions": "Verify durable completion" },
+    "evidence": {
+      "version": 1,
+      "trace": {
+        "messages": [
+          { "role": "user", "content": "Create ticket" },
+          { "role": "tool", "content": { "id": "ticket-17", "created": true } }
+        ],
+        "spans": [],
+        "recordedExtension": { "preserved": true }
+      },
+      "toolDefinitions": [
+        { "name": "create_ticket" },
+        { "name": "uncalled_read_ticket" }
+      ]
+    }
+  },
+  "output": {
+    "score": 1,
+    "reason": "The tool created ticket-17",
+    "rubricHits": []
+  },
+  "expectedScore": 0.85
+}

@@ -1,5 +1,5 @@
 /**
- * After-run assertions: the route rule, the suite's defaults, then the case's
+ * After-run evaluators: the route rule, the suite's defaults, then the case's
  * own predicates, in the order `afterRunSection` gives them.
  */
 import { useRef } from "react";
@@ -10,11 +10,10 @@ import { CheckRow } from "@/components/evals/checks-section";
 import type { AvailableTool } from "@/components/evals/step-fields";
 import { ROUTE_CHECK_LABELS } from "@/components/evals/eval-add-catalog";
 import type { ScorecardRow } from "../case-scorecard/case-scorecard-model";
-import { EvalAddDrawer } from "../case-spine/assertion-drawer";
 import { assertionSummary } from "./assertion-summary";
+import { CaseEvaluatorPicker } from "./case-evaluator-picker";
 import type { AfterRunSection } from "./case-steps-model";
 import {
-  ADD_SMALL,
   InheritedLock,
   NonBlockingChip,
   ScopeChip,
@@ -28,18 +27,12 @@ import {
   chooseTools,
   nextCasePredicateIndex,
   removeExactOrder,
+  ROUTE_CHECK_DESCRIPTION,
   setCasePredicates,
   setEnvelopeMode,
   type CaseStepsDraft,
   type DraftEdit,
 } from "./case-step-edits";
-
-const ROUTE_BODY = {
-  noTools:
-    "Passes when the agent makes no tool calls. While it is on, “Tool was called with” assertions are set aside.",
-  exactOrder:
-    "Calls must follow this order, with no extra calls. The order comes from the “Tool was called with” assertions; edit arguments there.",
-} as const;
 
 let rowSeq = 0;
 
@@ -64,6 +57,7 @@ export function CaseAfterRun({
   onOpen,
   onEdit,
   onOpenSuiteSettings,
+  suiteSettingsDisabled,
 }: {
   ordinal: number;
   section: AfterRunSection;
@@ -81,6 +75,7 @@ export function CaseAfterRun({
   onOpen: (key: string | null) => void;
   onEdit: (edit: DraftEdit) => void;
   onOpenSuiteSettings: () => void;
+  suiteSettingsDisabled?: boolean;
 }) {
   const toolNames = [...new Set(availableTools.map((tool) => tool.name))];
   const route = section.route;
@@ -110,7 +105,7 @@ export function CaseAfterRun({
       marker={ordinal}
       id="case-steps-after-run"
       anchor="after-run"
-      title="After-run assertions"
+      title="After-run evaluators"
       subtitle="Whole-run rules, graded once over the finished transcript."
       last
     >
@@ -164,7 +159,10 @@ export function CaseAfterRun({
               ])}
             >
               <p className="text-[13px] text-card-foreground">
-                {ROUTE_BODY[route.kind]}
+                {ROUTE_CHECK_DESCRIPTION[route.kind]}
+                {route.kind === "exactOrder"
+                  ? " Edit the tool call expectations to change the order."
+                  : null}
               </p>
             </StepRow>
           ) : null}
@@ -191,6 +189,7 @@ export function CaseAfterRun({
                 menu={menu(s.label, [
                   {
                     label: "Edit in suite settings",
+                    disabled: suiteSettingsDisabled,
                     onSelect: onOpenSuiteSettings,
                   },
                   {
@@ -204,8 +203,9 @@ export function CaseAfterRun({
                   {`Set in suite settings and applied to every case in ${suiteName}. `}
                   <button
                     type="button"
+                    disabled={suiteSettingsDisabled}
                     onClick={onOpenSuiteSettings}
-                    className="text-primary underline-offset-4 hover:underline"
+                    className="text-primary underline-offset-4 enabled:hover:underline disabled:opacity-50"
                   >
                     Open suite settings
                   </button>
@@ -280,24 +280,19 @@ export function CaseAfterRun({
       </div>
       {readOnly ? null : (
         <div className="mt-3">
-          <EvalAddDrawer
-            triggerLabel="Add after-run assertion"
-            title="Add an after-run assertion"
-            description="Graded once, over the finished transcript."
-            allowRouteChecks
+          <CaseEvaluatorPicker
+            placement={{ kind: "afterRun" }}
             authorableKinds={authorableKinds}
-            filter={(entry) => entry.scope === "whole-run"}
-            className={ADD_SMALL}
-            onSelect={(choice) => {
-              const result = addAfterRun(
+            editor={{ draft, availableTools, suiteDefaultMatchOptions, checkPolicy }}
+            createEdit={(choice) =>
+              addAfterRun(
                 choice,
                 suiteDefaultMatchOptions,
                 nextCasePredicateIndex(draft),
-              );
-              if (!result) return;
-              onEdit(result.edit);
-              onOpen(result.openKey);
-            }}
+              )
+            }
+            onEdit={onEdit}
+            onOpen={onOpen}
           />
         </div>
       )}

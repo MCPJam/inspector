@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 import { SCRIPT_TEXT_CLASS } from "../code-grading/setup-cleanup-row";
 import type { SuiteScripts } from "../code-grading/code-grading-values";
 import { RoleSegmentGroup } from "../scorer-role-control";
+import { ROLE_LEGEND } from "../suite-scorer-table-model";
 import {
   codeEvaluatorIdFor,
   codeEvaluatorProblems,
@@ -26,13 +27,14 @@ import { draftChanged, EvaluatorEditorLayout } from "./evaluator-editor-layout";
 /** What each role means, in the words the scorer tables use. */
 const ROLE_MEANING = {
   required:
-    "If this evaluator fails, the iteration fails. If it errors, the iteration is left out of the pass rate.",
-  advisory: "Shown on the result. Never fails the iteration.",
+    ROLE_LEGEND.required.meaning +
+    " If it errors, the iteration is left out of the pass rate.",
+  advisory: ROLE_LEGEND.advisory.meaning,
 } as const;
 
 /**
  * Writes or edits one code evaluator, in the library dialog or inline in
- * suite settings. `requiredRefusal` says why Required isn't offered, and
+ * suite settings. `requiredRefusal` says why Must pass isn't offered, and
  * `test`, where to try the draft on a past iteration from the docked tray.
  */
 export function CodeEvaluatorEditor({
@@ -180,10 +182,10 @@ export function CodeEvaluatorEditor({
       </div>
       <div className="flex flex-col gap-1.5 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-medium">Role</span>
+          <span className="font-medium">Effect on verdict</span>
           <RoleSegmentGroup
             value={draft.role}
-            ariaLabel="Evaluator role"
+            ariaLabel="Effect on verdict"
             disabledRoles={requiredRefusal ? ["required"] : undefined}
             onChange={(role) => setDraft({ ...draft, role })}
           />

@@ -10,6 +10,7 @@ export type OwnedChatActionOptions<Payload> = {
   gates: readonly (() => Promise<boolean>)[];
   send: (payload: Payload, isCurrent: () => boolean) => Promise<boolean>;
   onSent?: () => void;
+  onDispose?: () => void;
   /** Admit a transfer while its source is live, before a new-chat reset disposes it. */
   prepareNew?: (
     payload: Payload,
@@ -44,6 +45,7 @@ export function useOwnedChatAction<Payload>(
     mounted.current = true;
     return () => {
       mounted.current = false;
+      current.current.onDispose?.();
     };
   }, []);
   const [pending, setPending] = useState(false);

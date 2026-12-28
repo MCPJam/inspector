@@ -19,6 +19,7 @@ import {
   type UploadDestination,
 } from "./upload-receipt.js";
 import { isUsableStorageDestination } from "./storage-destination.js";
+import { MAX_REPLAY_VIDEO_BYTES } from "./replay-video-upload-limit.js";
 import { injectOpenAICompat } from "./widget-helpers.js";
 
 const LOG_PREFIX = "[mcp-app-widget-capture]";
@@ -325,9 +326,8 @@ function detectScreenshotMediaType(base64: string): "image/jpeg" | "image/png" {
  * backend enforces the same 64 MiB ceiling when the blob is attached to a
  * session (it is the first place the byte count is knowable there), so checking
  * here means we don't push tens of MB across the wire just to have it refused.
- * Keep the two in step if either moves.
  */
-export const MAX_REPLAY_VIDEO_BYTES = 64 * 1024 * 1024;
+export { MAX_REPLAY_VIDEO_BYTES };
 
 /**
  * Wall-clock bound on the whole upload (destination request + POST). Video

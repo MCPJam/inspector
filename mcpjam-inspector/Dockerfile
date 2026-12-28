@@ -75,6 +75,7 @@ COPY slack-app/package.json ./slack-app/package.json
 COPY surface-core/package.json ./surface-core/package.json
 COPY discord-app/package.json ./discord-app/package.json
 COPY vitest/package.json ./vitest/package.json
+COPY testing/package.json ./testing/package.json
 COPY python/package.json ./python/package.json
 
 RUN npm ci --legacy-peer-deps
@@ -183,7 +184,7 @@ COPY mcpjam-inspector/.env.production ./mcpjam-inspector/
 # MCPJAM_BUILD_SURFACE is the Sentry `dist` this bundle reports and uploads
 # under. Without it this bundle's events resolve against the npm or desktop
 # artifacts, which share the same bare `release`. Railway keeps the `web`
-# default; docker-release.yml passes `local` so the Docker Hub image uses its
+# default; docker-release.yml passes `docker` so the Docker Hub image uses its
 # own source maps instead of the hosted app's. See
 # SENTRY_BUILD_SURFACES in shared/sentry-config.ts.
 ARG MCPJAM_BUILD_SURFACE=web
@@ -198,7 +199,23 @@ RUN npm run bundle:browser-harness -w @mcpjam/inspector && \
 # stage retains maps. They stay out of the published image and npm tarball.
 FROM server-build AS build
 RUN rm mcpjam-inspector/dist/server/*.map
+# The Jamroom runner on main passes flag answers, not Vite switches. Only
+# expose the boolean opt-in to the client, never the full map.
+ARG RAILWAY_PROJECT_ID
+ARG RAILWAY_ENVIRONMENT_NAME
+ARG RAILWAY_SERVICE_NAME
+ARG MCPJAM_FEATURE_FLAGS
 RUN if [ -n "$VITE_STRIPE_PUBLISHABLE_KEY" ]; then export VITE_STRIPE_PUBLISHABLE_KEY; fi; \
+    if [ "$VITE_MCPJAM_HOSTED_MODE" = true ] && [ "$VITE_ENVIRONMENT" = preview ] && \
+       [ "$RAILWAY_PROJECT_ID" = d22e50d2-c900-42bd-b10a-8bb405cfbd59 ] && \
+       node -e 'const room = /^jr-[a-z0-9][a-z0-9-]{1,29}-[0-9a-f]{8}$/; \
+         const { RAILWAY_ENVIRONMENT_NAME, RAILWAY_SERVICE_NAME, MCPJAM_FEATURE_FLAGS } = process.env; \
+         if (!room.test(RAILWAY_ENVIRONMENT_NAME) && !room.test(RAILWAY_SERVICE_NAME)) process.exit(1); \
+         try { process.exitCode = JSON.parse(MCPJAM_FEATURE_FLAGS)?.["evals-preview"] === true ? 0 : 1; } \
+         catch { process.exitCode = 1; }'; then \
+        export VITE_MCPJAM_PRIVATE_EVAL_AUTHORING=true VITE_MCPJAM_EVAL_SOURCE_SESSION=true; \
+    fi; \
+    unset MCPJAM_FEATURE_FLAGS; \
     if [ -n "$VITE_MCPJAM_HOSTED_MODE" ]; then export VITE_MCPJAM_HOSTED_MODE; fi; \
     if [ -n "$VITE_ENVIRONMENT" ]; then export VITE_ENVIRONMENT; fi; \
     if [ -n "$VITE_MCPJAM_NONPROD_LOCKDOWN" ]; then export VITE_MCPJAM_NONPROD_LOCKDOWN; fi; \

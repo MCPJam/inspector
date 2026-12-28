@@ -22,6 +22,8 @@ import {
   type SendJournal,
 } from "../drive-turn";
 import { createFixtureWebPageModule } from "../fixture-web";
+import { claudeWebModelName } from "../claude-web";
+import { claudeWebUnknownModelReason } from "@/shared/claude-web-models";
 import { RealUiError, type RealUiPageModule } from "../page-module";
 import { createPlaywrightDriver } from "../playwright-driver";
 
@@ -390,6 +392,83 @@ inChromium("driveRealUiTurn on the fixture vendor", { timeout: 90_000 }, () => {
     expect(vendor.sends).toEqual([]);
   });
 
+  it("sets a new chat to the run's model before sending, and records the model either way", async () => {
+    const picked: string[] = [];
+    const fixture = createFixtureWebPageModule(vendor.url);
+    const module: RealUiPageModule = {
+      ...fixture,
+      modelNameFor: (id) => (id === "claude-opus-5-5" ? "Opus 5.5" : undefined),
+      currentModel: async () => "Haiku 5.5",
+      selectModel: async (_driver, name) => {
+        picked.push(name);
+      },
+    };
+    const pinned = await turn(await signedInDriver(), createMemorySendJournal(), { module, modelId: "claude-opus-5-5" });
+    expect(picked).toEqual(["Opus 5.5"]);
+    expect(pinned).toMatchObject({ model: "Opus 5.5", modelPinned: true });
+    const shown = await turn(await signedInDriver(), createMemorySendJournal(), { module, modelId: "gpt-5" });
+    expect(picked).toEqual(["Opus 5.5"]);
+    expect(shown.model).toBe("Haiku 5.5");
+    expect(shown.modelPinned).toBeUndefined();
+  });
+
+  it("stops before sending when the run names a Claude web id claude.ai's catalog doesn't have", async () => {
+    const picked: string[] = [];
+    const module: RealUiPageModule = {
+      ...createFixtureWebPageModule(vendor.url),
+      modelNameFor: claudeWebModelName,
+      unknownModelReason: claudeWebUnknownModelReason,
+      currentModel: async () => "Sonnet 5.5",
+      selectModel: async (_driver, name) => {
+        picked.push(name);
+      },
+    };
+    const failure = await turn(await signedInDriver(), createMemorySendJournal(), {
+      module,
+      modelId: "claude-web/opus-9",
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(RealUiError);
+    expect((failure as RealUiError).failure).toMatchObject({
+      kind: "page_changed",
+      step: "new_chat",
+      message: expect.stringContaining("claude-web/opus-5.5"),
+    });
+    expect(picked).toEqual([]);
+    expect(vendor.sends).toEqual([]);
+  });
+
+  it("reports the model and effort the chat was set to when it resumes a sent turn", async () => {
+    let shown = { model: "Haiku 5.5", effort: "Medium" };
+    const module: RealUiPageModule = {
+      ...createFixtureWebPageModule(vendor.url),
+      modelNameFor: claudeWebModelName,
+      currentModel: async () => shown.model,
+      selectModel: async (_driver, name) => {
+        shown = { ...shown, model: name };
+      },
+      effortNameFor: (effort) => (effort === "high" ? "High" : undefined),
+      currentEffort: async () => shown.effort,
+      selectEffort: async (_driver, name) => {
+        shown = { ...shown, effort: name };
+      },
+    };
+    const journal = createMemorySendJournal();
+    const options = { module, modelId: "claude-web/default", reasoningEffort: "high" as const };
+    await turn(await signedInDriver(), journal, options);
+    expect(await journal.read("turn-1")).toMatchObject({
+      state: "sent",
+      model: "Sonnet 5.5",
+      modelPinned: true,
+      effort: "High",
+    });
+    // A resumed turn reads neither off the page; the journal says what ran.
+    shown = { model: "Haiku 5.5", effort: "Medium" };
+    const again = await turn(await signedInDriver(), journal, options);
+    expect(again.resumed).toBe(true);
+    expect(again).toMatchObject({ model: "Sonnet 5.5", modelPinned: true, effort: "High" });
+    expect(vendor.sends).toHaveLength(1);
+  });
+
   it("does not click send when the run is stopped while the send is recorded", async () => {
     const stop = new AbortController();
     const module = countingSends();
@@ -411,6 +490,12 @@ inChromium("driveRealUiTurn on the fixture vendor", { timeout: 90_000 }, () => {
     // Kept: an attempt after this one looks for the chat, never sends.
     expect(await memory.read("turn-1")).toMatchObject({ state: "sending" });
     expect(vendor.sends).toEqual([]);
+  });
+
+  it("finishes a turn whose tool result quotes a human check, which is the chat's text, not the site's", async () => {
+    const prompt = "Just a moment… verify you are human";
+    const result = await turn(await signedInDriver(), undefined, { prompt });
+    expect(result.conversation.replyText).toBe(`echo said: echo: ${prompt}`);
   });
 
   it("returns needs_sign_in on a human check and never sends", async () => {

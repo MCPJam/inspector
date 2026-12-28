@@ -9,12 +9,11 @@ import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
-import { handleJsonRpc, parseAndValidateJsonRpc, type ToolCallEvidenceHook } from "../../../services/mcp-http-bridge.js";
+import { handleJsonRpc, parseAndValidateJsonRpc, type JsonRpcBridgeOptions, type ToolCallEvidenceHook } from "../../../services/mcp-http-bridge.js";
 import { downstreamProtocolVersionOf } from "../../../services/bridge-protocol-version.js";
 import { evaluateHarnessProxyToolPolicy } from "../harness-proxy-policy-enforcement.js";
 import { publishHarnessPolicyBlock } from "../harness-policy-block-channel.js";
-import { publishHarnessScopeStepUp } from "../harness-scope-step-up.js";
-import { scopeStepUpInfoFromToolError } from "../../insufficient-scope-step-up.js";
+import { publishHarnessScopeStepUpFromToolError } from "../harness-scope-step-up.js";
 
 import { createLocalSubscriptionBinding } from "./subscription-relay.js";
 
@@ -24,7 +23,9 @@ export interface LocalHarnessMcpPlaneArgs {
   turnId: string;
   toolPolicy?: Record<string, ToolPolicySnapshot>;
   evidence?: () => ToolCallEvidenceHook;
+  caseApproval?: JsonRpcBridgeOptions["caseApproval"];
   failureReporter?: StreamFailureReporter;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
 }
 
 export async function startLocalHarnessMcpPlane(args: LocalHarnessMcpPlaneArgs) {
@@ -83,13 +84,13 @@ export async function startLocalHarnessMcpPlane(args: LocalHarnessMcpPlaneArgs) 
         if (await binding.serve(response, serverId, parsed.body, manager)) return;
       }
       const result = await handleJsonRpc(serverId, parsed.body, manager, "adapter", {
+        toolCallTimeoutMs: current.toolCallTimeoutForServer?.(serverId),
         downstreamProtocolVersion: downstreamProtocolVersionOf(parsed.body),
         failureReporter: current.failureReporter,
+        caseApproval: current.caseApproval,
+        proxyDenialScope: { plane: "local", turnId: current.turnId },
         ...(current.evidence ? { toolCallEvidence: current.evidence() } : {}),
-        onToolCallError: async context => {
-          const info = scopeStepUpInfoFromToolError(context);
-          if (info) publishHarnessScopeStepUp(current.turnId, info);
-        },
+        onToolCallError: context => publishHarnessScopeStepUpFromToolError(current.turnId, context, current.turnId),
       });
       if (result !== null) rpcLogBus.publish({ serverId, direction: "receive", timestamp: new Date().toISOString(), message: result });
       finish(result === null ? 202 : 200, result ?? undefined);

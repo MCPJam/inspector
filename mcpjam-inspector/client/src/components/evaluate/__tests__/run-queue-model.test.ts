@@ -52,6 +52,19 @@ function run(id: string): EvalSuiteRunListItem {
 const passed = { status: "completed", result: "passed" } as const;
 
 describe("caseQueueState", () => {
+  it("shows a claimed row waiting for a sandbox as queued until admitted", () => {
+    const waiting = iteration("waiting", {
+      status: "running",
+      startedAt: 1,
+      metadata: { waitingForSandbox: true },
+    });
+    expect(caseQueueState([waiting])).toBe("queued");
+    expect(
+      caseQueueState([waiting, iteration("active", { status: "running" })]),
+    ).toBe("running");
+    expect(caseQueueState([{ ...waiting, status: "cancelled" }])).toBeNull();
+  });
+
   it("is Queued while every iteration is pending and none has started", () => {
     expect(caseQueueState([iteration("a"), iteration("b")])).toBe("queued");
   });

@@ -47,7 +47,12 @@ test("requires every named screen and its matching DOM snapshot", () => {
   try {
     mkdirSync(join(directory, "archive"));
     for (const theme of ["light", "dark"])
-      for (const [file, prefix, screens] of APPLICATION_SCREENS)
+      for (const [
+        file,
+        prefix,
+        screens,
+        viewport = "w1440h900",
+      ] of APPLICATION_SCREENS)
         for (const screen of screens) {
           const slug = screen.replaceAll(" ", "-");
           const id = `${file}-${prefix}-${theme}-${slug}`;
@@ -58,25 +63,30 @@ test("requires every named screen and its matching DOM snapshot", () => {
               stories: [
                 {
                   name: slug,
-                  globals: { viewport: "w1440h900" },
+                  globals: { viewport },
                   parameters: { chromatic: { colorScheme: theme } },
                 },
               ],
             }),
           );
           writeFileSync(
-            join(directory, "archive", `${id}-${slug}.w1440h900.snapshot.json`),
+            join(
+              directory,
+              "archive",
+              `${id}-${slug}.${viewport}.snapshot.json`,
+            ),
             "{}",
           );
         }
     checkAppArchives(directory);
-    const last = APPLICATION_SCREENS.at(-1);
-    const slug = last[2][0].replaceAll(" ", "-");
+    const [file, prefix, screens, viewport = "w1440h900"] =
+      APPLICATION_SCREENS.at(-1);
+    const slug = screens[0].replaceAll(" ", "-");
     rmSync(
       join(
         directory,
         "archive",
-        `${last[0]}-${last[1]}-light-${slug}-${slug}.w1440h900.snapshot.json`,
+        `${file}-${prefix}-light-${slug}-${slug}.${viewport}.snapshot.json`,
       ),
     );
     assert.throws(() => checkAppArchives(directory), /ENOENT/);

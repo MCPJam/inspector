@@ -1,3 +1,4 @@
+import type { ThemeMode } from "@/types/preferences/theme";
 import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel, type CaniuseSupportLevel } from "./caniuse-capability-catalog";
 import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
@@ -11,7 +12,7 @@ type ImageCell = { status: Exclude<CaniuseSupportLevel, "neutral"> | "value"; la
 
 function scalarCell(value: unknown, field: HostConfigFieldDef): ImageCell {
   if (value === undefined || value === NOT_SUPPORTED) {
-    const status = value === undefined ? "unknown" : "unsupported";
+    const status = value === undefined ? "untested" : "unsupported";
     return { status, label: getCaniuseSupportLabel(status, field.id) };
   }
   if (field.kind.kind === "style-variable" && value && typeof value === "object") {
@@ -27,7 +28,7 @@ function supportCells(field: HostConfigFieldDef, clients: readonly HostCompariso
   const values = field.id.startsWith("supportedProtocolVersions") && field.kind.kind === "boolean"
     ? clients.map(({ config }) => {
         const value = field.read(config);
-        if (value === undefined) return "unknown";
+        if (value === undefined) return "untested";
         return value === true ? "supported" : "unsupported";
       })
     : capabilityResults(field, clients, slice).rows.map(({ status }) => status);
@@ -45,7 +46,7 @@ export function comparisonImageRows(fields: readonly HostConfigFieldDef[], clien
       const cells = support
         ? supportCells(field, clients, slice)
         : clients.map(({ config }) => scalarCell(field.read(config), field));
-      const published = cells.filter(({ status }) => status !== "unknown");
+      const published = cells.filter(({ status }) => status !== "untested");
       const known = new Set(published.map(({ label, status }) => `${status}:${label}`));
       const difference = known.size > 1 ? 2 : known.size && published.length < cells.length ? 1 : 0;
       const label = slice ? `${field.label} · ${slice[0].toUpperCase()}${slice.slice(1)}` : field.label;
@@ -76,10 +77,11 @@ export async function drawCaniuseComparisonCard(
   fields: readonly HostConfigFieldDef[],
   query: string,
   signal: AbortSignal,
+  mode: ThemeMode = "dark",
 ) {
   const clients = selected.slice(0, MAX_CLIENTS);
   const rows = comparisonImageRows(fields, clients);
-  const card = await prepareShareCanvas(canvas, clients, signal);
+  const card = await prepareShareCanvas(canvas, clients, signal, mode);
   if (!card) return;
   const { ctx, text, fit, fitSize, rect, statusPill, divider, clientImage } = card;
   const muted = "--muted-foreground";

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AgentStep } from "../AgentStep";
 
@@ -42,17 +42,20 @@ describe("AgentStep", () => {
   it("groups agents in the picker", async () => {
     renderStep();
     await userEvent.click(screen.getByRole("button", { name: /^Agent:/ }));
-    await screen.findByText("Install a plugin");
+    await screen.findByText("Install a plugin or connector");
     const headers = screen
-      .getAllByText(/^(Install a plugin|Run a command|Add to your editor)$/)
+      .getAllByText(
+        /^(Install a plugin or connector|Run a command|Add to your editor)$/,
+      )
       .map((el) => el.textContent);
     expect(headers).toEqual([
-      "Install a plugin",
+      "Install a plugin or connector",
       "Run a command",
       "Add to your editor",
     ]);
     const items = screen.getAllByRole("menuitem");
     expect(items[0].textContent).toBe("ChatGPT & Codex");
+    expect(items[1].textContent).toBe("Claude");
     expect(items[items.length - 1].textContent).toBe("Other");
     for (const label of [
       "Codex",
@@ -77,6 +80,25 @@ describe("AgentStep", () => {
     expect(links[0].getAttribute("href")).toMatch(
       /^https:\/\/chatgpt\.com\/plugins\//,
     );
+  });
+
+  it("opens the Claude connector listing separately from Claude Code setup", async () => {
+    renderStep();
+    await pick("Claude");
+    const setup = screen.getByRole("region", { name: "Claude setup" });
+    const link = within(setup).getByRole("link", { name: "Open the connector" });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://claude.ai/directory/12c9a22d-7565-4fb6-994b-f41a42167e47",
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(screen.queryByRole("link", { name: "Open the plugin" })).toBeNull();
+
+    await pick("Claude Code");
+    expect(screen.getByText(/claude mcp add --transport http/)).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Open the connector" }),
+    ).toBeNull();
   });
 
   it("shows only manual editor setup in the desktop app", async () => {

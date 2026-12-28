@@ -17,6 +17,11 @@ import { useActiveHostCapsResolver } from "@/contexts/active-host-client-capabil
 import type { HostSnapshot } from "@/lib/host-snapshot";
 import type { HostConfigMcpProfileV1 } from "@/lib/client-config-v2";
 
+vi.mock("@/stores/preferences/preferences-provider", () => ({
+  usePreferencesStore: <T,>(selector: (state: { themePreset: string }) => T): T =>
+    selector({ themePreset: "default" }),
+}));
+
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => false,
 }));

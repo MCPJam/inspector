@@ -392,9 +392,9 @@ export function frictionLineForTrial(
   if (!signals) return null;
   if (signals.state === "notMeasured") {
     const reason = signals.notMeasuredReason;
-    return `friction signals: not measured — ${
+    return `friction signals: not measured (${
       reason ? FRICTION_NOT_MEASURED_REASON_LABELS[reason] : "no reason given"
-    }`;
+    })`;
   }
   if (signals.signals.length === 0) return null;
 

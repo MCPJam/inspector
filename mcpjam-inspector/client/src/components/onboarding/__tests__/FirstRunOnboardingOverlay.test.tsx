@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HOSTED_MODE } from "@/lib/config";
 import { FIRST_RUN_OAUTH_OVERLAY_READY_EVENT } from "@/lib/first-run-oauth-return";
 
 const motionState = vi.hoisted(() => ({ reduced: false }));
@@ -133,6 +134,36 @@ afterEach(() => {
 });
 
 describe("FirstRunOnboardingOverlay", () => {
+  const serverChoiceLabel = HOSTED_MODE ? "Server URL" : "Server URL or command";
+
+  it.each([
+    ["example.com/mcp", "https://example.com/mcp", "http"],
+    ["mcp.example.sh", "https://mcp.example.sh", "http"],
+    ["npx -y example.com", "npx -y example.com", "stdio"],
+    ["mcp-server.exe", "mcp-server.exe", "stdio"],
+    ["my-server", "my-server", "stdio"],
+  ])("handles %s without connecting on blur", (input, expected, transport) => {
+    const { onConnectOwnServer } = renderOverlay({ status: "idle" }, true);
+    const field = screen.getByLabelText(serverChoiceLabel);
+    fireEvent.change(field, { target: { value: input } });
+    fireEvent.blur(field);
+    expect(field).toHaveValue(expected);
+    expect(onConnectOwnServer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(onConnectOwnServer).toHaveBeenCalledWith(
+      expect.objectContaining({ transport, urlOrCommand: expected }),
+    );
+  });
+
+  it("does not run an unsupported URL as a command", () => {
+    const { onConnectOwnServer } = renderOverlay({ status: "idle" }, true);
+    fireEvent.change(screen.getByLabelText(serverChoiceLabel), {
+      target: { value: "ftp://example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(onConnectOwnServer).not.toHaveBeenCalled();
+  });
+
   it("surfaces a refused guest session inside server choice", async () => {
     const { onConnectDemo, onConnectOwnServer, onSignIn } = renderOverlay(
       { status: "idle" },
@@ -262,7 +293,7 @@ describe("FirstRunOnboardingOverlay", () => {
   it("tracks setup-later without form contents", () => {
     const { onSkip } = renderOverlay();
     fireEvent.click(screen.getByRole("button", { name: "Get started" }));
-    fireEvent.change(screen.getByLabelText("Server URL or command"), {
+    fireEvent.change(screen.getByLabelText(serverChoiceLabel), {
       target: { value: "https://private.example/mcp" },
     });
 
@@ -414,7 +445,7 @@ describe("FirstRunOnboardingOverlay", () => {
     } = renderOverlay();
     fireEvent.click(screen.getByRole("button", { name: "Get started" }));
 
-    fireEvent.change(screen.getByLabelText("Server URL or command"), {
+    fireEvent.change(screen.getByLabelText(serverChoiceLabel), {
       target: { value: "https://mcp.example.com/mcp" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -1150,8 +1181,8 @@ describe("FirstRunOnboardingOverlay", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    expect(screen.getByLabelText("Server URL or command")).toHaveValue("");
-    fireEvent.change(screen.getByLabelText("Server URL or command"), {
+    expect(screen.getByLabelText(serverChoiceLabel)).toHaveValue("");
+    fireEvent.change(screen.getByLabelText(serverChoiceLabel), {
       target: { value: "https://multiaccount.mcpjam.com/mcp" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -1168,7 +1199,7 @@ describe("FirstRunOnboardingOverlay", () => {
     const { onAuthorizeConnection, rerenderWithConnectionState } =
       renderOverlay({ status: "idle" }, true);
 
-    fireEvent.change(screen.getByLabelText("Server URL or command"), {
+    fireEvent.change(screen.getByLabelText(serverChoiceLabel), {
       target: { value: "https://secure.example/mcp" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -1204,7 +1235,7 @@ describe("FirstRunOnboardingOverlay", () => {
     const { onAuthorizeConnection, rerenderWithConnectionState } =
       renderOverlay({ status: "idle" }, true);
 
-    fireEvent.change(screen.getByLabelText("Server URL or command"), {
+    fireEvent.change(screen.getByLabelText(serverChoiceLabel), {
       target: { value: "https://secure.example/mcp" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));

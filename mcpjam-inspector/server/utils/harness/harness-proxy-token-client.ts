@@ -154,7 +154,7 @@ export async function fetchHarnessProxyTokens(args: {
  * must never resolve to on — and grading from evidence is only ever offered
  * alongside capture.
  */
-function readHarnessEvidenceDecision(
+export function readHarnessEvidenceDecision(
   raw: unknown,
 ): HarnessEvidenceDecision | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;

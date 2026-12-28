@@ -1,3 +1,4 @@
+import { CaseAccounts } from "../run-account-facts";
 import type {
   EvalRunDecisionChain,
   EvalRunDecisionDiagnostic,
@@ -5,17 +6,18 @@ import type {
 import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { IterationTab } from "@/lib/eval-route-types";
-import { formatRelativeTime, formatRunId } from "../../evals/helpers";
+import { IterationResultHeader } from "@/components/evals/iteration-result-header";
+import { runClientLogo } from "../../evals/helpers";
 import type { EvalIteration } from "../../evals/types";
 import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
 import { IterationReport } from "./iteration-report";
-import { iterationOutcome } from "./outcome";
-import { IterationResultBadge, ResultPageTitle } from "./result-page-parts";
+import { iterationOutcome, outcomeLabel } from "./outcome";
 import type { MatrixTarget } from "./result-page-links";
 
 export function IterationResultsPage({
   iteration,
   iterationNumber,
+  sourceProjectId,
   target,
   diagnostic,
   chain,
@@ -23,12 +25,15 @@ export function IterationResultsPage({
   onRetryChain,
   onEditCase,
   onEditScripts,
+  onEditJudge,
   pager,
+  share,
   tab,
   onTabChange,
 }: {
   iteration: EvalIteration;
   iterationNumber: number;
+  sourceProjectId?: string | null;
   target: MatrixTarget;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
@@ -36,7 +41,9 @@ export function IterationResultsPage({
   onRetryChain?: () => void;
   onEditCase?: () => void;
   onEditScripts?: () => void;
+  onEditJudge?: () => void;
   pager?: ReactNode;
+  share?: ReactNode;
   tab?: IterationTab;
   onTabChange?: (tab: IterationTab) => void;
 }) {
@@ -46,21 +53,22 @@ export function IterationResultsPage({
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
       data-testid="iteration-results-page"
     >
-      <ResultPageTitle
+      <IterationResultHeader
         title={`Iteration #${iterationNumber}`}
-        badge={<IterationResultBadge result={iterationOutcome(iteration)} />}
-        meta={
-          <>
-            {target.client} · {target.model} ·{" "}
-            {formatRelativeTime(
-              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt,
-            )}{" "}
-            · {formatRunId(iteration._id)}
-          </>
+        result={iterationOutcome(iteration)}
+        resultLabel={outcomeLabel(iterationOutcome(iteration))}
+        clientName={target.client}
+        clientLogo={runClientLogo(target.run)}
+        model={target.model}
+        timestamp={
+          iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt
         }
+        iterationId={iteration._id}
+        details={<CaseAccounts run={target.run} testCaseId={iteration.testCaseId} />}
         actions={
           <>
             {pager}
+            {share}
             {onEditCase ? (
               <Button onClick={onEditCase}>Edit test case</Button>
             ) : null}
@@ -71,12 +79,14 @@ export function IterationResultsPage({
         <IterationReport
           fullIterationPage
           iteration={iteration}
+          sourceProjectId={sourceProjectId}
           target={target}
           diagnostic={diagnostic}
           chain={chain}
           chainDisplay={chainDisplay}
           onRetryChain={onRetryChain}
           onEditScripts={onEditScripts}
+          onEditJudge={onEditJudge}
           traceDetailPlacement="auto"
           tab={tab}
           onTabChange={onTabChange}
