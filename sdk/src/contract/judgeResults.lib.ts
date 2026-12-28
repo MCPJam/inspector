@@ -33,7 +33,7 @@ function failed(value: unknown): boolean {
   return (
     row(value) &&
     (value.isError === true ||
-      value.error != null ||
+      (value.error != null && value.error !== false) ||
       value.errorSource != null ||
       value.status === "error" ||
       value.status === "failed" ||

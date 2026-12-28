@@ -21,6 +21,7 @@ it("fits successful poll text without losing errors, status, arguments or screen
         result: {
           isError: index === 0,
           structuredContent: {
+            error: index === 0,
             status:
               index === 0 ? "error" : index === count - 1 ? "done" : "running",
           },
