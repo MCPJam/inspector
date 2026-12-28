@@ -190,13 +190,6 @@ test("a viewer sees the last snapshot plus everything streamed since", async () 
       ]);
       if (!isDeepStrictEqual(got, [...film])) return "wrong frames";
 
-      const recorded = events.some((event) => event.type === "trace_snapshot");
-      if (!recorded && expected.messages.length === 0 && film.size === 0) {
-        return envelope === null ? undefined : "an envelope around nothing";
-      }
-      if (envelope?.traceVersion !== 1) return "no envelope";
-      if (!isDeepStrictEqual(envelope.messages, expected.messages))
-        return "wrong messages";
       if (state.toolCallCount !== expected.calls)
         return "wrong tool call count";
       if (!isDeepStrictEqual(state.actualToolCalls, expected.savedCalls))
@@ -222,6 +215,14 @@ test("a viewer sees the last snapshot plus everything streamed since", async () 
       ]);
       if (!isDeepStrictEqual(new Map(told as [string, unknown][]), statuses))
         return "wrong statuses";
+
+      const recorded = events.some((event) => event.type === "trace_snapshot");
+      if (!recorded && expected.messages.length === 0 && film.size === 0) {
+        return envelope === null ? undefined : "an envelope around nothing";
+      }
+      if (envelope?.traceVersion !== 1) return "no envelope";
+      if (!isDeepStrictEqual(envelope.messages, expected.messages))
+        return "wrong messages";
 
       if (recorded && expected.messages.length > 1)
         draw.saw("snapshot and draft");
