@@ -15,19 +15,23 @@ const roughly = (count: number) => 32 - Math.clz32(count);
  * of code it has already compiled.
  */
 export class BranchWatch {
-  private readonly session = new Session();
+  private static readonly session = new Session();
+  private static started = false;
   /** Every place a branch is known to start, for each function. */
   private readonly starts = new Map<string, Set<number>>();
   private readonly files: readonly string[];
 
   constructor(files: readonly string[]) {
     this.files = files;
-    this.session.connect();
+    // Starting another session would reset coverage mid-case.
+    if (BranchWatch.started) return;
+    BranchWatch.session.connect();
     this.ask("Profiler.enable");
     this.ask("Profiler.startPreciseCoverage", {
       callCount: true,
       detailed: true,
     });
+    BranchWatch.started = true;
   }
 
   /** The footprint since the last read. */
@@ -91,7 +95,7 @@ export class BranchWatch {
 
   private ask(method: string, params?: object): unknown {
     let answer: unknown;
-    this.session.post(method, params, (error, result) => {
+    BranchWatch.session.post(method, params, (error, result) => {
       if (error) throw error;
       answer = result;
     });
