@@ -11,9 +11,7 @@ import { Wrench } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PlaygroundSkeleton } from "@/components/playground/PlaygroundSkeleton";
 import { PlaygroundMain } from "@/components/ui-playground/PlaygroundMain";
-import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
-import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
-import SaveRequestDialog from "@/components/tools/SaveRequestDialog";
+import { useClientPageDevtools } from "@/components/client-workspace/client-page-devtools";
 import {
   PLAYGROUND_FIRST_RUN_PROMPT,
   usePlaygroundStateContext,
@@ -27,12 +25,6 @@ import {
   readHomeChecklistAutorun,
 } from "@/components/home/checklist/playground-autorun";
 import { updateChecklistProgress } from "@/components/home/checklist/checklist-progress";
-
-/** The Playground shows every Playground tool, as its registry entry says. */
-const PLAYGROUND_DEVTOOLS = createPlaygroundTools(
-  "playground",
-  PLAYGROUND_TOOL_VIEWS,
-);
 
 interface PlaygroundCenterProps {
   activeProjectId?: string | null;
@@ -65,6 +57,9 @@ export function PlaygroundCenter({
   onFirstRunPromptConsumed,
 }: PlaygroundCenterProps) {
   const state = usePlaygroundStateContext();
+  // The tab's handle, which its rails and side panel draw from too.
+  const devtools = useClientPageDevtools();
+  const SaveRequestDialog = devtools?.view("tool-runs")?.SaveRequestDialog;
   const [homeAutorun] = useState(readHomeChecklistAutorun);
   const isGuidedPostConnect = state.onboarding.isGuidedPostConnect;
   const isFirstRunUnfinished = state.onboarding.isFirstRunUnfinished;
@@ -101,7 +96,7 @@ export function PlaygroundCenter({
     <div className="relative flex h-full flex-col overflow-hidden">
       <PlaygroundMain
         playgroundFormConsumer
-        devtools={PLAYGROUND_DEVTOOLS}
+        devtools={devtools}
         activeProjectId={activeProjectId}
         serverName={serverName || ""}
         syncConversationToUrl
@@ -167,15 +162,17 @@ export function PlaygroundCenter({
         onEvalChatHandoffConsumed={onEvalChatHandoffConsumed}
       />
 
-      <SaveRequestDialog
-        open={state.savedRequestsHook.saveDialogState.isOpen}
-        defaultTitle={state.savedRequestsHook.saveDialogState.defaults.title}
-        defaultDescription={
-          state.savedRequestsHook.saveDialogState.defaults.description
-        }
-        onCancel={state.savedRequestsHook.closeSaveDialog}
-        onSave={state.savedRequestsHook.handleSaveDialogSubmit}
-      />
+      {SaveRequestDialog ? (
+        <SaveRequestDialog
+          open={state.savedRequestsHook.saveDialogState.isOpen}
+          defaultTitle={state.savedRequestsHook.saveDialogState.defaults.title}
+          defaultDescription={
+            state.savedRequestsHook.saveDialogState.defaults.description
+          }
+          onCancel={state.savedRequestsHook.closeSaveDialog}
+          onSave={state.savedRequestsHook.handleSaveDialogSubmit}
+        />
+      ) : null}
     </div>
   );
 }

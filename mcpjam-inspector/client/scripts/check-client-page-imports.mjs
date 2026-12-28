@@ -100,10 +100,11 @@ export const ALLOWED = ["@/stores/preferences/**"];
 /**
  * The only modules (`@/` paths) that may import `playground-tools/**`, so a
  * surface gets a Playground tool only from `createPlaygroundTools`: the
- * surfaces that make their handle where they mount the conversation.
+ * surfaces that make their handle where they mount the conversation. The
+ * Playground makes its handle around its rails and center together.
  */
 export const PLAYGROUND_TOOL_IMPORTERS = [
-  "@/components/playground/PlaygroundCenter",
+  "@/components/playground/PlaygroundTab",
   "@/components/evals/eval-live-chat-panel",
   "@/components/evals/trace-viewer",
 ];
