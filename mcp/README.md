@@ -430,7 +430,7 @@ with either no arguments or `{ "project": "<project name or id>" }`.
 ## Delivery model
 
 `@mcpjam/mcp` is a private workspace deploy target, not a published npm package.
-It is ignored by Changesets alongside `@mcpjam/soundcheck`.
+It is ignored by Changesets.
 
 The intended rollout path is:
 

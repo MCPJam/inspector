@@ -35,7 +35,6 @@ COPY mcpjam-inspector/package.json mcpjam-inspector/
 COPY design-system/package.json design-system/
 COPY chat-ui/package.json chat-ui/
 COPY widget-react/package.json widget-react/
-COPY soundcheck/package.json soundcheck/
 COPY mcp/package.json mcp/
 COPY surface-core/package.json surface-core/
 COPY slack-app/package.json slack-app/

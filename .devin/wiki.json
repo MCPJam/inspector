@@ -1,7 +1,7 @@
 {
   "repo_notes": [
     {
-      "content": "MCPJam/inspector is an npm workspaces monorepo for testing and debugging MCP servers. Most product work happens in mcpjam-inspector/ (React client in client/, Hono server in server/, code shared by both in shared/, Electron shell in src/). Prioritize mcpjam-inspector/, sdk/, cli/ and design-system/ over the internal apps (soundcheck/, slack-app/, discord-app/, surface-core/). Ignore the untracked HTML, Markdown and spreadsheet files at the repo root; they are not part of the product.",
+      "content": "MCPJam/inspector is an npm workspaces monorepo for testing and debugging MCP servers. Most product work happens in mcpjam-inspector/ (React client in client/, Hono server in server/, code shared by both in shared/, Electron shell in src/). Prioritize mcpjam-inspector/, sdk/, cli/ and design-system/ over the internal apps (slack-app/, discord-app/, surface-core/). Ignore the untracked HTML, Markdown and spreadsheet files at the repo root; they are not part of the product.",
       "author": "MCPJam"
     },
     {

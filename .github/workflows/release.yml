@@ -1342,15 +1342,6 @@ jobs:
   # pushes touching its paths; a same-SHA push-triggered run queues behind this
   # one (per-service concurrency group, cancel-in-progress: false) and the
   # duplicate deploy is idempotent.
-  #
-  # Soundcheck used to sit here too, as "the other Railway satellite". It does
-  # not belong: it talks only to api.github.com, never to the inspector server,
-  # so the ordering rationale above does not apply to it. It was also the
-  # slowest job in this tail (~3.5 min vs ~1 min) and it deployed TWICE per
-  # release — once here, then again from the version commit, which touches
-  # root package-lock.json, a path in its own push trigger. That push trigger
-  # (now fired when the version commit lands) still redeploys it every release;
-  # this job was the redundant half.
   deploy-slack-app:
     needs:
       - preflight

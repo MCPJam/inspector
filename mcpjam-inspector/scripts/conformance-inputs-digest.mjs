@@ -58,7 +58,6 @@ export const NOT_CONFORMANCE_INPUTS = Object.freeze([
   "preview-router/**",
   "skills/**",
   "slack-app/**",
-  "soundcheck/**",
   "surface-core/**",
   "testing/**",
   "vitest/**",

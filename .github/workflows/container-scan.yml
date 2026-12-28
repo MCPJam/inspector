@@ -1,10 +1,9 @@
 name: Container Scan
 
 # Vulnerability-scans the three Docker images this repo ships to Railway (the
-# hosted inspector, the Slack bot, the Discord bot; soundcheck deploys via
-# Railpack with no Dockerfile). Each image is built from the same Dockerfile
-# and build context Railway uses — cold, with no build args — then scanned
-# with Trivy for OS-package and bundled-dependency CVEs.
+# hosted inspector, the Slack bot, the Discord bot). Each image is built from
+# the same Dockerfile and build context Railway uses — cold, with no build
+# args — then scanned with Trivy for OS-package and bundled-dependency CVEs.
 #
 # Findings are uploaded as SARIF so they land in GitHub code scanning (one
 # category per image) with dated, attributable history. Both the report and

@@ -15,7 +15,6 @@ COPY mcpjam-inspector/package.json mcpjam-inspector/
 COPY design-system/package.json design-system/
 COPY chat-ui/package.json chat-ui/
 COPY widget-react/package.json widget-react/
-COPY soundcheck/package.json soundcheck/
 COPY mcp/package.json mcp/
 # Every workspace's manifest, not just this app's: `npm ci` validates the whole
 # lockfile graph even when installing a subset, so a missing sibling fails the

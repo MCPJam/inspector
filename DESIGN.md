@@ -283,8 +283,8 @@ Agents working outside this repository can load the file directly:
 
 The surfaces this system covers: the inspector app (`mcpjam-inspector/`), the
 Mintlify docs site (`docs/`), the published `@mcpjam/chat-ui` transcript renderer,
-the `soundcheck` deployment dashboard, and the `mcp` worker's UI. The docs site and
-chat-ui hold generated mirrors of these tokens; both are checked in CI.
+and the `mcp` worker's UI. The docs site and chat-ui hold generated mirrors of these
+tokens; both are checked in CI.
 
 ## Colors
 
@@ -392,7 +392,6 @@ inconsistency:
 | --- | --- |
 | Inspector app | System sans; JetBrains Mono for code; Caveat and IBM Plex Mono for accents |
 | Docs site | Geist (headings 500, body 400); Geist Mono for code |
-| soundcheck | Geist / Geist Mono via `next/font` |
 | Score micro-site | Instrument Sans, Montserrat, JetBrains Mono — **a deliberate exception** |
 
 There is no canonical type scale. Sizes come from Tailwind's `text-*` utilities per
