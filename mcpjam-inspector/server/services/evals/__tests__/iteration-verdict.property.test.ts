@@ -345,7 +345,7 @@ describe("usage totals", () => {
   };
 
   it("add up, and stay absent for a breakdown nobody reported", async () => {
-    await checkProperty(
+    const report = await checkProperty(
       (draw) => {
         const count = () => draw.pick([undefined, 0, 3]);
         const turns = draw.list(3, () =>
@@ -360,6 +360,7 @@ describe("usage totals", () => {
               },
         );
         draw.note(JSON.stringify(turns));
+        draw.saw(turns.length ? "nonempty" : "empty");
         const total: UsageTotals = {};
         for (const turn of turns) addUsageTotals(total, turn);
         for (const key of [
@@ -370,6 +371,11 @@ describe("usage totals", () => {
           const sum = reported.reduce((a, b) => a + b, 0);
           const breakdown =
             key === "reasoningTokens" || key === "cachedInputTokens";
+          if (turns.length && breakdown && !reported.length)
+            draw.saw("absent breakdown");
+          if (breakdown && reported.length && sum === 0)
+            draw.saw("zero breakdown");
+          if (key === "totalTokens" && sum > 0) draw.saw("positive total");
           const right =
             turns.length === 0 || (breakdown && reported.length === 0)
               ? undefined
@@ -383,5 +389,14 @@ describe("usage totals", () => {
       },
       { runs: 2_000, seed: 2 },
     );
+    for (const label of [
+      "empty",
+      "nonempty",
+      "absent breakdown",
+      "zero breakdown",
+      "positive total",
+    ]) {
+      expect(report.saw[label], label).toBeGreaterThan(0);
+    }
   });
 });
