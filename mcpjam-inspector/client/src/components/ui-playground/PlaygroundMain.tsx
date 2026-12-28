@@ -1,5 +1,6 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
 import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
 import {
   HISTORY_ACCESS_EXPIRED_LINK_COPY,
@@ -7,9 +8,10 @@ import {
 } from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
+import { useEventSwitch } from "@/components/playground/events/event-return";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
 import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
-import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
+import { capturesModelDispatch, HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import {
   hasComparisonAuthRecoveryRequest,
   markComparisonColumnSettled,
@@ -163,6 +165,7 @@ import {
   FormEvent,
   useState,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useCallback,
   useMemo,
@@ -347,6 +350,7 @@ import { clientDisplayName } from "@/lib/client-display-name";
 import {
   chipClientLimit,
   paneHostId,
+  paneTargetKey,
   promoteLeadPane,
   singleChatPanes,
   type ComparePaneTarget,
@@ -1199,7 +1203,9 @@ export function PlaygroundMain({
   // Same storage scope as `useComparePanes` / `usePreviewedHostId` below.
   // Hoisted above `useChatSession` because the environment target has to be in
   // the hosted context before the first transport body is built.
-  const multiHostProjectId = convexProjectId ?? activeProjectId ?? null;
+  const multiHostProjectId = tester
+    ? convexProjectId
+    : (convexProjectId ?? activeProjectId ?? null);
   // The Compare panes, pane 0 on the lead: `useComparePanes` reads the lead
   // from the per-project `usePreviewedHostId`.
   //
@@ -1562,7 +1568,7 @@ export function PlaygroundMain({
   });
   const rawActorId = isSignedInMember && !isConvexAuthLoading
     ? currentUserForSender?._id : undefined;
-  const claudeRawScope = !tester && previewedHarnessId === "claude-code"
+  const claudeRawScope = !tester && capturesModelDispatch(previewedHarnessId)
     ? claudeRawViewer({
         actorId: rawActorId,
         projectId: convexProjectId,
@@ -1670,7 +1676,11 @@ export function PlaygroundMain({
     reasoningEffortHarness: (previewedHost?.config?.agentLoop ?? previewedHost?.config?.harness),
     // Opt-in from the Tools panel's Page tools section. Off unless the user
     // ticked it for the page they currently have open in the WebMCP tab.
-    usePageTools: webmcpPageToolsEnabled,
+    usePageTools:
+      webmcpPageToolsEnabled &&
+      (tester
+        ? tester.executionConfig.webmcp
+        : previewedHost?.config?.mcpProfile?.webmcp) !== false,
     ...(eventAgentTools ? { eventAgentTools } : {}),
     directVisibility: pendingDirectVisibility,
     hostedOrgModelConfig,
@@ -2761,15 +2771,22 @@ export function PlaygroundMain({
     result.status === "ready" ? [result.column] : [],
   );
   const skillsSection = useComparePaneSkillsSection(paneMember ? convexProjectId : null, environmentsEnabled);
+  const { confirmSwitch: confirmEventSwitch, reset: resetEventReturns, keep: keepPaneEvents } = useEventSwitch();
+  const switchingEventClient = useRef<{ row: string; hostId: string; chat: string } | null>(null);
   // A pane on a new target starts a new conversation.
   const handlePaneTarget = useCallback(
     (paneId: string, target: ComparePaneTarget) => {
-      delete compareTranscriptsRef.current[
-        `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
-      ];
-      setPaneTarget(paneId, target);
+      const { clients, environments } = compareEnvironments.targets;
+      const options = target.kind === "host" ? clients : environments;
+      const to = options.find((item) => paneTargetKey(item.target) === paneTargetKey(target))?.label;
+      confirmEventSwitch(paneId, target, to ?? "another client", () => {
+        delete compareTranscriptsRef.current[
+          `host:${activeProjectId}:${multiModelSessionGeneration}:${paneId}`
+        ];
+        setPaneTarget(paneId, target);
+      });
     },
-    [activeProjectId, multiModelSessionGeneration, setPaneTarget],
+    [activeProjectId, multiModelSessionGeneration, setPaneTarget, confirmEventSwitch, compareEnvironments.targets],
   );
   const connectedServerNames = useMemo(
     () =>
@@ -2778,7 +2795,43 @@ export function PlaygroundMain({
       ),
     [servers],
   );
+  // When viewing a history session the transcript lives on the single chat
+  // session; compare layout would override that render. Matches ChatTabV2.
+  // Multi-host wins over multi-model when both flags accidentally race
+  // (mutually exclusive at the toggle layer below, but defense in depth).
+  const isMultiModelMode =
+    canEnableMultiModel &&
+    multiModelEnabled &&
+    !viewingHistoryReplay &&
+    !isMultiHostMode;
+  // Editing a card's effort changes its comparison key. Only an explicit
+  // edit carries the conversation forward. Adding another card starts fresh.
+  const [eventChatIds, setEventChatIds] = useState<Record<string, string>>({});
+  const modelEventChatId = useCallback((key: string) =>
+    JSON.stringify(["model", multiModelSessionGeneration, eventChatIds[key] ?? key]),
+    [eventChatIds, multiModelSessionGeneration],
+  );
+  const modelPanes = useMemo(
+    () => isMultiModelMode ? modelCompareCards.map(({ key, label, model }) => ({
+      paneId: `model:${key}`,
+      label,
+      logoSrc: getProviderLogo(model.provider, globalThemeMode) ?? undefined,
+      hostId: previewedHostId ?? null,
+      environmentId: null,
+      serverNames: null,
+      events: {
+        conversationId: modelEventChatId(key),
+        client: previewedHost?.config ?? null,
+        servers: selectedServers,
+        unavailable: previewedHostConfigUnresolved,
+      },
+    })) : undefined,
+    [isMultiModelMode, modelCompareCards, modelEventChatId, globalThemeMode, previewedHostId,
+      previewedHost?.config, selectedServers, previewedHostConfigUnresolved],
+  );
   const paneControls = useComparePaneControls({
+    replaying: viewingHistoryReplay,
+    modelPanes,
     sections: skillsSection,
     active: isMultiHostMode,
     panes: comparePanes,
@@ -2818,7 +2871,14 @@ export function PlaygroundMain({
   const selectedComparePaneId = useComparePaneStore(
     (state) => state.selectedPaneId ?? state.panes[0]?.paneId ?? null,
   );
+  const clientTranscriptKey = (id: string) =>
+    `host:${activeProjectId}:${multiModelSessionGeneration}:${id}`;
   const compareHandoff = useCompareEnvironmentHandoff({
+    onKeepHost: (paneId, hostId) => {
+      if (!isMultiHostMode || !keepPaneEvents(paneId, hostId)) return;
+      const transcript = compareTranscriptsRef.current[clientTranscriptKey(paneId)];
+      void startChatWithMessages(cloneUiMessages(transcript ?? []));
+    },
     panes: comparePanes,
     restorePanes,
     setSelectedHostIds,
@@ -2857,15 +2917,6 @@ export function PlaygroundMain({
       });
   }, [absentRestoredHostKey, convexProjectId]);
 
-  // When viewing a history session the transcript lives on the single chat
-  // session; compare layout would override that render. Matches ChatTabV2.
-  // Multi-host wins over multi-model when both flags accidentally race
-  // (mutually exclusive at the toggle layer below, but defense in depth).
-  const isMultiModelMode =
-    canEnableMultiModel &&
-    multiModelEnabled &&
-    !viewingHistoryReplay &&
-    !isMultiHostMode;
   // A compare card on a saved model the organization's AI key policy no
   // longer allows never sends (its picker warns on the trigger): a personal
   // key in local mode has no server-side check to refuse it.
@@ -2981,9 +3032,10 @@ export function PlaygroundMain({
     return false;
   };
 
-  const [selectedCompareLaneId, setSelectedCompareLaneId] = useState<
-    string | null
-  >(null);
+  const selectComparePane = useComparePaneStore((state) => state.selectPane);
+  const selectedCompareLaneId = isMultiHostMode && selectedComparePaneId
+    ? `host:${selectedComparePaneId}`
+    : selectedComparePaneId;
 
   // What each column's host actually attaches, resolved by the SAME hook the
   // single pane uses (`effectiveBuiltInToolIds` above). The grid used to
@@ -3060,8 +3112,6 @@ export function PlaygroundMain({
     [],
   );
 
-  const clientTranscriptKey = (id: string) =>
-    `host:${activeProjectId}:${multiModelSessionGeneration}:${id}`;
   const handleClientTranscriptSync = useCallback(
     (id: string, transcript: UIMessage[]) => {
       compareTranscriptsRef.current[`host:${activeProjectId}:${multiModelSessionGeneration}:${id}`] =
@@ -4635,13 +4685,14 @@ export function PlaygroundMain({
   }, [availableModels, chatSessionId, selectedModel, setSelectedModel]);
 
   const resetMultiModelSessions = useCallback(() => {
+    resetEventReturns();
     clearComparisonAuthRecovery();
     setComparisonRecovery(null);
     setComparisonRecoveryRequested(false);
     clearMultiModelUiState();
     compareTranscriptsRef.current = {};
     setMultiModelSessionGeneration((previous) => previous + 1);
-  }, [clearMultiModelUiState]);
+  }, [clearMultiModelUiState, resetEventReturns]);
 
   const handleNewChat = useCallback(
     async (options?: { shared?: boolean; isCurrent?: () => boolean }) => {
@@ -4984,9 +5035,22 @@ export function PlaygroundMain({
     }
   }, [traceViewsSupported]);
 
+  const detachSwitchedClient = useEffectEvent(() => {
+    // A client switch can mint an empty chat while the previous history row
+    // is still selected. Its pre-send check would discard the first event.
+    const previous = switchingEventClient.current;
+    switchingEventClient.current = null;
+    if (previous && previous.hostId === previewedHostId &&
+        previous.row === activeHistorySessionId && previous.chat !== chatSessionId &&
+        isThreadEmpty && !viewingHistoryReplay) {
+      detachHistorySession("", { silent: true });
+    }
+  });
+
   useEffect(() => {
     setTraceViewMode("chat");
     setPreludeTraceExecutions([]);
+    detachSwitchedClient();
   }, [chatSessionId]);
 
   // Keyboard shortcut for clear chat (Cmd/Ctrl+Shift+K)
@@ -5504,20 +5568,19 @@ export function PlaygroundMain({
 
   usePublishEventAgent({
     scope: `${chatSessionId}:${selectedModel ? modelRowKey(selectedModel) : ""}:${previewedHostId ?? ""}`,
+    isBusy: () => isStreamingActive || isPreparingServerForSend || readAppMessageReplyState?.() === "busy",
     blockedReason: !isSessionBootstrapComplete ||
       !isSelectedModelResolved || previewedHostLoading || restoringAdhoc
       ? "Wait for the agent conversation to finish loading."
-      : isCompareMode
-      ? "Choose one agent to run events."
       : sendInColumn
       ? "Events can't run in a saved column. Open the multi-model session, then trigger the event again."
       : isStreamingActive || isPreparingServerForSend
-        ? "Event skipped while the agent is busy. Trigger it again when the turn finishes."
+        ? "Wait for the current reply to finish before connecting an event."
         : composerDisabled || sendBlocked || conversationSendBlockedRef.current
           ? "The conversation is not ready. Check the agent settings, then trigger the event again."
           : null,
     send: handleSendFollowUp,
-  });
+  }, undefined, !isCompareMode);
 
   const compareAutoRun = usePlaygroundAutoRun({
     autoRunInput,
@@ -5719,6 +5782,12 @@ export function PlaygroundMain({
       const next = setCompareCardEffort(compareCards, cardKey, effort);
       if (!next) return;
       compareSeedSourceRef.current[next.key] = cardKey;
+      const fresh = crypto.randomUUID();
+      setEventChatIds((ids) => ({
+        ...ids,
+        [next.key]: ids[cardKey] ?? cardKey,
+        [cardKey]: fresh,
+      }));
       // The replaced card unmounts, perhaps mid-restore; left unsettled, its
       // saved column would bring the old effort back on the next reload.
       markComparisonColumnSettled(convexProjectId ?? "local", {
@@ -5728,11 +5797,11 @@ export function PlaygroundMain({
       setCompareSelections(next.selections);
       // A new effort is a new comparison key; the selected tab follows
       // the card rather than falling back to the first one.
-      setSelectedCompareLaneId((current) =>
-        current === `model:${cardKey}` ? `model:${next.key}` : current,
-      );
+      if (selectedCompareLaneId === `model:${cardKey}`) {
+        selectComparePane(`model:${next.key}`);
+      }
     },
-    [compareCards, convexProjectId, setCompareSelections],
+    [compareCards, convexProjectId, setCompareSelections, selectedCompareLaneId, selectComparePane],
   );
 
   // Efforts in the model menu: a model and its effort in one pick; in
@@ -6560,6 +6629,7 @@ export function PlaygroundMain({
     lastUserMessageText &&
     (isRetryableOrgKeysRefusal(errorMessage?.code) ||
       errorMessage?.code === CONTINUATION_CHANGED_CODE ||
+      errorMessage?.code === "mcpjam_rate_limit" ||
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
@@ -7010,6 +7080,19 @@ export function PlaygroundMain({
   );
   const sharedChatInputProps = {
     hideExecutionControls: isMultiHostMode,
+    renderVoiceLimitNotice: ({
+      refusal,
+      onRetry,
+    }: {
+      refusal: import("@/shared/limit-refusal").LimitRefusal;
+      onRetry: () => void;
+    }) => (
+      <SurfaceLimitNotice
+        refusal={refusal}
+        activity="playground"
+        onRetry={onRetry}
+      />
+    ),
     showContextPopover: tester ? false : !isMultiHostMode,
     mentions: composerMentions.mentions,
     // Forms take the composer's place whether or not mentions are on.
@@ -7056,7 +7139,16 @@ export function PlaygroundMain({
           cloudProjectId: convexProjectId,
           currentHostId: previewedHostId ?? null,
           selectedHostIds,
-          onHostChange: (hostId: string) => setPreviewedHostId(hostId),
+          onHostChange: (hostId: string) => {
+            const host = hostList.find((item) => item.hostId === hostId);
+            const to = host ? clientDisplayName(host) : "another client";
+            confirmEventSwitch("", { kind: "host", hostId }, to, (withEvents) => {
+              if (withEvents && activeHistorySessionId && !isCompareMode && !viewingHistoryReplay) {
+                switchingEventClient.current = { row: activeHistorySessionId, hostId, chat: chatSessionId };
+              }
+              setPreviewedHostId(hostId);
+            });
+          },
           ...compareHandoff,
           // The saved lineup stays as it is for the Playground; this chip
           // shows only the one client this chat runs.
@@ -7382,6 +7474,7 @@ export function PlaygroundMain({
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
                               code={errorMessage.code}
+                              recovery={errorMessage.recovery}
                               statusCode={errorMessage.statusCode}
                               isRetryable={errorMessage.isRetryable}
                               isMCPJamPlatformError={
@@ -7458,6 +7551,7 @@ export function PlaygroundMain({
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
                               code={errorMessage.code}
+                              recovery={errorMessage.recovery}
                               statusCode={errorMessage.statusCode}
                               isRetryable={errorMessage.isRetryable}
                               isMCPJamPlatformError={
@@ -7672,6 +7766,7 @@ export function PlaygroundMain({
                       message={errorMessage.message}
                       errorDetails={errorMessage.details}
                       code={errorMessage.code}
+                      recovery={errorMessage.recovery}
                       statusCode={errorMessage.statusCode}
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
@@ -8040,6 +8135,7 @@ export function PlaygroundMain({
                           message={errorMessage.message}
                           errorDetails={errorMessage.details}
                           code={errorMessage.code}
+                          recovery={errorMessage.recovery}
                           statusCode={errorMessage.statusCode}
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
@@ -8118,7 +8214,7 @@ export function PlaygroundMain({
                         }))
                   }
                   selectedLaneId={selectedCompareLaneId}
-                  onSelectLane={setSelectedCompareLaneId}
+                  onSelectLane={(id) => selectComparePane(isMultiHostMode ? id.slice("host:".length) : id)}
                   gridTestId={
                     isMultiHostMode
                       ? "playground-multi-host-grid"
@@ -8171,7 +8267,10 @@ export function PlaygroundMain({
                             clientCount: multiHostColumns.length,
                           }}
                           {...multiModelColumnProps(`host:${column.compareId}`)}
-                          usePageTools={webmcpPageToolsEnabled}
+                          usePageTools={
+                            webmcpPageToolsEnabled &&
+                            column.hostConfig.mcpProfile?.webmcp !== false
+                          }
                           // Include `compareKind` in the key so a mode
                           // swap between multi-model and multi-host can't
                           // accidentally reuse a card instance keyed by a
@@ -8180,6 +8279,7 @@ export function PlaygroundMain({
                           readinessNotice={resolution.pausedReason}
                           onSendReadinessChange={reportCompareReadiness}
                           compareId={column.compareId}
+                          eventConversationId={JSON.stringify(["host", multiModelSessionGeneration, column.compareId])}
                           compareLabel={column.compareLabel}
                           compareKind="host"
                           compareSubLabel={column.compareSubLabel}
@@ -8298,13 +8398,18 @@ export function PlaygroundMain({
                               clientCount: modelCompareCards.length,
                             }}
                             {...multiModelColumnProps(`model:${compareId}`)}
-                            usePageTools={webmcpPageToolsEnabled}
+                            usePageTools={
+                              webmcpPageToolsEnabled &&
+                              previewedHost?.config?.mcpProfile?.webmcp !==
+                                false
+                            }
                             // Phase 3: include `compareKind` in the key so
                             // model-mode and host-mode keys never collide
                             // during mode-swap transitions.
                             key={`${multiModelSessionGeneration}:model:${compareId}`}
                             onSendReadinessChange={reportCompareReadiness}
                             compareId={compareId}
+                            eventConversationId={modelEventChatId(compareId)}
                             compareLabel={entry.label}
                             pluginHostResolved={!previewedHostConfigUnresolved}
                             pluginComputerAttached={!!previewedHost?.config?.computer}
@@ -8503,6 +8608,7 @@ export function PlaygroundMain({
                                   message={errorMessage.message}
                                   errorDetails={errorMessage.details}
                                   code={errorMessage.code}
+                                  recovery={errorMessage.recovery}
                                   statusCode={errorMessage.statusCode}
                                   isRetryable={errorMessage.isRetryable}
                                   isMCPJamPlatformError={

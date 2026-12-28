@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { HARNESS_IDS } from "../host-config/types.js";
+import { HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "../host-config/types.js";
 import type { McpAppsCapabilities } from "../host-config/types.js";
 import type { SeededHostConfigInput } from "../host-config/templates/index.js";
 import { extensionProbeResultSchema } from "./extension-probe-result.js";
@@ -272,7 +272,8 @@ const hostCatalogHostSchema = z.intersection(
   hostConfigTemplateSchema
 );
 
-const knownHarnesses = new Set<string>(HARNESS_IDS);
+// A pinned config can name a runtime before the catalog can offer it.
+const knownHarnesses = new Set<string>(RUNNABLE_HARNESS_IDS);
 
 function requiresUnknownHarness(host: unknown): boolean {
   return (

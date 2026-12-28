@@ -93,6 +93,7 @@ import {
 } from "../../utils/harness/harness-scope-step-up.js";
 import { scopeStepUpInfoFromToolError } from "../../utils/insufficient-scope-step-up.js";
 import { createRequestStreamFailureReporter } from "../../utils/stream-failure-reporter.js";
+import { createFixedWindowRateLimit } from "../../utils/fixed-window-rate-limit.js";
 import { randomUUID } from "node:crypto";
 import { isCallToolResultError } from "@mcpjam/sdk";
 import { HARNESS_EVIDENCE_TURN_HEADER } from "../../utils/harness/mcp-config.js";
@@ -111,26 +112,8 @@ const HARNESS_MCP_TIMEOUT_MS = 30_000;
 /** Hard cap on the probe GET event-stream so a forgotten stream can't leak. */
 const HARNESS_MCP_STREAM_MAX_MS = 10 * 60_000;
 /** Lightweight fixed-window rate limit per (user, server). */
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_PER_WINDOW = 600;
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const rateLimit = createFixedWindowRateLimit({ windowMs: 60_000, max: 600 });
 const CROSS_INSTANCE_SCOPE_STEP_UP_DELIVERY_GRACE_MS = 1250;
-
-function rateLimited(key: string): boolean {
-  const now = Date.now();
-  const bucket = rateBuckets.get(key);
-  if (!bucket || now >= bucket.resetAt) {
-    // Opportunistic prune so the map can't grow unbounded.
-    if (rateBuckets.size > 5000) {
-      for (const [k, b] of rateBuckets)
-        if (now >= b.resetAt) rateBuckets.delete(k);
-    }
-    rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return false;
-  }
-  bucket.count += 1;
-  return bucket.count > RATE_MAX_PER_WINDOW;
-}
 
 /**
  * HEADER-ONLY (Phase 4 hardening): the token must arrive as
@@ -293,7 +276,7 @@ async function handle(c: any) {
   const denied = turn ? await checkTurn?.() : undefined;
   if (denied) return denied;
 
-  if (rateLimited(`${claims.userId}:${serverId}`)) {
+  if (rateLimit.limited(`${claims.userId}:${serverId}`)) {
     return c.json({ error: "Rate limited" }, 429);
   }
 

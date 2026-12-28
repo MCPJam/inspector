@@ -262,7 +262,8 @@ describe("runSuiteFileCaseLocally", () => {
       { status: "skipped", passed: false, error: "Platform billing is unavailable." },
       { status: "skipped", passed: false, error: "Platform billing is unavailable." },
     ]);
-    expect(createModel).toHaveBeenCalledTimes(1);
+    // Built once, for the one iteration that ran, and told which one it is.
+    expect(createModel.mock.calls).toEqual([[1]]);
     expect(backendAttempts).toEqual([]);
   });
 

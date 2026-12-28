@@ -57,6 +57,31 @@ async function openForm() {
 }
 
 describe("ServerPickerPanel — Servers tab", () => {
+  it("disables one server without disabling the others", () => {
+    const onConnect = vi.fn();
+    render(
+      <ServerPickerPanel
+        {...panelProps({
+          servers: ["A", "B"].map((name) => ({
+            id: name,
+            name: `Server ${name}`,
+            status: DISCONNECTED,
+            onConnect,
+            disabled: name === "A",
+          })),
+        })}
+      />,
+    );
+    expect(screen.getByText("Server A").closest("button")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Connect Server A" }),
+    ).toBeDisabled();
+    expect(screen.getByText("Server B").closest("button")).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Connect Server B" }),
+    ).toBeEnabled();
+  });
+
   it("renders one row per server", () => {
     render(<ServerPickerPanel {...panelProps()} />);
     expect(screen.getByText("Excalidraw (App)")).toBeInTheDocument();

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
 import type {
   MCPJamCreditShortfall,
   MCPJamLimitKind,
@@ -23,6 +24,8 @@ export interface MCPJamLimitNotifyInput {
   surface?: MCPJamLimitSurface;
   period?: MCPJamLimitPeriod;
   shortfall?: MCPJamCreditShortfall;
+  /** The refusal's structured next step, when the backend sent one. */
+  recovery?: CreditRecovery;
   /** The user asked to see the dialog (a button), so a dismissal never hides
    * it; see {@link MCPJamLimitDialogState.outOfCreditsDismissed}. */
   userInitiated?: boolean;
@@ -85,6 +88,7 @@ interface MCPJamLimitDialogState {
   surface: MCPJamLimitSurface | null;
   period: MCPJamLimitPeriod | null;
   shortfall: MCPJamCreditShortfall | null;
+  recovery: CreditRecovery | null;
   backendCode: string | null;
   /** Counts the refusals that opened or reached the dialog, so one that
    * arrives while it is open still counts as its own. */
@@ -350,6 +354,7 @@ const CLOSED = {
   surface: null,
   period: null,
   shortfall: null,
+  recovery: null,
   backendCode: null,
   pendingInput: null,
 } satisfies Partial<MCPJamLimitDialogState>;
@@ -376,7 +381,11 @@ const refreshOpenDialog = (
   return {
     organizationId: state.organizationId ?? input.organizationId ?? null,
     ...(withEvidence
-      ? { period: input.period ?? null, shortfall: input.shortfall ?? null }
+      ? {
+          period: input.period ?? null,
+          shortfall: input.shortfall ?? null,
+          recovery: input.recovery ?? null,
+        }
       : {}),
   };
 };
@@ -438,6 +447,7 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
     surface: null,
     period: null,
     shortfall: null,
+    recovery: null,
     backendCode: null,
     refusalSerial: 0,
     pendingInput: null,
@@ -577,6 +587,7 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
           surface: input.surface ?? null,
           period: input.period ?? null,
           shortfall: input.shortfall ?? null,
+          recovery: input.recovery ?? null,
           backendCode: input.backendCode ?? null,
           refusalSerial: state.refusalSerial + (input.backendCode ? 1 : 0),
           pendingInput: null,
@@ -602,6 +613,7 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
           surface: input.surface ?? null,
           period: input.period ?? null,
           shortfall: input.shortfall ?? null,
+          recovery: input.recovery ?? null,
           backendCode: input.backendCode ?? null,
           refusalSerial: state.refusalSerial + (input.backendCode ? 1 : 0),
           pendingInput: null,

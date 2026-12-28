@@ -184,6 +184,8 @@ describe("conformance profile manifest", () => {
 
 describe("the mcp-tasks profile", () => {
   const TASKS = conformanceProfile("mcp-tasks");
+  // Shipped by v2026-12-18.1 outside the scored set, graded by ruling CQT-185-B.
+  const PENDING_IN_2026_12_18 = "tasks-undeclared-unknown-task-rejected";
   // The eight checks v2026-12-13.1 promoted: every earlier version left them
   // pending.
   const PROMOTED_IN_2026_12_13: string[] = [
@@ -214,8 +216,8 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.scored.filter((id) => !inventory.has(id))).toEqual([]);
   });
 
-  it("scores every shipped tasks check", () => {
-    expect([...unscoredCheckIds(TASKS)]).toEqual([]);
+  it("scores every shipped tasks check but the one added pending in v2026-12-18.1", () => {
+    expect([...unscoredCheckIds(TASKS)]).toEqual([PENDING_IN_2026_12_18]);
   });
 
   it("scores the integer TTL check from v2026-10-31.1", () => {
@@ -245,14 +247,25 @@ describe("the mcp-tasks profile", () => {
 
   it("scores the eight pending checks and every other shipped check from v2026-12-13.1", () => {
     expect(TASKS.scored).toEqual(expect.arrayContaining(PROMOTED_IN_2026_12_13));
-    expect([...TASKS.scored].sort()).toEqual([...MCP_TASKS_CHECK_IDS].sort());
+    expect([...TASKS.scored].sort()).toEqual(
+      MCP_TASKS_CHECK_IDS.filter((id) => id !== PENDING_IN_2026_12_18).sort()
+    );
   });
 
-  it("is v2026-12-13.1 and scores 20 checks without the two client checks", () => {
+  it("ships the unknown-task check pending in v2026-12-18.1, so no score moves", () => {
+    // Adding the check bumps the version and leaves the scored set as it was
+    // under v2026-12-13.1: a server that answers an undeclared tasks/update
+    // for an unknown task with -32602 keeps the score it had.
+    expect(MCP_TASKS_CHECK_IDS).toContain(PENDING_IN_2026_12_18);
+    expect(TASKS.scored).not.toContain(PENDING_IN_2026_12_18);
+    expect(TASKS.openRulings).toBeUndefined();
+  });
+
+  it("is v2026-12-18.1 and scores 20 checks without the two client checks", () => {
     // v2026-11-02.1 scored tasks-wire-resolvable and tasks-declaration-hygiene.
     // Both graded MCPJam's own client and are gone from the suite, so they are
     // gone from the manifest too; their rules are client tests in CI.
-    expect(TASKS.version).toBe("2026-12-13.1");
+    expect(TASKS.version).toBe("2026-12-18.1");
     expect(TASKS.scored).toHaveLength(20);
     expect(TASKS.scored).not.toContain("tasks-wire-resolvable");
     expect(TASKS.scored).not.toContain("tasks-declaration-hygiene");
@@ -351,21 +364,30 @@ describe("open spec rulings", () => {
   });
 
   it("names each ruling's check, and leaves open only undecided rulings", () => {
+    const tasksIds: readonly string[] = MCP_TASKS_CHECK_IDS;
     for (const ruling of CONFORMANCE_RULINGS) {
-      expect(MCP_CHECK_IDS).toContain(ruling.checkId);
-      expect(PROFILE.scored).toContain(ruling.checkId);
+      // The profile that grades the check: Tasks checks belong to mcp-tasks.
+      const profile = tasksIds.includes(ruling.checkId)
+        ? conformanceProfile("mcp-tasks")
+        : PROFILE;
+      expect([...MCP_CHECK_IDS, ...MCP_TASKS_CHECK_IDS]).toContain(
+        ruling.checkId
+      );
       const decision: ConformanceRulingDecision | undefined =
         "decision" in ruling ? ruling.decision : undefined;
       if (decision) {
         // Recorded in a profile version no later than the current one, and
-        // closed there.
-        expect(decision.profileVersion <= PROFILE.version).toBe(true);
-        expect(PROFILE.openRulings ?? []).not.toContain(ruling.id);
+        // closed there. A decided ruling may sit on a check the profile has
+        // not promoted yet; it then decides what the check reports.
+        expect(decision.profileVersion <= profile.version).toBe(true);
+        expect(profile.openRulings ?? []).not.toContain(ruling.id);
         expect([ruling.currentReading, ruling.alternative]).toContain(
           decision.reading
         );
       } else {
-        expect(PROFILE.openRulings).toContain(ruling.id);
+        // An open ruling holds back answers the profile would score.
+        expect(profile.scored).toContain(ruling.checkId);
+        expect(profile.openRulings).toContain(ruling.id);
       }
     }
   });
@@ -379,6 +401,18 @@ describe("open spec rulings", () => {
     expect(conformanceRuling("SUB-A1").decision).toMatchObject({
       decidedOn: "2026-12-18",
       reading: "strict",
+      profileVersion: "2026-12-18.1",
+    });
+  });
+
+  it("records CQT-185-B as either-on-get for the pending unknown-task check", () => {
+    const ruling = conformanceRuling("CQT-185-B");
+    expect(ruling.checkId).toBe("tasks-undeclared-unknown-task-rejected");
+    expect(ruling.currentReading).toBe("capability-first");
+    expect(ruling.alternative).toBe("either-on-get");
+    expect(ruling.decision).toMatchObject({
+      decidedOn: "2026-12-18",
+      reading: "either-on-get",
       profileVersion: "2026-12-18.1",
     });
   });

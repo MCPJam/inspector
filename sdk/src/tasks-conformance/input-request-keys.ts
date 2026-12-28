@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { needsSetupDetails } from "../conformance-input.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { TERMINAL_STATUSES } from "./evidence.js";
@@ -228,10 +229,22 @@ async function observeInputKeys(
     return { findings: findInputKeyProblems([]) };
   }
   const pollError = await followTask(context, createdTaskId);
+  const events = readInputKeyTimeline(context.sent, context.received, createdTaskId);
+  const step = context.operations.step;
+  // Compare stable request fingerprints across reconnects without storing prompts.
+  const timeline = step ? [
+    ...(step.resume?.timeline ?? []),
+    ...events.map(event => event.kind === "answered" ? event : {
+      kind: event.kind,
+      status: String(event.status),
+      requests: Object.fromEntries(Object.entries(event.requests).map(([key, value]) =>
+        [key, createHash("sha256").update(canonical(withoutRequestMeta(value))).digest("hex")]
+      )),
+    }),
+  ] : undefined;
+  if (step?.next && timeline) step.next.timeline = timeline;
   return {
-    findings: findInputKeyProblems(
-      readInputKeyTimeline(context.sent, context.received, createdTaskId)
-    ),
+    findings: findInputKeyProblems(timeline ?? events),
     ...(pollError === undefined ? {} : { pollError }),
   };
 }

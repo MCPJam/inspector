@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Hammer, History, PanelLeftClose, Radio } from "lucide-react";
 import { track } from "@/lib/analytics";
 import { PlaygroundServerConnectButton } from "./PlaygroundServerConnectButton";
+import { usePendingSignIns } from "@/lib/oauth/sign-in-claims";
 import { getConnectionStatusMeta } from "@/components/connection/server-card-utils";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
@@ -47,7 +48,8 @@ export function PlaygroundLeftRail({
   const requestedPanel = useCurrentSearchParam("panel");
   // The Playground's tools come only from its devtools handle.
   const devtools = useClientPageDevtools();
-  const EventsPane = usePlaygroundEvents()
+  const events = usePlaygroundEvents();
+  const EventsPane = events
     ? devtools?.view("event-test-triggers")
     : undefined;
   const ComparePaneSelect = devtools?.view("compare")?.ComparePaneSelect;
@@ -112,8 +114,15 @@ export function PlaygroundLeftRail({
         ) : null}
       </div>
       <div className="flex-1 min-h-0">
-        {activeTab === "events" && EventsPane ? (
-          <EventsPane />
+        {activeTab === "events" && events && EventsPane ? (
+          <div className="flex h-full min-h-0 flex-col">
+            {comparePane && ComparePaneSelect ? (
+              <ComparePaneSelect selected={comparePane} />
+            ) : null}
+            <div className="min-h-0 flex-1">
+              <EventsPane key={events.draftKey} />
+            </div>
+          </div>
         ) : activeTab === "sessions" ? (
           <SessionsBody />
         ) : (
@@ -222,12 +231,20 @@ function ToolsBody({
     [scope],
   );
   const paneServerNames = comparePane?.serverNames ?? null;
-  const activeServerNames = paneServerNames
-    ? paneServerNames.filter((name) => {
-        const status = state.servers[name]?.connectionStatus;
-        return status === "connected" || status === "connecting";
-      })
-    : state.activeServerNames;
+  const pendingSignIn = usePendingSignIns();
+  const activeServerNames = (
+    paneServerNames
+      ? paneServerNames.filter((name) => {
+          const status = state.servers[name]?.connectionStatus;
+          return status === "connected" || status === "connecting";
+        })
+      : state.activeServerNames
+  ).filter(
+    // Switching panes for a retried sign-in would close the picker it runs in.
+    (name) =>
+      state.servers[name]?.connectionStatus !== "connecting" ||
+      !pendingSignIn(name)?.restarted,
+  );
   const offlinePaneServers = Object.fromEntries(
     (paneServerNames ?? []).flatMap((name) => {
       const server = state.servers[name];

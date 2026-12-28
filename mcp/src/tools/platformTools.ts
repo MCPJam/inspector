@@ -206,6 +206,7 @@ import {
   exportReportOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
   deleteServerAccountOperation,
   PlatformApiClient,
   readServerResourceOperation,
@@ -309,6 +310,7 @@ import {
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import {
+  creditRefusalOf,
   describeOperationError,
   errorStructuredContent,
   MCP_RESULT_PROJECTIONS,
@@ -437,6 +439,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   // exist is refused, so the delete never moves runs onto another account.
   listServerAccountsOperation,
   getServerAccountOperation,
+  listHeldConnectorsOperation,
   deleteServerAccountOperation,
   callServerToolOperation,
   renderServerWidgetOperation,
@@ -752,6 +755,8 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
 
 /** Every SDK operation not exposed by the generic MCP catalog, with policy. */
 export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
+  settle_held_send:
+    "A project admin must check the chat before settling a send. Use the CLI, SDK or REST.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   show_servers: "Registered by the dedicated show_servers MCP Apps tool.",
@@ -1113,9 +1118,10 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
     }
     return response;
   } catch (error) {
+    const creditRefusal = creditRefusalOf(error, operation.name, input);
     return toolError(
-      describeOperationError(error),
-      errorStructuredContent(error)
+      describeOperationError(error, creditRefusal),
+      errorStructuredContent(error, creditRefusal)
     );
   }
 }

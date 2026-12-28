@@ -530,10 +530,48 @@ describe("mcp-oauth", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "OAuth authorization was canceled.",
+      error: "Sign-in was canceled. Connect again to finish signing in.",
     });
     expect(redirectSpy).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["opens", undefined],
+    ["fails to open", new Error("no browser")],
+  ])(
+    "reports a browser that %s, after naming the state it waits for",
+    async (_, launchError) => {
+      mockRunOAuthStateMachine.mockImplementationOnce(async (config: any) => {
+        config.updateState({ state: "issued" });
+        return config.onAuthorizationRequest({
+          authorizationUrl: "https://auth.example.com/authorize",
+        });
+      });
+      const { MCPOAuthProvider, initiateOAuth } = await import("../mcp-oauth");
+      const events: string[] = [];
+      vi.spyOn(
+        MCPOAuthProvider.prototype,
+        "redirectToAuthorization",
+      ).mockImplementation(async () => {
+        events.push("launch");
+        if (launchError) throw launchError;
+      });
+      await initiateOAuth(
+        { serverName: "example", serverUrl: "https://example.com/mcp" } as any,
+        {
+          onStart: () => events.push("start"),
+          onAuthorizationState: (state) => events.push(`state ${state}`),
+          onBrowserOpened: () => events.push("opened"),
+        },
+      );
+      expect(events).toEqual([
+        "start",
+        "state issued",
+        "launch",
+        ...(launchError ? [] : ["opened"]),
+      ]);
+    },
+  );
 
   it("does not restore a hosted pending marker when cancellation wins during session creation", async () => {
     vi.resetModules();
@@ -606,7 +644,7 @@ describe("mcp-oauth", () => {
 
     await expect(resultPromise).resolves.toMatchObject({
       success: false,
-      error: "OAuth authorization was canceled.",
+      error: "Sign-in was canceled. Connect again to finish signing in.",
     });
     expect(localStorage.getItem("mcp-hosted-oauth-pending")).toBeNull();
     expect(redirectSpy).not.toHaveBeenCalled();

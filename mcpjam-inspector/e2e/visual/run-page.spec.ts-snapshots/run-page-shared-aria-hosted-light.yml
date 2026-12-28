@@ -27,3 +27,4 @@
   - text: "\"city\": \"Oakland\""
   - button "Copy root.city"
   - text: "}"
+  - button "Expand JSON"

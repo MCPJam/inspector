@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetSignInsForTests } from "@/lib/oauth/sign-in-claims";
 import type {
   AuthChallengeSignal,
   ToolSecuritySchemeResolution,
@@ -144,6 +145,8 @@ async function presentCard(
   }
   return presentation.card;
 }
+
+afterEach(resetSignInsForTests);
 
 describe("auth challenge lifecycle", () => {
   let unregisterProfile: () => void = () => {};
@@ -527,6 +530,7 @@ describe("auth challenge lifecycle", () => {
         await connectAuthChallenge(card, server, { isTrusted: true });
         expect(initiateOAuthMock).toHaveBeenCalledWith(
           expect.objectContaining({ scopes: ["profile", "orders:read"] }),
+          expect.anything(),
         );
       } finally {
         unregister();

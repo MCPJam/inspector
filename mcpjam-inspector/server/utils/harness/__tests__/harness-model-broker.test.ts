@@ -90,6 +90,34 @@ describe("buildBrokerDummyAuth", () => {
 });
 
 describe("startHarnessModelBroker", () => {
+  it.each([
+    ["codex", "anthropic"],
+    ["claude-code", "openai"],
+  ] as const)("ignores a capture handle for %s on the wrong protocol", async (harnessId, protocol) => {
+    mockFetch(() => Response.json({
+      ok: true,
+      runId: "run",
+      expiresAt: 123,
+      protocol,
+      proxyBaseUrl: "https://proxy.test",
+      delivery: "e2b-network-transform",
+      claudeCaptureHandle: "handle",
+    }));
+    const bind = vi.fn(() => "proof");
+    const result = await startHarnessModelBroker({
+      box: { kind: "sandbox", sandboxRowId: "box" },
+      harnessId,
+      modelId: harnessId === "codex" ? "openai/gpt-5-mini" : "anthropic/claude-haiku-4.5",
+      runId: "run",
+      bearer: "fixture",
+      claudeCapture: { sessionId: "session", turnId: "turn" },
+      claudeEvidence: { bind, current: () => true, read: vi.fn(), finish: vi.fn(), forSave: vi.fn() },
+    });
+    expect(bind).toHaveBeenCalledOnce();
+    expect(result.ok).toBe(true);
+    expect(result).not.toHaveProperty("claudeCaptureHandle");
+  });
+
   it("POSTs the broker start payload and returns proxy info (never a lease)", async () => {
     let seenUrl = "";
     let seenBody: any = {};

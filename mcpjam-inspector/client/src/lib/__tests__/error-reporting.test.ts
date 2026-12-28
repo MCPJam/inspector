@@ -1,3 +1,8 @@
+import { checkProperty } from "@mcpjam/testing/property";
+import {
+  BROWSER_SENTRY_CATALOG,
+  rebuildSentryEvent,
+} from "../../../../shared/strict-sentry";
 import { useSessionRefreshStore } from "@/stores/session-refresh-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -374,6 +379,51 @@ describe("reportPossiblyOurFailure — server-attached normalization", () => {
 });
 
 describe("query correlation", () => {
+  it("keeps only first-party query and reporter names through repeated strict sends", async () => {
+    const result = await checkProperty(
+      (draw) => {
+        const query = draw.pick([
+          "users:getCurrentUser",
+          "chatSessions:getSession",
+          "serverCatalogQueries:searchCatalogServers",
+        ]);
+        const knownQuery = draw.pick([true, false]);
+        const knownSource = draw.pick([true, false]);
+        const source = "convex_query_subscription";
+        const suffix = "PRIVATE_" + draw.choice(10000);
+        const tags = {
+          source: knownSource ? source : source + suffix,
+          convex_function: knownQuery ? query : query + suffix,
+        };
+        draw.saw(knownQuery ? "known" : "unknown");
+        draw.saw(knownSource ? "reporter" : "other");
+        const event = {
+          tags,
+          exception: { values: [{ type: "Error", value: suffix }] },
+          fingerprint: [suffix],
+        };
+        const strict = rebuildSentryEvent(event, BROWSER_SENTRY_CATALOG);
+        expect(strict.tags).toEqual({
+          ...(knownQuery ? { convex_function: query } : {}),
+          ...(knownSource ? { source } : {}),
+        });
+        expect(strict.exception.values[0].value).toBe(
+          knownQuery ? query : knownSource ? source : "Error",
+        );
+        expect(strict.fingerprint).toEqual([
+          "{{ default }}",
+          "Error",
+          ...(knownQuery ? [query] : []),
+        ]);
+        expect(JSON.stringify(strict)).not.toContain(suffix);
+        expect(rebuildSentryEvent(strict, BROWSER_SENTRY_CATALOG)).toEqual(strict);
+      },
+      { runs: 100, seed: 2644, maxMs: 100 },
+    );
+    for (const key of ["known", "unknown", "reporter", "other"])
+      expect(result.saw[key]).toBeGreaterThan(0);
+  });
+
   it("enriches and sanitizes both sinks and suppresses repeat boundary reports", () => {
     captureException.mockReset();
     posthogCaptureException.mockReset();
@@ -396,6 +446,18 @@ describe("query correlation", () => {
       convex_function: "scenarios:listScenarios",
       convex_backend: "example.convex.cloud",
     });
+    const [reported, context] = captureException.mock.calls[0];
+    const strict = rebuildSentryEvent(
+      { ...context, exception: { values: [{ type: reported.name, value: reported.message }] } },
+      BROWSER_SENTRY_CATALOG,
+    );
+    expect(strict.tags).toEqual({
+      source: "convex_query_subscription",
+      convex_function: "scenarios:listScenarios",
+    });
+    expect(strict.exception.values[0].value).toBe("scenarios:listScenarios");
+    expect(strict.fingerprint).toEqual(["{{ default }}", "Error", "scenarios:listScenarios"]);
+    expect(JSON.stringify(strict)).not.toMatch(/SECRET|example.convex.cloud|c0ffee/);
     expect(captureException.mock.calls[0][0].message).not.toContain("SECRET");
     expect(JSON.stringify(captureException.mock.calls)).not.toContain("SECRET");
     expect(JSON.stringify(posthogCaptureException.mock.calls)).not.toContain(

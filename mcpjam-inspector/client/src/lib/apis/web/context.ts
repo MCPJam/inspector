@@ -127,29 +127,44 @@ export function resetTokenCache() {
 const SESSION_BEARER_RENEW_TIMEOUT_MS = 10_000;
 
 /**
+ * AuthKit's token for the signed-in person. Null for a guest, when nothing
+ * answers in time, or when the actor changed while it was asked.
+ */
+async function sessionTokenWithin(
+  timeoutMs: number,
+  options?: { forceRefresh: boolean },
+): Promise<string | null> {
+  const getAccessToken = apiContext.getAccessToken;
+  if (shouldPreferGuestBearer() || !getAccessToken) return null;
+  const revision = apiContextRevision;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const token = await Promise.race([
+      getAccessToken(options),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+    // A different actor now: never hand its predecessor a token.
+    return token && revision === apiContextRevision ? token : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * A signed-in actor's bearer was refused as expired: drop the cached one and
  * ask AuthKit for a freshly refreshed token. Null for guests (their own retry
  * lives in `authFetch`), on failure, or when nothing answers in time.
  */
 export async function renewSessionBearer(): Promise<string | null> {
-  if (shouldPreferGuestBearer()) return null;
-  const getAccessToken = apiContext.getAccessToken;
-  if (!getAccessToken) return null;
-  const revision = apiContextRevision;
+  if (shouldPreferGuestBearer() || !apiContext.getAccessToken) return null;
   resetTokenCache();
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const token = await Promise.race([
-      getAccessToken({ forceRefresh: true }),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(
-          () => resolve(null),
-          SESSION_BEARER_RENEW_TIMEOUT_MS,
-        );
-      }),
-    ]);
-    // A different actor now: never hand its predecessor a token.
-    if (!token || revision !== apiContextRevision) return null;
+    const token = await sessionTokenWithin(SESSION_BEARER_RENEW_TIMEOUT_MS, {
+      forceRefresh: true,
+    });
+    if (!token) return null;
     cachedBearerToken = {
       token,
       expiresAt: Date.now() + TOKEN_CACHE_TTL_MS,
@@ -158,9 +173,15 @@ export async function renewSessionBearer(): Promise<string | null> {
     return token;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+/**
+ * The signed-in person's bearer when AuthKit can give one soon, for a request
+ * that works without it. Null for a guest.
+ */
+export function currentSessionBearer(): Promise<string | null> {
+  return sessionTokenWithin(SESSION_BEARER_WAIT_MS);
 }
 
 function notifyApiContextChanged() {

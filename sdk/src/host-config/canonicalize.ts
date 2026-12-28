@@ -27,7 +27,7 @@ import {
 } from "../mcp-client-manager/auth-challenge.js";
 import { VERSION_NEGOTIATION_PREFERENCES } from "../mcp-client-manager/version-negotiation.js";
 import {
-  HARNESS_IDS,
+  RUNNABLE_HARNESS_IDS,
   HOST_CONFIG_SCHEMA_VERSION_V2,
   isHarness,
   OAUTH_AUTH_MODELS,
@@ -1072,6 +1072,16 @@ function canonicalizeMcpProfile(
     }
   }
 
+  // Per-client WebMCP switch. Like `sameOriginAppIframe`, an explicit `true`
+  // is kept: it is a measured fact, distinct from "not yet tested" (absent).
+  const webmcp: unknown = input.webmcp;
+  if (webmcp !== undefined) {
+    if (typeof webmcp !== "boolean") {
+      throw new Error("hostConfigV2: mcpProfile.webmcp must be a boolean");
+    }
+    out.webmcp = webmcp;
+  }
+
   // A legacy pin must be one of the versions accepted by initialize. Derive a
   // missing list because initialize needs one. Modern pins use server/discover
   // and are deliberately separate from the legacy initialize accept-list.
@@ -1584,6 +1594,15 @@ function canonicalizeMcpProfile(
       appsOut.pluginExtensions = canonicalizePluginExtensions(
         (input.apps as { pluginExtensions?: unknown }).pluginExtensions
       );
+    }
+    const appToolsIn: unknown = input.apps.appTools;
+    if (appToolsIn !== undefined) {
+      const appTools = canonicalBooleanCapabilityRecord(
+        "mcpProfile.apps.appTools",
+        appToolsIn,
+        ["mcpApps", "webmcp"]
+      );
+      if (Object.keys(appTools).length > 0) appsOut.appTools = appTools;
     }
     const blockModelOnlyCalls = readOptionalBoolean(
       input.apps,
@@ -2730,7 +2749,7 @@ export function canonicalizeHostConfigV2(
   // normalizer.
   if (input.harness !== undefined && !isHarness(input.harness)) {
     throw new Error(
-      `hostConfigV2: harness must be one of ${HARNESS_IDS.map(
+      `hostConfigV2: harness must be one of ${RUNNABLE_HARNESS_IDS.map(
         (h) => `"${h}"`
       ).join(", ")} when set`
     );
