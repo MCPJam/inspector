@@ -9,16 +9,31 @@ the code a TypeScript test does.
 
 PyPI's `mcpjam` 0.0.1 is a placeholder. Use a fresh checkout of
 [MCPJam/inspector](https://github.com/MCPJam/inspector) with Python 3.11+
-and Node.js 24+. Run these commands in Bash from the repository root.
+and Node.js 24+. From the repository root, create and activate a virtual
+environment using the commands for your platform.
+
+**macOS or Linux (Bash)**
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
+```
+
+**Windows (Git Bash)**
+
+```bash
+py -3 -m venv .venv
+source .venv/Scripts/activate
+```
+
+On all platforms, install the SDK and build the driver in the same shell.
+
+```bash
 python -m pip install -e ./python
 npm ci --legacy-peer-deps -w @mcpjam/sdk -w @mcpjam/evaluators
 npm run build:driver -w @mcpjam/sdk
-export MCPJAM_NODE_PATH="$(command -v node)"
-export MCPJAM_DRIVER_PATH="$PWD/sdk/driver-dist/driver.mjs"
+export MCPJAM_NODE_PATH="$(node -p 'process.execPath')"
+export MCPJAM_DRIVER_PATH="$(node -p 'require.resolve("./sdk/driver-dist/driver.mjs")')"
 ```
 
 In a new shell, activate the virtual environment and repeat both `export`
