@@ -727,8 +727,7 @@ export async function verifyLocalHarnessGrant(
   };
 }
 
-/** Revoke by grant id, by binding, or — with no argument — every grant on this
- *  machine (the "stop everything" affordance). */
+/** Revoke matching grants, or every grant on this machine without a selector. */
 export function revokeLocalHarnessGrants(selector?: {
   userId?: string;
   projectId?: string;
@@ -741,15 +740,16 @@ export function revokeLocalHarnessGrants(selector?: {
     if (!selector) {
       state.harnessGrants = [];
       state.kept = [];
-    } else if (selector.userId) {
-      state.harnessGrants = state.harnessGrants.filter(g => g.binding.userId !== selector.userId || (selector.projectId !== undefined && g.binding.projectId !== selector.projectId));
-      state.kept = state.kept.filter((grant) => keptField(grant, ["binding", "userId"]) !== selector.userId ||
-        (selector.projectId !== undefined && keptField(grant, ["binding", "projectId"]) !== selector.projectId));
-    } else if (selector.grantId) {
-      state.harnessGrants = state.harnessGrants.filter(
-        (g) => g.grantId !== selector.grantId,
-      );
-      state.kept = state.kept.filter((grant) => keptField(grant, ["grantId"]) !== selector.grantId);
+    } else if (selector.userId !== undefined || selector.grantId !== undefined) {
+      const keep = (grant: unknown) =>
+        (selector.userId !== undefined &&
+          keptField(grant, ["binding", "userId"]) !== selector.userId) ||
+        (selector.projectId !== undefined &&
+          keptField(grant, ["binding", "projectId"]) !== selector.projectId) ||
+        (selector.grantId !== undefined &&
+          keptField(grant, ["grantId"]) !== selector.grantId);
+      state.harnessGrants = state.harnessGrants.filter(keep);
+      state.kept = state.kept.filter(keep);
     } else if (selector.binding) {
       const hash = hashGrantBinding(selector.binding);
       state.harnessGrants = state.harnessGrants.filter(

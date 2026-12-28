@@ -23,18 +23,24 @@ import {
 } from "@/shared/ai-execution-refusal";
 import { z } from "zod";
 import {
+  creditRecoveryOfRefusal,
+  formatCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
+import {
   EXA_SEARCH_PATH,
   PLATFORM_EXA_SEARCH_PATH,
 } from "@/shared/mcpjam-agent-model";
 import type { FailureCapture, FailureFacts } from "../agent-failure-capture.js";
 import { reportRouteFailure } from "../route-error-report.js";
 import { getServiceCredential } from "../../services/service-credential.js";
+import { authHeaderNow, type AuthHeaderSource } from "../run-bearer.js";
 
 export const WEB_SEARCH_TOOL_NAME = "web_search";
 
 export interface ExaWebSearchToolOptions {
   /** Bearer authorization header forwarded to Convex (already in scope). */
-  authHeader: string;
+  authHeader: AuthHeaderSource;
   /** Current project — required by Convex for billing authorization. */
   projectId: string;
   /** Optional chat session, used by Convex for idempotency namespacing. */
@@ -149,6 +155,64 @@ async function readPolicyRefusal(
       code,
       ...(remediation ? { remediation } : {}),
     };
+  } catch {
+    return undefined;
+  }
+}
+
+function refusedSearchMessage(recovery: CreditRecovery): string {
+  return `MCPJam refused this web search. ${formatCreditRecovery(recovery)}`;
+}
+
+/**
+ * What the model reads when a search is refused for credits (HTTP 402).
+ *
+ * The refusal's structured `recovery` gives the one action for THIS account —
+ * upgrade on Free, buy credits on paid — with its exact link; rendering it keeps
+ * the message right for both. A 402 can also be a hold, a spend budget or a
+ * locked wallet, so the step is not led by "Out of MCPJam credits". A locked
+ * wallet without one is a support hold
+ * that no purchase lifts, so it names support. Otherwise (an older backend), a
+ * plan-neutral line, because a Free account cannot buy credits and must never
+ * be told to.
+ */
+async function readCreditRefusalMessage(res: Response): Promise<string> {
+  const planNeutral =
+    "Out of MCPJam credits for web search. Add credits or upgrade your plan in MCPJam to keep using it.";
+  let body: unknown;
+  try {
+    body = await res.clone().json();
+  } catch {
+    // Not JSON (a proxy error page, say): the plan-neutral line is safe for
+    // any plan.
+    return planNeutral;
+  }
+  const recovery = creditRecoveryOfRefusal(body);
+  if (recovery) {
+    return refusedSearchMessage(recovery);
+  }
+  if (
+    body &&
+    typeof body === "object" &&
+    (body as { code?: unknown }).code === "WALLET_LOCKED"
+  ) {
+    return "Web search is unavailable because this organization's MCPJam wallet is locked. Contact MCPJam support to resolve it.";
+  }
+  return planNeutral;
+}
+
+/**
+ * What the model reads when admission refuses a search with HTTP 429 and a
+ * structured `recovery`: a Free or paid wallet, a spend budget, a hold, or a
+ * locked wallet, each with its own step. `undefined` for any other 429, which
+ * keeps the generic failure.
+ */
+async function readSpendRefusalMessage(
+  res: Response,
+): Promise<string | undefined> {
+  try {
+    const recovery = creditRecoveryOfRefusal(await res.clone().json());
+    return recovery ? refusedSearchMessage(recovery) : undefined;
   } catch {
     return undefined;
   }
@@ -307,7 +371,7 @@ export function buildExaWebSearchTool(
           const res = await fetch(`${convexUrl}${searchPath}`, {
             method: "POST",
             headers: {
-              Authorization: opts.authHeader,
+              Authorization: authHeaderNow(opts.authHeader),
               "Content-Type": "application/json",
               ...(serviceToken
                 ? { "x-inspector-service-token": serviceToken }
@@ -351,13 +415,16 @@ export function buildExaWebSearchTool(
             );
           }
           if (res.status === 402) {
-            return {
-              error: "Out of MCPJam credits. Top up to use web search.",
-            };
+            return { error: await readCreditRefusalMessage(res) };
           }
           if (!res.ok) {
             const refusal = await readPolicyRefusal(res);
             if (refusal) return refusal;
+            const spendRefusal =
+              res.status === 429
+                ? await readSpendRefusalMessage(res)
+                : undefined;
+            if (spendRefusal) return { error: spendRefusal };
             return { error: `Web search failed (${res.status}).` };
           }
           // A claimed search must come back CONFIRMED platform-paid.

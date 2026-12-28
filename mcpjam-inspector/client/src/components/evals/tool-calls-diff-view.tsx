@@ -1,8 +1,12 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
+import { ExpandableJsonBlock } from "@/components/ui/json-editor/json-fullscreen-button";
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { evaluateToolCalls } from "@/shared/eval-matching";
+import type { RefusedToolCall } from "@/shared/eval-tool-call-projection";
 import type { TraceViewerEvalToolCall } from "./trace-viewer";
+import { RefusedToolCalls } from "./refused-tool-calls";
 
 /**
  * Expected-vs-actual tool-call diff, rendered as a single status-led ledger.
@@ -22,12 +26,15 @@ export function ToolCallsDiffView({
   isNegativeTest = false,
   isLoading = false,
   headerTrailing,
+  refused = [],
 }: {
   expected: TraceViewerEvalToolCall[];
   actual: TraceViewerEvalToolCall[];
   isNegativeTest?: boolean;
   isLoading?: boolean;
   headerTrailing?: ReactNode;
+  /** Calls refused before dispatch: listed after the diff, never compared. */
+  refused?: readonly RefusedToolCall[];
 }) {
   const result = useMemo(
     () => evaluateToolCalls(expected, actual, { isNegativeTest }),
@@ -69,6 +76,7 @@ export function ToolCallsDiffView({
             <DiffRow key={`pair-${idx}`} row={row} index={idx} />
           ))
         )}
+        <RefusedToolCalls calls={refused} />
       </div>
     </div>
   );
@@ -405,9 +413,11 @@ function ValueRender({ value }: { value: unknown }) {
     serialized = `${serialized.slice(0, 2000)}\n… (${serialized.length - 2000} more chars)`;
   }
   return (
-    <pre className="mt-1 whitespace-pre-wrap break-all text-foreground/90">
-      {serialized}
-    </pre>
+    <ExpandableJsonBlock value={value}>
+      <pre className="mt-1 whitespace-pre-wrap break-all text-foreground/90">
+        <JsonText text={serialized} />
+      </pre>
+    </ExpandableJsonBlock>
   );
 }
 

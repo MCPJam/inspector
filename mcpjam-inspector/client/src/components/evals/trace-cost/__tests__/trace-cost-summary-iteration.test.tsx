@@ -119,8 +119,8 @@ describe("TraceCostSummary for an eval iteration", () => {
     );
     const summary = screen.getByTestId("trace-cost-summary");
     expect(summary).toHaveTextContent("≈$1.50");
-    expect(summary).toHaveTextContent("Estimated at your rates");
-    expect(summary).toHaveTextContent("4 of 4 calls priced");
+    expect(summary).toHaveTextContent("Estimated from your prices");
+    expect(summary).not.toHaveTextContent("calls priced");
     expect(query.useQuery).not.toHaveBeenCalled();
   });
 

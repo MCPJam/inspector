@@ -218,6 +218,9 @@ export async function resolveTurnRuntime(
     accessVersion: args.accessVersion,
     serverIds: args.serverIds,
     modelWorkload: modelWorkloadFor(args),
+    ...(args.sourceType === "direct" && args.harness
+      ? { harness: args.harness }
+      : {}),
     // The WHOLE selection: it decides the source, and the resolver forwards
     // only an `org` one to `/stream/org/resolve`.
     ...(args.modelSelection ? { modelSelection: args.modelSelection } : {}),
@@ -301,6 +304,7 @@ export async function resolveTurnRuntime(
       // Bridge the AI-SDK `LanguageModel` union to the engine's narrower
       // `createLlmModel` return — the same cast the local handlers use.
       llmModel: llmModel as unknown as DirectRuntime["llmModel"],
+      toolNameProvider: orgRuntime.provider.providerKey,
       modelId,
       ...(providerOptions ? { providerOptions } : {}),
       // NOTE: intentionally NO `provider`. `runLocalOrgChatTurnHeadless` never

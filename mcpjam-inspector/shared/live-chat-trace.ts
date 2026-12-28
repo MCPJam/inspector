@@ -1,6 +1,7 @@
 import type { ModelMessage } from "ai";
 import type { EvalTraceBlobV1, EvalTraceSpan } from "./eval-trace";
 import type { ResolvedModelRequestPayload } from "./model-request-payload";
+import type { EventAtTurn } from "./event-at-turn";
 
 export type LiveChatTraceUsage = {
   inputTokens?: number;
@@ -10,6 +11,7 @@ export type LiveChatTraceUsage = {
   reasoningTokens?: number;
   /** Input tokens read from the provider's prompt cache, already counted in `inputTokens`. */
   cachedInputTokens?: number;
+  cacheCreationInputTokens?: number;
 };
 
 function finiteNumber(value: unknown): number | undefined {
@@ -57,6 +59,10 @@ export function liveChatTraceUsageFromAiSdk(
     finiteNumber(record.cachedInputTokens);
   if (cachedInputTokens !== undefined)
     next.cachedInputTokens = cachedInputTokens;
+  const cacheCreationInputTokens = finiteNumber(inputDetails?.cacheWriteTokens) ??
+    finiteNumber(record.cacheCreationInputTokens);
+  if (cacheCreationInputTokens !== undefined)
+    next.cacheCreationInputTokens = cacheCreationInputTokens;
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
@@ -101,6 +107,35 @@ export type LiveChatTraceRequestPayloadEntry = {
   payload: ResolvedModelRequestPayload;
 };
 
+/** A turn an MCP event started: the event, and when the turn itself started. */
+export type LiveChatTraceTurnEvent = {
+  promptIndex: number;
+  turnStartedAtMs?: number;
+  event: EventAtTurn;
+};
+
+/** `turnEvents` for an envelope: each turn that carries an event, in prompt order. */
+export function liveChatTraceTurnEvents(
+  turns: ReadonlyArray<
+    | { promptIndex: number; startedAtMs?: number; event?: EventAtTurn }
+    | undefined
+  >,
+): LiveChatTraceTurnEvent[] {
+  const turnEvents: LiveChatTraceTurnEvent[] = [];
+  for (const turn of turns) {
+    if (!turn?.event) continue;
+    turnEvents.push({
+      promptIndex: turn.promptIndex,
+      ...(typeof turn.startedAtMs === "number" &&
+      Number.isFinite(turn.startedAtMs)
+        ? { turnStartedAtMs: turn.startedAtMs }
+        : {}),
+      event: turn.event,
+    });
+  }
+  return turnEvents.sort((left, right) => left.promptIndex - right.promptIndex);
+}
+
 export type LiveChatTraceEnvelope = EvalTraceBlobV1 & {
   /** Messages combine turns whose original segment boundaries can differ. */
   projectedMessages?: true;
@@ -108,6 +143,8 @@ export type LiveChatTraceEnvelope = EvalTraceBlobV1 & {
   actualToolCalls?: LiveChatTraceToolCall[];
   events?: LiveChatTraceEvent[];
   turns?: LiveChatTraceTurnSummary[];
+  /** The turns an MCP event started; absent when none did. */
+  turnEvents?: LiveChatTraceTurnEvent[];
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /**
    * Wall-clock bounds for the merged timeline (first turn_start through last span offset).
@@ -125,6 +162,8 @@ export type LiveChatTraceEvent =
       startedAtMs: number;
       engine?: "emulated" | "harness";
       harness?: string;
+      /** The MCP event that started this turn, as its trace records it. */
+      event?: EventAtTurn;
     }
   | {
       type: "text_delta";
@@ -188,6 +227,19 @@ export type LiveChatTraceEvent =
       captured?: boolean;
     }
   | {
+      type: "context_compaction";
+      turnId: string;
+      promptIndex: number;
+      stepIndex: number;
+      loop: "hosted" | "in-process" | "sdk";
+      trigger: "refusal" | "usage";
+      model: string;
+      messagesCovered: number;
+      inputTokensBefore?: number;
+      summaryTokens?: number;
+      outcome: "success" | "failure";
+    }
+  | {
       // Transient idle-heartbeat. Emitted only while the stream has been
       // quiet, so LB/proxy idle timers don't sever the SSE connection during
       // long upstream provider waits. Consumers MUST ignore this event:
@@ -213,6 +265,9 @@ export function mergeLiveChatTraceUsage(
     (base?.reasoningTokens ?? 0) + (delta?.reasoningTokens ?? 0);
   const cachedInputTokens =
     (base?.cachedInputTokens ?? 0) + (delta?.cachedInputTokens ?? 0);
+  if (base?.cacheCreationInputTokens !== undefined || delta?.cacheCreationInputTokens !== undefined) {
+    next.cacheCreationInputTokens = (base?.cacheCreationInputTokens ?? 0) + (delta?.cacheCreationInputTokens ?? 0);
+  }
 
   if (inputTokens > 0) {
     next.inputTokens = inputTokens;

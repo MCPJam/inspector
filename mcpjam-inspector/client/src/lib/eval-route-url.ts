@@ -42,7 +42,8 @@ export function parseEvalRouteFromUrl(
   const params = new URLSearchParams(
     search.startsWith("?") ? search : search ? `?${search}` : "",
   );
-  const segments = normalizedPathname.replace(/^\/+/, "").split("/");
+  // The router also accepts a slash at the end, so it is not a part here.
+  const segments = normalizedPathname.replace(/^\/+|\/$/g, "").split("/");
   const prefixSegments = prefix.replace(/^\/+/, "").split("/");
   if (prefixSegments.some((segment, index) => segments[index] !== segment)) {
     return null;
@@ -131,6 +132,7 @@ export function parseEvalRouteFromUrl(
       iteration: params.get("iteration") || undefined,
       testCaseId: params.get("case") || undefined,
       ...(insightsFocus ? { insightsFocus: true } : {}),
+      ...(params.get("view") === "review" ? { view: "review" as const } : {}),
       ...(params.get("compareTo")
         ? { compareToRunId: params.get("compareTo") || undefined }
         : {}),

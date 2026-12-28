@@ -1,98 +1,155 @@
 ---
-title: "Migrating to SDK 9.0"
-description: "What changed in @mcpjam/sdk 9.0, and how to upgrade from 8.x."
+title: "Migrating to SDK 9"
+description: "Upgrade @mcpjam/sdk from 8.x to 9: Node.js 22, AI SDK 7, and a new way to read tool images. About 10 minutes."
 icon: "arrow-up-right"
 ---
 
-SDK 9.0 moves to **AI SDK 7** (`ai@7`) and raises the minimum Node.js version to **22**. Most upgrades are a dependency bump and a one-line image-reading change; the rest of the SDK API is unchanged.
+SDK 9 moves to AI SDK 7 (`ai@7`) and requires Node.js 22 or later. For most projects the upgrade is a dependency update plus one change where code reads images from tool results. The rest of the SDK API is unchanged.
 
-## Breaking changes
+This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/migrating-to-v10).
 
-### Node.js 22 or later required
+## Before you start
 
-`@mcpjam/sdk` now requires Node.js 22 or later. Node.js 18 and 20 are no longer supported.
+- Check which of these your project does. Each one adds a step below:
+  - Imports from `ai` or any `@ai-sdk/*` package directly.
+  - Reads image parts from a `PromptResult` or a message array.
+  - Uses `@mcpjam/chat-ui`.
 
-```bash
-node --version  # must be >= 22.0.0
-```
+  ```bash
+  grep -rn "from \"ai\"\|from \"@ai-sdk/\|\"media\"\|\"image-data\"\|@mcpjam/chat-ui" --include=*.ts --include=*.tsx .
+  ```
 
-### AI SDK 7 (`ai@7`)
+<span id="breaking-changes" />
 
-The SDK now depends on `ai@7` and the v7 line of every model provider package. If your project imports from `ai` or any `@ai-sdk/*` package directly, upgrade those to their v7 releases as well.
+## What changes
 
-```bash
-npm install ai@^7 @ai-sdk/anthropic@^2 @ai-sdk/openai@^2
-# (adjust for whichever providers you use)
-```
+| Area | SDK 8 | SDK 9 |
+| --- | --- | --- |
+| Node.js | 20 or later | 22 or later |
+| AI SDK | `ai@6` | `ai@7`, with `@ai-sdk/anthropic` 4.x and `@ai-sdk/openai` 4.x |
+| Tool image parts | `{ type: "media", … }` | `{ type: "file", mediaType, data }`, read with `readModelOutputImage()` |
+| `@mcpjam/chat-ui` | 0.4 | 0.5, with `ai@7` and `@ai-sdk/react` 4 |
 
-### MCP tool image parts changed shape
+<span id="upgrade-checklist" />
 
-Model-visible MCP tool images are now emitted as AI SDK 7 `file` parts:
+## Upgrade
 
-```typescript
-// SDK 9.0 shape (AI SDK 7)
-{ type: "file", mediaType: "image/png", data: { type: "data", data: "<base64>" } }
+<Steps titleSize="h3">
+  <Step title="Check your Node.js version" id="check-node">
+    <span id="nodejs-22-or-later-required" />
 
-// SDK 8.x shape (AI SDK 6); rejected by AI SDK 7
-{ type: "media", ... }
-```
-
-If you read image parts from a `PromptResult` or a raw message array, replace direct property access with the new `readModelOutputImage` helper, which accepts all three historical shapes (`file`, `media`, and `image-data`):
-
-```typescript
-import { readModelOutputImage } from "@mcpjam/sdk";
-
-for (const part of result.messages.flatMap((m) => m.content ?? [])) {
-  const img = readModelOutputImage(part);
-  if (img) {
-    // img.mediaType, e.g. "image/png"
-    // img.data, base64 string
-  }
-}
-```
-
-`readModelOutputImage` returns `null` for any part that is not an image, so it is safe to call on every part in a loop.
-
-### `@mcpjam/chat-ui` peer dependency
-
-If you use `@mcpjam/chat-ui`, update its peer dependencies:
-
-```bash
-npm install ai@^7 @ai-sdk/react@^4
-```
-
-## What did not change
-
-- The `HostRunner`, `HostRuntime`, `Host`, `MCPClientManager`, `EvalTest`, `EvalSuite`, and all conformance suite APIs are unchanged.
-- Model string format (`provider/model-id`) is unchanged.
-- Reporting, result upload, and CI integration are unchanged.
-- The `@mcpjam/vitest` and `@mcpjam/widget-react` packages updated their `@mcpjam/sdk` peer to `^9.0.0` with no other changes.
-
-## Upgrade checklist
-
-<Steps>
-  <Step title="Check your Node.js version">
     ```bash
-    node --version  # must be >= 22.0.0
+    node --version
     ```
+
+    If it prints a version below 22, install Node.js 22 or later first. SDK 9 doesn't support Node.js 20 or earlier.
+
+    <Check>
+      `node --version` prints `v22` or later.
+    </Check>
   </Step>
-  <Step title="Bump the SDK">
+  <Step title="Update the SDK" id="update-the-sdk">
     ```bash
     npm install @mcpjam/sdk@^9
     ```
+
+    <Check>
+      `npm ls @mcpjam/sdk` prints `@mcpjam/sdk@9.x`.
+    </Check>
   </Step>
-  <Step title="Upgrade AI SDK peer dependencies">
+  <Step title="Update AI SDK packages you import directly" id="update-ai-sdk">
+    <span id="ai-sdk-7-ai7" />
+
+    Skip this step if your code doesn't import from `ai` or `@ai-sdk/*`. Otherwise, update them to the releases built for AI SDK 7. For example:
+
     ```bash
-    npm install ai@^7
-    # Add any @ai-sdk/* packages your project uses at their v7 releases
+    npm install ai@^7 @ai-sdk/anthropic@^4 @ai-sdk/openai@^4
     ```
+
+    Add any other `@ai-sdk/*` provider your project uses at its AI SDK 7 release.
+
+    <Check>
+      `npm ls ai --depth=0` prints `ai@7.x`. Nested copies of `ai@6` go away when you update the companion packages below.
+    </Check>
   </Step>
-  <Step title="Replace image-part reads with readModelOutputImage">
-    Search your codebase for direct reads of `.type === "media"` or `.type === "image-data"` on message parts and replace them with `readModelOutputImage(part)`.
+  <Step title="Read tool images with readModelOutputImage" id="read-tool-images">
+    <span id="mcp-tool-image-parts-changed-shape" />
+
+    Skip this step if your code doesn't read image parts. Tool images now arrive as AI SDK 7 `file` parts:
+
+    ```typescript
+    // SDK 9 (AI SDK 7)
+    { type: "file", mediaType: "image/png", data: { type: "data", data: "<base64>" } }
+
+    // SDK 8 (AI SDK 6); AI SDK 7 rejects this shape
+    { type: "media", ... }
+    ```
+
+    Replace code that checks `part.type === "media"` or `part.type === "image-data"` with `readModelOutputImage()`. Images sit inside tool results, so read them from `result.getToolMessages()`. The helper reads these shapes, plus `file-data`, and returns `undefined` for parts that aren't images:
+
+    ```typescript
+    import { readModelOutputImage } from "@mcpjam/sdk";
+
+    for (const message of result.getToolMessages()) {
+      for (const item of message.content) {
+        if (item.type !== "tool-result" || item.output.type !== "content") continue;
+        for (const part of item.output.value) {
+          const img = readModelOutputImage(part);
+          if (img) {
+            console.log(img.mediaType, img.data.length); // for example, "image/png" and a length above 0
+          }
+        }
+      }
+    }
+    ```
+
+    <Check>
+      Run a prompt that calls a tool returning an image: the loop logs the expected media type, and `img.data` is not empty.
+    </Check>
   </Step>
-  <Step title="Update @mcpjam/chat-ui if used">
+  <Step title="Update @mcpjam/vitest and @mcpjam/widget-react" id="update-companions">
+    Skip this step if you use neither. Older releases depend on SDK 8, so npm would keep a second copy of the SDK. Update them to the releases that depend on SDK 9:
+
+    ```bash
+    npm install -D --save-exact @mcpjam/vitest@0.2.2
+    npm install --save-exact @mcpjam/widget-react@0.1.14
+    ```
+
+    <Check>
+      `npm ls @mcpjam/sdk` shows only `9.x`.
+    </Check>
+  </Step>
+  <Step title="Update @mcpjam/chat-ui" id="update-chat-ui">
+    <span id="mcpjamchat-ui-peer-dependency" />
+
+    Skip this step if you don't use `@mcpjam/chat-ui`.
+
     ```bash
     npm install @mcpjam/chat-ui@^0.5 ai@^7 @ai-sdk/react@^4
     ```
+
+    <Check>
+      `npm ls @mcpjam/chat-ui` prints `@mcpjam/chat-ui@0.5.x`.
+    </Check>
+  </Step>
+  <Step title="Run your suite" id="run-your-suite">
+    Run your tests as you did on SDK 8.
+
+    <Check>
+      The suite completes. If a case changed verdict compared with SDK 8, check whether it depends on a tool image, and confirm the image reached the model.
+    </Check>
   </Step>
 </Steps>
+
+<span id="what-did-not-change" />
+
+## Unchanged
+
+<Note>
+  If you run the Claude readiness check, `claude.tools.title-present` now reads `annotations.title`. A top-level `title` on a tool no longer passes.
+</Note>
+
+
+- `HostRunner`, `HostRuntime`, `Host`, `MCPClientManager`, `EvalTest`, `EvalSuite` and the conformance suites.
+- The model string format (`provider/model-id`).
+- Reporting, result upload and CI.

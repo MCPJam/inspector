@@ -25,6 +25,34 @@ test("drops the provider-adapter compatibility notice", () => {
   );
 });
 
+test("drops the unknown-model notice in either field the provider fills", () => {
+  assert.equal(
+    isUnactionableAiSdkWarning({
+      type: "compatibility",
+      feature: "maxOutputTokens",
+      details:
+        'The model "anthropic/claude-haiku-4.5" is unknown. The max output tokens have been limited to 128000. Set maxOutputTokens explicitly to override this limit.',
+    }),
+    true
+  );
+});
+
+test("drops a model ignoring the default client's temperature, never the file's", () => {
+  const ignored = {
+    type: "unsupported",
+    feature: "temperature",
+    details: "temperature is not supported by anthropic/claude-haiku-4.5 and will be ignored",
+  };
+  assert.equal(
+    isUnactionableAiSdkWarning(ignored, { fileSetsTemperature: false }),
+    true
+  );
+  assert.equal(
+    isUnactionableAiSdkWarning(ignored, { fileSetsTemperature: true }),
+    false
+  );
+});
+
 test("keeps warnings about the user's own settings", () => {
   assert.equal(
     isUnactionableAiSdkWarning({

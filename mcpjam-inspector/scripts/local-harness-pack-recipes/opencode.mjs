@@ -22,7 +22,9 @@
 // its only executable is a placeholder that its install script replaces with
 // the platform build, and the pack carries that build directly.
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -40,6 +42,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const VENDOR_DIR_NAME = "opencode-vendor";
 const VENDOR_DIR = join(here, VENDOR_DIR_NAME);
 const INSTALL_FILES = ["package.json", "pnpm-lock.yaml"];
+const pluginKitDir = "mcpjam-plugin-config";
+const pluginConfigSources = ["package.json", "package-lock.json"].map(
+  (name) => `mcpjam-inspector/server/utils/harness/opencode-bootstrap/config-dependencies/${name}`,
+);
 
 /**
  * Repo-relative sources whose bytes shape this pack: the vendor graph's
@@ -49,6 +55,7 @@ const INSTALL_FILES = ["package.json", "pnpm-lock.yaml"];
 export const recipeSources = [
   ...INSTALL_FILES.map((name) => `mcpjam-inspector/scripts/local-harness-pack-recipes/${VENDOR_DIR_NAME}/${name}`),
   "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor-checksums.json",
+  ...pluginConfigSources,
 ];
 
 /** None: the vendor graph comes from the frozen lockfile above. */
@@ -118,7 +125,19 @@ export async function stageRecipe(packRoot, installDependencies) {
   }
   await installDependencies();
   for (const name of [...INSTALL_FILES, ".npmrc"]) rmSync(join(packRoot, name), { force: true });
-  return {};
+  const pluginRoot = join(packRoot, pluginKitDir);
+  mkdirSync(pluginRoot);
+  for (const source of pluginConfigSources) {
+    copyFileSync(join(here, "../../..", source), join(pluginRoot, source.split("/").at(-1)));
+  }
+  execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--bin-links=false"], {
+    cwd: pluginRoot,
+    shell: process.platform === "win32",
+    stdio: "inherit",
+    timeout: 120_000,
+    env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.includes("SIGNING_KEY"))),
+  });
+  return { additionalInventoryRoots: [pluginKitDir] };
 }
 
 /** Check one platform package, every file, against its recorded checksums. */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { rebuildSentryEvent } from "@mcpjam/sdk/internal/telemetry";
 import { stepFailureFindingKey } from "@mcpjam/sdk/browser";
 import {
   BROWSER_IGNORE_ERRORS,
@@ -631,6 +632,14 @@ describe("build surfaces", () => {
     expect(isSentryBuildSurface("")).toBe(false);
   });
 
+  it("distinguishes the Docker Hub build from a local checkout", () => {
+    expect(resolveClientBuildSurface("docker")).toBe("docker");
+    expect(isSentryBuildSurface("docker")).toBe(true);
+    for (const dist of SENTRY_BUILD_SURFACES) {
+      expect(rebuildSentryEvent({ dist: "untrusted" }, { dist }).dist).toBe(dist);
+    }
+  });
+
   it("accepts every surface that builds dist/client", () => {
     for (const surface of CLIENT_BUILD_SURFACES) {
       expect(resolveClientBuildSurface(surface)).toBe(surface);
@@ -1046,6 +1055,19 @@ describe("credentials (shared/credential-urls.ts) on every Sentry hook", () => {
     ).toBe("POST /api/web/bench/results/:secret");
     expect(sentryTransactionTemplate("GET /api/web/projects")).toBe(
       "GET /api/web/projects",
+    );
+  });
+
+  it("a web connector's request on the server", () => {
+    const out = scrubSentryCredentials({
+      transaction: `POST /mcp/${SECRET}`,
+      request: { url: `https://tunnel.example.com/mcp/${SECRET}` },
+      breadcrumbs: [{ message: "GET /api/mcp/servers 200" }],
+    });
+    expect(JSON.stringify(out)).not.toContain(SECRET);
+    expect(out?.breadcrumbs[0]?.message).toBe("GET /api/mcp/servers 200");
+    expect(sentryTransactionTemplate(`POST /mcp/${SECRET}`)).toBe(
+      "POST /mcp/:connectorId",
     );
   });
 });

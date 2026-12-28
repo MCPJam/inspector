@@ -24,6 +24,7 @@ import type { Context } from "hono";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { v1Error } from "./envelope.js";
+import { forwardRateLimitHeaders } from "../../lib/rate-limit-contract.js";
 
 const evalIngest = new Hono();
 
@@ -128,6 +129,7 @@ async function proxyIngest(c: Context, suffix: string): Promise<Response> {
       signal: controller.signal,
     });
     const body = (await response.json().catch(() => null)) as unknown;
+    forwardRateLimitHeaders(c, response.headers);
     return c.json(body ?? {}, response.status as never);
   } catch (error) {
     if (isAbortError(error)) {
@@ -217,9 +219,7 @@ async function proxyArtifact(c: Context): Promise<Response> {
       signal: controller.signal,
     });
     const body = (await response.json().catch(() => null)) as unknown;
-    // The SDK reporter waits this long before retrying a 429.
-    const retryAfter = response.headers.get("retry-after");
-    if (retryAfter) c.header("Retry-After", retryAfter);
+    forwardRateLimitHeaders(c, response.headers);
     return c.json(body ?? {}, response.status as never);
   } catch (error) {
     if (isAbortError(error)) {

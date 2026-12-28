@@ -38,10 +38,16 @@ import { ShieldCheck } from "lucide-react";
 import { Switch } from "@mcpjam/design-system/switch";
 import { cn } from "@/lib/utils";
 import { McpjamAgentComposer } from "@/components/mcpjam-agent/McpjamAgentComposer";
+import { ErrorCard } from "@/components/ui/error-card";
 import { Thread } from "@/components/chat-v2/thread";
 import { MarkdownLinkBaseProvider } from "@/components/chat-v2/thread/memomized-markdown";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
 import { LoadingIndicatorContent } from "@/components/chat-v2/shared/loading-indicator-content";
+import { formatErrorMessage } from "@/components/chat-v2/shared/chat-helpers";
+import {
+  describeAgentConnectionError,
+  isAgentConnectionError,
+} from "@/lib/mcpjam-agent/connection-error";
 import { UserMessageBubble } from "@/components/chat-v2/thread/user-message-bubble";
 import {
   ScenarioHostStyleProvider,
@@ -50,13 +56,22 @@ import {
 import { getScenarioShellStyle } from "@/lib/scenario-client-style";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useMcpjamAgentSession } from "@/hooks/use-mcpjam-agent-session";
-import { rejectedInputTurn } from "@/lib/mcpjam-agent/rejected-input";
+import {
+  conversationTooLarge,
+  rejectedInputTurn,
+  lastTurnRanTools,
+} from "@/lib/mcpjam-agent/rejected-input";
 import {
   appendRecentMcpjamAgentSession,
   loadRecentMcpjamAgentSessions,
 } from "@/components/mcpjam-agent/recent-sessions";
-import { pendingAgentPromptKey } from "@/lib/mcpjam-agent/pending-prompt";
 import {
+  keepDraftForNewChat,
+  pendingAgentPromptKey,
+  takeKeptDraft,
+} from "@/lib/mcpjam-agent/pending-prompt";
+import {
+  CONVERSATION_TOO_LARGE_MESSAGE,
   describeAgentRefusalMessage,
   describeMCPJamLimitMessage,
 } from "@/lib/mcpjam-limit";
@@ -78,6 +93,8 @@ export interface McpjamAgentThreadProps {
    */
   variant?: "card" | "full" | "sidebar";
   className?: string;
+  /** Opens an empty chat: the way out when this one is too large to send. */
+  onNewChat: () => void;
 }
 
 export function McpjamAgentThread({
@@ -87,6 +104,7 @@ export function McpjamAgentThread({
   surface,
   variant = "card",
   className,
+  onNewChat,
 }: McpjamAgentThreadProps) {
   const session = useMcpjamAgentSession({
     chatSessionId: sessionId,
@@ -107,6 +125,10 @@ export function McpjamAgentThread({
   const contextLoading = Boolean(evalScope && !isEvalContextReady(evalScope));
   const scopeMissing = sessionId.startsWith("eval-") && !evalScope;
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    const kept = takeKeptDraft();
+    if (kept) setDraft(kept);
+  }, []);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Peek at the hero-stashed pending prompt at mount so we can render an
@@ -140,6 +162,14 @@ export function McpjamAgentThread({
 
   const isStreaming =
     session.status === "submitted" || session.status === "streaming";
+  const tooLarge = conversationTooLarge(
+    session.messages,
+    session.error?.message,
+  );
+  const connectionFailed = !tooLarge && isAgentConnectionError(session.error);
+  // Resending would replay tools that already acted, so only a turn with no
+  // tool results gets Try again.
+  const canRetry = connectionFailed && !lastTurnRanTools(session.messages);
 
   // Both the backend route and the persistence path require a resolved
   // model + projectId. On cold load either can be undefined for a few
@@ -152,6 +182,9 @@ export function McpjamAgentThread({
     (text: string) => {
       const trimmed = text.trim();
       if (!trimmed) return;
+      // Nothing sent from this chat can get through. The composer keeps its
+      // text; other senders (widgets, Continue) must not replace it.
+      if (tooLarge) return;
       if (!canAccept) return;
       if (!isReady) {
         useEvalPromptQueue.getState().enqueue(sessionId, trimmed);
@@ -169,9 +202,10 @@ export function McpjamAgentThread({
         id: sessionId,
         title: existing?.title ?? title,
         ts: Date.now(),
+        ...(projectId ? { projectId } : {}),
       });
     },
-    [canAccept, isReady, session, sessionId, evalScope],
+    [canAccept, isReady, session, sessionId, evalScope, tooLarge, projectId],
   );
 
   useEffect(() => {
@@ -264,8 +298,10 @@ export function McpjamAgentThread({
   const contentColumnClassName = isSidebar
     ? "min-w-0 w-full px-4 pt-6 pb-8 space-y-6"
     : "min-w-0 w-full max-w-4xl mx-auto px-4 pt-6 pb-8 space-y-6";
+  // The composer applies these to its bordered box, so the sidebar gets a
+  // margin (matching the empty chat's composer), not a full-width box.
   const composerColumnClassName = isSidebar
-    ? "w-full mb-4 px-3"
+    ? "mx-4 mb-4 w-auto px-3"
     : "mx-auto w-full max-w-4xl mb-6 px-4";
   const themeMode = usePreferencesStore((state) => state.themeMode);
   const shellStyle = getScenarioShellStyle("mcpjam", themeMode);
@@ -480,7 +516,7 @@ export function McpjamAgentThread({
                 <div className="flex gap-2">
                   <Button
                     size="sm"
-                    disabled={!isReady || isStreaming}
+                    disabled={!isReady || isStreaming || tooLarge}
                     onClick={() =>
                       handleSubmit(
                         "Continue preparing the test from my previous description and expected outcome. Use the current case context.",
@@ -515,10 +551,18 @@ export function McpjamAgentThread({
                 <div className="pt-3">{guidanceContent}</div>
               </details>
             )}
-            <div className={evalScope ? "shrink-0 px-4 pb-4 pt-1" : "contents"}>
-              {describeFlow?.phase !== "reviewing" && composer}
-            </div>
-            {session.error && (
+            {session.error && connectionFailed && (
+              <ErrorCard
+                error={describeAgentConnectionError(session.error, canRetry)}
+                onRetry={canRetry ? session.retry : undefined}
+                className={cn(
+                  "shrink-0",
+                  isFull && "mx-auto w-full max-w-4xl",
+                  isSidebar && "mx-4 w-auto",
+                )}
+              />
+            )}
+            {session.error && !connectionFailed && (
               <div
                 className={cn(
                   "text-xs text-destructive",
@@ -529,33 +573,59 @@ export function McpjamAgentThread({
                 {/* Ask MCPJam is MCPJam-paid, so its own refusals come
                     first: they are about MCPJam's budget, not the reader's
                     credits, and the credits copy would be wrong twice over.
-                    The raw body is the last resort — it reads as a crash. */}
-                {describeAgentRefusalMessage(session.error.message) ??
-                  // The organization requires its own keys, which Ask MCPJam
-                  // can't run on yet (`org_runtime_unsupported`): the
-                  // backend's sentence, never its JSON envelope.
-                  orgKeysRefusalSentence(session.error.message) ??
-                  describeMCPJamLimitMessage(session.error.message) ??
-                  session.error.message ??
-                  "Something went wrong."}
-                {rejectedInputTurn(session.messages, session.error.message) && (
+                    A raw JSON body is never shown — it reads as a crash. */}
+                {tooLarge
+                  ? CONVERSATION_TOO_LARGE_MESSAGE
+                  : (describeAgentRefusalMessage(session.error.message) ??
+                    // The organization requires its own keys, which Ask MCPJam
+                    // can't run on yet (`org_runtime_unsupported`): the
+                    // backend's sentence, never its JSON envelope.
+                    orgKeysRefusalSentence(session.error.message) ??
+                    describeMCPJamLimitMessage(session.error.message) ??
+                    // Any other route error: its own `message`, never the
+                    // envelope with its RPC logs. Plain text over 400
+                    // characters is cut, as in the Playground.
+                    formatErrorMessage(session.error)?.message ??
+                    "Something went wrong.")}
+                {tooLarge && (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     className="mt-2 block text-foreground"
                     onClick={() => {
-                      const text = session.editRejectedMessage();
-                      if (text === null) return;
-                      setDraft(text);
-                      textareaRef.current?.focus();
+                      keepDraftForNewChat(draft.trim());
+                      onNewChat();
                     }}
                   >
-                    Edit message
+                    Start new chat
                   </Button>
                 )}
+                {!tooLarge &&
+                  rejectedInputTurn(
+                    session.messages,
+                    session.error.message,
+                  ) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-2 block text-foreground"
+                      onClick={() => {
+                        const text = session.editRejectedMessage();
+                        if (text === null) return;
+                        setDraft(text);
+                        textareaRef.current?.focus();
+                      }}
+                    >
+                      Edit message
+                    </Button>
+                  )}
               </div>
             )}
+            <div className={evalScope ? "shrink-0 px-4 pb-4 pt-1" : "contents"}>
+              {describeFlow?.phase !== "reviewing" && composer}
+            </div>
             {!session.error && session.autoResumeNotice && (
               <p
                 className={cn(

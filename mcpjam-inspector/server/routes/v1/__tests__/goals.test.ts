@@ -701,6 +701,31 @@ describe("session DTO outcome join", () => {
       observations,
     });
   });
+
+  it("returns each session's stored tool-call count, absent when none is stored", async () => {
+    queryMock
+      .mockResolvedValueOnce(runRow({ attempts: [] }))
+      .mockResolvedValueOnce({
+        page: [
+          {
+            id: "s1",
+            chatSessionId: "cs_1",
+            projectId: PROJECT,
+            status: "active",
+            toolCallCount: 4,
+          },
+          { id: "s2", chatSessionId: "cs_2", projectId: PROJECT, status: "active" },
+        ],
+        isDone: true,
+        continueCursor: "",
+      });
+
+    const res = await get(`/projects/${PROJECT}/goal-runs/${RUN}/sessions`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]?.toolCallCount).toBe(4);
+    expect(body.items[1]).not.toHaveProperty("toolCallCount");
+  });
 });
 
 describe("setupWrites config forwarding", () => {

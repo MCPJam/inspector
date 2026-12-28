@@ -78,12 +78,14 @@ export function buildHarnessMcpAtTurn(args: {
   observedRuntimeVersion: string | undefined;
   adapterVersion: string | undefined;
   requireNativeToolDiscovery: boolean;
+  cursorEvalContinuityDeferred?: boolean;
 }): HarnessMcpAtTurn | undefined {
   const { plan } = args;
   const owner = handshakeOwner(plan, args.connection);
   const reasons: string[] = [...plan.reasons];
   if (owner.reason && !reasons.includes(owner.reason))
     reasons.push(owner.reason);
+  if (args.cursorEvalContinuityDeferred) reasons.push("Cursor Eval history replay");
   const digest = owner.profile ? digestOf(args.connection) : undefined;
   // Reaching the stream with required discovery means the gate found every
   // server supported; otherwise nothing was asked.

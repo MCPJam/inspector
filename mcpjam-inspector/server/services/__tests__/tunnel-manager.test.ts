@@ -14,7 +14,9 @@ const HOST = `${SLUG}.tunnels.mcpjam.com`;
 function startFakeEdge(opts: { closeCodeAfterHello?: number } = {}) {
   const server = http.createServer();
   const wss = new WebSocketServer({ server, path: "/agent" });
+  const sockets: import("ws").WebSocket[] = [];
   wss.on("connection", (ws) => {
+    sockets.push(ws);
     ws.send(
       JSON.stringify({
         t: "hello",
@@ -27,11 +29,16 @@ function startFakeEdge(opts: { closeCodeAfterHello?: number } = {}) {
       ws.close(opts.closeCodeAfterHello, "test close");
     }
   });
-  return new Promise<{ port: number; close: () => Promise<void> }>(
+  return new Promise<{
+    port: number;
+    sockets: import("ws").WebSocket[];
+    close: () => Promise<void>;
+  }>(
     (resolve) => {
       server.listen(0, "127.0.0.1", () => {
         resolve({
           port: (server.address() as AddressInfo).port,
+          sockets,
           close: () =>
             new Promise<void>((r) => {
               wss.close();
@@ -94,6 +101,29 @@ describe("tunnelManager relay lifecycle", () => {
       expect(tunnelManager.verifyTunnelSecret("adapter-http", "srv", "rotated")).toBe(true);
       await tunnelManager.closeTunnel("srv");
       expect(tunnelManager.verifyTunnelSecret("adapter-http", "srv", "rotated")).toBe(false);
+    } finally { await tunnelManager.closeAll(); await edge.close(); }
+  });
+
+  it("tells the creator when the relay later ends a web-clients tunnel for good", async () => {
+    const edge = await startFakeEdge();
+    try {
+      const ended: number[] = [];
+      await tunnelManager.createTunnel(
+        "install-1",
+        {
+          ...grantOptions(edge.port),
+          publicUrl: `https://${HOST}?k=secret123`,
+          onEnded: (code) => ended.push(code),
+        },
+        "web-clients",
+      );
+      expect(tunnelManager.isTunnelConnected("install-1", "web-clients")).toBe(true);
+      expect(tunnelManager.isTunnelConnected("install-1", "adapter-http")).toBe(false);
+      edge.sockets[0]!.close(4000, "token expired");
+      await new Promise((r) => setTimeout(r, 50));
+      expect(ended).toEqual([4000]);
+      expect(tunnelManager.getServerTunnelUrl("install-1", "web-clients")).toBeNull();
+      expect(tunnelManager.isTunnelConnected("install-1", "web-clients")).toBe(false);
     } finally { await tunnelManager.closeAll(); await edge.close(); }
   });
 

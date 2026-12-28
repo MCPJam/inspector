@@ -76,3 +76,23 @@ export function clientAdvertisesMcpApps(
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
+
+/**
+ * Capabilities with the MCP UI extension added, for a surface where MCPJam
+ * draws an App itself. Claude web and ChatGPT web run their calls in the
+ * vendor's site, so their templates declare no extension: MCPJam is never
+ * their MCP client. The Playground still renders the App from the result.
+ */
+export function withMcpAppsRendering(
+  clientCapabilities: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (clientCapabilities === undefined || clientAdvertisesMcpApps(clientCapabilities)) {
+    return clientCapabilities;
+  }
+  const extensions = isRecord(clientCapabilities.extensions) ? clientCapabilities.extensions : {};
+  return {
+    ...clientCapabilities,
+    extensions: { ...extensions, [MCP_UI_EXTENSION_ID]: { mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE] } },
+  };
+}
+

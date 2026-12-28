@@ -142,11 +142,10 @@ describe("cancelEvalRun", () => {
     ).rejects.toMatchObject({ kind: "requestFailed", status: 500 });
   });
 
-  it("lets an abort stay an abort", async () => {
+  it("preserves the caller’s abort reason without sending a request", async () => {
     const controller = new AbortController();
-    controller.abort();
-    const abortError = new DOMException("Aborted", "AbortError");
-    authFetchMock.mockRejectedValue(abortError);
+    const abortError = new DOMException("Reviewer closed the report", "AbortError");
+    controller.abort(abortError);
 
     const error = await cancelEvalRun(
       { projectId: PROJECT_ID, runId: RUN_ID },
@@ -154,6 +153,7 @@ describe("cancelEvalRun", () => {
     ).catch((caught: unknown) => caught);
 
     expect(error).toBe(abortError);
+    expect(authFetchMock).not.toHaveBeenCalled();
     expect(isCancelEvalRunError(error)).toBe(false);
   });
 });

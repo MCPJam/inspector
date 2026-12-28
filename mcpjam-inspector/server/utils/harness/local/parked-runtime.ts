@@ -50,11 +50,13 @@ export interface LiveLocalRuntime {
   runtimeDigest: string;
   /** What it runs on: a runtime login has no lease to renew. */
   credentialKind: LocalRuntimeCredential["kind"];
+  bindGrant: (grantId: string) => void;
   /** Bind a fresh lease to the SAME gateway (same port, same capability). */
   rebindLease: (next: { runId: string; lease: string; bearer: string; getCleanupAuthorization?: () => Promise<string> }) => void;
   revokeCurrentLease: () => Promise<void>;
   /** A fresh wall-clock budget for the turn that adopts it. */
   restartWallClock: () => void;
+  resetFirstGeneration?: () => void;
 }
 
 /**
@@ -273,6 +275,7 @@ async function adoptParkedRuntime(
         "the pending action will not run.",
     );
   }
+  live.bindGrant(plan.grantId);
   // Not "verified once at spawn": the bridge starts a new vendor process from
   // this pack when its runtime configuration changes or the app-server dies.
   if (!(await revalidateRuntime(live.prepared.plan.runtime)).ok) {
@@ -397,6 +400,7 @@ async function adoptParkedRuntime(
     );
   }
   if (kept) {
+    live.resetFirstGeneration?.();
     live.restartWallClock();
     args.onKeptRuntime?.("adopted");
   }

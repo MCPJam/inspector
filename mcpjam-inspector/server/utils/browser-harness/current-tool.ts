@@ -6,7 +6,7 @@ export async function findCurrentTool(
   manager: Pick<MCPClientManager, "listTools">,
   serverId: string,
   toolName: string,
-  options?: { cacheMode: "bypass" },
+  options?: { cacheMode: "bypass"; signal?: AbortSignal },
 ) {
   let cursor: string | undefined;
   for (let page = 0; page < 50; page++) {

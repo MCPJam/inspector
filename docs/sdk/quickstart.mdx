@@ -9,7 +9,7 @@ This guide walks you through installing the SDK, connecting to an MCP server, an
 ## Prerequisites
 
 - Node.js 22+
-- An LLM API key (Anthropic, OpenAI, etc.)
+- An LLM API key (Anthropic, OpenAI, etc.) from Step 3 on. Steps 1 and 2 (connect a server and call its tools) need no key.
 
 ## Installation
 
@@ -25,7 +25,7 @@ import { MCPClientManager } from "@mcpjam/sdk";
 const manager = new MCPClientManager({
   everything: {
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-everything"],
+    args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
   },
 });
 
@@ -37,7 +37,7 @@ console.log("Tools:", tools.tools.map((t) => t.name));
 ```
 
 <Note>
-`@modelcontextprotocol/server-everything` is a reference MCP server with sample tools like `add`, `echo`, and `longRunningOperation`.
+`@modelcontextprotocol/server-everything` is a reference MCP server with sample tools like `get-sum`, `echo`, and `trigger-long-running-operation`.
 </Note>
 
 If you're connecting to an OAuth-protected HTTP server and already have a refresh token, pass `refreshToken` and `clientId` instead of a static access token:
@@ -62,11 +62,25 @@ The SDK will exchange the refresh token for an access token and automatically re
 Call tools without an LLM, useful for unit tests:
 
 ```typescript
-const result = await manager.executeTool("everything", "add", {
-  a: 5,
-  b: 3,
-});
-console.log("5 + 3 =", result); // 8
+import { assertCallToolResult } from "@mcpjam/sdk";
+
+// `executeTool` can also resolve to a task envelope, and a content block
+// can be an image or a resource, so narrow both before reading the text.
+const sum = assertCallToolResult(
+  await manager.executeTool("everything", "get-sum", {
+    a: 5,
+    b: 3,
+  }),
+);
+const [block] = sum.content;
+if (block.type !== "text") throw new Error("Expected a text block");
+console.log(block.text); // "The sum of 5 and 3 is 8."
+```
+
+Close the server connection at the end of your script so the process exits cleanly (keep this as the last line as you add steps below):
+
+```typescript
+await manager.disconnectServer("everything");
 ```
 
 ## Step 3: Create a HostRunner
@@ -74,7 +88,7 @@ console.log("5 + 3 =", result); // 8
 Connect an LLM to your MCP tools:
 
 ```typescript
-import { MCPClientManager, HostRunner } from "@mcpjam/sdk";
+import { HostRunner } from "@mcpjam/sdk";
 
 const agent = new HostRunner({
   tools: await manager.getTools(),
@@ -91,7 +105,7 @@ const result = await agent.run("What is 15 plus 27?");
 
 console.log("Response:", result.text);
 console.log("Tools called:", result.toolsCalled());
-console.log("Arguments:", result.getToolArguments("add"));
+console.log("Arguments:", result.getToolArguments("get-sum"));
 console.log("Latency:", result.e2eLatencyMs(), "ms");
 ```
 
@@ -102,9 +116,9 @@ import { matchToolCalls } from "@mcpjam/sdk";
 import { describe, it, expect } from "vitest";
 
 describe("Math MCP Server", () => {
-  it("should call add for addition", async () => {
+  it("should call get-sum for addition", async () => {
     const result = await agent.run("Add 10 and 5");
-    expect(matchToolCalls(["add"], result.toolsCalled())).toBe(true);
+    expect(matchToolCalls(["get-sum"], result.toolsCalled())).toBe(true);
   });
 });
 ```
@@ -119,7 +133,7 @@ const test = new EvalTest({
   name: "addition-accuracy",
   test: async (agent) => {
     const result = await agent.run("Add 2 and 3");
-    return result.hasToolCall("add");
+    return result.hasToolCall("get-sum");
   },
 });
 
@@ -141,7 +155,7 @@ async function main() {
   const manager = new MCPClientManager({
     everything: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
     },
   });
   await manager.connectToServer("everything");
@@ -168,9 +182,9 @@ async function main() {
   }));
 
   suite.add(new EvalTest({
-    id: "c_add",
-    name: "add",
-    test: async (a) => (await a.run("Add 1 and 2")).hasToolCall("add"),
+    id: "c_get_sum",
+    name: "get-sum",
+    test: async (a) => (await a.run("Add 1 and 2")).hasToolCall("get-sum"),
   }));
 
   await suite.run(agent, { iterations: 10 });

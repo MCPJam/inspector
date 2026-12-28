@@ -418,3 +418,55 @@ describe("correlation adds coverage, never trades it away", () => {
     expect(report.violations).toEqual([]);
   });
 });
+
+describe("input_required on the requests that may answer it (2026-07-28 MRTR)", () => {
+  // "Servers MAY send InputRequiredResult responses on the following client
+  // requests: prompts/get, resources/read, tools/call. Servers MUST NOT send
+  // InputRequiredResult responses on any other client requests."
+  // (2026-07-28 basic/patterns/mrtr.mdx:182-190; catalog 44.P2, 44.P3, 44.P4)
+  const INPUT_REQUIRED = { resultType: "input_required", requestState: "s-1" };
+
+  it.each(["prompts/get", "resources/read", "tools/call"])(
+    "grades an input_required answer to %s as InputRequiredResult",
+    (method) => {
+      const report = MODERN().validate([answer(method, INPUT_REQUIRED)]);
+
+      expect(report.violations).toEqual([]);
+    }
+  );
+
+  it("names InputRequiredResult when that answer is malformed", () => {
+    const report = MODERN().validate([
+      answer("prompts/get", { resultType: "input_required", requestState: 7 }),
+    ]);
+
+    expect(report.violations).toHaveLength(1);
+    expect(report.violations[0].definition).toBe("InputRequiredResult");
+    expect(report.violations[0].errors.join(" ")).toContain("requestState");
+  });
+
+  it("still grades a complete answer to prompts/get as GetPromptResult", () => {
+    const report = MODERN().validate([
+      answer("prompts/get", { resultType: "complete" }),
+    ]);
+
+    expect(report.violations).toHaveLength(1);
+    expect(report.violations[0].definition).toBe("GetPromptResult");
+  });
+
+  it("does not accept input_required on a request that MUST NOT answer it", () => {
+    const report = MODERN().validate([answer("tools/list", INPUT_REQUIRED)]);
+
+    expect(report.violations).toHaveLength(1);
+    expect(report.violations[0].definition).toBe("ListToolsResult");
+  });
+
+  it("leaves 2025-11-25 alone: that revision has no InputRequiredResult", () => {
+    const report = new WireSchemaValidator({
+      protocolVersion: "2025-11-25",
+    }).validate([answer("prompts/get", INPUT_REQUIRED)]);
+
+    expect(report.violations).toHaveLength(1);
+    expect(report.violations[0].definition).toBe("GetPromptResult");
+  });
+});

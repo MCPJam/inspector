@@ -5,8 +5,8 @@
  *
  *   - LOCAL (`/api/mcp/events/*`): the local inspector's singleton manager
  *     and its in-memory events runtime. The registry, the inbox and the feed
- *     all live in the local server; the feed is an SSE stream of
- *     `EventsStreamFrame`s.
+ *     all live in the local server, scoped by the project each call names;
+ *     the feed is an SSE stream of `EventsStreamFrame`s.
  *   - HOSTED (`/api/web/events/*`): server operations run over an ephemeral
  *     connection; the registry is Convex, which the tab reads and writes
  *     directly (`EVENT_SUBSCRIPTIONS_API` below, used through
@@ -16,16 +16,20 @@
  * Nothing that crosses this module carries a webhook secret. The viewer token
  * is the one credential, and it only ever goes to the inbox's feed URLs.
  */
+import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import { makeFunctionReference } from "convex/server";
 import { authFetch, addTokenToUrl } from "@/lib/session-token";
 import { runByMode } from "@/lib/apis/mode-client";
+import { parseSSEStream } from "@/lib/sse";
 import { webPost, WebApiError } from "@/lib/apis/web/base";
 import {
   buildServerRequest,
   tryResolveProjectServer,
 } from "@/lib/apis/web/context";
 import type {
+  EventsAccess,
   EventDescriptorView,
+  EventsCatalogFrame,
   EventsCreateSubscriptionRequest,
   EventsDeliveryModeView,
   EventsFeedEntryView,
@@ -51,6 +55,43 @@ export class EventsApiError extends Error {
   ) {
     super(message);
     this.name = "EventsApiError";
+  }
+}
+
+/** Read catalog invalidations from an acknowledged Events Beta listen. */
+export async function watchEventsCatalog(
+  serverName: string,
+  signal: AbortSignal,
+  onChange: () => void,
+): Promise<void> {
+  const open = (path: string, body: object) => authFetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  while (!signal.aborted) {
+    let ready = false;
+    try {
+      const response = await runByMode({
+        hosted: () => open("/api/web/events/catalog-changes", buildServerRequest(serverName)),
+        local: () => open("/api/mcp/events/catalog-changes", { serverId: serverName }),
+      });
+      if (!response.ok || !response.body) return;
+      for await (const frame of parseSSEStream<EventsCatalogFrame>(response.body.getReader())) {
+        if (frame === "[DONE]" || signal.aborted) return;
+        if (frame.type === "ready" && !ready) {
+          ready = true;
+          // The catalog may have changed while the stream was opening.
+          onChange();
+        }
+        if (frame.type === "changed" && ready) onChange();
+      }
+    } catch {
+      // The existing catalog remains usable if the observation stream fails.
+    }
+    if (!ready || signal.aborted) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 1500));
   }
 }
 
@@ -133,6 +174,7 @@ const UNDECLARED_SUPPORT: EventsSupportView = {
 export async function loadEventsCatalog(
   serverName: string,
   cursor?: string,
+  protocolVersion?: McpProtocolVersion,
 ): Promise<EventsListResponse> {
   return runByMode({
     hosted: async () => {
@@ -141,6 +183,10 @@ export async function loadEventsCatalog(
           "/api/web/events/list",
           {
             ...buildServerRequest(serverName),
+            ...(protocolVersion ? {
+              mcpProtocolVersion: protocolVersion,
+              supportedProtocolVersions: [protocolVersion],
+            } : {}),
             ...(cursor !== undefined ? { cursor } : {}),
           },
         );
@@ -152,6 +198,22 @@ export async function loadEventsCatalog(
       }
     },
     local: async () => {
+      const listPage = () =>
+        localEventsRequest<EventsListResponse>(
+          "/api/mcp/events/list",
+          {
+            method: "POST",
+            body: {
+              serverId: serverName,
+              ...(protocolVersion ? { protocolVersion } : {}),
+              ...(cursor !== undefined ? { cursor } : {}),
+            },
+          },
+          "Could not load events. Try again.",
+        );
+      // A pinned list checks support on its own connection. The active
+      // connection may have negotiated a revision with no Events support.
+      if (protocolVersion) return listPage();
       const probe = await localEventsRequest<{
         support: EventsSupportView;
         rawCapabilities?: Record<string, unknown>;
@@ -173,17 +235,7 @@ export async function loadEventsCatalog(
       };
       if (!probe.support?.declared) return undeclared;
       try {
-        const list: EventsListResponse = await localEventsRequest(
-          "/api/mcp/events/list",
-          {
-            method: "POST",
-            body: {
-              serverId: serverName,
-              ...(cursor !== undefined ? { cursor } : {}),
-            },
-          },
-          "Could not load events. Try again.",
-        );
+        const list = await listPage();
         return {
           ...list,
           rawCapabilities: list.rawCapabilities ?? probe.rawCapabilities,
@@ -199,13 +251,19 @@ export async function loadEventsCatalog(
 
 // ── local registry ─────────────────────────────────────────────────────────
 
+/** The `projectId` query a local registry or feed read is scoped by. */
+function localProjectQuery(projectId: string | null): string {
+  return projectId ? `&projectId=${encodeURIComponent(projectId)}` : "";
+}
+
 export async function listLocalEventSubscriptions(
   serverName: string,
+  projectId: string | null,
 ): Promise<EventsSubscriptionView[]> {
   const body = await localEventsRequest<{
     subscriptions: EventsSubscriptionView[];
   }>(
-    `/api/mcp/events/subscriptions?serverId=${encodeURIComponent(serverName)}`,
+    `/api/mcp/events/subscriptions?serverId=${encodeURIComponent(serverName)}${localProjectQuery(projectId)}`,
     { method: "GET" },
     "Could not load subscriptions. Try again.",
   );
@@ -321,11 +379,19 @@ export function normalizeFeedEntry(raw: unknown): EventsFeedEntryView | null {
   } as EventsFeedEntryView;
 }
 
-export function localEventsStreamUrl(after: number): string {
-  return addTokenToUrl(`/api/mcp/events/stream?after=${after}`);
+export function localEventsStreamUrl(
+  after: number,
+  projectId: string | null,
+): string {
+  return addTokenToUrl(
+    `/api/mcp/events/stream?after=${after}${localProjectQuery(projectId)}`,
+  );
 }
 
-export async function fetchLocalEventsFeed(after: number): Promise<{
+export async function fetchLocalEventsFeed(
+  after: number,
+  projectId: string | null,
+): Promise<{
   entries: EventsFeedEntryView[];
   nextAfter: number;
 }> {
@@ -333,7 +399,7 @@ export async function fetchLocalEventsFeed(after: number): Promise<{
     entries?: unknown[];
     nextAfter?: number;
   }>(
-    `/api/mcp/events/feed?after=${after}`,
+    `/api/mcp/events/feed?after=${after}${localProjectQuery(projectId)}`,
     { method: "GET" },
     "Could not read the events feed. Try again.",
   );
@@ -493,7 +559,8 @@ export interface HostedEventSubscriptionRow {
 
 export interface HostedEventDescriptor {
   hash: string;
-  payloadSchema?: Record<string, unknown>;
+  /** JSON text avoids Convex's reserved `$` keys; old rows contain objects. */
+  payloadSchema?: string | Record<string, unknown>;
   delivery: string[];
 }
 
@@ -515,6 +582,16 @@ export type HostedCreateSubscriptionArgs = {
 };
 
 export const EVENT_SUBSCRIPTIONS_API = {
+  get: makeFunctionReference<
+    "query",
+    { subscriptionId: string; forDelivery: true },
+    HostedEventSubscriptionRow | null
+  >("eventSubscriptions:get"),
+  access: makeFunctionReference<
+    "query",
+    { projectId: string },
+    EventsAccess | null
+  >("eventSubscriptions:access"),
   list: makeFunctionReference<
     "query",
     { projectId: string },
@@ -523,7 +600,7 @@ export const EVENT_SUBSCRIPTIONS_API = {
   create: makeFunctionReference<
     "mutation",
     HostedCreateSubscriptionArgs,
-    HostedEventSubscriptionRow
+    HostedEventSubscriptionRow & { resumed?: boolean }
   >("eventSubscriptions:create"),
   setDesiredState: makeFunctionReference<
     "mutation",
@@ -646,7 +723,7 @@ export async function buildHostedEventDescriptor(
     return {
       hash,
       ...(descriptor.payloadSchema
-        ? { payloadSchema: descriptor.payloadSchema }
+        ? { payloadSchema: canonicalJson(descriptor.payloadSchema) }
         : {}),
       delivery: [...descriptor.delivery],
     };

@@ -19,7 +19,7 @@ import type {
   HostConfigConnectionDefaults,
   HostConfigMcpProfileV1,
   HostConfigSkillSelection,
-  Harness,
+  RunnableHarness as Harness,
   HostStyleId,
   McpAppsCapabilities,
   McpProtocolVersion,
@@ -134,6 +134,7 @@ export interface HostJson {
   requireNativeToolDiscovery?: boolean;
   progressiveToolDiscovery?: boolean;
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   /** Human-facing rendering policy for MCP tool-returned images. */
   mcpToolResultImageRendering?: McpToolResultImageRendering;
@@ -204,6 +205,7 @@ export interface HostInit {
   progressiveToolDiscovery?: boolean;
   /** SEP-1865 `_meta.ui.visibility` filtering. Undefined → spec default. */
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   /** Host policy for model visibility of MCP tool-result content/resources. */
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
   /** Human-facing rendering policy for MCP tool-returned images. */

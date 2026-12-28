@@ -10,6 +10,7 @@ export {
   allPredicatesPassed,
   evaluateTurnChecks,
   finalMessageEndsWithQuestion,
+  sanitizePredicate,
   type TurnChecksInput,
 } from "./evaluate.js";
 export { argMatch } from "./argMatcher.js";
@@ -45,6 +46,7 @@ export type {
   TranscriptToolCallTiming,
   TranscriptToolInventoryEntry,
   TranscriptToolAnnotations,
+  TranscriptClientDecision,
   TranscriptCapture,
   TranscriptCaptureState,
   TranscriptUsage,
@@ -55,6 +57,7 @@ export type {
   CasePredicates,
   PredicatePlaceholder,
   CheckPolicy,
+  CheckEvaluatorOrigin,
 } from "./types.js";
 export {
   predicateSchema,
@@ -70,6 +73,8 @@ export {
   isTurnScopablePredicateKind,
   OBSERVATION_PREDICATE_KINDS,
   isObservationPredicateKind,
+  CLIENT_DECISION_PREDICATE_KINDS,
+  FINAL_MESSAGE_PREDICATE_KINDS,
 } from "./types.js";
 export {
   MAX_MATCH_PATTERNS,
@@ -100,5 +105,9 @@ export {
   type CheckRole,
   type CheckSeverity,
 } from "./policy.js";
+export { DECLARED_OUTPUT_SCHEMA } from "./declared-schema.js";
 
-export type { TranscriptToolDeclaration } from "./types.js";
+export type {
+  AuthoredResultSchema,
+  TranscriptToolDeclaration,
+} from "./types.js";

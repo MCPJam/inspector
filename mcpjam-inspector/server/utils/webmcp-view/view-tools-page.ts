@@ -13,15 +13,18 @@ declare function createWebmcpRelay(options: {
 }): Relay;
 
 export interface ViewToolsPageApi {
-  list(viewId: string, requestId: string): Promise<unknown>;
+  list(viewId: string, requestId: string): Promise<ViewToolsPageResult>;
   call(
     viewId: string,
     requestId: string,
     name: string,
     args: Record<string, unknown>,
-  ): Promise<unknown>;
+  ): Promise<ViewToolsPageResult>;
   cancel(viewId: string, requestId: string): void;
 }
+export type ViewToolsPageResult =
+  | { kind: "result"; result: unknown }
+  | { kind: "replaced" };
 declare global {
   interface Window {
     __mcpjamViewTools: ViewToolsPageApi;
@@ -45,14 +48,13 @@ export function createViewToolsPage() {
     requestId: string,
     method: string,
     params?: object,
-  ) {
+  ): Promise<ViewToolsPageResult> {
     const mount = mounts.get(viewId);
-    if (!mount)
-      return Promise.reject(new Error("View replaced; list view tools again"));
+    if (!mount) return Promise.resolve({ kind: "replaced" });
     return new Promise<unknown>((resolve, reject) => {
       mount.pending.set(requestId, { resolve, reject });
       mount.relay.host({ jsonrpc: "2.0", id: requestId, method, params });
-    });
+    }).then((result): ViewToolsPageResult => ({ kind: "result", result }));
   }
   window.__mcpjamViewTools = {
     list: (viewId, requestId) =>

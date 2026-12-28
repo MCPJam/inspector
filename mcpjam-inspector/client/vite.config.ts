@@ -74,6 +74,12 @@ const sdkWidgetRuntimeEntry = path.resolve(
   rootDir,
   "../sdk/src/widget-runtime/index.ts",
 );
+// A mock definition's types, the diff of two versions and a climb's hand-over
+// (browser-safe by design), resolved from source like the entries above.
+const sdkMockDefinitionEntry = path.resolve(
+  rootDir,
+  "../sdk/src/mocks/definition.ts",
+);
 // Shared OpenAI plugin-bundle parser (browser-safe by design). Resolved from
 // source so dev/build never depend on a prior SDK build (mirrors the SDK
 // subpath aliases above).
@@ -229,6 +235,7 @@ export default defineConfig(({ mode }) => {
         "@mcpjam/sdk/assertions": sdkAssertionsEntry,
         "@mcpjam/sdk/widget-runtime": sdkWidgetRuntimeEntry,
         "@mcpjam/sdk/plugin-bundle": sdkPluginBundleEntry,
+        "@mcpjam/sdk/mocks/definition": sdkMockDefinitionEntry,
         "@mcpjam/sdk/host-compat": sdkHostCompatEntry,
         "@mcpjam/sdk/host-config/templates": sdkHostConfigTemplatesEntry,
         "@mcpjam/sdk/host-config/internal": sdkHostConfigInternalEntry,
@@ -284,6 +291,11 @@ export default defineConfig(({ mode }) => {
               // no-op
             });
           },
+        },
+        // The startup recovery card asks the local server whether it is up.
+        "^/health$": {
+          target: env.VITE_API_BASE_URL || "http://localhost:6274",
+          changeOrigin: true,
         },
         // Proxy AuthKit calls through the local server so refresh tokens stay
         // in an HttpOnly local session cookie instead of browser storage.

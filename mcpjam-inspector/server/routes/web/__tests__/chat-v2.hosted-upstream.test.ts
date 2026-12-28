@@ -228,7 +228,7 @@ beforeEach(() => {
     options.onStreamWriterReady?.({
       write: (part: unknown) => parts.push(part),
     });
-    options.onStreamComplete?.();
+    await options.onStreamComplete?.();
     return new Response(JSON.stringify(parts), { status: 200 });
   });
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

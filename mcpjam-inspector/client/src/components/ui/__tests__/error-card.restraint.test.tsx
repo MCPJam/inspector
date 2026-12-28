@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describeAsSlug, describeError } from "@mcpjam/sdk/browser";
+import { WebApiError } from "@/lib/apis/web/base";
 import { ErrorCard } from "../error-card";
 
 /**
@@ -32,7 +33,10 @@ describe("ErrorCard restraint", () => {
     // toggle's place on the action row.
     expect(screen.queryByText("Show details")).not.toBeInTheDocument();
     expect(screen.queryByText("Raw error")).not.toBeInTheDocument();
-    expect(screen.getByText("Learn more")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
+      "href",
+      `https://docs.mcpjam.com${normalized.docsAnchor}`,
+    );
   });
 
   it("offers the disclosure whenever the panel has something to hold", () => {
@@ -43,6 +47,35 @@ describe("ErrorCard restraint", () => {
     render(<ErrorCard error={normalized} />);
 
     expect(screen.getByText("Show details")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/evaluate/troubleshooting", "/evaluate/troubleshooting"],
+    [
+      "https://docs.mcpjam.com/evaluate/troubleshooting",
+      "/evaluate/troubleshooting",
+    ],
+    ["#consent-required", "/troubleshooting/error-codes#consent-required"],
+    [
+      "/troubleshooting/error-codes#credits-temporarily-held",
+      "/troubleshooting/error-codes#credits-temporarily-held",
+    ],
+    ["https://docs.mcpjam.com/unlisted", "/troubleshooting/error-codes"],
+    ["https://example.com/help", "/troubleshooting/error-codes"],
+    ["mailto:help@example.com", "/troubleshooting/error-codes"],
+    ["https://", "/troubleshooting/error-codes"],
+  ])("resolves the API error docs anchor %s on MCPJam Docs", (docsAnchor, path) => {
+    const error = new WebApiError(403, "FORBIDDEN", "Access denied", {
+      ...describeAsSlug("auth/consent_required"),
+      docsAnchor,
+    });
+    render(<ErrorCard error={error} />);
+    openDetails();
+
+    expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
+      "href",
+      `https://docs.mcpjam.com${path}`,
+    );
   });
 
   it("keeps the raw row when it carries text the headline does not", () => {

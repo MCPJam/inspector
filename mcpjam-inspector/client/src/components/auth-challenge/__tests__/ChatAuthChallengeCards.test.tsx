@@ -7,7 +7,7 @@ import {
   recordChatAuthRecoveryFailure,
 } from "@/lib/chat-auth-recovery";
 
-vi.mock("@/lib/sentry", () => ({ captureSentryMessage: vi.fn() }));
+vi.mock("@/lib/sentry-message", () => ({ captureSentryMessage: vi.fn() }));
 vi.mock("@/lib/auth-challenge-lifecycle", () => ({
   useChatAuthChallengeCards: () => [],
   useAuthChallengeNoticeStore: (select: (value: unknown) => unknown) =>

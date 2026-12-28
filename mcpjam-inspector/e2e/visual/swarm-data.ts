@@ -3,6 +3,7 @@ import type {
   JourneySessionRow,
   SwarmOverview,
 } from "../../client/src/lib/swarm-api";
+import type { SessionHistoricalHostConfig } from "../../client/src/hooks/useSharedChatThreads";
 import type { UsageBreakdown } from "../../client/src/hooks/useUsageInsights";
 import { FIXED_TIME, PROJECT_ID } from "./app-data";
 import { memberFixture } from "./product-data";
@@ -12,6 +13,8 @@ const personaId = "11111111111111111111111111111111";
 const journeyId = "22222222222222222222222222222222";
 const hostId = "33333333333333333333333333333333";
 const runId = "44444444444444444444444444444444";
+export const SWARM_FIXTURE_GOAL =
+  "Check the weather and recommend whether to bring a jacket.";
 const overview: SwarmOverview = {
   runs: [
     {
@@ -46,6 +49,18 @@ const overview: SwarmOverview = {
       targets: [
         { hostName: "Weather assistant", modelId: "openai/gpt-4o-mini" },
       ],
+    },
+  ],
+  // A run with no swarm run id is a swarm run of its own.
+  swarmRuns: [
+    {
+      swarmRunId: runId,
+      swarmId: null,
+      swarmName: null,
+      state: "complete",
+      settled: true,
+      runIds: [runId],
+      createdAt: FIXED_TIME - 3600000,
     },
   ],
   runsConsidered: 1,
@@ -96,6 +111,8 @@ const sessions: JourneySessionRow[] = [
     results: [{ criterionId: "city-check", passed: index !== 2 }],
   },
 }));
+const selectedSession = sessions[2];
+const transcriptPath = "/fixtures/swarm-weather-transcript";
 const usageBreakdown: UsageBreakdown = {
   themes: [],
   userBreakdown: [],
@@ -142,6 +159,10 @@ export const swarmFixture: AppFixture = {
   responses: {
     ...memberFixture.responses,
     "/api/web/flags": { flags: {} },
+    [transcriptPath]: [
+      { role: "user", content: selectedSession.firstMessagePreview },
+      { role: "assistant", content: "Which city should I look up?" },
+    ],
   },
   queries: {
     ...memberFixture.queries,
@@ -186,7 +207,7 @@ export const swarmFixture: AppFixture = {
         _id: journeyId,
         personaRefId: personaId,
         name: "Plan a weather-safe walk",
-        goal: "Check the weather and recommend whether to bring a jacket.",
+        goal: SWARM_FIXTURE_GOAL,
         hostIds: [hostId],
         config: { sessionsPerTarget: 3, maxTurns: 8 },
       },
@@ -200,10 +221,53 @@ export const swarmFixture: AppFixture = {
       },
     ],
     "journeyRuns:listRunningPersonaRefIds": [],
+    "journeyRuns:getJourneyRun": {
+      ...run,
+      snapshot: { ...run.snapshot, goal: SWARM_FIXTURE_GOAL },
+    },
     "journeyRuns:getSwarmOverview": overview,
     "chatSessionStageDerivation:getSwarmRunStageFunnel": null,
     "swarmWaveInsights:getJourneyRunInsightsEnvelope": null,
     "chatSessions:getSwarmUsageBreakdown": usageBreakdown,
+    "chatSessions:getSession": {
+      ...selectedSession,
+      _id: selectedSession.id,
+      sourceType: "swarm",
+      lastActivityAt: selectedSession.startedAt + 1000,
+      messageCount: 2,
+      messagesBlobUrl: transcriptPath,
+      runAttemptStatus: "succeeded",
+      goalScore: {
+        status: "completed",
+        score: 0.3,
+        passed: false,
+        reason: "The session ended before a weather recommendation was given.",
+      },
+    },
+    "chatSessions:getSessionHistoricalHostConfig": {
+      hostConfigId: "visual-weather-host-config",
+      hostStyle: "chatgpt",
+      modelId: "openai/gpt-4o-mini",
+      systemPrompt: "Help travelers check the weather.",
+      temperature: 0,
+      requireToolApproval: false,
+      serverIds: [],
+      optionalServerIds: [],
+      serverCount: 0,
+      currentHostName: "Weather assistant",
+    } satisfies SessionHistoricalHostConfig,
+    "chatSessions:getWidgetSnapshots": [],
+    "chatSessions:getSessionTurnTraces": [],
+    "sessionScores:listBySession": [],
+    "chatSessions:getBrowserArtifacts": {
+      widgetRenderObservations: [],
+      browserInteractionSteps: [],
+      videoUrl: null,
+    },
+    "swarmJudge:getSwarmSessionJudgeEligibility": {
+      eligible: false,
+      automaticPolicy: "disabled",
+    },
     "serverAttachments:listServerAttachments": [],
     "journeyRuns:listJourneyRuns": {
       page: [run],

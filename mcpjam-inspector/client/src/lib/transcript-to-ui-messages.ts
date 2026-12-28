@@ -8,6 +8,8 @@ import {
   mergeMcpToolOriginMetadata,
   readMcpToolOriginServerId,
   mergeMcpOriginalResult,
+  hasMcpToolResultSignature,
+  stripMcpOriginalResult,
   readMcpWidgetContext,
 } from "@/shared/mcp-tool-origin-metadata";
 import { readHydratedToolOutput } from "@/shared/hydrated-tool-output";
@@ -348,9 +350,17 @@ function convertParts(
         }
       }
     } else if (partType === "tool-call") {
+      const originMetadata = readToolOriginMetadata(part);
+      const output = readHydratedToolOutput(part);
+      const omitDuplicateOriginalResult =
+        part.result !== undefined &&
+        output === part.result &&
+        hasMcpToolResultSignature(originMetadata);
       const providerMetadata = mergeMcpOriginalResult(
-        readToolOriginMetadata(part),
-        part.result,
+        omitDuplicateOriginalResult
+          ? stripMcpOriginalResult(originMetadata)
+          : originMetadata,
+        omitDuplicateOriginalResult ? undefined : part.result,
       );
       // A tool-call with no merged tool-result row is UNRESOLVED — a turn
       // suspended mid-call (SEP-2350 scope step-up, MRTR). It must hydrate as
@@ -376,7 +386,7 @@ function convertParts(
         ...(isResolved
           ? {
               state: "output-available" as const,
-              output: readHydratedToolOutput(part),
+              output,
             }
           : { state: "input-available" as const }),
         ...readTranscriptApproval(part, isResolved),

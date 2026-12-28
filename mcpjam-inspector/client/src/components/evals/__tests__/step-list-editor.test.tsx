@@ -72,10 +72,12 @@ describe("StepListEditor", () => {
     );
     // Per-step verdicts show on EVERY card, including the assert (the
     // turn-derived path would have hidden the assert's fail).
-    expect(screen.getByLabelText("Step passed")).toBeInTheDocument();
-    expect(screen.getByLabelText("Step failed")).toBeInTheDocument();
+    expect(screen.getByText("Completed")).toHaveClass("uppercase");
+    const failed = screen.getByText("Failed");
+    expect(failed).toHaveClass("uppercase");
+    expect(failed.querySelector("svg")).toBeNull();
     // The tail prompt was Skipped by fail-fast.
-    expect(screen.getByLabelText("Step skipped")).toBeInTheDocument();
+    expect(screen.getByText("Skipped")).toBeInTheDocument();
   });
 
   it("edits a prompt step and reports the full next sequence", () => {

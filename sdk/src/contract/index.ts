@@ -36,6 +36,9 @@
  *     boundary checks a reported derivation against.
  */
 
+export * from "./case-acceptance-policy.js";
+export * from "./client-action-receipt.js";
+
 export type {
   EvaluationConfigSnapshot,
   ResolvedScoreDefinition,
@@ -64,6 +67,8 @@ export {
   canonicalJson,
   sha256Hex,
 } from "./canonical.js";
+
+export { jsonBytesWithin, MAX_CHECKED_SCHEMA_BYTES } from "./json-bytes.js";
 
 export {
   evaluationConfigSnapshotSchema,
@@ -132,6 +137,7 @@ export {
 export type {
   FailureCategory,
   ImportMappingStatus,
+  IterationEffort,
   IterationStatus,
   StageState,
   UserValueStage,
@@ -144,6 +150,7 @@ export {
   USER_VALUE_STAGES,
   failureCategorySchema,
   importMappingStatusSchema,
+  iterationEffortSchema,
   iterationStatusSchema,
   stageStateSchema,
   userValueStageSchema,
@@ -453,11 +460,14 @@ export {
 
 // ── the authored step union ──────────────────────────────────────────────────
 export type {
+  AgentStep,
   AssertStep,
   ElementLocator,
+  EvalRunMode,
   InteractAction,
   InteractStep,
   PromptStep,
+  RecordedToolCall,
   StepAssertionPayload,
   TestStep,
   TestStepKind,
@@ -465,22 +475,33 @@ export type {
   WidgetAssertion,
 } from "./steps.js";
 export {
+  DEFAULT_AGENT_STEP_MAX_ACTIONS,
+  DEFAULT_AGENT_STEP_TIMEOUT_MS,
+  EVAL_RUN_MODES,
+  MAX_AGENT_STEP_ACTIONS,
+  MAX_AGENT_STEP_INSTRUCTION_CHARS,
+  MAX_AGENT_STEP_TIMEOUT_MS,
   MAX_PROBE_ARGS_CHARS,
   MAX_PROBE_RENDER_TIMEOUT_MS,
+  MAX_RECORDED_TOOL_CALLS,
   MAX_SCRIPTED_STEP_TEXT_CHARS,
   MAX_SCRIPTED_WAIT_MS,
   MAX_TEST_STEPS,
   TEST_STEP_KINDS,
+  agentStepSchema,
   assertStepSchema,
   elementLocatorSchema,
+  evalRunModeSchema,
   interactActionSchema,
   interactStepSchema,
+  isAgentStep,
   isAssertStep,
   isInteractStep,
   isPromptStep,
   isToolCallStep,
   isWidgetAssertion,
   promptStepSchema,
+  recordedToolCallSchema,
   stepAssertionPayloadSchema,
   stepsSchema,
   testStepSchema,
@@ -721,6 +742,9 @@ export {
   SWARM_FINDING_SIGNAL_LABELS,
   DECISION_LABEL_VOCABULARIES,
   DECISION_SUMMARY_FALLBACK_NEXT_ACTION,
+  DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION,
+  DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION,
+  DECISION_SUMMARY_SEND_AMBIGUOUS_NEXT_ACTION,
   DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION,
   DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION,
   EVAL_VERDICT_DECISION_REASON_LABELS,
@@ -731,6 +755,7 @@ export {
   SUSPECTED_CONDITION_CONFIDENCE_LABELS,
   SUSPECTED_CONDITION_LABELS,
   NEXT_ACTION_BY_FAILURE_CATEGORY,
+  NEXT_ACTION_BY_INFRA_CLASS,
   STAGE_REASONS_WITHOUT_REMEDY,
   STAGE_REASON_LABELS,
   STAGE_REASON_REMEDIES,
@@ -741,6 +766,22 @@ export {
   describeExcludedTrialDetail,
 } from "./decision-labels.js";
 export type { EvalStageCoverageDetailKey } from "./decision-labels.js";
+
+// ── the next step on a credit refusal ───────────────────────────────────────
+export {
+  CREDIT_RECOVERY_ACTIONS,
+  CREDIT_RECOVERY_ACTORS,
+  creditRecoveryOfIterations,
+  creditRecoveryOfRefusal,
+  creditRecoverySchema,
+  formatCreditRecovery,
+  parseCreditRecovery,
+} from "./credit-recovery.js";
+export type {
+  CreditRecovery,
+  CreditRecoveryAction,
+  CreditRecoveryActor,
+} from "./credit-recovery.js";
 
 // ── the words for ONE grading policy ─────────────────────────────────────────
 /**
@@ -1147,7 +1188,14 @@ export {
   stampScorerRollupIdentities,
 } from "./scorer-rollup.js";
 
-export { caseSourceSchema, type CaseSource } from "./case-source.js";
+export {
+  caseCreateSourceSchema,
+  caseSourceSchema,
+  sessionCaseSourceSchema,
+  type CaseCreateSource,
+  type CaseSource,
+  type SessionCaseSource,
+} from "./case-source.js";
 export {
   buildStageAuthoredCase,
   type StageCaseSource,
@@ -1196,9 +1244,45 @@ export * from "./standard-check-ids.js";
 export * from "./standard-checks.js";
 export * from "./goal-completion.js";
 export * from "./judge-settings.js";
+export * from "./code-evaluators.js";
 export * from "./swarm-session-verdict.js";
+export * from "./goal-judge-result.js";
+export {
+  ITERATION_ERROR_SCORER_ID,
+  TOOL_EXECUTION_SCORER_ID,
+  WIDGET_CHECK_SCORER_ID,
+  iterationErrorScoreDefinition,
+  iterationErrorScoreResult,
+  toolExecutionScoreDefinition,
+  toolExecutionScoreResult,
+  widgetCheckScoreDefinition,
+  widgetCheckScoreResult,
+} from "./platform-gates.js";
 export * from "./swarm-report.js";
+export * from "./evaluation-report-vocabulary.js";
+export * from "./evaluation-report.js";
+export {
+  evaluationReportFeatureTested,
+  evaluationReportPublishBlockers,
+  evaluationReportRevisionChanged,
+  type EvaluationReportPublishBlocker,
+} from "./evaluation-report-rules.js";
 export * from "./eval-authoring.js";
 export * from "./eval-authoring-review.js";
 export * from "./swarm-finding.js";
 export * from "./eval-lifecycle.js";
+
+export * from "./recorded-app-case.js";
+export * from "./session-case.js";
+export type {
+  FrozenGoalBlock,
+  FrozenGoalCriterion,
+  ProposedRunCase,
+  ProposedRunCaseBody,
+  ProposedRunSkip,
+  RunCaseNote,
+  RunCaseNoteCode,
+} from "./run-cases.js";
+export * from "./recorded-app-trace.js";
+export * from "./input-answers.js";
+export * from "./tool-approvals.js";

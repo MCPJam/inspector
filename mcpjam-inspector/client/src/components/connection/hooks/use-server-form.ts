@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useReducer, useRef } from "react";
+import { INVALID_SERVER_URL, normalizeServerUrl } from "@/lib/server-url";
+import isEqual from "fast-deep-equal";
 import {
   ServerFormData,
   normalizeOauthProtocolMode,
@@ -19,15 +21,9 @@ import { getStoredTokens } from "@/lib/oauth/mcp-oauth";
 import { HOSTED_MODE } from "@/lib/config";
 import { XAA_PARTIAL_OVERRIDE_ERROR } from "@/lib/xaa/identity";
 import { useConfidentialCimdCapability } from "@/hooks/use-confidential-cimd-capability";
-import {
-  credentialClearAcknowledgementKey,
-  pendingCredentialClearForStdioTargetEdit,
-  pendingCredentialClearForUrlEdit,
-  rowHoldsStoredCredential,
-  type PendingCredentialClear,
-} from "@/lib/credential-origin";
 import { parseCommandInput } from "@/lib/command-input";
 import { isStandalonePublishedPluginId } from "@/shared/plugin-deep-link";
+import { getServerFormSource } from "./server-form-source";
 import {
   getRedactedConfigFlag,
   isAuthorizationHeader,
@@ -153,16 +149,6 @@ export function useServerForm(
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [hasStoredClientSecret, setHasStoredClientSecret] = useState(false);
-  // Where the row POINTS as saved, kept beside the editable fields so the form
-  // can tell a destination change from an edit that keeps the credentials
-  // (MJ-003) — a cross-origin repoint, or a stdio row pointed at a different
-  // process.
-  const [savedUrl, setSavedUrl] = useState<string | null>(null);
-  const [savedCommand, setSavedCommand] = useState<string | null>(null);
-  const [savedArgs, setSavedArgs] = useState<string[]>([]);
-  // The destination the user has explicitly accepted losing credentials for.
-  const [credentialClearAcknowledgedFor, setCredentialClearAcknowledgedFor] =
-    useState<string | null>(null);
   const [clearClientSecret, setClearClientSecret] = useState(false);
   const [bearerToken, setBearerToken] = useState("");
   // True when the server has a saved bearer token whose value was stripped
@@ -228,6 +214,11 @@ export function useServerForm(
   const [showAuthSettings, setShowAuthSettings] = useState<boolean>(false);
 
   const initialValues = useRef<InitialFormValues | null>(null);
+  const [saveVersion, reloadSavedValues] = useReducer((version) => version + 1, 0);
+  const previousSource = useRef<{
+    values: ReturnType<typeof getServerFormSource>;
+    saveVersion: number;
+  } | null>(null);
   const projectConnectionDefaults = getEffectiveProjectConnectionDefaults(
     options?.projectClientConfig,
   );
@@ -244,7 +235,17 @@ export function useServerForm(
 
   // Initialize form with server data (for edit mode)
   useEffect(() => {
+    if (!server) previousSource.current = null;
     if (server) {
+      const values = getServerFormSource(server);
+      const previous = previousSource.current;
+      if (
+        previous?.saveVersion === saveVersion &&
+        isEqual(previous.values, values)
+      ) {
+        return;
+      }
+      previousSource.current = { values, saveVersion };
       const config = server.config;
       const isHttpServer = "url" in config;
 
@@ -370,11 +371,7 @@ export function useServerForm(
       setPublishedPluginId(server.publishedPluginId ?? "");
       setType(serverType);
       setUrl(serverUrl);
-      setSavedUrl(serverUrl || null);
       setCommandInput(fullCommand);
-      setSavedCommand(server.config.command ?? null);
-      setSavedArgs(server.config.args ? [...server.config.args] : []);
-      setCredentialClearAcknowledgedFor(null);
 
       // Don't set a default scope for existing servers - use what's configured
       // Only set default for new servers
@@ -428,15 +425,13 @@ export function useServerForm(
       }
 
       // Set custom OAuth credentials if present (from any source)
-      if (shouldShowClientCredentials) {
-        setUseCustomClientId(true);
-        setClientId(clientIdValue);
-        setClientSecret(clientSecretValue);
-      } else {
-        setUseCustomClientId(false);
-        setClientId("");
-        setClientSecret("");
-      }
+      const initialClientId = shouldShowClientCredentials ? clientIdValue : "";
+      const initialClientSecret = shouldShowClientCredentials
+        ? clientSecretValue
+        : "";
+      setUseCustomClientId(shouldShowClientCredentials);
+      setClientId(initialClientId);
+      setClientSecret(initialClientSecret);
 
       // Initialize env vars for STDIO servers
       let envArray: Array<{ key: string; value: string }> = [];
@@ -498,8 +493,8 @@ export function useServerForm(
         registrationMode: registrationModeValue,
         xaaClientAuth: xaaClientAuthValue,
         useCustomClientId: shouldShowClientCredentials,
-        clientId: clientIdValue,
-        clientSecret: clientSecretValue,
+        clientId: initialClientId,
+        clientSecret: initialClientSecret,
         hasStoredClientSecret: hasStoredClientSecretValue,
         clearClientSecret: false,
         hasStoredBearerToken: hasStoredBearerTokenValue,
@@ -526,7 +521,7 @@ export function useServerForm(
         xaaEmail: server.xaaEmail ?? "",
       };
     }
-  }, [server]);
+  }, [server, saveVersion]);
 
   const effectiveXaaRegistrationMode =
     registrationMode === "cimd" || registrationMode === "dcr"
@@ -540,6 +535,12 @@ export function useServerForm(
     wantsConfidentialCimd,
     confidentialCimdCapability.status,
   );
+
+  const resolveUrl = () => {
+    const resolved = normalizeServerUrl(url);
+    if (resolved && resolved !== url) setUrl(resolved);
+    return resolved;
+  };
 
   // Validation functions
   const validateClientId = validateOAuthClientId;
@@ -563,17 +564,14 @@ export function useServerForm(
         return "Enter your server’s URL.";
       }
 
-      let urlObj: URL;
-      try {
-        urlObj = new URL(url.trim());
-      } catch {
-        return "Enter a complete server URL, such as https://example.com/mcp.";
+      const resolved = resolveUrl();
+      if (!resolved) {
+        return INVALID_SERVER_URL;
       }
 
-      // Enforce HTTPS in hosted mode or when explicitly required
       if (
         (HOSTED_MODE || options?.requireHttps) &&
-        urlObj.protocol !== "https:"
+        new URL(resolved).protocol !== "https:"
       ) {
         return "HTTPS is required";
       }
@@ -891,7 +889,7 @@ export function useServerForm(
       name: name.trim(),
       type: "http",
       ...pluginIdEdit,
-      url: url.trim(),
+      url: normalizeServerUrl(url) ?? url.trim(),
       headers: explicitHeaders,
       ...(secretPatch ? { secretPatch } : {}),
       clientCapabilities,
@@ -961,10 +959,6 @@ export function useServerForm(
     setType("http");
     setCommandInput("");
     setUrl("");
-    setSavedUrl(null);
-    setSavedCommand(null);
-    setSavedArgs([]);
-    setCredentialClearAcknowledgedFor(null);
     setOauthScopesInput("");
     setOauthProtocolMode(DEFAULT_OAUTH_PROTOCOL_MODE);
     setOauthRegistrationMode(DEFAULT_OAUTH_REGISTRATION_MODE);
@@ -1063,33 +1057,6 @@ export function useServerForm(
     (type === "http" &&
       authType === "xaa" &&
       confidentialCimdBlockReason !== null);
-  // MJ-003. Moving where a credential-bearing row POINTS makes the backend wipe
-  // its stored credentials, including ones this user never entered and cannot
-  // see. Two vectors, decided by which transport the form is submitting: an
-  // http url that crosses its credentials' origin, and a stdio `command`/`args`
-  // swap. Which rows count is `rowHoldsStoredCredential`'s business.
-  const holdsStoredCredential = rowHoldsStoredCredential(server);
-  const nextStdioTarget = parseCommandInput(commandInput);
-  const pendingCredentialClear: PendingCredentialClear | null =
-    type === "http"
-      ? pendingCredentialClearForUrlEdit({
-          savedUrl,
-          nextUrl: url,
-        })
-      : pendingCredentialClearForStdioTargetEdit({
-          holdsStoredCredential,
-          savedCommand,
-          savedArgs,
-          nextCommand: nextStdioTarget.command,
-          nextArgs: nextStdioTarget.args,
-        });
-  // Blocked until acknowledged, following `authConfigurationBlocksSubmit`. A
-  // destructive side effect on somebody else's credential should not happen on
-  // a single Save click.
-  const credentialClearBlocksSubmit =
-    pendingCredentialClear !== null &&
-    credentialClearAcknowledgedFor !==
-      credentialClearAcknowledgementKey(pendingCredentialClear);
   const oauthAuthorizationHeaderWarning =
     type === "http" &&
     authType === "oauth" &&
@@ -1100,12 +1067,9 @@ export function useServerForm(
   return {
     // Change detection
     hasChanges,
+    reloadSavedValues,
     preregisteredOauthBlocksSubmit,
     authConfigurationBlocksSubmit,
-    pendingCredentialClear,
-    credentialClearBlocksSubmit,
-    credentialClearAcknowledgedFor,
-    acknowledgeCredentialClear: setCredentialClearAcknowledgedFor,
 
     // Form data
     name,
@@ -1118,6 +1082,7 @@ export function useServerForm(
     setCommandInput,
     url,
     setUrl,
+    resolveUrl,
 
     // Auth states
     oauthScopesInput,

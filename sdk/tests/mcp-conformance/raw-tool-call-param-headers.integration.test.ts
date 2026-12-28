@@ -99,8 +99,8 @@ describe("a tool with an x-mcp-header argument", () => {
   it("gets the header on the log-level advice's call too", async () => {
     const log: RegionServerLog = [];
     await run({}, log, {
-      // No check selected: only the advice calls the tool.
-      checkIds: ["modern-no-session-id"],
+      // Only the advice calls the tool.
+      checkIds: ["modern-server-discover"],
       readinessIds: ["readiness-log-level-filtering"],
       logProbe: PROBE,
     });
@@ -131,7 +131,7 @@ describe("a server that refuses the call with HeaderMismatch", () => {
   it("is called twice at most, by the advice as well", async () => {
     const log: RegionServerLog = [];
     await run({ alwaysRefuse: true }, log, {
-      checkIds: ["modern-no-session-id"],
+      checkIds: ["modern-server-discover"],
       readinessIds: ["readiness-log-level-filtering"],
       logProbe: PROBE,
     });

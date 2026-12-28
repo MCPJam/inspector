@@ -48,6 +48,7 @@ import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { deriveSessionServerDisplay } from "./session-server-display";
 import { cn } from "@/lib/utils";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
+import { useOpenSessionDraft } from "@/components/chat-v2/shared/use-open-session-draft";
 
 /**
  * Source-agnostic identity of the session being promoted. `sessionId` is the
@@ -165,7 +166,7 @@ export function DestinationCard({
 }
 
 /**
- * Presentational/submit core of "Promote to test case". Owns the suite
+ * Presentational/submit core of "Save as test case". Owns the suite
  * pickers and the `importChatSessionToTestCase` call; per-source adapters
  * (`ConvertChatSessionDialog` for direct history, `ConvertPromotableSessionDialog`
  * for swarm runs) own fetching the summary/detail inputs.
@@ -660,6 +661,17 @@ function ConvertSessionDialogCoreInner({
     !attachmentPickersEnabled ||
     (serverAttachmentId !== null && hostAttachments.length > 0);
 
+  const requiresContentTransferAck =
+    detail.requiresContentTransferAcknowledgement === true;
+  // Behind `eval-recorded-cases`, the proposed case opens as a draft in the
+  // steps editor, in the chosen suite or in a new one created first: the
+  // backend import keeps only the prompt and checks, not the recorded replies
+  // and approvals. A transcript that needs the acknowledgement keeps the
+  // import, which is what records it.
+  // The dialog picks the suite, so the hook needs no list of its own.
+  const sessionDraft = useOpenSessionDraft(null);
+  const opensDraft = sessionDraft.enabled && !requiresContentTransferAck;
+
   const canSubmit =
     Boolean(summary) &&
     Boolean(effectiveProjectId) &&
@@ -689,10 +701,9 @@ function ConvertSessionDialogCoreInner({
         // the backend then refuses: `authorizeForSuite` on a deleted suite,
         // `CI_OWNED_SUITE_READ_ONLY` on a CI-owned one, both after the click.
         Boolean(selectedSuiteEntry) &&
-        (missingServers.length === 0 || updateSuiteEnvironment));
-
-  const requiresContentTransferAck =
-    detail.requiresContentTransferAcknowledgement === true;
+        // The draft cannot add servers to a suite; it opens anyway and says
+        // which are missing (see the notice below).
+        (missingServers.length === 0 || updateSuiteEnvironment || opensDraft));
 
   const handleSubmit = async () => {
     if (!summary || !effectiveProjectId || !canSubmit) {
@@ -701,6 +712,31 @@ function ConvertSessionDialogCoreInner({
 
     setIsSubmitting(true);
     try {
+      if (opensDraft) {
+        const outcome = await sessionDraft.open({
+          projectId: effectiveProjectId,
+          session: { sessionId: summary.sessionId },
+          ...(effectiveDestinationMode === "existing"
+            ? { suiteId: selectedSuiteId }
+            : {
+                newSuite: {
+                  name: newSuiteName.trim(),
+                  ...(attachmentPickersEnabled && serverAttachmentId
+                    ? { serverAttachmentId }
+                    : {}),
+                  ...(attachmentPickersEnabled && hostAttachments.length > 0
+                    ? { hostAttachments }
+                    : {}),
+                },
+              }),
+          // What the dialog showed: the session's own title, a typed name, or
+          // the first prompt cut as the proposal cuts it.
+          title: caseTitle.trim(),
+          serverNames: sessionServerLabels,
+        });
+        if (outcome === "opened") onOpenChange(false);
+        return;
+      }
       const result = (await importChatSession({
         sessionId: summary.sessionId,
         projectId: effectiveProjectId,
@@ -743,12 +779,12 @@ function ConvertSessionDialogCoreInner({
         added.length > 0
       ) {
         toast.success(
-          `Session promoted to a test case. Added ${added.join(
+          `Saved as test case. Added ${added.join(
             ", ",
           )} to the suite.`,
         );
       } else {
-        toast.success("Session promoted to a test case");
+        toast.success("Saved as test case");
       }
       onOpenChange(false);
       onImported({ suiteId: result.suiteId, testCaseId: result.testCaseId });
@@ -760,7 +796,7 @@ function ConvertSessionDialogCoreInner({
       // upgrade wording.
       toast.error(
         getPromotionBlockedCopy(error) ??
-          getBillingErrorMessage(error, "Failed to promote session"),
+          getBillingErrorMessage(error, "Couldn't save as test case. Try again."),
       );
     } finally {
       setIsSubmitting(false);
@@ -808,8 +844,8 @@ function ConvertSessionDialogCoreInner({
       <AlertTriangle className="h-4 w-4" />
       <AlertTitle>Import unavailable</AlertTitle>
       <AlertDescription>
-        This session is not linked to a shared project yet, so it cannot be
-        promoted to a suite-backed test case.
+        This session isn't linked to a shared project, so it can't be saved as
+        a test case. Open a session from a shared project instead.
       </AlertDescription>
     </Alert>
   ) : null;
@@ -880,8 +916,24 @@ function ConvertSessionDialogCoreInner({
           used a server the suite does not have, and importing without it
           would produce a case that cannot run. Kept as a submit-blocking
           opt-in — the alternative is a green button that writes a broken
-          case. */}
-      {selectedSuiteEntry && missingServers.length > 0 ? (
+          case. The draft has no way to add servers, so on that path this
+          only names them and what to do, as the draft page does; a pinned
+          group's alert above already names them. */}
+      {selectedSuiteEntry &&
+      missingServers.length > 0 &&
+      opensDraft &&
+      unreachableServers.length === 0 ? (
+        <Alert data-testid="promote-draft-missing-servers">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>
+            This suite doesn&apos;t include {missingServers.join(", ")}
+          </AlertTitle>
+          <AlertDescription>
+            Add {missingServers.length === 1 ? "it" : "them"} in suite settings
+            before you run this case, or pick another suite.
+          </AlertDescription>
+        </Alert>
+      ) : selectedSuiteEntry && missingServers.length > 0 && !opensDraft ? (
         <Alert>
           <AlertTriangle className="h-4 w-4" />
           <AlertTitle>Suite environment update required</AlertTitle>
@@ -1048,7 +1100,7 @@ function ConvertSessionDialogCoreInner({
       <DialogContent className="flex max-h-[90vh] flex-col gap-0 sm:max-w-xl border-border/50 p-0 shadow-sm">
         <div className="px-6 pt-6">
           <DialogHeader className="space-y-1.5 pr-10">
-            <DialogTitle>Promote to test case</DialogTitle>
+            <DialogTitle>Save as test case</DialogTitle>
             <DialogDescription className="text-sm text-muted-foreground">
               Turn this session into a reusable case.
             </DialogDescription>
@@ -1213,7 +1265,7 @@ function ConvertSessionDialogCoreInner({
             {isSubmitting ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : null}
-            Promote to test case
+            {opensDraft ? "Review and save" : "Save as test case"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1242,7 +1294,7 @@ export function ConvertSessionDialogCore(props: ConvertSessionDialogCoreProps) {
           <DialogContent className="gap-0 sm:max-w-xl border-border/50 p-0 shadow-sm">
             <div className="px-6 pt-6">
               <DialogHeader className="space-y-1.5 pr-10">
-                <DialogTitle>Promote to test case</DialogTitle>
+                <DialogTitle>Save as test case</DialogTitle>
                 <DialogDescription className="text-sm text-muted-foreground">
                   Turn this session into a reusable case.
                 </DialogDescription>

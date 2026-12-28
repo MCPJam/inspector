@@ -12,7 +12,7 @@
  * (`codex-skill-parity.test.ts`). OpenCode, Cursor and Copilot CLI come from
  * their pinned binaries and SDKs, read without a live run.
  */
-import type { Harness } from "@mcpjam/sdk/host-config/internal";
+import type { RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 import { isValidSkillName } from "../../../shared/skill-types.js";
 import {
   COPILOT_BUILTIN_SKILLS,
@@ -71,7 +71,18 @@ const CURSOR_HOME =
 
 const COPILOT_BUILTIN_SKILL_NAMES = new Set<string>(COPILOT_BUILTIN_SKILLS);
 
-export const HARNESS_SKILLS: Record<Harness, HarnessSkillsDescriptor> = {
+/** A website has no box and no skill folder: it takes no skills by any name. */
+const WEB_CLIENT_SKILLS: HarnessSkillsDescriptor = {
+  writeFolder: "",
+  trailingNewline: false,
+  readFolders: [],
+  acceptsName: () => false,
+  frontmatter: { descriptionMaxLength: DESCRIPTION_MAX_LENGTH, strictYaml: true },
+  headlessLoading: "native",
+  serverSkills: "box-files",
+};
+
+export const HARNESS_SKILLS: Record<RunnableHarness, HarnessSkillsDescriptor> = {
   // Reads `~/.claude/skills` and `.claude/skills` up to the repository root,
   // stopping below the home. Acts on `allowed-tools`, which is never written.
   "claude-code": {
@@ -172,6 +183,8 @@ export const HARNESS_SKILLS: Record<Harness, HarnessSkillsDescriptor> = {
     headlessLoading: "bridge-opt-in",
     serverSkills: "harness-tools",
   },
+  "claude-web": WEB_CLIENT_SKILLS,
+  "chatgpt-web": WEB_CLIENT_SKILLS,
 };
 
 /**

@@ -81,6 +81,27 @@ describe("buildAppToolInvocationsFromBrowserSteps", () => {
     expect(inv).not.toHaveProperty("output");
   });
 
+  it("maps an isError result to error status and keeps its output", () => {
+    const result = {
+      isError: true,
+      content: [{ type: "text", text: "out of stock" }],
+    };
+    const [inv] = buildAppToolInvocationsFromBrowserSteps([
+      step({
+        toolCallId: "w-1",
+        stepIndex: 0,
+        ts: 5,
+        widgetToolCalls: [
+          { name: "checkout", args: {}, ok: false, elapsedMs: 10, result },
+        ],
+      }),
+    ]);
+
+    expect(inv.status).toBe("error");
+    expect(inv.output).toEqual(result);
+    expect(inv.errorText).toBeUndefined();
+  });
+
   it("omits output for a legacy call with no recorded result", () => {
     const [inv] = buildAppToolInvocationsFromBrowserSteps([
       step({

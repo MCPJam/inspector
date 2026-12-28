@@ -11,6 +11,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
+import { setManagerAuthorizedCredentials } from "../../../utils/mcp-connections.js";
 
 const {
   validateGuestTokenMock,
@@ -113,7 +115,8 @@ function request(
 }
 
 function mockConvex(handlers: Record<string, (args: any) => unknown> = {}) {
-  convexQueryMock.mockImplementation(async (fn: string, args: any) => {
+  convexQueryMock.mockImplementation(async (ref: string | Parameters<typeof getFunctionName>[0], args: any) => {
+    const fn = typeof ref === "string" ? ref : getFunctionName(ref);
     if (Object.prototype.hasOwnProperty.call(handlers, fn)) {
       return handlers[fn]!(args);
     }
@@ -135,7 +138,7 @@ function mockConvex(handlers: Record<string, (args: any) => unknown> = {}) {
   convexMutationMock.mockResolvedValue({});
 }
 
-function mockHappyLaunch() {
+function mockHappyLaunch(execute = vi.fn().mockResolvedValue(undefined)) {
   const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
   createAuthorizedManagerMock.mockResolvedValue({
     manager: { disconnectAllServers },
@@ -147,7 +150,7 @@ function mockHappyLaunch() {
     runId: RERUN_ID,
     caseUpsert: { committed: [], failed: [] },
     recorder: { finalize: vi.fn() },
-    execute: vi.fn().mockResolvedValue(undefined),
+    execute,
   });
   return { disconnectAllServers };
 }
@@ -171,6 +174,28 @@ describe("eval rerun routes", () => {
       if (value) process.env[key] = value;
       else delete process.env[key];
     }
+  });
+
+  it("opens the recorded accounts only for the failed-case selection", async () => {
+    mockHappyLaunch();
+    const plan = PREVIEW.selectedCaseIds.map((testCaseId) => ({
+      testCaseId, serverId: "s_alpha", connectionId: "original", source: "default",
+    }));
+    const readPlan = vi.fn(() => plan);
+    mockConvex({
+      "testSuites:getTestSuiteRun": () => ({ ...SOURCE_RUN, accountsAtRun: [{ cases: plan }] }),
+      "testSuiteAccountSelections:getEvalRunAccountPlan": readPlan,
+    });
+    const manager = { listServers: () => ["s_alpha"], disconnectAllServers: vi.fn(async () => {}) };
+    setManagerAuthorizedCredentials(manager as never, { s_alpha: "original" });
+    createAuthorizedManagerMock.mockResolvedValue({ manager });
+
+    const res = await request("POST", `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}/rerun`, { scope: "failed_cases" });
+    expect(res.status).toBe(202);
+    expect(readPlan).toHaveBeenCalledWith(expect.objectContaining({ sourceRunId: RUN_ID, caseIds: PREVIEW.selectedCaseIds }));
+    expect(createAuthorizedManagerMock.mock.calls[0]?.[7]).toMatchObject({ connectionIdSets: { s_alpha: ["original"] } });
+    expect(prepareEvalRunMock.mock.calls[0]?.[1]).toMatchObject({ rerunOfRunId: RUN_ID, evalAccounts: { plan } });
+    expect(prepareEvalRunMock.mock.calls[0]?.[1]).not.toHaveProperty("caseIds");
   });
 
   describe("GET …/eval-runs/:runId/rerun-preview", () => {
@@ -244,10 +269,121 @@ describe("eval rerun routes", () => {
       const body = (await res.json()) as Record<string, unknown>;
       expect(body).not.toHaveProperty("rerunOfRunId");
       expect(body).not.toHaveProperty("rerunScope");
+      expect(body).not.toHaveProperty("resumeSelection");
+    });
+
+    it("exposes the backend's resume selection, and drops a malformed one", async () => {
+      const selection = { caseIds: ["case_a", "case_b"], totalCaseCount: 4 };
+      mockConvex({
+        "testSuites:getTestSuiteRunResumeSelection": () => selection,
+      });
+      const res = await request(
+        "GET",
+        `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`,
+      );
+      expect(await res.json()).toMatchObject({ resumeSelection: selection });
+
+      mockConvex({
+        "testSuites:getTestSuiteRunResumeSelection": () => ({
+          caseIds: "case_a",
+        }),
+      });
+      const malformed = (await (
+        await request("GET", `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`)
+      ).json()) as Record<string, unknown>;
+      expect(malformed).not.toHaveProperty("resumeSelection");
+    });
+
+    it("says a finished run too large to list its cases cannot be resumed", async () => {
+      for (const [run, refused] of [
+        [{ status: "failed" }, true],
+        [{ status: "running" }, false],
+        [{ status: "failed", manualSkills: true }, false],
+      ] as const) {
+        mockConvex({
+          "testSuites:getTestSuiteRun": () => ({ ...SOURCE_RUN, ...run }),
+          "testSuites:getTestSuiteRunResumeSelection": () => null,
+        });
+        const body = (await (
+          await request("GET", `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`)
+        ).json()) as Record<string, unknown>;
+        expect(body).not.toHaveProperty("resumeSelection");
+        expect(body.resumeRefusal).toEqual(
+          refused ? { reason: "RESUME_SOURCE_TOO_LARGE" } : undefined,
+        );
+      }
+    });
+
+    it("still returns the run when its resume selection cannot be read", async () => {
+      mockConvex({
+        "testSuites:getTestSuiteRunResumeSelection": () => {
+          throw new Error("Read too much data in a single function execution");
+        },
+      });
+      const res = await request(
+        "GET",
+        `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`,
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body).toMatchObject({ id: RUN_ID });
+      expect(body).not.toHaveProperty("resumeSelection");
+      expect(body).not.toHaveProperty("resumeRefusal");
+    });
+
+    it("exposes the recovery a credit stop recorded, and drops an off-origin one", async () => {
+      const creditRecovery = {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/billing",
+      };
+      mockConvex({
+        "testSuites:getTestSuiteRun": () => ({ ...SOURCE_RUN, creditRecovery }),
+      });
+      const res = await request(
+        "GET",
+        `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`,
+      );
+      expect(await res.json()).toMatchObject({ creditRecovery });
+
+      mockConvex({
+        "testSuites:getTestSuiteRun": () => ({
+          ...SOURCE_RUN,
+          creditRecovery: { ...creditRecovery, url: "https://evil.example/pay" },
+        }),
+      });
+      const offOrigin = (await (
+        await request("GET", `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}`)
+      ).json()) as { creditRecovery?: { url?: string } };
+      expect(offOrigin.creditRecovery?.url).toBeUndefined();
     });
   });
 
   describe("POST …/eval-runs/:runId/rerun", () => {
+    it("starts a third rerun before the first two finish", async () => {
+      const releases: Array<() => void> = [];
+      const { disconnectAllServers } = mockHappyLaunch(
+        vi.fn(() => new Promise<void>((resolve) => releases.push(resolve))),
+      );
+      try {
+        for (let i = 0; i < 3; i++) {
+          const res = await request(
+            "POST",
+            `/projects/${PROJECT_ID}/eval-runs/${RUN_ID}/rerun`,
+            { scope: "failed_cases" },
+          );
+          expect(res.status).toBe(202);
+        }
+      } finally {
+        for (const release of releases) release();
+      }
+      await vi.waitFor(() =>
+        expect(disconnectAllServers).toHaveBeenCalledTimes(3),
+      );
+    });
+
     it("launches a snapshot replay of this run scoped to failed cases", async () => {
       mockHappyLaunch();
       const res = await request(

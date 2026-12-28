@@ -30,7 +30,7 @@ const policy = { maxBlocks: 256, updateMaxBytes: 2_548_000 };
 function chatgptWithPolicy(): HostConfigInputV2 {
   return emptyHostConfigInputV2({
     hostStyle: "chatgpt",
-    mcpProfile: { profileVersion: 1, apps: { modelContextPolicy: policy } },
+    mcpProfile: { profileVersion: 1, apps: { modelContextPolicy: policy, blockModelOnlyCalls: false } },
   });
 }
 
@@ -56,15 +56,30 @@ describe("AppsExtensionTab — modelContextPolicy", () => {
     const textarea = screen.getByLabelText("json") as HTMLTextAreaElement;
     const doc = JSON.parse(textarea.value);
     expect(doc.modelContextPolicy).toEqual(policy);
+    expect(doc.blockModelOnlyCalls).toBe(false);
 
     doc.hostContext = { locale: "en-US" };
     await user.clear(textarea);
     await user.paste(JSON.stringify(doc, null, 2));
 
+    expect(draftRef.current.mcpProfile?.apps?.blockModelOnlyCalls).toBe(false);
     expect(draftRef.current.hostContext).toEqual({ locale: "en-US" });
     expect(draftRef.current.mcpProfile?.apps?.modelContextPolicy).toEqual(
       policy,
     );
+  });
+
+  it("keeps protocol settings when the last widget setting is removed", () => {
+    const prev = emptyHostConfigInputV2({
+      mcpProfile: {
+        profileVersion: 1,
+        paginationTraversal: "firstPageOnly",
+        apps: { blockModelOnlyCalls: false },
+      },
+    });
+    const result = applyJsonToDraft({ hostContext: {} }, prev);
+    expect(result?.mcpProfile?.paginationTraversal).toBe("firstPageOnly");
+    expect(result?.mcpProfile?.apps).toBeUndefined();
   });
 
   it("keeps typed budgets, drops unknown keys, and clears when removed", () => {

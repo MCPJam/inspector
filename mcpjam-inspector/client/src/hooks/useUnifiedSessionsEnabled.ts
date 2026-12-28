@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const UNIFIED_SESSIONS_FEATURE_FLAG = "unified-sessions-enabled";
 

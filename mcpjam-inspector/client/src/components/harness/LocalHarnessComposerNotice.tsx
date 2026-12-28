@@ -1,5 +1,8 @@
 import { Loader2, TriangleAlert } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ErrorCard } from "@/components/ui/error-card";
+import { LOCAL_FOLDER_CONSENT_REVOKED } from "@/shared/local-harness-consent-terms";
+import { REVOKED_LOCAL_FOLDER_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
 import type { LocalHarnessControllerState } from "@/hooks/useLocalHarnessTarget";
 
 /**
@@ -29,6 +32,26 @@ export function LocalHarnessComposerNotice({
 }) {
   const { phase, runtimeStatus, statusFetchFailed } = controller;
   const name = controller.harnessName ?? "Claude Code";
+
+  if (controller.availability?.consentRevoked && onSetup && phase !== "authorizing") {
+    return (
+      <ErrorCard
+        error={{
+          slug: LOCAL_FOLDER_CONSENT_REVOKED,
+          title: "Folder consent revoked",
+          oneLine: REVOKED_LOCAL_FOLDER_APPROVAL_REASON,
+          likelyCauses: [],
+          nextSteps: ["Re-authorize the folder to continue."],
+          docsAnchor: "/troubleshooting/error-codes",
+          severity: "warning",
+          origin: "user_config",
+          rawMessage: REVOKED_LOCAL_FOLDER_APPROVAL_REASON,
+        }}
+        density="card"
+        action={{ label: "Re-authorize", onClick: onSetup }}
+      />
+    );
+  }
 
   if ((phase === "needs-consent" || phase === "needs-workspace") && onSetup) {
     return (

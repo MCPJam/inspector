@@ -2,6 +2,8 @@ import { ConvexHttpClient } from "convex/browser";
 import {
   MCPClientManager,
   type HttpServerConfig,
+  type MCPClientManagerConfig,
+  type MCPClientManagerOptions,
   type MCPServerReplayConfig,
 } from "@mcpjam/sdk";
 import { HOSTED_MODE, WEB_CALL_TIMEOUT_MS } from "../../config.js";
@@ -221,11 +223,19 @@ export function replayManagerServerEntries(
 }
 
 export function buildReplayManager(replayConfig: ReplayConfig) {
+  return buildEvalRunManager(Object.fromEntries(replayManagerServerEntries(replayConfig)));
+}
+
+export function buildEvalRunManager(
+  servers: MCPClientManagerConfig,
+  extensionRequestHandlers?: MCPClientManagerOptions["extensionRequestHandlers"],
+) {
   return new MCPClientManager(
-    Object.fromEntries(replayManagerServerEntries(replayConfig)),
+    servers,
     {
       defaultTimeout: WEB_CALL_TIMEOUT_MS,
       lazyConnect: true,
+      extensionRequestHandlers,
       // Replay dials the server configs a caller stored, so this one is the
       // MJ-001 fix rather than uniformity: without it an eval replay was a
       // second unguarded route to the same egress.

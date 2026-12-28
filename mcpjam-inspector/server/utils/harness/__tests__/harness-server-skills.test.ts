@@ -148,12 +148,11 @@ describe("the turn's box report", () => {
 });
 
 describe("a pinned run's server skills", () => {
-  /** The eval fixture, its server skill captured with its body's digest. */
   async function pinnedTurn(messages: ModelMessage[] = []) {
     const run = await preparedRunSkills([
       authoredPin(),
       pluginPin(),
-      serverPin({ contentHash: await sha256("# Search") }),
+      serverPin(),
     ]);
     return serve({
       live: false,

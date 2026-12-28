@@ -1,3 +1,4 @@
+import { ActivationConflict } from "./activation-replacement.js";
 import type { PluginInstanceIdentity } from "./instances.js";
 import { PluginInvocationError } from "./invocation.js";
 import { pluginReceiptHash } from "./receipt-store.js";
@@ -46,6 +47,7 @@ export interface PluginInstanceControlPort {
       anchor: string;
       bindingHash: string;
       renewable: boolean;
+      expectedControlHash?: string | null;
       snapshotJson: string;
       ownerHash: string;
       expiresAt: number;
@@ -159,25 +161,27 @@ export function createPluginInstanceControlPort(
     },
     issueActivation: async (
       token,
-      { anchor, bindingHash, renewable, ...input },
+      { anchor, bindingHash, renewable, expectedControlHash, ...input },
       signal,
-    ) =>
-      checkedActivation(
-        await request(
-          {
-            action: "issue",
-            ...key(token),
-            ...input,
-            activation: {
-              token,
-              anchorHash: activationHash(anchor),
-              bindingHash,
-              renewable,
-            },
+    ) => {
+      const result = await request(
+        {
+          action: "issue",
+          ...key(token),
+          ...input,
+          activation: {
+            token,
+            anchorHash: activationHash(anchor),
+            bindingHash,
+            renewable,
+            ...(expectedControlHash !== undefined ? { expectedControlHash } : {}),
           },
-          signal,
-        ),
-      ),
+        },
+        signal,
+      );
+      if (result?.conflict) throw new ActivationConflict(result.conflict);
+      return checkedActivation(result);
+    },
     markNavigation: async (token, signal) =>
       (await request({ action: "navigation", ...key(token) }, signal)).control,
     renew: async (token, input, signal) => {

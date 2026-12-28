@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import {
+  createContextCompactionRecord,
+  findLatestRecord,
+  findLatestUsage,
+} from "@mcpjam/sdk/internal/context-compaction";
 import { findMalformedHistory } from "../client-history-shape";
 import { convertToMcpjamModelMessages } from "../mcp-tool-result-model-output";
 
@@ -221,5 +226,87 @@ describe("findMalformedHistory", () => {
     await expect(
       convertToMcpjamModelMessages(messages as never),
     ).resolves.toBeInstanceOf(Array);
+  });
+});
+
+describe("context compaction history metadata", () => {
+  it("round-trips compaction records and usage into model history", async () => {
+    const record = await createContextCompactionRecord(
+      [{ role: "user", content: [{ type: "text", text: "Earlier question" }] }],
+      "The user asked about a prior question.",
+      1,
+    );
+    const usage = { inputTokens: 850, outputTokens: 20 };
+    const messages = [
+      user([text]),
+      {
+        ...assistant([text]),
+        metadata: { mcpjam: { compaction: record, usage } },
+      },
+    ];
+
+    const converted = await convertToMcpjamModelMessages(messages as never);
+
+    expect(converted[1]).toMatchObject({
+      content: [
+        {
+          providerOptions: {
+            mcpjam: { compaction: record, usage },
+          },
+        },
+      ],
+    });
+  });
+
+  it("restores metadata after tool history expands and survives a saved reload", async () => {
+    const record = await createContextCompactionRecord(
+      [{ role: "user", content: [text] }],
+      "The user asked about an earlier question.",
+      1,
+    );
+    const usage = { inputTokens: 850, outputTokens: 20 };
+    const messages = [
+      user([text]),
+      {
+        ...assistant([
+          {
+            type: "dynamic-tool",
+            toolName: "list",
+            toolCallId: "call-1",
+            state: "output-available",
+            input: {},
+            output: { content: [] },
+          },
+        ]),
+        id: "assistant-tool",
+      },
+      {
+        ...assistant([text]),
+        id: "assistant-final",
+        metadata: { mcpjam: { compaction: record, usage } },
+      },
+    ];
+    const savedReloadedMessages = JSON.parse(JSON.stringify(messages));
+
+    const converted = await convertToMcpjamModelMessages(
+      savedReloadedMessages as never,
+    );
+
+    expect(converted.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+    ]);
+    expect(converted[3]).toMatchObject({
+      content: [
+        { providerOptions: { mcpjam: { compaction: record, usage } } },
+      ],
+    });
+    expect(await findLatestRecord(converted)).toEqual(record);
+    expect(findLatestUsage(converted)).toEqual(usage);
+    expect(JSON.stringify(converted)).not.toContain(
+      "__mcpjam_context_compaction_",
+    );
   });
 });

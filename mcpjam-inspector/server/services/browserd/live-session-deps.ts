@@ -1,3 +1,4 @@
+import { requireValidOperatorSettings } from "../../utils/computers/connection-settings.js";
 import { runningSandboxConnection } from "../../utils/computers/attach-sandbox.js";
 /**
  * VALIDATE-ON-STAGING — the ONLY live E2B/Convex seam construction for
@@ -358,9 +359,10 @@ export function connectSessionSandbox(
 /** Connect via `@e2b/desktop` (the stream API lives on its Sandbox). */
 async function connectDesktopSandbox(
   sandboxId: string,
+  pool?: string,
 ): Promise<ConnectedSandboxLike> {
   const { Sandbox: DesktopSandbox } = await import("@e2b/desktop");
-  return new DesktopSandbox(await runningSandboxConnection(sandboxId));
+  return new DesktopSandbox(await runningSandboxConnection(sandboxId, {}, pool));
 }
 
 /** The production deps for `ensureBrowserSession`. */
@@ -368,6 +370,7 @@ export function liveBrowserSessionDeps(): BrowserSessionDeps {
   return {
     sessionService: new BrowserSessionService(),
     reserveDesktop: async ({ bearer, projectId, signal }) => {
+      requireValidOperatorSettings();
       const reserved = await ensureComputerReady({
         bearer,
         projectId,
@@ -408,10 +411,13 @@ export function liveBrowserSessionDeps(): BrowserSessionDeps {
       if (!info.value.providerComputerId) {
         throw new Error("computer has no vendor sandbox id yet");
       }
-      return info.value.providerComputerId;
+      return {
+        sandboxId: info.value.providerComputerId,
+        pool: info.value.pool ?? info.value.provider,
+      };
     },
-    connect: async (sandboxId) =>
-      connectSessionSandbox(await connectDesktopSandbox(sandboxId)),
+    connect: async (sandboxId, pool) =>
+      connectSessionSandbox(await connectDesktopSandbox(sandboxId, pool)),
     boot: bootBrowserd,
     createClient: (baseUrl, bearer) => new BrowserdClient({ baseUrl, bearer }),
     store: {

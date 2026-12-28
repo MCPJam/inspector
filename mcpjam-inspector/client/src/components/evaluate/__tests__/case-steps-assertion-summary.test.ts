@@ -46,6 +46,16 @@ describe("assertionSummary", () => {
       },
     ],
     [
+      "serverAsked, with its server",
+      { type: "serverAsked", server: "flights", messageContains: "Passenger name" },
+      { label: "Server asked", value: "Passenger name", extra: "on flights" },
+    ],
+    [
+      "approvalDecided",
+      { type: "approvalDecided", toolName: "book_flight", decision: "approved" },
+      { label: "Approval decided", value: "book_flight", extra: "approved" },
+    ],
+    [
       "toolCalledWith blank",
       { type: "toolCalledWith", toolName: "", args: { args: {} } },
       {

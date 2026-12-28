@@ -17,17 +17,20 @@ import {
 } from "@/components/evals/judges-section";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import { useAvailableModels } from "@/hooks/use-available-models";
+import { cn } from "@/lib/utils";
 
 const JUDGE_MODEL_ID = "new-swarm-judge-model";
 
 export function NewSwarmJudgeRow({
   projectId,
   inModal = false,
+  embedded = false,
   value,
   onChange,
 }: {
   projectId?: string | null;
   inModal?: boolean;
+  embedded?: boolean;
   value: GoalJudgeConfig | undefined;
   onChange: (next: GoalJudgeConfig | undefined) => void;
 }) {
@@ -40,14 +43,17 @@ export function NewSwarmJudgeRow({
   } = useAvailableModels({ projectId });
   return (
     <div
-      className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/20 px-4 py-3"
+      className={cn(
+        "flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3",
+        !embedded && "rounded-xl border border-border bg-muted/20",
+      )}
       data-testid="new-swarm-judge-row"
     >
-      <div className="min-w-0">
-        <Label htmlFor={JUDGE_MODEL_ID} className="text-sm text-foreground">
+      <div className="min-w-0 flex-1 basis-40">
+        <Label htmlFor={JUDGE_MODEL_ID} className="text-sm text-card-foreground">
           Judge model
         </Label>
-        <p className="mt-1 text-[11px] text-muted-foreground">
+        <p className="mt-1 text-[11px] text-foreground">
           Grades every session against its goal.{" "}
           {requireOrgKeys
             ? JUDGE_ORG_PROVIDER_COST_NOTE

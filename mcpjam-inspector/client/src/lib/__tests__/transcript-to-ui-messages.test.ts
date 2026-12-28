@@ -561,21 +561,40 @@ describe("transcriptToUIMessages", () => {
 
     const messages = transcriptToUIMessages(transcript);
     const toolPart = messages[0].parts[0] as any;
-    expect(toolPart.callProviderMetadata).toEqual({
-      mcpjam: { serverId: "srv-1" },
+    expect(toolPart.callProviderMetadata).toMatchObject({
+      mcpjam: {
+        serverId: "srv-1",
+        originalResult: {
+          content: [expect.objectContaining({ type: "resource_link" })],
+        },
+      },
     });
 
     const modelMessages = await convertToModelMessages(messages);
     const assistantToolCall = (modelMessages[0].content as any[])[0];
-    expect(assistantToolCall.providerOptions).toEqual({
-      mcpjam: { serverId: "srv-1" },
+    expect(assistantToolCall.providerOptions).toMatchObject({
+      mcpjam: {
+        serverId: "srv-1",
+        originalResult: {
+          content: [
+            { type: "resource_link", uri: "mcp://images/one" },
+          ],
+        },
+      },
     });
 
     const toolMessage = modelMessages.find(
       (message) => message.role === "tool",
     ) as any;
-    expect(toolMessage.content[0].providerOptions).toEqual({
-      mcpjam: { serverId: "srv-1" },
+    expect(toolMessage.content[0].providerOptions).toMatchObject({
+      mcpjam: {
+        serverId: "srv-1",
+        originalResult: {
+          content: [
+            { type: "resource_link", uri: "mcp://images/one" },
+          ],
+        },
+      },
     });
   });
 

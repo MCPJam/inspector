@@ -126,7 +126,7 @@ export function StatusPanel({
           <span className="flex size-12 items-center justify-center rounded-full bg-success/15 text-success">
             <Check aria-hidden="true" className="size-6" />
           </span>
-          <h2 className="font-serif text-2xl">{receipt.title}</h2>
+          <h2 className="text-2xl font-semibold">{receipt.title}</h2>
           <p className="max-w-xl text-sm text-muted-foreground">
             {receipt.body}
           </p>

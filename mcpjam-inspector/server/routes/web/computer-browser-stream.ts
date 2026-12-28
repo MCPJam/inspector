@@ -1,3 +1,5 @@
+import { desktopVnc } from "./desktop-vnc.js";
+import { desktopViewer, viewerInfo } from "../../services/browserd/desktop-viewer.js";
 /**
  * The Browser panel's video feed, proxied so the desktop's password never
  * reaches the browser.
@@ -58,7 +60,12 @@ import {
 } from "../../utils/computers/rfb-handshake.js";
 import { logger } from "../../utils/logger.js";
 
-/** Same ladder the frame socket uses: 4401 stop trying, 4404 gone, 4503 later. */
+/**
+ * Same ladder the frame socket uses: 4401 stop trying, 4404 gone, 4503 later.
+ * 1001 is only the upstream stream ending while the browser runs on, so the
+ * viewer reconnects, as it does when a deploy drains a replica.
+ */
+const CLOSE_GOING_AWAY = 1001;
 const CLOSE_UNAUTHORIZED = 4401;
 const CLOSE_GONE = 4404;
 const CLOSE_UNAVAILABLE = 4503;
@@ -310,7 +317,7 @@ export function createComputerBrowserStreamWsHandler(
   deps: BrowserStreamDeps = {},
 ): MiddlewareHandler {
   const verifyToken = deps.verifyToken ?? verifyComputerBrowserToken;
-  const sandboxInfo = deps.sandboxInfo ?? getComputerSandboxInfo;
+  const sandboxInfo = deps.sandboxInfo ?? viewerInfo;
   const lookupSession = deps.lookupSession ?? lookupBrowserSession;
   const configured = deps.configured ?? isComputersDataPlaneConfigured;
   const bundleHash = deps.bundleHash ?? browserdBundleHash;
@@ -351,7 +358,7 @@ export function createComputerBrowserStreamWsHandler(
         const target = claims.computerId
           ? { computerId: claims.computerId }
           : { sandboxRowId: claims.sandboxRowId };
-        const info = await sandboxInfo(target);
+        const info = await sandboxInfo({ ...target, browserSessionId: claims.sessionId });
         if (!info.ok) {
           rejectCode = CLOSE_UNAVAILABLE;
           rejectMessage = computerUnavailableError(info, "sandbox-info");
@@ -365,6 +372,12 @@ export function createComputerBrowserStreamWsHandler(
           rejectCode = CLOSE_UNAUTHORIZED;
           rejectMessage = "Invalid or expired browser token.";
         } else {
+          if (info.value.provider === "agent-sandbox") {
+            const viewer = desktopViewer(info.value);
+            if (!viewer || info.value.browserSessionId !== claims.sessionId || viewer.computerId !== claims.computerId)
+              return { onOpen: (_, ws) => ws.close(CLOSE_UNAUTHORIZED) };
+            return desktopVnc(viewer);
+          }
           const options = {
             expectedBundleHash: bundleHash(),
             expectedContextMode: "persistent" as const,
@@ -563,7 +576,7 @@ export function createComputerBrowserStreamWsHandler(
           shutdown(CLOSE_UNAVAILABLE, "The browser stream failed.");
         });
         upstream.onClose(() =>
-          shutdown(CLOSE_GONE, "The browser stream ended."),
+          shutdown(CLOSE_GOING_AWAY, "The browser stream ended."),
         );
 
         // Stashed for `onMessage` below, which has no closure over these.

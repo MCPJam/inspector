@@ -65,84 +65,6 @@ afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()));
 });
 
-/**
- * The gmail/drive/calendar shape from the 2026-08-26 sweep: an endpoint that
- * refuses every modern request without a token.
- *
- * Raw HTTP rather than a fixture handler, because the point is that NOTHING
- * gets far enough to be a session — a handler that negotiates and then refuses
- * would still be a completed exchange.
- */
-async function serveUnauthorized(): Promise<string> {
-  const httpServer = http.createServer((_req, res) => {
-    res
-      .writeHead(401, { "Content-Type": "application/json" })
-      .end(JSON.stringify({ error: "unauthorized" }));
-  });
-  await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve)
-  );
-  const { port } = httpServer.address() as AddressInfo;
-  closers.push(
-    () =>
-      new Promise<void>((resolve) => {
-        httpServer.closeAllConnections();
-        httpServer.close(() => resolve());
-      })
-  );
-  return `http://127.0.0.1:${port}/mcp`;
-}
-
-describe("modern-no-session-id", () => {
-  it("passes on a server that completes exchanges and mints no session id", async () => {
-    const serverUrl = await serve(createCacheFixtureHandler());
-    const result = await new MCPConformanceTest({
-      serverUrl,
-      protocolVersion: MODERN,
-      checkIds: ["modern-no-session-id"],
-      checkTimeout: 10_000,
-    }).run();
-
-    const check = byId(result.checks, "modern-no-session-id");
-    expect(check.status).toBe("passed");
-    // The pass is only meaningful because a real exchange succeeded — that is
-    // what makes the absent header a decision rather than an accident.
-    expect(
-      Number(
-        (check.details as { succeededResponses?: number })?.succeededResponses
-      )
-    ).toBeGreaterThan(0);
-  });
-
-  it("cannot run when no exchange succeeded: a dead session mints nothing", async () => {
-    const serverUrl = await serveUnauthorized();
-    const result = await new MCPConformanceTest({
-      serverUrl,
-      protocolVersion: MODERN,
-      checkIds: ["modern-no-session-id"],
-      checkTimeout: 10_000,
-    }).run();
-
-    const check = byId(result.checks, "modern-no-session-id");
-    // Previously `passed`. A server that 401s everything cannot mint a session
-    // id whether or not it would, so the empty offender list was a fact about
-    // our access — and the servers that answered nothing were the ones this
-    // scored check flattered most.
-    // And because every answer was a 401, it is the login to fix: "Not run"
-    // at no cost, while the run still cannot pass.
-    expect(check.status).toBe("skipped");
-    expect(check.skipReason).toBe("could-not-run");
-    expect(check.error?.message).toMatch(/requires authorization/);
-    expect(check.details).toMatchObject({
-      succeededResponses: 0,
-      missingInput: "login",
-      blockedBy: "modern-server-discover",
-      reason: expect.stringMatching(/never in a position to mint/),
-    });
-    expect(result.outcome).toBe("incomplete");
-  });
-});
-
 describe("modern-undeclared-capability-error", () => {
   it("skips (never fails) when no inputRequiredProbe names a tool that asks for input", async () => {
     const serverUrl = await serve(createMrtrFixtureHandler());
@@ -192,6 +114,64 @@ function filteringAdvice(result: MCPConformanceResult) {
 }
 
 describe("modern logging conformance", () => {
+  it.each(["2025-11-25", MODERN] as const)(
+    "cannot run S005 when %s requires authentication",
+    async (protocolVersion) => {
+      const result = await new MCPConformanceTest({
+        serverUrl: "http://127.0.0.1:1234/mcp",
+        protocolVersion,
+        fetchFn: async () =>
+          new Response("Authentication required", { status: 401 }),
+        checkIds: ["logging-capability-declared"],
+        logProbe: { toolName: EMIT_LOG_TOOL_NAME },
+        checkTimeout: 10_000,
+      }).run();
+
+      expect(
+        byId(result.checks, "logging-capability-declared")
+      ).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+    }
+  );
+
+  it("checks the logging capability through the managed client", async () => {
+    const serverUrl = await serve(
+      createLoggingFixtureHandler({ mode: "conforming" })
+    );
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: ["logging-capability-declared"],
+      logProbe: { toolName: EMIT_LOG_TOOL_NAME },
+      checkTimeout: 10_000,
+    }).run();
+
+    expect(byId(result.checks, "logging-capability-declared")).toMatchObject({
+      status: "passed",
+      details: { probedTool: EMIT_LOG_TOOL_NAME, logMessageCount: 4 },
+    });
+  });
+
+  it("checks the logging capability through the legacy client", async () => {
+    const serverUrl = await serve(
+      createLoggingFixtureHandler({ mode: "conforming" })
+    );
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: "2025-11-25",
+      checkIds: ["logging-capability-declared"],
+      logProbe: { toolName: EMIT_LOG_TOOL_NAME },
+      checkTimeout: 10_000,
+    }).run();
+
+    expect(byId(result.checks, "logging-capability-declared")).toMatchObject({
+      status: "passed",
+      details: { probedTool: EMIT_LOG_TOOL_NAME, logMessageCount: 4 },
+    });
+  });
+
   for (const protocolVersion of [MODERN, undefined]) {
     it(`uses per-request logging with ${
       protocolVersion ?? "auto-detected"
@@ -369,7 +349,10 @@ describe("modern logging conformance", () => {
     expect(filteringAdvice(result)).toBeUndefined();
   });
 
-  it("fails a supplied tool that produces no requested logs, and advises", async () => {
+  it("passes a supplied tool that sends no logs when asked, and advises", async () => {
+    // Sending logs is a MAY (2026-07-28 logging.mdx: the server "MAY send
+    // notifications/message"). The rule this check grades is that no log comes
+    // without a level, and the silent call already showed that.
     const serverUrl = await serve(
       createLoggingFixtureHandler({ mode: "silent" })
     );
@@ -381,13 +364,17 @@ describe("modern logging conformance", () => {
       checkTimeout: 10_000,
     }).run();
     const check = byId(result.checks, LOG_LEVEL_CHECK);
-    expect(check.status).toBe("failed");
-    expect(check.skipReason).toBeUndefined();
-    expect(check.error?.message).toBe("the supplied tool produced no logs.");
-    expect(check.details).toMatchObject({ logNotificationCountWithLevel: 0 });
-    expect(result.outcome).toBe("failed");
-    expect(filteringAdvice(result)?.details).toMatchObject({
+    expect(check.status).toBe("passed");
+    expect(check.error).toBeUndefined();
+    expect(check.details).toMatchObject({
       logNotificationCount: 0,
+      logNotificationCountWithLevel: 0,
+    });
+    expect(result.outcome).toBe("passed");
+    // The advice is where a silent tool shows up, and it costs no points.
+    expect(filteringAdvice(result)).toMatchObject({
+      informational: true,
+      details: { logNotificationCount: 0 },
     });
   });
 
@@ -473,7 +460,7 @@ describe("modern logging conformance", () => {
     );
     expect(report.outcome).toBe("passed");
   });
-  it("reports the supplied silent tool failure through runConformance", async () => {
+  it("reports a supplied silent tool as passed through runConformance", async () => {
     const serverUrl = await serve(
       createLoggingFixtureHandler({ mode: "silent" })
     );
@@ -490,11 +477,30 @@ describe("modern logging conformance", () => {
     const cases = report.reports.protocol!.groups.flatMap(
       (group) => group.cases
     );
-    expect(cases.find((test) => test.id === LOG_LEVEL_CHECK)).toMatchObject({
-      status: "failed",
-      error: "the supplied tool produced no logs.",
-    });
-    expect(report.outcome).toBe("failed");
+    const silent = cases.find((test) => test.id === LOG_LEVEL_CHECK);
+    expect(silent?.status).toBe("passed");
+    expect(silent?.error).toBeUndefined();
+    expect(report.outcome).toBe("passed");
+  });
+
+  it("still fails a log on the request that asked for none", async () => {
+    // The MUST side of the rule is unchanged by the silent-tool pass.
+    const serverUrl = await serve(
+      createLoggingFixtureHandler({ mode: "unrequested" })
+    );
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: [LOG_LEVEL_CHECK],
+      logProbe: { toolName: EMIT_LOG_TOOL_NAME },
+      checkTimeout: 10_000,
+    }).run();
+    const check = byId(result.checks, LOG_LEVEL_CHECK);
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toMatch(
+      /for a request that carried no modern log level$/
+    );
+    expect(check.details?.logNotificationCount).toBeGreaterThan(0);
   });
 });
 

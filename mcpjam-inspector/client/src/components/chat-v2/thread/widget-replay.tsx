@@ -20,7 +20,7 @@ import {
   getUIResourceUri,
   UIType,
 } from "@/lib/mcp-ui/mcp-apps-utils";
-import { getToolServerId, type ToolServerMap } from "@/lib/apis/mcp-tools-api";
+import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import {
   readToolResultMeta,
   readToolResultServerId,
@@ -96,7 +96,7 @@ export interface WidgetReplayProps {
   minimalMode?: boolean;
   /** Tier 2 recorder — forwarded to MCPAppsRenderer. Default off. */
   recordMode?: boolean;
-  onRecorderStep?: (step: unknown) => void;
+  onRecorderStep?: (step: unknown, elementText?: string) => void;
   onRecorderReady?: () => void;
   /** Replay controller publisher — forwarded to MCPAppsRenderer. */
   onReplayControllerReady?: (
@@ -174,7 +174,7 @@ function LiveWidgetReplay({
     attributedServerId ??
     renderOverride?.serverId ??
     readToolResultServerId(rawOutput) ??
-    getToolServerId(toolName, toolServerMap);
+    toolServerMap[toolName];
   const hasCachedHtmlForOffline = !!renderOverride?.cachedWidgetHtmlUrl;
 
   // SEP-1865 `ui/download-file` confirmation. Called before any early return so
@@ -327,7 +327,11 @@ function LiveWidgetReplay({
   if (modelApp !== undefined)
     return (
       <>
-        <OwnedModelApp marker={modelApp} renderProps={widget.props} />
+        <OwnedModelApp
+          marker={modelApp}
+          renderProps={widget.props}
+          replay={renderOverride?.restoredChat && !renderOverride.readOnly}
+        />
         {downloadConfirmDialog}
       </>
     );

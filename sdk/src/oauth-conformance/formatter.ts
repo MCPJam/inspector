@@ -1,7 +1,7 @@
-import type {
-  ConformanceResult,
-  OAuthConformanceSuiteResult,
-  StepResult,
+import {
+  type ConformanceResult,
+  type OAuthConformanceSuiteResult,
+  type StepResult,
 } from "./types.js";
 
 const BODY_SNIPPET_LIMIT = 140;
@@ -156,10 +156,6 @@ function summarizeBody(
   return { kind: "text", snippet: truncate(String(body)) };
 }
 
-function findFailureStep(result: ConformanceResult): StepResult | undefined {
-  return result.steps.find((step) => step.status === "failed");
-}
-
 function deriveHint(
   step: StepResult,
   contentType: string | undefined,
@@ -201,7 +197,7 @@ function countStatuses(result: ConformanceResult): string {
 }
 
 function formatFailureLines(result: ConformanceResult): string[] {
-  const failure = findFailureStep(result);
+  const failure = result.steps.find((step) => step.status === "failed");
   if (!failure) {
     return [];
   }

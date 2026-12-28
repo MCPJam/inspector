@@ -89,7 +89,7 @@ export function projectRunRollup(
     const detail = details.get(row._id)!;
     if (detail.iterations.length) {
       const counts = resultCounts(detail.iterations);
-      total += detail.iterations.length;
+      total += detail.iterations.length - counts.setupFailed;
       passed += counts.passed;
     } else {
       const stats = computeRunEffectiveStats(detail.run, detail.iterations);
@@ -124,7 +124,7 @@ function projectRunRollupFromMetrics(
   let toolCalls: number | null = null;
   for (const { run, metrics } of entries) {
     if (metrics!.iterationCount > 0) {
-      total += metrics!.iterationCount;
+      total += metrics!.iterationCount - metrics!.results.setupFailed;
       passed += metrics!.results.passed;
     } else {
       const stats = computeRunEffectiveStats(run, []);

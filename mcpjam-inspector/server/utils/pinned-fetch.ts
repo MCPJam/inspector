@@ -531,14 +531,17 @@ export function createStreamingPinnedFetch(
     maxRedirects?: number;
     /** Names the target in refusal messages, e.g. `"MCP server"`. */
     targetLabel?: string;
+    /** What a local (not hosted) run dials through. Defaults to the global `fetch`. */
+    localFetch?: typeof fetch;
   } = {}
 ): typeof fetch {
   const hosted = options.hosted ?? HOSTED_MODE;
   if (!hosted) {
-    return withDefaultUserAgent();
+    return withDefaultUserAgent(options.localFetch);
   }
 
   const streamingFetch = createPinnedStreamingFetch({
+    allowPrivateNetwork: options.allowPrivateNetwork,
     allowLoopback: options.allowLoopback,
     // The operator's private allowlist, through the guard's one decision: the
     // transport asks it on every hop, at pin time, about the addresses it is

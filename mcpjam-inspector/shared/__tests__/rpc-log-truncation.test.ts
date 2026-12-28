@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   describeTruncatedRpcPayload,
   isTruncatedRpcPayload,
+  keepRpcEnvelope,
   measureString,
   probeSerializedSize,
   truncateRpcPayload,
@@ -296,6 +297,40 @@ describe("truncateRpcPayload", () => {
     // and built in full before being rejected.
     expect(truncated).toEqual({ _truncated: true, limitBytes: 1024 });
     expect(touched()).toBeLessThan(1000);
+  });
+});
+
+describe("keepRpcEnvelope", () => {
+  const LIMIT = 16 * 1024;
+
+  // A server that writes `result` before `jsonrpc` and `id` spends the budget
+  // on it, and the next key collapses the whole frame to a bare marker.
+  it("keeps a dropped answer's key, so it still reads as a result or an error", () => {
+    const items = Array.from({ length: 2_000 }, () => ({ type: "text", text: "y".repeat(20) }));
+    const answer = { result: { content: items }, jsonrpc: "2.0", id: 7 };
+    expect(keepRpcEnvelope(answer, truncateRpcPayload(answer, LIMIT), LIMIT)).toEqual({
+      jsonrpc: "2.0",
+      id: 7,
+      result: { _truncated: true },
+      _truncated: true,
+      limitBytes: LIMIT,
+    });
+    const failed = { jsonrpc: "2.0", id: 8, error: { code: -32000, message: "x" } };
+    expect(keepRpcEnvelope(failed, { _truncated: true }, LIMIT)).toMatchObject({
+      id: 8,
+      error: { _truncated: true },
+    });
+  });
+
+  it("keeps a call's tool name when its params are dropped", () => {
+    const call = { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "draw", arguments: {} } };
+    expect(keepRpcEnvelope(call, { _truncated: true }, LIMIT)).toEqual({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: { _truncated: true, name: "draw" },
+      _truncated: true,
+    });
   });
 });
 

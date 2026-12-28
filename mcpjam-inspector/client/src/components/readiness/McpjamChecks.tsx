@@ -6,9 +6,11 @@
  * directory's severity, and how far the evidence still holds. An unsure model
  * answer reads as a likely flag, never as a blocker.
  */
+import { ReadinessFixPrompt } from "./ReadinessFixPrompt";
 import type { ReactNode } from "react";
 import type { PlacedFinding } from "@mcpjam/sdk/browser";
 import { Badge } from "@mcpjam/design-system/badge";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { cn } from "@mcpjam/design-system/cn";
 import { EvidenceNote, EvidenceStatusBadge } from "./EvidenceStatus";
 import { ShowEvidence } from "./ShowEvidence";
@@ -110,7 +112,9 @@ export function CheckResult({ entry }: { entry: PlacedFinding }) {
     <li className={cn("rounded-md text-sm", TONE[severity.tone])}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium">{finding.title}</span>
-        {severity.label ? (
+        {finding.status === "satisfied" ? (
+          <ResultBadge tone="passed">Passed</ResultBadge>
+        ) : severity.label ? (
           <Badge variant="outline">{severity.label}</Badge>
         ) : null}
         <EvidenceStatusBadge status={evidenceStatus} />
@@ -121,6 +125,7 @@ export function CheckResult({ entry }: { entry: PlacedFinding }) {
       </p>
       {detail ? <p className="mt-1">{detail}</p> : null}
       <EvidenceNote entry={entry} />
+      <ReadinessFixPrompt entry={entry} />
     </li>
   );
 }

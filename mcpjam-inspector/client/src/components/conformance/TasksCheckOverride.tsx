@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 import {
+  taskCheckUsesInput,
   isTasksToolCheck,
-  MCP_TASKS_TOOL_CHECK_IDS,
   type MCPTasksCheckId,
+  type MCPTasksToolCheckId,
 } from "@mcpjam/sdk/browser";
 import {
   CheckToolField,
@@ -15,10 +16,11 @@ import type {
   ConformanceProbes,
 } from "@/hooks/use-conformance-probes";
 
-const UPDATE = "tasks-update-ack-shape";
 const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
   "tasks-result-type-discipline":
     "Choose a tool that creates a task when Tasks support is declared.",
+  "tasks-created-task-readable":
+    "Choose a tool that creates a task. The task is read once, right after it is created.",
   "tasks-ttl-shape":
     "Choose a task whose lifetime and timestamps can be inspected.",
   "tasks-ttl-integer-shape":
@@ -33,12 +35,26 @@ const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
     "Choose a task that finishes successfully to check its completed result.",
   "tasks-status-payload-shape":
     "Checks the states this task reaches; states it never reaches are not tested.",
+  "tasks-get-status-valid":
+    "Checks the status in every tasks/get answer for this task.",
   "tasks-update-ack-shape":
+    "Choose a task that waits for input, then supply the answers below.",
+  "tasks-input-requests-complete":
+    "Choose a task that waits for input. No answers are sent.",
+  "tasks-input-request-key-not-reused":
+    "Choose a task that waits for input, then supply the answers below.",
+  "tasks-input-request-key-one-request":
+    "Choose a task that waits for input. Its requests are read several times and compared.",
+  "tasks-input-request-keys-unique":
     "Choose a task that waits for input, then supply the answers below.",
   "tasks-cancel-ack-shape":
     "Choose a task that stays running long enough to receive cancellation.",
   "tasks-undeclared-creation-refused":
     "Calls the tool without declaring Tasks support.",
+  "tasks-partial-update-keeps-unanswered":
+    "Choose a task that asks for two or more inputs at once, then answer only one of them below.",
+  "tasks-listen-no-progress-or-log":
+    "Choose a tool that creates a task. The check listens for that task's notifications while it runs.",
 };
 interface SettingsProps {
   tools: ProbeTools;
@@ -46,8 +62,9 @@ interface SettingsProps {
   onChange: (probes: ConformanceProbes) => void;
 }
 /**
- * Shown with the suite off too, so a row's "Use suite default" always has
- * the default in view. Its draft blocks Run only while a picked check uses it.
+ * Shown with the suite off too, so the tool every row starts with is always
+ * in view. A new tool here fills every row, replacing the rows' own picks.
+ * Its draft blocks Run only while a picked check uses it.
  */
 export function TasksSuiteDefaults({
   tools,
@@ -55,7 +72,7 @@ export function TasksSuiteDefaults({
   onChange,
   onValidChange,
 }: SettingsProps & {
-  onValidChange: (valid: boolean) => void;
+  onValidChange: (part: string, valid: boolean) => void;
 }) {
   return (
     <div className="my-3 space-y-2">
@@ -68,10 +85,26 @@ export function TasksSuiteDefaults({
           const next = { ...probes };
           if (probe) next.tasksProbe = probe;
           else delete next.tasksProbe;
+          // `{}`, not a missing map: a saved map wins over older local picks.
+          if (
+            probe?.toolName !== probes.tasksProbe?.toolName &&
+            Object.keys(probes.tasksOverrides ?? {}).length > 0
+          )
+            next.tasksOverrides = {};
           onChange(next);
         }}
-        onValidChange={onValidChange}
+        onValidChange={(valid) => onValidChange("tasksProbe", valid)}
       />
+      {probes.tasksProbe?.toolName && (
+        <TaskAnswersField
+          key={probes.tasksProbe.toolName}
+          probe={probes.tasksProbe}
+          onChange={(probe) => onChange({ ...probes, tasksProbe: probe })}
+          onInvalidChange={(invalid) =>
+            onValidChange("tasksProbeAnswers", !invalid)
+          }
+        />
+      )}
     </div>
   );
 }
@@ -111,22 +144,19 @@ function SelectedTaskOverride({
   onChange,
   onValidChange,
 }: SettingsProps & {
-  checkId: (typeof MCP_TASKS_TOOL_CHECK_IDS)[number];
+  checkId: MCPTasksToolCheckId;
   checkTitle?: string;
   onValidChange: (part: string, valid: boolean) => void;
 }) {
   const override = probes.tasksOverrides?.[checkId];
-  const effective = override ?? probes.tasksProbe;
+
   const setOverride = (probe?: ConformanceProbe) => {
     const tasksOverrides = { ...probes.tasksOverrides };
     if (probe) tasksOverrides[checkId] = probe;
     else delete tasksOverrides[checkId];
     onChange({ ...probes, tasksOverrides });
   };
-  useEffect(
-    () => () => onValidChange(`${checkId}:answers`, true),
-    [checkId],
-  );
+  useEffect(() => () => onValidChange(`${checkId}:answers`, true), [checkId]);
   return (
     <div className="space-y-2">
       <CheckToolField
@@ -134,22 +164,17 @@ function SelectedTaskOverride({
         tools={tools}
         inherited={probes.tasksProbe}
         override={override}
-        inheritLabel="Use suite default"
         checkTitle={checkTitle}
         hint={HINTS[checkId]}
-        keepAnswers={checkId === UPDATE}
+        keepAnswers={taskCheckUsesInput(checkId)}
         onOverrideChange={setOverride}
         onValidChange={(valid) => onValidChange(checkId, valid)}
       />
-      {checkId === UPDATE && effective?.toolName ? (
+      {taskCheckUsesInput(checkId) && override?.toolName ? (
         <TaskAnswersField
-          key={`${override ? "custom" : "default"}:${effective.toolName}`}
-          probe={effective}
-          onChange={(probe) =>
-            override
-              ? setOverride(probe)
-              : onChange({ ...probes, tasksProbe: probe })
-          }
+          key={override.toolName}
+          probe={override}
+          onChange={setOverride}
           onInvalidChange={(invalid) =>
             onValidChange(`${checkId}:answers`, !invalid)
           }

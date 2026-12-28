@@ -31,6 +31,7 @@
  * worker never has to guess from an error message.
  */
 
+import { checkSandboxSettings } from "../../utils/computers/connection-settings.js";
 import { Sandbox } from "e2b";
 import { hasBearerChallenge } from "@mcpjam/sdk/browser";
 import {
@@ -334,7 +335,7 @@ export function redactCloneCredential(
 
 export function isGithubChecksSandboxConfigured(): boolean {
   return Boolean(
-    process.env.E2B_API_KEY?.trim() &&
+    checkSandboxSettings().apiKey &&
       process.env.GITHUB_CHECKS_E2B_TEMPLATE_ID?.trim()
   );
 }
@@ -356,7 +357,7 @@ export async function provisionCheckSandbox(args: {
   repoFullName: string;
   prNumber: number;
 }): Promise<CheckSandbox> {
-  const apiKey = process.env.E2B_API_KEY?.trim();
+  const { apiKey, apiUrl, domain } = checkSandboxSettings();
   const templateId = process.env.GITHUB_CHECKS_E2B_TEMPLATE_ID?.trim();
   if (!apiKey || !templateId) {
     throw new CheckStepError(
@@ -382,6 +383,8 @@ export async function provisionCheckSandbox(args: {
     logger.info("[github-checks] network policy requested", policyContext);
     const sandbox = await Sandbox.create(templateId, {
       apiKey,
+      apiUrl,
+      domain,
       timeoutMs: CHECK_SANDBOX_TIMEOUT_MS,
       // If this process dies mid-check, E2B kills the box rather than paying to
       // keep a snapshot of someone's PR build around.
@@ -399,9 +402,13 @@ export async function provisionCheckSandbox(args: {
         repoFullName: args.repoFullName,
         prNumber: String(args.prNumber),
       },
+    }).catch((error: unknown) => {
+      logger.warn("[github-checks] E2B sandbox create rejected");
+      throw error;
     });
     logger.info("[github-checks] sandbox provisioned", {
       ...policyContext,
+      outcome: "success",
       sandboxId: sandbox.sandboxId,
     });
     try {

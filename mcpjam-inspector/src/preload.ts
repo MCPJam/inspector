@@ -1,4 +1,5 @@
 import type { DesktopActivity } from "../shared/desktop-diagnostics";
+import type { LocalHarnessId } from "../shared/harness-descriptors";
 import { contextBridge, ipcRenderer } from "electron";
 import {
   SENTRY_ACTOR_CHANNEL,
@@ -41,7 +42,7 @@ interface ElectronAPI {
    * if it could name one, anything that can drive the renderer could name `/`.
    */
   localHarness: {
-    pickWorkspace: () => Promise<{
+    pickWorkspace: (authorization: string, harnessId: LocalHarnessId) => Promise<{
       workspaceGrantId: string;
       displayRoot: string;
     } | null>;
@@ -134,7 +135,8 @@ const electronAPI: ElectronAPI = {
   },
 
   localHarness: {
-    pickWorkspace: () => ipcRenderer.invoke("local-harness:pick-workspace"),
+    pickWorkspace: (authorization, harnessId) =>
+      ipcRenderer.invoke("local-harness:pick-workspace", authorization, harnessId),
     keystoreAvailable: () =>
       ipcRenderer.invoke("local-harness:keystore-available"),
   },

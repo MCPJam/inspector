@@ -30,6 +30,11 @@ export interface WireFixtureOptions {
    * wire record and were graded against `JSONRPCMessage`.
    */
   serveOAuthMetadata?: boolean;
+  /**
+   * Answer this method with an id the request did not carry, so the answer
+   * cannot be matched to the request it answers (catalog 44.W3).
+   */
+  wrongIdFor?: string;
 }
 
 const SERVER_INFO = { name: "mcpjam-wire-fixture", version: "1.0.0" };
@@ -113,7 +118,11 @@ export async function serveWireFixture(
       if (!parsed) return;
 
       const method = String(parsed.method ?? "");
-      const id = options.nullEnvelopeId ? null : (parsed.id ?? null);
+      const id = options.nullEnvelopeId
+        ? null
+        : method === options.wrongIdFor
+          ? `not-${String(parsed.id)}`
+          : (parsed.id ?? null);
       const result = resultFor(method, options);
 
       if (!result) {

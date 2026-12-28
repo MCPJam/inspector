@@ -64,6 +64,22 @@ describe("authorizeBatchLocal actor metadata parsing", () => {
     expect(result.results.server).not.toHaveProperty("internalLogContext");
   });
 
+  it("sends an exchanged API key's token instead of acting-as", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ results: {} }));
+    vi.stubGlobal("fetch", fetchMock);
+    await authorizeBatchLocal(context, "", "project-1", [], {
+      workosUserId: "user_1",
+      mcpjamOrganizationId: "org_1",
+      exchangedBearer: "exchanged-jwt",
+    });
+    const init = (fetchMock.mock.calls[0] as unknown[])[1] as {
+      headers: Record<string, string>;
+    };
+    expect(init.headers.Authorization).toBe("Bearer exchanged-jwt");
+    expect(init.headers).not.toHaveProperty("x-mcpjam-acting-as");
+    expect(init.headers).not.toHaveProperty("x-mcpjam-acting-in-org");
+  });
+
   it.each([
     [true, true],
     [false, false],
@@ -139,6 +155,19 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
       process.env.CONVEX_HTTP_URL = ORIGINAL_CONVEX_HTTP_URL;
     }
     vi.unstubAllGlobals();
+  });
+
+  it("requires a choice before using a server with no default", () => {
+    expect(() =>
+      toMCPServerConfig({
+        ...httpHostedOAuthAuth,
+        oauthUnavailableReason: "account_choice_required",
+      }),
+    ).toThrow(expect.objectContaining({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: expect.stringContaining("Choose an account"),
+    }));
   });
 
   it("attaches onUnauthorized for hosted-OAuth HTTP servers when refreshContext is supplied", () => {
@@ -227,7 +256,7 @@ describe("toMCPServerConfig — onUnauthorized wiring", () => {
       expect(init?.headers).toEqual({
         "Content-Type": "application/json",
         Authorization: "Bearer bearer-token",
-        "x-mcpjam-delivery-contract": "1",
+        "x-mcpjam-delivery-contract": "2",
       });
       expect(JSON.parse(init?.body)).toEqual({
         projectId: "project-1",
@@ -506,7 +535,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
           extra: {
             oauthUnavailableReason: "credential_export_denied",
             oauthUnavailablePolicy: "hostedOnlyAccount",
-            oauthUnavailableCause: "not_acknowledged",
+            oauthUnavailableCause: "client_upgrade_required",
             oauthUnavailableMessage:
               "Local runs aren't allowed yet for this server's shared sign-in.",
           },
@@ -530,7 +559,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
       details: expect.objectContaining({
         exportDenied: true,
         policy: "hostedOnlyAccount",
-        cause: "not_acknowledged",
+        cause: "client_upgrade_required",
       }),
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -551,7 +580,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
           extra: {
             oauthUnavailableReason: "credential_export_denied",
             oauthUnavailablePolicy: "hostedOnlyAccount",
-            oauthUnavailableCause: "not_acknowledged",
+            oauthUnavailableCause: "client_upgrade_required",
           },
         });
       }
@@ -569,7 +598,7 @@ describe("resolveLocalServerForConnect — refresh on missing access token", () 
       )
     ).rejects.toMatchObject({
       status: 403,
-      details: expect.objectContaining({ cause: "not_acknowledged" }),
+      details: expect.objectContaining({ cause: "client_upgrade_required" }),
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

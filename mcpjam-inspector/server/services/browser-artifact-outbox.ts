@@ -35,6 +35,7 @@
  * authorizes the session owner (the run launcher) instead.
  */
 
+import type { ClientActionSnapshot } from "./sessionSimulation/client-action-snapshot.js";
 import { ConvexHttpClient } from "convex/browser";
 import type {
   BrowserInteractionStepPayload,
@@ -75,10 +76,11 @@ type WireBatch = {
   promptIndex: number;
   observations: WidgetRenderObservationPayload[];
   steps: BrowserInteractionStepPayload[];
+  snapshot?: ClientActionSnapshot;
 };
 
 const hasRows = (batch: WireBatch): boolean =>
-  batch.observations.length > 0 || batch.steps.length > 0;
+  batch.observations.length > 0 || batch.steps.length > 0 || batch.snapshot !== undefined;
 
 export interface BrowserArtifactOutbox {
   /**
@@ -88,6 +90,7 @@ export interface BrowserArtifactOutbox {
    * somehow arrives without a `promptIndex` of its own.
    */
   take(browser: BrowserSessionContext, fallbackPromptIndex: number): void;
+  enqueueClientActions?(promptIndex: number, snapshot: ClientActionSnapshot): void;
   enqueueSteps(
     steps: RunnerBrowserInteractionStep[],
     fallbackPromptIndex: number,
@@ -296,6 +299,9 @@ export function createBrowserArtifactOutbox(args: {
       return new Set([...raw.keys(), ...wire.keys()]).size;
     },
 
+    enqueueClientActions(promptIndex, snapshot) {
+      wireBatch(promptIndex).snapshot = snapshot;
+    },
     enqueueSteps(steps, fallbackPromptIndex) {
       for (const step of steps)
         rawBucket(bucketOf(step.promptIndex, fallbackPromptIndex)).steps.push(
@@ -387,6 +393,7 @@ export function createBrowserArtifactOutbox(args: {
             MAX_OBSERVATIONS_PER_WRITE,
           );
           const steps = batch.steps.slice(0, MAX_STEPS_PER_WRITE);
+          const snapshot = batch.snapshot;
           // Ride the staged video along on the first write of this flush — one
           // fewer round trip, and the attach is first-write-wins server-side.
           const carriesVideo =
@@ -407,6 +414,7 @@ export function createBrowserArtifactOutbox(args: {
                     ? { widgetRenderObservations: observations }
                     : {}),
                   ...(steps.length ? { browserInteractionSteps: steps } : {}),
+                  ...snapshot,
                   ...(carriesVideo
                     ? {
                         videoBlobId: stagedVideoBlobId,
@@ -448,6 +456,8 @@ export function createBrowserArtifactOutbox(args: {
 
           batch.observations.splice(0, observations.length);
           batch.steps.splice(0, steps.length);
+          // A later click may have replaced the snapshot during this write.
+          if (batch.snapshot === snapshot) delete batch.snapshot;
           if (carriesVideo) {
             videoAttached = true;
             stagedVideoBlobId = undefined;

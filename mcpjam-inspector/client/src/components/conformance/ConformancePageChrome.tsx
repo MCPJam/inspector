@@ -244,7 +244,8 @@ export function ConformanceHeader({
         <div className="flex items-center gap-2">{children}</div>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-        Run protocol, apps, tasks, and OAuth checks against the server you pick.
+        Validate your MCP server’s conformance with the MCP protocol, OAuth,
+        Apps, and Tasks specs.
       </p>
     </div>
   );

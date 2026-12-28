@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  callJsonRpc,
   dialAppResources,
   dialInitialize,
   dialMcpServer,
@@ -52,6 +53,14 @@ const INITIALIZE_OK = {
   capabilities: { tools: {} },
   serverInfo: { name: "demo", version: "1.2.3" },
 };
+
+it("allows a bundled UI template while keeping other reads inside the discovery budget", async () => {
+  const fetchFn = async () => jsonResponse({ jsonrpc: "2.0", id: 1, result: { text: "x".repeat(600_000) } });
+  const dial = { enteredUrl: URL_UNDER_TEST, fetchFn };
+  expect((await callJsonRpc(dial, 1, "resources/read", { uri: "ui://catalog/card" })).document?.result).toBeDefined();
+  expect((await callJsonRpc(dial, 1, "resources/read", { uri: "file://catalog/card" })).transportError).toContain("524288");
+  expect((await callJsonRpc(dial, 1, "tools/list", {})).document).toBeUndefined();
+});
 
 describe("dialInitialize", () => {
   it("reads the negotiated protocol, server info and session id", async () => {

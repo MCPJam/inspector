@@ -161,6 +161,19 @@ describe("buildCaseUpdatePayload", () => {
     expect(payload.advancedConfig).toBeUndefined();
   });
 
+  it("clears the stored replies and approval rules when the form has none, and keeps set ones", () => {
+    const stored = { isNegativeTest: false, storedAdvancedConfig: undefined };
+    expect(buildCaseUpdatePayload(form(), stored)).toMatchObject({
+      inputAnswers: null,
+      toolApprovals: null,
+    });
+    const inputAnswers = [{ action: "cancel" as const }];
+    const toolApprovals = [{ tool: "book_flight", action: "deny" as const }];
+    expect(
+      buildCaseUpdatePayload(form({ inputAnswers, toolApprovals }), stored),
+    ).toMatchObject({ inputAnswers, toolApprovals });
+  });
+
   it("sends {} for a cleared advanced config and keeps a set one", () => {
     expect(
       buildCaseUpdatePayload(form(), {

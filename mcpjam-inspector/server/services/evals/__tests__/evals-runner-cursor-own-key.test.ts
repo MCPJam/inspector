@@ -11,6 +11,8 @@
  * The browser, the chat orchestration, the box and the turn itself are
  * mocked; the runner's routing, policy checks and finalize are real.
  */
+import { runningEvalRow, mockEvalCheckpoints } from "../../../test/support/native-eval-turn.js";
+import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelSelection } from "@mcpjam/sdk";
 
@@ -130,7 +132,7 @@ function manager() {
 function convexClient() {
   let iterations = 0;
   return {
-    query: vi.fn(async () => ({ status: "running" })),
+    query: vi.fn(runningEvalRow),
     mutation: vi.fn(async () => ({ iterationId: "iter-1" })),
     action: vi.fn(async (name: string, _args?: unknown) =>
       name === "testSuites:startQuickRunIteration"
@@ -156,6 +158,20 @@ const STRICT_ORG_CONFIG = {
 const fallback = { provider: "none", model: "none" } as const;
 /** An error that reads like an exhausted credit balance. */
 const CREDIT_WORDS = "Insufficient credits on this account.";
+/** An MCPJam credit refusal's body, with its `recovery` and link. */
+const RECOVERY_REFUSAL = JSON.stringify({
+  ok: false,
+  code: "user_rate_limit",
+  error: "Daily MCPJam model limit reached.",
+  recovery: {
+    version: 1,
+    reason: "allowance_exhausted",
+    action: "upgrade_plan",
+    actor: "caller",
+    plan: "pro",
+    url: "https://app.mcpjam.com/organizations/org_1/plans",
+  },
+});
 const ORG_ANTHROPIC: ModelSelection = {
   modelId: "anthropic/claude-sonnet-4.5",
   source: "org",
@@ -164,7 +180,10 @@ const ORG_ANTHROPIC: ModelSelection = {
   fallback,
 };
 
+let checkpoint: ReturnType<typeof mockEvalCheckpoints>;
+
 beforeEach(() => {
+  checkpoint = mockEvalCheckpoints();
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
   // Cloud execution is available, so a harness case gets a box.
   vi.stubEnv("E2B_API_KEY", "test-key");
@@ -172,7 +191,8 @@ beforeEach(() => {
   vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-token");
   provisionBox.mockClear();
   assistantTurn.mockReset();
-  assistantTurn.mockImplementation(async (opts: { messages: unknown[] }) => ({
+  assistantTurn.mockImplementation(async (opts: RunAssistantTurnOptions) => ({
+    ...checkpoint(opts),
     messages: [...opts.messages, { role: "assistant", content: "Done." }],
     turnTrace: { spans: [] },
     usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
@@ -316,6 +336,35 @@ describe("a Cursor eval case", () => {
     expect(assistantTurn).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(client.action.mock.calls)).not.toContain(
       "Out of MCPJam credits",
+    );
+  });
+});
+
+describe("a refusal body on the customer's own account", () => {
+  // The same error on both rails; only the MCPJam one may record its step.
+  const refuse = () =>
+    assistantTurn.mockRejectedValue(new Error(RECOVERY_REFUSAL));
+
+  it("records no recovery for an external-account turn", async () => {
+    refuse();
+    const { run, client } = runCase({}, { runs: 2 });
+    await run;
+
+    const written = JSON.stringify(client.action.mock.calls);
+    expect(written).not.toContain("creditRecovery");
+    expect(written).not.toContain("Upgrade to Pro");
+  });
+
+  it("records it for the same refusal on MCPJam's own rail", async () => {
+    refuse();
+    const { run, client } = runCase(
+      { suiteHostConfig: { harness: "claude-code" } },
+      { runs: 2, selection: ORG_ANTHROPIC },
+    );
+    await run;
+
+    expect(JSON.stringify(client.action.mock.calls)).toContain(
+      "Upgrade to Pro to keep going: https://app.mcpjam.com/organizations/org_1/plans",
     );
   });
 });

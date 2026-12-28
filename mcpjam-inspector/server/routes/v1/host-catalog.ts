@@ -173,18 +173,16 @@ function refreshCache(convexUrl: string): Promise<CatalogEnvelope | null> {
   return inflightRefresh;
 }
 
-hostCatalog.get("/host-catalog", async (c) => {
+export async function readPublicHostCatalog(): Promise<{ envelope: CatalogEnvelope; cacheControl: string }> {
   const now = Date.now();
   if (cache && now - cache.fetchedAt < CACHE_TTL_MS) {
-    return c.json(cache.envelope, 200, {
-      "Cache-Control": "public, max-age=300",
-    });
+    return { envelope: cache.envelope, cacheControl: "public, max-age=300" };
   }
 
   const convexUrl = process.env.CONVEX_HTTP_URL;
   const envelope = convexUrl ? await refreshCache(convexUrl) : null;
   if (envelope) {
-    return c.json(envelope, 200, { "Cache-Control": "public, max-age=300" });
+    return { envelope, cacheControl: "public, max-age=300" };
   }
 
   // Upstream unavailable: serve the last good envelope past its TTL rather
@@ -197,13 +195,18 @@ hostCatalog.get("/host-catalog", async (c) => {
       version: cache.envelope.version,
       ageMs: now - cache.fetchedAt,
     });
-    return c.json(cache.envelope, 200, { "Cache-Control": "no-cache" });
+    return { envelope: cache.envelope, cacheControl: "no-cache" };
   }
 
   warnHostCatalogDegradation("serve_bundled", {
     convexConfigured: Boolean(convexUrl),
   });
-  return c.json(bundledEnvelope(), 200, { "Cache-Control": "no-store" });
+  return { envelope: bundledEnvelope(), cacheControl: "no-store" };
+}
+
+hostCatalog.get("/host-catalog", async (c) => {
+  const { envelope, cacheControl } = await readPublicHostCatalog();
+  return c.json(envelope, 200, { "Cache-Control": cacheControl });
 });
 
 export default hostCatalog;

@@ -2,10 +2,11 @@ import { EventEmitter } from "events";
 import type { HttpExchangeLogEvent } from "@mcpjam/sdk";
 import { redactRpcMessageForLog } from "@mcpjam/sdk/events";
 import { logger } from "../utils/logger";
-import { nextRpcLogEventId } from "./rpc-log-event-id";
+import { compareRpcLogEventIds, nextRpcLogEventId } from "./rpc-log-event-id";
 import { scrubDeliveredSecretsDeep } from "../../shared/delivered-secret-registry";
 import {
   probeSerializedSize,
+  keepRpcEnvelope,
   truncateRpcPayload,
 } from "../../shared/rpc-log-truncation";
 
@@ -205,7 +206,11 @@ class RpcLogBus {
       probed.exceeded && isRpcMessageLogEvent(event)
         ? {
             ...event,
-            message: truncateRpcPayload(event.message, MAX_MESSAGE_BYTES),
+            message: keepRpcEnvelope(
+              event.message,
+              truncateRpcPayload(event.message, MAX_MESSAGE_BYTES),
+              MAX_MESSAGE_BYTES,
+            ),
           }
         : event;
 
@@ -247,12 +252,20 @@ class RpcLogBus {
     serverIds: string[],
     listener: (event: DeliveredRpcLogEvent) => void,
     scopeIds?: Record<string, string>,
+    /**
+     * Further scopes this reader sees on any server, whether or not it is
+     * in `serverIds`: a web client turn's frames name the project's server,
+     * which the reader's own connections may not.
+     */
+    includeScope?: (scopeId: string) => boolean,
   ): () => void {
     const filter = new Set(serverIds);
     const handler = (event: DeliveredRpcLogEvent) => {
+      const included = event.scopeId !== undefined && includeScope?.(event.scopeId) === true;
       if (
-        (filter.size === 0 || filter.has(event.serverId)) &&
-        event.scopeId === scopeIds?.[event.serverId]
+        included ||
+        ((filter.size === 0 || filter.has(event.serverId)) &&
+          event.scopeId === scopeIds?.[event.serverId])
       ) {
         // Isolate subscribers: EventEmitter.emit re-throws synchronously, so
         // an unguarded listener would propagate into the PRODUCER — turning a
@@ -272,17 +285,27 @@ class RpcLogBus {
     return () => this.emitter.off("event", handler);
   }
 
-  getBuffer(serverIds: string[], limit: number): DeliveredRpcLogEvent[] {
+  getBuffer(
+    serverIds: string[],
+    limit: number,
+    /** Scoped events this reader sees on any server, as for `subscribe`. */
+    includeScope?: (scopeId: string) => boolean,
+  ): DeliveredRpcLogEvent[] {
     const filter = new Set(serverIds);
     const all: DeliveredRpcLogEvent[] = [];
     for (const [serverId, buf] of this.bufferByServer.entries()) {
-      if (filter.size > 0 && !filter.has(serverId)) continue;
+      const listed = filter.size === 0 || filter.has(serverId);
+      if (!listed && !includeScope) continue;
       for (const entry of buf.entries) {
-        if (entry.event.scopeId === undefined) all.push(entry.event);
+        const scope = entry.event.scopeId;
+        if (scope === undefined ? listed : includeScope?.(scope) === true) all.push(entry.event);
       }
     }
     // If limit is 0, return empty array (no replay)
     if (limit === 0) return [];
+    // Buckets are walked in the order their servers first published, so the
+    // tail is taken only once every bucket's events are back in publish order.
+    all.sort((a, b) => compareRpcLogEventIds(a.eventId, b.eventId));
     // If limit is not finite or negative, return all
     if (!Number.isFinite(limit) || limit < 0) return all;
     return all.slice(Math.max(0, all.length - limit));

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { PlatformApiClient } from "../../src/platform/client.js";
 import {
@@ -245,6 +246,47 @@ describe("eval-edit operation execution", () => {
     expect(post?.body?.import).toEqual(claim);
   });
 
+  it("create_eval_case and create_eval_cases send a case's source session", async () => {
+    const { client, calls } = makeClient();
+    const source = {
+      chatSessionId: "cs_goal_run_1",
+      promptIndex: 1,
+      contentTransferAcknowledged: true,
+    };
+    const single = createEvalCaseOperation.inputSchema.parse({
+      suite: "s1",
+      title: "From a session",
+      source,
+    });
+    await createEvalCaseOperation.execute(single, { client });
+    const post = calls.find(
+      (c) => c.method === "POST" && c.path.endsWith("/cases")
+    );
+    expect(post?.body?.source).toEqual(source);
+
+    const batch = createEvalCasesOperation.inputSchema.parse({
+      suite: "s1",
+      cases: [
+        { title: "a", source: { chatSessionId: "cs_a" } },
+        { title: "b" },
+      ],
+    });
+    await createEvalCasesOperation.execute(batch, { client });
+    const sent = calls.find((c) => c.path.endsWith("/cases/batch"))?.body;
+    expect(sent.cases[0].source).toEqual({ chatSessionId: "cs_a" });
+    expect(sent.cases[1]).not.toHaveProperty("source");
+  });
+
+  it("update_eval_case takes no source: a saved case keeps where it came from", () => {
+    expect(
+      updateEvalCaseOperation.inputSchema.safeParse({
+        suite: "s1",
+        case: "c2",
+        source: { chatSessionId: "cs_a" },
+      }).data
+    ).not.toHaveProperty("source");
+  });
+
   it("update_eval_case forwards a claim, and null to clear one", async () => {
     const { client, calls } = makeClient();
     await updateEvalCaseOperation.execute(
@@ -255,6 +297,81 @@ describe("eval-edit operation execution", () => {
     // `null` CLEARS; omitting leaves the stored claim alone. `buildCaseBody`
     // drops undefined and keeps null, which is exactly that distinction.
     expect(patch?.body).toEqual({ import: null });
+  });
+
+  it("carries failOnToolError through create_eval_case, create_eval_cases and update_eval_case", async () => {
+    const { client, calls } = makeClient();
+    const steps = [{ id: "s1", kind: "prompt" as const, prompt: "hi" }];
+    await createEvalCaseOperation.execute(
+      createEvalCaseOperation.inputSchema.parse({
+        suite: "s1",
+        title: "Recovers",
+        steps,
+        failOnToolError: false,
+      }),
+      { client }
+    );
+    await createEvalCasesOperation.execute(
+      createEvalCasesOperation.inputSchema.parse({
+        suite: "s1",
+        cases: [{ title: "Recovers", steps, failOnToolError: false }],
+      }),
+      { client }
+    );
+    await updateEvalCaseOperation.execute(
+      { suite: "s1", case: "c2", failOnToolError: true },
+      { client }
+    );
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts[0]?.body?.failOnToolError).toBe(false);
+    expect(posts[1]?.body?.cases?.[0]?.failOnToolError).toBe(false);
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      failOnToolError: true,
+    });
+    expect(
+      createEvalCaseOperation.inputSchema.safeParse({
+        suite: "s1",
+        title: "x",
+        failOnToolError: "false",
+      }).success
+    ).toBe(false);
+  });
+
+  it("carries a case's replies to a server's question on create and update, null clearing them", async () => {
+    const { client, calls } = makeClient();
+    const inputAnswers = [
+      { message: "name", action: "accept" as const, content: { name: "Ada" } },
+      { action: "decline" as const },
+    ];
+    await createEvalCaseOperation.execute(
+      { suite: "s1", title: "Asks", inputAnswers },
+      { client }
+    );
+    expect(calls.find((c) => c.method === "POST")?.body?.inputAnswers).toEqual(
+      inputAnswers
+    );
+    await updateEvalCaseOperation.execute(
+      { suite: "s1", case: "c2", inputAnswers: null },
+      { client }
+    );
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      inputAnswers: null,
+    });
+  });
+
+  it("refuses a reply the suite file would refuse", () => {
+    const parse = (inputAnswers: unknown) =>
+      createEvalCaseOperation.inputSchema.safeParse({
+        suite: "s1",
+        title: "t",
+        inputAnswers,
+      }).success;
+    expect(parse([{ action: "accept", content: { a: "b" } }])).toBe(true);
+    expect(parse([{ action: "decline", content: { a: "b" } }])).toBe(false);
+    expect(parse([{ action: "maybe" }])).toBe(false);
+    expect(parse(Array.from({ length: 21 }, () => ({ action: "cancel" })))).toBe(
+      false
+    );
   });
 
   it("update_eval_case forwards null to clear a scenario binding", async () => {
@@ -855,6 +972,16 @@ describe("judge rubric parity", () => {
 });
 
 describe("update_eval_suite grading scope", () => {
+  it("explains that repetitions cannot upgrade a legacy suite", () => {
+    const schema = z.toJSONSchema(updateEvalSuiteOperation.inputSchema, {
+      io: "input",
+    });
+    expect(schema).toHaveProperty(
+      "properties.settings.properties.repetitions.description",
+      expect.stringContaining("rejects repetitions even with passThreshold")
+    );
+  });
+
   it.each([
     {
       settings: { policy: "legacy" },

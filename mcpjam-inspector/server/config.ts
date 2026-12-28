@@ -158,6 +158,17 @@ export function browserSecretPlaceholdersEnabled(
   return env.MCPJAM_BROWSER_SECRET_PLACEHOLDERS === "1";
 }
 
+/**
+ * Send W3C `traceparent` on MCP tool calls of turns MCPJam saves, for clients
+ * whose setting says so (see `resolveHostTraceContext`). Off unless `1`: it
+ * changes the bytes a server receives. Read at call time, like the above.
+ */
+export function traceContextEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env.MCPJAM_TRACE_CONTEXT_ENABLED === "1";
+}
+
 export type WebmcpPageToolsMode = "verbs" | "first_class";
 
 export function webmcpPageToolsMode(

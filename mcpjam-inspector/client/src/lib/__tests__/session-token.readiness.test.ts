@@ -70,6 +70,12 @@ describe("authFetch bearer on directory-readiness routes", () => {
     "/api/v1/projects/proj_1/directory-submissions/sub_1/findings",
     "/api/v1/projects/proj_1/directory-submissions/sub_1/findings/claude.endpoint.https",
     // The test plan: without these its read, draft, save and results 401.
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/generate",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/verify-video",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/compare",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/revisions",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/revisions/3/download?kind=plugin",
     "/api/v1/projects/proj_1/directory-submissions/sub_1/test-plan",
     "/api/v1/projects/proj_1/directory-submissions/sub_1/test-plan/draft",
     "/api/v1/projects/proj_1/directory-submissions/sub_1/tool-tests",
@@ -119,6 +125,10 @@ describe("authFetch bearer on directory-readiness routes", () => {
     "/api/v1/projects/proj_1/directory-submissions/sub_1/findings/check_1/details",
     // A sub-path the API does not serve.
     "/api/v1/projects/proj_1/directory-submissions/sub_1/answers",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/export",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/revisions/latest/download",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/revisions/3/download/raw",
+    "/api/v1/projects/proj_1/directory-submissions/sub_1/packs/generate/extra",
     // The test plan paths take no extra segment, and no sibling.
     "/api/v1/projects/proj_1/directory-submissions/sub_1/test-plan/draft/raw",
     "/api/v1/projects/proj_1/directory-submissions/sub_1/test-plan/2",

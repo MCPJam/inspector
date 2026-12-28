@@ -15,7 +15,9 @@ import {
 } from "./strict-sentry.js";
 import { recordUpdateShutdown } from "./ipc/update/update-shutdown.js";
 import { installDesktopDiagnostics } from "./desktop-diagnostics-electron.js";
-import { app, BrowserWindow, shell, Menu, dialog, session, ipcMain } from "electron";
+import { app, BrowserWindow, shell, Menu, dialog, session, ipcMain, clipboard } from "electron";
+import { release } from "node:os";
+import { buildHelpMenu } from "./desktop-help-menu.js";
 import {
   registerMainProcessCrashHandlers,
 } from "./crash-reporting.js";
@@ -115,12 +117,6 @@ trustSystemCertificates(log);
 // Wire autoUpdater event handlers BEFORE polling starts, otherwise an early
 // `update-available` event could fire before our listener exists.
 setupAutoUpdaterEvents();
-
-// Poll for updates ourselves rather than through update-electron-app, whose
-// blind `setInterval` cannot be stopped. A poll that lands after a build is
-// staged makes Electron forget that build, and from then on both the Update
-// button and install-on-quit fail — see startUpdatePolling().
-startUpdatePolling();
 
 // Set app user model ID for Windows
 if (process.platform === "win32") {
@@ -242,6 +238,11 @@ function shouldForceElectronOAuthFallback(): boolean {
     !app.isPackaged &&
     process.env.MCPJAM_FORCE_ELECTRON_OAUTH_FALLBACK === "true"
   );
+}
+
+/** Packaged builds bind IPv4 loopback; dev binds `localhost`, often `::1`. */
+function serverBindHost(): string {
+  return app.isPackaged ? "127.0.0.1" : "localhost";
 }
 
 function getServerUrl(): string {
@@ -472,7 +473,7 @@ async function startHonoServer(): Promise<number> {
     }
 
     // Bind to 127.0.0.1 when packaged to avoid IPv6-only localhost issues
-    const hostname = app.isPackaged ? "127.0.0.1" : "localhost";
+    const hostname = serverBindHost();
 
     let port: number;
     if (cachedProbedPort !== null) {
@@ -976,6 +977,18 @@ function createAppMenu(): void {
           : []),
       ],
     },
+    buildHelpMenu({
+      snapshot: desktopDiagnostics.snapshot,
+      // Probe the host the server is bound to, not getServerUrl's 127.0.0.1.
+      serverUrl: () =>
+        serverPort > 0 ? `http://${serverBindHost()}:${serverPort}` : null,
+      appVersion: () => app.getVersion(),
+      electronVersion: process.versions.electron,
+      os: `${process.platform}-${release()}`,
+      writeClipboard: (text) => clipboard.writeText(text),
+      confirm: (message) =>
+        void dialog.showMessageBox({ type: "info", message }),
+    }),
   ];
 
   const menu = Menu.buildFromTemplate(template);
@@ -1178,6 +1191,9 @@ async function handleServerStartFailure(
 app.whenReady().then(async () => {
   if (!gotTheLock) return; // A quitting second instance still gets `ready`.
   try {
+    // The first check skips when Electron isn't ready, leaving only the ten-minute timer.
+    startUpdatePolling();
+
     // Best-effort cleanup of GPU/HTTP caches when the app version changes.
     // Stale caches from a previous build can crash the renderer/GPU process
     // on launch after an auto-update.

@@ -25,7 +25,7 @@ export function useConformanceDeadline(onExpire: (message: string) => void) {
     }
   }, []);
   const start = useCallback(
-    (seconds = DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS) => {
+    (seconds = DEFAULT_CONFORMANCE_RUN_TIMEOUT_SECONDS, endsAt = Date.now() + seconds*1000) => {
       clear();
       if (
         !Number.isInteger(seconds) ||
@@ -43,10 +43,10 @@ export function useConformanceDeadline(onExpire: (message: string) => void) {
         expireRef.current(message);
         controller.abort(new Error(message));
         current.current = null;
-      }, seconds * 1_000);
+      }, Math.max(0, endsAt-Date.now()));
       current.current = {
         seconds,
-        endsAt: Date.now() + seconds * 1_000,
+        endsAt,
         controller,
         timer,
       };

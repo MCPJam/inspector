@@ -79,7 +79,7 @@ export function criterionError(
   if (all.some((other, at) => at !== index && other.id === criterion.id)) {
     // The judge cites ids in its reasons and `rubricHits` correlates by them,
     // so two criteria sharing one id collapse into an arbitrary winner.
-    return "Ids must be unique — the judge cites them in its reasons.";
+    return "Use unique IDs. The judge cites them in its explanations.";
   }
   const label = criterion.label.trim();
   if (label.length === 0) return "A criterion needs a label.";
@@ -350,7 +350,7 @@ export function JudgeRubricEditor({
         </Button>
         <span className="text-[11px] text-muted-foreground/60">
           {criteria.length} of {MAX_JUDGE_RUBRIC_CRITERIA}
-          {atCap ? " — at the limit" : ""}
+          {atCap ? " (limit reached)" : ""}
         </span>
       </div>
       {rowIdentityHint && criteria.length > 0 ? (

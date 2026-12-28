@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const PROJECT_ENVIRONMENTS_FEATURE_FLAG = "project-environments-enabled";
 

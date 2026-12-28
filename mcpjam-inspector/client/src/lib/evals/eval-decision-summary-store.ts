@@ -92,6 +92,8 @@ export function evalRunDecisionRevision(run: {
   verdictPolicyVersion?: unknown;
   verdictSummary?: unknown;
   goalCompletionStatus?: string | null;
+  goalCompletionStageFanout?: string | null;
+  metadataAttributionStageFanout?: string | null;
 }): string {
   return [
     run.status,
@@ -102,6 +104,8 @@ export function evalRunDecisionRevision(run: {
       : String(run.verdictPolicyVersion),
     run.verdictSummary ? "decided" : "",
     run.goalCompletionStatus ?? "",
+    run.goalCompletionStageFanout ?? "",
+    run.metadataAttributionStageFanout ?? "",
   ].join("::");
 }
 

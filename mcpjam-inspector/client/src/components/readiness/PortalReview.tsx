@@ -8,6 +8,7 @@
  *
  * MCPJam's open results for a section's steps are listed under it, marked.
  */
+import { ReadinessFixPrompt } from "./ReadinessFixPrompt";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Copy } from "lucide-react";
 import {
@@ -240,6 +241,7 @@ function ReviewSection({
                       {entry.finding.remediation}
                     </span>
                   ) : null}
+                  <ReadinessFixPrompt entry={entry} />
                 </dd>
               </div>
             );

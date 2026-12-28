@@ -165,8 +165,7 @@ export function ServerFactsCard({
                           {row.code}
                           {precheckQualifier(row) ? (
                             <span className="text-muted-foreground">
-                              {" "}
-                              — {precheckQualifier(row)}
+                              : {precheckQualifier(row)}
                             </span>
                           ) : null}
                         </li>

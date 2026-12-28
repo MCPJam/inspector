@@ -80,6 +80,11 @@ vi.mock("@/hooks/useProjects", () => ({
     members: [{ userId: "user_pm", user: { name: "Sample Person" } }],
   }),
 }));
+const block = vi.hoisted(() => ({ reason: undefined as string | undefined }));
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  CHECKING_ACCESS: "Checking account access…",
+  useSharedAccountCheckBlock: () => block.reason,
+}));
 vi.mock("@/hooks/use-task-owner-id", () => ({
   useTaskOwnerId: () => "user_1",
 }));
@@ -228,6 +233,7 @@ function pluginSubmission(): SubmissionView {
 
 describe("ReadinessRoute", () => {
   beforeEach(() => {
+    block.reason = undefined;
     for (const mock of Object.values(api)) mock.mockReset();
     for (const mock of Object.values(plans)) mock.mockReset();
     plans.getTestPlan.mockResolvedValue(null);
@@ -335,6 +341,16 @@ describe("ReadinessRoute", () => {
     expect(await screen.findByText("Published release")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "All marketplaces" }));
     expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  });
+
+  it("blocks automatic checks on a shared account but still allows browsing", async () => {
+    block.reason = "Use the hosted app";
+    api.listServerSubmissions.mockResolvedValue([submission()]);
+    renderRoute();
+    await userEvent.click(screen.getByRole("button", { name: "Claude" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Go step by step" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Start checks" })).toBeDisabled();
+    expect(api.startDirectorySubmissionRun).not.toHaveBeenCalled();
   });
 
   it("starts one run from the overview using the saved submission", async () => {
@@ -509,6 +525,16 @@ describe("ReadinessRoute", () => {
       window.localStorage.clear();
       api.startDirectorySubmissionRun.mockResolvedValue({ runId: "run_2" });
       plans.getTestPlan.mockResolvedValue(plan(3));
+    });
+
+    it("withdraws consent when sharing changes before confirmation", async () => {
+      const page = await pressRun("Run checks with test plan revision 3");
+      expect(screen.getByRole("alertdialog")).toBeVisible();
+      block.reason = "Use the hosted app";
+      page.rerender(<MemoryRouter><ReadinessRoute /></MemoryRouter>);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(api.startDirectorySubmissionRun).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem(KEY)).toBeNull();
     });
 
     it("asks before a run uses a revision this browser has not confirmed, and Cancel starts nothing", async () => {

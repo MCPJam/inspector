@@ -14,6 +14,8 @@ import {
 import { GitHubIcon } from "@/components/ui/github-icon";
 import { AnnouncementSpotlight } from "@/components/announcement-popups";
 import { track } from "@/lib/analytics";
+import { HOSTED_MODE } from "@/lib/config";
+import { getRuntimeDoNotTrack } from "@/lib/runtime-config";
 import {
   closeGitHubStarPrompt,
   rememberGitHubStarPrompt,
@@ -71,7 +73,8 @@ export function GitHubStarButton({
   const linkRef = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
-    if (count !== null) return;
+    // Self-hosted installs run the hosted bundle with DO_NOT_TRACK enabled.
+    if (count !== null || (HOSTED_MODE && getRuntimeDoNotTrack())) return;
     let cancelled = false;
     fetch(`https://api.github.com/repos/${REPO}`, {
       headers: { Accept: "application/vnd.github+json" },

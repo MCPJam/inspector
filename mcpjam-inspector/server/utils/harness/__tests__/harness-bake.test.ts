@@ -258,6 +258,14 @@ describe("harnessRecipeIdentity", () => {
     },
   );
 
+  it("uses the baked Claude bridge for a durable API approval", async () => {
+    const base = hostedHarnesses()["claude-code"];
+    const runtime = getHarnessAdapter("claude-code").forwardingRuntime;
+    if (!runtime) throw new Error("Missing Claude forwarding contract");
+    const resumed = runtime.refresh(base as HarnessV1, {}, "test-policy") as HarnessWithBootstrap;
+    expect(await resumed.getBootstrap()).toEqual(await base.getBootstrap());
+  });
+
   it("uses one exact warm Claude artifact for bridged and native MCP delivery", async () => {
     const bridged = await warmHostedHarness("claude-code", false).getBootstrap();
     const native = await warmHostedHarness("claude-code", true).getBootstrap();

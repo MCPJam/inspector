@@ -28,6 +28,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { cn } from "@/lib/utils";
 import { evalSurfaceCardClass, evalSurfaceHeaderClass } from "./eval-surface-chrome";
 import {
@@ -256,7 +257,7 @@ function DecisionSummaryBody({
         <p className="text-[11px] text-muted-foreground">
           counted in {unit}
           {summary.verdictSource === "legacy"
-            ? " — decided by the suite accuracy threshold, so these are iterations, not cases"
+            ? ". These counts are for iterations, not cases. The suite accuracy threshold determines the verdict."
             : ""}
         </p>
       ) : null}
@@ -556,17 +557,31 @@ export function RunDecisionVerdictBadge({
   className?: string;
 }) {
   const counts = formatDecisionCounts(summary.counts);
+  const { verdict } = summary;
+  const label = decisionVerdictLabel(verdict);
+  if (verdict === "passed" || verdict === "failed") {
+    return (
+      <ResultBadge
+        tone={verdict}
+        className={className}
+        data-testid="run-decision-verdict-badge"
+        title={counts ?? undefined}
+      >
+        {label}
+      </ResultBadge>
+    );
+  }
   return (
     <span
       className={cn(
         "text-xs font-medium uppercase tracking-wide",
-        DECISION_VERDICT_TONE_CLASS[summary.verdict],
+        DECISION_VERDICT_TONE_CLASS[verdict],
         className,
       )}
       data-testid="run-decision-verdict-badge"
       title={counts ?? undefined}
     >
-      {decisionVerdictLabel(summary.verdict)}
+      {label}
     </span>
   );
 }

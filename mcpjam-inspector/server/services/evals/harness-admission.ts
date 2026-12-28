@@ -39,7 +39,7 @@ import { isLocalHarnessVenue } from "../../utils/harness/local/run-resources.js"
  * when the host selects no harness, which is the overwhelming majority of runs
  * — exactly the ones its rule is about.
  */
-import { type Harness } from "@mcpjam/sdk/host-config/internal";
+import type { Harness, RunnableHarness } from "@mcpjam/sdk/host-config/internal";
 import { readXaaEnterprisePolicy } from "@mcpjam/sdk";
 import { getCanonicalModelId } from "@/shared/types";
 import { appliedToolApproval } from "@/shared/tool-approval";
@@ -65,8 +65,8 @@ import type { ModelDefinition } from "@/shared/types";
  * admissible and is what the vast majority of suites run.
  */
 export type EvalHarnessAdmission =
-  | { ok: true; harness?: Harness }
-  | { ok: false; harness: Harness; reason: string };
+  | { ok: true; harness?: RunnableHarness }
+  | { ok: false; harness: RunnableHarness; reason: string; kind?: HarnessUnavailableKind };
 
 /** The one case-shaped input the gate reads. Matches the recorder's
  *  `config.tests` rows, so callers pass those straight through. */
@@ -124,7 +124,7 @@ export function isModelFreeCase(test: EvalHarnessCase): boolean {
  *  resolver applies, so the two can never disagree about what a run runs. */
 export function harnessOfHostConfig(
   hostConfig: Record<string, unknown> | null | undefined
-): Harness | undefined {
+): RunnableHarness | undefined {
   if (!hostConfig) return undefined;
   return resolveAgentLoop(hostConfig).harnessId;
 }
@@ -138,7 +138,7 @@ export function harnessOfHostConfig(
  * been booted and charged. Refusing at admission makes it a pre-flight failure
  * that spends nothing and says what to change.
  */
-function harnessNeedsProjectReason(harness: Harness): string {
+export function harnessNeedsProjectReason(harness: Harness): string {
   const name = getHarnessAdapter(harness).displayName;
   return (
     `the ${name} harness runs each eval iteration on a computer provisioned ` +
@@ -163,15 +163,13 @@ function harnessNeedsCanonicalModelReason(
   const name = getHarnessAdapter(harness).displayName;
   const pairs = [...byRaw.entries()]
     .slice(0, 10)
-    .map(([raw, canonical]) => `"${raw}" → "${canonical}"`)
+    .map(([raw, canonical]) => `"${raw}" (use "${canonical}")`)
     .join(", ");
   const more = byRaw.size > 10 ? `, +${byRaw.size - 10} more` : "";
   return (
-    `the ${name} harness leases model credentials against the model id this ` +
-    "run pinned, and these cases pin a short form that the runtime resolves " +
-    "to a different string — the lease would be refused mid-run, after the " +
-    "iteration's box had already started. Save the case with the full id " +
-    `instead: ${pairs}${more}`
+    `Couldn't start this run on ${name}: a case names its model by a short ` +
+    `name ${name} can't use, ${pairs}${more}. Open the case, choose the ` +
+    "model again from the model list, and save it."
   );
 }
 
@@ -254,9 +252,10 @@ export function resolveEvalCaseModelDefinition(args: {
   const caseModel = { modelDefinition: args.caseModel, externalAccount: false };
   const harness = harnessOfHostConfig(args.hostConfig);
   if (!harness) return caseModel;
-  if (getHarnessAdapter(harness).modelAccess !== "external-account") {
-    return caseModel;
-  }
+  const adapter = getHarnessAdapter(harness);
+  if (adapter.modelAccess !== "external-account") return caseModel;
+  // A web client's case runs on the project's web account, not MCPJam's key.
+  if (adapter.webAccount) return { ...caseModel, externalAccount: true };
   const hostConfig = args.hostConfig as Record<string, unknown>;
   const hostModelId =
     typeof hostConfig.modelId === "string" ? hostConfig.modelId.trim() : "";
@@ -341,6 +340,7 @@ export function checkEvalHarnessStaticAdmission(args: {
     ...(hostSavedReasoningEffort(hostConfig) !== undefined
       ? { reasoningEffort: hostSavedReasoningEffort(hostConfig) }
       : {}),
+    systemPrompt: typeof hostConfig.systemPrompt === "string" ? hostConfig.systemPrompt : undefined,
   });
   if (!availability.ok) {
     // With no host-pinned model, a model-eligibility refusal is about the
@@ -349,7 +349,7 @@ export function checkEvalHarnessStaticAdmission(args: {
     if (!hostModelId && isModelKind(availability.kind)) {
       return { ok: true, harness };
     }
-    return { ok: false, harness, reason: availability.reason };
+    return { ok: false, harness, reason: availability.reason, kind: availability.kind };
   }
   return { ok: true, harness };
 }
@@ -450,6 +450,7 @@ export function checkEvalHarnessAdmission(args: {
         xaaEnterprisePolicyOn,
         purpose: "eval",
         ...(effort !== undefined ? { reasoningEffort: effort } : {}),
+        systemPrompt: typeof hostConfig.systemPrompt === "string" ? hostConfig.systemPrompt : undefined,
       });
       verdict = availability.ok
         ? undefined
@@ -470,7 +471,7 @@ export function checkEvalHarnessAdmission(args: {
     // them plainly rather than repeating it per case.
     const hostLevel = ineligible.find((entry) => !isModelKind(entry.kind));
     if (hostLevel) {
-      return { ok: false, harness, reason: hostLevel.reason };
+      return { ok: false, harness, reason: hostLevel.reason, kind: hostLevel.kind };
     }
     const names = [...new Set(ineligible.map((entry) => entry.title))];
     return {
@@ -696,7 +697,7 @@ function isModelKind(kind: HarnessUnavailableKind): boolean {
  * that mattered — never the acting member's personal computer.
  */
 function admitHarness(
-  harness: Harness,
+  harness: RunnableHarness,
   args: {
     mcpClient: "mcpjam" | "harness";
     widgetAssertingCaseTitles?: readonly string[];
