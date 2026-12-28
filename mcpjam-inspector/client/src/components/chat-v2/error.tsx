@@ -238,7 +238,7 @@ export function ErrorBox({
     plan: limitViewerContext?.plan,
     onRetry,
     onUseByok: canOpenProvidersTab
-      ? () => useModelPickerIntentStore.getState().requestOpenProvidersTab()
+      ? () => modelPickerIntent.getState().requestOpenProvidersTab()
       : onManageOrgProviders,
     onSignIn: onSignInAndSend,
     onBuyCredits: onTopUp,
