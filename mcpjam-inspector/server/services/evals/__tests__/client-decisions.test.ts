@@ -120,6 +120,19 @@ describe("the decisions channel", () => {
     ]);
   });
 
+  it("keeps each question with the turn it came in, for the iteration's evidence", async () => {
+    const { state } = await runIteration({
+      steps: [
+        { id: "call", kind: "toolCall", toolName: "lookup", arguments: {} },
+        { id: "p1", kind: "prompt", prompt: "Book me a flight" },
+      ],
+    });
+    expect(state.clientDecisionLog?.questions.map(({ promptIndex, exchange }) => [promptIndex, exchange.message, exchange.action])).toEqual([
+      [1, "Which city?", "accept"],
+      [1, "Seat preference?", "decline"],
+    ]);
+  });
+
   it("doesn't mark a question the running agent step answered as leaving the recording", () => {
     const log = createClientDecisionLog();
     const asked = { kind: "question" as const, server: "flights", message: "Seat?", mode: "form" as const };

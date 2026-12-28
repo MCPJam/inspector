@@ -114,10 +114,34 @@ export class McpAppViewTools {
     );
   }
 
-  async call(
+  call(
     viewId: string,
     name: string,
     args: Record<string, unknown>,
+    signal?: AbortSignal,
+    onFollowUpQueued?: () => void,
+  ) {
+    return this.dispatch(viewId, name, args, true, signal, onFollowUpQueued);
+  }
+
+  /**
+   * A check's call (`viewToolReturned`): the model didn't make it, so it is
+   * neither the run's tool call nor a call in the App's recording.
+   */
+  callForCheck(
+    viewId: string,
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ) {
+    return this.dispatch(viewId, name, args, false, signal);
+  }
+
+  private async dispatch(
+    viewId: string,
+    name: string,
+    args: Record<string, unknown>,
+    attributed: boolean,
     signal?: AbortSignal,
     onFollowUpQueued?: () => void,
   ) {
@@ -144,9 +168,13 @@ export class McpAppViewTools {
           followUps: [],
         };
         innerSignal.throwIfAborted();
-        this.records.push(record);
-        this.io.onCall?.(record);
-        const completeRecording = this.io.recordCall?.(viewId);
+        if (attributed) {
+          this.records.push(record);
+          this.io.onCall?.(record);
+        }
+        const completeRecording = attributed
+          ? this.io.recordCall?.(viewId)
+          : undefined;
         try {
           const result = await callViewWebmcpTool(
             {

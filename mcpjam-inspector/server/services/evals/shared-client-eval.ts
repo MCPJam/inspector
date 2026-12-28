@@ -48,9 +48,9 @@ export async function executeStepsWithClientControls(
             decisions.approval({ server: step.serverName, tool: step.toolName, approved }, 0);
             await params.onScriptedApproval?.(step, approved);
           },
-          // Each decision belongs to the step that was running when it came.
+          // Each decision belongs to the step, and turn, running when it came.
           onStepStatus: (event) => {
-            if (event.status === "running") decisions.setActiveStep(event.stepId);
+            if (event.status === "running") decisions.setActiveStep(event.stepId, event.turnOrdinal);
             params.onStepStatus?.(event);
           },
           onClientDecision: (span) => {

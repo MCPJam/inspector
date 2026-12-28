@@ -18,11 +18,10 @@ import type {
   RunnerBrowserInteractionStep,
 } from "@/shared/eval-trace";
 import type { ElementLocator } from "@/shared/scripted-steps";
-import {
-  VIEW_TOOL_CHECK_UNSUPPORTED,
-  type DomWidgetAssertion,
-  type InteractAction,
-  type WidgetAssertion,
+import type {
+  DomWidgetAssertion,
+  InteractAction,
+  WidgetAssertion,
 } from "@/shared/steps";
 import {
   describeScriptedStep,
@@ -154,7 +153,9 @@ export function createVendorPageSteps(input: VendorPageStepsInput) {
     },
 
     async evaluateWidgetAssertion(toolName: string, assertion: WidgetAssertion): Promise<WidgetStepOutcome> {
-      if (assertion.kind === "viewToolReturned") return { ok: false, reason: VIEW_TOOL_CHECK_UNSUPPORTED };
+      if (assertion.kind === "viewToolReturned") {
+        return unsupported("View tool checks can't run on the vendor's page, where MCPJam can't call the App's tools. Choose a client without a harness for this case.");
+      }
       const startedAt = Date.now();
       const found = await findApp(toolName);
       const outcome = found.ok ? judge(found.app.root, assertion, calledDuringSteps) : found;

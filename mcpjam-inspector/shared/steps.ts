@@ -121,9 +121,6 @@ export type DomWidgetAssertion = Exclude<
   { kind: "viewToolReturned" }
 >;
 
-/** Why a `viewToolReturned` assertion fails on a build that can't run it yet. */
-export const VIEW_TOOL_CHECK_UNSUPPORTED = "MCPJam can't run view tool checks yet.";
-
 // ── case-level selectors (replace isPinnedTurn / isPinnedOnly / countModelTurns) ─
 type MaybeStep = { kind?: unknown };
 function rawSteps(steps: unknown): MaybeStep[] {

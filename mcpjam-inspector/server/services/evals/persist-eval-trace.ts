@@ -16,6 +16,7 @@ import type {
 import { logger } from "../../utils/logger.js";
 import { sanitizeForConvexTransport } from "./convex-sanitize.js";
 import { webTurnEvidenceUnavailable } from "./web-turn-evidence.js";
+import { appEvidenceForTurn, type AppEvidence } from "./app-evidence.js";
 import { refusedVendorVideoMeta, withholdsVendorVideoMeta } from "./vendor-video-meta.js";
 import {
   toBrowserStepPayload,
@@ -316,6 +317,11 @@ export async function persistEvalTraceFanout(args: {
   widgetRenderObservations?: SerializedWidgetRenderObservation[];
   browserInteractionSteps?: SerializedBrowserInteractionStep[];
   /**
+   * What the iteration's Apps and forms add to its evidence. Each turn's share
+   * rides in that turn's recorded evidence, which the goal judge reads.
+   */
+  appEvidence?: AppEvidence;
+  /**
    * Convex storageId for the iteration's replay `.webm`, already uploaded by
    * `finalizeEvalIteration`. Iteration-level (one video per iteration), so it
    * attaches to the LAST turn call only — mirroring `widgetSnapshots` — and the
@@ -375,6 +381,7 @@ export async function persistEvalTraceFanout(args: {
   // (same-promptIndex re-write before lock = patch in place, no-op
   // after lock).
   let turnsWritten = 0;
+  const turnIndices = new Set(turns.map((turn) => turn.promptIndex));
   try {
     for (let i = 0; i < turns.length; i++) {
       const turn = turns[i]!;
@@ -391,6 +398,7 @@ export async function persistEvalTraceFanout(args: {
       const obsForThisTurn = obsByPromptIndex.get(turn.promptIndex) ?? [];
       const stepsForThisTurn = stepsByPromptIndex.get(turn.promptIndex) ?? [];
       const unavailable = webTurnEvidenceUnavailable(stepsForThisTurn);
+      const appEvidence = appEvidenceForTurn(args.appEvidence, turn.promptIndex, isLastTurn, turnIndices);
       const harnessMcpAtTurn = args.harnessMcpByPromptIndex?.get(
         turn.promptIndex,
       );
@@ -457,8 +465,13 @@ export async function persistEvalTraceFanout(args: {
             ...(args.skillsAtTurn && Date.now() >= skillsAtTurnRefusedUntil
               ? { skillsAtTurn: args.skillsAtTurn }
               : {}),
-            ...(unavailable.length && Date.now() >= recordedEvidenceRefusedUntil
-              ? { recordedEvidence: { recordedContext: { unavailable } } }
+            ...((unavailable.length || appEvidence) && Date.now() >= recordedEvidenceRefusedUntil
+              ? {
+                  recordedEvidence: {
+                    ...(unavailable.length ? { recordedContext: { unavailable } } : {}),
+                    ...(appEvidence ? { appEvidence: sanitizeForConvexTransport(appEvidence) } : {}),
+                  },
+                }
               : {}),
           },
         },

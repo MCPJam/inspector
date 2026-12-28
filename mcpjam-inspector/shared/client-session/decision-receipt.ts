@@ -124,9 +124,10 @@ function withoutSecrets(name: string, value: ReplyValue): ReplyValue {
 
 /**
  * Not the log scrubber's rule: an email address is an ordinary answer a case
- * should replay as typed, while a PIN under a plain name is a secret.
+ * should replay as typed, while a PIN under a plain name is a secret. An eval's
+ * recorded form answers keep back the same values.
  */
-function answerReadsAsSecret(name: string, value: string): boolean {
+export function answerReadsAsSecret(name: string, value: string): boolean {
   return namesCredential(name) || SHORT_SECRET_NAME.test(nameWords(name)) ||
     redactSecretShapes(value) !== value || containsCredential(value);
 }

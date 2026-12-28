@@ -27,8 +27,10 @@ export interface ClientDecisionLog {
   readonly decisions: TranscriptClientDecision[];
   /** One per decision, by position. */
   readonly details: ClientDecisionDetail[];
-  /** The authored step now running; the executor reports it as each step starts. */
-  setActiveStep(stepId: string | undefined): void;
+  /** Each question as the run answered it, with its turn, for the iteration's evidence. */
+  readonly questions: ReadonlyArray<{ promptIndex?: number; exchange: InputExchange }>;
+  /** The authored step now running and its turn; the executor reports them as each step starts. */
+  setActiveStep(stepId: string | undefined, promptIndex?: number): void;
   activeStep(): string | undefined;
   question(exchange: InputExchange, ms: number): void;
   approval(
@@ -45,7 +47,9 @@ const APPROVAL_MARK_REASON: Record<ApprovalOffRecording, string> = {
 export function createClientDecisionLog(): ClientDecisionLog {
   const decisions: TranscriptClientDecision[] = [];
   const details: ClientDecisionDetail[] = [];
+  const questions: Array<{ promptIndex?: number; exchange: InputExchange }> = [];
   let active: string | undefined;
+  let turn: number | undefined;
   const add = (decision: TranscriptClientDecision, ms: number, mark?: OffRecordingMark) => {
     decisions.push(decision);
     details.push({
@@ -57,13 +61,16 @@ export function createClientDecisionLog(): ClientDecisionLog {
   return {
     decisions,
     details,
-    setActiveStep: (stepId) => {
+    questions,
+    setActiveStep: (stepId, promptIndex) => {
       active = stepId;
+      turn = promptIndex;
     },
     activeStep: () => active,
     question(exchange, ms) {
       // A request to the run's model is not a question to the person.
       if (exchange.kind !== "question") return;
+      questions.push({ ...(turn !== undefined && { promptIndex: turn }), exchange });
       // A form question no saved reply fit. A URL question is declined by
       // design, since an eval cannot follow a link, so it marks nothing, and
       // an agent step answering is part of the case.
