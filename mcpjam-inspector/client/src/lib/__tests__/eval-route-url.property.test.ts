@@ -248,8 +248,7 @@ test("each address opens its own screen", () => {
   ]);
 });
 
-// Known failure (PP-447): the router accepts the slash, then the list opens.
-test.fails("a slash at the end changes nothing", () => {
+test("a slash at the end changes nothing", () => {
   expect(typesOf(SCREENS.map((screen) => `${screen}/`))).toEqual(
     typesOf(SCREENS),
   );
