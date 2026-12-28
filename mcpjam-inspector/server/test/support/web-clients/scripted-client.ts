@@ -34,6 +34,7 @@ export class ScriptedClient {
   actual = { ...this.expected };
   recording = false;
   disconnectAfterDispatch = false;
+  dispatch?: (prompt: string) => Promise<void>;
   replyReady = true;
   active = "";
   private sequence = 0;
@@ -62,6 +63,7 @@ export class ScriptedClient {
   async run(
     options: {
       signal?: AbortSignal;
+      prompt?: string;
       beforeSend?: () => void | Promise<void>;
       onStep?: (step: RealUiStep) => void;
       journal?: SendJournal;
@@ -79,7 +81,7 @@ export class ScriptedClient {
         signal: options.signal,
         beforeSend: options.beforeSend,
         connectors: [{ name: "echo", url: "https://fixture.invalid/echo" }],
-        prompt: "Echo a test marker",
+        prompt: options.prompt ?? "Echo a test marker",
         replyTimeoutMs: 1000,
         onStep: (step) => {
           this.steps.push(step);
@@ -113,6 +115,7 @@ const scriptedModule: TurnModule<ScriptedClient, TurnConversation> = {
   },
   async send(client, prompt) {
     client.command("dispatch");
+    await client.dispatch?.(prompt);
     const conversationId = client.active;
     const receiptId = conversationId + ":receipt";
     client.chats.set(conversationId, {

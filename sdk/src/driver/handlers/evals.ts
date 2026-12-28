@@ -7,7 +7,7 @@ import type { HandleRef } from "../protocol/common.js";
 import type { evalMethods } from "../protocol/evals.js";
 import { evaluatorFromWire, runEvaluatorFromWire } from "./evaluators.js";
 import { EXECUTOR_KINDS } from "./host-runner.js";
-import { notifier } from "./notify.js";
+import { awaited, notifier } from "./notify.js";
 
 const test = (ctx: DriverContext, self: HandleRef) =>
   ctx.get<EvalTest>(self, "EvalTest");
@@ -17,17 +17,24 @@ const suite = (ctx: DriverContext, self: HandleRef) =>
 type RunOptionParams = {
   onProgress?: { $callback: string };
   onFailure?: { $callback: string };
+  onEvent?: { $callback: string };
 };
 
-/** Turns the run options' callbacks into hooks the engine doesn't wait on. */
+/**
+ * Turns the run options' callbacks into engine hooks, and makes the request's
+ * cancellation, a client's `driver.cancel`, the run's signal.
+ */
 export function runOptions<T extends RunOptionParams>(
   ctx: DriverContext,
-  { onProgress, onFailure, ...rest }: T
+  { onProgress, onFailure, onEvent, ...rest }: T,
+  signal: AbortSignal
 ) {
   return {
     ...rest,
+    signal,
     ...(onProgress && { onProgress: notifier(ctx, onProgress, "onProgress") }),
     ...(onFailure && { onFailure: notifier(ctx, onFailure, "onFailure") }),
+    ...(onEvent && { onEvent: awaited(ctx, onEvent) }),
   };
 }
 
@@ -66,10 +73,10 @@ export const evalHandlers: MethodHandlers<keyof typeof evalMethods> = {
     });
     return { handle: ctx.handles.put("EvalTest", created) };
   },
-  async "EvalTest.run"({ self, executor, options }, ctx) {
+  async "EvalTest.run"({ self, executor, options }, ctx, signal) {
     return test(ctx, self).run(
       ctx.get<HostExecutor>(executor, ...EXECUTOR_KINDS),
-      runOptions(ctx, options)
+      runOptions(ctx, options, signal)
     );
   },
   async "EvalSuite.new"({ config }, ctx) {
@@ -95,10 +102,10 @@ export const evalHandlers: MethodHandlers<keyof typeof evalMethods> = {
     suite(ctx, self).add(test(ctx, added));
     return null;
   },
-  async "EvalSuite.run"({ self, executor, options }, ctx) {
+  async "EvalSuite.run"({ self, executor, options }, ctx, signal) {
     return suite(ctx, self).run(
       ctx.get<HostExecutor>(executor, ...EXECUTOR_KINDS),
-      runOptions(ctx, options ?? {})
+      runOptions(ctx, options ?? {}, signal)
     );
   },
   async "EvalTest.accuracy"({ self }, ctx) {

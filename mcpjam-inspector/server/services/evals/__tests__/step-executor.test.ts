@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { sanitizePredicate } from "@mcpjam/sdk/predicates";
 import type { TestStep } from "@/shared/steps";
 import {
   createStepExecutionState,
@@ -1102,4 +1103,79 @@ describe("step-executor — result and timing checks at an assert step", () => {
     expect(state.assertionResults[1]!.passed).toBe(false);
     expect(state.assertionResults[1]!.reason).toContain("not");
   });
+});
+
+it("stops before the next prompt when a negative assertion lacks evidence", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolNeverCalled", toolName: "echo" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.predicateResult?.status).toBe("error");
+  expect(state.skippedSteps[0]?.stepId).toBe("next");
+});
+
+it("stores a check it could not run with its argument values redacted, as an evaluated check is", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  const assertion = {
+    type: "toolCalledWith" as const,
+    toolName: "echo",
+    args: { args: { apiToken: "sk-live-secret", note: "hello" } },
+  };
+  await executeSteps({
+    steps: [{ id: "check", kind: "assert", assertion }],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  const stored = state.assertionResults[0]?.predicateResult;
+  expect(stored?.status).toBe("error");
+  expect(stored?.reason).toBe("The turn's tool call record is incomplete.");
+  expect(JSON.stringify(stored)).not.toContain("sk-live-secret");
+  // The scorer a check hashes to is the same whether it ran or not.
+  expect(stored?.predicate).toEqual(sanitizePredicate(assertion));
+  expect(stored?.predicate).toMatchObject({ args: { args: { note: "hello" } } });
+});
+
+it("uses a pinned result even when earlier web evidence is missing", async () => {
+  const state = createStepExecutionState();
+  state.messages.push({
+    role: "assistant",
+    content: "Done",
+    providerOptions: { mcpjam: { webLedgerIncomplete: true } },
+  });
+  state.pinnedCalls.push({
+    stepId: "read",
+    stepIndex: 0,
+    toolName: "echo",
+    callIndices: [],
+    result: { content: [{ type: "text", text: "verified" }] },
+    isError: false,
+  });
+  await executeSteps({
+    steps: [
+      { id: "check", kind: "assert", assertion: { type: "toolResultContains", toolName: "echo", needle: "verified" } },
+      { id: "next", kind: "prompt", prompt: "continue" },
+    ],
+    state,
+    browser: makeBrowser(),
+    handlers: makeHandlers(),
+  });
+  expect(state.assertionResults[0]?.passed).toBe(true);
+  expect(state.skippedSteps).toHaveLength(0);
 });

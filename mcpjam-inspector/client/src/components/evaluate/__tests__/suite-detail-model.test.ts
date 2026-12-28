@@ -120,6 +120,29 @@ describe("suiteIdentityCounts", () => {
       "1 case · 1 source · 1 server",
     );
   });
+
+  it("distinguishes resolved run origins instead of collapsing API launchers", () => {
+    const counts = suiteIdentityCounts(
+      makeSuite(),
+      [{ _id: "c1" }],
+      [
+        makeRun({ _id: "r1", source: "api" }),
+        makeRun({
+          _id: "r2",
+          source: "api",
+          launcher: { kind: "cli", client: "mcpjam-cli", version: "6.4.1" },
+        }),
+        makeRun({
+          _id: "r3",
+          source: "api",
+          launcher: { kind: "mcp", client: "mcpjam-slack/2.0.0" },
+          attribution: { surface: "slack" },
+        }),
+      ],
+    );
+
+    expect(counts.sourceCount).toBe(3);
+  });
 });
 
 describe("resolveRunHistoryVerdict", () => {

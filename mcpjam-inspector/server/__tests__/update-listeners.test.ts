@@ -516,6 +516,7 @@ describe("polling and IPC", () => {
   });
   it("continues checking when there is no update", async () => {
     mod.startUpdatePolling();
+    expect(mocks.check).toHaveBeenCalledTimes(1);
     emit("update-not-available");
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(mocks.check).toHaveBeenCalledTimes(2);

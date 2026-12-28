@@ -33,4 +33,12 @@ describe("SwarmRunningHero", () => {
     rerender(<SwarmRunningHero className="justify-end" />);
     expect(screen.getByTestId("swarm-running-hero")).toHaveClass("justify-end");
   });
+
+  it("stops the marching animation when stopped is true", () => {
+    render(<SwarmRunningHero stopped />);
+    const row = screen.getByTestId("swarm-running-hero");
+    expect(row).toHaveAttribute("data-state", "stopped");
+    expect(row.querySelectorAll(".animate-swarm-hero-jump")).toHaveLength(0);
+    expect(row.querySelectorAll("img")).toHaveLength(3);
+  });
 });

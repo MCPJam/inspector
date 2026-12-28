@@ -1,5 +1,102 @@
 # `@mcpjam/sdk` changelog
 
+## 12.10.0
+
+### Minor Changes
+
+- [#9649](https://github.com/MCPJam/inspector/pull/9649) [`029cafc`](https://github.com/MCPJam/inspector/commit/029cafc6267d9f9c84d6c02db175f2c991ff451c) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Configure Events conformance inputs per check in Python and TypeScript. Delivery checks now honor the configured wait and ignore replayed events. The CLI explains how local HTTP callbacks affect HTTPS grading.
+
+- [#9607](https://github.com/MCPJam/inspector/pull/9607) [`32c1833`](https://github.com/MCPJam/inspector/commit/32c1833cc3d187a0b0928033a921bee226a77a42) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add per-delivery trigger selection, optional pre-trigger `delayMs`, per-mode `waitForEventMs`, and catalog-resolved trigger preview grouping for Events conformance.
+
+- [#9596](https://github.com/MCPJam/inspector/pull/9596) [`d8501de`](https://github.com/MCPJam/inspector/commit/d8501dea47c01e94b62818879db34167f1b04f40) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add unified Events conformance verification across webhook, polling, and push delivery modes with shared trigger grouping, isolated local and hosted receivers, composite conformance reporting, and Inspector UI support.
+
+### Patch Changes
+
+- [#9657](https://github.com/MCPJam/inspector/pull/9657) [`38f0f11`](https://github.com/MCPJam/inspector/commit/38f0f11d0635e6528abb1dc3592cf72996a96345) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Keep Events discovery on the selected protocol revision, preserve mixed-run results, and clean up webhook subscriptions when a follow-up probe fails. Saved checkpoints now reflect HTTP callback violations immediately.
+
+## 12.9.1
+
+### Patch Changes
+
+- [#9617](https://github.com/MCPJam/inspector/pull/9617) [`a3887ea`](https://github.com/MCPJam/inspector/commit/a3887eab90c4af8932d4a9db86ba245ee0ed732f) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Filter unactionable AI SDK warnings and deduplicate remaining warnings during SDK model calls without replacing developer-configured `AI_SDK_LOG_WARNINGS` handlers, and share the warning filter with `@mcpjam/cli`.
+
+## 12.9.0
+
+### Minor Changes
+
+- [#9355](https://github.com/MCPJam/inspector/pull/9355) [`b1fe028`](https://github.com/MCPJam/inspector/commit/b1fe0284d1b7f73a4a6c5036542ecaf727af6d2b) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add opt-in `--upload` and TTY confirmation prompt to `mcpjam test` (bound strictly to the suite file's `suite.id`), and remove internal identifiers and raw JSON dumps from local HTML eval reports.
+
+### Patch Changes
+
+- [#9626](https://github.com/MCPJam/inspector/pull/9626) [`2061596`](https://github.com/MCPJam/inspector/commit/20615961c348d5b621814eec0c8900ebffd45a57) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Choose a saved account by ID or name for one tool call without changing the default. Resuming a stopped suite through the API keeps its one-off account unless you choose another.
+
+## 12.8.0
+
+### Minor Changes
+
+- [#7878](https://github.com/MCPJam/inspector/pull/7878) [`0cfbc81`](https://github.com/MCPJam/inspector/commit/0cfbc815930ff22cd9216c5c95f7b10f2e210f88) Thanks [@olartgabo](https://github.com/olartgabo)! - A run stopped by MCPJam credits now says how to recover. Credit refusals carry a structured `recovery` (what to do, who does it, and the link), and every surface leads with the same one-action sentence built from it, such as "Upgrade to Pro to keep going: <link>": the run's notes, each skipped trial, the decision summary's next action, the error describer's first step, and a new `Recovery:` line in `mcpjam cloud eval status` and `eval run --wait`. Before, the notes and skipped trials said "add credits or upgrade" with no link whatever the plan or role, and the next action pointed at the run notes. `get_eval_run` and the CLI's JSON carry the field as `creditRecovery`; an iteration's `infraError` carries it as `recovery`, and a launch the platform fee refuses as `details.recovery`. A swarm attempt's error no longer reads "keep going: BYOK …" once its link is stripped. The sentence offers no BYOK or reset time; the reset time stays in the `recovery` field. A refusal from a deployment that sends no `recovery` says to upgrade the plan at https://app.mcpjam.com/billing. `parseCreditRecovery`, `formatCreditRecovery`, `creditRecoveryOfRefusal`, `creditRecoveryOfIterations` and `readEvalRunCreditRecovery` are exported from `@mcpjam/sdk`. Exit codes are unchanged.
+
+- [#8215](https://github.com/MCPJam/inspector/pull/8215) [`a9373be`](https://github.com/MCPJam/inspector/commit/a9373be4c40c2703a7307a064c6ab8325ee5e767) Thanks [@olartgabo](https://github.com/olartgabo)! - A credit block now carries the exact call that resumes it. `run_eval_suite` accepts `resumeFromRunId`, which reruns only a credit-stopped run's unfinished cases on that run's own target. `get_eval_run` reads `creditRecovery` from the run record when the backend stores it, falling back to the per-iteration read, and returns `resume` and `incompleteCases` for a credit stop a person must clear. A refused launch, and a fan-out target refused for credits, return `resume`: the same launch replayed under the same idempotency key, which starts only the targets that did not start. `run_eval_suite` mints an idempotency key when the caller gives none, and an `allAttached` replay names the targets the launch resolved to. A replay of a launch that ran with nothing attached sets the new `requireNoAttachments` input, which refuses the launch if an environment or client has been attached since. New exports: `isCreditBlock`, `replayLaunchResumeInstruction`, `stoppedRunResumeInstruction`, `parseResumeSelection`, `incompleteCasesOfRun`, `incompleteCasesOfIterations`, `readEvalRunIncompleteCases` and `INCOMPLETE_CASES_LIMIT`.
+
+- [#7874](https://github.com/MCPJam/inspector/pull/7874) [`00eeba1`](https://github.com/MCPJam/inspector/commit/00eeba15201a5c3be6af0ed1a9f2d070ea460b0b) Thanks [@olartgabo](https://github.com/olartgabo)! - `mcpjam cloud eval validate --project` now checks the servers a suite file targets, not only its deterministic tool calls. A server the project lacks is a `SERVER_UNRESOLVED` finding and a disabled one is `SERVER_DISABLED`, in `projectValidation.findings`, and either makes the file invalid. Before, a prompt-only suite naming a missing server validated clean, and a tool call on a missing server was reported as "not part of the target". `eval run --file` refuses the same targets before it writes or launches anything. Without `--project`, validation stays offline. `@mcpjam/sdk/platform` exports `resolveSuiteHostTargets`, the launch's own resolution of a host selector against a suite's attachments, so the CLI checks the environment a `--host` run actually launches.
+
+- [#9584](https://github.com/MCPJam/inspector/pull/9584) [`658f35f`](https://github.com/MCPJam/inspector/commit/658f35fc81770509eaa3a6d3d6fa5287c7516cdb) Thanks [@leggetter](https://github.com/leggetter)! - Add `--secret-file <path>` to `mcpjam events watch`, with the same rules as `events subscribe`: read a valid `whsec_` secret from the file, or generate one and write it with mode 0600; the secret is never printed. Webhook mode only. Pass the secret of a gateway that verifies deliveries on the receiver's behalf, with the gateway's source URL as `--public-url`, so watch can sit behind it. `MemoryEventInbox` gains a `webhookSecret` option that every slot uses instead of a generated secret; a fixed secret cannot be rotated.
+
+- [#9576](https://github.com/MCPJam/inspector/pull/9576) [`e0883e2`](https://github.com/MCPJam/inspector/commit/e0883e298a1df6003aed8a79376968f73887492b) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Project admins can list held connectors and record whether a message reached the chat.
+
+- [#9553](https://github.com/MCPJam/inspector/pull/9553) [`1a7ba60`](https://github.com/MCPJam/inspector/commit/1a7ba6012a08bd1f4cde93d90edf41fdb657af2b) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - - Poll tasks and reconnect when Inspector reopens, just like the Tasks tab.
+  - Keep completed Tasks suite results even if the run times out.
+
+### Patch Changes
+
+- [#9488](https://github.com/MCPJam/inspector/pull/9488) [`3f73fb1`](https://github.com/MCPJam/inspector/commit/3f73fb1bccd39539fd9d84f85a16d085d86b5395) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add the Tasks conformance check `tasks-undeclared-unknown-task-rejected`, graded by MCPJam's spec ruling CQT-185-B of 18 Dec. A client that did not declare the Tasks extension asks `tasks/get`, `tasks/update` or `tasks/cancel` for a task the server does not have, and the server must answer -32021 on HTTP 400. `tasks/get` may answer -32602 instead, because the extension makes both errors a MUST there and does not order them. The check is unscored for now: `mcp-tasks` moves to `2026-12-18.1` with the same scored checks, so no score changes. `CONFORMANCE_RULINGS` records the ruling, and `mcpjam tasks conformance --category lifecycle` runs the check.
+
+- [#9587](https://github.com/MCPJam/inspector/pull/9587) [`521f380`](https://github.com/MCPJam/inspector/commit/521f380ec6a9bb1ccea9a92db5c5e5c63b1c4a7b) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Apply Anthropic and OpenAI tool naming rules to custom providers using the matching API. Chat and evals send compatible aliases and call MCP tools by their original names.
+
+- [#9556](https://github.com/MCPJam/inspector/pull/9556) [`d3b7c40`](https://github.com/MCPJam/inspector/commit/d3b7c4016613955fce21150a921f0e62b12b0c56) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test`: when an iteration's model calls hit a rate limit or a provider outage and never recover, the report labels that iteration `rateLimited` or `unavailable`, as it already did on the SDK's own runner. The app's eval engine now tells the caller which iteration each model is for, and a call that recovers on retry leaves no label.
+
+- [#7873](https://github.com/MCPJam/inspector/pull/7873) [`96b96f3`](https://github.com/MCPJam/inspector/commit/96b96f36e38eedb452d278b6dbe042093686de3a) Thanks [@olartgabo](https://github.com/olartgabo)! - An eval step whose model call, tool call, widget follow-up turn or saved approval failed is now recorded as failed, with the error as its reason, instead of `ok`. Before, a single-prompt case that hit a provider error showed the error on no step at all. When MCPJam's own infrastructure failed a trial, the decision summary's next action now says what broke (provider unavailable, rate limit, capacity, API key, hosted client sign-in, model settings, sandbox or usage limit) instead of telling you to check a server connection that worked. `NEXT_ACTION_BY_INFRA_CLASS` and `DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION` are exported from `@mcpjam/sdk/contract`.
+
+- [#9614](https://github.com/MCPJam/inspector/pull/9614) [`a7cb4bd`](https://github.com/MCPJam/inspector/commit/a7cb4bd91bca022fc892df1c4d1f88756d4c3ac9) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Add internal runtime ID constants for desktop and mobile apps.
+
+- [#9212](https://github.com/MCPJam/inspector/pull/9212) [`dcb2c74`](https://github.com/MCPJam/inspector/commit/dcb2c748fdad9d7e257c4e6f51023ecc403169cd) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Let each client turn off WebMCP, App tools (MCP Apps) and App tools (WebMCP). All three stay on by default, and their settings and caniuse rows stay hidden until a client other than MCPJam has results.
+
+## 12.7.0
+
+### Minor Changes
+
+- [#9505](https://github.com/MCPJam/inspector/pull/9505) [`2d64f5a`](https://github.com/MCPJam/inspector/commit/2d64f5aaa5c052fa88c804e1d6c65698cd92e439) Thanks [@chelojimenez](https://github.com/chelojimenez)! - The Inspector package exports its eval engine as `@mcpjam/inspector/eval-engine`. It runs one suite-file case on this machine with the same runner the app uses, and records nothing to a backend: results stay in the calling process. The SDK exports the engine's contract, `SuiteFileCaseEngine` with its input, iteration and result types, and its version, `SUITE_FILE_CASE_ENGINE_CONTRACT_VERSION`. A case with saved replies (`inputAnswers`) answers its servers' questions with them, as in the app.
+
+- [#9482](https://github.com/MCPJam/inspector/pull/9482) [`74cc7dd`](https://github.com/MCPJam/inspector/commit/74cc7dd6fae627b443063ae57353621c3bd6c443) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Add `onEvent` to `EvalTest.run`, `EvalSuite.run` (including `runWithClient`) and `runSuiteFile`. It receives one event as the run, each case and each iteration start and finish, and each attempt's trace as soon as the agent finishes, before grading: `runStart`, `caseStart`, `iterationStart`, `executionFinish`, `iterationFinish`, `caseFinish` and `runFinish` (suite files also send `identity` and `setup`). Every event names its run, and iteration events name their case, iteration and, across saved clients, the client.
+  
+  The callback only watches: it receives copies, a throw or rejection becomes one warning (`observerErrors`, which `EvalSuiteResult` now has too, or a suite file's `warnings`), and the run waits for it only once the run ends, for 10 seconds at most, then drops and counts what is left. The returned result stays the record; ignore event types you don't recognize.
+
+- [#9465](https://github.com/MCPJam/inspector/pull/9465) [`055fd69`](https://github.com/MCPJam/inspector/commit/055fd69dcdf42f4be3ef7db5eb318586a0e9eb80) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Preview, review and explicitly accept or reject Coverage goals in hosted Evals Preview.
+
+- [#9506](https://github.com/MCPJam/inspector/pull/9506) [`4375b53`](https://github.com/MCPJam/inspector/commit/4375b53b6a4cf4216cfb6207abd6e7737ce5ce80) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` now runs each case on MCPJam's own eval engine, so a suite file is graded the way the app grades it:
+  
+  - Each assertion is graded at its step, and a case stops after a failed gating assertion. Before, every assertion was graded against the whole conversation, so a tool call made in a later turn could pass an earlier assertion.
+  - A turn may take up to 20 model steps (was 10), and an iteration may run for the app's limit, 10 minutes (was 120 seconds). `--iteration-timeout` still sets it, up to 2 hours; `--max-steps` is ignored, with a warning in the report.
+  - With no `--host`, a case runs on the app's default client, as a file suite does in the app: temperature 0.7 unless the file sets one (was the provider's default).
+  - A case with saved replies (`inputAnswers`) answers its servers' questions with them.
+  
+  Results are still never uploaded, and a run still needs an MCPJam login or API key for metering. `runSuiteFile` takes the engine through `createSuiteFileRunner({ caseEngine })`; without one, cases run on the SDK's `EvalTest` as before. A report from the engine names it in `metadata.execution.runner` (`"mcpjam-app"`).
+
+### Patch Changes
+
+- [#9491](https://github.com/MCPJam/inspector/pull/9491) [`676e0e0`](https://github.com/MCPJam/inspector/commit/676e0e011d3dc66d0a3059b5c8c7c6ac7090984e) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Keep compatible hosts in the live catalog when another host requires a harness the SDK does not recognize.
+
+- [#9533](https://github.com/MCPJam/inspector/pull/9533) [`b495fa1`](https://github.com/MCPJam/inspector/commit/b495fa1f3b32494edcce7b034cecfa791435dfe7) Thanks [@chelojimenez](https://github.com/chelojimenez)! - On a case engine (`createSuiteFileRunner({ caseEngine })`, as `mcpjam test` runs), a suite file reports what the SDK's own case path reports:
+  
+  - A model refusal raises the same run issue: `CREDENTIALS_REJECTED`, `AI_POLICY_REFUSED` or `BILLING_REFUSED`. `mcpjam test` reads those for its exit codes, so a rejected key exits 3 again instead of with the verdict's code.
+  - `onEvent` receives each iteration's `iterationStart` and `iterationFinish` events, with the iteration's status, verdict and evaluator results, and the run's totals count them.
+
+- [#9477](https://github.com/MCPJam/inspector/pull/9477) [`9fd9707`](https://github.com/MCPJam/inspector/commit/9fd9707704b196f1dd8ff636b4926a30d1ae5f04) Thanks [@chelojimenez](https://github.com/chelojimenez)! - An eval run's `observerErrors` is final when `run()` resolves. An async `onProgress` or `onFailure` callback that rejects after that is no longer added to a result you already hold.
+
+- [#9483](https://github.com/MCPJam/inspector/pull/9483) [`e6f3063`](https://github.com/MCPJam/inspector/commit/e6f30633ffdaf2b230ade42dd905242768f883b6) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Pass `on_event` in the run options of `EvalTest.run`, `EvalSuite.run`, `EvalSuite.run_with_client` and `run_suite_file` to receive each event of the run, typed as `mcpjam.EvalRunEvent`. A `def` callback runs on a thread of its own and an `async def` one on your event loop; the run waits for it only once the run ends, for 10 seconds at most.
+  
+  Cancelling the task that runs one of these calls now stops the run in the engine too: it sends `runFinish` with `"aborted"`, and the call raises `CancelledError`.
+
 ## 12.6.0
 
 ### Minor Changes

@@ -1,10 +1,14 @@
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import type { Refusal } from "./front-desk.js";
 import {
   isRecord,
   type RpcMessage,
   type RpcRequest,
 } from "./forwarding-wire.js";
 import type { TurnWindow } from "./turn-windows.js";
+
+/** Why the gate refused a call: the ledger's reason, and what the vendor's model reads. */
+export type GateRefusal = { refusal: Refusal; reason: string };
 
 const SOURCE = "web-clients.forwarding";
 
@@ -33,18 +37,20 @@ export function toolUseIdOf(
   return typeof value === "string" && value ? value : undefined;
 }
 
-/** Undefined when the call may go; otherwise the reason it may not. */
+const noTurn: GateRefusal = { refusal: "no_hold", reason: GATE_COPY.noTurn };
+
+/** Undefined when the call may go; otherwise why it may not. */
 export async function decide(
   stillOpen: () => boolean,
   connectorId: string,
   window: Pick<TurnWindow, "turnId" | "approve"> | undefined,
   call: RpcRequest,
   userId: string | undefined,
-): Promise<string | undefined> {
-  if (!window) return GATE_COPY.noTurn;
+): Promise<GateRefusal | undefined> {
+  if (!window) return noTurn;
   const params = paramsOf(call);
   if (typeof params.name !== "string" || !params.name)
-    return GATE_COPY.noToolName;
+    return { refusal: "not_recorded", reason: GATE_COPY.noToolName };
   const toolUseId = toolUseIdOf(params);
   let decision;
   try {
@@ -62,9 +68,13 @@ export async function decide(
       source: SOURCE,
       hop: "mcpjam_internal",
     });
-    return GATE_COPY.approvalFailed;
+    return { refusal: "not_recorded", reason: GATE_COPY.approvalFailed };
   }
-  if (!decision.allow) return decision.reason.trim() || GATE_COPY.denied;
+  if (!decision.allow)
+    return {
+      refusal: decision.refusal ?? "approval_required",
+      reason: decision.reason.trim() || GATE_COPY.denied,
+    };
   // The turn may have ended while the approval was pending.
-  return stillOpen() ? undefined : GATE_COPY.noTurn;
+  return stillOpen() ? undefined : noTurn;
 }

@@ -102,5 +102,8 @@ describe("a caller-built model (createModel)", () => {
     expect(row?.finish?.status).toBe("completed");
     expect(row?.finish?.error).toBeUndefined();
     expect(createModel).toHaveBeenCalledTimes(1);
+    expect(createModel).toHaveBeenCalledWith(expect.anything(), {
+      iterationNumber: 1,
+    });
   });
 });

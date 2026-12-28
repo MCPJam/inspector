@@ -44,12 +44,61 @@ function schemaType(value: unknown): string {
   return "Not declared";
 }
 
-export function SchemaSummary({ schema }: { schema: unknown }) {
+const SCHEMA_COPY = {
+  input: {
+    title: "Input schema",
+    empty: "No input schema was provided.",
+    raw: "Raw input schema",
+    testId: "raw-input-schema",
+  },
+  output: {
+    title: "Output schema",
+    empty: "No output schema was provided.",
+    raw: "Raw output schema",
+    testId: "raw-output-schema",
+  },
+} as const;
+
+function SchemaJson({ schema, testId }: { schema: unknown; testId: string }) {
+  return (
+    <div data-testid={testId} className="max-w-full">
+      <ScrollableJsonView
+        value={schema}
+        collapsible
+        defaultExpandDepth={3}
+        showLineNumbers={false}
+        containerClassName="max-h-96 rounded-md bg-muted/40"
+      />
+    </div>
+  );
+}
+
+export function SchemaSummary({
+  schema,
+  kind = "input",
+}: {
+  schema: unknown;
+  kind?: keyof typeof SCHEMA_COPY;
+}) {
+  const copy = SCHEMA_COPY[kind];
   if (!isRecord(schema)) {
     return (
-      <p className="text-sm text-muted-foreground">
-        No input schema was provided.
-      </p>
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium">{copy.title}</h3>
+        <p className="text-sm text-muted-foreground">{copy.empty}</p>
+      </div>
+    );
+  }
+
+  if (
+    kind === "output" &&
+    (schema.type !== "object" || !hasEntries(schema.properties))
+  ) {
+    return (
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium">{copy.title}</h3>
+        <SchemaJson schema={schema} testId={copy.testId} />
+      </div>
     );
   }
 
@@ -69,14 +118,7 @@ export function SchemaSummary({ schema }: { schema: unknown }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Input schema</h3>
-        {typeof schema.type === "string" && (
-          <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
-            {schema.type}
-          </span>
-        )}
-      </div>
+      <h3 className="text-sm font-medium">{copy.title}</h3>
 
       {names.length > 0 ? (
         <Table className="table-fixed text-xs">
@@ -130,23 +172,12 @@ export function SchemaSummary({ schema }: { schema: unknown }) {
         </p>
       )}
 
-      <p className="text-xs text-muted-foreground">
-        Top-level required status uses the root schema&apos;s required list. See
-        the raw schema for composed or conditional rules.
-      </p>
-
       <details className="border-t border-border/60 pt-3">
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-          Raw input schema
+          {copy.raw}
         </summary>
-        <div data-testid="raw-input-schema" className="mt-2 max-w-full">
-          <ScrollableJsonView
-            value={schema}
-            collapsible
-            defaultExpandDepth={3}
-            showLineNumbers={false}
-            containerClassName="max-h-96 rounded-md bg-muted/40"
-          />
+        <div className="mt-2">
+          <SchemaJson schema={schema} testId={copy.testId} />
         </div>
       </details>
     </div>

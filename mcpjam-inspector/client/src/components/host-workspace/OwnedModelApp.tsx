@@ -2,6 +2,7 @@ import {
   useComposerForms,
   useComposerFormsApi,
 } from "@/components/elicitation/composer-form-store";
+import { JsonEditor } from "@/components/ui/json-editor";
 import { useExtensionLaunchHealth } from "@/lib/use-extension-launch-health";
 import type { ExtensionLaunchObservation, ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { withModelAppResources } from "./model-app-resources";
@@ -695,9 +696,9 @@ function ModelApp({
           <DialogDescription>
             This App wants to use a server tool.
           </DialogDescription>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
-            {JSON.stringify(approval?.value.params, null, 2)}
-          </pre>
+          <div className="max-h-48 overflow-auto text-xs">
+            <JsonEditor viewOnly value={approval?.value.params} height="auto" showLineNumbers={false} />
+          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => approval?.finish(false)}>
               Deny

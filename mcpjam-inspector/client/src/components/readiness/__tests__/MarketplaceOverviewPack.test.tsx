@@ -3,6 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MarketplaceOverview } from "../MarketplaceOverview";
 
+vi.mock("@/hooks/use-shared-account-check-block", () => ({
+  useSharedAccountCheckBlock: () => undefined,
+}));
+
 const api = vi.hoisted(() => ({
   listServerSubmissions: vi.fn(),
   createDirectorySubmission: vi.fn(),
