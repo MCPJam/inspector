@@ -236,6 +236,7 @@ export const EVENTS_CHECK_INTRUSIVENESS = {
   // Needs event arguments the user supplies, and polling can start
   // server-side state for the cursor.
   "events-poll-null-cursor": "side-effecting",
+  "events-poll-delivery": "side-effecting",
   "events-subscribe-rejects-http-callback": "side-effecting",
   "events-subscribe-rejects-invalid-secret": "side-effecting",
   "events-subscribe-result-shape": "side-effecting",
@@ -254,6 +255,7 @@ export const EVENTS_CHECK_INTRUSIVENESS = {
   "events-delivery-body-size": "side-effecting",
   "events-unsubscribe-twice": "side-effecting",
   // Opens a push stream.
+  "events-push-delivery": "side-effecting",
   "events-push-heartbeat": "side-effecting",
   "chatgpt-readiness-webhook-listed": "passive",
   "chatgpt-readiness-protocol-version": "passive",

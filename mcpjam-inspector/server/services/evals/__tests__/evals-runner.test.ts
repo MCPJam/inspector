@@ -1,6 +1,8 @@
 import { LOCAL_EVAL_MODEL } from "../../../test/support/local-eval-model";
 import { logger } from "../../../utils/logger";
+import type { RunAssistantTurnResult } from "../../../utils/assistant-turn";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import creditRefusalCorpus from "../../../../../sdk/tests/fixtures/credit-refusal-fixtures.json";
 import type { ModelMessage } from "ai";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -167,6 +169,7 @@ vi.mock("../needs-ephemeral-sandbox", async (importOriginal) => {
 import { withPluginExecutionServers } from "../plugin-execution-servers";
 import { PERSONAL, accountToolSet } from "./helpers/account-tools";
 import { HarnessToolNameCollisionError } from "../../../utils/harness/harness-tool-names";
+import { HarnessInfraSetupError } from "../../../utils/harness/harness-provider-error";
 import { ConvexHttpClient } from "convex/browser";
 import { getFunctionName } from "convex/server";
 import { createSuiteRunRecorder, type SuiteRunRecorder } from "../recorder";
@@ -325,6 +328,70 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     },
   );
 
+  // The shared corpus (see `credit-recovery-parity.test.ts`): the refusal's
+  // own step leads the skipped trials' text and lands on the refused row.
+  it.each(
+    creditRefusalCorpus.cases
+      .filter((fixture) => fixture.stopsRun)
+      .map((fixture) => [fixture.__name, fixture] as const),
+  )("words a credit stop from the %s refusal", async (_name, fixture) => {
+    const success = streamTextMock.getMockImplementation()!;
+    streamTextMock
+      .mockImplementationOnce(success)
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error(fixture.body.error), {
+          responseBody: JSON.stringify(fixture.body),
+        });
+      });
+    const config = buildQuickRunConfig();
+    config.config.tests[0].runs = 3;
+    let nextId = 0;
+    convexClient.action.mockImplementation(async (name) =>
+      name === "testSuites:startQuickRunIteration"
+        ? { iterationId: `iteration-${++nextId}` }
+        : { iterationId: "iteration" },
+    );
+    await runEvalSuiteWithAiSdk(config as any);
+    const writes = convexClient.action.mock.calls.filter(
+      ([name]) => name === "testSuites:updateTestIteration",
+    );
+    const skipped = writes.find(([, args]) => args.status === "skipped")?.[1];
+    const refused = writes.find(([, args]) => args.iterationId === "iteration-2");
+    if (fixture.expectedRecovery === null) {
+      expect(skipped?.error).toMatch(/^Out of MCPJam credits\. /);
+      expect(refused?.[1].metadata?.creditRecovery).toBeUndefined();
+      return;
+    }
+    expect(skipped?.error.startsWith(fixture.expectedRecovery)).toBe(true);
+    expect(refused?.[1].metadata?.creditRecovery).toEqual(
+      fixture.body.recovery,
+    );
+  });
+
+  it("records no recovery from a provider's own error body", async () => {
+    // A third party's body shaped like MCPJam's refusal, link and all.
+    const [fixture] = creditRefusalCorpus.cases;
+    const success = streamTextMock.getMockImplementation()!;
+    streamTextMock
+      .mockImplementationOnce(success)
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error(fixture!.body.error), {
+          name: "AI_APICallError",
+          statusCode: 402,
+          responseBody: JSON.stringify(fixture!.body),
+        });
+      });
+    const config = buildQuickRunConfig();
+    config.config.tests[0].runs = 3;
+    const result = await runEvalSuiteWithAiSdk(config as any);
+    expect(result?.quickRunIterationOutcomes?.[1]).not.toHaveProperty(
+      "creditRecovery",
+    );
+    expect(JSON.stringify(convexClient.action.mock.calls)).not.toContain(
+      "creditRecovery",
+    );
+  });
+
   it("retains credit-skipped outcomes without persisted iteration IDs", async () => {
     const success = streamTextMock.getMockImplementation()!;
     streamTextMock
@@ -397,6 +464,211 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         name === "testSuites:updateTestIteration" && args.errorDetails,
     );
     expect(persisted?.[1].errorDetails).toContain("Insufficient credits");
+  });
+
+  // A harness broker's spend cap: its sentence names no code, so only the
+  // engine's captured code says the cap is terminal.
+  it("stops a hosted run on the engine's spend-budget code", async () => {
+    const assistantTurnModule = await import("../../../utils/assistant-turn");
+    const runAssistantTurnSpy = vi
+      .spyOn(assistantTurnModule, "runAssistantTurn")
+      .mockImplementation(async (opts) => {
+        opts.onEngineError?.({
+          message:
+            "An owner or admin needs to raise this organization's budget to continue.",
+          code: "spend_budget_reached",
+          httpStatus: 402,
+          rawText:
+            '{"error":"An owner or admin needs to raise this organization\'s budget to continue."}',
+          promptIndex: 0,
+          stepIndex: 0,
+        });
+        const turn: RunAssistantTurnResult = {
+          messages: [{ role: "user", content: "Hello" }],
+          assistantMessages: [],
+          toolCalls: [],
+          toolResults: [],
+        };
+        return turn;
+      });
+    try {
+      const config = buildQuickRunConfig();
+      config.config.tests[0].model = "claude-haiku-4.5";
+      config.config.tests[0].provider = "anthropic";
+      config.config.tests[0].runs = 3;
+      let nextId = 0;
+      convexClient.action.mockImplementation(async (name) =>
+        name === "testSuites:startQuickRunIteration"
+          ? { iterationId: `iteration-${++nextId}` }
+          : { iterationId: "iteration" },
+      );
+      const result = await runEvalSuiteWithAiSdk({
+        ...config,
+        modelApiKeys: {},
+      });
+
+      expect(result?.quickRunIterationOutcomes).toHaveLength(3);
+      expect(result?.quickRunIterationOutcomes?.[0]).toMatchObject({
+        creditsExhausted: true,
+        creditRecovery: { action: "raise_budget", actor: "owner_or_admin" },
+      });
+      expect(
+        result?.quickRunIterationOutcomes?.slice(1).map((outcome) => outcome.skipped),
+      ).toEqual([true, true]);
+      const skipped = convexClient.action.mock.calls.filter(
+        ([name, args]) =>
+          name === "testSuites:updateTestIteration" &&
+          args.status === "skipped",
+      );
+      expect(skipped.map(([, args]) => args.iterationId)).toEqual([
+        "iteration-2",
+        "iteration-3",
+      ]);
+    } finally {
+      runAssistantTurnSpy.mockRestore();
+    }
+  });
+
+  // The native harness broker's setup error: its code rides only on the typed
+  // evidence, never as the engine error's own code.
+  it("stops a hosted run on the native broker's typed spend-budget code", async () => {
+    const assistantTurnModule = await import("../../../utils/assistant-turn");
+    const runAssistantTurnSpy = vi
+      .spyOn(assistantTurnModule, "runAssistantTurn")
+      .mockImplementation(async (opts) => {
+        opts.onEngineError?.({
+          message:
+            "An owner or admin needs to raise this organization's budget to continue.",
+          rawText:
+            "An owner or admin needs to raise this organization's budget to continue.",
+          promptIndex: 0,
+          phase: "setup",
+          infra: { source: "platform_setup", code: "spend_budget_reached" },
+        });
+        const turn: RunAssistantTurnResult = {
+          messages: [{ role: "user", content: "Hello" }],
+          assistantMessages: [],
+          toolCalls: [],
+          toolResults: [],
+        };
+        return turn;
+      });
+    try {
+      const config = buildQuickRunConfig();
+      config.config.tests[0].model = "claude-haiku-4.5";
+      config.config.tests[0].provider = "anthropic";
+      config.config.tests[0].runs = 3;
+      let nextId = 0;
+      convexClient.action.mockImplementation(async (name) =>
+        name === "testSuites:startQuickRunIteration"
+          ? { iterationId: `iteration-${++nextId}` }
+          : { iterationId: "iteration" },
+      );
+      const result = await runEvalSuiteWithAiSdk({
+        ...config,
+        modelApiKeys: {},
+      });
+
+      expect(result?.quickRunIterationOutcomes).toHaveLength(3);
+      expect(result?.quickRunIterationOutcomes?.[0]).toMatchObject({
+        creditsExhausted: true,
+        creditRecovery: { action: "raise_budget", actor: "owner_or_admin" },
+      });
+      expect(
+        result?.quickRunIterationOutcomes?.slice(1).map((outcome) => outcome.skipped),
+      ).toEqual([true, true]);
+    } finally {
+      runAssistantTurnSpy.mockRestore();
+    }
+  });
+
+  // A sandbox setup error keeps its code on `evidence`, under the Error the
+  // refusal reader reads only the message of.
+  it("stops a hosted run on a setup error's spend-budget code", async () => {
+    const orchestration = await import("../../../utils/chat-v2-orchestration");
+    vi.mocked(orchestration.prepareChatV2).mockRejectedValueOnce(
+      new HarnessInfraSetupError(
+        "An owner or admin needs to raise this organization's budget to continue.",
+        { source: "platform_setup", code: "spend_budget_reached" },
+      ),
+    );
+    const config = buildQuickRunConfig();
+    config.config.tests[0].model = "claude-haiku-4.5";
+    config.config.tests[0].provider = "anthropic";
+    config.config.tests[0].runs = 3;
+    let nextId = 0;
+    convexClient.action.mockImplementation(async (name) =>
+      name === "testSuites:startQuickRunIteration"
+        ? { iterationId: `iteration-${++nextId}` }
+        : { iterationId: "iteration" },
+    );
+    const result = await runEvalSuiteWithAiSdk({
+      ...config,
+      modelApiKeys: {},
+    });
+
+    expect(result?.quickRunIterationOutcomes).toHaveLength(3);
+    expect(result?.quickRunIterationOutcomes?.[0]).toMatchObject({
+      creditsExhausted: true,
+      creditRecovery: { action: "raise_budget", actor: "owner_or_admin" },
+    });
+    expect(
+      result?.quickRunIterationOutcomes?.slice(1).map((outcome) => outcome.skipped),
+    ).toEqual([true, true]);
+  });
+
+  // The same captured code path, for a gateway throttle: retryable, so the
+  // remaining trials still run.
+  it("runs every hosted trial past a gateway throttle's rate-limit code", async () => {
+    const assistantTurnModule = await import("../../../utils/assistant-turn");
+    const runAssistantTurnSpy = vi
+      .spyOn(assistantTurnModule, "runAssistantTurn")
+      .mockImplementation(async (opts) => {
+        opts.onEngineError?.({
+          message: "The model gateway is busy. Retry shortly.",
+          code: "mcpjam_rate_limit",
+          httpStatus: 429,
+          rawText: '{"error":"The model gateway is busy. Retry shortly."}',
+          promptIndex: 0,
+          stepIndex: 0,
+        });
+        const turn: RunAssistantTurnResult = {
+          messages: [{ role: "user", content: "Hello" }],
+          assistantMessages: [],
+          toolCalls: [],
+          toolResults: [],
+        };
+        return turn;
+      });
+    try {
+      const config = buildQuickRunConfig();
+      config.config.tests[0].model = "claude-haiku-4.5";
+      config.config.tests[0].provider = "anthropic";
+      config.config.tests[0].runs = 3;
+      let nextId = 0;
+      convexClient.action.mockImplementation(async (name) =>
+        name === "testSuites:startQuickRunIteration"
+          ? { iterationId: `iteration-${++nextId}` }
+          : { iterationId: "iteration" },
+      );
+      const result = await runEvalSuiteWithAiSdk({
+        ...config,
+        modelApiKeys: {},
+      });
+
+      expect(result?.quickRunIterationOutcomes).toHaveLength(3);
+      expect(
+        result?.quickRunIterationOutcomes?.some((o) => o.creditsExhausted),
+      ).toBe(false);
+      const skipped = convexClient.action.mock.calls.filter(
+        ([name, args]) =>
+          name === "testSuites:updateTestIteration" &&
+          args.status === "skipped",
+      );
+      expect(skipped).toEqual([]);
+    } finally {
+      runAssistantTurnSpy.mockRestore();
+    }
   });
 
   it("redacts a key the provider's error message echoes before storing it", async () => {
@@ -544,6 +816,38 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       expect.objectContaining({
         status: "failed",
         summary: { total: 2, passed: 1, failed: 1, passRate: 0.5 },
+      }),
+    );
+  });
+
+  it("records a credit refusal's recovery on the run it finalizes", async () => {
+    const fixture = creditRefusalCorpus.cases.find(
+      (candidate) => candidate.stopsRun && candidate.expectedRecovery !== null,
+    )!;
+    const success = streamTextMock.getMockImplementation()!;
+    streamTextMock
+      .mockImplementationOnce(success)
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error(fixture.body.error), {
+          responseBody: JSON.stringify(fixture.body),
+        });
+      });
+    const config = buildQuickRunConfig();
+    config.config.tests[0].runs = 3;
+    const recorder = {
+      startIteration: vi.fn().mockResolvedValue("iteration"),
+      finishIteration: vi.fn().mockResolvedValue(undefined),
+      finalize: vi.fn().mockResolvedValue(undefined),
+    };
+    await runEvalSuiteWithAiSdk({
+      ...config,
+      runId: "suite-run",
+      recorder,
+    } as any);
+    expect(recorder.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failed",
+        creditRecovery: fixture.body.recovery,
       }),
     );
   });

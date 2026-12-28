@@ -88,6 +88,7 @@ type LeaseState =
   | { state: "unknown" };
 
 interface SessionInfo {
+  viewOnly?: boolean;
   sessionId: string;
   bootId: string;
   lease: LeaseState;
@@ -309,7 +310,8 @@ export function BrowserPanel({
       // failed read must not end a control this panel just took: the stream
       // would go view-only and the heartbeat would stop while the person
       // still holds the lease. The next read settles it.
-      if (current.lease.state !== "unknown") {
+      if (current.viewOnly) setHolding(false);
+      else if (current.lease.state !== "unknown") {
         setHolding(current.yours === true && current.lease.state === "held");
       }
       setSession(current);
@@ -496,7 +498,7 @@ export function BrowserPanel({
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b px-3 py-2 text-sm">
         <span className="font-medium">
-          {holding ? "You have control" : "Watching"}
+          {session.viewOnly ? "View only" : holding ? "You have control" : "Watching"}
         </span>
         {heldByOther && (
           <span className="text-muted-foreground">
@@ -529,7 +531,7 @@ export function BrowserPanel({
               />
             </DropdownMenuContent>
           </DropdownMenu>
-          {holding ? (
+          {session.viewOnly ? null : holding ? (
             <button
               type="button"
               disabled={busy}
@@ -566,7 +568,7 @@ export function BrowserPanel({
           server-side, where a client cannot opt out of it. */}
       <BrowserStream
         mintToken={mintStreamToken}
-        viewOnly={!holding}
+        viewOnly={session.viewOnly || !holding}
         bootId={session.bootId}
         onSessionGone={disconnected}
         onInput={onInput ?? noteInput}

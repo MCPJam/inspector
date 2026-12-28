@@ -10,23 +10,25 @@
  *     labelled plain-http override), and always closes it;
  *   - renders the human table.
  *
- * A run with no receiver is still useful — the capability, list, poll and
- * subscribe-refusal checks run — and the webhook checks report
- * `could-not-run`, which makes the outcome `incomplete`, never `passed`.
+ * Without a receiver, receiver-dependent checks need setup. The other
+ * checks still run and receive their normal grades.
  */
 
 import { readFileSync } from "node:fs";
 import {
   EVENTS_CHECK_IDS,
+  isMissingInputCheck,
   runEventsConformance,
   startEventsConformanceReceiver,
   type EventsCheckId,
   type EventsCheckResult,
   type EventsConformanceReceiver,
   type EventsConformanceResult,
+  type EventsConformanceTargets,
+  type EventsConformanceTrigger,
   type MCPClientManager,
 } from "@mcpjam/sdk";
-import type { EventsProfileId } from "@mcpjam/sdk/events";
+import type { DeliveryMode, EventsProfileId } from "@mcpjam/sdk/events";
 import { requireCallbackUrl, parseListenAddress, redactSecrets } from "./events-cli.js";
 import { usageError } from "./output.js";
 import { parseJsonRecord } from "./server-config.js";
@@ -36,7 +38,7 @@ export interface EventsConformanceReceiverPlan {
   publicOrigin?: string;
   host: string;
   port: number;
-  /** Plain-http callback URLs: the runner labels the run and it cannot pass. */
+  /** Plain HTTP is labelled for local development. */
   insecure: boolean;
 }
 
@@ -63,6 +65,48 @@ export function parseConformanceEventArguments(
     out[name] = parseJsonRecord(value, `--event-args ${name}`) ?? {};
   }
   return out;
+}
+
+const VALID_DELIVERY_MODES = new Set<string>(["webhook", "poll", "push"]);
+
+/**
+ * `--target <mode>=<eventName>`, repeatable (mode = webhook | poll | push).
+ */
+export function parseConformanceTargets(
+  values: string[] | undefined,
+  eventArguments: Record<string, Record<string, unknown>>,
+  trigger?: EventsConformanceTrigger,
+): EventsConformanceTargets | undefined {
+  if (!values || values.length === 0) return undefined;
+  const targets: EventsConformanceTargets = {};
+  for (const raw of values) {
+    const separator = raw.indexOf("=");
+    if (separator <= 0) {
+      throw usageError(
+        `--target must be <mode>=<eventName> (got "${raw}"). Mode is webhook, poll, or push.`,
+      );
+    }
+    const mode = raw.slice(0, separator).trim();
+    const eventName = raw.slice(separator + 1).trim();
+    if (!VALID_DELIVERY_MODES.has(mode)) {
+      throw usageError(
+        `Unknown delivery mode "${mode}" in --target. Expected webhook, poll, or push.`,
+      );
+    }
+    if (!eventName) {
+      throw usageError(`--target is missing the event name: "${raw}".`);
+    }
+    const typedMode = mode as DeliveryMode;
+    if (targets[typedMode]) {
+      throw usageError(`--target specifies mode "${mode}" twice.`);
+    }
+    targets[typedMode] = {
+      eventName,
+      ...(eventArguments[eventName] ? { arguments: eventArguments[eventName] } : {}),
+      ...(trigger ? { trigger } : {}),
+    };
+  }
+  return targets;
 }
 
 /** `--checks id,id` (comma-separated, repeatable), validated against the runner's ids. */
@@ -158,6 +202,8 @@ export interface RunEventsConformanceForCliArgs {
   serverId: string;
   profile: EventsProfileId;
   receiverPlan?: EventsConformanceReceiverPlan;
+  checkInputs?: import("@mcpjam/sdk").EventsConformanceConfig["checkInputs"];
+  targets?: EventsConformanceTargets;
   eventArguments?: Record<string, Record<string, unknown>>;
   triggerEvent?: (eventName: string, args: Record<string, unknown>) => Promise<void>;
   waitForEventMs?: number;
@@ -184,7 +230,7 @@ export async function runEventsConformanceForCli(
       args.status?.(`Conformance receiver: callback origin ${receiver.origin}.`);
     } else {
       args.status?.(
-        "No webhook receiver (pass --tls-cert/--tls-key or --public-url): the webhook checks will report could-not-run.",
+        "Checks that need webhook delivery require --tls-cert/--tls-key or --public-url.",
       );
     }
     return await runEventsConformance({
@@ -194,12 +240,34 @@ export async function runEventsConformanceForCli(
       serverId: args.serverId,
       profile: args.profile,
       ...(receiver ? { receiver } : {}),
+      ...(args.checkInputs ? {checkInputs: args.checkInputs} : {}),
+      ...(args.targets ? { targets: args.targets } : {}),
       ...(args.eventArguments ? { eventArguments: args.eventArguments } : {}),
       ...(args.triggerEvent ? { triggerEvent: args.triggerEvent } : {}),
       ...(args.waitForEventMs !== undefined ? { waitForEventMs: args.waitForEventMs } : {}),
       ...(args.checkIds ? { checkIds: args.checkIds } : {}),
       ...(args.pushHeartbeatWaitMs !== undefined
         ? { pushHeartbeatWaitMs: args.pushHeartbeatWaitMs }
+        : {}),
+      ...(args.status
+        ? {
+            onProgress: (event) => {
+              if (event.phase === "modes_ready" && event.triggerKind === "wait") {
+                const safeEventName = Array.from(
+                  JSON.stringify(event.eventName),
+                  (ch) => {
+                    const code = ch.charCodeAt(0);
+                    return code >= 0x7f && code <= 0x9f
+                      ? `\\u${code.toString(16).padStart(4, "0")}`
+                      : ch;
+                  },
+                ).join("");
+                args.status?.(
+                  `Listeners ready — waiting for external ${safeEventName} event (${event.modes.join(", ")})...`,
+                );
+              }
+            },
+          }
         : {}),
     });
   } finally {
@@ -223,6 +291,11 @@ export function renderEventsConformanceTable(result: EventsConformanceResult): s
     }`,
   ];
   for (const check of result.checks) {
+    if (isMissingInputCheck(check)) {
+      const label = check.details?.missingInput === "eventsEvent" ? "NEEDS INPUT" : "NEEDS SETUP";
+      lines.push(`  ${label}  ${check.id.padEnd(idWidth)} — ${check.message}`);
+      continue;
+    }
     const note =
       check.status === "passed"
         ? ""
@@ -235,7 +308,7 @@ export function renderEventsConformanceTable(result: EventsConformanceResult): s
   lines.push(
     `Outcome: ${result.outcome} (${passed} passed, ${failed} failed, ${warned} warned, ${skipped} skipped)${
       result.overrides.length > 0
-        ? `; overrides: ${result.overrides.join(", ")} (NON-CONFORMANT — never a pass)`
+        ? `; overrides: ${result.overrides.join(", ")}`
         : ""
     }`,
   );

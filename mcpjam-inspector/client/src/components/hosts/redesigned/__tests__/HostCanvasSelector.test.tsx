@@ -180,6 +180,20 @@ describe("HostCanvasSelector", () => {
     });
   });
 
+  it.each(["host-a", "app"])("omits apps but keeps the switcher for %s", async (activeHostId) => {
+    const user = userEvent.setup();
+    mockUseHostList.mockReturnValue({
+      hosts: [...twoHosts, { ...oneHost[0], hostId: "app", name: "Native", runtime: "claude-ios-app" }],
+      isLoading: false,
+    });
+    render(<HostCanvasSelector projectId="proj-1" activeHostId={activeHostId} />);
+    expect(screen.getByTestId("host-canvas-current")).not.toHaveTextContent("Native");
+    await user.click(screen.getByTestId("host-canvas-current"));
+    const menu = await screen.findByRole("menu");
+    expect(menu).toHaveTextContent("Claude");
+    expect(menu).not.toHaveTextContent("Native");
+  });
+
   it("opens the client menu downward, below the nav-row pills", async () => {
     const user = userEvent.setup();
     mockUseHostList.mockReturnValue({ hosts: twoHosts, isLoading: false });

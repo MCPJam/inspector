@@ -159,6 +159,7 @@ describe("applyToolCallAuthChallenge", () => {
         scopes: ["orders:read"],
         resourceMetadataUrl: PRM,
       }),
+      undefined,
     );
     expect(ledgerKeys()).toHaveLength(1);
   });
@@ -200,6 +201,7 @@ describe("applyToolCallAuthChallenge", () => {
     expect(outcome).toMatchObject({ scopes: ["profile", "orders:read"] });
     expect(initiateOAuthMock).toHaveBeenCalledWith(
       expect.objectContaining({ scopes: ["profile", "orders:read"] }),
+      undefined,
     );
   });
 

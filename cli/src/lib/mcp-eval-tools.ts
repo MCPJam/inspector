@@ -13,6 +13,7 @@ import {
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import {
+  creditRefusalOf,
   describeOperationError,
   errorStructuredContent,
   localEvalToolNames,
@@ -134,9 +135,10 @@ export function registerEvalTools(
           );
         } catch (error) {
           report(false, errorCodeOf(error));
+          const creditRefusal = creditRefusalOf(error, operation.name, input);
           return toolError(
-            describeOperationError(error),
-            errorStructuredContent(error),
+            describeOperationError(error, creditRefusal),
+            errorStructuredContent(error, creditRefusal),
           );
         }
       },

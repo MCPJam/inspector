@@ -32,7 +32,17 @@ import {
   describeAsSlug,
   type NormalizedError,
 } from "@mcpjam/sdk/browser";
+import {
+  formatCreditRecovery,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
 import { classifyModelIdProvider } from "@/shared/model-provider";
+import {
+  isSpendLimitCode,
+  runStopRefusal,
+  spendLimitStepOf,
+} from "@/shared/credit-exhaustion";
 import { isXaaConnectFailureReason } from "@/shared/xaa-connect-failure";
 import {
   SPONSORSHIP_REJECTED_MESSAGE,
@@ -178,6 +188,32 @@ export function describeDeclinedCard(message: string): NormalizedError {
 }
 
 /**
+ * The card for a session stopped by a locked wallet, or `undefined` for any
+ * other refusal. The catalog has no entry for it. Not "Out of MCPJam credits":
+ * buying credits unlocks no wallet, so the refusal's recovery is the one step.
+ * The slug and severity stay the MCPJam limit's so the card renders amber like
+ * the others; the docs link is the page root, since the limit's anchor is the
+ * buy-credits section.
+ */
+function describeWalletLocked(
+  limitStep: CreditRecovery | undefined,
+): NormalizedError | undefined {
+  if (limitStep?.reason !== "wallet_locked") return undefined;
+  const step = formatCreditRecovery(limitStep);
+  return {
+    ...describeAsSlug("provider/mcpjam_limit"),
+    docsAnchor: "/troubleshooting/error-codes",
+    title: "MCPJam credits locked",
+    oneLine: step,
+    likelyCauses: [
+      `This organization's MCPJam credits are locked. ${step}`,
+    ],
+    nextSteps: [step],
+    rawMessage: step,
+  };
+}
+
+/**
  * The card for a session the organization's AI key policy (or its own
  * provider) refused, or `undefined`. A stored code is the answer; the message
  * is read only when the row has none, since it may mention a code
@@ -214,15 +250,24 @@ function describeOrgKeysSwarmRefusal(
   };
 }
 
-/** Render catalog or runner-authored copy and retain redacted diagnostics. */
+/**
+ * Render catalog or runner-authored copy and retain redacted diagnostics.
+ * `storedRecovery` is the structured step the attempt row keeps beside its
+ * sentence; it wins over one parsed back out of the message.
+ */
 export function describeSwarmAttemptFailure(
   rawMessage: string | null | undefined,
   errorCode: string | null | undefined,
   providerLabel: string,
   messageCount?: number,
   surface: "run-banner" | "session" | "session-with-replay" = "session",
+  storedRecovery?: CreditRecovery | null,
 ): NormalizedError {
-  const info = humanizeSwarmAttemptError(rawMessage, errorCode);
+  const humanized = humanizeSwarmAttemptError(rawMessage, errorCode);
+  // The row's recovery came off the wire unchecked; parsing keeps only an
+  // MCPJam app link, as every other recovery the card renders.
+  const stored = parseCreditRecovery(storedRecovery);
+  const info = stored ? { ...humanized, recovery: stored } : humanized;
   const code = errorCode ?? info.code;
   const fallback = describeAsSlug(
     "swarm/attempt_failed",
@@ -308,12 +353,26 @@ export function describeSwarmAttemptFailure(
       ...diagnostics,
     };
   }
+  // A stored row keeps only the message and code, so its code stands in for
+  // the structured recovery.
+  const recovery =
+    info.recovery ??
+    (code && isSpendLimitCode(code)
+      ? runStopRefusal(code)?.recovery
+      : undefined);
+  const limitStep = recovery && spendLimitStepOf(recovery);
   const limitCode = accountLimitCode(info.message, code);
   if (
+    limitStep?.reason === "budget_reached" ||
     limitCode === "spend_budget_reached" ||
     code?.toLowerCase() === "organization_spend_budget_reached"
   ) {
-    return { ...describeAsSlug("swarm/spend_budget_reached"), ...diagnostics };
+    return {
+      ...describeAsSlug("swarm/spend_budget_reached"),
+      // The refusal's recovery names who raises the budget, link included.
+      ...(limitStep ? { nextSteps: [formatCreditRecovery(limitStep)] } : {}),
+      ...diagnostics,
+    };
   }
   if (limitCode === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE) {
     return {
@@ -321,6 +380,10 @@ export function describeSwarmAttemptFailure(
       ...diagnostics,
     };
   }
+  // Classified by its structured recovery: the stored sentence is that
+  // recovery's step, which names no limit the checks below recognize.
+  const walletLocked = describeWalletLocked(limitStep);
+  if (walletLocked) return { ...walletLocked, ...diagnostics };
   const limitSlug = mcpjamLimitSlugForMessage(info.message);
   if (
     isAccountLimit(info.message, code) &&
@@ -332,6 +395,14 @@ export function describeSwarmAttemptFailure(
     return {
       ...describeAsSlug(limitSlug ?? "provider/mcpjam_limit"),
       oneLine: info.message,
+      // The refusal's own recovery is the one action for this account (upgrade
+      // on Free, buy credits on paid), link included. It replaces the catalog's
+      // generic steps so this card never steers to waiting or BYOK — the same
+      // rule `describeError` applies, done here because `describeAsSlug` has no
+      // error to read the recovery from.
+      ...(info.recovery
+        ? { nextSteps: [formatCreditRecovery(info.recovery)] }
+        : {}),
       ...diagnostics,
     };
   }

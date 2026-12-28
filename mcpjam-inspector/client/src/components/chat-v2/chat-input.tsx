@@ -37,7 +37,19 @@ import type {
   SetStateAction,
 } from "react";
 import { cn } from "@/lib/chat-utils";
+import { Alert } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
+import { CooldownRetryButton } from "@/components/billing/CooldownRetryButton";
+import {
+  buildVoiceBudgetRefusal,
+  buildVoiceConcurrencyRefusal,
+  buildVoiceRateLimitRefusal,
+  extractLimitRefusal,
+} from "@/lib/limit-refusal-adapter";
+import {
+  resolveLimitPresentation,
+  type LimitRefusal,
+} from "@/shared/limit-refusal";
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
 import { PromptsPopover } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
 import {
@@ -482,6 +494,10 @@ interface ChatInputProps {
    * reachable from only some of them.
    */
   notice?: ReactNode;
+  renderVoiceLimitNotice?: (args: {
+    refusal: LimitRefusal;
+    onRetry: () => void;
+  }) => ReactNode;
 }
 
 export function ChatInput({
@@ -562,6 +578,7 @@ export function ChatInput({
   environmentServersOverridden = false,
   onResetEnvironmentServers,
   notice,
+  renderVoiceLimitNotice,
   mentions,
   formWorkspaceId: formWorkspaceIdProp,
   contextAttachments = [],
@@ -643,6 +660,7 @@ export function ChatInput({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
   const recordedAudioChunksRef = useRef<Blob[]>([]);
+  const lastRecordedAudioRef = useRef<Blob | null>(null);
   const recordingMimeTypeRef = useRef("audio/webm");
   const recordingFinalizedRef = useRef(false);
   const stopFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -748,6 +766,8 @@ export function ChatInput({
   const [voiceInputState, setVoiceInputState] =
     useState<VoiceInputState>("idle");
   const [voiceInputError, setVoiceInputError] = useState<string | null>(null);
+  const [voiceLimitRefusal, setVoiceLimitRefusal] =
+    useState<LimitRefusal | null>(null);
   const creditBalance = useCreditBalance();
   const voiceSecondsRemaining = creditBalance?.voiceSecondsRemaining;
   const voiceRecordingCapSeconds =
@@ -1137,6 +1157,10 @@ export function ChatInput({
           error?: unknown;
           message?: unknown;
           code?: unknown;
+          retryAfter?: unknown;
+          retryAfterMs?: unknown;
+          refusal?: unknown;
+          details?: unknown;
         } | null;
 
         if (!response.ok) {
@@ -1148,6 +1172,51 @@ export function ChatInput({
               : typeof result?.message === "string"
               ? result.message
               : "Voice transcription failed";
+          const extracted = extractLimitRefusal(result);
+          const retryAfterHeader = response.headers.get("Retry-After");
+          const headerSeconds = retryAfterHeader
+            ? Number.parseFloat(retryAfterHeader)
+            : Number.NaN;
+          const retryMs =
+            typeof result?.retryAfterMs === "number" &&
+            Number.isFinite(result.retryAfterMs) &&
+            result.retryAfterMs > 0
+              ? result.retryAfterMs
+              : typeof result?.retryAfter === "number" &&
+                  Number.isFinite(result.retryAfter) &&
+                  result.retryAfter > 0
+                ? result.retryAfter
+                : Number.isFinite(headerSeconds) && headerSeconds > 0
+                  ? Math.ceil(headerSeconds * 1000)
+                  : undefined;
+          if (extracted) {
+            setVoiceLimitRefusal(extracted);
+          } else if (result?.code === VOICE_TRANSCRIPTION_IN_PROGRESS_CODE) {
+            setVoiceLimitRefusal(
+              buildVoiceConcurrencyRefusal({ retryAfterMs: retryMs }),
+            );
+          } else if (result?.code === "user_rate_limit") {
+            const detailText =
+              typeof result.details === "string" && result.details.trim()
+                ? `${message} ${result.details.trim()}`
+                : message;
+            setVoiceLimitRefusal(
+              buildVoiceBudgetRefusal({
+                summary: detailText,
+                retryAfterMs: retryMs,
+              }),
+            );
+          } else if (
+            response.status === 429 ||
+            result?.code === "RATE_LIMITED"
+          ) {
+            setVoiceLimitRefusal(
+              buildVoiceRateLimitRefusal({
+                summary: message,
+                retryAfterMs: retryMs ?? 30_000,
+              }),
+            );
+          }
           throw new Error(message);
         }
 
@@ -1199,6 +1268,65 @@ export function ChatInput({
     [transcribeAudio],
   );
 
+  const submitAudioForTranscription = useCallback(
+    (audioBlob: Blob) => {
+      setVoiceLimitRefusal(null);
+      setVoiceInputError(null);
+      setVoiceInputState("transcribing");
+      const runId = transcriptionRunRef.current + 1;
+      transcriptionRunRef.current = runId;
+      const guardTimer = window.setTimeout(() => {
+        if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+          return;
+        }
+        transcriptionRunRef.current += 1;
+        transcriptionAbortRef.current?.controller.abort();
+        transcriptionAbortRef.current = null;
+        mediaRecorderRef.current = null;
+        setVoiceInputError(VOICE_TRANSCRIPTION_TIMEOUT_MESSAGE);
+        setVoiceInputState("idle");
+      }, VOICE_TRANSCRIPTION_GUARD_MS);
+
+      handleRecordedAudio(audioBlob)
+        .then((transcript) => {
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          lastRecordedAudioRef.current = null;
+          commitTranscriptToDraft(transcript);
+        })
+        .catch((error) => {
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          setVoiceInputError(
+            error instanceof Error
+              ? error.message
+              : "Voice transcription failed.",
+          );
+        })
+        .finally(() => {
+          window.clearTimeout(guardTimer);
+          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
+            return;
+          }
+          mediaRecorderRef.current = null;
+          setVoiceInputState("idle");
+        });
+    },
+    [commitTranscriptToDraft, handleRecordedAudio],
+  );
+
+  const handleRetryVoiceTranscription = useCallback(() => {
+    const audioBlob = lastRecordedAudioRef.current;
+    if (audioBlob && voiceInputState === "idle") {
+      submitAudioForTranscription(audioBlob);
+      return;
+    }
+    setVoiceLimitRefusal(null);
+    setVoiceInputError(null);
+  }, [submitAudioForTranscription, voiceInputState]);
+
   const finalizeRecordedAudio = useCallback(
     (recorder?: MediaRecorder | null) => {
       if (recordingFinalizedRef.current) return;
@@ -1223,54 +1351,10 @@ export function ChatInput({
         type:
           recorder?.mimeType || recordingMimeTypeRef.current || "audio/webm",
       });
-
-      setVoiceInputState("transcribing");
-      const runId = transcriptionRunRef.current + 1;
-      transcriptionRunRef.current = runId;
-      const guardTimer = window.setTimeout(() => {
-        if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-          return;
-        }
-        transcriptionRunRef.current += 1;
-        transcriptionAbortRef.current?.controller.abort();
-        transcriptionAbortRef.current = null;
-        mediaRecorderRef.current = null;
-        setVoiceInputError(VOICE_TRANSCRIPTION_TIMEOUT_MESSAGE);
-        setVoiceInputState("idle");
-      }, VOICE_TRANSCRIPTION_GUARD_MS);
-
-      handleRecordedAudio(audioBlob)
-        .then((transcript) => {
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          commitTranscriptToDraft(transcript);
-        })
-        .catch((error) => {
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          setVoiceInputError(
-            error instanceof Error
-              ? error.message
-              : "Voice transcription failed.",
-          );
-        })
-        .finally(() => {
-          window.clearTimeout(guardTimer);
-          if (!mountedRef.current || transcriptionRunRef.current !== runId) {
-            return;
-          }
-          mediaRecorderRef.current = null;
-          setVoiceInputState("idle");
-        });
+      lastRecordedAudioRef.current = audioBlob;
+      submitAudioForTranscription(audioBlob);
     },
-    [
-      clearStopFallbackTimer,
-      commitTranscriptToDraft,
-      handleRecordedAudio,
-      stopAudioStream,
-    ],
+    [clearStopFallbackTimer, stopAudioStream, submitAudioForTranscription],
   );
 
   const startVoiceInput = useCallback(async () => {
@@ -1284,12 +1368,15 @@ export function ChatInput({
     }
 
     if (voiceBudgetExhausted) {
+      setVoiceLimitRefusal(buildVoiceBudgetRefusal());
       setVoiceInputError("You've used today's voice budget.");
       return;
     }
 
     try {
       setVoiceInputError(null);
+      setVoiceLimitRefusal(null);
+      lastRecordedAudioRef.current = null;
       recordedAudioChunksRef.current = [];
       recordingFinalizedRef.current = false;
       clearStopFallbackTimer();
@@ -1878,11 +1965,52 @@ export function ChatInput({
             </div>
           )}
 
-          {voiceInputError && (
+          {voiceLimitRefusal ? (
+            <div className="px-4 py-1" role="status" aria-live="polite">
+              {renderVoiceLimitNotice
+                ? renderVoiceLimitNotice({
+                    refusal: voiceLimitRefusal,
+                    onRetry: handleRetryVoiceTranscription,
+                  })
+                : (() => {
+                    const presentation = resolveLimitPresentation(
+                      voiceLimitRefusal,
+                      {
+                        plan: "free",
+                        role: "owner",
+                        activity: "playground",
+                      },
+                    );
+                    return (
+                      <Alert variant="warning" className="p-3">
+                        <div className="space-y-1">
+                          <p className="text-sm font-medium">
+                            {presentation.title}
+                          </p>
+                          {presentation.whatHappened ? (
+                            <p className="text-xs text-muted-foreground">
+                              {presentation.whatHappened}
+                            </p>
+                          ) : null}
+                          {presentation.primaryMove?.action ===
+                          "retry_after_wait" ? (
+                            <CooldownRetryButton
+                              retryAfterMs={
+                                voiceLimitRefusal.facts?.retryAfterMs ?? 0
+                              }
+                              onRetry={handleRetryVoiceTranscription}
+                            />
+                          ) : null}
+                        </div>
+                      </Alert>
+                    );
+                  })()}
+            </div>
+          ) : voiceInputError ? (
             <div className="px-4 py-1" role="status" aria-live="polite">
               <p className="text-xs text-destructive">{voiceInputError}</p>
             </div>
-          )}
+          ) : null}
 
           {!voiceInputError &&
             voiceInputState === "recording" &&

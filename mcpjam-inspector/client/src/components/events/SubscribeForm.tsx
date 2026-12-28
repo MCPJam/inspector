@@ -53,6 +53,7 @@ export function EventJsonEditor({
       mode="edit"
       ariaLabel={label}
       rawContent={value}
+      showValidationErrorInStatusBar={value.trim().length > 0}
       onRawChange={onChange}
       height={144}
       showToolbar={false}

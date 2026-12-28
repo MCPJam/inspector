@@ -66,6 +66,7 @@ export function isAnalyticsDisabled(): boolean {
 function serverPlatform(): string {
   if (HOSTED_MODE) return "web";
   if (process.env.ELECTRON_APP === "true") return "electron";
+  if (process.env.DOCKER_CONTAINER === "true") return "docker";
   return "npm";
 }
 
