@@ -50,7 +50,9 @@ import {
 } from "@/lib/chat-auth-recovery";
 import { hydrateTurnRequestPayloads } from "@/components/evals/turn-trace-spans";
 import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
-import { withWebMcpTraffic } from "@/lib/webmcp-traffic";
+import type { ChatRequestLocation } from "@/shared/strict-posthog";
+import { startChatRequest } from "@/lib/request-outcomes";
+import { markChatDispatch, withWebMcpTraffic } from "@/lib/webmcp-traffic";
 import { useBrowserReadinessStore } from "@/stores/browser-readiness-store";
 import { BROWSER_CONSENT_HEADER } from "@/lib/local-browser-consent";
 import {
@@ -565,6 +567,7 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  requestLocation?: ChatRequestLocation;
   playgroundFormConsumer?: boolean;
   onLocalElicitationEvent?: (event: LocalPlaygroundElicitationEvent) => void;
   /**
@@ -4133,7 +4136,11 @@ export function useChatSession(
       // route. authFetch attaches it only to allowlisted Convex-backed paths,
       // including both /api/web/chat-v2 and local /api/mcp/chat-v2.
       if (typeof init?.body === "string") init = { ...init, body: stripForwardingRequestBody(init.body) };
-      let response = await authFetch(input, init);
+      const signal = init?.signal;
+      let response = await authFetch(
+        input,
+        signal ? { ...init, onDispatch: () => markChatDispatch(signal) } : init,
+      );
 
       // Scenario access recovery. A scenario turn re-resolves its authoritative
       // config server-side on every send, so an open tab can lose access
@@ -4862,6 +4869,8 @@ export function useChatSession(
   // next request without forcing a new thread.
   const latestTransportRef = useRef<ChatTransport<UIMessage>>(transport);
   latestTransportRef.current = transport;
+  const requestLocationRef = useRef(options.requestLocation);
+  requestLocationRef.current = options.requestLocation;
   const proxyTransport = useMemo<ChatTransport<UIMessage>>(
     () =>
       withWebMcpTraffic(
@@ -4869,6 +4878,8 @@ export function useChatSession(
           () => latestTransportRef.current,
           () => orgPolicySendRef.current,
         ),
+        startChatRequest,
+        () => requestLocationRef.current,
       ),
     [],
   );

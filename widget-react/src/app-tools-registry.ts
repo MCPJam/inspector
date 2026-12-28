@@ -24,6 +24,7 @@ import { create, useStore, type StoreApi } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { CallToolResult } from "@modelcontextprotocol/client";
+import { appToolInvocationMessage } from "./app-tool-invocation-message";
 // Traffic logging is injected by the caller (the inspector chat/playground
 // dispatch hooks) rather than reached for via `@/stores`, so this registry
 // carries no inspector telemetry into the widget package (Tier-B).
@@ -730,21 +731,7 @@ export function recordAppToolInvocation(
       direction: "host-to-ui",
       protocol: "mcp-apps",
       method: "tools/call",
-      message: {
-        ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
-        ...(args.appSessionScopeId
-          ? { appSessionScopeId: args.appSessionScopeId }
-          : {}),
-        alias: args.alias,
-        toolName: args.rawName,
-        appName: args.appName,
-        ...(args.initiatedBy ? { initiatedBy: args.initiatedBy } : {}),
-        arguments: args.input,
-        result: {
-          content: args.raw.content,
-          ...(args.raw.isError ? { isError: true } : {}),
-        },
-      },
+      message: appToolInvocationMessage(args),
     });
   } catch {
     // Defensive: the traffic-log sink is best-effort observability;

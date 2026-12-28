@@ -1,6 +1,6 @@
 import { cursorModelRows } from "../cursor-models";
 import { describe, expect, it } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import type { HostDetail } from "@/hooks/useClients";
 import type { ModelDefinition } from "@/shared/types";
 import { resolvePlaygroundClientColumn } from "../playground-client-columns";
@@ -218,7 +218,7 @@ describe("each column reads the catalog through its own harness", () => {
     config: { ...config, modelId, ...harness } as HostDetail["config"],
   });
 
-  for (const harnessId of HARNESS_IDS) {
+  for (const harnessId of RUNNABLE_HARNESS_IDS) {
     it(`${harnessId}: resolves its saved model on its own list, not the lead's`, () => {
       if (
         HARNESS_DESCRIPTORS[harnessId].modelAccess === "external-account" &&

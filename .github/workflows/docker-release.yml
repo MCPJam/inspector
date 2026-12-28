@@ -116,6 +116,16 @@ jobs:
           # keep the token out of .git/config.
           persist-credentials: false
 
+      # Older tags reject the docker surface. Match the checked-out Docker command
+      # for both image stages and the source-map upload.
+      - name: Select the release build surface
+        run: |
+          node -e '
+            const { scripts } = require("./mcpjam-inspector/package.json");
+            const docker = scripts["docker:build"]?.split(/\s+/).includes("MCPJAM_BUILD_SURFACE=docker");
+            console.log("MCPJAM_BUILD_SURFACE=" + (docker ? "docker" : "local"));
+          ' >> "$GITHUB_ENV"
+
       - name: Stamp the build time
         run: node .github/scripts/stamp-mcpjam-build-time.mjs
 
@@ -141,14 +151,14 @@ jobs:
           target: server-build
           load: true
           build-args: |
-            MCPJAM_BUILD_SURFACE=local
+            MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}
           tags: mcpjam-server-sourcemaps:local
 
       - name: Upload server source maps
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
-          docker run --rm --env SENTRY_AUTH_TOKEN --entrypoint node \
+          docker run --rm --env SENTRY_AUTH_TOKEN --env MCPJAM_BUILD_SURFACE --entrypoint node \
             mcpjam-server-sourcemaps:local mcpjam-inspector/scripts/server-sourcemaps.mjs
 
       # By digest: no tag names the image until `publish` adds them, so a
@@ -166,7 +176,7 @@ jobs:
           # values in an attestation published next to the image.
           provenance: mode=min
           build-args: |
-            MCPJAM_BUILD_SURFACE=local
+            MCPJAM_BUILD_SURFACE=${{ env.MCPJAM_BUILD_SURFACE }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}

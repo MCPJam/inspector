@@ -17,7 +17,7 @@ import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provi
 import { FullscreenChatOverlay } from "../fullscreen-chat-overlay";
 import { makeAppInstance } from "@/test/factories";
 import { AppSessionScopeContext } from "../thread/app-session-scope";
-import { withDevtools } from "@/test/devtools";
+import { TRANSCRIPT_TOOL_VIEWS, withDevtools } from "@/test/devtools";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
 
 // Mock loading-indicator-content so the test can assert which brand path
@@ -294,7 +294,9 @@ describe("FullscreenChatOverlay", () => {
 
   it("keeps tool-only assistant output details collapsed until expanded", () => {
     // The Playground's overlay, whose tool cards open to their details.
-    const PlaygroundTools = withDevtools(createPlaygroundTools("playground"));
+    const PlaygroundTools = withDevtools(
+      createPlaygroundTools("playground", TRANSCRIPT_TOOL_VIEWS),
+    );
     renderWithProviders(
       <PlaygroundTools>
       <FullscreenChatOverlay

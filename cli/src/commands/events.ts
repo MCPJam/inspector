@@ -1,3 +1,4 @@
+import { eventsCheckInputsSchema } from "@mcpjam/sdk";
 import { Command } from "commander";
 import {
   generateWebhookSecret,
@@ -14,6 +15,7 @@ import {
 import {
   parseConformanceCheckIds,
   parseConformanceEventArguments,
+  parseConformanceTargets,
   planConformanceReceiver,
   renderEventsConformanceTable,
   runEventsConformanceForCli,
@@ -21,6 +23,7 @@ import {
 import {
   buildConformanceTrigger,
   parseConformanceTrigger,
+  toSdkConformanceTrigger,
 } from "../lib/events-conformance-trigger.js";
 import { conformanceExitCode } from "../lib/conformance-exit-code.js";
 import { captureConformanceRunEvent } from "../lib/telemetry.js";
@@ -30,6 +33,7 @@ import {
   addRetryOptions,
   addSharedServerOptions,
   parseNonNegativeInteger,
+  parseJsonRecord,
 } from "../lib/server-config.js";
 import {
   addEventArgsOption,
@@ -197,7 +201,7 @@ function registerSubscribe(events: Command): void {
         )
         .option(
           "--insecure-callback",
-          "Allow a plain-http --callback-url. NON-CONFORMANT development mode; never a conformance pass.",
+          "Allow a plain-http --callback-url. For local development. Servers that require HTTPS will reject this callback.",
         ),
     ),
   ).action(async (name: string, options: EventsSubscribeOptions, command: Command) => {
@@ -294,7 +298,10 @@ function registerUnsubscribe(events: Command): void {
 // ---------------------------------------------------------------------------
 
 export interface EventsConformanceOptions extends EventsTargetOptions {
+  checkInputs?: string;
   eventArgs?: string[];
+  target?: string[];
+  triggerWait?: boolean;
   triggerTool?: string;
   triggerArgs?: string;
   triggerUrl?: string;
@@ -339,6 +346,17 @@ function registerConformance(events: Command): void {
             collect,
             [],
           )
+          .option("--check-inputs <json>", "Explicit event and trigger per check ID (JSON or @file). Each delivery check fires separately.")
+          .option(
+            "--target <mode=eventName>",
+            "Select a specific event per delivery mode (webhook, poll, or push). Repeat for multiple modes.",
+            collect,
+            [],
+          )
+          .option(
+            "--trigger-wait",
+            "Wait for a real external event without sending a tool call or HTTP request. Can't be combined with --trigger-tool or --trigger-url.",
+          )
           .option(
             "--trigger-tool <name>",
             "Call this tool to make the server publish a matching event during the run, so the delivery checks can run. Can't be combined with --trigger-url.",
@@ -346,7 +364,7 @@ function registerConformance(events: Command): void {
           .option("--trigger-args <json>", "Arguments for --trigger-tool, as a JSON object")
           .option(
             "--trigger-url <url>",
-            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. The POST is sent once, for the event type the webhook checks use. If the event can take more than 5 seconds to arrive, raise --wait-ms. Can't be combined with --trigger-tool.",
+            "POST to this http(s) URL to make the server publish a matching event, for servers with no tool that does it. Each distinct event and argument combination can send a separate POST. If the event can take more than 5 seconds to arrive, raise --wait-ms. Can't be combined with --trigger-tool.",
           )
           .option(
             "--trigger-body <json>",
@@ -374,7 +392,7 @@ function registerConformance(events: Command): void {
           )
           .option(
             "--insecure-local-receiver",
-            "Use a plain-http receiver. NON-CONFORMANT: the run is labelled and can never pass.",
+            "Allow HTTP for local testing. Accepting HTTP fails the selected HTTPS check.",
           )
           .option(
             "--checks <ids>",
@@ -393,8 +411,29 @@ function registerConformance(events: Command): void {
     const ctx = buildContext(options, command);
     const eventArguments = parseConformanceEventArguments(options.eventArgs);
     const checkIds = parseConformanceCheckIds(options.checks);
+    const perCheck = options.checkInputs !== undefined;
+    if (perCheck && (options.target?.length || options.eventArgs?.length ||
+      options.triggerWait || options.triggerTool !== undefined || options.triggerUrl !== undefined ||
+      options.triggerArgs !== undefined || options.triggerBody !== undefined || options.triggerHeader?.length)) {
+      throw usageError("--check-inputs cannot be combined with --target, --event-args or --trigger-*.");
+    }
+    const parsed = perCheck
+      ? eventsCheckInputsSchema.safeParse(parseJsonRecord(options.checkInputs, "--check-inputs"))
+      : undefined;
+    if (parsed && !parsed.success) throw usageError("Invalid --check-inputs. Supply a map of check IDs to event names, arguments and optional triggers.");
     const receiverPlan = planConformanceReceiver(options);
     const triggerPlan = parseConformanceTrigger(options);
+    const sdkTrigger = toSdkConformanceTrigger(triggerPlan);
+    const parsedTargets = parseConformanceTargets(options.target, eventArguments, sdkTrigger);
+    const targets =
+      parsedTargets ??
+      (sdkTrigger?.kind === "wait"
+        ? {
+            webhook: { eventName: "", trigger: sdkTrigger },
+            poll: { eventName: "", trigger: sdkTrigger },
+            push: { eventName: "", trigger: sdkTrigger },
+          }
+        : undefined);
     if (receiverPlan?.insecure) {
       ctx.warn(
         insecureModeWarning(
@@ -406,13 +445,16 @@ function registerConformance(events: Command): void {
 
     captureConformanceRunEvent("events", "single");
     const result = await withEventsConnection(options, ctx, (manager, serverId) => {
-      const triggerEvent = buildConformanceTrigger(triggerPlan, ctx, { manager, serverId });
+      const triggerEvent = targets
+        ? undefined
+        : buildConformanceTrigger(triggerPlan, ctx, { manager, serverId });
       return runEventsConformanceForCli({
         manager,
         serverId,
         profile: ctx.profile.id,
         ...(receiverPlan ? { receiverPlan } : {}),
-        eventArguments,
+        ...(targets ? { targets } : {}),
+        ...(parsed ? { checkInputs: parsed.data } : {eventArguments}),
         ...(triggerEvent ? { triggerEvent } : {}),
         ...(options.waitMs !== undefined ? { waitForEventMs: options.waitMs } : {}),
         ...(checkIds ? { checkIds } : {}),

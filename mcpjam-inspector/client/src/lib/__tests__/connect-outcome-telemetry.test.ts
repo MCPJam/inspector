@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { trackMock } = vi.hoisted(() => ({ trackMock: vi.fn() }));
@@ -228,5 +229,285 @@ describe("connect outcome telemetry", () => {
     expect(
       resolveConnectFailureNormalized(undefined, "Something unexpected").slug,
     ).toBe("internal/unknown");
+  });
+});
+
+describe("connection failure diagnostics", () => {
+  it("keeps catalog causes and HTTP statuses while discarding arbitrary codes and text", async () => {
+    const { dispatch } = setup();
+    const report = await checkProperty(
+      (draw) => {
+        const status = draw.pick([
+          draw.choice(800) - 100,
+          -32603,
+          404.5,
+          Number.NaN,
+          401,
+          599,
+        ]);
+        const slug = draw.choice(2) ? "server/http_error" : "private.example";
+        const valid =
+          Number.isInteger(status) && status >= 100 && status <= 599;
+        draw.saw(valid ? "http" : "invalid");
+        draw.saw(slug === "server/http_error" ? "known" : "invalidSlug");
+        const normalized = {
+          ...describeError(new Error("opaque")),
+          slug,
+          rawCode: status,
+          inspectorStatus: status,
+          connectFailure: {
+            step: "private.example",
+            errorType: "private.example",
+            causeSlug: "private.example",
+          },
+        };
+        dispatch({
+          type: "CONNECT_FAILURE",
+          name: "private.example",
+          error: "opaque",
+          normalized,
+        });
+        const props = lastProps();
+        expect(props.http_status).toBe(valid ? status : undefined);
+        expect(props.inspector_http_status).toBe(valid ? status : undefined);
+        expect(props.error_slug).toBe(
+          slug === "server/http_error" ? slug : "internal/unknown",
+        );
+        expect(JSON.stringify(props)).not.toContain("private.example");
+      },
+      { runs: 200, seed: 1540, maxMs: 100 },
+    );
+    for (const key of ["http", "invalid", "known", "invalidSlug"]) {
+      expect(report.saw[key]).toBeGreaterThan(0);
+    }
+  });
+
+  it("distinguishes lazy connection failures from actual tool listing failures", async () => {
+    const { dispatch } = setup();
+    const report = await checkProperty(
+      (draw) => {
+        const [slug, expected] = draw.pick([
+          ["transport/enotfound", "reach"],
+          ["transport/econnrefused", "reach"],
+          ["transport/eai_again", "reach"],
+          ["transport/tls_untrusted", "reach"],
+          ["jsonrpc/unsupported_protocol_version", "handshake"],
+          ["jsonrpc/method_not_found", "list_tools"],
+          ["server/http_error", "list_tools"],
+        ] as const);
+        const setupFailure = draw.choice(3) === 0;
+        const step = setupFailure ? "setup" : "list_tools";
+        const status = draw.choice(200) + 400;
+        const normalized = {
+          ...describeError(new Error("opaque")),
+          slug,
+          rawCode: status,
+          inspectorStatus: status,
+          connectFailure: { step, errorType: "error" },
+        };
+        dispatch({
+          type: "CONNECT_FAILURE",
+          name: "srv",
+          error: "opaque",
+          normalized,
+        });
+        const props = lastProps();
+        const phase = setupFailure ? "setup" : expected;
+        draw.saw(phase);
+        expect(props.failure_step).toBe(phase);
+        expect(props.inspector_http_status).toBe(status);
+        expect(props.http_status).toBe(setupFailure ? undefined : status);
+      },
+      { runs: 150, seed: 2644, maxMs: 100 },
+    );
+    for (const phase of ["setup", "reach", "handshake", "list_tools"]) {
+      expect(report.saw[phase]).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps the bounded error class and failed operation for an unknown cause", () => {
+    const { dispatch } = setup();
+    const normalized = {
+      ...describeError(new Error("opaque")),
+      connectFailure: { errorType: "syntax_error", step: "list_tools" },
+    };
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "opaque",
+      normalized,
+    });
+    expect(lastProps()).toMatchObject({
+      error_slug: "internal/unknown",
+      failure_step: "list_tools",
+      error_type: "syntax_error",
+    });
+  });
+
+  it("counts a bare Inspector refusal without inventing an upstream status", () => {
+    const { dispatch } = setup();
+    const error = "Request failed (403)";
+    const normalized = {
+      ...describeError(new Error(error)),
+      inspectorStatus: 403,
+      inspectorOnly: true,
+    };
+    dispatch({ type: "CONNECT_FAILURE", name: "srv", error, normalized });
+    expect(lastProps()).toMatchObject({ inspector_http_status: 403 });
+    expect(lastProps()).not.toHaveProperty("http_status");
+  });
+
+  it("keeps only the route status when the hosted error hides its cause", () => {
+    const { dispatch } = setup();
+    const message = "An unexpected error occurred. Reference req-401.";
+    const normalized = {
+      ...describeError(new Error("opaque")),
+      rawMessage: message,
+      requestId: "req-401",
+      inspectorStatus: 500,
+    };
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: message,
+      normalized,
+    });
+    expect(lastProps()).toEqual({
+      outcome: "failure",
+      flow: "background",
+      hosted: true,
+      transport: null,
+      error_slug: "internal/unknown",
+      failure_step: "connect",
+      error_type: "http",
+      inspector_http_status: 500,
+    });
+  });
+
+  it("separates a rejected upstream request from the Inspector response", () => {
+    const { dispatch } = setup();
+    const normalized = {
+      ...describeError(new Error("opaque")),
+      inspectorStatus: 500,
+      connectFailure: {
+        step: "list_tools",
+        upstreamStatus: 415,
+        errorType: "syntax_error",
+      },
+    };
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "opaque",
+      normalized,
+    });
+    expect(lastProps()).toEqual({
+      outcome: "failure",
+      flow: "background",
+      hosted: true,
+      transport: null,
+      error_slug: "server/http_error",
+      failure_step: "list_tools",
+      error_type: "http",
+      http_status: 415,
+      inspector_http_status: 500,
+    });
+  });
+
+  it("keeps client normalization when an error name getter throws", () => {
+    const error = Object.defineProperty(new Error("opaque"), "name", {
+      get() { throw new Error("private getter"); },
+    });
+    expect(resolveConnectFailureNormalized(error)).toEqual(
+      describeError(error, { surface: "mcpServer" }),
+    );
+  });
+
+  it("counts a reconnect 401 as upstream only after setup", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        const { dispatch } = setup();
+        const step = draw.pick(["setup", "connect", undefined] as const);
+        const error = "HTTP 401 Unauthorized";
+        const normalized = {
+          ...describeError(new Error(error), { surface: "mcpServer" }),
+          inspectorStatus: 401,
+          ...(step && { connectFailure: { step, errorType: "error" } }),
+        };
+        dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
+        dispatch({ type: "CONNECT_FAILURE", name: "srv", error, normalized });
+        const props = lastProps();
+        expect(props).toMatchObject({
+          flow: "reconnect",
+          error_slug: "auth/http_401",
+          failure_step: step ?? "connect",
+          inspector_http_status: 401,
+        });
+        if (step === "setup") {
+          draw.saw("refused");
+          expect(props).not.toHaveProperty("http_status");
+        } else {
+          draw.saw("upstream");
+          expect(props.http_status).toBe(401);
+        }
+      },
+      { everyCase: true, maxCases: 3, maxMs: 100 },
+    );
+    expect(saw).toMatchObject({ refused: 1, upstream: 2 });
+  });
+
+  it("keeps a server-reported setup refusal separate from upstream HTTP", () => {
+    const { dispatch } = setup();
+    const error = "Not a member of project";
+    const normalized = {
+      ...describeError(Object.assign(new Error(error), { status: 403 })),
+      connectFailure: { step: "setup", errorType: "error" },
+      inspectorStatus: 403,
+    };
+    dispatch({ type: "CONNECT_FAILURE", name: "srv", error, normalized });
+    expect(lastProps()).toMatchObject({
+      failure_step: "setup",
+      inspector_http_status: 403,
+    });
+    expect(lastProps()).not.toHaveProperty("http_status");
+  });
+
+  it("does not record a configuration fetch as an MCP response", () => {
+    const { dispatch } = setup();
+    dispatch({
+      type: "CONNECT_FAILURE",
+      failureStep: "setup",
+      name: "srv",
+      error: "HTTP 403 Forbidden",
+      normalized: describeError(new Error("HTTP 403 Forbidden")),
+    });
+    expect(lastProps()).toMatchObject({ failure_step: "setup" });
+    expect(lastProps()).not.toHaveProperty("http_status");
+  });
+
+  it("recovers a nested network failure hidden by the outer error", () => {
+    const { dispatch } = setup();
+    const normalized = describeError(new Error("opaque"));
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "opaque",
+      normalized: {
+        ...normalized,
+        cause: {
+          name: "Error",
+          message: "connect ECONNREFUSED 127.0.0.1:1234",
+        },
+      },
+    });
+    expect(lastProps()).toEqual({
+      outcome: "failure",
+      flow: "background",
+      hosted: true,
+      transport: null,
+      error_slug: "transport/econnrefused",
+      failure_step: "reach",
+      error_type: "network",
+    });
   });
 });

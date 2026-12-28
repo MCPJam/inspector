@@ -15,7 +15,7 @@ import { requireVerifiedAuth } from "../../middleware/require-verified-auth.js";
 import { denyGuests } from "../../middleware/deny-guests.js";
 import { guestRateLimitMiddleware } from "../../middleware/guest-rate-limit.js";
 import { audioDailyLimitMiddleware } from "../../middleware/audio-daily-limit.js";
-import { conformanceRunRateLimitMiddleware, taskRequestRateLimitMiddleware } from "../../middleware/conformance-run-rate-limit.js";
+import { conformanceRunRateLimitMiddleware, eventsRequestRateLimitMiddleware, taskRequestRateLimitMiddleware } from "../../middleware/conformance-run-rate-limit.js";
 import {
   mcpEgressRateLimitMiddleware,
   promoteServerCheck,
@@ -40,6 +40,7 @@ import swarmGenerate from "./swarm-generate.js";
 import { harnessForwardingApprovals } from "./harness-forwarding.js";
 import { harnessWidgets } from "./harness-widget.js";
 import { harnessMcp } from "./harness-mcp.js";
+import sharedSignInProxy from "./shared-sign-in-proxy.js";
 import mockMcp, { mockDoorMiddleware } from "./mock-mcp.js";
 import { registerMockInProcessHandler } from "../../services/mock/registry.js";
 import { inProcessMockHandler } from "../../services/mock/route.js";
@@ -148,7 +149,8 @@ for (const startsWork of [
 ]) {
   web.use(startsWork, conformanceRunRateLimitMiddleware);
 }
-// The Tasks handler charges starts after resolving the stored claim.
+// Bound all requests. Charge a start only after checking the launch or claim.
+web.use("/conformance/events", eventsRequestRateLimitMiddleware);
 web.use("/conformance/tasks", taskRequestRateLimitMiddleware);
 web.post("/servers/checks/promote", promoteServerCheck);
 // All hosted checks share ten active slots per verified user across replicas.
@@ -344,6 +346,8 @@ web.use("/harness-forwarding/*", bearerAuthMiddleware, denyGuests("Forwarding ap
 web.route("/harness-forwarding", harnessWidgets);
 web.route("/harness-forwarding", harnessForwardingApprovals);
 web.route("/harness-mcp", harnessMcp);
+// Brings its own bearer middleware and limit; see the note in the router.
+web.route("/shared-mcp", sharedSignInProxy);
 web.route("/mock-mcp", mockMcp);
 // MCPJam's own dialers call a mock in process through this handler (hosted,
 // `npx` and the desktop app all mount this router).

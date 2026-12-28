@@ -199,7 +199,7 @@ export function registerWatch(events: Command): void {
         )
         .option(
           "--insecure-local-receiver",
-          "Webhook mode: allow a plain-http callback URL (defaults to the receiver's own address). NON-CONFORMANT development mode; never a conformance pass.",
+          "Webhook mode: allow a plain-http callback URL (defaults to the receiver's own address). For local development. Servers that require HTTPS will reject this callback.",
         ),
     ),
   ).action(async (name: string, options: EventsWatchOptions, command: Command) => {

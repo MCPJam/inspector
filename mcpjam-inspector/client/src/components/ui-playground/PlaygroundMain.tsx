@@ -1,5 +1,6 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
 import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
 import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
 import {
   HISTORY_ACCESS_EXPIRED_LINK_COPY,
@@ -1664,6 +1665,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    requestLocation: "ui_playground",
     playgroundFormConsumer,
     claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
@@ -1680,7 +1682,11 @@ export function PlaygroundMain({
     reasoningEffortHarness: (previewedHost?.config?.agentLoop ?? previewedHost?.config?.harness),
     // Opt-in from the Tools panel's Page tools section. Off unless the user
     // ticked it for the page they currently have open in the WebMCP tab.
-    usePageTools: webmcpPageToolsEnabled,
+    usePageTools:
+      webmcpPageToolsEnabled &&
+      (tester
+        ? tester.executionConfig.webmcp
+        : previewedHost?.config?.mcpProfile?.webmcp) !== false,
     ...(eventAgentTools ? { eventAgentTools } : {}),
     directVisibility: pendingDirectVisibility,
     hostedOrgModelConfig,
@@ -6703,6 +6709,7 @@ export function PlaygroundMain({
     lastUserMessageText &&
     (isRetryableOrgKeysRefusal(errorMessage?.code) ||
       errorMessage?.code === CONTINUATION_CHANGED_CODE ||
+      errorMessage?.code === "mcpjam_rate_limit" ||
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
@@ -7153,6 +7160,19 @@ export function PlaygroundMain({
   );
   const sharedChatInputProps = {
     hideExecutionControls: isMultiHostMode,
+    renderVoiceLimitNotice: ({
+      refusal,
+      onRetry,
+    }: {
+      refusal: import("@/shared/limit-refusal").LimitRefusal;
+      onRetry: () => void;
+    }) => (
+      <SurfaceLimitNotice
+        refusal={refusal}
+        activity="playground"
+        onRetry={onRetry}
+      />
+    ),
     showContextPopover: tester ? false : !isMultiHostMode,
     mentions: composerMentions.mentions,
     // Forms take the composer's place whether or not mentions are on.
@@ -7534,6 +7554,7 @@ export function PlaygroundMain({
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
                               code={errorMessage.code}
+                              recovery={errorMessage.recovery}
                               statusCode={errorMessage.statusCode}
                               isRetryable={errorMessage.isRetryable}
                               isMCPJamPlatformError={
@@ -7610,6 +7631,7 @@ export function PlaygroundMain({
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
                               code={errorMessage.code}
+                              recovery={errorMessage.recovery}
                               statusCode={errorMessage.statusCode}
                               isRetryable={errorMessage.isRetryable}
                               isMCPJamPlatformError={
@@ -7822,6 +7844,7 @@ export function PlaygroundMain({
                       message={errorMessage.message}
                       errorDetails={errorMessage.details}
                       code={errorMessage.code}
+                      recovery={errorMessage.recovery}
                       statusCode={errorMessage.statusCode}
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
@@ -8188,6 +8211,7 @@ export function PlaygroundMain({
                           message={errorMessage.message}
                           errorDetails={errorMessage.details}
                           code={errorMessage.code}
+                          recovery={errorMessage.recovery}
                           statusCode={errorMessage.statusCode}
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
@@ -8319,7 +8343,10 @@ export function PlaygroundMain({
                             clientCount: multiHostColumns.length,
                           }}
                           {...multiModelColumnProps(`host:${column.compareId}`)}
-                          usePageTools={webmcpPageToolsEnabled}
+                          usePageTools={
+                            webmcpPageToolsEnabled &&
+                            column.hostConfig.mcpProfile?.webmcp !== false
+                          }
                           // Include `compareKind` in the key so a mode
                           // swap between multi-model and multi-host can't
                           // accidentally reuse a card instance keyed by a
@@ -8447,7 +8474,11 @@ export function PlaygroundMain({
                               clientCount: modelCompareCards.length,
                             }}
                             {...multiModelColumnProps(`model:${compareId}`)}
-                            usePageTools={webmcpPageToolsEnabled}
+                            usePageTools={
+                              webmcpPageToolsEnabled &&
+                              previewedHost?.config?.mcpProfile?.webmcp !==
+                                false
+                            }
                             // Phase 3: include `compareKind` in the key so
                             // model-mode and host-mode keys never collide
                             // during mode-swap transitions.
@@ -8654,6 +8685,7 @@ export function PlaygroundMain({
                                   message={errorMessage.message}
                                   errorDetails={errorMessage.details}
                                   code={errorMessage.code}
+                                  recovery={errorMessage.recovery}
                                   statusCode={errorMessage.statusCode}
                                   isRetryable={errorMessage.isRetryable}
                                   isMCPJamPlatformError={

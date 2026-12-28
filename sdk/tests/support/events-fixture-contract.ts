@@ -80,8 +80,34 @@ export interface EventsFixtureMisbehavior {
   unsubscribeNotFound?: boolean;
 }
 
+export interface FixtureEventType {
+  readonly name: string;
+  readonly description?: string;
+  readonly delivery: readonly string[];
+  readonly inputSchema: {
+    readonly type: "object";
+    readonly properties: Readonly<Record<string, unknown>>;
+    readonly required?: readonly string[];
+    readonly additionalProperties?: boolean;
+  };
+  readonly payloadSchema?: Readonly<Record<string, unknown>>;
+}
+
+export interface EventsFixtureDeliveryBehavior {
+  /** Per-mode artificial delivery delay in milliseconds. */
+  delayMs?: Partial<Record<"webhook" | "poll" | "push", number>>;
+  /** Per-mode delivery omission (simulates dropped/timed-out delivery). */
+  omit?: Partial<Record<"webhook" | "poll" | "push", boolean>>;
+}
+
 export interface EventsFixtureOptions {
   beta?: boolean;
+  /** Additional event types appended to `FIXTURE_EVENT_TYPES` in `events/list`. */
+  extraEventTypes?: readonly FixtureEventType[];
+  /** Per-mode delivery delay or omission for conformance tests. */
+  deliveryBehavior?: EventsFixtureDeliveryBehavior;
+  /** List the `publish_event` tool in `tools/list` (default false so existing tool-catalog assertions stay unchanged). */
+  exposePublishEventTool?: boolean;
   /**
    * `false` leaves the Events declaration out of the server's capabilities
    * (the `events/*` handlers stay registered), so a test can prove the client
@@ -156,6 +182,7 @@ export interface EventsFixtureHandle {
   subscriptions: () => FixtureSubscription[];
   deliveries: DeliveryRecord[];
   misbehave: (patch: EventsFixtureMisbehavior) => void;
+  setDeliveryBehavior: (patch: EventsFixtureDeliveryBehavior) => void;
   /**
    * Emit an event: appended to the poll log, POSTed to every matching live
    * webhook subscription, and notified on every matching push stream.

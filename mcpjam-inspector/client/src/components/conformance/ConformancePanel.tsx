@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useMemo, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { OAuthPopupBlockedDialog } from "@/components/conformance/OAuthPopupBlockedDialog";
 import { ConformanceAdvice, suiteAdviceGroups } from "./ConformanceAdvice";
+import { scoreWithEvents } from "./score-with-events";
+import { EventsConformanceSection } from "./EventsConformanceSection";
 import { ConformanceVersionNotice } from "./ConformanceVersionNotice";
 import { liveConformanceVersionRefusal } from "./conformance-version-refusal";
 import { SuiteList, sourceVersionOf } from "./conformance-source-version";
@@ -36,6 +38,7 @@ import {
   oauthCatalog,
   protocolCatalog,
   shownTasksCatalog,
+  useEventsConformanceEnabled,
   useTasksUpdateCheckEnabled,
 } from "./conformance-catalogs";
 import {
@@ -48,6 +51,9 @@ import {
 } from "./ConformancePageChrome";
 import { toast } from "@/lib/toast";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
+import { BackgroundDetailProvider, BackgroundEvents, type BackgroundDetail } from "./BackgroundEvents";
+import type { EventsLaunch } from "@/lib/apis/mcp-conformance-api";
+import type { EventsConformanceInput } from "@/shared/conformance-events-input";
 import {
   useConformanceRun,
   type ConformanceSelection,
@@ -232,7 +238,16 @@ function SuiteSection({
   );
 }
 
-export function ConformanceContent({
+export function ConformanceContent(props: Parameters<typeof ConformanceBody>[0]) {
+  const launch = props.eventsResult;
+  if (!launch || !("runId" in launch)) return <ConformanceBody {...props} />;
+  return <BackgroundDetailProvider runId={launch.runId}>
+    {detail => <ConformanceBody {...props} background={detail} />}
+  </BackgroundDetailProvider>;
+}
+
+function ConformanceBody({
+  background,
   server,
   persist,
   view,
@@ -260,6 +275,8 @@ export function ConformanceContent({
   selection,
   runTimeoutSeconds,
   probes,
+  eventsResult,
+  onSaveEventsInput,
 }: {
   server: ServerWithName;
   persist?: ConformancePersistConfig;
@@ -302,6 +319,10 @@ export function ConformanceContent({
   runTimeoutSeconds?: number;
   /** The tools the checks that must call one may use. */
   probes?: ConformanceProbes;
+  /** Persist non-secret Events conformance inputs alongside other probes. */
+  background?: BackgroundDetail;
+  eventsResult?: EventsLaunch;
+  onSaveEventsInput?: (input: EventsConformanceInput) => void;
 }) {
   // The public score page shares this run state and score calculation.
   const snapshot = useConformanceRun({
@@ -332,7 +353,15 @@ export function ConformanceContent({
     skipOAuth,
   } = snapshot;
 
-  useConformanceRunCompleted(isRunning, pooledScore);
+  const eventsReport = background?.reports.find(row => row.suiteKind === "events");
+  const mixed = !!eventsResult && "runId" in eventsResult;
+  const waiting = mixed && (!background || ["queued","running","awaiting_authorization"].includes(background.status));
+  const localScore = useMemo(() => {
+    if (!eventsResult || "runId" in eventsResult) return pooledScore;
+    return scoreWithEvents(pooledScore, eventsResult);
+  }, [eventsResult, pooledScore]);
+  const combinedScore = background?.outcome ? {...background, outcome: background.outcome} : localScore;
+  useConformanceRunCompleted(isRunning || waiting, localScore);
 
   const protocolChecks = useMemo(
     () => protocolCatalog(snapshot.resolvedProtocolVersion ?? versionPin),
@@ -442,16 +471,13 @@ export function ConformanceContent({
   // mounts twice in development) starts nothing: its unmount would cancel the
   // run and reset the suites, leaving a started page with every suite idle.
   // The latest start, so the effect below keys on `autoStart` alone.
-  const autoStartRun = useRef(() => {});
-  useEffect(() => {
-    autoStartRun.current = () => {
-      onAutoStart?.();
-      handleRun();
-    };
+  const autoStartRun = useEffectEvent(() => {
+    onAutoStart?.();
+    handleRun();
   });
   useEffect(() => {
     if (!autoStart) return;
-    const timer = setTimeout(() => autoStartRun.current());
+    const timer = setTimeout(() => autoStartRun());
     return () => clearTimeout(timer);
   }, [autoStart]);
   const isConnecting =
@@ -489,6 +515,10 @@ export function ConformanceContent({
     ).length,
     total: runSuites.length,
   };
+  if (mixed) {
+    runProgress.total++;
+    if (eventsReport && !["pending","running"].includes(eventsReport.status)) runProgress.done++;
+  }
   // The Overview of a started run shows the run's own header, not the tabs.
   const liveRun = hasStarted && view === "overview";
   const ciServerId =
@@ -500,6 +530,7 @@ export function ConformanceContent({
   );
 
   const tasksUpdateCheck = useTasksUpdateCheckEnabled();
+  const eventsConformanceEnabled = useEventsConformanceEnabled();
 
   const runRequest = {
     run: () => {
@@ -532,6 +563,7 @@ export function ConformanceContent({
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {persist ? (
         <PersistConformanceRun
+          backgroundRunId={eventsResult && "runId" in eventsResult ? eventsResult.runId : undefined}
           persist={persist}
           server={server}
           snapshot={snapshot}
@@ -544,7 +576,7 @@ export function ConformanceContent({
           startedAt={startedAt}
           backLabel={backLabel}
           onBack={onShowHome}
-          busy={isRunning || isConnecting}
+          busy={isRunning || isConnecting || waiting}
           isConnecting={isConnecting}
           showHistory={showHistory}
           onOpenSettings={onOpenSettings}
@@ -647,14 +679,14 @@ export function ConformanceContent({
                   serverName={server.name}
                 />
                 <OverallScoreCard
-                  score={pooledScore}
+                  score={combinedScore}
                   serverName={server.name}
                   version={
-                    pooledScore?.protocolVersion ??
+                    localScore?.protocolVersion ??
                     snapshot.resolvedProtocolVersion ??
                     (versionPin === "auto" ? "Auto" : versionPin)
                   }
-                  isRunning={isRunning}
+                  isRunning={isRunning || waiting}
                   progress={runProgress}
                   serverIconUrl={serverIconUrl}
                   blockedBySignIn={blockedBySignIn}
@@ -792,6 +824,20 @@ export function ConformanceContent({
                       </div>
                     ) : null}
                   </SuiteSection>
+
+                  {eventsConformanceEnabled && (eventsResult && "runId" in eventsResult ? (
+                    <BackgroundEvents runId={eventsResult.runId} detail={background} />
+                  ) : (
+                    <EventsConformanceSection
+                      key={server.name}
+                      server={server}
+                      persist={persist}
+                      savedInput={probes?.eventsInput}
+                      initialResult={eventsResult}
+                      protocolVersion={snapshot.resolvedProtocolVersion ?? (versionPin === "auto" ? undefined : versionPin)}
+                      onSaveInput={onSaveEventsInput}
+                    />
+                  ))}
                 </SuiteList>
               </div>
             )}

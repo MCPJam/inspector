@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { flushSync } from "react-dom";
 import { useAppToolRun } from "../use-app-tool-run";
 import { makeAppInstance } from "@/test/factories";
-import { createDeferred } from "@/test/utils";
+import { deferred } from "@mcpjam/testing/unit";
 import {
   useAppToolsRegistry,
   useAppToolInvocationLog,
@@ -305,7 +305,7 @@ describe("manual app runs", () => {
   it("stops waiting on source reopen even when the App scope stays the same", async () => {
     const addLog = vi.spyOn(useTrafficLogStore.getState(), "addLog");
     const { result, call, instance } = await mount();
-    const reply = createDeferred<typeof answer>();
+    const reply = deferred<typeof answer>();
     call.mockReturnValueOnce(reply.promise);
     let pending: Promise<void>;
     act(() => {

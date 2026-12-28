@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { taskGroupFailure, type MCPTasksCheckId } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -88,6 +88,8 @@ vi.mock("../ConformanceRunActions", async (importOriginal) => ({
   ),
 }));
 
+import { useConformanceRun } from "@/hooks/use-conformance-run";
+import { PersistConformanceRun } from "../PersistConformanceRun";
 import { ConformanceTab } from "../ConformanceTab";
 import { RUN_LABEL } from "../ConformancePageChrome";
 
@@ -175,6 +177,26 @@ describe("ConformanceTab persist", () => {
     mockRunApps.mockImplementation(hang);
     mockRunTasks.mockImplementation(hang);
     mockStartOAuth.mockImplementation(hang);
+  });
+
+  it("attaches to the hosted receipt and leaves it active on unload and unmount", async () => {
+    const server = createHttpServer();
+    const { result } = renderHook(() => useConformanceRun({ server }));
+    const snapshot = {
+      ...result.current,
+      protocol: { ...result.current.protocol, status: "running" as const },
+      isRunning: true, runVersion: 1,
+    };
+    const page = render(<PersistConformanceRun persist={{projectId:"p",serverId:"s"}}
+      backgroundRunId="shared" server={server} snapshot={snapshot} />);
+    await waitFor(()=>expect(upsertReport).toHaveBeenCalledWith({
+      runId:"shared",suiteKind:"protocol",status:"running",
+    }));
+    window.dispatchEvent(new Event("beforeunload"));
+    page.unmount();
+    expect(startRun).not.toHaveBeenCalled();
+    expect(cancelRun).not.toHaveBeenCalled();
+    expect(finalizeRun).not.toHaveBeenCalled();
   });
 
   it("does not create a Convex run on mount or remount", async () => {

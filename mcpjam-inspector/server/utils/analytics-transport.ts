@@ -83,7 +83,9 @@ function rebuildBatch(rawBatch: unknown[]) {
               ? props.$insert_id
               : randomUUID(),
           source: "server",
-          platform: ["web", "npm", "electron"].includes(String(props.platform))
+          platform:
+            typeof props.platform === "string" &&
+            ["web", "npm", "docker", "electron"].includes(props.platform)
             ? props.platform
             : "npm",
           environment: [

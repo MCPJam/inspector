@@ -36,6 +36,7 @@ import {
 import { rehearseReviewerSignInLive } from "../../services/readiness/reviewer-sign-in-live.js";
 import type { ReadinessReviewerAccount } from "../../services/readiness/reviewer-path.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import type { ServerAnalyticsActor } from "../../utils/analytics.js";
 
 /** The words the public vocabulary uses. Never `anthropic`/`chatgpt`/`meta`. */
@@ -72,6 +73,7 @@ export interface AuthorizedReadinessServer {
   // arrive here as a falsy value that must not become the string "null" in an
   // Authorization header.
   oauthAccessToken?: string | null;
+  oauthDelivery?: string;
 }
 
 export interface StartHostedReadinessRunInput {
@@ -168,6 +170,7 @@ export interface HostedReadinessReceipt {
 }
 
 export function hostedReadinessTarget(authorized: AuthorizedReadinessServer) {
+  assertCheckable(authorized);
   const config = authorized.serverConfig;
   if (config.transportType !== "http" || !config.url) {
     // Readiness grades what a HOST would see, and every host in question
@@ -309,6 +312,8 @@ export async function startHostedReadinessRun(
 export function readinessMcpHeaders(
   authorized: AuthorizedReadinessServer,
 ): Record<string, string> {
+  // A resumed run gets here without a `hostedReadinessTarget`.
+  assertCheckable(authorized);
   return {
     ...(authorized.serverConfig.headers ?? {}),
     ...(authorized.oauthAccessToken

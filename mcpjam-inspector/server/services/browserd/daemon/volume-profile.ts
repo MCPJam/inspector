@@ -1,4 +1,14 @@
-import { readFile, readdir, readlink, realpath } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+  lstat,
+  readFile,
+  readdir,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DriverContext } from "./browser-page";
@@ -83,6 +93,44 @@ export async function reclaimVolumeProfile(
   });
   if (result.heldBy) throw new Error("profile_in_use");
   if (result.failed.length) throw new Error("profile_lock_cleanup_failed");
+}
+
+// Chromium can carry a previous crash through subsequent clean shutdowns.
+// Reset only before launch: the snapshot barrier must see this run's exit.
+export async function resetStaleCrash(dir: string): Promise<void> {
+  const profile = join(dir, "Default");
+  const path = join(profile, "Preferences");
+  let contents: string;
+  try {
+    if (!(await lstat(profile)).isDirectory() || !(await lstat(path)).isFile())
+      throw new Error("invalid_profile_preferences");
+    contents = await readFile(path, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return;
+    throw error;
+  }
+  let prefs;
+  try {
+    prefs = JSON.parse(contents);
+  } catch (error) {
+    // Chromium sets corrupt preferences aside and starts with defaults.
+    if (error instanceof SyntaxError) return;
+    throw error;
+  }
+  if (prefs?.profile?.exit_type !== "Crashed") return;
+  prefs.profile.exit_type = "Normal";
+
+  const temporary = join(profile, `Preferences.${randomUUID()}`);
+  try {
+    await writeFile(temporary, JSON.stringify(prefs), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }
 
 export async function closeVolumeProfile(

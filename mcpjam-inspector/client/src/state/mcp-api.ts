@@ -1,6 +1,7 @@
 import { serverCheckQueue, isServerCheckQueueError } from "@/lib/server-check-queue";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import { observeDesktopOperation } from "@/lib/desktop-diagnostics";
+import { describeError } from "@mcpjam/sdk/browser";
 import type {
   HttpServerConfig,
   MCPServerConfig,
@@ -46,6 +47,11 @@ function extractOAuthToken(serverConfig: MCPServerConfig): string | undefined {
     return authHeader.slice("Bearer ".length);
   }
   return undefined;
+}
+
+// Match the reducer's ErrorCard fallback without treating the route as the MCP server.
+function bareInspectorError(message: string, inspectorStatus: number) {
+  return { ...describeError(new Error(message)), inspectorStatus, inspectorOnly: true };
 }
 
 function normalizeHostedValidationError(error: unknown): string {
@@ -179,7 +185,11 @@ async function safeValidateHostedServer(
     // populated from the existing normalizer; the rich block flows to
     // the ErrorCard via `lastNormalizedError` on the server reducer.
     const normalized =
-      error instanceof WebApiError ? error.normalized : undefined;
+      error instanceof WebApiError && error.normalized
+        ? { ...error.normalized, inspectorStatus: error.status }
+        : error instanceof WebApiError && !readCredentialRefusal(error.details)
+          ? bareInspectorError(normalizeHostedValidationError(error), error.status)
+          : undefined;
     // Thread the tagged-401 escalation flag through so the hosted connect
     // path can detect "needs interactive OAuth" structurally, matching the
     // local envelope's top-level `oauthRequired`.
@@ -310,6 +320,11 @@ async function localConnectionAttempt(
       setStatus(response.status);
       const result = await response.json();
       if (!response.ok) {
+        if (result.normalized && typeof result.normalized === "object") {
+          result.normalized.inspectorStatus = response.status;
+        } else if (typeof result.error === "string" && result.error && !readCredentialRefusal(result)) {
+          result.normalized = bareInspectorError(result.error, response.status);
+        }
         const error = new WebApiError(
           response.status,
           result.code ?? null,

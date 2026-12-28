@@ -2,7 +2,8 @@ import { harnessToolApprovalRefusalReason } from "../harness-tool-approval";
 import { harnessToolOrigin } from "@/shared/tool-origin";
 import { qualifiedForwardingRuntime } from "../forwarding/runtime-contract.js";
 import { describe, expect, it, vi } from "vitest";
-import { HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
+import { resolveAgentLoop } from "../agent-loop-dispatch";
+import { APP_HARNESS_IDS, RUNNABLE_HARNESS_IDS } from "@mcpjam/sdk/host-config/internal";
 import { HARNESS_MCP_DELIVERY } from "@/shared/harness-mcp-delivery";
 import { createCursor } from "@ai-sdk/harness-cursor";
 vi.mock("@ai-sdk/harness-cursor", async (original) => {
@@ -58,7 +59,7 @@ describe("harness registry", () => {
   });
 
   it("admits only the tested client pins after a public API worker restart", () => {
-    const allowed = HARNESS_IDS.filter(id => supportsDurableApiApprovals(getHarnessAdapter(id)));
+    const allowed = RUNNABLE_HARNESS_IDS.filter(id => supportsDurableApiApprovals(getHarnessAdapter(id)));
     expect(allowed.toSorted()).toEqual(["claude-code", "codex", "copilot-cli", "opencode"]);
     for (const id of allowed) {
       const adapter = getHarnessAdapter(id);
@@ -67,7 +68,7 @@ describe("harness registry", () => {
   });
 
   it("admits durable form results only on host tools with a qualified pending-result pin", () => {
-    const qualified = HARNESS_IDS.filter((id) =>
+    const qualified = RUNNABLE_HARNESS_IDS.filter((id) =>
       supportsDurableManagedToolResults(getHarnessAdapter(id), "host-tools"),
     );
     expect(qualified.toSorted()).toEqual(["codex", "opencode"]);
@@ -1127,8 +1128,15 @@ function addUsage(total, usage) {
     expect(isHarnessId(undefined)).toBe(false);
   });
 
-  it("registry keys are at parity with the SDK HARNESS_IDS (no drift)", () => {
-    expect([...registeredHarnessIds()].sort()).toEqual([...HARNESS_IDS].sort());
+  it.each(APP_HARNESS_IDS)("refuses %s without falling back to emulation", (id) => {
+    expect(isHarnessId(id)).toBe(false);
+    expect(() => getHarnessAdapter(id)).toThrow("Unsupported harness");
+    expect(() => resolveAgentLoop({ harness: id })).toThrow("unsupported agent runtime");
+    expect(() => resolveAgentLoop({ agentLoop: id })).toThrow("unsupported agent runtime");
+  });
+
+  it("registry keys are at parity with the SDK RUNNABLE_HARNESS_IDS (no drift)", () => {
+    expect([...registeredHarnessIds()].sort()).toEqual([...RUNNABLE_HARNESS_IDS].sort());
   });
 
   it("throws for an unknown harness id (e.g. a not-yet-installed adapter)", () => {
@@ -1236,7 +1244,7 @@ function addUsage(total, usage) {
       // …and the shared map covers exactly the SDK's harness ids, so a new
       // harness cannot get an adapter without a delivery declaration.
       expect(Object.keys(HARNESS_MCP_DELIVERY).sort()).toEqual(
-        [...HARNESS_IDS].sort(),
+        [...RUNNABLE_HARNESS_IDS].sort(),
       );
     });
   });

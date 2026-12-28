@@ -50,7 +50,12 @@ import { modelWorkloadFor } from "../utils/model-workload.js";
 import { resolvePairedPin } from "./evals/paired-pin";
 import { listBaseServers, managerServerLabel } from "../utils/mcp-connections.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
-import { isCreditExhaustion } from "../../shared/credit-exhaustion.js";
+import {
+  isSpendLimitCode,
+  runStopRefusal,
+} from "../../shared/credit-exhaustion.js";
+import type { CreditRecovery } from "@mcpjam/sdk/contract";
+import { creditStopNote } from "./evals/credit-stop.js";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "../../shared/native-harness-trial.js";
 import { providerErrorDetails } from "./evals/provider-error-details.js";
 import { redactSecretShapes } from "../../shared/secret-shape-redaction.js";
@@ -202,6 +207,7 @@ import { seedEvalCaseAttachments } from "../utils/computers/eval-attachments-see
 import { logger } from "../utils/logger";
 import { isUserServerHopFault } from "../utils/route-error-report.js";
 import { admitNativeEvalIteration } from "./evals/native-iteration-admission.js";
+import { headlessLocalHarness } from "../utils/harness/local/headless.js";
 import { getHarnessAdapter, isHarnessId } from "../utils/harness/registry.js";
 import {
   describeError,
@@ -362,6 +368,7 @@ import type { BenchmarkWriteGuard } from "./evals/artifact-ledger.js";
 import { deferredViewToolPolicyNames } from "./evals/view-tool-policy-name.js";
 import { buildStageAuthoredCase } from "./evals/stage-inputs.js";
 import { resolveEvalCaseModelDefinition } from "./evals/harness-admission.js";
+import { evalPluginForms } from "./evals/eval-plugin-forms.js";
 import { resolveBrowserSecrets } from "../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../utils/harness/runtime-secrets.js";
 import type { ServerToolSnapshot } from "../utils/export-helpers.js";
@@ -750,11 +757,11 @@ export type RunEvalSuiteOptions = {
   benchmarkWriteGuard?: BenchmarkWriteGuard;
 };
 
-const CREDITS_EXHAUSTED_NOTE =
-  "Out of MCPJam credits. Completed results are saved; remaining iterations were skipped. Add credits on an eligible paid plan, upgrade from Free, or retry after your allowance renews.";
-
-/** Shared across a run's cases: once set, their untouched iterations are skipped with `note`. */
-type RunStop = { exhausted: boolean; note?: string };
+/**
+ * Set by the first trial that stops the run; read by skipped trials and
+ * finalize. `note` replaces the credit wording when the stop was not credits.
+ */
+type CreditStop = { exhausted: boolean; recovery?: CreditRecovery; note?: string };
 
 /** One executed iteration inside a suite/quick run (evaluation + optional persisted iteration id). */
 export type EvalIterationOutcome = {
@@ -762,6 +769,8 @@ export type EvalIterationOutcome = {
   iterationId?: string;
   policyBlockCount?: number;
   creditsExhausted?: boolean;
+  /** The step the credit refusal named; it words the run's stop. */
+  creditRecovery?: CreditRecovery;
   /** The setup refusal, when the organization's native harness trial is used up. */
   nativeHarnessTrialRefusal?: string;
   timedOut?: boolean;
@@ -1102,6 +1111,7 @@ type IterationMetadataValue =
   | boolean
   | DescriptionExperimentIterationStamp
   | TimeoutMetadata
+  | CreditRecovery
   | Record<string, unknown>;
 
 type IterationMetadataBase = Record<string, IterationMetadataValue>;
@@ -3027,15 +3037,15 @@ const runHostedIteration = async (
     (t) =>
       isPinnedTurn(t) && typeof t.pinnedToolCall?.renderTimeoutMs === "number",
   )?.pinnedToolCall?.renderTimeoutMs;
+  const { browserWebmcp, ...widgetSettings } = resolveBrowserWidgetSettings(
+    params.suiteHostConfig,
+    params.test.hostConfigOverride,
+  );
   const browser = await createBrowserSessionContext({
-    enableViewTools: true,
     model: params.test.model,
     mcpClientManager: params.mcpClientManager,
     injectOpenAiCompat: params.injectOpenAiCompat,
-    ...resolveBrowserWidgetSettings(
-      params.suiteHostConfig,
-      params.test.hostConfigOverride,
-    ),
+    ...widgetSettings,
     contextDelivery: shouldDeliverModelContext(
       params.test.hostConfigOverride?.mcpProfile ?? params.suiteHostConfig?.mcpProfile,
     ),
@@ -3055,10 +3065,10 @@ const runHostedIteration = async (
         projectId: project.projectId,
         harnessId: localHarnessIdOf(harnessOfHostConfig(params.suiteHostConfig)) ?? "claude-code",
       });
-      try { return await runHostedIterationWithBrowser({ ...params, harnessExecutionTarget: resources.target }, browser); }
+      try { return await runHostedIterationWithBrowser({ ...params, harnessExecutionTarget: resources.target }, browser, browserWebmcp); }
       finally { await resources.cleanup(); }
     }
-    return await runHostedIterationWithBrowser(params, browser);
+    return await runHostedIterationWithBrowser(params, browser, browserWebmcp);
   } finally {
     await browser.dispose();
   }
@@ -3396,7 +3406,7 @@ const executeTestCase = async (params: {
   runLiveness?: RunLiveness;
   /** Lifecycle abort hook: an iteration timeout aborts the whole run through it. */
   abortRun?: (error: EvalRunStoppedError) => void;
-  creditStop?: RunStop;
+  creditStop?: CreditStop;
   compareRunId?: string;
   /**
    * See {@link RunEvalSuiteOptions.committedQuickRunIterationIds}. When set,
@@ -3534,7 +3544,7 @@ const executeTestCase = async (params: {
   // Run a single iteration under the per-iteration timeout + run-abort guards.
   // Bails immediately if the run was already stopped; on timeout it aborts the
   // whole run (via `abortRun`) and marks the row `timed_out`.
-  const creditStop = params.creditStop ?? { exhausted: false };
+  const creditStop: CreditStop = params.creditStop ?? { exhausted: false };
   const runSingleIteration = async <T extends EvalIterationOutcome>(
     runner: (
       iterationSignal: AbortSignal,
@@ -3591,6 +3601,7 @@ const executeTestCase = async (params: {
       );
       if (outcome.creditsExhausted && !creditStop.exhausted) {
         creditStop.exhausted = true;
+        creditStop.recovery = outcome.creditRecovery;
         logger.info("[evals] credits exhausted; remaining iterations skipped", {
           event: "evals.credits_exhausted",
           iterationId: startedIterationId,
@@ -4074,7 +4085,7 @@ const executeTestCase = async (params: {
           result: "failed",
           actualToolCalls: [],
           tokensUsed: 0,
-          error: creditStop.note ?? CREDITS_EXHAUSTED_NOTE,
+          error: creditStop.note ?? creditStopNote(creditStop.recovery),
         });
       }
       return {
@@ -4090,7 +4101,10 @@ const executeTestCase = async (params: {
         : undefined;
     // An external-account case runs the hosted iteration too, where its
     // harness turn takes the box; it carries no billing target or selection.
-    if (isJamModel || externalAccount) {
+    // So does a headless run's real client on this machine (`headless.ts`).
+    const headlessHarness = headlessLocalHarness() !== undefined &&
+      harnessRuntimeVenue === "local" && Boolean(harnessOfHostConfig(suiteHostConfig));
+    if (isJamModel || externalAccount || headlessHarness) {
       const backendParams = {
         test,
         runIndex,
@@ -4865,7 +4879,7 @@ export const runEvalSuiteWithAiSdk = async ({
         modelIdentifiers,
       });
     }
-    const creditStop: RunStop = { exhausted: false };
+    const creditStop: CreditStop = { exhausted: false };
     const replyConnectionLimit = createConcurrencyLimiter(MAX_CONCURRENT_RENDER_CHECKS);
     const runWithManager = (
       test: EvalTestCase,
@@ -4973,7 +4987,9 @@ export const runEvalSuiteWithAiSdk = async ({
         try {
           let replySetup: Awaited<ReturnType<typeof prepareManager>>;
           try {
-            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds);
+            // OpenAI forms too, where this run's client answers them itself.
+            const pluginForms = await evalPluginForms(bearerNow(convexAuthToken), workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride));
+            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds, pluginForms);
             abortController.signal.throwIfAborted();
             replySetup = await setupFor(manager);
           } catch (cause) {
@@ -5189,6 +5205,9 @@ export const runEvalSuiteWithAiSdk = async ({
         ) {
           throw result.reason;
         }
+        // A headless run owns a single case. Its setup failure must settle
+        // every unstarted row through the run-level failure handler.
+        if (headlessLocalHarness()) throw result.reason;
         // Test failed entirely - log error but continue. A refusal the user
         // or organization fixes in its own settings is recorded, never paged.
         if (
@@ -5263,7 +5282,12 @@ export const runEvalSuiteWithAiSdk = async ({
       await recorder.finalize({
         status: creditStop.exhausted ? "failed" : "completed",
         ...(creditStop.exhausted
-          ? { notes: creditStop.note ?? CREDITS_EXHAUSTED_NOTE }
+          ? { notes: creditStop.note ?? creditStopNote(creditStop.recovery) }
+          : {}),
+        // Record the refusal's recovery on the run so a reader gets the step
+        // without walking iterations; the backend rebuilds the link.
+        ...(creditStop.exhausted && creditStop.recovery
+          ? { creditRecovery: creditStop.recovery }
           : {}),
         summary: {
           total: summary.total,
@@ -5766,7 +5790,6 @@ const runLocalIteration = async ({
   // Use. Declared BEFORE the
   // try so the finally can dispose even on a mid-stream abort.
   const browser = await createBrowserSessionContext({
-    enableViewTools: true,
     callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer),
     getWorkspacePresentation: () => projectWorkspaceTranscript(acc.conversationMessages, test.hostConfigOverride?.hostContext ?? suiteHostConfig?.hostContext, workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
     // Model-free (pinned-only) iterations pass no model: no Computer Use, but
@@ -6574,6 +6597,16 @@ const runLocalIteration = async ({
           // it reached a first-party hosted provider.
           byokEndpointOwnership(modelDefinition.provider),
         );
+    const creditRefusal = {
+      message: acc.iterationError,
+      details: acc.iterationErrorDetails,
+    };
+    // Only MCPJam's own stop refusal names a step. Another error's body
+    // is not ours to repeat as an instruction.
+    const stopRefusal = runStopRefusal(creditRefusal);
+    const creditsExhausted = stopRefusal !== undefined;
+    const creditRecovery = stopRefusal?.recovery;
+    if (creditRecovery) iterationMetadataBase.creditRecovery = creditRecovery;
     const codeGrading = (await finishLocalIterationPhases(phases, {
       ...(acc.pinnedSetupFailure || localInfraError ? { notRun: "Not run: the iteration didn't finish." } : {}),
       input: () => buildGradingInput({ scenario: { title: test.title, isNegativeTest: test.isNegativeTest }, messages: acc.conversationMessages as Array<{ role: string; content: unknown }>, toolCalls: evaluation.toolsCalled, usage: hasReportedUsage(usageFinal) ? usageFinal : undefined, ...(test.expectedOutput ? { expectedOutput: test.expectedOutput } : {}), expectedToolCalls: test.expectedToolCalls }),
@@ -6721,10 +6754,8 @@ const runLocalIteration = async ({
 
     return {
       incompleteSkillListing,
-      creditsExhausted: isCreditExhaustion({
-        message: acc.iterationError,
-        details: acc.iterationErrorDetails,
-      }),
+      creditsExhausted,
+      ...(creditRecovery ? { creditRecovery } : {}),
       evaluation,
       iterationId: iterationId ?? undefined,
       ...(toolPolicyGate?.blocks.length
@@ -6918,6 +6949,17 @@ const runLocalIteration = async ({
             byokEndpointOwnership(modelDefinition.provider),
           )
         : undefined;
+    // This rail runs on the customer's own key, so a provider's "insufficient
+    // credits" is their provider balance, not MCPJam's: it must not stop the
+    // run as out of MCPJam credits.
+    const creditRefusal = { message: errorMessage, details: errorDetails };
+    const stopRefusal =
+      acc.stepErrorEvidence?.source !== "provider_call"
+        ? runStopRefusal(creditRefusal)
+        : undefined;
+    const creditsExhausted = stopRefusal !== undefined;
+    const creditRecovery = stopRefusal?.recovery;
+    if (creditRecovery) iterationMetadataBase.creditRecovery = creditRecovery;
     // PR (this change): the resolved system prompt now flows through
     // `appendEvalTurnTrace.systemPrompt`. Same threading as the
     // success path.
@@ -7043,15 +7085,8 @@ const runLocalIteration = async ({
       finishParams: failParams,
     });
     return {
-      // This rail runs on the customer's own key, so a provider's "insufficient
-      // credits" is their provider balance, not MCPJam's: it must not stop the
-      // run as out of MCPJam credits.
-      creditsExhausted:
-        acc.stepErrorEvidence?.source !== "provider_call" &&
-        isCreditExhaustion({
-          message: errorMessage,
-          details: errorDetails,
-        }),
+      creditsExhausted,
+      ...(creditRecovery ? { creditRecovery } : {}),
       evaluation,
       iterationId: iterationId ?? undefined,
       ...(toolPolicyGate?.blocks.length
@@ -7150,6 +7185,7 @@ const runHostedIterationWithBrowser = async (
     emit?: StreamEmit;
   },
   browser: BrowserSessionContext,
+  browserWebmcp: boolean,
 ): Promise<EvalIterationOutcome> => {
   const toolCallTimeoutForServer = evalToolCallTimeoutForServer(
     budgets,
@@ -7443,7 +7479,7 @@ const runHostedIterationWithBrowser = async (
     // unless the run declared a browser policy — an eval with no browser must
     // not pay a daemon round trip to discover it has no browser.
     const pageToolsSnapshot = pageToolsSnapshotFrom(
-      browserBox?.runtimeKind === "desktop-browser" && browserApprovalDelivery
+      browserWebmcp && browserBox?.runtimeKind === "desktop-browser" && browserApprovalDelivery
         ? await peekPageToolsForChatTurn({
             builtInToolIds: resolvedExecution.builtInToolIds,
             browserToolId: BROWSER_BUILT_IN_TOOL_ID,
@@ -7527,6 +7563,7 @@ const runHostedIterationWithBrowser = async (
             // member-readable snapshot can forge one.
             ...(sandboxBinding ? { sandboxBinding } : {}),
             ...(browserSandboxBinding ? { browserSandboxBinding } : {}),
+            browserWebmcp,
             ...(pageToolsSnapshot
               ? { browserPageTools: pageToolsSnapshot }
               : {}),
@@ -7607,7 +7644,10 @@ const runHostedIterationWithBrowser = async (
     // First, so the failed read records as this iteration's setup failure
     // before anything is provisioned and before any turn reaches the vendor.
     if (startRefusal) throw startRefusal;
-    if (iterationParams.requireRuntimeStartAck) {
+    // A headless run has no backend row to admit; its recorder names the ids.
+    if (iterationParams.requireRuntimeStartAck && headlessLocalHarness()) {
+      nativeHostConfigId = iterationId ? recorder?.hostConfigIdFor?.(iterationId) : undefined;
+    } else if (iterationParams.requireRuntimeStartAck) {
       nativeHostConfigId = await admitNativeEvalIteration({
         convexClient,
         iterationId,
@@ -7648,7 +7688,7 @@ const runHostedIterationWithBrowser = async (
     if (harnessExecutionTarget) {
       assertLocalHarnessCapabilities({ builtInToolIds: resolvedExecution.builtInToolIds, computerEnvironmentId: pinnedEnvironmentId, browserToolPolicy: resolvedExecution.browserToolPolicy, harnessId: resolvedExecution.harness });
       assertLocalHarnessCapabilities({ codeGradingFeatures: localRunUnsupportedCodeGrading(recorder?.codeGrading), harnessId: resolvedExecution.harness });
-      if (runId) {
+      if (runId && !headlessLocalHarness()) {
         const attachments = await resolveEvalRunAttachments({ bearer: bearerNow(convexAuthToken), runId: String(runId), signal: abortSignal });
         if (!attachments.ok) throw new Error("Could not verify this run's attachment requirements");
         assertLocalHarnessCapabilities({ hasAttachments: attachments.value.cases.some(entry => entry.attachments.length > 0), harnessId: resolvedExecution.harness });
@@ -8047,6 +8087,18 @@ const runHostedIterationWithBrowser = async (
         false,
       );
     }
+    // As on the hosted-turn path: a sandbox setup error keeps its code on
+    // `evidence`, which the refusal reader does not look under, so a spend
+    // limit's code joins it. Only a spend-limit code, never a retryable one.
+    const setupStop = runStopRefusal(
+      setupCode && isSpendLimitCode(setupCode)
+        ? { code: setupCode, details: error }
+        : error,
+    );
+    const setupCreditRecovery = setupStop?.recovery;
+    if (setupCreditRecovery) {
+      iterationMetadataBase.creditRecovery = setupCreditRecovery;
+    }
     // The epoch-checked backend settlement already owns a refused native start.
     if (!startRefusal) await persistSetupFailedIteration({
       incompleteToolListing,
@@ -8095,7 +8147,8 @@ const runHostedIterationWithBrowser = async (
     );
     failedEvaluation.passed = false;
     return {
-      creditsExhausted: isCreditExhaustion(error),
+      creditsExhausted: setupStop !== undefined,
+      ...(setupCreditRecovery ? { creditRecovery: setupCreditRecovery } : {}),
       incompleteToolListing,
       ...(trialRefused ? { nativeHarnessTrialRefusal: errorMessage } : {}),
       evaluation: failedEvaluation,
@@ -8725,6 +8778,29 @@ const runHostedIterationWithBrowser = async (
     mcpClientManager,
     uploadTarget: evalSnapshotUploadTarget(bearerForCleanup(convexAuthToken), iterationId),
   });
+  // An external-account turn spends no MCPJam credits, so its errors (the
+  // vendor's own words) never stop the run as if MCPJam's had run out. The
+  // engine's spend-limit code goes in too: a harness broker's spend-cap
+  // sentence names no code, so without it a terminal cap let the remaining
+  // trials run. A native harness setup error carries its code only on the
+  // typed evidence (`infra.code`). Only a spend-limit code: a gateway
+  // throttle's `mcpjam_rate_limit` is retryable and must not skip the rest.
+  const spendLimitCode = [result.errorCode, result.errorInfra?.code].find(
+    (code): code is string => code !== undefined && isSpendLimitCode(code),
+  );
+  const creditRefusal = {
+    message: iterationError,
+    details: iterationErrorDetails,
+    ...(spendLimitCode ? { code: spendLimitCode } : {}),
+  };
+  const stopRefusal =
+    modelSource !== "external-account"
+      ? runStopRefusal(creditRefusal)
+      : undefined;
+  const creditsExhausted = stopRefusal !== undefined;
+  // On the row, where the v1 projection reads it back as `infraError.recovery`.
+  const creditRecovery = stopRefusal?.recovery;
+  if (creditRecovery) iterationMetadataBase.creditRecovery = creditRecovery;
   // PR (this change): the resolved system prompt now flows through
   // `appendEvalTurnTrace.systemPrompt`. The `withSystemPrefix` closure
   // above still applies the prefix to LIVE SSE `trace_snapshot` events
@@ -8904,14 +8980,8 @@ const runHostedIterationWithBrowser = async (
   return {
     incompleteSkillListing,
     incompleteToolListing,
-    // An external-account turn spends no MCPJam credits, so its errors (the
-    // vendor's own words) never stop the run as if MCPJam's had run out.
-    creditsExhausted:
-      modelSource !== "external-account" &&
-      isCreditExhaustion({
-        message: iterationError,
-        details: iterationErrorDetails,
-      }),
+    creditsExhausted,
+    ...(creditRecovery ? { creditRecovery } : {}),
     evaluation,
     iterationId: iterationId ?? undefined,
     ...(toolPolicyGate?.blocks.length
