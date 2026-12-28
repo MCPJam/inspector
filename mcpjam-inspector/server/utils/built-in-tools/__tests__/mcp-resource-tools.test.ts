@@ -308,4 +308,27 @@ describe("createMcpResourceTools", () => {
       expect(result.preview).toContain("chars truncated…");
     }
   });
+
+  it("rethrows hosted MRTR suspend signals so the turn can pause and resume", async () => {
+    const suspendSignal = Object.assign(new Error("MRTR suspended"), {
+      code: "MRTR_SUSPENDED",
+      continuationId: "cont-1",
+    });
+    const manager = makeManager({
+      readResource: vi.fn(async () => {
+        throw suspendSignal;
+      }),
+    });
+    const tools = createMcpResourceTools({
+      manager,
+      servers: [{ name: "Docs", connectionKey: "docs-id" }],
+    });
+
+    await expect(
+      tools.read_mcp_resource!.execute!(
+        { server: "Docs", uri: "file:///needs-input.md" },
+        {} as never,
+      ),
+    ).rejects.toBe(suspendSignal);
+  });
 });

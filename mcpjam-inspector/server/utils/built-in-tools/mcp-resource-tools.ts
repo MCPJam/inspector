@@ -7,12 +7,18 @@ import {
   readResource,
 } from "@mcpjam/sdk/operations";
 import { needsApprovalFor } from "@/shared/tool-approval";
+import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import {
   isUiResourceUri,
   truncateMiddleForModel,
 } from "@/shared/mcp-resource-tools";
 import type { ChatOrigin } from "../chat-origin.js";
+import { isScopeStepUpSuspendSignal } from "../scope-step-up-continuation.js";
 import { toToolError } from "./mcpjam.js";
+
+function isTurnSuspendSignal(error: unknown): boolean {
+  return isMrtrSuspendSignalShape(error) || isScopeStepUpSuspendSignal(error);
+}
 
 const MCP_RESOURCE_TOOL_ORIGINS: ReadonlySet<ChatOrigin> = new Set([
   "playground",
@@ -195,6 +201,7 @@ export function createMcpResourceTools(
               .map((r) => ({ server: entry.name, ...r }));
             return { resources: filtered, error: undefined };
           } catch (error) {
+            if (isTurnSuspendSignal(error)) throw error;
             return {
               resources: [],
               error: {
@@ -266,6 +273,7 @@ export function createMcpResourceTools(
               .map((t) => ({ server: entry.name, ...t }));
             return { resourceTemplates: filtered, error: undefined };
           } catch (error) {
+            if (isTurnSuspendSignal(error)) throw error;
             return {
               resourceTemplates: [],
               error: {
@@ -339,6 +347,7 @@ export function createMcpResourceTools(
           contents: content.contents,
         });
       } catch (error) {
+        if (isTurnSuspendSignal(error)) throw error;
         if (signal?.aborted) {
           return { error: "Resource read was cancelled." };
         }
