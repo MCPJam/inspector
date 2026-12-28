@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import type { Resume } from "./bot-actions";
 import type { DispatchRequest } from "./dispatch-client";
 
 export function matchesReleaseBotToken(header: string | null, hash?: string) {
@@ -15,6 +16,8 @@ export function matchesReleaseBotToken(header: string | null, hash?: string) {
 
 interface SlackMessage {
   thread_ts?: string;
+  reply_count?: number;
+  latest_reply?: string;
   user?: string;
   ts?: string;
   text?: string;
@@ -122,6 +125,123 @@ export async function authorizeReleaseMessage(
   available: (action: DispatchRequest["action"]) => Promise<boolean>,
   callSlack = slack
 ): Promise<Authorization> {
+  const auth = await claimOperatorMessage(
+    ts,
+    settings,
+    () => available(inputs.action),
+    callSlack
+  );
+  return "error" in auth ? auth : { ...auth, inputs };
+}
+
+// Only the bot-authored proposal has a fixed format. The operator replies in
+// their own words; the bot interprets intent, not the Slack verifier.
+function releaseProposal(
+  {
+    runId,
+    attempt,
+    expectedSha
+  }: Pick<Resume, "runId" | "attempt" | "expectedSha">,
+  settings: BotSettings,
+  thread: string,
+  replies: number
+) {
+  const reference = createHmac("sha256", settings.slackToken)
+    .update(
+      [
+        "resume",
+        settings.channel,
+        settings.botUser,
+        thread,
+        replies,
+        runId,
+        attempt,
+        expectedSha
+      ].join(":")
+    )
+    .digest("hex")
+    .slice(0, 32);
+  return `Resume failed jobs for Inspector release ${runId}, attempt ${attempt} at ${expectedSha.slice(0, 12)}? Reply here to confirm. Reference: ${reference}`;
+}
+
+export async function proposeRecovery(
+  target: Pick<Resume, "runId" | "attempt" | "expectedSha">,
+  settings: BotSettings,
+  thread: string,
+  callSlack = slack
+) {
+  const item = await callSlack(
+    "reactions.get",
+    settings.slackToken,
+    new URLSearchParams({ channel: settings.channel, timestamp: thread })
+  );
+  const root = item.message;
+  if (
+    !item.ok ||
+    item.type !== "message" ||
+    item.channel !== settings.channel ||
+    !root ||
+    !(
+      (root.user === settings.botUser && root.bot_id) ||
+      (isOriginalOperatorMessage(root, settings.operators) &&
+        root.text?.includes("<@" + settings.botUser + ">"))
+    ) ||
+    root.ts !== thread ||
+    root.edited ||
+    (root.thread_ts && root.thread_ts !== thread)
+  )
+    throw Error("Invalid incident thread");
+  return releaseProposal(target, settings, thread, root.reply_count ?? 0);
+}
+
+async function validProposal(
+  settings: BotSettings,
+  op: Resume,
+  after: number,
+  thread: string,
+  root: SlackMessage,
+  callSlack: typeof slack
+) {
+  const timestamp = op.proposalTimestamp;
+  const count = root.reply_count;
+  // The proposal and its answer must be the only two replies since issuance.
+  if (
+    !(Number(timestamp) > after) ||
+    Number(timestamp) >= Number(op.ts) ||
+    Number(timestamp) <= Number(thread) ||
+    Date.now() / 1000 - Number(timestamp) > 600 ||
+    !count ||
+    !Number.isSafeInteger(count) ||
+    count < 2 ||
+    root.latest_reply !== op.ts
+  )
+    return false;
+  const item = await callSlack(
+    "reactions.get",
+    settings.slackToken,
+    new URLSearchParams({ channel: settings.channel, timestamp })
+  );
+  const m = item.message;
+  return (
+    item.ok &&
+    item.type === "message" &&
+    item.channel === settings.channel &&
+    m?.ts === timestamp &&
+    m.thread_ts === thread &&
+    !m.edited &&
+    !!m.bot_id &&
+    m.user === settings.botUser &&
+    m.text === releaseProposal(op, settings, thread, count - 2)
+  );
+}
+
+export async function claimOperatorMessage(
+  ts: string,
+  settings: BotSettings,
+  available: () => Promise<boolean>,
+  callSlack = slack,
+  proposal?: { op: Resume; after: number; verifyOnly?: boolean }
+): Promise<{ user: string } | { error: string; status: number }> {
   const age = Date.now() / 1000 - Number(ts);
   if (age < 0 || age > 600)
     return {
@@ -148,7 +268,12 @@ export async function authorizeReleaseMessage(
         "An original message from a release operator in the configured channel is required."
     };
   const mention = "<@" + settings.botUser + ">";
-  if (!m.text?.includes(mention)) {
+  if (proposal && m.text !== proposal.op.confirmedReply)
+    return {
+      status: 403,
+      error: "The verified reply differs from the confirmation."
+    };
+  if (proposal || !m.text?.includes(mention)) {
     // Slack replies can address the bot through the thread without repeating its mention.
     const parentTs = m.thread_ts;
     if (!parentTs || parentTs === ts)
@@ -174,7 +299,16 @@ export async function authorizeReleaseMessage(
       !root ||
       root.ts !== parentTs ||
       root.edited ||
-      !(botStartedThread || operatorAddressedBot)
+      !(botStartedThread || operatorAddressedBot) ||
+      (proposal &&
+        !(await validProposal(
+          settings,
+          proposal.op,
+          proposal.after,
+          parentTs,
+          root,
+          callSlack
+        )))
     ) {
       return {
         status: 403,
@@ -182,14 +316,18 @@ export async function authorizeReleaseMessage(
       };
     }
   }
-  if (!(await available(inputs.action)))
+  if (!(await available()))
     return {
       status: 409,
       error: "Soundcheck does not currently offer that release action."
     };
 
+  if (proposal?.verifyOnly) return { user: m.user };
+
   // Slack adds a given reaction once per identity and message, even across
   // concurrent requests. Keep the claim when dispatch has an uncertain outcome.
+  if (Date.now() / 1000 - Number(ts) > 600)
+    return { status: 403, error: "Operator request expired." };
   params.set("name", "ticket");
   const claim = await callSlack("reactions.add", settings.slackToken, params);
   if (!claim.ok)
@@ -200,5 +338,18 @@ export async function authorizeReleaseMessage(
             "This request was already claimed. Check Actions for its outcome."
         }
       : { status: 503, error: "Could not claim the release request in Slack." };
-  return { user: m.user, inputs };
+  if (proposal) {
+    params.set("timestamp", proposal.op.proposalTimestamp);
+    const proposalClaim = await callSlack(
+      "reactions.add",
+      settings.slackToken,
+      params
+    );
+    if (!proposalClaim.ok)
+      return {
+        status: proposalClaim.error === "already_reacted" ? 409 : 503,
+        error: "Could not claim this proposal. Check Actions before retrying."
+      };
+  }
+  return { user: m.user };
 }

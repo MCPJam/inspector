@@ -9,7 +9,7 @@ import {
   type EventTriggerRunRow,
 } from "@/lib/apis/event-triggers-api";
 import { EventDataView } from "./EventsFeedPanel";
-import { formatTime, safeJson } from "./event-utils";
+import { formatTime } from "./event-utils";
 
 export const PARKED_EXPLANATION =
   "The run stopped because a tool call's outcome is unknown. Check whether the tool made its change.";
@@ -227,9 +227,7 @@ export function RunDetail({ runId }: { runId: string }) {
           <summary className="cursor-pointer text-muted-foreground">
             Trigger settings when the run was scheduled
           </summary>
-          <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-            {safeJson(input.trigger)}
-          </pre>
+          <EventDataView data={input.trigger} />
         </details>
       ) : null}
 
@@ -271,9 +269,7 @@ export function RunDetail({ runId }: { runId: string }) {
                     <summary className="cursor-pointer text-muted-foreground">
                       Result
                     </summary>
-                    <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-                      {safeJson(call.result)}
-                    </pre>
+                    <EventDataView data={call.result} />
                   </details>
                 ) : null}
               </li>
@@ -289,9 +285,7 @@ export function RunDetail({ runId }: { runId: string }) {
             {text}
           </pre>
         ) : result !== null && result !== undefined ? (
-          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[11px] text-foreground">
-            {safeJson(result)}
-          </pre>
+          <EventDataView data={result} />
         ) : (
           <p className="text-[11px] text-muted-foreground">No result yet.</p>
         )}

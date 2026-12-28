@@ -58,6 +58,7 @@ export {
   getLoadingIndicatorForStyle,
   isKnownHostStyleId,
   listHostStyles,
+  listSelectableHostStyles,
   registerHostStyle,
   resolveEffectiveHostStyle,
 } from "./registry";

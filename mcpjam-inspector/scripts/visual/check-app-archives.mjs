@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// [spec file, title prefix, screens, viewport when it is not w1440h900]
 export const APPLICATION_SCREENS = [
   ["app", "inspector", ["connections", "add-server", "playground"]],
   [
@@ -17,6 +18,15 @@ export const APPLICATION_SCREENS = [
     "task-accounts",
     "product",
     ["task account panel", "task form input", "task url input"],
+  ],
+  ["playground-turn", "product", ["playground-wide"]],
+  ["playground-turn", "product", ["playground-narrow"], "w390h844"],
+  ["study-page", "product", ["study-page"]],
+  [
+    "run-page",
+    "product",
+    ["run-page-legacy", "run-page-decision", "run-page-shared"],
+    "w1280h800",
   ],
 ];
 export const APPLICATION_SCREEN_COUNT = APPLICATION_SCREENS.reduce(
@@ -39,7 +49,12 @@ export function checkAppArchives(directory) {
     "Resource archive errors",
   );
   for (const theme of ["light", "dark"]) {
-    for (const [file, prefix, screens] of APPLICATION_SCREENS)
+    for (const [
+      file,
+      prefix,
+      screens,
+      viewport = "w1440h900",
+    ] of APPLICATION_SCREENS)
       for (const screen of screens) {
         const slug = screen.replaceAll(" ", "-");
         const id = `${file}-${prefix}-${theme}-${slug}`;
@@ -51,11 +66,11 @@ export function checkAppArchives(directory) {
         const story = archive.stories[0];
         assert.equal(story.name, slug);
         assert.equal(story.parameters.chromatic.colorScheme, theme);
-        assert.equal(story.globals.viewport, "w1440h900");
+        assert.equal(story.globals.viewport, viewport);
         const snapshot = join(
           directory,
           "archive",
-          `${id}-${story.name}.w1440h900.snapshot.json`,
+          `${id}-${story.name}.${viewport}.snapshot.json`,
         );
         assert.ok(
           JSON.parse(readFileSync(snapshot, "utf8")),

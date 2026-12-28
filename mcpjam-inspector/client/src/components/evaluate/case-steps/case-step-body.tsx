@@ -266,6 +266,8 @@ export function AssertionEditor({
   availableTools,
   readOnly,
   checkPolicy,
+  fixedPlacement = false,
+  showAllErrors,
   moveBlocked = false,
   caseMatching,
   onChange,
@@ -279,6 +281,8 @@ export function AssertionEditor({
   readOnly: boolean;
   /** The deployment grades a check's own role; without it, no role control. */
   checkPolicy: boolean;
+  fixedPlacement?: boolean;
+  showAllErrors?: boolean;
   /** A field draft is invalid: moving would remount and drop it. */
   moveBlocked?: boolean;
   /** The case's argument matching, which a blocking tool check is graded by. */
@@ -288,7 +292,7 @@ export function AssertionEditor({
   };
   onChange: (next: AssertStep) => void;
   /** The step it should be graded after. */
-  onMove: (actionId: string) => void;
+  onMove?: (actionId: string) => void;
 }) {
   const assertion = step.assertion;
   const widget = isWidgetAssertion(assertion);
@@ -304,6 +308,7 @@ export function AssertionEditor({
   return (
     <fieldset disabled={readOnly} className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-end gap-3">
+        {fixedPlacement ? null : (
         <div className="min-w-0 flex-1 basis-48 space-y-1">
           <Label className="text-xs font-medium text-muted-foreground">
             Graded after
@@ -335,6 +340,7 @@ export function AssertionEditor({
             </SelectContent>
           </Select>
         </div>
+        )}
         {widget || !checkPolicy ? null : (
           <RoleControl
             predicate={assertion}
@@ -384,6 +390,7 @@ export function AssertionEditor({
                 : assertion
             }
             availableTools={toolNames}
+            showAllErrors={showAllErrors}
             toolArgSchemas={Object.fromEntries(
               availableTools.map((tool) => [
                 tool.name,

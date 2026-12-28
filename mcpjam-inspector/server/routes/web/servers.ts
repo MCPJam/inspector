@@ -56,6 +56,7 @@ import {
   redactHostedDoctorTransportDetail,
 } from "../../utils/hosted-doctor-redaction.js";
 import { projectHostedConnectFailureLogs } from "../../utils/hosted-connect-failure.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import { ErrorCode, WebRouteError } from "./errors.js";
 import { resolveEffectiveAuthMethod } from "../../utils/effective-auth.js";
 
@@ -69,8 +70,9 @@ const validateServerSchema = projectServerSchema.extend({
 // Hosted, a failure is reported like every other MCP route's (MJ-001; see
 // `withEphemeralConnection`), and a successful connect's log envelope reports
 // received frames by their envelope as well.
-servers.post("/validate", async (c) =>
-  withEphemeralConnection(
+servers.post("/validate", async (c) => {
+  let step: "setup" | "reach" | "list_tools" | "connect" = "setup";
+  return withEphemeralConnection(
     c,
     validateServerSchema,
     // Hosted, bounded by the Connect button's own deadline (counted from the
@@ -78,18 +80,21 @@ servers.post("/validate", async (c) =>
     // connection's cleanup stops the stuck connect.
     (manager, body) =>
       withinToolListingBudget(
-        validateServerCore(c, manager, body),
+        validateServerCore(c, manager, body, (next) => {
+          step = next;
+        }),
         remainingServerCheckBudget(c.get("serverCheckStartedAt")),
         () => `"${body.serverId}"`,
       ),
     {
+      failureStep: () => step,
       timeoutMs: WEB_CONNECT_TIMEOUT_MS,
       ...(HOSTED_MODE
         ? { redactSuccessLogs: projectHostedConnectFailureLogs }
         : {}),
     },
-  ),
-);
+  );
+});
 
 /**
  * What is left of `WEB_SERVER_CHECK_DEADLINE_MS` for a check that reached the
@@ -120,8 +125,10 @@ export async function validateServerCore(
     projectId: string;
     serverId: string;
     oauthFlowSummary?: OAuthFlowSummary;
-  }
+  },
+  onStep?: (step: "reach" | "list_tools" | "connect") => void,
 ) {
+  onStep?.("connect");
   const bearer: string | undefined = c.req.header("authorization");
   // Asked now so the answer is ready when the tools are listed.
   const canvasRollout = resolveServerCanvasRollout(bearer);
@@ -135,12 +142,15 @@ export async function validateServerCore(
   const isMock = Boolean(config && mockTransportOf(config));
   const configuredUrl = isMock ? undefined : config?.url;
   if (typeof configuredUrl === "string" || configuredUrl instanceof URL) {
+    onStep?.("reach");
     await assertHostedServerTarget(String(configuredUrl));
   }
   // The Connect button's own listing is not observed use.
+  onStep?.("list_tools");
   await suppressFeatureObservation(manager, body.serverId, () =>
     manager.getToolsForAiSdk([body.serverId]),
   );
+  onStep?.("connect");
   // Captured before returning: the ephemeral manager disconnects as soon as
   // this function does. Only the Convex write runs after the response. A shared
   // or uploaded account's identity is captured beside the inspection, while
@@ -395,6 +405,8 @@ export async function runHostedDoctor(
     }
   );
 
+  // The doctor probes the server's own address, which the proxy can't stand in for.
+  assertCheckable(auth);
   // The same rule as the connect builder: a reason the backend gave for
   // withholding the saved token is not something the body's token answers.
   const config = toHttpConfig(

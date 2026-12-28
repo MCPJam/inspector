@@ -2,6 +2,7 @@
  * The hosted run routes' request schemas. Each passes unknown fields through,
  * so the project and guest fields reach the lookup that resolves the server.
  */
+import { taskStepSchema } from "../shared/conformance-task-step.js";
 import { z } from "zod";
 import {
   MCP_PROTOCOL_VERSIONS,
@@ -48,7 +49,9 @@ export const tasksSchema = z
     toolArguments: z.record(z.string(), z.unknown()).optional(),
     inputResponses: conformanceInputResponsesSchema,
     checkOverrides: conformanceCheckFields.tasksCheckOverrides,
-    pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
+    taskClaim: z.object({runId:z.string(),version:z.number().int().positive()}).optional(),
+    taskStep: taskStepSchema,
+  pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
     /** Run only these checks, as picked before Run; absent ⇒ all of them. */
     checkIds: conformanceCheckFields.tasksCheckIds,
     /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */

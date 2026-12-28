@@ -10,6 +10,18 @@ import {
   buildSdkEvalQuickstartDotenv,
 } from "../sdk-eval-quickstart";
 
+const configState = vi.hoisted(() => ({ hostedMode: false }));
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    ...actual,
+    get HOSTED_MODE() {
+      return configState.hostedMode;
+    },
+  };
+});
+
 vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: vi.fn(() => Promise.resolve(true)),
 }));
@@ -430,5 +442,64 @@ describe("SdkEvalQuickstart", () => {
     expect(copyToClipboard).toHaveBeenCalledWith(
       buildSdkEvalQuickstartDotenv("ws-1"),
     );
+  });
+
+  it("includes MCPJAM_BASE_URL in dotenv on self-hosted https and http installs", () => {
+    expect(
+      buildSdkEvalQuickstartDotenv("ws-1", null, "https://gcp.mcpjam.com"),
+    ).toContain("MCPJAM_BASE_URL=https://gcp.mcpjam.com");
+    expect(
+      buildSdkEvalQuickstartDotenv("ws-1", null, "http://mcpjam.internal:6274"),
+    ).toContain("MCPJAM_BASE_URL=http://mcpjam.internal:6274");
+    expect(buildSdkEvalQuickstartDotenv("ws-1", null)).not.toContain(
+      "MCPJAM_BASE_URL",
+    );
+
+    configState.hostedMode = true;
+    window.__MCP_RUNTIME_CONFIG__ = {
+      publicOrigin: "https://gcp.mcpjam.com",
+    };
+    try {
+      const { unmount } = renderWithProviders(
+        <SdkEvalQuickstart projectId="ws-1" />,
+      );
+      expect(
+        screen.getByText(/MCPJAM_BASE_URL=https:\/\/gcp\.mcpjam\.com/),
+      ).toBeInTheDocument();
+      unmount();
+
+      window.__MCP_RUNTIME_CONFIG__ = {
+        publicOrigin: "http://mcpjam.internal:6274",
+      };
+      const httpRender = renderWithProviders(
+        <SdkEvalQuickstart projectId="ws-1" />,
+      );
+      expect(
+        screen.getByText(/MCPJAM_BASE_URL=http:\/\/mcpjam\.internal:6274/),
+      ).toBeInTheDocument();
+      httpRender.unmount();
+
+      window.__MCP_RUNTIME_CONFIG__ = {
+        publicOrigin: "https://app.mcpjam.com",
+      };
+      const cloudRender = renderWithProviders(
+        <SdkEvalQuickstart projectId="ws-1" />,
+      );
+      expect(screen.queryByText(/MCPJAM_BASE_URL/)).not.toBeInTheDocument();
+      cloudRender.unmount();
+
+      configState.hostedMode = false;
+      window.__MCP_RUNTIME_CONFIG__ = {
+        publicOrigin: "http://10.0.0.5:6274",
+      };
+      const ossRender = renderWithProviders(
+        <SdkEvalQuickstart projectId="ws-1" />,
+      );
+      expect(screen.queryByText(/MCPJAM_BASE_URL/)).not.toBeInTheDocument();
+      ossRender.unmount();
+    } finally {
+      configState.hostedMode = false;
+      delete window.__MCP_RUNTIME_CONFIG__;
+    }
   });
 });

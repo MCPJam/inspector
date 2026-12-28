@@ -1,11 +1,18 @@
 import { z } from "zod";
 export const PLUGIN_MODEL_APP_META = "mcpjam/model-app";
+export const modelAppReplaySchema = z.strictObject({
+  toolName: z.string().min(1).max(4096),
+  revision: z.string().min(1).max(4096),
+  signature: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type ModelAppReplay = z.infer<typeof modelAppReplaySchema>;
 export const pluginModelAppSchema = z.strictObject({
   instanceToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   projectId: z.string().min(1).max(256),
   workspaceId: z.string().min(1).max(256),
   hostId: z.string().min(1).max(256),
   serverId: z.string().min(1).max(256),
+  replay: modelAppReplaySchema.optional(),
 });
 export type PluginModelApp = z.infer<typeof pluginModelAppSchema>;
 

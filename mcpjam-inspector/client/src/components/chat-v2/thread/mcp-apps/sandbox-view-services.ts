@@ -1,4 +1,3 @@
-import { track } from "@/lib/analytics";
 import { admissionReasons, type AdmissionReason } from "@/shared/admission-reasons";
 import { z } from "zod";
 import { SandboxViewAdmissionError } from "@mcpjam/widget-react";
@@ -7,7 +6,7 @@ import type {
   PrepareSandboxViewRequest,
   ReleaseSandboxViewRequest,
 } from "@mcpjam/sdk/widget-runtime";
-import { authFetch } from "@/lib/session-token";
+import type { ClientPageServices } from "@/components/client-workspace/client-page-services";
 import { HOSTED_MODE } from "@/lib/config";
 import { MCPJAM_PLATFORM_SERVER_ID } from "@/shared/mcpjam-agent-widgets.js";
 import { buildServerRequest } from "@/lib/apis/web/context";
@@ -21,7 +20,9 @@ const preparedViewSchema = z.object({
 });
 const admissionIdSchema = preparedViewSchema.pick({ admissionId: true });
 
+/** Admission requests go through the page's `authFetch`; failures, its sink. */
 export function createSandboxViewServices(
+  { authFetch, telemetry }: Pick<ClientPageServices, "authFetch" | "telemetry">,
   forceWeb: () => boolean,
   serverContext: (serverId: string) => Record<string, unknown> = buildServerRequest,
 ) {
@@ -40,7 +41,7 @@ export function createSandboxViewServices(
     };
     const context = { source, ...server };
     const failure = (status: number | undefined, reason: AdmissionReason) => {
-      if (!signal?.aborted) track("app_admission_failed", {
+      if (!signal?.aborted) telemetry.track("app_admission_failed", {
         phase: request.recover ? "recover" : request.admissionId ? "renew" : "open",
         status: status ?? 0,
         reason,
@@ -113,6 +114,6 @@ export function createSandboxViewServices(
     }
   };
   const reportRecovery = (outcome: "attempt" | "approved" | "denied" | "timeout" | "retry" | "unavailable") =>
-    track("app_admission_recovery", { outcome });
+    telemetry.track("app_admission_recovery", { outcome });
   return { prepareSandboxView, releaseSandboxView, reportRecovery };
 }

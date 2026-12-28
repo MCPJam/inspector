@@ -133,6 +133,27 @@ test("--unset sends null, which the API reads as reset-or-clear", () => {
   );
 });
 
+test("--unset agentLoop clears the harness without exposing a new --set field", () => {
+  assert.deepEqual(
+    { ...buildSetBlock(undefined, ["agentLoop"]) },
+    { harness: null }
+  );
+  for (const key of ["agentLoop", "harness"]) {
+    assert.deepEqual(
+      { ...buildSetBlock(undefined, [key, "computer"]) },
+      {
+        harness: null,
+        computer: null,
+      }
+    );
+  }
+  assert.throws(() => parseSetPair("agentLoop=codex"), /Unknown client field/);
+  assert.throws(
+    () => buildSetBlock(["harness=codex"], ["agentLoop"]),
+    /both name "harness"/
+  );
+});
+
 test("--unset modelId fails locally rather than travelling to be refused", () => {
   assert.throws(
     () => buildSetBlock(undefined, ["modelId"]),

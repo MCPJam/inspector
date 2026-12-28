@@ -76,6 +76,7 @@ type RunnerOmitted =
   | "host"
   | "mcpjamLeaseScope"
   | "mcpjamBaseUrl"
+  | "mcpjamFallbackAuth"
   | "mcpjamProject"
   | "mcpjamAuth"
   | "createLanguageModel"

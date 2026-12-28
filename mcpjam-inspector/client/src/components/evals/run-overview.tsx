@@ -1,3 +1,4 @@
+import { RESULT_BADGE_BASE, RESULT_BADGE_TONE } from "@mcpjam/design-system/result-badge";
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { motion, useReducedMotion, type Variants } from "framer-motion";
 import { Button } from "@mcpjam/design-system/button";
@@ -93,11 +94,11 @@ function runCredentialLabel(run: EvalSuiteRunListItem): string | null {
 function runResultBadge(result: RunResultBadgeKind) {
   switch (result) {
     case "passed":
-      return { label: "Passed", className: "bg-success/50 text-foreground" };
+      return { label: "Passed", className: cn(RESULT_BADGE_BASE, RESULT_BADGE_TONE.passed) };
     case "failed":
       return {
         label: "Failed",
-        className: "bg-destructive/50 text-foreground",
+        className: cn(RESULT_BADGE_BASE, RESULT_BADGE_TONE.failed),
       };
     case "inconclusive":
       // Amber, never red: the backend refused to call this run either way.

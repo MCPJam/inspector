@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Hono } from "hono";
+import { buildStrictLogRow } from "../../../shared/strict-log.js";
 
 vi.mock("@sentry/node", () => ({
   captureException: vi.fn(),
@@ -279,6 +280,11 @@ describe("requestLogContextMiddleware", () => {
     expect(base).toMatchObject({
       route: "/api/web/*",
       targetRoute: "/api/web/tools/list",
+    });
+    expect(buildStrictLogRow("http.request.completed", { ...base })).toMatchObject({
+      route: "/api/web/tools/list",
+      method: "POST",
+      statusCode: 429,
     });
   });
 

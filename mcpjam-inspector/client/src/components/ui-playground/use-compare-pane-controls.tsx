@@ -42,7 +42,7 @@ import {
   effectiveHarnessId,
 } from "@/shared/harness-descriptors";
 import type { ModelDefinition } from "@/shared/types";
-import { useComparePaneStore } from "@/stores/compare-pane-store";
+import { useComparePaneStore, type ComparePaneOption } from "@/stores/compare-pane-store";
 import {
   useComparePaneDisplayStore,
   type PaneTheme,
@@ -98,6 +98,8 @@ const NO_SERVERS: readonly string[] = [];
 
 export function useComparePaneControls({
   active,
+  replaying,
+  modelPanes,
   panes,
   resolutions,
   sharedServers,
@@ -114,6 +116,8 @@ export function useComparePaneControls({
 }: {
   /** Compare is running clients; otherwise the sidebar shows single chat. */
   active: boolean;
+  replaying?: boolean;
+  modelPanes?: ComparePaneOption[];
   panes: readonly RecoveryPane[];
   resolutions: readonly PlaygroundClientResolution[];
   /** The composer's servers, which every pane uses unless it narrows them. */
@@ -229,6 +233,16 @@ export function useComparePaneControls({
                   }
                 : { environmentId: null }),
               serverNames,
+              events: {
+                client: config ?? null,
+                servers: serverNames ?? sharedServers,
+                unavailable: resolution?.status !== "ready" ||
+                  (pane.target.kind === "environment" && (!environment?.visible || !environment.preview)),
+                ...(pane.target.kind === "environment" ? {
+                  environmentServers: environmentServers(pane).filter((server) => server.enabled),
+                  revision: environment?.preview?.environment.revision,
+                } : {}),
+              },
               ...(pane.target.kind === "host" && pane.serverIds != null
                 ? {
                     onServerChosen: (name: string) => {
@@ -253,9 +267,10 @@ export function useComparePaneControls({
                 : {}),
             };
           })
-        : [],
+        : modelPanes ?? [],
     [
       active,
+      modelPanes,
       panes,
       resolutions,
       paneServerNames,
@@ -267,7 +282,7 @@ export function useComparePaneControls({
       sharedTheme,
     ],
   );
-  useEffect(() => publishPanes(options), [options, publishPanes]);
+  useEffect(() => publishPanes(options, replaying), [options, publishPanes, replaying]);
   useEffect(() => () => publishPanes([]), [publishPanes]);
 
   const pick = useCallback(

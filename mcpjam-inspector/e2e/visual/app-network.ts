@@ -20,11 +20,17 @@ export type AppFixture = {
   queries: Record<string, unknown>;
   responses: Record<string, unknown>;
   mutations?: Record<string, unknown>;
+  /** Convex action results, by function name. */
+  actions?: Record<string, unknown>;
+  /** AI SDK UI message stream chunks by path, sent as one streamed reply. */
+  streams?: Record<string, readonly unknown[]>;
   signedIn?: boolean;
   statuses?: Record<string, number>;
   convexOrigin?: string;
   localAccessToken?: string;
   seedOnboarding?: boolean;
+  /** Saved preferences in the app origin's local storage. */
+  storage?: Record<string, string>;
 };
 
 function serveConvex(
@@ -80,6 +86,19 @@ function serveConvex(
         }),
       );
       transition({ ...version });
+    } else if (
+      message.type === "Action" &&
+      Object.hasOwn(fixture.actions ?? {}, message.udfPath)
+    ) {
+      socket.send(
+        JSON.stringify({
+          type: "ActionResponse",
+          requestId: message.requestId,
+          success: true,
+          result: fixture.actions?.[message.udfPath] ?? null,
+          logLines: [],
+        }),
+      );
     } else {
       failures.push(`${message.type}: ${message.udfPath}`);
       socket.close();
@@ -151,6 +170,21 @@ async function serveHttp(
           error_description: "Synthetic guest has no WorkOS session",
         },
       });
+    if (Object.hasOwn(fixture.streams ?? {}, url.pathname))
+      return route.fulfill({
+        headers: {
+          "content-type": "text/event-stream",
+          "x-vercel-ai-ui-message-stream": "v1",
+        },
+        body: [
+          ...(fixture.streams?.[url.pathname] ?? []).map((chunk) =>
+            JSON.stringify(chunk),
+          ),
+          "[DONE]",
+        ]
+          .map((data) => `data: ${data}\n\n`)
+          .join(""),
+      });
     if (Object.hasOwn(fixture.responses, url.pathname))
       return route.fulfill({
         status: fixture.statuses?.[url.pathname] ?? 200,
@@ -214,10 +248,12 @@ export async function prepareApp(
     page.on("pageerror", (error) => failures.push(error.message)),
   );
   await context.addInitScript(
-    ({ theme, time, localAccessToken, seedOnboarding, origin }) => {
+    ({ theme, time, localAccessToken, seedOnboarding, origin, storage }) => {
       if (window.location.origin !== origin) return;
       localStorage.setItem("themeMode", theme);
       localStorage.setItem("mcpjam.local-access", localAccessToken);
+      for (const [key, value] of Object.entries(storage))
+        localStorage.setItem(key, value);
       if (!seedOnboarding) return;
       for (const key of [
         "mcp-onboarding-state",
@@ -240,6 +276,7 @@ export async function prepareApp(
       localAccessToken:
         fixture.localAccessToken ?? "visual-local-access-credential",
       seedOnboarding: fixture.seedOnboarding ?? true,
+      storage: fixture.storage ?? {},
     },
   );
   await context.route("**/*", (route) =>

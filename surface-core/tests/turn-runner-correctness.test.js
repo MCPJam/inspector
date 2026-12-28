@@ -238,3 +238,49 @@ test("normalizeThreadMessages translates Slack's triggerTs so the newer-than-tri
 	);
 	assert.deepEqual(messages, [{ role: "user", content: "before the trigger" }]);
 });
+
+test("only fresh bot turns emit a start and one stage-specific outcome", async (t) => {
+	const { checkProperty } = await import("@mcpjam/testing/property");
+	const log = t.mock.method(console, "info", () => {});
+	await checkProperty(
+		async (draw) => {
+			const outcome = draw.pick([
+				"completed",
+				"setup_failed",
+				"history_failed",
+				"dispatch_failed",
+				"pending",
+				"delivery_failed",
+			]);
+			const duplicate = draw.pick([false, true]);
+			const problem = new McpjamApiError("private", {
+				code: outcome === "pending" ? "AGENT_JOB_PENDING" : "CONFIG",
+			});
+			const step = (name) => async () => {
+				if (
+					name === outcome ||
+					(name === "dispatch_failed" && outcome === "pending")
+				)
+					throw problem;
+				return [];
+			};
+			const args = baseArgs({
+				onStart: step("setup_failed"),
+				fetchHistory: step("history_failed"),
+				apiClient: { runAgentTurn: step("dispatch_failed") },
+				onResult: step("delivery_failed"),
+			});
+			if (duplicate) args.dedupe.claim("guild-1:conv-1:trigger-1");
+			log.mock.resetCalls();
+			const turn = runTurnForEvent(args);
+			if (duplicate || outcome === "completed")
+				assert.equal(await turn, !duplicate);
+			else await assert.rejects(turn, (error) => error === problem);
+			assert.deepEqual(
+				log.mock.calls.map((call) => call.arguments),
+				duplicate ? [] : [["bot_turn_started"], [`bot_turn_${outcome}`]],
+			);
+		},
+		{ everyCase: true, maxCases: 12 },
+	);
+});

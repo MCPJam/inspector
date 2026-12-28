@@ -23,6 +23,7 @@ describe("server analytics network boundary", () => {
       event: "api_agent_turn_completed",
       properties: {
         outcome: "ok",
+        platform: "docker",
         tool_call_count: 2,
         prompt: "PRIVATE_SENTINEL",
       },
@@ -31,6 +32,7 @@ describe("server analytics network boundary", () => {
     await client.shutdown();
     expect(fetch).toHaveBeenCalledTimes(1);
     const payload = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(payload.batch[0].properties.platform).toBe("docker");
     expect(payload.batch[0].properties.tool_call_count).toBe(2);
     expect(JSON.stringify(payload)).not.toContain("PRIVATE_SENTINEL");
   });

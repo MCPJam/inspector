@@ -156,6 +156,15 @@ swarmRunReads.get(
       )) as typeof page;
     } catch (error) {
       const data = convexErrorData(error);
+      if (data?.code === "NOT_FOUND") {
+        throw new WebRouteError(
+          404,
+          ErrorCode.NOT_FOUND,
+          typeof data.message === "string" && data.message.trim()
+            ? data.message.trim()
+            : "Swarm run not found",
+        );
+      }
       if (data?.code === INVALID_CURSOR) {
         // The caller's to fix, by paging again from the start.
         throw new WebRouteError(

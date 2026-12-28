@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useElectronOAuth } from "../useElectronOAuth";
+import { markSignInCanceled } from "@/lib/oauth/canceled-sign-ins";
 import {
   readOAuthCallbackParams,
   resetOAuthCallbackInboxForTests,
@@ -58,4 +59,23 @@ describe("Electron MCP return", () => {
     unmount();
     expect(window.electronAPI.oauth.removeCallback).toHaveBeenCalled();
   });
+  it.each(["code=old", "error=access_denied"])(
+    "ignores a canceled tab that answers %s after a retry",
+    (answer) => {
+      markSignInCanceled("electron_mcp:old");
+      renderHook(useElectronOAuth);
+      act(() =>
+        callback(`mcpjam://oauth/callback?${answer}&state=electron_mcp%3Aold`),
+      );
+      expect(navigate).not.toHaveBeenCalled();
+      act(() =>
+        callback("mcpjam://oauth/callback?code=new&state=electron_mcp%3Anew"),
+      );
+      expect(navigate).toHaveBeenCalledTimes(1);
+      window.history.replaceState({}, "", "/oauth/callback?oauth_pending=1");
+      expect(readOAuthCallbackParams()?.get("code")).toBe("new");
+      window.history.replaceState({}, "", "/");
+      localStorage.clear();
+    },
+  );
 });

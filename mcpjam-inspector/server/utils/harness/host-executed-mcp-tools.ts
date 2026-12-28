@@ -122,6 +122,7 @@ function withServerSource(tool: unknown, sourceName: string | undefined): unknow
 }
 
 export interface HostExecutedMcpProjection {
+  toolRenames?: ReturnType<typeof registerHostToolNames>["renames"];
   /** Name-keyed AI SDK tools to merge into the agent's host-executed `tools`. */
   tools: Record<string, unknown>;
   /** Sanitized server key → serverId, the SAME map shape the `.mcp.json` path
@@ -152,6 +153,7 @@ type ModelOutputArgs = {
  * One call per server, then namespace — the same shape `evals-runner` uses.
  */
 export async function projectSelectedMcpServersAsHostTools(args: {
+  toolNameTarget?: Parameters<typeof registerHostToolNames>[1];
   manager: MCPJamHandlerOptions["mcpClientManager"];
   selectedServerIds: string[];
   /** Backend-resolved display names. Omitted labels preserve the original catalog. */
@@ -255,10 +257,11 @@ export async function projectSelectedMcpServersAsHostTools(args: {
     return { tools: {}, keyToServerId: {}, toolRegistry: new Map() };
   }
 
-  // Same sanitize + dedup + ordering as the `.mcp.json` keys, from the same
-  // helper — so the two delivery modes cannot drift into different tool names.
+  // Keep at least 37 characters for the tool after Claude Code's two
+  // prefixes, even when the server ID itself is unusually long.
   const keyToServerId = harnessServerKeyToName(
-    configured.map((id) => ({ name: id }))
+    configured.map((id) => ({ name: id })),
+    args.toolNameTarget?.harness === "claude-code" ? 64 : undefined
   );
   const serverIdToKey = new Map<string, string>();
   for (const [key, serverId] of Object.entries(keyToServerId)) {
@@ -391,7 +394,7 @@ export async function projectSelectedMcpServersAsHostTools(args: {
     }
   }
   // Named once every server is listed, so aliases are unique across the turn.
-  const names = registerHostToolNames(projectedTools);
+  const names = registerHostToolNames(projectedTools, args.toolNameTarget);
   const tools: Record<string, unknown> = {};
   const projectors = new Map<string, NonNullable<(typeof projectedTools)[number]["projectResult"]>>();
   for (const { serverId, toolName, tool, projectResult } of projectedTools) {
@@ -407,6 +410,7 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   }
   return {
     tools, keyToServerId, toolRegistry: names.registry,
+    ...(names.renames.length ? { toolRenames: names.renames } : {}),
     ...(args.projectSavedResult ? {
       projectResult: async (toolName, input) => {
         const project = projectors.get(toolName);

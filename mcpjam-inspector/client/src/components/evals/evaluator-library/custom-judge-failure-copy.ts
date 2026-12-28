@@ -1,3 +1,4 @@
+import { JUDGE_JOB_CAP_MESSAGE } from "@/components/shared/session-quality/goal-judge-display";
 import { SPEND_BUDGET_REACHED_MESSAGE } from "@/lib/mcpjam-limit";
 import { describeAiRefusal } from "@/shared/ai-refusal-copy";
 import { recognizedAiRefusalCode } from "@/shared/ai-execution-refusal";
@@ -11,6 +12,7 @@ import { recognizedAiRefusalCode } from "@/shared/ai-execution-refusal";
 const COPY_BY_CODE: Readonly<Record<string, string>> = {
   iteration_not_gradable:
     "This iteration cannot be graded. Choose another iteration.",
+  judge_job_cap_reached: JUDGE_JOB_CAP_MESSAGE,
   custom_judge_cap_reached:
     "This run reached its spending limit for custom judges, so the judge did not run. Use fewer judges or fewer iterations to stay under it.",
   spend_cap_exceeded:

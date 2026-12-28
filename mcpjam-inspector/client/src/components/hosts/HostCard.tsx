@@ -1,3 +1,4 @@
+import { retiredTemplateError } from "@mcpjam/sdk/host-config/templates";
 import { MoreVertical, Pencil, Copy, Trash2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { CardInteractive } from "@mcpjam/design-system/card";
@@ -56,13 +57,15 @@ export function HostCard({
               <Pencil className="mr-2 h-4 w-4" />
               Edit
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
-              disabled={isDuplicating}
-            >
-              <Copy className="mr-2 h-4 w-4" />
-              Duplicate
-            </DropdownMenuItem>
+            {!retiredTemplateError(host.hostStyle) && (
+              <DropdownMenuItem
+                onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
+                disabled={isDuplicating}
+              >
+                <Copy className="mr-2 h-4 w-4" />
+                Duplicate
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={(e) => { e.stopPropagation(); onDelete(); }}

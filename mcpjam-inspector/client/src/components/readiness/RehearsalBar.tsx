@@ -2,6 +2,7 @@ import { shortBundleHash } from "@/components/plugins/plugin-presentation";
 import { useProjectPlugin, useProjectPlugins } from "@/hooks/usePluginImportApi";
 import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
+import { BlockedButtonTooltip } from "@/components/shared/BlockedButtonTooltip";
 
 /** Directory names as text: no logo is used without permission. */
 export const DIRECTORY_NAMES = { claude: "Claude", openai: "ChatGPT" } as const;
@@ -93,6 +94,7 @@ export function RehearsalBar({
   status,
   provenance,
   canRun,
+  blocked,
   running,
   hasRun,
   planRevision,
@@ -106,6 +108,8 @@ export function RehearsalBar({
   status?: string;
   provenance?: string;
   canRun: boolean;
+  /** Why this app can't run the checks at all, shown on the button. */
+  blocked?: string;
   running: boolean;
   hasRun: boolean;
   /** The saved test plan revision a run starts with, and so authorizes. */
@@ -132,16 +136,18 @@ export function RehearsalBar({
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {packageAction}
         {server}
-        <Button
-          type="button"
-          size="sm"
-          disabled={!canRun || running}
-          onClick={onRun}
-          aria-label={running ? "Checking" : runLabel(hasRun, planRevision)}
-        >
-          {running ? "Checking…" : hasRun ? "Run checks again" : "Run checks"}
-          {planRevision !== undefined && !running && ` · Plan ${planRevision}`}
-        </Button>
+        <BlockedButtonTooltip reason={blocked}>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!canRun || !!blocked || running}
+            onClick={onRun}
+            aria-label={running ? "Checking" : runLabel(hasRun, planRevision)}
+          >
+            {running ? "Checking…" : hasRun ? "Run checks again" : "Run checks"}
+            {planRevision !== undefined && !running && ` · Plan ${planRevision}`}
+          </Button>
+        </BlockedButtonTooltip>
       </div>
     </section>
   );

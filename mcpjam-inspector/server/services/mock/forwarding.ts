@@ -13,6 +13,7 @@
 import type { MCPClientManager, SubscriptionFilterShape } from "@mcpjam/sdk";
 import { isRealUnreachable, realUnreachableError, type MockRealServer } from "@mcpjam/sdk/mocks";
 import { ErrorCode } from "../../routes/web/errors.js";
+import { journeyReferenceVersion } from "../evals/journey-reference-server.js";
 import { logger } from "../../utils/logger.js";
 import type { PinnedDiscovery, ResolvedMock } from "./backend.js";
 import type { OpenReal } from "./connection.js";
@@ -119,6 +120,9 @@ export function forwardingRealServer(input: ForwardingInput): ForwardingReal {
     (opened ??= (async () => {
       const real = await input.open(input);
       try {
+        if (journeyReferenceVersion(real.config) !== resolved.baseJourneyReferenceVersion) {
+          throw new Error("The mock's Journey reference base identity changed.");
+        }
         await real.manager.connectToServer(id, real.config, { signal: input.signal });
       } catch (error) {
         await closeQuietly(real.manager);

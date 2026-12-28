@@ -5,6 +5,7 @@ import {
   TableHeader,
   TableRow,
 } from "@mcpjam/design-system/table";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { Trash2 } from "lucide-react";
 import { DropdownMenuItem } from "@mcpjam/design-system/dropdown-menu";
@@ -221,6 +222,7 @@ export function EvaluateHistoryRow({
   if (!representative) return null;
   const rollup = projectRunRollup(rows, details);
   const result = historyResult(rows);
+  const resultTone = result === "Passed" ? "passed" : result === "Failed" ? "failed" : "neutral";
   // Parsed once per row and carried: the dedup key and the chips below read
   // the same value rather than re-parsing the CI metadata.
   const commits: { row: ProjectRunRow; git: RunGitMetadataValue | null }[] = [
@@ -299,18 +301,7 @@ export function EvaluateHistoryRow({
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              "whitespace-nowrap rounded px-1.5 py-1 text-[10px] font-semibold uppercase",
-              result === "Passed"
-                ? "bg-success/15 text-foreground"
-                : result === "Failed"
-                  ? "bg-destructive/10 text-destructive"
-                  : "bg-muted text-muted-foreground",
-            )}
-          >
-            {result}
-          </span>
+          <ResultBadge tone={resultTone}>{result}</ResultBadge>
         </div>
       </TableCell>
       <TableCell

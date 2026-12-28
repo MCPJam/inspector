@@ -42,6 +42,8 @@ import type { MockDefinition } from "@mcpjam/sdk/mocks";
 import { resolveMock, type ResolvedMock } from "../backend.js";
 import { serveMock, type MockDoor } from "../route.js";
 import { dialMock, resolvedMock } from "./helpers.js";
+import { MCPClientManager } from "@mcpjam/sdk";
+import { bindJourneyReferenceServer, JOURNEY_REFERENCE_VERSION } from "../../evals/journey-reference-server.js";
 
 const door: MockDoor = {
   kind: "http",
@@ -97,6 +99,55 @@ beforeEach(() => {
   backend.full = false;
 });
 
+it("forwards a reference round through MCP and checks identity on each request", async () => {
+  const version = JOURNEY_REFERENCE_VERSION;
+  const policy = vi.fn(async () => ({ allowed: true as const }));
+  let identity: string = version;
+  const real = vi.fn(async () => ({
+    manager: new MCPClientManager({}, { lazyConnect: true }),
+    config: bindJourneyReferenceServer({ url: "https://journey-reference.mcpjam.invalid/mcp" }, version),
+  }));
+  const pinnedDoor: Extract<MockDoor, { kind: "in-process" }> = {
+    ...door,
+    kind: "in-process",
+    projectId: "proj1",
+    grant: "round-grant",
+    pinnedVersion: 2,
+    journeyReferenceBase: { serverId: "real1", version },
+  };
+  const arm = (definition: MockDefinition) => dialMock((request) =>
+    serveMock(request, "mock1", pinnedDoor, {
+      resolve: async () => resolvedMock({
+        definition,
+        baseServerId: "real1",
+        baseJourneyReferenceVersion: identity,
+      }),
+      open: real,
+      check: policy,
+    }),
+  );
+  const control = await arm({});
+  const change = await arm({ tools: { echo: { hidden: true } } });
+  try {
+    expect((await control.listTools("mock")).tools.map(({ name }) => name)).toEqual(["echo", "add"]);
+    expect(await control.executeTool("mock", "echo", { message: "v1" })).toMatchObject({
+      content: [{ type: "text", text: "echo: v1" }],
+    });
+    expect((await change.listTools("mock")).tools.map(({ name }) => name)).toEqual(["add"]);
+    expect(await change.executeTool("mock", "add", { a: 2, b: 3 })).toMatchObject({
+      content: [{ type: "text", text: "5" }],
+    });
+    expect(policy).toHaveBeenCalled();
+    expect(backend.writes).toEqual([]);
+    const opens = real.mock.calls.length;
+    identity = "changed";
+    await expect(control.executeTool("mock", "echo", { message: "again" })).rejects.toThrow();
+    expect(real).toHaveBeenCalledTimes(opens);
+  } finally {
+    await Promise.all([control.disconnectAllServers(), change.disconnectAllServers()]);
+  }
+});
+
 describe("a run's records are full", () => {
   it("says to delete some or reset the run", async () => {
     backend.full = true;
@@ -145,6 +196,35 @@ describe("a run's URL", () => {
     expect(late.content[0]!.text).toContain("Reconnect");
     const fresh = await call(urlOf("?run=run-a&epoch=2"), "lookup_ticket", { id: "123" });
     expect(fresh.structuredContent).toEqual({ id: "123", status: "open" });
+  });
+});
+
+describe("a hosted Journey's private mock binding", () => {
+  const inProcess: Extract<MockDoor, { kind: "in-process" }> = {
+    kind: "in-process",
+    bearerToken: "ann",
+    caller: { authMethod: "authkit_jwt", workosUserId: "ann" },
+    profile: { timeoutMs: 5_000 },
+    projectId: "proj1",
+    pinnedVersion: 7,
+    grant: "bootstrap-grant",
+    journeyRun: null,
+  };
+
+  it("allows discovery before admission and scopes tool calls after admission", async () => {
+    const resolve = resolveStub();
+    const client = await dialMock((request) => serveMock(request, "mock1", inProcess, { resolve }));
+    try {
+      await expect(client.executeTool("mock", "close_ticket", { id: "123" })).rejects.toThrow();
+      expect(backend.writes).toEqual([]);
+      inProcess.journeyRun = { runId: "private-run", epoch: 1 };
+      const scoped = await client.executeTool("mock", "close_ticket", { id: "123" });
+      expect(scoped).toMatchObject({ structuredContent: { id: "123", status: "closed" } });
+      expect(backend.writes).toEqual([{ op: "patch", context: { scope: "run", runId: "private-run", epoch: 1 } }]);
+      expect(resolve).toHaveBeenLastCalledWith(expect.objectContaining({ grant: undefined, run: inProcess.journeyRun }));
+    } finally {
+      await client.disconnectAllServers();
+    }
   });
 });
 

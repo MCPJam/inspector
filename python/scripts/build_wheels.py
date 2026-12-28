@@ -26,13 +26,17 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import io
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -69,10 +73,40 @@ PLATFORMS = {
     "win_arm64": "win-arm64",
 }
 
+#: Seconds to wait before each new try of a download: four tries in all.
+RETRY_WAITS = (2, 5, 10)
+#: The HTTP answers a new try can change.
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
-def fetch(url: str) -> bytes:
+
+def download(url: str) -> bytes:
     with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310 - fixed https host
         return response.read()
+
+
+def may_pass(error: Exception) -> bool:
+    """Whether a new try could work: a busy server, a lost connection or a timeout."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in RETRY_STATUSES
+    cause = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(cause, ssl.SSLCertVerificationError):
+        return False
+    return isinstance(cause, (OSError, http.client.IncompleteRead))
+
+
+def fetch(url: str) -> bytes:
+    """The file at ``url``, tried again after each of ``RETRY_WAITS`` when the
+    failure may pass. It isn't checked here: that is the caller's job."""
+    for wait in RETRY_WAITS:
+        try:
+            return download(url)
+        # A connection lost mid-body is an IncompleteRead, which isn't an OSError.
+        except (OSError, http.client.IncompleteRead) as error:
+            if not may_pass(error):
+                raise
+            print(f"{url}: {type(error).__name__}: {error}; trying again in {wait}s", file=sys.stderr)
+        time.sleep(wait)
+    return download(url)
 
 
 def pinned_keyring(workdir: Path) -> Path:

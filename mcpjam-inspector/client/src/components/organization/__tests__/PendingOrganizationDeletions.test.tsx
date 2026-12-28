@@ -1,7 +1,21 @@
-vi.mock("@/lib/error-reporting", () => ({ reportBoundaryError: mocks.report }));
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
+import { withPageServices } from "@/test/page-services";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PendingOrganizationDeletions } from "../PendingOrganizationDeletions";
+// Its boundary reports through the surface's telemetry sink.
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: withPageServices({
+      telemetry: { reportError: (...args) => mocks.report(...args) },
+    }),
+  });
 const mocks = vi.hoisted(() => ({
   report: vi.fn(),
   pending: [] as { organizationId: string; name: string; purgeAfter: number }[],

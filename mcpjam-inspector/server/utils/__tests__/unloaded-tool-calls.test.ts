@@ -86,6 +86,7 @@ describe.each(["direct", "direct-stream", "hosted"] as const)(
         const common = {
           systemPrompt: "Use the available tools",
           modelId: "openai/gpt-5-mini",
+          provider: "openai",
           progressivePlan,
           discoveryState,
           tools: {

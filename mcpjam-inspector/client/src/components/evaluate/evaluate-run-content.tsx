@@ -16,13 +16,12 @@ import type { EvalSuiteRunListItem } from "../evals/types";
  */
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Copy } from "lucide-react";
-import { runClientIdentity } from "../evals/helpers";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
+import { SurfaceLimitNotice } from "@/components/billing/SurfaceLimitNotice";
+import { extractEvaluateMidRunLimitRefusal } from "@/lib/limit-refusal-adapter";
 
-import { compactModelIdTail } from "@/lib/environment-label";
-import { runTargetKey, targetKeySuffix } from "@/lib/eval-target-key";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
@@ -54,7 +53,11 @@ import {
   previousCompletedRunOf,
 } from "./run-verdict-hero-deltas";
 import { CombinedRunContent } from "./combined-run-content";
-import { launchRuns } from "./run-results-matrix-model";
+import {
+  describeRunTargets,
+  labelRunTargets,
+  launchRuns,
+} from "./run-results-matrix-model";
 import { useRunErrorBreakdownToast } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
 import { useCaseResultLinks } from "./run-result-pages/result-page-links";
@@ -153,29 +156,11 @@ export function SingleRunContent({
   }, [allIterations, previousLaunch]);
 
   const pairings = useMemo(() => {
-    const names = hostNamesById ?? new Map();
-    // Identity and label stay separate: the twin lookup keys on the run's
-    // own effective model, so a fallback label must not leak into the key.
-    const modelId = run.effectiveModelId ?? "";
-    // The run's target (`targetKey`, the bare model id when default) is the
-    // twin key, so the previous Sonnet·Low run is not Sonnet·High's baseline.
-    const targetKey = run.effectiveModelId ? runTargetKey(run) : undefined;
-    const modelLabel = run.effectiveModelId ?? "Client default";
+    const tests = run.configSnapshot?.tests ?? [];
+    const targets = describeRunTargets(run, iterations, tests, hostNamesById);
     return buildHeroPairings({
-      targets: [
-        {
-          key: run._id,
-          run,
-          client: runClientIdentity(run, names).name,
-          modelId,
-          ...(targetKey ? { targetKey } : {}),
-          model: `${compactModelIdTail(modelLabel)}${
-            targetKey ? targetKeySuffix(targetKey, [targetKey]) : ""
-          }`,
-          iterations,
-        },
-      ],
-      previousLaunch: previousLaunch.length > 0 ? previousLaunch : null,
+      targets: labelRunTargets(targets),
+      previousLaunch,
       previousIterations,
     });
   }, [run, iterations, hostNamesById, previousLaunch, previousIterations]);
@@ -270,14 +255,8 @@ export function SingleRunContent({
     [compare.dto],
   );
 
-  // Advisory only, and read from the same place the existing triage card reads
-  // it. `autoRequest` is deliberately off: a server-quality generation costs
-  // money, and this page's primary action does not depend on it.
-  //
-  // ALSO the controller the unified-findings experiment borrows. One per run,
-  // deliberately: mounting a second would give the page two lifecycles for the
-  // same lease and let one click become two billable requests.
-  const serverQuality = useServerQuality(run, { autoRequest: false });
+  // One controller per run for saved suggestions and explicit Findings requests.
+  const serverQuality = useServerQuality(run);
 
   /**
    * Every failing case's prompt, measured failures first.
@@ -399,12 +378,25 @@ export function SingleRunContent({
       : null,
   );
 
+  const midRunLimitRefusal = useMemo(
+    () => extractEvaluateMidRunLimitRefusal(iterations),
+    [iterations],
+  );
+
   return (
     <div
       {...scroll}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       data-testid="evaluate-run-content"
     >
+      {midRunLimitRefusal ? (
+        <div className="px-5 pt-4" data-testid="evaluate-mid-run-limit-notice">
+          <SurfaceLimitNotice
+            refusal={midRunLimitRefusal}
+            activity="evaluate"
+          />
+        </div>
+      ) : null}
       <RunVerdictHero
         view={view}
         explanation={
@@ -420,7 +412,7 @@ export function SingleRunContent({
                 error: serverQuality.error,
                 unavailable: serverQuality.unavailable,
                 canRequest: serverQuality.canRequest,
-                requestInsight: serverQuality.requestServerQuality,
+                requestInsight: serverQuality.requestFindings,
               }}
               {...(onOpenIteration
                 ? { onOpenIteration: openEvidenceIteration }
@@ -460,7 +452,7 @@ export function SingleRunContent({
         </p>
       ) : null}
 
-      <div className="border-t border-border/40">
+      <div className="min-w-0">
         <RunResultsMatrix
           onEditCase={onEditCase}
           onEditEvaluator={onEditEvaluator}

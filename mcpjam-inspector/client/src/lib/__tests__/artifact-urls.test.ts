@@ -10,10 +10,10 @@ import {
   registerArtifactUrls,
   requestArtifactUrlRefresh,
   resetArtifactUrlsForTests,
-  useArtifactQuery,
   useArtifactUrlEpoch,
   useFreshArtifactUrl,
 } from "@/lib/artifact-urls";
+import { useArtifactQuery } from "@/lib/artifact-query";
 
 const { mockUseQuery } = vi.hoisted(() => ({ mockUseQuery: vi.fn() }));
 

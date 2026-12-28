@@ -17,7 +17,13 @@ import { fileURLToPath } from "node:url";
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const require = createRequire(import.meta.url);
 
-test("deployed smoke discovers every spec without local server build artifacts", () => {
+for (const target of ["https://staging.mcpjam.com", "https://app.mcpjam.com"]) {
+  test(`smoke discovers every spec without local server build artifacts on ${target}`, () => {
+    checkDiscovery(target);
+  });
+}
+
+function checkDiscovery(target) {
   const checkout = mkdtempSync(join(tmpdir(), "mcpjam-deployed-smoke-"));
   try {
     const inspector = join(checkout, "mcpjam-inspector");
@@ -56,7 +62,7 @@ test("deployed smoke discovers every spec without local server build artifacts",
         timeout: 60_000,
         env: {
           ...process.env,
-          PLAYWRIGHT_BASE_URL: "https://staging.mcpjam.com",
+          PLAYWRIGHT_BASE_URL: target,
           MCPJAM_GUEST_SESSION_SHARED_SECRET: "",
         },
       },
@@ -73,9 +79,14 @@ test("deployed smoke discovers every spec without local server build artifacts",
       report.suites.map((suite) => basename(suite.file)).sort(),
       expected.sort(),
     );
-    assert.equal(report.config.globalSetup, null);
+    assert.equal(
+      report.config.globalSetup,
+      target === "https://staging.mcpjam.com"
+        ? join(inspector, "e2e", "smoke-guest-setup.ts")
+        : null,
+    );
     assert.equal(report.config.webServer, null);
   } finally {
     rmSync(checkout, { recursive: true, force: true });
   }
-});
+}

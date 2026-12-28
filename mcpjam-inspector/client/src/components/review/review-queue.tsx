@@ -44,19 +44,22 @@ function MarkIcon({ mark }: { mark: Mark }) {
 }
 
 export function ReviewQueue({
+  blind,
   items,
   currentId,
   markOf,
   onPick,
 }: {
+  blind: boolean;
   items: QueueItem[];
   currentId: string | null;
   markOf: (sessionId: string) => Mark;
   onPick: (sessionId: string) => void;
 }) {
+  const sections = blind ? [{ title: "Sessions", why: "", pick: () => true }] : SECTIONS;
   return (
     <nav aria-label="Review queue" className="pb-4">
-      {SECTIONS.map((section) => {
+      {sections.map((section) => {
         const rows = items.filter(section.pick);
         if (rows.length === 0) return null;
         return (
@@ -65,10 +68,10 @@ export function ReviewQueue({
             className="border-b border-border/60 pb-2 pt-3 last:border-b-0"
             aria-label={section.title}
           >
-            <div className="px-3 pb-1">
+            {!blind && <div className="px-3 pb-1">
               <p className="text-sm font-semibold">{section.title}</p>
               <p className="text-xs leading-snug text-muted-foreground">{section.why}</p>
-            </div>
+            </div>}
             {rows.map((item) => (
               <button
                 key={item.sessionId}
@@ -87,14 +90,14 @@ export function ReviewQueue({
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
                     <span className="truncate text-sm font-medium">{item.environment}</span>
-                    <span
+                    {!blind && <span
                       className={cn(
                         "text-xs",
                         item.result === "failed" ? "text-destructive" : "text-muted-foreground",
                       )}
                     >
                       {item.result === "failed" ? "Failed" : "Passed"}
-                    </span>
+                    </span>}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {item.caseTitle}
