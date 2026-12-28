@@ -12,6 +12,8 @@ export interface TelemetryCatalog extends SentryBuildMetadata {
   routes?: readonly string[];
   errors?: readonly string[];
   messages?: readonly string[];
+  convexQueries?: readonly string[];
+  reporterSources?: readonly string[];
   slugs?: readonly string[];
   diagnosticFields?: Readonly<Record<string, readonly string[]>>;
 }
@@ -217,6 +219,15 @@ export function rebuildSentryEvent<T extends object>(
     member(extra.message, options.messages ?? []);
   const message = approvedMessage ?? "telemetry_event";
   const safeTags = tags(source.tags);
+  const rawTags = telemetryRecord(source.tags);
+  const query = member(rawTags.convex_function, options.convexQueries ?? []);
+  const reporter = member(rawTags.source, options.reporterSources ?? []);
+  if (query) safeTags.convex_function = query;
+  if (reporter) safeTags.source = reporter;
+  // Reconstruct XAA groups from the allowlisted reason, never raw fingerprints.
+  const xaaFingerprint = safeTags.xaa_failure
+    ? ["xaa.connect.mint", safeTags.xaa_failure]
+    : undefined;
   const naming = safeTags.surface === "tool_naming"
     ? [safeTags.tool_provider, safeTags.tool_harness, safeTags.tool_restriction]
         .filter((tag): tag is string => typeof tag === "string")
@@ -232,9 +243,12 @@ export function rebuildSentryEvent<T extends object>(
   const code = typeof facts.code === "string" ? facts.code : typeof facts.slug === "string" ? facts.slug : undefined;
   const capturedBy = typeof facts.event === "string" ? facts.event : undefined;
   const last = chain.values.at(-1);
-  if (last && code) last.value = code;
+  // Give generic exceptions a searchable title even where the dashboard
+  // shows only the final exception value. Never fall back to its raw text.
+  if (last) last.value = code ?? query ?? reporter ?? last.type;
   return {
     ...envelope(source, options),
+    tags: safeTags,
     ...sentryProtocolMetadata(ownedFrames.map((frame) => String(frame.filename)), options),
     level: member(source.level, LEVELS) ?? "error",
     ...(chain.values.length
@@ -250,10 +264,12 @@ export function rebuildSentryEvent<T extends object>(
     // event that captured it is what separates it from every other such throw.
     // With an owned frame the stack already names the throw site, and adding
     // the event would only split and reopen groups that are correct today.
-    fingerprint: [
+    fingerprint: xaaFingerprint ?? [
       ...(chain.values.length ? ["{{ default }}"] : []),
       chain.values.at(-1)?.type ?? message,
       ...naming,
+      // Subscription failures share one observer stack across unrelated queries.
+      ...(chain.values.length && query ? [query] : []),
       ...(chain.values.length && approvedMessage ? [approvedMessage] : []),
       ...(chain.values.length && !ownedFrames.length && capturedBy
         ? [capturedBy]

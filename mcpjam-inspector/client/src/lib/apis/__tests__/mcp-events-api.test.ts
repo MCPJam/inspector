@@ -71,6 +71,18 @@ describe("mcp-events-api (local)", () => {
     expect(bodyOf(0)).toEqual({ serverId: "github" });
   });
 
+  it("skips the unpinned support probe when listing a pinned revision", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse({ events: [] }));
+    await loadEventsCatalog("github", "next", "2025-11-25");
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    expect(authFetchMock.mock.calls[0]![0]).toBe("/api/mcp/events/list");
+    expect(bodyOf(0)).toEqual({
+      serverId: "github",
+      cursor: "next",
+      protocolVersion: "2025-11-25",
+    });
+  });
+
   it("lists events for a declared server, keeping the handshake details", async () => {
     authFetchMock
       .mockResolvedValueOnce(

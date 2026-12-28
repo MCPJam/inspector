@@ -50,7 +50,6 @@ vi.mock("@/lib/apis/web/oauth-connections", async (importOriginal) => ({
   listOAuthConnections: vi.fn().mockResolvedValue({
     connections: [],
     shared: false,
-    localDeliveryAllowed: false,
   }),
 }));
 vi.mock("@/lib/apis/hosted-oauth-tokens-api", () => ({

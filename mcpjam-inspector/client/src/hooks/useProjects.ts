@@ -53,6 +53,8 @@ export interface RemoteServer {
   mock?: { baseServerId: string | null; headVersion: number };
   // OAuth fields
   useOAuth?: boolean;
+  oauthSharing?: "personal" | "shared";
+  oauthSharingChangedAt?: number;
   oauthScopes?: string[];
   clientId?: string;
   oauthProtocolMode?: string;

@@ -8,7 +8,7 @@
  * it before forwarding the authorization code to the loopback. The signature
  * is what prevents the callback from being used as an open redirect.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { readSignedState, signState } from "../../utils/signed-state.js";
 
 export const CLI_AUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
@@ -21,18 +21,11 @@ export interface CliAuthStatePayload {
   exp: number;
 }
 
-function hmac(body: string, secret: string): Buffer {
-  return createHmac("sha256", secret).update(body).digest();
-}
-
 export function signCliAuthState(
   payload: CliAuthStatePayload,
   secret: string
 ): string {
-  const body = Buffer.from(JSON.stringify(payload), "utf8").toString(
-    "base64url"
-  );
-  return `${body}.${hmac(body, secret).toString("base64url")}`;
+  return signState(payload, secret);
 }
 
 export function verifyCliAuthState(
@@ -40,39 +33,9 @@ export function verifyCliAuthState(
   secret: string,
   now: number = Date.now()
 ): CliAuthStatePayload | null {
-  const separator = token.lastIndexOf(".");
-  if (separator <= 0) {
-    return null;
-  }
-  const body = token.slice(0, separator);
-  const signature = token.slice(separator + 1);
-
-  let provided: Buffer;
-  try {
-    provided = Buffer.from(signature, "base64url");
-  } catch {
-    return null;
-  }
-  const expected = hmac(body, secret);
+  const record = readSignedState(token, secret);
   if (
-    provided.length !== expected.length ||
-    !timingSafeEqual(provided, expected)
-  ) {
-    return null;
-  }
-
-  let payload: unknown;
-  try {
-    payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    return null;
-  }
-
-  const record = payload as Record<string, unknown>;
-  if (
+    !record ||
     typeof record.cliRedirectUri !== "string" ||
     typeof record.cliState !== "string" ||
     typeof record.exp !== "number"

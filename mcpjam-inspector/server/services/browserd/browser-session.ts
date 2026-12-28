@@ -262,9 +262,11 @@ export interface BrowserSessionDeps {
     signal?: AbortSignal;
   }): Promise<{ computerId: string }>;
   /** Exchange a computer id for its vendor sandbox id. */
-  resolveSandboxId(computerId: string): Promise<string>;
+  resolveSandboxId(
+    computerId: string,
+  ): Promise<{ sandboxId: string; pool: string }>;
   /** Connect to the sandbox. */
-  connect(sandboxId: string): Promise<SessionSandbox>;
+  connect(sandboxId: string, pool?: string): Promise<SessionSandbox>;
   /** Boot browserd (the real `bootBrowserd` in production). */
   boot(
     sandbox: BrowserdSandbox,
@@ -1988,8 +1990,8 @@ async function ensureOnComputer(
 
   // Relaunch. Everything below touches the sandbox; the connection is always
   // released, and a daemon that cannot be recorded is always stopped.
-  const sandboxId = await deps.resolveSandboxId(computerId);
-  const sandbox = await deps.connect(sandboxId);
+  const target = await deps.resolveSandboxId(computerId);
+  const sandbox = await deps.connect(target.sandboxId, target.pool);
   let handle: BrowserdHandle | undefined;
   let stream: { streamUrl: string; streamPassword: string } | undefined;
   /**

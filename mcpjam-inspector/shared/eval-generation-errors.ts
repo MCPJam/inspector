@@ -40,6 +40,7 @@ export function isUnretryableGenerationScope(
 
 const UNREACHABLE_SERVER_PREFIX = "Couldn't reach ";
 const LIST_TOOLS_REFUSAL_PREFIX = "Couldn't list tools from ";
+const BACKEND_LIST_TOOLS_REFUSAL_PREFIX = "Couldn't list tools for ";
 const UNREACHABLE_SERVER_SUFFIX_SINGULAR =
   ". Reconnect it in Servers or pick another server in Suite settings.";
 const UNREACHABLE_SERVER_SUFFIX_PLURAL =
@@ -123,7 +124,12 @@ export function isGenerationServerDiscoveryError(
   message: string | undefined,
 ): boolean {
   if (!message) return false;
-  if (message.startsWith(LIST_TOOLS_REFUSAL_PREFIX)) return true;
+  if (
+    message.startsWith(LIST_TOOLS_REFUSAL_PREFIX) ||
+    message.startsWith(BACKEND_LIST_TOOLS_REFUSAL_PREFIX)
+  ) {
+    return true;
+  }
   if (!message.startsWith(UNREACHABLE_SERVER_PREFIX)) return false;
   return (
     message.endsWith(UNREACHABLE_SERVER_SUFFIX_SINGULAR) ||

@@ -10,10 +10,33 @@ import {
   adaptSandbox,
   browserdBundleHash,
   ensureStreamOn,
+  liveBrowserSessionDeps,
   loadBrowserdBundle,
   readBinaryFileFrom,
   writeBundleInto,
 } from "../live-session-deps";
+
+import {
+  initOperatorSettings,
+  resetOperatorSettingsForTests,
+} from "../../../utils/computers/connection-settings.js";
+
+it("rejects endpoint-only settings before reserving a billable desktop", async () => {
+  vi.stubEnv("E2B_API_KEY", undefined);
+  vi.stubEnv("E2B_API_URL", "https://operator.example.test");
+  vi.stubGlobal("fetch", vi.fn());
+  try {
+    initOperatorSettings();
+    await expect(
+      liveBrowserSessionDeps().reserveDesktop({ bearer: "token", projectId: "p" }),
+    ).rejects.toThrow("E2B_API_KEY");
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    resetOperatorSettingsForTests();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 
 describe("live-session-deps — bundle identity", () => {
   it("hashes exactly the bytes it uploads", () => {

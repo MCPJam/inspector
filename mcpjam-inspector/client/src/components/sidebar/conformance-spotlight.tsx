@@ -7,6 +7,7 @@ import {
   FeatureSpotlightTitle,
 } from "@mcpjam/design-system/feature-spotlight";
 import { SUITE_COPY } from "@/components/conformance/conformance-ui";
+import { useEventsConformanceEnabled } from "@/components/conformance/conformance-catalogs";
 import { AnnouncementSpotlight } from "@/components/announcement-popups";
 import { track } from "@/lib/analytics";
 import { buildConformanceRunServerPath } from "@/lib/app-navigation";
@@ -19,8 +20,12 @@ export const CONFORMANCE_SPOTLIGHT_STORAGE_KEY =
 /** Lets the sidebar settle first, so the card lands on the row and stays. */
 export const CONFORMANCE_SPOTLIGHT_DELAY_MS = 1200;
 
-const SUITE_TITLES = Object.values(SUITE_COPY).map((suite) => suite.title);
-const SUITE_LIST = `${SUITE_TITLES.slice(0, -1).join(", ")} and ${SUITE_TITLES.at(-1)}`;
+function formatSuiteList(includeEvents: boolean): string {
+  const titles = Object.entries(SUITE_COPY)
+    .filter(([key]) => includeEvents || key !== "events")
+    .map(([, suite]) => suite.title);
+  return `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
+}
 
 type CloseReason = "primary" | "dismiss" | "visited";
 
@@ -131,7 +136,10 @@ export function ConformanceSpotlight({
     });
   };
 
+  const eventsConformanceEnabled = useEventsConformanceEnabled();
   if (!eligible) return <>{children}</>;
+
+  const suiteList = formatSuiteList(eventsConformanceEnabled);
 
   return (
     <AnnouncementSpotlight
@@ -145,7 +153,7 @@ export function ConformanceSpotlight({
         Check your server against the MCP spec
       </FeatureSpotlightTitle>
       <FeatureSpotlightDescription>
-        Conformance runs the spec's {SUITE_LIST} checks on your server and
+        Conformance runs the spec's {suiteList} checks on your server and
         explains every failure in plain language. Fix them before Claude or
         ChatGPT users run into them.
       </FeatureSpotlightDescription>

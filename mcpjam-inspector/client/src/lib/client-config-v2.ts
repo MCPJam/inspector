@@ -750,6 +750,8 @@ export function isMcpProfileEmpty(profile: HostConfigMcpProfileV1): boolean {
     profile.unauthorizedChallengeTrigger === undefined &&
     profile.toolResultAuthChallenge === undefined &&
     profile.toolResultAuthChallengeTrigger === undefined &&
+    // Per-client WebMCP switch: a lone `false` must survive the save.
+    profile.webmcp === undefined &&
     // A record, so emptiness is per-leaf: `{}` carries nothing (the
     // canonicalizer drops it), but any boolean leaf is a real setting.
     (profile.toolListChanged === undefined ||

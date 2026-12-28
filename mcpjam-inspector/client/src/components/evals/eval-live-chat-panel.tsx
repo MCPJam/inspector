@@ -61,11 +61,15 @@ import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { useSharedAppState } from "@/state/app-state-context";
 import { PlaygroundMain } from "@/components/ui-playground/PlaygroundMain";
 import { createPlaygroundTools } from "@/components/playground-tools/playground-tools-handle";
+import { PLAYGROUND_TOOL_VIEWS } from "@/components/playground-tools/tool-views";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 
 /** The Record pane's Playground tools, from its registry entry. */
-const RECORD_PANE_DEVTOOLS = createPlaygroundTools("record-pane");
+const RECORD_PANE_DEVTOOLS = createPlaygroundTools(
+  "record-pane",
+  PLAYGROUND_TOOL_VIEWS,
+);
 
 export interface EvalLiveChatPanelProps {
   /** Case project (threaded from the editor; AppState context doesn't carry it). */

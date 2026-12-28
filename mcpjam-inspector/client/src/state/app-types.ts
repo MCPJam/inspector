@@ -220,7 +220,14 @@ export type AgentServerInfo = {
 
 export type AppAction =
   | { type: "HYDRATE_STATE"; payload: AppState }
-  | { type: "CLEAR_RUNTIME_STATE" }
+  | {
+      type: "CLEAR_RUNTIME_STATE";
+      /**
+       * A signed-in user opened another project. All cloud projects share the
+       * local project's copy of their servers, so drop that copy too.
+       */
+      projectClosed?: boolean;
+    }
   | { type: "UPSERT_SERVER"; name: string; server: ServerWithName }
   | {
       type: "CONNECT_REQUEST";
@@ -271,8 +278,18 @@ export type AppAction =
       name: string;
       pin: McpProtocolVersion | undefined;
     }
-  | { type: "REMOVE_SERVER"; name: string }
-  | { type: "SYNC_AGENT_STATUS"; servers: AgentServerInfo[] }
+  | {
+      type: "REMOVE_SERVER";
+      name: string;
+      /** The project it was removed in, if the user may have left it since. */
+      projectId?: string;
+    }
+  | {
+      type: "SYNC_AGENT_STATUS";
+      servers: AgentServerInfo[];
+      /** Servers this list is out of date for: leave them as they are. */
+      keep?: string[];
+    }
   | { type: "SELECT_SERVER"; name: string }
   | { type: "SET_MULTI_SELECTED"; names: string[] }
   | { type: "SET_MULTI_MODE"; enabled: boolean }

@@ -4,6 +4,7 @@ import {
   createModelFromString,
   type CreateModelOptions,
 } from "../model-factory.js";
+import { withFilteredAiSdkWarnings } from "../ai-sdk-warnings.js";
 import { canonicalDigest, sha256Hex } from "../contract/canonical.js";
 import {
   prepareJudgeRequest,
@@ -192,20 +193,22 @@ export function goalCompletionScorer(
         threshold
       );
       const timeout = AbortSignal.timeout(timeoutMs);
-      const { object } = await generateObject({
-        model,
-        schema: z.object({
-          score: z.number().min(0).max(1),
-          reason: z.string().min(1),
-          rubricHits: z.array(z.string()),
-        }),
-        system: request.system,
-        messages: [{ role: "user", content: request.content }],
-        maxOutputTokens: limits.outputTokens,
-        temperature: 0,
-        maxRetries: 0,
-        abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
+      const { object } = await withFilteredAiSdkWarnings(() =>
+        generateObject({
+          model,
+          schema: z.object({
+            score: z.number().min(0).max(1),
+            reason: z.string().min(1),
+            rubricHits: z.array(z.string()),
+          }),
+          system: request.system,
+          messages: [{ role: "user", content: request.content }],
+          maxOutputTokens: limits.outputTokens,
+          temperature: 0,
+          maxRetries: 0,
+          abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        })
+      );
       const result = interpretGoalJudgeOutput(
         object,
         request.hasRubric,
