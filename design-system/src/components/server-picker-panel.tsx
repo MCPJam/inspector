@@ -26,6 +26,8 @@ export type ServerPickerServerRow = {
   status: { label: string; indicatorClassName: string };
   /** Absent means "nothing to do here" — the panel owns no status rules. */
   onConnect?: () => void;
+  /** Greys out this row alone, as `busy` does the whole panel. */
+  disabled?: boolean;
 };
 
 export type ServerPickerGroupRow = {
@@ -202,7 +204,7 @@ export function ServerPickerServerList({
             <button
               type="button"
               onClick={() => onSelectServer(server.id)}
-              disabled={busy}
+              disabled={busy || server.disabled}
               aria-current={selected ? "true" : undefined}
               className={cn(ROW, "min-w-0 flex-1 text-sm disabled:opacity-50")}
             >
@@ -229,7 +231,7 @@ export function ServerPickerServerList({
                 // `busy` freezes every other control in the panel, and this
                 // was the one that stayed live: a handshake could be started
                 // from a popover that was refusing all of its own actions.
-                disabled={busy}
+                disabled={busy || server.disabled}
                 className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline"
               >
                 Connect

@@ -52,6 +52,7 @@ export type SendJournalEntry =
 
 /** Where a turn records its send. Hosted runs need a durable one. */
 export interface SendJournal {
+  notSent?(turnKey: string): Promise<void>;
   read(turnKey: string): Promise<SendJournalEntry | undefined>;
   write(turnKey: string, entry: SendJournalEntry): Promise<void>;
   /**
@@ -283,12 +284,16 @@ export async function driveClientTurn<Driver, Conversation extends TurnConversat
             "Another attempt at this turn already sent the prompt or is sending it, so it was not sent again.",
         });
       }
-      await input.beforeSend?.();
-      // A stop that came while the send was recorded still comes before the
-      // click. The record stays, so no later attempt sends it either.
-      signal?.throwIfAborted();
-      await module.checkIdentity?.(driver, ctx);
-      signal?.throwIfAborted();
+      try {
+        await input.beforeSend?.();
+        signal?.throwIfAborted();
+        await module.checkIdentity?.(driver, ctx);
+        signal?.throwIfAborted();
+      } catch (error) {
+        // After entering send even a driver error may mean the click landed.
+        await input.journal.notSent?.(input.turnKey);
+        throw error;
+      }
       sendUnconfirmed = true;
       const sent = await module.send(driver, input.prompt, ctx);
       conversationRef = sent.conversationRef;

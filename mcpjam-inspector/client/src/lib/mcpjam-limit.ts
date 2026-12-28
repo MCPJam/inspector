@@ -9,31 +9,16 @@ import {
   STEP_LIMIT_REFUSAL_MESSAGE,
 } from "@/shared/turn-step-budget";
 import { describeAsSlug, describeError } from "@mcpjam/sdk/browser";
+import {
+  creditRecoveryOfRefusal,
+  parseCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import type { MCPJamLimitSurface } from "@/stores/mcpjam-limit-dialog-store";
 import { useNativeHarnessLimitDialogStore } from "@/stores/native-harness-limit-dialog-store";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
 import { BILLING_BACKEND_CODES } from "@/shared/billing-error-event";
-
-/**
- * The organization's admin-set spend budget is exhausted for the current
- * billing window — emitted by the backend's `/stream` precheck and mirrored
- * by `ORGANIZATION_SPEND_BUDGET_REACHED` on the eval-launch mutations.
- *
- * Excluded by the shared credit classifier: credit exhaustion is what
- * opens the top-up dialog, and buying credits does not clear a budget. The
- * only fix is an owner or admin raising the cap, so this code carves itself
- * OUT of the model-limit classification and gets its own banner copy.
- */
-export const SPEND_BUDGET_REACHED_CODE = "spend_budget_reached";
-
-/** True when this error is the org spend budget refusing, not the wallet. */
-export function isSpendBudgetReachedCode(code: string | undefined): boolean {
-  return (
-    code === SPEND_BUDGET_REACHED_CODE ||
-    code === "ORGANIZATION_SPEND_BUDGET_REACHED"
-  );
-}
 
 /**
  * The one sentence every surface shows for a budget refusal. Names the fix
@@ -47,6 +32,8 @@ export {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
   AUTO_TOPUP_DECLINED_TITLE,
+  isSpendBudgetReachedCode,
+  SPEND_BUDGET_REACHED_CODE,
 } from "@/shared/credit-exhaustion";
 export type MCPJamLimitKind = "total" | "concurrency";
 
@@ -73,6 +60,12 @@ type MCPJamLimitErrorInput = {
   swarmRunGroupId?: string;
   message?: string | null;
   details?: unknown;
+  /**
+   * The refusal's structured step when the caller already holds it apart from
+   * the message (a swarm attempt's terminal event or stored row), whose
+   * humanized sentence has dropped it.
+   */
+  recovery?: CreditRecovery;
   organizationId?: string;
   /** Sub-classification of a rate-limit error. `"concurrency"` is a transient
    * throttle whose UI lives inline (retry banner) — never opens the modal. */
@@ -352,6 +345,12 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
     return false;
   const period = findMCPJamLimitPeriod(args.message);
   const shortfall = findMCPJamCreditShortfall(args);
+  // A caller's recovery comes from a stored row or a stream event, unchecked;
+  // its link becomes the dialog's button, so it is parsed like an envelope's.
+  const recovery =
+    parseCreditRecovery(args.recovery) ??
+    creditRecoveryOfRefusal(args.details) ??
+    creditRecoveryOfRefusal(args.message);
   useMCPJamLimitDialogStore.getState().notifyLimitHit({
     ...(args.runId ? { runId: args.runId } : {}),
     ...(args.swarmRunGroupId ? { swarmRunGroupId: args.swarmRunGroupId } : {}),
@@ -360,6 +359,7 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
     ...(args.surface ? { surface: args.surface } : {}),
     ...(period ? { period } : {}),
     ...(shortfall ? { shortfall } : {}),
+    ...(recovery ? { recovery } : {}),
     ...(args.userInitiated
       ? { userInitiated: true }
       : { backendCode: refusalBackendCode(args) }),

@@ -37,10 +37,12 @@ describe("captureServerEvent (hosted mode)", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await shutdownAnalytics();
   });
 
   it("stamps deployment: hosted", () => {
+    vi.stubEnv("DOCKER_CONTAINER", "true");
     captureServerEvent(
       fakeContext({
         requestLogContext: {
@@ -49,6 +51,7 @@ describe("captureServerEvent (hosted mode)", () => {
       }),
       "send_message_server",
     );
+    expect(captureMock.mock.calls[0][0].properties.platform).toBe("web");
     expect(captureMock.mock.calls[0][0].properties.deployment).toBe("hosted");
   });
 });

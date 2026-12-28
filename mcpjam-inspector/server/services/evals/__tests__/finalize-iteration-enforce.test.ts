@@ -586,3 +586,13 @@ describe("the returned params carry the verdict the run must aggregate", () => {
     }
   });
 });
+
+test("missing receipts produce an error score even when the matcher saw no extras", () => {
+  const params = build({
+    passed: false,
+    evaluation: { ...evaluationFor(false), receiptError: "Incomplete evidence" },
+  });
+  expect(params.metadata).toMatchObject({
+    scores: expect.arrayContaining([expect.objectContaining({ status: "error" })]),
+  });
+});

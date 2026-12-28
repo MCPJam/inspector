@@ -43,6 +43,7 @@ import {
   canProvisionHarnessBoxes,
 } from "../../utils/harness/harness-box.js";
 import { takeEarly } from "../../utils/early-start.js";
+import { webmcpPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import {
   acquireOwnedPlaygroundHarnessBox,
   startPlaygroundBoxEarly,
@@ -687,6 +688,11 @@ export async function prepareManagedTools(args: {
       // the chat does not provision a paid desktop.
       ...(browserSessionScope ? { browserSessionScope } : {}),
       ...(pageToolsSnapshot ? { browserPageTools: pageToolsSnapshot } : {}),
+      // The client's WebMCP switch (`mcpProfile.webmcp`); `false` strips page
+      // tools and the `browser_webmcp_*` verbs.
+      ...(webmcpPolicyFromMcpProfile(hostRuntimeConfig?.mcpProfile)
+        ? {}
+        : { browserWebmcp: false }),
       // ONLY WHERE THE SET CAN ACTUALLY GROW. A harness takes its toolset as
       // a constructor argument and never re-reads it, so claiming it here
       // would build a refresher nothing consumes. Not gated on the snapshot:

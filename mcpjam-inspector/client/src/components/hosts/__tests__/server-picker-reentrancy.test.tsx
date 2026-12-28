@@ -73,7 +73,7 @@ vi.mock("@mcpjam/design-system/server-picker-panel", () => ({
   },
 }));
 
-import { createDeferred } from "@/test/utils";
+import { deferred as createDeferred } from "@mcpjam/testing/unit";
 import { ServerPicker } from "../server-picker";
 
 const GROUP = {

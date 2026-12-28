@@ -1,4 +1,5 @@
 import { useState, useEffect, useReducer, useRef } from "react";
+import { INVALID_SERVER_URL, normalizeServerUrl } from "@/lib/server-url";
 import isEqual from "fast-deep-equal";
 import {
   ServerFormData,
@@ -535,6 +536,12 @@ export function useServerForm(
     confidentialCimdCapability.status,
   );
 
+  const resolveUrl = () => {
+    const resolved = normalizeServerUrl(url);
+    if (resolved && resolved !== url) setUrl(resolved);
+    return resolved;
+  };
+
   // Validation functions
   const validateClientId = validateOAuthClientId;
   const validateClientSecret = validateOAuthClientSecret;
@@ -557,17 +564,14 @@ export function useServerForm(
         return "Enter your server’s URL.";
       }
 
-      let urlObj: URL;
-      try {
-        urlObj = new URL(url.trim());
-      } catch {
-        return "Enter a complete server URL, such as https://example.com/mcp.";
+      const resolved = resolveUrl();
+      if (!resolved) {
+        return INVALID_SERVER_URL;
       }
 
-      // Enforce HTTPS in hosted mode or when explicitly required
       if (
         (HOSTED_MODE || options?.requireHttps) &&
-        urlObj.protocol !== "https:"
+        new URL(resolved).protocol !== "https:"
       ) {
         return "HTTPS is required";
       }
@@ -885,7 +889,7 @@ export function useServerForm(
       name: name.trim(),
       type: "http",
       ...pluginIdEdit,
-      url: url.trim(),
+      url: normalizeServerUrl(url) ?? url.trim(),
       headers: explicitHeaders,
       ...(secretPatch ? { secretPatch } : {}),
       clientCapabilities,
@@ -1078,6 +1082,7 @@ export function useServerForm(
     setCommandInput,
     url,
     setUrl,
+    resolveUrl,
 
     // Auth states
     oauthScopesInput,

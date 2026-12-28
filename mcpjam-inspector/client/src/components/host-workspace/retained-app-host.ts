@@ -33,6 +33,7 @@ const NEGOTIATED_ENVIRONMENT = [
   "hostCapabilitiesOverride",
   "profileKey",
   "profileSandbox",
+  "profileAppTools",
   "profileHostInfo",
   "isPlaygroundActive",
 ] as const satisfies readonly (keyof WidgetHostEnvironmentInputs)[];

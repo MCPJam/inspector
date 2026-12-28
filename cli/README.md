@@ -310,3 +310,37 @@ See the full [CI documentation](https://docs.mcpjam.com/cli/ci) for all authenti
 ## Documentation
 
 Full docs at [docs.mcpjam.com/cli](https://docs.mcpjam.com/cli).
+
+### Choosing an event per conformance check
+
+Existing scripts keep one shared trigger for matching targets. For example, this command calls the tool once when both checks share a webhook subscription.
+
+```sh
+mcpjam events conformance --url https://example.com/mcp --public-url https://hooks.example.com \
+  --checks events-delivery-signature,events-delivery-content-type \
+  --target webhook=order.created --trigger-tool create_order
+```
+
+To run each check independently, save this JSON as `checks.json`.
+
+```json
+{
+  "events-delivery-signature": {
+    "eventName": "order.created",
+    "trigger": {"kind": "tool", "toolName": "create_order"}
+  },
+  "events-delivery-content-type": {
+    "eventName": "order.shipped",
+    "trigger": {"kind": "url", "url": "https://example.com/test/ship", "body": {}}
+  }
+}
+```
+
+```sh
+mcpjam events conformance --url https://example.com/mcp --public-url https://hooks.example.com \
+  --checks events-delivery-signature,events-delivery-content-type --check-inputs @checks.json
+```
+
+The second command calls one tool and sends one POST. Identical triggers also run twice and can create two orders. Forward the public URL to the CLI receiver. Use `"trigger": {"kind": "wait"}` to wait without sending a request. Set subscription `arguments` and `waitForEventMs` beside `eventName`, and `delayMs` inside a tool or URL trigger.
+
+In the SDK, keep the existing `targets` option for shared actions. To migrate, replace it with `checkInputs` using the same JSON object. Keep `checkIds` for the selection. Read each result in `result.byCheck[checkId]`. Missing or blank names need input, even when there is only one compatible event. An empty map disables automatic selection. Do not combine the map with legacy targets, event arguments or shared triggers.

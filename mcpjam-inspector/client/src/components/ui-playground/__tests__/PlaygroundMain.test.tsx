@@ -1,4 +1,5 @@
 import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
 import { useMrtrElicitationStore } from "@/stores/mrtr-elicitation-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -56,6 +57,9 @@ const mockChatHistoryAction = vi.hoisted(() => vi.fn());
 // exercise both sides of that gate. Defaults to signed out, which is what every
 // other test in this file has always run as.
 const mockConvexAuthState = vi.hoisted(() => ({ isAuthenticated: false }));
+const mockQueryCalls = vi.hoisted(
+  () => [] as Array<{ name: string; args: unknown }>,
+);
 // The real App draft hook, with a count of the holds a send has not released.
 const appDraftHolds = vi.hoisted(() => ({ active: 0 }));
 vi.mock(
@@ -316,6 +320,7 @@ vi.mock("convex/react", async () =>
   // calls useQuery. The test doesn't exercise auth flows, so a static
   // null is enough — the consumer treats it as "no host resolved yet".
   useQuery: (name: string, args: unknown) => {
+    mockQueryCalls.push({ name, args });
     if (args === "skip") return undefined;
     if (name === "hosts:getHost") {
       const hostId = (args as { hostId: string }).hostId;
@@ -962,6 +967,7 @@ describe("PlaygroundMain", () => {
     mockEnvironmentReadiness.enabled = false;
     localStorage.clear();
     mockConvexAuthState.isAuthenticated = false;
+    mockQueryCalls.length = 0;
     mockHostQueryState.result = null;
     mockHostQueryState.byId.clear();
     useComparePaneDisplayStore.setState({ byPane: {} });
@@ -5501,7 +5507,9 @@ describe("PlaygroundMain", () => {
         )
       ).toBeInTheDocument();
       expect(within(pending).getByTestId("trace-raw-view")).toBeInTheDocument();
-      expect(screen.getByText(/Sample raw request/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Sample JSON request sent to the model/i)
+      ).toBeInTheDocument();
     });
 
     it("shows a Runs-style timeline empty state before the first streamed snapshot and keeps the thread mounted", () => {
@@ -6626,6 +6634,20 @@ describe("PlaygroundMain", () => {
       expect(screen.getByTestId("error-box")).toHaveTextContent(
         "Something went wrong"
       );
+    });
+
+    it("does not offer Retry when the model only reasoned after a tool failed", () => {
+      mockUseChatSession.messages = [
+        { id: "1", role: "user", parts: [{ type: "text", text: "Check my badge" }] },
+        { id: "2", role: "assistant", parts: [{ type: "reasoning", text: "..." }] },
+      ];
+      mockUseChatSession.error = Object.assign(new Error("The tool call failed"), {
+        formatted: { code: "tool_failed_no_answer", isRetryable: false },
+      });
+      render(<PlaygroundMain {...defaultProps} />);
+      expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+      expect(screen.getByTestId("error-box")).toHaveTextContent("The tool call failed");
+      expect(screen.queryByTestId("error-box-retry")).toBeNull();
     });
 
     it("offers Retry for a pending turn its changed client can't continue and resends the last user message", async () => {
@@ -8041,6 +8063,29 @@ describe("PlaygroundMain tester rules", () => {
     },
   };
 
+  it("skips hosts:listHosts when tester is set and the tester has no active Convex project (PLB-674)", () => {
+    mockConvexAuthState.isAuthenticated = true;
+    mockSharedAppState.projects = {};
+    mockQueryCalls.length = 0;
+
+    try {
+      render(
+        <PlaygroundMain
+          {...study}
+          activeProjectId="pn8casvnyybhaehahbfx6dd04h8m6xj2"
+        />,
+      );
+
+      const listHostsCalls = mockQueryCalls.filter(
+        (call) => call.name === "hosts:listHosts",
+      );
+      expect(listHostsCalls.length).toBeGreaterThan(0);
+      expect(listHostsCalls.every((call) => call.args === "skip")).toBe(true);
+    } finally {
+      mockConvexAuthState.isAuthenticated = false;
+    }
+  });
+
   it("locks the study into the shared chat session and quiets the composer", () => {
     render(<PlaygroundMain {...study} />);
 
@@ -8318,6 +8363,62 @@ describe("PlaygroundMain tester rules", () => {
       mockUseChatSession.messages = originalMessages;
     }
   });
+
+  it.each([
+    { visitor: false, studyPolicy: undefined, enabled: true },
+    { visitor: false, studyPolicy: true, enabled: true },
+    { visitor: true, studyPolicy: false, enabled: false },
+  ])(
+    "uses the study WebMCP policy $studyPolicy with visitor setting $visitor",
+    ({ visitor, studyPolicy, enabled }) => {
+      const { pageToolsLive } = useWebmcpInspectorStore.getState();
+      const hostId = "hlk3m9x2q7v5b8n1t4r6s0dc";
+      mockConvexAuthState.isAuthenticated = true;
+      localStorage.setItem(
+        "mcp-previewed-host-id",
+        JSON.stringify({ "project-1": hostId }),
+      );
+      mockHostQueryState.result = {
+        hostId,
+        name: "Saved host",
+        config: {
+          id: "cfg_saved",
+          mcpProfile: { profileVersion: 1, webmcp: visitor },
+        },
+      };
+      useWebmcpInspectorStore.setState({ pageToolsLive: () => true });
+      try {
+        const view = render(
+          <PlaygroundMain
+            {...study}
+            activeProjectId="project-1"
+            tester={{
+              ...study.tester,
+              executionConfig: {
+                ...study.tester.executionConfig,
+                webmcp: studyPolicy,
+              },
+            }}
+          />,
+        );
+        expect(capturedChatSessionOptions.usePageTools).toBe(enabled);
+        view.rerender(
+          <PlaygroundMain
+            {...study}
+            tester={undefined}
+            activeProjectId="project-1"
+          />,
+        );
+        expect(capturedChatSessionOptions.usePageTools).toBe(visitor);
+        view.unmount();
+      } finally {
+        useWebmcpInspectorStore.setState({ pageToolsLive });
+        mockConvexAuthState.isAuthenticated = false;
+        mockHostQueryState.result = null;
+        localStorage.removeItem("mcp-previewed-host-id");
+      }
+    },
+  );
 
   it("keeps the study's prompt and image policy off the visitor's saved host", () => {
     const hostId = "hlk3m9x2q7v5b8n1t4r6s0dc";

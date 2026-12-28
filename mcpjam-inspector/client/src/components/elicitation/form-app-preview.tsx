@@ -1,3 +1,4 @@
+import { JsonEditor } from "@/components/ui/json-editor";
 import { PluginFormFileServices } from "./form-files";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -347,9 +348,9 @@ function Controller(props: Props) {
                   aria-label="App tool approval"
                 >
                   <p>Allow {approval.value.name}?</p>
-                  <pre className="max-h-36 overflow-auto text-xs whitespace-pre-wrap">
-                    {JSON.stringify(approval.value.params, null, 2)}
-                  </pre>
+                  <div className="max-h-36 overflow-auto text-xs">
+                    <JsonEditor viewOnly value={approval.value.params} height="auto" showLineNumbers={false} />
+                  </div>
                   <div className="flex gap-2">
                     <Button
                       variant="outline"

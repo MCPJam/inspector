@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { rebuildSentryEvent } from "@mcpjam/sdk/internal/telemetry";
 import { stepFailureFindingKey } from "@mcpjam/sdk/browser";
 import {
   BROWSER_IGNORE_ERRORS,
@@ -629,6 +630,14 @@ describe("build surfaces", () => {
     expect(isSentryBuildSurface("npm")).toBe(true);
     expect(isSentryBuildSurface("desktop")).toBe(false);
     expect(isSentryBuildSurface("")).toBe(false);
+  });
+
+  it("distinguishes the Docker Hub build from a local checkout", () => {
+    expect(resolveClientBuildSurface("docker")).toBe("docker");
+    expect(isSentryBuildSurface("docker")).toBe(true);
+    for (const dist of SENTRY_BUILD_SURFACES) {
+      expect(rebuildSentryEvent({ dist: "untrusted" }, { dist }).dist).toBe(dist);
+    }
   });
 
   it("accepts every surface that builds dist/client", () => {

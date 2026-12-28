@@ -251,7 +251,7 @@ function makeFakes(over?: {
 
   const deps: BrowserSessionDeps = {
     reserveDesktop: vi.fn(async () => ({ computerId: COMPUTER })),
-    resolveSandboxId: vi.fn(async () => "sandbox-1"),
+    resolveSandboxId: vi.fn(async () => ({ sandboxId: "sandbox-1", pool: "e2b" })),
     connect,
     boot,
     createClient: vi.fn(() => ({
