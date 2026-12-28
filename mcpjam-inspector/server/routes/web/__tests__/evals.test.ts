@@ -13,6 +13,8 @@ import { guestRateLimitMiddleware } from "../../../middleware/guest-rate-limit.j
 import { previewCatalogHash } from "../../v1/climb-target.js";
 import type { BenchmarkLaunch } from "../../../services/evals/benchmark-launch.js";
 import { createConvexClient } from "../../../services/evals/route-helpers.js";
+import { evalPluginForms } from "../../../services/evals/eval-plugin-forms.js";
+vi.mock("../../../services/evals/eval-plugin-forms.js", { spy: true });
 import evalsRoutes, { startHostedEval } from "../evals.js";
 import { mapRuntimeError, webError } from "../errors.js";
 import {
@@ -1303,6 +1305,9 @@ describe("web routes — evals", () => {
           token,
         );
         expect(response.status).toBe(200);
+        if (handlerMock === streamEvalTestCaseWithManagerMock) {
+          expect(vi.mocked(evalPluginForms).mock.calls.at(-1)?.[0]).toBe("delegated-jwt");
+        }
         expect(handlerMock.mock.calls[0]?.[1]).toEqual(
           expect.objectContaining({ convexAuthToken: "delegated-jwt" }),
         );

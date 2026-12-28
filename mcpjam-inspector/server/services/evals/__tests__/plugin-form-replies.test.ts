@@ -26,6 +26,7 @@ import {
 } from "@openai/mcp-extensions/server";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { InputAnswer } from "@mcpjam/sdk/contract";
+import { connectLocalServers } from "../local-run-manager.js";
 import { answeredPluginForms } from "../../plugin-host/form-setup.js";
 import {
   createInputAnswerResolver,
@@ -164,7 +165,7 @@ async function serve(wire: Wire) {
 }
 
 /** The eval connection, set up as `createAuthorizedManager` sets it up. */
-async function connect(url: string, wire: Wire, answers: InputAnswer[]) {
+async function connect(url: string, wire: Wire, answers: InputAnswer[], local = false) {
   const resolver = createInputAnswerResolver({ answers });
   resolver.useServerNames({ server: "Bits & Bolts" });
   const forms = answeredPluginForms({
@@ -183,6 +184,14 @@ async function connect(url: string, wire: Wire, answers: InputAnswer[]) {
   );
   closers.push(() => manager.disconnectAllServers());
   manager.setElicitationCallback(resolver.elicitationCallback);
+  if (local) {
+    const app = new MCPClientManager();
+    const config = { url, supportedProtocolVersions: [wire], timeout: 10_000 };
+    vi.spyOn(app, "getServerConfig").mockReturnValue(config);
+    await connectLocalServers(app, manager, ["server"], resolver, forms);
+    expect(config).not.toHaveProperty("capabilities");
+    return { manager, resolver };
+  }
   manager.setMrtrInputCollector(
     "server",
     resolver.collectorFor("server", forms),
@@ -227,7 +236,7 @@ const sent = (result: { value?: unknown }) =>
 describe.each(["2026-07-28", "2025-11-25"] as const)(
   "OpenAI forms answered from saved replies, %s",
   (wire) => {
-    it("sends the part the reply chose, and the tool result names it", async () => {
+    it.each([true, false])("sends the chosen part (local attachment %s)", async (local) => {
       const served = await serve(wire);
       const connection = await connect(served.url, wire, [
         {
@@ -236,7 +245,7 @@ describe.each(["2026-07-28", "2025-11-25"] as const)(
           action: "accept",
           content: { part: "cad://parts/washer-m6" },
         },
-      ]);
+      ], local);
       const result = await call(connection, "cad.pickFile");
       expect(sent(result)).toEqual({
         action: "accept",

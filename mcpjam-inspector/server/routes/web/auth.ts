@@ -1493,6 +1493,8 @@ export function toHttpConfig(
 }
 
 export interface AuthorizedManagerResult {
+  /** Shared by project servers and local servers attached to the same run. */
+  pluginForms?: ReturnType<typeof answeredPluginForms>;
   serverNamesById?: Record<string, string>;
   connectionsByServerId?: ConnectionsByServerId;
   manager: MCPClientManager;
@@ -1858,7 +1860,10 @@ export async function createAuthorizedManager(
      */
     inputAnswers?: InputAnswerResolver;
     /** With `inputAnswers`: answer OpenAI forms too, as this host's Forms setting allows. */
-    pluginForms?: { host: Parameters<typeof answeredPluginForms>[0]["host"] };
+    pluginForms?: {
+      host: Parameters<typeof answeredPluginForms>[0]["host"];
+      localServerNames?: readonly string[];
+    };
     /**
      * The turn's execution scope, forwarded to the computer reservation that
      * hosts a plugin's stdio component (`resolvePluginStdioHttpTarget`). Only
@@ -3298,7 +3303,10 @@ export async function createAuthorizedManager(
       : { progressHandler: (event) => void reportToolProgress(event) }),
     retryPolicy: INSPECTOR_MCP_RETRY_POLICY,
     extensionRequestHandlers: pluginForms
-      ? { ...pluginForms.extensionRequestHandlers(connectionEntries.map(([id]) => id)), ...options?.extensionRequestHandlers }
+      ? { ...pluginForms.extensionRequestHandlers([
+          ...connectionEntries.map(([id]) => id),
+          ...(options?.pluginForms?.localServerNames ?? []),
+        ]), ...options?.extensionRequestHandlers }
       : options?.extensionRequestHandlers,
     // THE FIX FOR MJ-001. Every server in this batch carries a URL a caller
     // stored, and without this the transport dialled `globalThis.fetch`:
@@ -3430,6 +3438,7 @@ export async function createAuthorizedManager(
     setManagerTaskOwnerScope(manager, Object.keys(observedConfigs), ownerScope);
   return {
     manager,
+    ...(pluginForms ? { pluginForms } : {}),
     ...(options?.lazyConnect
       ? { authorizedServerConfigs: observedConfigs, authorizedServerIdentities, authorizedAccountKinds }
       : {}),

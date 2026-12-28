@@ -43,6 +43,8 @@ import {
 import { hostManagerArgs } from "../events/host-connection.js";
 import { resolveXaaIssuer } from "../xaa-mint.js";
 import { loadSuiteHostConfig } from "./compat-runtime.js";
+import { ownedMrtrFormCapabilities } from "../plugin-host/owned-mrtr.js";
+import type { AnsweredPluginForms } from "../plugin-host/form-setup.js";
 import { evalPluginForms } from "./eval-plugin-forms.js";
 import {
   buildEvalRunManager,
@@ -258,19 +260,32 @@ function appConnections(
 }
 
 /** Servers only this app has, connected again on the run's own manager. */
-async function connectLocalServers(
+export async function connectLocalServers(
   app: MCPClientManager,
   run: MCPClientManager,
   names: readonly string[],
   answers?: InputAnswerResolver,
+  forms?: AnsweredPluginForms,
 ) {
   await Promise.all(
     names.map(async (name) => {
       // A name this app lacks fails where the run resolves its servers.
       const config = app.getServerConfig(name);
       if (!config) return;
-      if (answers) run.setMrtrInputCollector(name, answers.collectorFor(name));
-      await run.connectToServer(name, config).catch((error: unknown) => {
+      if (answers) {
+        run.setMrtrInputCollector(name, answers.collectorFor(name, forms), forms?.mrtrOptions(name));
+      }
+      // Preserve exact and merge-style declarations without changing the app's connection.
+      const runConfig = forms && answers ? {
+        ...config,
+        ...(config.clientCapabilities
+          ? { clientCapabilities: ownedMrtrFormCapabilities(config.clientCapabilities) }
+          : { capabilities: ownedMrtrFormCapabilities(config.capabilities ?? {}) }),
+        ...(config.modernClientCapabilities
+          ? { modernClientCapabilities: ownedMrtrFormCapabilities(config.modernClientCapabilities) }
+          : {}),
+      } : config;
+      await run.connectToServer(name, runConfig).catch((error: unknown) => {
         // Reported where the run lists its tools, like any server that's down.
         logger.debug(
           "[local evals] connecting a server on this computer failed",
@@ -383,7 +398,10 @@ export async function openLocalEvalRun(
       pluginComputerRuntime: false,
       ...(connectionIdSets ? { connectionIdSets } : {}),
       // Loaded before connect: the capability to be asked is declared there.
-      ...(answers ? { inputAnswers: answers, pluginForms } : {}),
+      ...(answers ? {
+        inputAnswers: answers,
+        pluginForms: pluginForms && { ...pluginForms, localServerNames: servers.localNames },
+      } : {}),
       serverNames: servers.serverNames,
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       ...(host ? { xaaPolicy: xaaPolicyFromMcpProfile(host.mcpProfile) } : {}),
@@ -391,9 +409,9 @@ export async function openLocalEvalRun(
     },
   );
   const open = async (sets?: ConnectionIdSets, answers = inputAnswers): Promise<MCPClientManager> => {
-    const { manager } = await openHosted(sets, answers);
+    const { manager, pluginForms: forms } = await openHosted(sets, answers);
     try {
-      await connectLocalServers(c.mcpClientManager, manager, servers.localNames, answers);
+      await connectLocalServers(c.mcpClientManager, manager, servers.localNames, answers, forms);
       registerInputAnswerConnection(manager, (replies) => open(sets, replies));
     } catch (error) {
       await manager.disconnectAllServers();
