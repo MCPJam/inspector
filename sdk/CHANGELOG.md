@@ -1,5 +1,11 @@
 # `@mcpjam/sdk` changelog
 
+## 12.12.1
+
+### Patch Changes
+
+- [#9805](https://github.com/MCPJam/inspector/pull/9805) [`c2fddd9`](https://github.com/MCPJam/inspector/commit/c2fddd9772b4fb1841d205c9d1c70cc3853649fe) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Let Inspector's Node server label generic fatal errors with an approved event name when no application frames survive filtering. The default SDK reporting policy stays unchanged.
+
 ## 12.12.0
 
 ### Minor Changes
