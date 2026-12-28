@@ -631,7 +631,8 @@ evals.post("/stream-test-case", async (c) => {
       // A host attachment does not authorize durable Computer placement for an eval.
       pluginComputerRuntime: false,
       ...(accounts.connectionIdSets ? { connectionIdSets: accounts.connectionIdSets } : {}),
-      inputAnswers: caseInputAnswers, pluginForms: await evalPluginForms(convexAuthToken, caseHostConfig),
+      inputAnswers: caseInputAnswers,
+      pluginForms: await evalPluginForms(convexAuthToken, caseHostConfig, body.hostConfigOverride),
       accessScope: body.accessScope as "project_member" | "chat_v2" | undefined,
       scenarioId: evalScenarioId,
       accessVersion: body.accessVersion as number | undefined,

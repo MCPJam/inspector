@@ -308,6 +308,7 @@ export async function openLocalEvalRun(
     suiteId?: string;
     /** A quick run names only its case. */
     testCaseId?: string;
+    hostConfigOverride?: Record<string, unknown>;
     /** A quick run's unsaved edits to its case. */
     testCaseOverrides?: unknown;
     caseIds?: string[];
@@ -381,7 +382,11 @@ export async function openLocalEvalRun(
         options: {},
       };
   const inputAnswers = await inputAnswerResolverFor(convex, target);
-  const pluginForms = await evalPluginForms(target.convexAuthToken, host);
+  const pluginForms = await evalPluginForms(
+    target.convexAuthToken,
+    host,
+    target.environmentId ? undefined : target.hostConfigOverride,
+  );
   const openHosted = (
     connectionIdSets: ConnectionIdSets | undefined,
     answers: InputAnswerResolver | undefined,

@@ -6,6 +6,7 @@ vi.mock("../../../utils/shared-client-rollout.js", () => ({
   sharedInterfaceAppsEnabled: async () => flags.apps,
 }));
 
+import { resolvePluginExtensions } from "@mcpjam/sdk/host-config/internal";
 import { evalPluginForms } from "../eval-plugin-forms.js";
 
 beforeEach(() => {
@@ -17,6 +18,19 @@ it("takes OpenAI forms on a client without a harness, with both rollouts on", as
   const host = { hostStyle: "chatgpt" };
   expect(await evalPluginForms("bearer", host)).toEqual({ host });
   expect(await evalPluginForms("bearer", undefined)).toEqual({ host: null });
+});
+
+it.each([true, false])("uses the quick run's Forms setting (%s) without changing the saved client", async (forms) => {
+  const profile = (enabled: boolean) => ({
+    apps: { pluginExtensions: { enabled: true, capabilities: { forms: enabled } } },
+  });
+  const base = { hostStyle: "chatgpt", mcpProfile: profile(!forms) };
+  const override = { mcpProfile: profile(forms) };
+  const setup = await evalPluginForms("bearer", base, override);
+  expect(setup?.host).toEqual({ ...base, ...override });
+  expect(resolvePluginExtensions(setup?.host).capabilities.forms).toBe(forms);
+  expect(resolvePluginExtensions(base).capabilities.forms).toBe(!forms);
+  expect(await evalPluginForms("bearer", { ...base, harness: "claude-code" }, override)).toBeUndefined();
 });
 
 it("leaves a harness client alone: its own proxy answers its questions", async () => {

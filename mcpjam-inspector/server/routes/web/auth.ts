@@ -4012,7 +4012,14 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
       // is advertised before the constructor's connects run.
       extensionRequestHandlers: options?.extensionRequestHandlers,
       ...(inputAnswers
-        ? { inputAnswers, pluginForms: await evalPluginForms(bearerToken, runHostConfig) }
+        ? {
+            inputAnswers,
+            pluginForms: await evalPluginForms(
+              bearerToken,
+              runHostConfig,
+              raw.hostConfigOverride as Record<string, unknown> | undefined,
+            ),
+          }
         : {}),
       ...(options?.mrtrInputCollectorForServer
         ? { mrtrInputCollectorForServer: options.mrtrInputCollectorForServer }

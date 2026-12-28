@@ -1154,6 +1154,7 @@ describe("web routes — evals", () => {
         model: "openai/gpt-5-mini",
         provider: "openai",
         compareRunId: "cmp_stream",
+        hostConfigOverride: { hostStyle: "chatgpt" },
         // Pins and knobs on the ONE eval route that builds its own manager
         // rather than going through the wrappers that extract them. Its
         // schema has always accepted these; until the extraction below it
@@ -1172,6 +1173,7 @@ describe("web routes — evals", () => {
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     await expect(response.text()).resolves.toContain('"type":"trace_snapshot"');
     expect(streamEvalTestCaseWithManagerMock).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(evalPluginForms).mock.calls.at(-1)?.[2]).toEqual({ hostStyle: "chatgpt" });
     expect(streamEvalTestCaseWithManagerMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
         projectId: "project-1",
