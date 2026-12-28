@@ -23,6 +23,7 @@
  * so a new setting cannot render as a change nobody can describe.
  */
 
+import { resolveExtrasCap } from "@/shared/eval-matching";
 import type { EvalMatchOptions } from "@/shared/eval-matching";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
 import type { Predicate } from "@mcpjam/sdk/predicates";
@@ -812,8 +813,16 @@ function describeMatchOptions(value: EvalMatchOptions | undefined): string {
     parts.push(
       ARGS_LABEL.get(value.argumentMatching) ?? value.argumentMatching,
     );
-  if (value.maxExtraToolCalls !== undefined)
-    parts.push(`at most ${value.maxExtraToolCalls} extra calls`);
+  // Older suites carry the on/off setting instead of a number.
+  if (
+    value.maxExtraToolCalls !== undefined ||
+    value.allowExtraToolCalls !== undefined
+  ) {
+    const cap = resolveExtrasCap(value);
+    parts.push(
+      cap === null ? "unlimited extra calls" : `at most ${cap} extra calls`,
+    );
+  }
   return parts.length > 0 ? parts.join(", ") : "Inherited";
 }
 
