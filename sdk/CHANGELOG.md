@@ -1,5 +1,19 @@
 # `@mcpjam/sdk` changelog
 
+## 12.12.0
+
+### Minor Changes
+
+- [#9560](https://github.com/MCPJam/inspector/pull/9560) [`7e9e694`](https://github.com/MCPJam/inspector/commit/7e9e69433a0261fd994a87b9cdc9ff9ca232504b) Thanks [@chelojimenez](https://github.com/chelojimenez)! - The app's eval engine (`@mcpjam/inspector/eval-engine`) can run a client's real agent (Claude Code, OpenCode, and Codex on Macs with Apple silicon) on the machine that runs it, with no Inspector server and nothing written to MCPJam's backend. The caller names the member the Playground setup authorized and sends the agent's model calls on its own project lease; session state stays in the process. `checkLocalHarness` says, before a run starts, whether the agent can run here and why not. The engine contract gains `localHarness` and its types.
+
+### Patch Changes
+
+- [#9791](https://github.com/MCPJam/inspector/pull/9791) [`ea6e6d6`](https://github.com/MCPJam/inspector/commit/ea6e6d6caf56f6cb53b90a4626ee64496fa7f3ac) Thanks [@chelojimenez](https://github.com/chelojimenez)! - `mcpjam test` and `--host` now connect with the client's saved cancellation and tool-list-change settings. A client that never opens the notification channel, ignores `tools/list_changed`, or doesn't cancel tool calls in one protocol era now behaves that way on the run, as it does in the app.
+
+- [#9794](https://github.com/MCPJam/inspector/pull/9794) [`8ff23ff`](https://github.com/MCPJam/inspector/commit/8ff23ff5526d0167d77e1246e0ff467292001f5c) Thanks [@devin-ai-integration](https://github.com/apps/devin-ai-integration)! - Fit large text results from successful widget tool calls into the judge's context window and report each shortened result.
+
+- [#9789](https://github.com/MCPJam/inspector/pull/9789) [`78fa7b9`](https://github.com/MCPJam/inspector/commit/78fa7b9753f2d6c6f58c334ca831051ee6c9af2e) Thanks [@prathmeshpatel](https://github.com/prathmeshpatel)! - Keep approved query names and error categories in diagnostic reports. Record connection, chat and manual tool outcomes on installed copies without sending prompts, tool inputs or server addresses in these events. Feedback submitted from the app now includes its platform and version.
+
 ## 12.11.0
 
 ### Minor Changes
