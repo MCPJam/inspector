@@ -4,10 +4,12 @@ import { LegacyEvalRedirect } from "./components/routing/legacy-eval-redirect";
 import { LegacyEvalCaseRedirect } from "./components/routing/legacy-eval-case-redirect";
 import { ByokCreditsPage } from "./components/billing/ByokCreditsPage";
 import { CreditUsagePage } from "./components/billing/CreditUsagePage";
+import { UpgradePage } from "./components/billing/upgrade/UpgradePage";
 import { createBrowserRouter, redirect } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { RouteErrorScreen } from "./components/RouteErrorScreen";
 import { CaniuseComparePage } from "./components/hosts/comparison/CaniuseComparePage";
+import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import App, {
   ApiKeysSettingsRoute,
   BenchResultsRoute,
@@ -55,6 +57,8 @@ import App, {
   WebmcpInspectorRoute,
   XAAFlowRoute,
 } from "./App";
+import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { LoginInitiationRoute } from "./components/auth/login-initiation-route";
 import { ReadinessRoute } from "./components/readiness/ReadinessPage";
 import LoadingScreen from "./components/LoadingScreen";
@@ -64,6 +68,8 @@ import { LegacyProjectRouteNormalizer } from "./components/routing/legacy-projec
 import { NotFoundRoute } from "./components/routing/not-found-route";
 import { WebAccountReconnectPage } from "./components/web-clients/WebAccountReconnectPage";
 import { getAppRouter, setAppRouter } from "./router-ref";
+import { ClientPageServicesProvider } from "./components/client-workspace/client-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "./lib/inspector-page-services";
 import {
   buildHostsPath,
   routePaths,
@@ -131,11 +137,19 @@ export function redirectSuiteEditToSettings({ request }: { request: Request }) {
   return redirect(url.pathname.replace(/\/edit\/?$/, target) + url.search);
 }
 
+function RootRoute() {
+  return isCaniuseLandingHost(window.location.hostname) ? (
+    <CaniuseComparePage />
+  ) : (
+    <HomeRoute />
+  );
+}
+
 const ROUTE_ELEMENTS: Record<
   string,
   { element?: React.ReactElement; loader?: (args: any) => unknown }
 > = {
-  "/": { element: <HomeRoute /> },
+  "/": { element: <RootRoute /> },
   home: { element: <HomeRoute /> },
   servers: { element: <ServersRoute /> },
   // Same element as `servers`: the route param selects, and re-mounting a
@@ -167,6 +181,7 @@ const ROUTE_ELEMENTS: Record<
   // get one 0-100 number on a private shareable link. Chrome-less like the
   // caniuse surface above, and reachable by guests with no sign-in.
   "embed/score": { element: <ScoreRunnerRoute /> },
+  upgrade: { element: <UpgradePage /> },
   // The benchmark flow on the same chrome-less surface: classify, price,
   // consent, run on our infrastructure, read the scorecard. Same element for
   // both paths — the run id is a route param, and it is what makes refresh
@@ -241,6 +256,14 @@ const ROUTE_ELEMENTS: Record<
   // enforces the `unified-sessions-enabled` flag itself (redirects when off),
   // so registration here does not expose the dark feature.
   sessions: { element: <SessionsRoute /> },
+  // `/climbs` — climbs list and `/climbs/:climbId` page. The route component
+  // enforces `climbs-enabled` itself (redirects when off).
+  climbs: { element: <ClimbsRoute /> },
+  "climbs/:climbId": { element: <ClimbsRoute /> },
+  // `/reports` — evaluation reports list and `/reports/:reportId` page. The
+  // route component enforces `evaluation-reports` itself (redirects when off).
+  reports: { element: <ReportsRoute /> },
+  "reports/:reportId": { element: <ReportsRoute /> },
   playground: { element: <PlaygroundRoute /> },
   triggers: { element: <EventTriggersRoute /> },
   support: { loader: () => redirect("/settings/support") },
@@ -335,6 +358,8 @@ const ROUTE_ELEMENTS: Record<
   "evals/runs/suite/:suiteId/edit": { loader: redirectSuiteEditToSettings },
   // Public Evaluate routes. Legacy links above redirect here.
   evaluate: { element: <EvaluateRoute /> },
+  "evaluate/preview": { element: <EvaluateRoute /> },
+  "evaluate/preview/personas": { element: <EvaluateRoute /> },
   "evaluate/create": { element: <EvaluateRoute /> },
   "evaluate/eval-server/:serverId": { element: <EvaluateRoute /> },
   "evaluate/suite/:suiteId": { element: <EvaluateRoute /> },
@@ -502,6 +527,10 @@ function buildRouteChildren() {
   //    wrong project's screen can never flash.
   const legacyChildren = projectRoutes.map((route) => {
     const rendered = elementFor(route);
+    // caniuse.dev's root is the public Compare page; it has no project.
+    if (route.path === "/" && isCaniuseLandingHost(window.location.hostname)) {
+      return routeChildFor(route, rendered);
+    }
     if (rendered.loader) {
       // A redirect renders nothing of its own, so there is nothing to hold
       // back: let it rewrite the path, and the normalizer for the target
@@ -592,5 +621,9 @@ export function createAppRouter(): AppRouter {
 
 export function AppRouterProvider() {
   const router = createAppRouter();
-  return <RouterProvider router={router} />;
+  return (
+    <ClientPageServicesProvider value={INSPECTOR_PAGE_SERVICES}>
+      <RouterProvider router={router} />
+    </ClientPageServicesProvider>
+  );
 }

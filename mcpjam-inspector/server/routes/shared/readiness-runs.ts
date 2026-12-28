@@ -36,6 +36,7 @@ import {
 import { rehearseReviewerSignInLive } from "../../services/readiness/reviewer-sign-in-live.js";
 import type { ReadinessReviewerAccount } from "../../services/readiness/reviewer-path.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
+import { assertCheckable } from "../../utils/shared-sign-in-proxy.js";
 import type { ServerAnalyticsActor } from "../../utils/analytics.js";
 
 /** The words the public vocabulary uses. Never `anthropic`/`chatgpt`/`meta`. */
@@ -72,10 +73,13 @@ export interface AuthorizedReadinessServer {
   // arrive here as a falsy value that must not become the string "null" in an
   // Authorization header.
   oauthAccessToken?: string | null;
+  oauthDelivery?: string;
 }
 
 export interface StartHostedReadinessRunInput {
   convex: ConvexHttpClient;
+  /** Allocated by the same transaction that created or resumed the reviewer attempt. */
+  runLease?: HostedReadinessLease;
   projectId: string;
   serverId: string;
   publisher: ReadinessPublisher;
@@ -133,6 +137,12 @@ export interface StartHostedReadinessRunInput {
   translateError: (error: unknown) => Error;
 }
 
+export interface HostedReadinessLease {
+  runId: string;
+  jobId: string;
+  reused: boolean;
+}
+
 export type HostedReadinessRunStatus =
   | "pending"
   | "running"
@@ -159,6 +169,23 @@ export interface HostedReadinessReceipt {
   includeLlmObservations: boolean;
 }
 
+export function hostedReadinessTarget(authorized: AuthorizedReadinessServer) {
+  assertCheckable(authorized);
+  const config = authorized.serverConfig;
+  if (config.transportType !== "http" || !config.url) {
+    // Readiness grades what a HOST would see, and every host in question
+    // reaches a server over HTTP. A stdio server is not a connector these
+    // directories can list, so this is a wrong-shape refusal rather than a gap
+    // in the run's coverage.
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Directory readiness grades HTTP connectors; this server uses a different transport.",
+    );
+  }
+  return { serverUrl: config.url, useOAuth: config.useOAuth === true };
+}
+
 /**
  * Create the leased row and detach the execution.
  *
@@ -177,23 +204,11 @@ export interface HostedReadinessReceipt {
 export async function startHostedReadinessRun(
   input: StartHostedReadinessRunInput,
 ): Promise<HostedReadinessReceipt> {
-  const config = input.authorized.serverConfig;
-  if (config.transportType !== "http" || !config.url) {
-    // Readiness grades what a HOST would see, and every host in question
-    // reaches a server over HTTP. A stdio server is not a connector these
-    // directories can list, so this is a wrong-shape refusal rather than a gap
-    // in the run's coverage.
-    throw new WebRouteError(
-      400,
-      ErrorCode.VALIDATION_ERROR,
-      "Directory readiness grades HTTP connectors; this server uses a different transport.",
-    );
-  }
-  const target = config.url;
+  const { serverUrl: target, useOAuth } = hostedReadinessTarget(input.authorized);
 
-  let created: { runId: string; jobId: string; reused: boolean };
+  let created: HostedReadinessLease;
   try {
-    created = await input.convex.mutation(
+    created = input.runLease ?? (await input.convex.mutation(
       "claudeReadinessRuns:requestReadinessRun" as any,
       {
         projectId: input.projectId,
@@ -207,7 +222,7 @@ export async function startHostedReadinessRun(
           ? { idempotencyKey: input.idempotencyKey }
           : {}),
         includeLlmObservations: input.includeLlmObservations,
-        authMode: config.useOAuth ? "provided-token" : "headless",
+        authMode: useOAuth ? "provided-token" : "headless",
         // ONLY WHEN PROVIDED. The mutation validates its args strictly, so a
         // start that asked for neither sends exactly the args it always has,
         // and a version-skewed deployment never sees a key it cannot accept.
@@ -226,7 +241,7 @@ export async function startHostedReadinessRun(
           ? { testPlanRevision: input.testPlanRevision }
           : {}),
       },
-    );
+    ));
   } catch (error) {
     throw input.translateError(error);
   }
@@ -297,6 +312,8 @@ export async function startHostedReadinessRun(
 export function readinessMcpHeaders(
   authorized: AuthorizedReadinessServer,
 ): Record<string, string> {
+  // A resumed run gets here without a `hostedReadinessTarget`.
+  assertCheckable(authorized);
   return {
     ...(authorized.serverConfig.headers ?? {}),
     ...(authorized.oauthAccessToken

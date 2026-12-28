@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { Sandbox } from "e2b";
+import { buildLegacyLogRow } from "../../../../shared/strict-log";
 import { startNetworkMonitor, stopNetworkMonitor } from "../network-monitor";
 import { logger } from "../../../utils/logger";
 vi.mock("../network-monitor", () => ({
@@ -51,6 +52,18 @@ describe("provisionCheckSandbox", () => {
     });
     expect(await provisionCheckSandbox(ARGS)).toBe(sandbox);
     expect(started).toBe(true);
+    const created = vi.mocked(logger.info).mock.calls.find(
+      ([message]) => message === "[github-checks] sandbox provisioned",
+    );
+    assert.isDefined(created);
+    const [message, context] = created;
+    expect(
+      buildLegacyLogRow(message, { ...context, level: "info", environment: "prod" }),
+    ).toMatchObject({
+      message: "[github-checks] sandbox provisioned",
+      outcome: "success",
+    });
+
     expect(Sandbox.create).toHaveBeenCalledWith(
       "template-test",
       expect.objectContaining({
@@ -97,6 +110,25 @@ describe("provisionCheckSandbox", () => {
     expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain(
       "SECRET",
     );
+  });
+
+  it("emits a distinct clean log only when the E2B create call rejects", async () => {
+    stubProvisionEnv();
+    const marker = "[github-checks] E2B sandbox create rejected";
+    vi.stubEnv("E2B_EGRESS_DENY_CIDRS", "invalid-test-config");
+    await expect(provisionCheckSandbox(ARGS)).rejects.toMatchObject({ outcome: "infra_error" });
+    expect(Sandbox.create).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalledWith(marker);
+
+    vi.stubEnv("E2B_EGRESS_DENY_CIDRS", undefined);
+    vi.mocked(Sandbox.create).mockRejectedValueOnce(new Error("private-provider-detail"));
+    await expect(provisionCheckSandbox(ARGS)).rejects.toMatchObject({ outcome: "infra_error" });
+    const matching = vi.mocked(logger.warn).mock.calls.filter(([message]) => message === marker);
+    expect(matching).toEqual([[marker]]);
+    const row = buildLegacyLogRow(matching[0][0], { level: "warn", environment: "prod" });
+    expect(row.message).toBe(marker);
+    expect(row.event).toMatch(/^log\.[0-9a-f]{16}$/);
+    expect(JSON.stringify(row)).not.toContain("private-provider-detail");
   });
 
   it("continues with the provisioned policy if monitoring fails", async () => {

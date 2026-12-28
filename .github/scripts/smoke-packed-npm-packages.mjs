@@ -305,7 +305,8 @@ async function assertPackedServerBytes(installDir) {
 }
 
 async function smokeInspectorStartup(installDir) {
-  const port = String(62000 + Math.floor(Math.random() * 1000));
+  const { freePort } = await import(path.join(rootDir, ".github", "scripts", "ask-mcpjam-smoke.mjs"));
+  const port = await freePort();
   const inspectorBin = path.join(
     installDir,
     "node_modules",

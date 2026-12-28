@@ -4,11 +4,52 @@ import { originOf } from "@mcpjam/sdk";
 import {
   aiRefusalRouteError,
   asAiRefusalRouteError,
+  asHarnessAiRefusalRouteError,
 } from "../ai-refusal-route-error.js";
 import { ModelResolutionRefusalError } from "../model-resolution-local.js";
 import { WebRouteError } from "../../routes/web/errors.js";
 
+describe("asHarnessAiRefusalRouteError", () => {
+  it.each(["platform_setup", "sandbox_setup"] as const)(
+    "answers a typed gateway capability refusal from %s with 422",
+    (source) => {
+      const message = "This organization gateway requires the Responses API.";
+      expect(asHarnessAiRefusalRouteError(message, {
+        source,
+        code: "capability_missing",
+        httpStatus: 400,
+      })).toMatchObject({
+        status: 422,
+        code: "FEATURE_NOT_SUPPORTED",
+        message,
+        details: { code: "capability_missing" },
+      });
+    },
+  );
+
+  it("leaves provider errors and transient setup failures to their existing paths", () => {
+    expect(asHarnessAiRefusalRouteError("Provider refused.", {
+      source: "provider_call",
+      code: "capability_missing",
+    })).toBeNull();
+    expect(asHarnessAiRefusalRouteError("Broker unavailable.", {
+      source: "platform_setup",
+      code: "provider_unavailable",
+    })).toBeNull();
+  });
+});
+
 describe("asAiRefusalRouteError", () => {
+  it("tells the member how to configure a missing Cursor account at launch", () => {
+    const error = asAiRefusalRouteError(new ConvexError({ code: "cursor_key_missing" }));
+    expect(error).toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      message: "Ask an org admin to add a Cursor key in Organization → AI providers.",
+      details: { reason: "EXTERNAL_ACCOUNT_CREDENTIAL_UNAVAILABLE" },
+    });
+  });
+
   it("answers an eval launch refusal with its code, remediation and problems", () => {
     const launch = new ConvexError({
       code: "org_keys_required",

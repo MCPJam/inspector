@@ -20,6 +20,16 @@ const REAL_RATE_LIMIT_ERROR =
   'swarm-agent https://tough-cassowary-291.convex.site/journey-execution/persona-next-turn failed (429): {"ok":false,"code":"user_rate_limit","limitKind":"total","error":"Daily MCPJam model limit reached. Use BYOK or try again tomorrow.","isRetryable":true,"retryAfter":9259503,"details":"Try again in 155 minutes.","canTopUp":true,"walletLocked":false}';
 
 describe("humanizeSwarmAttemptError", () => {
+  it("tags unfinished turns without replacing their shared diagnostic text", () => {
+    const message =
+      "Harness session synthetic-session has an unfinished turn and must be continued before accepting a new prompt.";
+
+    expect(humanizeSwarmAttemptError(message, "session_failed")).toEqual({
+      code: "unfinished_turn",
+      message,
+    });
+  });
+
   it("extracts the readable message from a real rate-limit payload", () => {
     const info = humanizeSwarmAttemptError(REAL_RATE_LIMIT_ERROR);
     expect(info.message).toBe(
@@ -430,6 +440,7 @@ describe("spending reservation contention", () => {
     );
     expect(info).toEqual({
       code: "spending_reservation_busy",
+      hasUserFacingMessage: true,
       message:
         "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.",
     });
@@ -833,18 +844,18 @@ describe("isCreditExhaustion when a hold and an exhaustion are both in play", ()
   });
 
   it("counts a code-only exhaustion next to a hold's sentence", () => {
-    // `billing_limit_reached`, `org_rate_limit` and `mcpjam_rate_limit` never
-    // ride a hold (its code is `user_rate_limit`), so one beside the sentence
-    // is a real exhaustion that the hold must not hide.
-    for (const code of [
-      "billing_limit_reached",
-      "org_rate_limit",
-      "mcpjam_rate_limit",
-    ]) {
+    // `billing_limit_reached` and `org_rate_limit` never ride a hold (its code
+    // is `user_rate_limit`), so one beside the sentence is a real exhaustion
+    // that the hold must not hide. `mcpjam_rate_limit` is MCPJam's own
+    // upstream 429 (not user credit exhaustion).
+    for (const code of ["billing_limit_reached", "org_rate_limit"]) {
       expect(isCreditExhaustion(`${HELD} (${code}, HTTP 429)`)).toBe(true);
       expect(isCreditExhaustion({ code, message: HELD })).toBe(true);
       expect(isCreditExhaustion(envelope({ code, error: HELD }))).toBe(true);
     }
+    expect(isCreditExhaustion({ code: "mcpjam_rate_limit", message: HELD })).toBe(
+      false,
+    );
     // The hold's own code is not an exhaustion signal.
     expect(isCreditExhaustion(`${HELD} (user_rate_limit, HTTP 429)`)).toBe(
       false,

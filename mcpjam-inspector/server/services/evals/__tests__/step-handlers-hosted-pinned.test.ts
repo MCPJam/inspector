@@ -4,12 +4,14 @@
 // is mocked — a pinned turn must never reach it; the follow-up test asserts
 // the executor drains widget `ui/message` follow-ups into it afterwards.
 import { describe, it, expect, vi } from "vitest";
+import { resolvePairedPin } from "../paired-pin";
 import { buildHostedStepHandlers } from "../step-handlers";
 import {
   createStepExecutionState,
   executeSteps,
 } from "../step-executor";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
+import { createToolPolicyGate } from "../tool-policy-gate";
 
 vi.mock("../drive-hosted-eval-turn", () => ({
   driveHostedEvalTurn: vi.fn(async () => ({ kind: "completed" })),
@@ -59,6 +61,7 @@ function makeCtx(
     browser: browser as any,
     mcpClientManager: {
       executeTool: vi.fn(async () => ({ content: [], isError: false })),
+      getToolMetadata: vi.fn(() => undefined),
     } as any,
     selectedServers: ["srv-1"],
     resolvePinnedServerKey: () => "srv-1",
@@ -80,6 +83,76 @@ function makeCtx(
 }
 
 describe("buildHostedStepHandlers — pinned toolCall", () => {
+  it.each([
+    ["Fixed search", undefined, 1],
+    ["Old display name", "original", 1],
+    ["Fixed search", "unrelated", 0],
+    ["srv-1", undefined, 0],
+  ] as const)(
+    "binds hosted %s (%s) to the reviewed candidate only",
+    async (serverName, serverId, calls) => {
+      const preview = {
+        kind: "preview" as const,
+        buildId: "one",
+        catalogHash: "hash",
+        serverId: "original",
+      };
+      const ctx = makeCtx(makeAcc(), makeBrowser(), {
+        resolvePinnedServerKey: (pin: Parameters<typeof resolvePairedPin>[1]) =>
+          resolvePairedPin(
+            {
+              experiment: {
+                number: 2,
+                climbId: "climb",
+                version: 1,
+                requestKey: "key",
+                serverId: "original",
+                baselineRunId: "source",
+                parentRunId: "control",
+                kind: "change",
+                mockServerId: "srv-1",
+                mockVersion: 0,
+                summary: "Reviewed candidate",
+                removals: [],
+                pair: {
+                  planHash: "plan",
+                  control: preview,
+                  controlRunId: "control",
+                  candidate: { ...preview, serverId: "srv-1", buildId: "two" },
+                },
+              },
+              armExecution: { ownsExecution: true },
+              climbServerInstructionLabel: {
+                serverId: "srv-1",
+                label: "Fixed search",
+              },
+            },
+            pin,
+          ),
+      });
+      const step = Object.freeze({
+        kind: "toolCall" as const,
+        id: "call0",
+        toolName: "search",
+        serverName,
+        ...(serverId && { serverId }),
+        arguments: { query: "MCPJam" },
+      });
+      await buildHostedStepHandlers(ctx).onToolCall({
+        step,
+        stepIndex: 0,
+        turnOrdinal: 0,
+      });
+      expect(ctx.mcpClientManager.executeTool).toHaveBeenCalledTimes(calls);
+      if (calls)
+        expect(ctx.mcpClientManager.executeTool).toHaveBeenCalledWith(
+          "srv-1",
+          "search",
+          step.arguments,
+        );
+    },
+  );
+
   it("executes the pinned tool, appends the text pair, and never touches the backend", async () => {
     const acc = makeAcc();
     const browser = makeBrowser();
@@ -157,6 +230,133 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     expect(outcome.iterationError).toBeUndefined();
     expect(outcome.setupFailure).toBeUndefined();
     expect(browser.renderPinnedToolResult).not.toHaveBeenCalled();
+  });
+
+  it("delivers a native pinned string result to model history with its declared server", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      mcpClientManager: {
+        executeTool: vi.fn(async () => "plain pinned result"),
+      },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(acc.messageHistory).toHaveLength(3);
+    expect(JSON.stringify(acc.messageHistory)).toContain("plain pinned result");
+    expect(acc).toMatchObject({
+      pendingNativeToolResults: [
+        expect.objectContaining({
+          server: "srv-1",
+          tool: "show_map",
+          isError: false,
+        }),
+      ],
+    });
+  });
+
+  it("delivers a native pinned protocol error instead of dropping its result", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      mcpClientManager: {
+        executeTool: vi.fn(async () => {
+          throw new Error("pinned protocol failed");
+        }),
+      },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(acc.messageHistory).toHaveLength(3);
+    expect(JSON.stringify(acc.messageHistory)).toContain("pinned protocol failed");
+    expect(acc).toMatchObject({
+      pendingNativeToolResults: [
+        expect.objectContaining({
+          server: "srv-1",
+          tool: "show_map",
+          isError: true,
+        }),
+      ],
+    });
+  });
+
+  it.each([
+    ["App default", { "ui/resourceUri": "ui://app" }, undefined, false, true],
+    ["App preferred", { "ui/resourceUri": "ui://app" }, { structuredContent: "preferred" }, true, false],
+    ["App fallback", { "ui/resourceUri": "ui://app" }, { structuredContent: "fallback" }, false, true],
+    ["ordinary default", { title: "ordinary tool" }, undefined, true, true],
+    ["unknown default", undefined, undefined, true, true],
+  ] as const)("projects pinned %s results by canonical visibility rules", async (_label, metadata, policy, showStructured, showContent) => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const getToolMetadata = vi.fn(() => metadata);
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      ...(policy ? { modelVisibleMcpToolResults: policy } : {}),
+      mcpClientManager: {
+        executeTool: vi.fn(async () => ({
+          content: [{ type: "text", text: "content fallback" }],
+          structuredContent: { value: "structured value" },
+          _meta: { ownerReceipt: "owner-only" },
+        })),
+        getToolMetadata,
+      },
+    });
+
+    await buildHostedStepHandlers(ctx).onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(getToolMetadata).toHaveBeenCalledWith("srv-1", "show_map");
+    const modelHistory = JSON.stringify(acc.messageHistory);
+    expect(modelHistory.includes("structured value")).toBe(showStructured);
+    expect(modelHistory.includes("content fallback")).toBe(showContent);
+    expect(JSON.stringify(acc.messageHistory)).not.toContain("owner-only");
+    expect(JSON.stringify(acc.traceMessageHistory)).toContain("owner-only");
+  });
+
+  it("queues policy refusal status without fabricating a native tool result", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const executeTool = vi.fn();
+    const toolPolicyGate = createToolPolicyGate({
+      policy: { mode: "default", deny: ["show_map"] },
+      annotations: new Map(),
+    });
+    const ctx = makeCtx(acc, browser, {
+      harness: "claude-code",
+      toolPolicyGate,
+      mcpClientManager: { executeTool, getToolMetadata: vi.fn() },
+    });
+
+    const outcome = await buildHostedStepHandlers(ctx).onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(executeTool).not.toHaveBeenCalled();
+    expect(outcome.toolCalls).toBeUndefined();
+    expect(acc.pendingNativeToolResults).toBeUndefined();
+    expect(acc.pendingNativeStatusMessages).toEqual([
+      expect.stringContaining("blocked by tool policy"),
+    ]);
   });
 
   it("maps a not-connected server to iterationError + setupFailure with no phantom call", async () => {

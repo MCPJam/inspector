@@ -3,6 +3,7 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import {
   expectedTurnTraceSpanCount,
   hydrateTurnTraceSpans,
+  isHiddenTimelineSpan,
   turnTraceWallClockRange,
 } from "../turn-trace-spans";
 
@@ -46,6 +47,42 @@ describe("hydrateTurnTraceSpans", () => {
   afterEach(() => {
     global.fetch = originalFetch;
     vi.restoreAllMocks();
+  });
+
+  it("keeps each call's pause, for the timeline to read (KES-1101)", async () => {
+    const toolSpan = (id: string, pause?: Record<string, unknown>) => ({
+      id,
+      name: "get_my_orders",
+      category: "tool",
+      startMs: 10,
+      endMs: 20,
+      toolCallId: "call_1",
+      ...(pause ? { pause } : {}),
+    });
+    mockBlobs({
+      "blob://t1": [
+        ...turnBlob(1_000),
+        toolSpan("paused", { reason: "sign_in", paused: true }),
+        toolSpan("after-sign-in", { reason: "sign_in", resumed: true }),
+        toolSpan("after-answer", { reason: "question", resumed: true }),
+        toolSpan("approved", { reason: "approval", resumed: true, waitMs: 9 }),
+        toolSpan("bad-pause", { reason: "nap", resumed: true }),
+      ],
+    });
+
+    const spans = await hydrateTurnTraceSpans([
+      { startedAt: 0, spansBlobUrl: "blob://t1" },
+    ]);
+
+    expect(
+      spans.filter((s) => s.category === "tool").map((s) => [s.id, s.pause]),
+    ).toEqual([
+      ["paused", { reason: "sign_in", paused: true }],
+      ["after-sign-in", { reason: "sign_in", resumed: true }],
+      ["after-answer", { reason: "question", resumed: true }],
+      ["approved", { reason: "approval", resumed: true, waitMs: 9 }],
+      ["bad-pause", undefined],
+    ]);
   });
 
   it("shifts each turn by its wall-clock distance from the session start", async () => {
@@ -130,6 +167,31 @@ describe("hydrateTurnTraceSpans", () => {
       startMs: 100,
       endMs: 900,
     });
+  });
+
+  it("keeps a tool span that waited on a token refresh, without the refresh", async () => {
+    // The timeline shows no refresh: `evalTraceSpanZ` does not list the field.
+    mockBlobs({
+      "blob://t1": [
+        {
+          id: "tool-1",
+          name: "get_my_orders",
+          category: "tool",
+          startMs: 100,
+          endMs: 1_500,
+          toolName: "get_my_orders",
+          status: "ok",
+          authRefresh: { count: 1, ms: 840 },
+        },
+      ],
+    });
+
+    const [span] = await hydrateTurnTraceSpans([
+      { startedAt: 5_000, spansBlobUrl: "blob://t1" },
+    ]);
+
+    expect(span).toMatchObject({ id: "tool-1", status: "ok", endMs: 1_500 });
+    expect(span).not.toHaveProperty("authRefresh");
   });
 
   it("skips turns with no blob url, and keeps the rest correctly placed", async () => {
@@ -372,5 +434,20 @@ describe("expectedTurnTraceSpanCount", () => {
     expect(
       expectedTurnTraceSpanCount([{ spanCount: Number.NaN }, { spanCount: 2 }]),
     ).toBe(2);
+  });
+});
+
+describe("isHiddenTimelineSpan", () => {
+  it.each([
+    [{ pause: { reason: "scope_step_up", resumed: true } }, true],
+    [{ pause: { reason: "approval", paused: true } }, true],
+    [{ pause: { reason: "approval", resumed: true } }, false],
+    [{ pause: { reason: "sign_in", paused: true } }, false],
+    [{ pause: { reason: "sign_in", resumed: "true" } }, false],
+    [{ pause: null }, false],
+    [{}, false],
+    [null, false],
+  ])("%j is hidden: %s", (span, hidden) => {
+    expect(isHiddenTimelineSpan(span)).toBe(hidden);
   });
 });

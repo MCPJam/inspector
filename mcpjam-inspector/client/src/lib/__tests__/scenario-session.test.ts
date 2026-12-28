@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildScenarioLink,
   clearScenarioSession,
@@ -392,6 +392,17 @@ describe("scenario-session", () => {
   it("builds scenario links from the current browser origin", () => {
     expect(buildScenarioLink("token 123", "Demo Scenario")).toBe(
       `${window.location.origin}/user-testing/demo-scenario/token%20123`,
+    );
+  });
+
+  it("builds hosted tester links on desktop", ({ onTestFinished }) => {
+    vi.stubGlobal("isElectron", true);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    expect(buildScenarioLink("token 123", "Demo Scenario")).toBe(
+      "https://app.mcpjam.com/user-testing/demo-scenario/token%20123",
     );
   });
 });

@@ -41,6 +41,7 @@ import {
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
 import type { ProjectHostContextDraft } from "@/lib/client-config";
+import { hostTemplateDeviceCapabilities } from "@/lib/host-template-device-fields";
 import {
   extractHostDeviceCapabilities,
   extractHostLocale,
@@ -247,17 +248,42 @@ export function ClientContextHeader({
 
   const handleCapabilityToggle = useCallback(
     (key: "hover" | "touch") => {
-      const nextCapabilities = {
-        hover: key === "hover" ? !capabilities.hover : capabilities.hover,
-        touch: key === "touch" ? !capabilities.touch : capabilities.touch,
-      };
+      // Write only what the host context already declares plus the toggled
+      // key, so turning touch on does not also send a `hover` nobody set.
+      // A toggle back on its desktop default drops the key again unless the
+      // host template declares it, the same rule the playground defaults use.
+      const declared = draftHostContext?.deviceCapabilities;
+      const { [key]: _previous, ...others } =
+        declared && typeof declared === "object" && !Array.isArray(declared)
+          ? (declared as { hover?: boolean; touch?: boolean })
+          : {};
+      const enabled = !capabilities[key];
+      const backToDefault = enabled === (key === "hover");
+      const templateDeclares =
+        hostTemplateDeviceCapabilities(hostStyle, effectiveThemeMode)?.[key] !==
+        undefined;
+      const nextCapabilities =
+        backToDefault && !templateDeclares
+          ? others
+          : { ...others, [key]: enabled };
       captureToolbar("host_toolbar_capability_toggled", {
         capability: key,
-        enabled: nextCapabilities[key],
+        enabled,
       });
-      patchHostContext({ deviceCapabilities: nextCapabilities });
+      patchHostContext({
+        deviceCapabilities: Object.keys(nextCapabilities).length
+          ? nextCapabilities
+          : undefined,
+      });
     },
-    [capabilities, patchHostContext, captureToolbar]
+    [
+      capabilities,
+      draftHostContext,
+      hostStyle,
+      effectiveThemeMode,
+      patchHostContext,
+      captureToolbar,
+    ]
   );
 
   const handleThemeChange = useCallback(() => {

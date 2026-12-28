@@ -59,7 +59,7 @@ import {
 } from "@/hooks/use-org-model-config";
 import { OrganizationAiCards } from "./OrganizationAiCards";
 import { OrganizationModelRates } from "../model-rates/organization-model-rates";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { AddProviderDialog } from "./gateway/AddProviderDialog";
 import {
   ConfigureProviderSheet,
@@ -974,7 +974,7 @@ function KnownProviderConfigDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent>
         <DialogHeader>
           <div className="flex items-center gap-3 mb-4">
             {logo ? (
@@ -1270,7 +1270,7 @@ function OrgCustomProviderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-left">
             {editProvider ? "Edit Custom Provider" : "Add Custom Provider"}

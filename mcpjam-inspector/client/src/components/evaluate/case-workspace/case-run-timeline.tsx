@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
+import { outcomeLabel } from "@/components/evals/iteration-outcome";
 import { formatRunCaseLatencyMs } from "@/components/evals/run-case-groups";
 import {
   runIterationTargetKey,
@@ -49,7 +50,7 @@ import {
 const UNKNOWN_MODEL = "Unknown model";
 const ALL_FILTER = "__all__";
 const RUN_TABLE_GRID =
-  "grid grid-cols-[2.5rem_4rem_minmax(7rem,1fr)_4rem_4rem_3rem_2.5rem_5.5rem_6.5rem]";
+  "grid grid-cols-[2.5rem_4rem_minmax(7rem,1fr)_5rem_4rem_3rem_2.5rem_5.5rem_6.5rem]";
 const age = (ts: number) => {
   const minutes = Math.max(0, Math.floor((Date.now() - ts) / 60000));
   return minutes < 1
@@ -60,6 +61,16 @@ const age = (ts: number) => {
         ? `${Math.floor(minutes / 60)}h ago`
         : `${Math.floor(minutes / 1440)}d ago`;
 };
+
+function caseResultLabel(
+  result: ReturnType<typeof computeIterationResult>,
+  status?: EvalIteration["status"],
+) {
+  if (result === "pending") return status === "pending" ? "Pending" : "Running";
+  if (result === "timed_out") return "Timeout";
+  if (result === "cancelled") return "Stopped";
+  return outcomeLabel(result);
+}
 
 export function CaseRunTimeline({
   caseTitle,
@@ -93,7 +104,12 @@ export function CaseRunTimeline({
   live?: boolean;
   recording?: boolean;
   onStopRecording?: () => void;
-  liveVerdict?: "Running" | "Passed" | "Failed" | "No verdict";
+  liveVerdict?:
+    | "Running"
+    | "Passed"
+    | "Failed"
+    | "Left the recording"
+    | "No verdict";
   pendingRun?: { model: string; client?: string };
   onSelectLive?: () => void;
   children: ReactNode;
@@ -224,6 +240,11 @@ export function CaseRunTimeline({
   const hasFailures = completed.some((it) =>
     ["failed", "timed_out"].includes(computeMeasuredIterationResult(it)),
   );
+  const saved = filtered.filter((it) => !isPendingCaseRow(it));
+  const setupFailures = saved.filter(
+    (it) => computeIterationResult(it) === "setup_failed",
+  ).length;
+  const total = saved.length - setupFailures + (showPendingRun ? 1 : 0);
   const tokenAverage = average(
     completed.flatMap((it) =>
       typeof it.tokensUsed === "number" ? [it.tokensUsed] : [],
@@ -246,19 +267,11 @@ export function CaseRunTimeline({
   const result = selected ? computeIterationResult(selected) : null;
   const verdict =
     liveVerdict ??
-    (result === "passed"
-      ? "Passed"
-      : result === "failed"
-        ? "Failed"
-        : result === "timed_out"
-          ? "Timeout"
-          : result === "cancelled"
-            ? "Stopped"
-            : selected?.status === "pending"
-              ? "Pending"
-              : live || result === "pending"
-                ? "Running"
-                : "No verdict");
+    (result
+      ? caseResultLabel(result, selected?.status)
+      : live
+        ? "Running"
+        : "No verdict");
   // Number batches, not their individual model/iteration rows.
   const orderedRunIds = [
     ...new Set(
@@ -376,7 +389,7 @@ export function CaseRunTimeline({
         {[
           {
             label: "Passed",
-            value: `${passed}/${filtered.filter((it) => !isPendingCaseRow(it)).length + (showPendingRun ? 1 : 0)}`,
+            value: total === 0 && setupFailures > 0 ? "—" : `${passed}/${total}`,
             tone: hasFailures
               ? "text-destructive"
               : showPendingRun
@@ -518,17 +531,7 @@ export function CaseRunTimeline({
                           : "text-muted-foreground",
                     )}
                   >
-                    {result === "passed"
-                      ? "Passed"
-                      : result === "failed"
-                        ? "Failed"
-                        : result === "timed_out"
-                          ? "Timeout"
-                          : result === "cancelled"
-                            ? "Stopped"
-                            : it?.status === "pending"
-                              ? "Pending"
-                              : "Running"}
+                    {caseResultLabel(result, it?.status)}
                   </span>
                   <span className="min-w-0 truncate tabular-nums text-muted-foreground">
                     {/* Same reading the P50/P95 cards above are built from,

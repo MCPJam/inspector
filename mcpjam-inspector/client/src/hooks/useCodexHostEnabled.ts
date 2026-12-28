@@ -1,5 +1,5 @@
 import { HOSTED_MODE } from "@/lib/config";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 /**
  * PostHog rollout gate for the "Codex" host template running the REAL Codex

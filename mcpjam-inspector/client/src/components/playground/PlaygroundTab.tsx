@@ -10,6 +10,7 @@ import {
 } from "@/components/ui-playground/hooks/use-playground-state";
 import LoadingScreen from "@/components/LoadingScreen";
 import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
+import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -140,6 +141,7 @@ interface PlaygroundTabProps {
  */
 export function PlaygroundTab(props: PlaygroundTabProps) {
   const themeMode = usePreferencesStore((state) => state.themeMode);
+  const appServers = useOptionalSharedAppState()?.servers ?? null;
 
   const hasCapturedViewRef = useRef(false);
   useEffect(() => {
@@ -542,6 +544,9 @@ export function PlaygroundTab(props: PlaygroundTabProps) {
         }}
         // Keep the render gate aligned with the host used for initialize.
         activeHost={effectiveHostConfig}
+        servers={appServers}
+        // The Playground draws a web client's Apps from the call's result.
+        webClientApps
         themeMode={themeMode}
         className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
       >

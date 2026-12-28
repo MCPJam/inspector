@@ -1,3 +1,4 @@
+import { activationOpen } from "../activation-replacement.js";
 import { createHash, randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createPluginInstanceControlPort } from "../instance-store.js";
@@ -83,6 +84,34 @@ async function openSettings(binding = settingsBinding()) {
 }
 
 describe("a Settings App's row in the local store", () => {
+  it("reopens changed settings with a fresh document and invalidates old children", async () => {
+    const { identity, port, opened, child } = await openSettings();
+    await port.writeSettings!(
+      opened.token,
+      {
+        expectedVersion: 0,
+        settingsJson: JSON.stringify(parity.cases[0].envelope),
+      },
+      signal(),
+    );
+    const panel = await child();
+    const fresh = await activationOpen((attempt) =>
+      new PluginInstanceRegistry().openActivationPersistent(
+        identity,
+        { ...settingsBinding(), hostRevision: "updated" },
+        signal(),
+        port,
+        attempt,
+      ),
+    )();
+    const state = await port.read(fresh.token, signal());
+    expect(state?.settingsVersion).toBe(0);
+    expect(state?.settingsJson).toBeUndefined();
+    await expect(port.read(panel.token, signal())).rejects.toThrow(
+      "INSTANCE_PRIVATE_PARENT_UNAVAILABLE",
+    );
+  });
+
   it("keeps a versioned document, accepts a lost-reply retry and refuses a stale write", async () => {
     const { port, opened } = await openSettings();
     const first = JSON.stringify(parity.cases[0].envelope);

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { getFunctionName } from "convex/server";
-import { WEB_CLIENTS_FLAG } from "@/hooks/useWebClientsEnabled";
-import { WEB_CLIENTS_FEATURE_FLAG } from "@/shared/web-clients";
-import { CLIENT_FEATURE_FLAG_KEYS } from "@/shared/client-feature-flags";
 import { createWebAccountView } from "@/test/factories";
 import { webAccountsApi, type WebAccount } from "../api";
 import {
@@ -20,17 +17,23 @@ const account = (over: Partial<WebAccount> = {}): WebAccount =>
   createWebAccountView({ webAccountId: "wa-1", isDefault: false, ...over });
 
 describe("web accounts helpers", () => {
-  it("reads the client flag by the shared contract's key", () => {
-    expect(WEB_CLIENTS_FLAG).toBe(WEB_CLIENTS_FEATURE_FLAG);
-    expect(CLIENT_FEATURE_FLAG_KEYS).toContain(WEB_CLIENTS_FEATURE_FLAG);
-  });
-
   it("knows a web client by its runtime, from a list row or a config", () => {
     expect(webClientVendorOfHost({ runtime: "claude-web" })).toBe("claude");
     expect(webClientVendorOfHost({ harness: "chatgpt-web" })).toBe("chatgpt");
     expect(webClientVendorOfHost({ runtime: "claude-code" })).toBeUndefined();
     expect(webClientVendorOfHost({ runtime: null })).toBeUndefined();
     expect(webClientVendorOfHost({})).toBeUndefined();
+  });
+
+  it("hides app configs regardless of web rollout or previous selection", () => {
+    const hosts = [
+      { hostId: "ios", harness: "claude-ios-app", runtime: null },
+      { hostId: "desktop", agentLoop: "chatgpt-windows-app" },
+      { hostId: "claude-ios", harness: "claude-code" },
+    ];
+    for (const enabled of [true, false]) {
+      expect(pickableHosts(hosts, enabled, ["ios", "desktop"])).toEqual([hosts[2]]);
+    }
   });
 
   it("leaves web clients out of every picker while the flag is off", () => {

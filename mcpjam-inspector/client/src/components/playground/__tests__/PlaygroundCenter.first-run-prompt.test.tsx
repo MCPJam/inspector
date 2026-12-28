@@ -58,6 +58,7 @@ vi.mock("@/components/tools/SaveRequestDialog", () => ({
 }));
 
 import { PlaygroundCenter } from "../PlaygroundCenter";
+import { PLAYGROUND_TOOLS } from "@/shared/client-surfaces";
 import {
   readHomeChecklistAutorun,
   writeHomeChecklistAutorun,
@@ -68,6 +69,13 @@ describe("PlaygroundCenter first-run prompt handoff", () => {
     mockPlaygroundMain.mockClear();
     completeOnboarding.mockClear();
     playgroundState.onboarding.completeOnboarding = completeOnboarding;
+  });
+
+  it("gives the chat every Playground tool the registry lists", () => {
+    render(<PlaygroundCenter enableMultiModelChat />);
+    const { devtools } = mockPlaygroundMain.mock.lastCall![0];
+    expect(devtools.surface).toBe("playground");
+    expect(devtools.tools).toEqual(PLAYGROUND_TOOLS);
   });
 
   it("prefills and highlights the general prompt without auto-sending it", () => {

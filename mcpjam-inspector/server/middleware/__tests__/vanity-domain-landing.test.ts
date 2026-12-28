@@ -8,21 +8,21 @@ app.get("*", (c) => c.text("SPA"));
 
 describe("vanityDomainLandingMiddleware", () => {
   it.each([
-    ["caniuse.dev", "/", "/compare"],
-    ["caniuse.dev", "/?slice=poll", "/compare?slice=poll"],
+    ["caniuse.dev", "/compare", "/"],
+    ["caniuse.dev", "/compare/", "/"],
     [
       "WWW.CANIUSE.DEV:443",
-      "/?q=MCP%20Events&slice=poll",
       "/compare?q=MCP%20Events&slice=poll",
+      "/?q=MCP%20Events&slice=poll",
     ],
-    ["caniuse.dev", "/embed/host-compare", "/compare"],
-    ["caniuse.dev", "/embed/host-compare/", "/compare"],
+    ["caniuse.dev", "/embed/host-compare", "/"],
+    ["caniuse.dev", "/embed/host-compare/", "/"],
     [
       "www.caniuse.dev",
       "/embed/host-compare?hosts=preset%3Aclaude%2Cpreset%3Acursor&capability=elicitation",
-      "/compare?hosts=preset%3Aclaude%2Cpreset%3Acursor&capability=elicitation",
+      "/?hosts=preset%3Aclaude%2Cpreset%3Acursor&capability=elicitation",
     ],
-    ["caniuse.dev", "/capabilities", "/capabilities/event-delivery"],
+    ["caniuse.dev", "/capabilities", "/capabilities/client-version"],
     [
       "WWW.CANIUSE.DEV:443",
       "/events?slice=poll&tag=MCP%20Events",
@@ -49,7 +49,9 @@ describe("vanityDomainLandingMiddleware", () => {
 
   it.each([
     ["caniuse.dev", "/capabilities/event-delivery?slice=poll"],
-    ["caniuse.dev", "/compare?q=Events"],
+    ["caniuse.dev", "/"],
+    ["WWW.CANIUSE.DEV:443", "/?q=MCP%20Events&slice=poll"],
+    ["app.mcpjam.com", "/compare?q=Events"],
     ["caniuse.dev", "/embed/host-compare/other"],
     ["caniuse.dev", "/events/other"],
     ["score.mcpjam.com", "/results/tok_abc"],

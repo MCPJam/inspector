@@ -1,9 +1,11 @@
 import { cn } from "@/lib/utils";
+import { ThinkingLabel } from "@/components/chat-v2/thread/parts/reasoning-block";
 
 /**
- * MCPJam thinking indicator: three `primary` dots in a staggered bounce
- * wave (`mcpjam-mark-dot-wave` in index.css). Distinct from ChatGPT's
- * single grey dot and Claude's morphing brand mark.
+ * MCPJam thinking indicator: the reasoning block's waiting state, a breathing
+ * `primary` dot beside a shimmering "Thinking". When reasoning streams, the
+ * reasoning block takes over with the same label, so the swap reads as one
+ * line coming alive rather than a loader being replaced.
  *
  * Honors `prefers-reduced-motion` via the CSS media query fallback.
  * Registry-shaped: accepts only `className` so it slots into any
@@ -12,19 +14,14 @@ import { cn } from "@/lib/utils";
 export function MCPJamMarkIndicator({ className }: { className?: string }) {
   return (
     <span
-      className={cn("inline-flex min-h-6 items-center", className)}
-      aria-live="polite"
+      role="status"
+      data-testid="loading-indicator-mcpjam"
+      className={cn(
+        "inline-flex min-h-6 items-center gap-1.5 text-sm text-muted-foreground",
+        className,
+      )}
     >
-      <span className="sr-only">Thinking</span>
-      <span
-        aria-hidden="true"
-        data-testid="loading-indicator-mcpjam"
-        className="mcpjam-mark-indicator"
-      >
-        <span className="mcpjam-mark-indicator__dot mcpjam-mark-indicator__dot--1 bg-primary" />
-        <span className="mcpjam-mark-indicator__dot mcpjam-mark-indicator__dot--2 bg-primary" />
-        <span className="mcpjam-mark-indicator__dot mcpjam-mark-indicator__dot--3 bg-primary" />
-      </span>
+      <ThinkingLabel />
     </span>
   );
 }

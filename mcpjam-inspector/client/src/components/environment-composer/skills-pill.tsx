@@ -67,8 +67,10 @@ export function SkillsPill({
   const mixed =
     (across?.partialIds.size ?? 0) > 0 ||
     (serverSkills?.across.partialIds.size ?? 0) > 0 ||
+    (serverSkills?.evalSkills?.across.partialIds.size ?? 0) > 0 ||
     allLibrary?.state === "partial";
-  const serverCount = serverSkills?.value?.serverSkillIds.length ?? 0;
+  const serverCount = (serverSkills?.value?.serverSkillIds.length ?? 0) +
+    (serverSkills?.evalSkills?.value?.skillIds.length ?? 0);
   const selectedCount = (value?.skillIds.length ?? 0) + serverCount;
   const triggerLabel = mixed
     ? "Mixed skills"

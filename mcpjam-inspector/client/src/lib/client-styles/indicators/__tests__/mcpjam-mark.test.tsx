@@ -1,18 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MCPJamMarkIndicator } from "../mcpjam-mark";
 
 describe("MCPJamMarkIndicator", () => {
-  it("renders three primary dots with the MCPJam wave classes", () => {
-    const { getByTestId, container } = render(<MCPJamMarkIndicator />);
+  it("renders the reasoning waiting state instead of three dots", () => {
+    const { container } = render(<MCPJamMarkIndicator />);
 
-    const root = getByTestId("loading-indicator-mcpjam");
-    expect(root).toHaveClass("mcpjam-mark-indicator");
-
-    const dots = container.querySelectorAll(".mcpjam-mark-indicator__dot");
-    expect(dots).toHaveLength(3);
-    expect(dots[0]).toHaveClass("bg-primary", "mcpjam-mark-indicator__dot--1");
-    expect(dots[1]).toHaveClass("bg-primary", "mcpjam-mark-indicator__dot--2");
-    expect(dots[2]).toHaveClass("bg-primary", "mcpjam-mark-indicator__dot--3");
+    const root = screen.getByTestId("loading-indicator-mcpjam");
+    expect(root).toHaveAttribute("role", "status");
+    expect(root).toHaveTextContent("Thinking");
+    expect(container.querySelector(".chat-breathe")).toHaveClass("bg-primary");
+    expect(
+      container.querySelectorAll(".mcpjam-mark-indicator__dot"),
+    ).toHaveLength(0);
   });
 });

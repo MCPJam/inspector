@@ -60,4 +60,4 @@ export function isCiOwnedSuite(
  * copy. Kept beside the predicate so the reason and the rule cannot drift.
  */
 export const CI_OWNED_REASON_COPY =
-  "Managed by CI — edit the test file, or duplicate to edit here";
+  "Managed by CI. Edit the test file, or duplicate the suite to edit it here.";

@@ -7,11 +7,6 @@
  * the skills about evals. The extension exists so that connecting to a server
  * delivers its tools AND the relevant how-to knowledge in one step.
  *
- * Precision, because an earlier version of this comment claimed more: only
- * `run-mcpjam-evals` teaches these tools. The rest teach authoring the eval
- * files and suites the tools OPERATE on. `WORKER_SKILL_ROOTS` in the generator
- * carries the full inclusion/exclusion reasoning.
- *
  * ## Everything here is precomputed
  *
  * `SkillsBundle.generated.ts` carries complete entries — manifest, digests,
@@ -51,20 +46,17 @@
  * PIN: modelcontextprotocol/ext-skills @ c1aa87e (`specification/stable/skills.mdx`).
  */
 
-import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
+import { isOperationAvailable, type FeatureAvailability } from "@mcpjam/sdk/platform";
+import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import {
-  SKILLS_EXTENSION_ID,
-  registerSkillsMethods,
-  skillsCapability,
-} from "@mcpjam/sdk/server";
 import {
   SKILLS_BUNDLE_CONTENTS,
   SKILLS_BUNDLE_ENTRIES,
+  type SkillsBundleEntry,
 } from "../generated/SkillsBundle.generated.js";
 
 /** The extension id, and the capability value the server declares. */
-export { SKILLS_EXTENSION_ID };
+export const SKILLS_EXTENSION_ID = "io.modelcontextprotocol/skills";
 
 /**
  * Declared capabilities for the extension.
@@ -76,20 +68,56 @@ export { SKILLS_EXTENSION_ID };
  * manifest already enumerates every file, and advertising an opt-in we cannot
  * answer is exactly the undeclared-surface problem in reverse.
  */
-export const SKILLS_EXTENSION_CAPABILITY = skillsCapability();
+export const SKILLS_EXTENSION_CAPABILITY = {
+  [SKILLS_EXTENSION_ID]: {},
+} as const;
+
+// The same URI can be available to one caller and absent for another.
+export const SKILLS_LIST_TTL_MS = 0;
+export const SKILLS_LIST_CACHE_SCOPE = "private";
+
+export function skillsForCaller(features: FeatureAvailability) {
+  return SKILLS_BUNDLE_ENTRIES.filter(({ frontmatter }) => {
+    switch (frontmatter.name) {
+      case "run-a-benchmark":
+        return isOperationAvailable("plan_eval_benchmark", features);
+      case "resume-benchmark-review":
+        return isOperationAvailable("get_review_status", features);
+      case "review-an-mcp-run":
+        return isOperationAvailable("get_review_queue", features);
+      case "run-a-versioned-experiment":
+        return isOperationAvailable("start_experiment", features);
+      case "climb-an-mcp-server":
+        return isOperationAvailable("get_climb", features);
+      default:
+        return true;
+    }
+  });
+}
+
+/** JSON-RPC Invalid params — what the draft mandates for an unknown skill URI. */
+const INVALID_PARAMS = -32602;
+
+class InvalidSkillParamsError extends Error {
+  readonly code = INVALID_PARAMS;
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidSkillParamsError";
+  }
+}
+
+const listParamsSchema = z.object({ cursor: z.string().optional() }).loose();
+const getParamsSchema = z.object({ uri: z.string().min(1) }).loose();
 
 /**
- * How long a client may cache a `skills/list` or `skills/get` result
- * (SEP-2549), and the scope that cache entry is valid for. The stable spec
- * requires both fields on both results.
+ * The wire result schemas.
  *
- * The catalog is baked into the bundle at build time, so it cannot change
- * without a deploy — an hour is an honest statement about this server rather
- * than a guessed default. The listing is public and does not vary by caller,
- * so its SEP-2549 cache scope is `public`.
+ * Loose on purpose. These validate what WE emit, and the bundle is generated
+ * from a gate that has already checked far more than a shape — a strict mirror
+ * here would be a second, weaker copy of the generator's rules that could
+ * disagree with it.
  */
-export const SKILLS_LIST_TTL_MS = 60 * 60 * 1000;
-export const SKILLS_LIST_CACHE_SCOPE = "public" as const;
+const looseResult = z.looseObject({});
 
 /**
  * The media type for a skill file.
@@ -101,6 +129,14 @@ function mimeTypeFor(uri: string): string {
   if (uri.endsWith(".md")) return "text/markdown";
   if (uri.endsWith(".yaml") || uri.endsWith(".yml")) return "application/yaml";
   return "text/plain";
+}
+
+function entryFor(entries: SkillsBundleEntry[], uri: string): SkillsBundleEntry {
+  const entry = entries.find((skill) => skill.uri === uri);
+  if (!entry) {
+    throw new InvalidSkillParamsError(`Unknown skill URI: ${uri}`);
+  }
+  return entry;
 }
 
 /**
@@ -141,27 +177,44 @@ export function resourceMetadataFor(uri: string): {
  * duplicate registration rather than throwing, so a second call would not
  * announce itself.
  */
-export function registerSkillsSurface(server: McpServer): void {
-  registerSkillsMethods(server, {
-    ttlMs: SKILLS_LIST_TTL_MS,
-    cacheScope: SKILLS_LIST_CACHE_SCOPE,
-    // The whole catalog fits one page, so no cursor is ever issued and none
-    // is valid. Rejecting an unrecognised cursor beats ignoring it: a client
-    // that believes it is paginating would otherwise loop on page one
-    // forever, having been told nothing was wrong.
-    list: (cursor) => {
+export function registerSkillsSurface(server: McpServer, features: FeatureAvailability): void {
+  const entries = skillsForCaller(features);
+  server.server.setRequestHandler(
+    "skills/list",
+    { params: listParamsSchema, result: looseResult },
+    async (params) => {
+      // The whole catalog fits one page, so no cursor is ever issued and none
+      // is valid. Rejecting an unrecognised cursor beats ignoring it: a client
+      // that believes it is paginating would otherwise loop on page one
+      // forever, having been told nothing was wrong.
+      const cursor = params.cursor;
       if (cursor !== undefined) {
-        throw new ProtocolError(
-          ProtocolErrorCode.InvalidParams,
+        throw new InvalidSkillParamsError(
           `Unknown cursor: ${cursor}. This server returns its whole skill catalog in one page and issues no cursor.`
         );
       }
-      return { skills: SKILLS_BUNDLE_ENTRIES };
-    },
-    get: (uri) => SKILLS_BUNDLE_ENTRIES.find((skill) => skill.uri === uri),
-  });
+      return {
+        skills: entries,
+        ttlMs: SKILLS_LIST_TTL_MS,
+        cacheScope: SKILLS_LIST_CACHE_SCOPE,
+      };
+    }
+  );
 
-  for (const [uri, text] of Object.entries(SKILLS_BUNDLE_CONTENTS)) {
+  server.server.setRequestHandler(
+    "skills/get",
+    { params: getParamsSchema, result: looseResult },
+    // The SDK fills `ttlMs` / `cacheScope` only on the base protocol's
+    // cacheable methods, so an extension method has to carry its own.
+    async (params) => ({
+      skill: entryFor(entries, params.uri),
+      ttlMs: SKILLS_LIST_TTL_MS,
+      cacheScope: SKILLS_LIST_CACHE_SCOPE,
+    })
+  );
+
+  for (const { uri } of entries.flatMap((entry) => entry.resources)) {
+    const text = SKILLS_BUNDLE_CONTENTS[uri]!;
     const mimeType = mimeTypeFor(uri);
     const { name, description } = resourceMetadataFor(uri);
     server.registerResource(

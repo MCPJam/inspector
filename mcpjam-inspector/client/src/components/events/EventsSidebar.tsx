@@ -1,3 +1,4 @@
+import { JsonText } from "@/components/ui/json-editor/json-highlighter";
 import { useState } from "react";
 import { PanelLeftClose, RefreshCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -10,7 +11,7 @@ import type {
   EventsSubscriptionView,
 } from "@/shared/events-api";
 import { EventsListItem } from "./EventsListItem";
-import { formatTime, observedStateLabel, safeJson } from "./event-utils";
+import { formatTime, safeJson, subscriptionStateLabel } from "./event-utils";
 
 export type EventsBrowseTab = "events" | "subscriptions" | "occurrences";
 
@@ -31,6 +32,7 @@ export function EventsSidebar({
   selectedEventName,
   onSelectEvent,
   subscriptions,
+  subscriptionLoadError,
   selectedSubscriptionId,
   onSelectSubscription,
   entries,
@@ -47,6 +49,7 @@ export function EventsSidebar({
   selectedEventName: string | null;
   onSelectEvent: (eventName: string) => void;
   subscriptions: EventsSubscriptionView[];
+  subscriptionLoadError: string | null;
   selectedSubscriptionId: string | null;
   onSelectSubscription: (id: string) => void;
   entries: EventsFeedEntryView[];
@@ -66,7 +69,7 @@ export function EventsSidebar({
     ),
   );
   const visibleSubscriptions = subscriptions.filter((subscription) =>
-    `${subscription.eventName} ${subscription.mode} ${observedStateLabel(subscription.observedState)} ${safeJson(subscription.arguments)}`
+    `${subscription.eventName} ${subscription.mode} ${subscriptionStateLabel(subscription)} ${safeJson(subscription.arguments)}`
       .toLowerCase()
       .includes(needle),
   );
@@ -79,13 +82,16 @@ export function EventsSidebar({
       : activeTab === "subscriptions"
         ? visibleSubscriptions.length
         : visibleEntries.length;
-  const emptyText = needle
-    ? `No ${activeTab === "events" ? "event types" : activeTab} match your search.`
-    : activeTab === "events"
-      ? "This server lists no event types."
-      : activeTab === "subscriptions"
-        ? "No subscriptions yet. Choose an event to subscribe."
-        : "No occurrences yet. They appear here as events arrive.";
+  const emptyText =
+    activeTab === "subscriptions" && subscriptionLoadError
+      ? subscriptionLoadError
+      : needle
+        ? `No ${activeTab === "events" ? "event types" : activeTab} match your search.`
+        : activeTab === "events"
+          ? "This server lists no event types."
+          : activeTab === "subscriptions"
+            ? "No subscriptions yet. Choose an event to subscribe."
+            : "No occurrences yet. They appear here as events arrive.";
 
   return (
     <div className="flex h-full min-w-0 flex-col border-r border-border bg-background">
@@ -187,11 +193,13 @@ export function EventsSidebar({
                 <li key={subscription.id}>
                   <EventsListItem
                     title={subscription.eventName}
-                    description={safeJson(subscription.arguments)}
+                    description={
+                      <JsonText text={safeJson(subscription.arguments)} />
+                    }
                     meta={
                       <span className="text-[11px] text-muted-foreground">
                         {subscription.mode} ·{" "}
-                        {observedStateLabel(subscription.observedState)}
+                        {subscriptionStateLabel(subscription)}
                       </span>
                     }
                     selected={subscription.id === selectedSubscriptionId}

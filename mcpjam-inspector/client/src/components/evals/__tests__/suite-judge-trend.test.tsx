@@ -17,7 +17,7 @@ import { SuiteRunsChartGrid } from "../suite-runs-chart-grid";
 import type { EvalSuiteRun } from "../types";
 
 function runWith(goalCompletion?: {
-  cases: Array<{ score: number }>;
+  cases: Array<{ score: number; status?: "scored" | "error" | "skipped" }>;
 }): EvalSuiteRun {
   return {
     _id: "run_1",
@@ -32,7 +32,7 @@ function runWith(goalCompletion?: {
             threshold: 0.7,
             cases: goalCompletion.cases.map((c, i) => ({
               caseKey: `case-${i}`,
-              score: c.score,
+              ...c,
               passed: c.score >= 0.7,
               reason: "r",
               rubricHits: [],
@@ -44,10 +44,29 @@ function runWith(goalCompletion?: {
 }
 
 describe("computeRunJudgeScore", () => {
-  it("returns the whole-percent mean of per-case scores", () => {
+  it("averages legacy grades with explicitly scored grades", () => {
     expect(
-      computeRunJudgeScore(runWith({ cases: [{ score: 0.5 }, { score: 0.9 }] })),
+      computeRunJudgeScore(
+        runWith({ cases: [{ score: 0.5 }, { score: 0.9, status: "scored" }] }),
+      ),
     ).toBe(70);
+  });
+
+  it("excludes ungraded placeholders but keeps real zero scores", () => {
+    const capped = { score: 0, status: "error" as const };
+    expect(computeRunJudgeScore(runWith({ cases: [capped] }))).toBeNull();
+    expect(
+      computeRunJudgeScore(
+        runWith({
+          cases: [
+            { score: 0.9 },
+            { score: 0 },
+            capped,
+            { score: 0, status: "skipped" },
+          ],
+        }),
+      ),
+    ).toBe(45);
   });
 
   it("returns null — never zero — for an unjudged run", () => {

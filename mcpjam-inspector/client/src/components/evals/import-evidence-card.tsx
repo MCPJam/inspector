@@ -66,7 +66,7 @@ export function ImportEvidenceCard({
         )}
         <span className="font-medium text-foreground">
           {notGateable
-            ? "Import evidence incomplete — this run is not gateable"
+            ? "The import evidence is incomplete. This run cannot gate changes."
             : "Imported cases"}
         </span>
       </div>

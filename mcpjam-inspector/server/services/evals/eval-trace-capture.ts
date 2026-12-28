@@ -5,7 +5,11 @@ import {
   withMockAnswerSink,
 } from "../mock/answer-marks.js";
 import type { MockCallMark } from "../../../shared/mock-answer-span.js";
+import { withToolCallScope } from "./input-answers.js";
+import { engineToolStep, withEngineToolStep } from "./engine-tool-step.js";
+import { exchangeSpan } from "../../../shared/eval-input-exchange.js";
 import { toolOrigin } from "@/shared/tool-origin";
+import { toolSkillSpanField } from "@/shared/tool-skill";
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import { isCallToolResultError } from "@mcpjam/sdk";
@@ -17,26 +21,26 @@ import {
 } from "@/shared/eval-trace";
 import type { ModelMessage } from "ai";
 import { isToolPolicyBlockResult } from "./tool-policy-gate.js";
+import { clientDenialOf } from "@/shared/tool-approval";
 import {
   annotateToolAuthChallenge,
   classifyToolAuthChallenge,
   type ToolAuthChallengeFinding,
 } from "./run-setup-signals.js";
+import {
+  errorSpanFields,
+  pauseReasonOf,
+  toolSpanFields,
+} from "./tool-span-fields.js";
+import {
+  attachToolTraceContext,
+  type TraceparentFor,
+} from "../trace-context/tool-trace-context.js";
 
 /**
- * Pull the MCP error code off a thrown tool error. This is an MCP-LAYER code,
- * not necessarily a server JSON-RPC *response*: the MCP SDK raises `McpError`
- * with the same negative-code shape for both server error responses
- * (`-32602` invalid params, `-32601` method not found) AND client-side
- * lifecycle failures (`-32001` request timeout, `-32000` connection closed).
- * We can't reliably distinguish those by code, so we capture all of them and
- * the UI labels them neutrally as "MCP error" rather than claiming the server
- * returned them.
- *
- * Accepts only NEGATIVE integers — every MCP/JSON-RPC code is negative.
- * Transport errors (`StreamableHTTPError`, `SseError`) carry an HTTP status on
- * `.code` (e.g. `401`, a positive number); excluding non-negatives keeps those
- * out (they still surface via the existing error text + red dot).
+ * The JSON-RPC code on a thrown tool error, for `mcpErrorCode`. Negative
+ * integers only, so an HTTP status on `.code` stays out. Which side sent the
+ * code, and the cause when there is none, come from `toolSpanFields`.
  */
 function extractMcpErrorCode(error: unknown): number | undefined {
   const code = (error as { code?: unknown } | null)?.code;
@@ -60,6 +64,7 @@ type StepSpanMeta = {
   responseId?: string;
   responseTimestamp?: string;
   ttfcMs?: number;
+  toolRenames?: EvalTraceSpan["toolRenames"];
   /** The step's one provider call; applied to the llm span alone, never the step. */
   cost?: ModelCallCostEvidence;
 };
@@ -75,6 +80,7 @@ export type AiSdkEvalTraceContext = {
       spanId: string;
       startAt: number;
       firstToolStartAt?: number;
+      toolRenames?: EvalTraceSpan["toolRenames"];
       modelId?: string;
       promptIndex: number;
     }
@@ -88,6 +94,9 @@ export type AiSdkEvalTraceContext = {
       serverId?: string;
       toolOrigin?: EvalTraceSpan["toolOrigin"];
       promptIndex: number;
+      skill?: EvalTraceSpan["skill"];
+      /** Sent to the server; a failed turn's span still carries it. */
+      traceparent?: string;
     }
   >;
   lastPrepareStepNumber: number;
@@ -96,6 +105,8 @@ export type AiSdkEvalTraceContext = {
   recordedResponseMessageCount: number;
   /** Where the progress and logs a server sends during a tool call go (the chat stream); absent for evals. */
   onToolNotification?: (notification: ToolNotification) => void;
+  /** This run's `traceparent` per MCP tool call; absent sends none. */
+  traceparentFor?: TraceparentFor;
 };
 
 type BackendStepToolPhase = {
@@ -105,19 +116,19 @@ type BackendStepToolPhase = {
 };
 
 /** Human-readable stored name for LLM spans (Raw JSON / exporters). */
-function formatRecordedLlmSpanName(modelId?: string): string {
+export function formatRecordedLlmSpanName(modelId?: string): string {
   const id = typeof modelId === "string" ? modelId.trim() : "";
   return id.length > 0 ? `${id} · response` : "LLM";
 }
 
-function formatAiSdkStepSpanId(
+export function formatAiSdkStepSpanId(
   promptIndex: number,
   stepNumber: number,
 ): string {
   return `prompt-${promptIndex}-step-${stepNumber}`;
 }
 
-function formatBackendStepSpanId(
+export function formatBackendStepSpanId(
   promptIndex: number,
   stepIndex: number,
 ): string {
@@ -164,6 +175,9 @@ function applyStepMeta(span: EvalTraceSpan, meta?: StepSpanMeta): void {
     meta.responseTimestamp.length > 0
   ) {
     span.responseTimestamp = meta.responseTimestamp;
+  }
+  if (span.category === "llm" && meta.toolRenames?.length) {
+    span.toolRenames = meta.toolRenames;
   }
   if (typeof meta.ttfcMs === "number") {
     span.ttfcMs = meta.ttfcMs;
@@ -274,7 +288,11 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         },
       ) => {
         const toolCallId = options.toolCallId;
-        const stepNumber = ctx.lastPrepareStepNumber;
+        // A hosted turn runs no `prepareStep`; the engine's wrapper around
+        // this one names the step, so the call and its questions carry it.
+        const stepNumber = ctx.prepareStepEverCalled
+          ? ctx.lastPrepareStepNumber
+          : (engineToolStep() ?? ctx.lastPrepareStepNumber);
         const toolStartedAt = Date.now();
         const stepMeta = ctx.openSteps.get(stepNumber);
         const resolvedPromptIndex = stepMeta?.promptIndex ?? promptIndex;
@@ -284,6 +302,8 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         if (stepMeta && stepMeta.firstToolStartAt == null) {
           stepMeta.firstToolStartAt = toolStartedAt;
         }
+        // Open before the value is computed: a turn that fails meanwhile
+        // still records this call, whose span the value names.
         ctx.openTools.set(toolCallId, {
           toolName: name,
           stepNumber,
@@ -291,27 +311,67 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           serverId,
           toolOrigin: origin,
           promptIndex: resolvedPromptIndex,
+          // A turn that fails mid-call still names the skill it was loading.
+          ...toolSkillSpanField(raw, input),
         });
+        const sent = await attachToolTraceContext(
+          ctx.traceparentFor,
+          {
+            localSpanId: `tool-${toolCallId}`,
+            promptIndex: resolvedPromptIndex,
+            toolOrigin: origin,
+          },
+          options,
+        );
+        const open = ctx.openTools.get(toolCallId);
+        if (open && sent.traceparent) open.traceparent = sent.traceparent;
         let success = true;
-        let policyBlocked = false;
+        // A call a policy gate blocked, or the case's saved decision denied,
+        // never reached its server, so it is no tool span. A call the person
+        // denies in the Playground never runs either.
+        let notRun = false;
         let mcpErrorCode: number | undefined;
         let authChallenge: ToolAuthChallengeFinding | undefined;
+        let outcome: { result?: unknown; error?: unknown } = {};
         // What a mock did with this call, read off the connection's responses.
         const mockMarks: MockCallMark[] = [];
+        let asked = 0;
         try {
           const result = await withMockAnswerSink(
             (marks) => mockMarks.push(...marks),
-            () => {
-              const emit = ctx.onToolNotification;
-              return emit
-                ? withToolNotifications({ toolCallId, serverId, emit }, () =>
-                    origExecute(input, options),
-                  )
-                : origExecute(input, options);
-            },
+            () => withToolCallScope(
+              {
+                tool: name,
+                serverId,
+                record: (exchange) => {
+                  const at = Date.now();
+                  ctx.recordedSpans.push(
+                    exchangeSpan(exchange, {
+                      id: `ask-${toolCallId}-${asked++}`,
+                      parentId: `tool-${toolCallId}`,
+                      promptIndex: resolvedPromptIndex,
+                      stepIndex: stepNumber,
+                      serverId,
+                      ...createOffsetInterval(ctx.runStartedAt, at, at),
+                    }),
+                  );
+                },
+              },
+              () => {
+                const emit = ctx.onToolNotification;
+                return emit
+                  ? withToolNotifications({ toolCallId, serverId, emit }, () =>
+                      origExecute(input, sent.options),
+                    )
+                  : origExecute(input, sent.options);
+              },
+            ),
           );
-          policyBlocked = isToolPolicyBlockResult(result);
-          if (policyBlocked) return result;
+          notRun =
+            isToolPolicyBlockResult(result) ||
+            clientDenialOf(result) === "denied";
+          if (notRun) return result;
+          outcome = { result };
           if (isCallToolResultError(result)) {
             success = false;
             authChallenge = classifyToolAuthChallenge(
@@ -321,8 +381,11 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           }
           return result;
         } catch (err) {
-          success = false;
-          mcpErrorCode = extractMcpErrorCode(err);
+          // Stopping to wait for the user is not a failure: the span stays ok
+          // and writes no error span; a sign-in keeps its challenge.
+          success = pauseReasonOf(err) !== undefined;
+          outcome = { error: err };
+          if (!success) mcpErrorCode = extractMcpErrorCode(err);
           authChallenge = classifyToolAuthChallenge(
             { error: err },
             { serverId, toolName: name },
@@ -337,7 +400,17 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
             input,
             toolCallId,
           )?.connectionId;
-          if (!policyBlocked) {
+          if (!notRun) {
+            const fields = toolSpanFields({
+              name,
+              tool: raw,
+              toolCallId,
+              input,
+              startedAt: toolStartedAt,
+              outcome,
+              abortSignal: options.abortSignal,
+              traceparent: sent.traceparent,
+            });
             const toolSpan: EvalTraceSpan = {
               id: `tool-${toolCallId}`,
               name,
@@ -352,6 +425,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
               ...(connectionId ? { connectionId } : {}),
               status: success ? "ok" : "error",
               ...(mcpErrorCode !== undefined ? { mcpErrorCode } : {}),
+              ...fields,
               ...createOffsetInterval(
                 ctx.runStartedAt,
                 toolStartedAt,
@@ -396,6 +470,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
                 ...(connectionId ? { connectionId } : {}),
                 status: "error",
                 ...(mcpErrorCode !== undefined ? { mcpErrorCode } : {}),
+                ...errorSpanFields(fields),
                 ...createOffsetInterval(
                   ctx.runStartedAt,
                   toolStartedAt,
@@ -439,6 +514,7 @@ export function emitAiSdkOnStepFinish(
     ...(spanMeta?.cost ? { cost: spanMeta.cost } : {}),
   };
   applyStepMeta(llmSpan, {
+    toolRenames: stepMeta.toolRenames,
     modelId: spanMeta?.modelId ?? stepMeta.modelId,
     inputTokens: spanMeta?.inputTokens,
     outputTokens: spanMeta?.outputTokens,
@@ -596,7 +672,9 @@ export function finalizeAiSdkTraceOnFailure(
       toolName: t.toolName,
       serverId: t.serverId,
       toolOrigin: t.toolOrigin,
+      skill: t.skill,
       status: "error",
+      ...(t.traceparent ? { traceparent: t.traceparent } : {}),
       ...createOffsetInterval(runStartedAt, t.startAt, failAt),
     });
     recordedSpans.push({
@@ -629,6 +707,7 @@ export function finalizeAiSdkTraceOnFailure(
         stepIndex: sn,
         status: "error",
         modelId: failModelId,
+        ...(meta.toolRenames ? { toolRenames: meta.toolRenames } : {}),
         ...createOffsetInterval(runStartedAt, meta.startAt, failAt),
       });
     } else {
@@ -641,6 +720,7 @@ export function finalizeAiSdkTraceOnFailure(
         stepIndex: sn,
         status: "ok",
         modelId: failModelId,
+        ...(meta.toolRenames ? { toolRenames: meta.toolRenames } : {}),
         ...createOffsetInterval(runStartedAt, meta.startAt, firstTool),
       });
     }
@@ -746,12 +826,11 @@ export function pushBackendStepLlmFailureSpans(
   // Model-call counts, llm token totals and cost rollups read llm spans only,
   // so that call keeps one, as on the success path. Totals never read the
   // step span, so its tokens are not counted twice, and it never carries cost.
-  if (
-    meta?.cost ||
+  const hasModelSpan = meta?.cost ||
     typeof meta?.inputTokens === "number" ||
     typeof meta?.outputTokens === "number" ||
-    typeof meta?.totalTokens === "number"
-  ) {
+    typeof meta?.totalTokens === "number";
+  if (meta && hasModelSpan) {
     const llmSpan: EvalTraceSpan = {
       id: `${stepParentId}-llm`,
       parentId: stepParentId,
@@ -774,6 +853,8 @@ export function pushBackendStepLlmFailureSpans(
     promptIndex,
     stepIndex,
     status: "error",
+    // Preserve request evidence without counting a rejected request as a model response.
+    ...(!hasModelSpan && meta?.toolRenames ? { toolRenames: meta.toolRenames } : {}),
     ...createOffsetInterval(runStartedAt, llmPhaseStartAbs, failAbs),
   });
 }
@@ -871,6 +952,8 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
     promptIndex: number;
     stepIndex: number;
     spans: EvalTraceSpan[];
+    /** The engine's run binding; the eval driver's inner wrapper has none (K13). */
+    traceparentFor?: TraceparentFor;
   },
 ): T {
   const out: Record<string, unknown> = { ...tools };
@@ -882,6 +965,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         options?: {
           toolCallId?: string;
           messages?: unknown;
+          abortSignal?: AbortSignal;
         },
       ) => unknown;
       _serverId?: string;
@@ -899,6 +983,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         options?: {
           toolCallId?: string;
           messages?: unknown;
+          abortSignal?: AbortSignal;
         },
       ) => {
         const startedAt = Date.now();
@@ -910,13 +995,27 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         let success = true;
         let mcpErrorCode: number | undefined;
         let authChallenge: ToolAuthChallengeFinding | undefined;
+        let outcome: { result?: unknown; error?: unknown } = {};
         // What a mock did with this call, read off the connection's responses.
         const mockMarks: MockCallMark[] = [];
+        const sent = await attachToolTraceContext(
+          params.traceparentFor,
+          {
+            localSpanId: `backend-tool-${toolCallId}`,
+            promptIndex: params.promptIndex,
+            toolOrigin: toolOrigin(name, raw),
+          },
+          options ?? {},
+        );
         try {
           const result = await withMockAnswerSink(
             (marks) => mockMarks.push(...marks),
-            () => origExecute(input, options),
+            () =>
+              withEngineToolStep(params.stepIndex, () =>
+                origExecute(input, sent.traceparent ? sent.options : options),
+              ),
           );
+          outcome = { result };
           if (isCallToolResultError(result)) {
             success = false;
             authChallenge = classifyToolAuthChallenge(
@@ -926,8 +1025,10 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
           }
           return result;
         } catch (error) {
-          success = false;
-          mcpErrorCode = extractMcpErrorCode(error);
+          // A pause is not a failure (as in the wrapper above).
+          success = pauseReasonOf(error) !== undefined;
+          outcome = { error };
+          if (!success) mcpErrorCode = extractMcpErrorCode(error);
           authChallenge = classifyToolAuthChallenge(
             { error },
             { serverId: raw._serverId, toolName: name },
@@ -935,6 +1036,16 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
           throw error;
         } finally {
           const finishedAt = Date.now();
+          const fields = toolSpanFields({
+            name,
+            tool: raw,
+            toolCallId,
+            input,
+            startedAt,
+            outcome,
+            abortSignal: options?.abortSignal,
+            traceparent: sent.traceparent,
+          });
           const toolSpan: EvalTraceSpan = {
             id: `backend-tool-${toolCallId}`,
             parentId: formatBackendStepSpanId(
@@ -960,6 +1071,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
               : {}),
             status: success ? "ok" : "error",
             ...(mcpErrorCode !== undefined ? { mcpErrorCode } : {}),
+            ...fields,
             ...createOffsetInterval(params.runStartedAt, startedAt, finishedAt),
           };
           if (authChallenge) {
@@ -1011,6 +1123,7 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
                 : {}),
               status: "error",
               ...(mcpErrorCode !== undefined ? { mcpErrorCode } : {}),
+              ...errorSpanFields(fields),
               ...createOffsetInterval(
                 params.runStartedAt,
                 startedAt,

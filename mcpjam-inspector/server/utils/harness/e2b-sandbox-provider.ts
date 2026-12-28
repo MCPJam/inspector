@@ -2,6 +2,7 @@ import { resolveE2BPortEndpoint } from "./e2b-port-endpoint.js";
 import {
   attachRunningSandbox,
   attachBrokerPreparedSandbox,
+  SandboxAttachmentError,
 } from "../computers/attach-sandbox.js";
 /**
  * E2B-backed `HarnessV1SandboxProvider` for running the AI SDK **Claude Code
@@ -49,7 +50,7 @@ import { closeModelProxyConnections } from "./model-proxy-connections.js";
 import { readAheadRuntime } from "./runtime-read-ahead.js";
 import {
   bridgeReapSchedule,
-  readAheadToAwait,
+  readAheadInBackground,
   sandboxHomeLookup,
 } from "./startup-overlap.js";
 import { HarnessInfraSetupError } from "./harness-provider-error.js";
@@ -61,8 +62,7 @@ export interface E2BHarnessSandboxProviderOptions {
   connectionPreparedByBroker?: () => boolean;
   /**
    * True when no turn has used this box yet: no bridge can be running there,
-   * so with `MCPJAM_HARNESS_SKIP_FIRST_REAP` the first bridge spawn skips the
-   * reap.
+   * so the first bridge spawn skips the reap.
    */
   unusedBox?: () => boolean;
   /**
@@ -84,9 +84,6 @@ export interface E2BHarnessSandboxProviderOptions {
    *  `resolve-sandbox.ts`). The box must already be AWAKE: `ensureComputerReady`
    *  wakes it; attachment cannot wake a hibernated box. */
   sandboxId: string;
-  /** E2B API key. Defaults to the `E2B_API_KEY` env the data plane already
-   *  holds (same as `server/utils/computers/run-command.ts`). */
-  apiKey?: string;
   /** Working dir inside the sandbox. E2B's default home for the computer
    *  template. */
   defaultWorkingDirectory?: string;
@@ -318,10 +315,10 @@ export function createE2BHarnessSandboxProvider(
   const mergeEnv = (
     env: Record<string, string> | undefined,
   ): Record<string, string> | undefined => {
-    // E2B installs its egress proxy CA in the system trust store. Node uses
-    // its bundled roots, so Node-based CLIs need that CA explicitly too.
+    // Match the computer template: envd adds the egress CA to the system
+    // bundle, not necessarily to a fixed individual certificate file.
     return {
-      NODE_EXTRA_CA_CERTS: "/usr/local/share/ca-certificates/e2b-ca.crt",
+      NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
       ...sessionEnv,
       ...env,
     };
@@ -344,10 +341,19 @@ export function createE2BHarnessSandboxProvider(
       ? attachBrokerPreparedSandbox
       : attachRunningSandbox;
     const sandbox = await attach(opts.sandboxId, {
-      apiKey: opts.apiKey,
       requestTimeoutMs: opts.connectTimeoutMs,
       ...(connectSignal ? { signal: connectSignal } : {}),
     }).catch((error: unknown) => {
+      if (
+        error instanceof SandboxAttachmentError &&
+        (error.code === "sandbox_asleep" || error.httpStatus !== undefined)
+      ) {
+        throw new HarnessInfraSetupError(error.message, {
+          source: "sandbox_setup",
+          code: error.code,
+          httpStatus: error.httpStatus,
+        });
+      }
       // TYPED by the vendor SDK: the box is gone (killed on its timeout, or
       // reaped). Our sandbox layer failed — never the model, never the server
       // under test — so the eval infra classifier can exclude the trial.
@@ -392,16 +398,18 @@ export function createE2BHarnessSandboxProvider(
           connectSignal,
         );
       }
-      // Preparation must finish before exposing the session. The read-only
-      // hint and proxy socket cleanup are independent of the package guard.
-      const preparation = await Promise.allSettled([
-        ...readAheadToAwait(
-          readAheadRuntime(
-            runInBox,
-            { harnessId: opts.harnessId, resuming },
-            connectSignal,
-          ),
+      // The read-only page-cache hint warms the runtime on its own; the
+      // session doesn't wait for it.
+      readAheadInBackground(
+        readAheadRuntime(
+          runInBox,
+          { harnessId: opts.harnessId, resuming },
+          connectSignal,
         ),
+      );
+      // Preparation must finish before exposing the session. Proxy socket
+      // cleanup is independent of the package guard.
+      const preparation = await Promise.allSettled([
         ...(opts.skipPnpmGuard
           ? []
           : [

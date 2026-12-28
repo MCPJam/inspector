@@ -66,6 +66,16 @@ for (const [suite, run] of [
   });
 }
 
+it("sends the Apps UI tool to the hosted apps route", async () => {
+  const uiToolResultProbe = { toolName: "show_chart" };
+  await runAppsConformance("target", { uiToolResultProbe });
+  expect(webPost).toHaveBeenCalledWith("/api/web/conformance/apps", {
+    projectId: "ws-1",
+    serverId: "srv-1",
+    uiToolResultProbe,
+  });
+});
+
 it("defaults the selected limit while preserving remaining budget and cancellation in hosted mode", async () => {
   const controller = new AbortController();
   await runTasksConformance("tasks-server", { remainingRunTimeoutMs: 1200, signal: controller.signal });

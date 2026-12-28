@@ -16,6 +16,8 @@ export interface ConformanceDeadlineInput {
   requestStartedAt?: number;
 }
 
+export class ConformanceDeadlineError extends Error {}
+
 /** Each suite receives the remaining budget of the same browser-owned run. */
 export function createConformanceDeadline(input: ConformanceDeadlineInput) {
   const controller = new AbortController();
@@ -25,7 +27,7 @@ export function createConformanceDeadline(input: ConformanceDeadlineInput) {
     seconds * 1_000,
     input.remainingRunTimeoutMs ?? seconds * 1_000,
   );
-  const error = new Error(`Run timed out after ${seconds} seconds`);
+  const error = new ConformanceDeadlineError(`Run timed out after ${seconds} seconds`);
   const remaining =
     timeoutMs - (Date.now() - (input.requestStartedAt ?? Date.now()));
   if (remaining <= 0) controller.abort(error);

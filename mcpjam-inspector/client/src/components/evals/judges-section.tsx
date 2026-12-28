@@ -75,6 +75,7 @@ interface JudgesSectionProps {
    * MCPJam credits for the model tokens.
    */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -221,6 +222,7 @@ export function JudgeModelControl({
   availableModels,
   saveModelSelections,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
 }: {
@@ -231,6 +233,7 @@ export function JudgeModelControl({
   availableModels: ModelDefinition[];
   saveModelSelections?: boolean;
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   onManageOrgProviders?: () => void;
   /**
    * The same from a model search with no match, under any key policy, or
@@ -250,6 +253,7 @@ export function JudgeModelControl({
       value={gc?.judgeModel ?? MANAGED_DEFAULT_JUDGE_MODEL}
       selection={gc?.judgeSelection}
       requireOrgKeys={requireOrgKeys}
+      orgDefaultReady={orgDefaultReady}
       onManageOrgProviders={onManageOrgProviders}
       onAddProvider={onAddProvider}
       availableModels={availableModels}
@@ -281,12 +285,13 @@ export function JudgesSection({
   onChange,
   availableModels,
   title = "LLM as Judge",
-  description = "Advisory grading of run results against rubric anchors. Calibrate per suite — scores aren't comparable across domains.",
+  description = "Advisory grading of run results against rubric anchors. Calibrate per suite. Scores aren't comparable across domains.",
   chrome = "panel",
   bareAutoGradeBlurb,
   bareAutoGradeAriaLabel = "Auto-grade every run with LLM as Judge",
   saveModelSelections,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
 }: JudgesSectionProps) {
@@ -390,6 +395,7 @@ export function JudgesSection({
               value={judgeModel}
               selection={gc?.judgeSelection}
               requireOrgKeys={requireOrgKeys}
+              orgDefaultReady={orgDefaultReady}
               onManageOrgProviders={onManageOrgProviders}
               onAddProvider={onAddProvider}
               availableModels={availableModels}
@@ -452,7 +458,7 @@ export function JudgesSection({
         {sectionOn ? (
           <p className="text-[11px] text-muted-foreground/70">
             Runs grade against this config. Individual runs can apply a one-off
-            override from the run detail page — overridden runs show a banner on
+            override from the run detail page. Overridden runs show a banner on
             the run card so their scores aren&apos;t mistaken for suite-contract
             calibration.
           </p>

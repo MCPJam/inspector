@@ -535,3 +535,142 @@ describe("9. Previews", () => {
     expect(plan.diagnostics?.[0]?.code).toBe("PLUGIN_FORM_PREVIEW_INVALID");
   });
 });
+
+describe("10. Field groups and submit options", () => {
+  const permission = (
+    extra: Record<string, unknown> = {},
+    groups: unknown = [{ properties: ["note"] }, { properties: ["count"] }],
+  ) => ({
+    ...form(
+      {
+        note: { type: "string", title: "Note" },
+        count: { type: "integer", title: "Copies" },
+        decision: {
+          type: "string",
+          oneOf: [
+            { const: "once", title: "Allow once" },
+            { const: "always", title: "Always allow" },
+          ],
+        },
+      },
+      ["decision"],
+    ),
+    ...(groups === null ? {} : { "x-openai-groups": groups }),
+    "x-openai-accept-options-property": "decision",
+    ...extra,
+  });
+
+  it("accepts a form that groups its fields and offers submit options", () => {
+    const plan = compilePluginForm(permission(), host);
+    expect(plan.fields.map(({ name }) => name)).toEqual([
+      "note",
+      "count",
+      "decision",
+    ]);
+    expect(plan.schema["x-openai-groups"]).toEqual([
+      { properties: ["note"] },
+      { properties: ["count"] },
+    ]);
+    expect(plan.schema["x-openai-accept-options-property"]).toBe("decision");
+  });
+
+  it("answers with the submit option the person chose", () => {
+    const plan = compilePluginForm(permission(), host);
+    expect(
+      validatePluginFormContent(plan, { decision: "always", count: 0 }).valid,
+    ).toBe(true);
+    expect(
+      validatePluginFormContent(plan, { decision: "never" }).errors,
+    ).toEqual({ decision: "Does not satisfy the requested field" });
+  });
+
+  it("accepts a plain enum as the submit-option property", () => {
+    const raw = {
+      ...form({ decision: { type: "string", enum: ["once", "always"] } }, [
+        "decision",
+      ]),
+      "x-openai-accept-options-property": "decision",
+    };
+    expect(compilePluginForm(raw, host).fields).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "a property listed in two groups",
+      { "x-openai-groups": [{ properties: ["note"] }, { properties: ["note"] }] },
+    ],
+    [
+      "a group naming a property the form lacks",
+      { "x-openai-groups": [{ properties: ["missing"] }] },
+    ],
+    [
+      "a group holding the submit-option property",
+      { "x-openai-groups": [{ properties: ["note", "decision"] }] },
+    ],
+    ["an empty group list", { "x-openai-groups": [] }],
+    ["a group with no properties", { "x-openai-groups": [{ properties: [] }] }],
+  ])("refuses %s", (_, extra) => {
+    expect(refusal(permission(extra))).toMatchObject({
+      level: "error",
+      code: "PLUGIN_FORM_UNSUPPORTED",
+    });
+  });
+
+  it.each([
+    ["a property the form lacks", "missing"],
+    ["a free text field", "note"],
+    ["a number field", "count"],
+  ])("refuses a submit-option property that names %s", (_, name) => {
+    expect(
+      refusal(
+        permission({ "x-openai-accept-options-property": name }, null),
+      ),
+    ).toMatchObject({
+      level: "error",
+      code: "PLUGIN_FORM_UNSUPPORTED",
+      details: { reason: expect.stringContaining("submit options") },
+    });
+  });
+
+  it("says why in the Logs panel, naming the submit-option field", () => {
+    expect(
+      refusal(permission({ "x-openai-groups": [{ properties: ["decision"] }] }))
+        .details?.reason,
+    ).toContain("field groups");
+    expect(
+      refusal(
+        permission({ "x-openai-accept-options-property": "note" }, null),
+      ),
+    ).toMatchObject({
+      details: { field: "note", reason: expect.stringContaining("submit options") },
+    });
+  });
+
+  it("refuses a multi-select as the submit-option property", () => {
+    const raw = {
+      ...form({
+        decision: { type: "array", items: { type: "string", enum: ["a"] } },
+      }),
+      "x-openai-accept-options-property": "decision",
+    };
+    expect(refusal(raw)).toMatchObject({ code: "PLUGIN_FORM_UNSUPPORTED" });
+  });
+
+  it("refuses optional submit options that include an empty value", () => {
+    const raw = {
+      ...form({ decision: { type: "string", enum: ["", "always"] } }),
+      "x-openai-accept-options-property": "decision",
+    };
+    expect(refusal(raw)).toMatchObject({ code: "PLUGIN_FORM_UNSUPPORTED" });
+  });
+
+  it("refuses submit options with repeated values", () => {
+    const raw = {
+      ...form({ decision: { type: "string", enum: ["once", "once"] } }, [
+        "decision",
+      ]),
+      "x-openai-accept-options-property": "decision",
+    };
+    expect(refusal(raw)).toMatchObject({ code: "PLUGIN_FORM_UNSUPPORTED" });
+  });
+});

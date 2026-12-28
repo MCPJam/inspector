@@ -25,7 +25,11 @@ import {
   registerSkillsSurface,
 } from "./tools/skillsSurface.js";
 import { registerShowServersTool } from "./tools/showServers.js";
-import { DEFAULT_MCPJAM_APP_ORIGIN } from "@mcpjam/sdk/platform";
+import {
+  DEFAULT_MCPJAM_APP_ORIGIN,
+  type FeatureAvailability,
+} from "@mcpjam/sdk/platform";
+import { hostedFeatures } from "./hostedFeatures.js";
 import { GUEST_ISSUER } from "./auth.js";
 import type { McpCaller } from "./analytics.js";
 import { mintGuestToken, type GuestMintFailure } from "./guestMint.js";
@@ -98,6 +102,13 @@ export interface PlatformToolContext {
    * suggestion is merely unhelpful rather than wrong.
    */
   isGuestSession?: boolean;
+  /**
+   * The gated features on for the caller, from `GET /v1/me/features`. Decides
+   * which catalog tools are listed; empty for an anonymous or guest caller,
+   * who sees released tools only.
+   */
+  features: FeatureAvailability;
+  previewOrganizationId?: string;
 }
 
 // Re-mint a minted guest token this far before its expiry. A guest token is
@@ -190,14 +201,15 @@ export async function getBearerToken(
 
 /**
  * Build the per-request MCP server. `createMcpHandler` calls this once per HTTP
- * request (for either era), so it must register the same surface every time —
- * keep it side-effect-free apart from the registrations themselves.
+ * request (for either era), so it must register the same surface every time
+ * for the same caller — keep it side-effect-free apart from the registrations
+ * themselves and the fresh features read that decides which betas they list.
  */
-function buildServer(
+async function buildServer(
   env: Env,
   ctx: McpRequestContext,
   caller?: McpCaller
-): McpServer {
+): Promise<McpServer> {
   // `authInfo` is strict pass-through from `index.ts`, which has already
   // verified the bearer (AuthKit or guest). Absent → anonymous request.
   const verifiedToken = ctx.authInfo?.token;
@@ -231,27 +243,36 @@ function buildServer(
   const claims = ctx.authInfo?.extra?.claims as { iss?: unknown } | undefined;
   const isGuestSession = !ctx.authInfo || claims?.iss === GUEST_ISSUER;
 
+  const platformApiUrl = requirePlatformApiUrl(env);
+  // A guest belongs to no organization, so asking would only cost a request;
+  // an anonymous caller has no token to ask with until a tool runs.
+  const discovery =
+    verifiedToken && !isGuestSession
+      ? await hostedFeatures(
+          platformApiUrl,
+          verifiedToken,
+          ctx.requestInfo?.headers.get("McpJam-Organization-Id") ?? undefined
+        )
+      : { features: {} };
+
   const toolContext: PlatformToolContext = {
     getBearerToken: () => getBearerToken(env, verifiedToken, clientIp),
     runtimeEnv: {
-      PLATFORM_API_URL: requirePlatformApiUrl(env),
+      PLATFORM_API_URL: platformApiUrl,
       MCPJAM_APP_ORIGIN: resolveAppOrigin(env),
     },
     ...(callerUserAgent ? { callerUserAgent } : {}),
     ...(caller?.clientName ? { callerClientName: caller.clientName } : {}),
     ...(caller ? { onGuestMintFailed: caller.onGuestMintFailed } : {}),
     isGuestSession,
+    ...discovery,
   };
 
   const registrar = createSessionToolRegistrar(server);
   registerShowServersTool(registrar, toolContext);
   registerPlatformCatalogTools(registrar, toolContext);
 
-  // Skills are served to EVERY caller, anonymous included. They are public
-  // documentation about this server's own tools, they touch no platform data,
-  // and nothing in this path reaches `getBearerToken` — so gating them behind
-  // auth would withhold the instructions for tools the caller can already see.
-  registerSkillsSurface(server);
+  registerSkillsSurface(server, discovery.features);
 
   return server;
 }

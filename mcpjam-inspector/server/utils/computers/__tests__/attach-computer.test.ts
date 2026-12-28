@@ -38,9 +38,13 @@ it("wakes by authorized computer row and then attaches the same box", async () =
     computerId: "computer",
     signal: expect.any(AbortSignal),
   });
-  expect(mocks.attach).toHaveBeenCalledWith("box", {
-    signal: expect.any(AbortSignal),
-  });
+  expect(mocks.attach).toHaveBeenCalledWith(
+    "box",
+    {
+      signal: expect.any(AbortSignal),
+    },
+    "e2b",
+  );
 });
 it("waits for a cold computer to become ready", async () => {
   mocks.info.mockResolvedValueOnce({
@@ -50,7 +54,7 @@ it("waits for a cold computer to become ready", async () => {
   await attachComputerSandbox(computer);
   expect(mocks.info).toHaveBeenCalledTimes(3);
 });
-it.each(["ownerUserId", "projectId", "providerComputerId"])(
+it.each(["ownerUserId", "projectId", "providerComputerId", "pool", "provider"])(
   "rejects a changed %s while waking",
   async (field) => {
     mocks.info.mockResolvedValue({

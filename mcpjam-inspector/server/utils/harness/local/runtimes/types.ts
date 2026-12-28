@@ -98,6 +98,8 @@ export interface LocalRuntime<
    *  spawn, besides the bridge's own channel. Anything else it offers is
    *  dropped, so an adapter change cannot quietly add one. */
   bridgeEnv: readonly string[];
+  /** Additional allowlisted bridge settings for attended turns. */
+  attendedBridgeEnv?: Readonly<Record<string, string>>;
   /** How the child authenticates, and so what a turn obtains before anything
    *  spawns. */
   credential: LocalRuntimeCredential;
@@ -128,6 +130,8 @@ export interface LocalRuntime<
    * matches; Claude Code's CLI exits at the end of every turn.
    */
   keptBetweenTurns: { processTools: readonly string[] } | null;
+  /** Set to false when its CLI refuses unattended permissions as root. */
+  unattendedAsRoot?: false;
 }
 
 /** A login the backend exchanged from the organization's own key for one

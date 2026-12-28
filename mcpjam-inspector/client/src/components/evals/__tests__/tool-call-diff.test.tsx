@@ -50,24 +50,27 @@ describe("ToolCallDiff", () => {
       [tc("add", { a: 1, b: 2 })],
       [tc("add", { a: 1, b: 99 })],
     );
-    render(<ToolCallDiff result={result} />);
+    const { container } = render(<ToolCallDiff result={result} />);
     expect(screen.getByText("Arg mismatch")).toBeInTheDocument();
     expect(screen.getAllByText(/expected/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/actual/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('"a"').length).toBeGreaterThan(0);
+    expect(screen.getAllByText("99").length).toBeGreaterThan(0);
+    expect(container.querySelector("button .lucide-copy")).toBeInTheDocument();
   });
 
   it("shows a PASS badge when result.passed is true", () => {
     const result = evaluateToolCalls([tc("a")], [tc("a"), tc("extra")]);
     expect(result.passed).toBe(true);
     render(<ToolCallDiff result={result} />);
-    expect(screen.getByText("PASS")).toBeInTheDocument();
+    expect(screen.getByText("Passed")).toBeInTheDocument();
   });
 
   it("shows a FAIL badge when result.passed is false", () => {
     const result = evaluateToolCalls([tc("a")], [tc("b")]);
     expect(result.passed).toBe(false);
     render(<ToolCallDiff result={result} />);
-    expect(screen.getByText("FAIL")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
   });
 
   it("renders a Retried section instead of an Extra for a failed call retried with the same arguments", () => {

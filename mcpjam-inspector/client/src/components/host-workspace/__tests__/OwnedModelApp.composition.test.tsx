@@ -1,16 +1,27 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import {
   act,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { InspectorPageServices } from "@/test/inspector-page-services";
+import { INSPECTOR_PAGE_SERVICES } from "@/lib/inspector-page-services";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WidgetHost } from "@mcpjam/widget-react";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { InMemoryTransport } from "@modelcontextprotocol/client";
 import { createThreadAppApi } from "../thread-app-api";
+// Model Apps open through the services the Inspector's pages provide.
+const render = (ui: ReactElement) =>
+  renderBare(ui, { wrapper: InspectorPageServices });
 import { WorkspaceFileActionsProvider } from "../file-actions";
 import {
   OwnedModelApp,
@@ -48,6 +59,8 @@ vi.mock("@/lib/apis/web/mrtr-api", async original => ({
 vi.mock("@/lib/session-token", () => ({ authFetch: mocks.fetch }));
 const policy = {
   environment: { draftHostContext: {} },
+  // The model App's document is admitted through the host's own fetch.
+  services: { authFetch: mocks.fetch },
   surface: {},
   resolvers: {
     resolveEffectiveCompatRuntime: () => ({ injected: false }),
@@ -300,7 +313,7 @@ it.each([false, true])("opens admitted model App files with late workspace regis
     throw new Error("Unexpected API path");
   });
   const view = (workspaceId: string, serverIds = ["saved-server"]) => <WorkspaceFileActionsProvider value={{
-    workspaceId, api: createThreadAppApi(scope), serverIds, open, chooseViewer,
+    workspaceId, api: createThreadAppApi(INSPECTOR_PAGE_SERVICES, scope), serverIds, open, chooseViewer,
   }}><Workspace /></WorkspaceFileActionsProvider>;
   const rendered = render(view("workspace", late ? [] : ["saved-server"]));
   await waitFor(() => expect(mocks.host?.services.configureAppBridge).toBeTypeOf("function"));

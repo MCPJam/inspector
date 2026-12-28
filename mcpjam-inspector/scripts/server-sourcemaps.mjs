@@ -18,7 +18,7 @@ import { sentryInjectedDebugId } from "@mcpjam/sdk/internal/telemetry";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** server/tsup.config.ts emits one file per entry and nothing else. */
-const OUTPUTS = ["index.js", "harness-install-cli.js"];
+const OUTPUTS = ["index.js", "harness-install-cli.js", "eval-engine.js"];
 const FIRST_PARTY = /^(?:\.\.\/)+(?:server|shared)\/.+\.ts$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*/;
 // esbuild rewrites module syntax and declarations (`export const` -> `var`).

@@ -12,6 +12,7 @@ export async function callHostTool(
       }
     | undefined,
   request: { toolName: string; input: unknown },
+  unwrapOutput?: (output: unknown) => unknown,
 ) {
   if (!active) throw new Error("no active turn for a host tool call");
   const canonical =
@@ -26,7 +27,9 @@ export async function callHostTool(
     input: JSON.stringify(request.input ?? {}),
     providerExecuted: false,
   });
-  const { output, isError } = await active.turn.requestToolResult(toolCallId);
+  const { output: submittedOutput, isError } =
+    await active.turn.requestToolResult(toolCallId);
+  const output = unwrapOutput ? unwrapOutput(submittedOutput) : submittedOutput;
   const mcpResult = toMcpToolResult(output);
   const failed =
     isError === true || (isCallToolResult(output) && output.isError === true);

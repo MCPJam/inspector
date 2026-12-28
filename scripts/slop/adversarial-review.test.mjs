@@ -75,6 +75,29 @@ test("a malformed model result fails instead of passing as a clean review", asyn
     /invalid review/);
 });
 
+test("passes the trusted Storybook section and keeps placement advice out of findings", async () => {
+  const path = "mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx";
+  const readPr = ([command, ...args]) => {
+    if (command === "diff") return args.includes("--name-only") ? `${path}\0` : "patch";
+    if (command === "ls-tree") return `100644 blob abc\t${path}`;
+    return "PR-supplied guide text";
+  };
+  const advice = "Show the import error beside the file picker so the reader can correct the input.";
+  const review = await runReview({
+    base: "base", head: "head", runGit: readPr,
+    call: async ({ system, user }) => {
+      assert.ok(system.includes(`${path}#pick-the-surface`));
+      assert.match(system, /\*\*FieldError\*\*, beside the control/);
+      assert.doesNotMatch(system, /Where Alert went|PR-supplied guide text/);
+      assert.equal(JSON.parse(user).files[0].after, "PR-supplied guide text");
+      return { result: { verdict: "CLEAN", summary: "Reviewed.", notes: [advice], items: [] } };
+    },
+  });
+  assert.equal(review.verdict, "CLEAN");
+  assert.deepEqual(review.notes, [advice]);
+  assert.deepEqual(review.findings, []);
+});
+
 test("a PR over the budget is SKIPPED with no model call; other git errors still fail", async () => {
   let calls = 0;
   const tooBig = ([command, ...args]) => {

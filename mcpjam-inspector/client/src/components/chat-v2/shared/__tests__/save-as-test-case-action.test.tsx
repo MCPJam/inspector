@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The per-turn promote surface. Covered here because it is the one promote
@@ -16,12 +16,37 @@ const { mockNavigateApp, mockToast } = vi.hoisted(() => ({
   mockToast: { success: vi.fn(), error: vi.fn() },
 }));
 
+const recorded = vi.hoisted(() => ({
+  on: false,
+  suites: [] as unknown[],
+  receiptsWritten: vi.fn(),
+  getState: vi.fn(),
+  propose: vi.fn(),
+  createSuite: vi.fn(),
+}));
+
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
-  useQuery: () => [
-    { suite: { _id: "suite-1", name: "Excalidraw suite", source: "chat" } },
-  ],
+  useQuery: (_name: string, args: unknown) =>
+    args === "skip"
+      ? undefined
+      : recorded.on
+        ? recorded.suites
+        : [{ suite: { _id: "suite-1", name: "Excalidraw suite", source: "chat" } }],
   useAction: () => saveAction,
+  useMutation: () => recorded.createSuite,
+}));
+vi.mock("@/lib/feature-flags", () => ({
+  useFeatureFlagEnabled: () => recorded.on,
+}));
+vi.mock("@/lib/recording-writes", () => ({
+  recordingWriteState: recorded.receiptsWritten,
+}));
+vi.mock("@/lib/apis/web/chat-history-api", () => ({
+  getChatHistoryState: recorded.getState,
+}));
+vi.mock("@/lib/apis/session-case-api", () => ({
+  proposeSessionCase: recorded.propose,
 }));
 
 // A settled, fully bootstrapped session: the attachment pickers are live, so
@@ -341,5 +366,164 @@ describe("SaveAsTestCaseAction", () => {
       ),
     );
     expect(mockNavigateApp).toHaveBeenCalledWith("/evaluate/test-edit/suite-1/case-1");
+  });
+});
+
+describe("SaveAsTestCaseAction with recorded cases on", () => {
+  const flightsSuite = {
+    suite: {
+      _id: "suite-1",
+      name: "Excalidraw suite",
+      environment: { servers: ["excalidraw"] },
+      updatedAt: 1,
+    },
+  };
+
+  beforeEach(() => {
+    recorded.on = true;
+    recorded.suites = [flightsSuite];
+    recorded.receiptsWritten.mockReset().mockResolvedValue("written");
+    recorded.getState
+      .mockReset()
+      .mockResolvedValue({ ok: true, session: { _id: "cs_doc" } });
+    recorded.propose.mockReset().mockResolvedValue({
+      sessionId: "cs_doc",
+      projectId: "proj-1",
+      case: {
+        title: "draw a dog",
+        steps: [{ id: "p1", kind: "prompt", prompt: "draw a dog" }],
+      },
+      proposals: [],
+      notes: [],
+    });
+    mockNavigateApp.mockReset();
+    mockToast.error.mockReset();
+    saveAction.mockReset();
+  });
+  afterEach(() => {
+    recorded.on = false;
+  });
+
+  function renderAction() {
+    render(
+      <SaveAsTestCaseAction
+        chatSessionId="chat-session-1"
+        promptIndex={2}
+        promptPreview="draw a dog"
+        projectId="proj-1"
+        serverNames={["excalidraw"]}
+      />,
+    );
+    return userEvent
+      .setup()
+      .click(
+        screen.getByRole("button", { name: "Save this prompt as a test case" }),
+      );
+  }
+
+  it("proposes the turn and opens it in the steps editor instead of the dialog", async () => {
+    await renderAction();
+    await waitFor(() =>
+      expect(mockNavigateApp).toHaveBeenCalledWith(
+        "/evaluate/test-edit/suite-1/draft:session",
+      ),
+    );
+    expect(recorded.receiptsWritten).toHaveBeenCalledWith("chat-session-1");
+    expect(recorded.getState).toHaveBeenCalledWith({
+      chatSessionId: "chat-session-1",
+      projectId: "proj-1",
+    });
+    expect(recorded.propose).toHaveBeenCalledWith({
+      sessionId: "cs_doc",
+      promptIndex: 2,
+      title: undefined,
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(saveAction).not.toHaveBeenCalled();
+  });
+
+  it("proposes nothing until the chat's decisions are written", async () => {
+    recorded.receiptsWritten.mockResolvedValue("waiting");
+    await renderAction();
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith(
+        "The last turn hasn't been saved yet. Wait a moment, then save it again.",
+      ),
+    );
+    expect(recorded.propose).not.toHaveBeenCalled();
+    expect(mockNavigateApp).not.toHaveBeenCalled();
+  });
+
+  it("proposes nothing from a chat that lost some of its decisions", async () => {
+    recorded.receiptsWritten.mockResolvedValue("lost");
+    await renderAction();
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith(
+        "Some clicks or answers from this chat weren't saved. Run it again in a new chat to save it as a test case.",
+      ),
+    );
+    expect(recorded.propose).not.toHaveBeenCalled();
+    expect(mockNavigateApp).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog for a project with no suite to open the draft in", async () => {
+    recorded.suites = [];
+    await renderAction();
+    expect(
+      await screen.findByRole("heading", { name: "Save as test case" }),
+    ).toBeInTheDocument();
+    expect(recorded.propose).not.toHaveBeenCalled();
+  });
+
+  // The backend save keeps only the prompt and its checks, so with recorded
+  // cases on the dialog ends in the draft too, in the suite it creates.
+  it("opens the draft in the suite the dialog creates for a project with none", async () => {
+    recorded.suites = [];
+    projectHosts.value = [{ hostId: "host-first" }];
+    recorded.createSuite.mockReset().mockResolvedValue({ _id: "suite-new" });
+    await renderAction();
+    await screen.findByRole("heading", { name: "Save as test case" });
+    // Proposed checks stand in for the switch, and the backend save's
+    // description no longer applies.
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(
+      screen.getByText(/Opens this prompt as a draft test case/),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "New suite" }));
+    await user.click(screen.getByRole("button", { name: "Review and save" }));
+
+    await waitFor(() =>
+      expect(mockNavigateApp).toHaveBeenCalledWith(
+        "/evaluate/test-edit/suite-new/draft:session",
+      ),
+    );
+    expect(recorded.createSuite).toHaveBeenCalledWith({
+      projectId: "proj-1",
+      name: expect.stringContaining("excalidraw"),
+      environment: { servers: ["excalidraw"] },
+      serverAttachmentId: "attachment-1",
+      hostAttachments: [
+        { namedHostId: "host-first", enabledOptionalServerIds: [] },
+      ],
+    });
+    expect(recorded.propose).toHaveBeenLastCalledWith({
+      sessionId: "cs_doc",
+      promptIndex: 2,
+      title: "draw a dog",
+    });
+    expect(saveAction).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps today's dialog with the flag off", async () => {
+    recorded.on = false;
+    await renderAction();
+    expect(
+      await screen.findByRole("heading", { name: "Save as test case" }),
+    ).toBeInTheDocument();
+    expect(recorded.receiptsWritten).not.toHaveBeenCalled();
+    expect(recorded.propose).not.toHaveBeenCalled();
   });
 });

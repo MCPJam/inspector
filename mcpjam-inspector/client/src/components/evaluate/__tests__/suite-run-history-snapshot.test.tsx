@@ -30,6 +30,15 @@ function iteration(partial: Partial<EvalIteration>): EvalIteration {
 }
 
 describe("SuiteRunHistorySnapshot", () => {
+  it("excludes a setup failure from a mixed launch and shows no point when none ran", () => {
+    const setup = iteration({ status: "setup_failed", result: "pending", resultSource: "reported" });
+    const launches = (items: EvalIteration[]) => buildSuiteHistoryLaunches(
+      [run({status: "completed"})], metricsByRunFromIterations(items),
+    );
+    expect(launches([iteration({_id: "ok"}), setup])[0]?.point).toMatchObject({total: 1, passed: 1, passRate: 100});
+    expect(launches([setup])[0]?.point).toBeNull();
+  });
+
   it.each([undefined, 0, 1.5])("shows Cost only when measured: %s", (cost) => {
     render(
       <SuiteRunHistorySnapshot

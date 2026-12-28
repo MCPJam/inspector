@@ -51,6 +51,17 @@ const FakeSlackBackendUnavailable = vi.hoisted(
   () => class SlackBackendUnavailable extends Error {}
 );
 
+vi.mock("../../../services/token-exchange.js", () => ({
+  exchangeApiKey: async () => ({
+    kind: "exchanged",
+    value: {
+      apiKeyId: "key_1", userId: "user_1", externalId: "workos_user_1",
+      organizationId: "org_1", token: "delegated-jwt", expiresAt: Date.now() + 600_000,
+    },
+  }),
+  evictExchangedApiKey: vi.fn(),
+}));
+
 vi.mock("../../../services/slack-backend.js", () => ({
   resolveSlackActingUser: resolveSlackActingUserMock,
   getProposedAction: getProposedActionMock,

@@ -15,7 +15,7 @@ on:
         type: string
 
 env:
-  NODE_VERSION: "24.22.1"
+  NODE_VERSION: "24.22.3"
 
 permissions:
   contents: read
@@ -111,12 +111,23 @@ jobs:
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
+      # Making the DMG mounts it, writes it and detaches it, and the runner
+      # sometimes still holds the volume (or has already let it go) when
+      # `hdiutil detach` runs, which fails the make with "detach failed". It
+      # passes on the next try, so the make gets three. Spotlight indexing the
+      # fresh volume is the usual holder, so it is switched off first. Forge
+      # removes an output before writing it, so a retry starts clean.
       - name: Sign and package application
         run: |
-          sudo diskutil unmountDisk force /Volumes/"MCPJam Inspector" 2>/dev/null || true
-          hdiutil detach /Volumes/"MCPJam Inspector" -force 2>/dev/null || true
-
-          npm run electron:make -w @mcpjam/inspector
+          sudo mdutil -a -i off >/dev/null || echo "::warning::Could not switch off Spotlight indexing."
+          for attempt in 1 2 3; do
+            sudo diskutil unmountDisk force /Volumes/"MCPJam Inspector" 2>/dev/null || true
+            hdiutil detach /Volumes/"MCPJam Inspector" -force 2>/dev/null || true
+            if npm run electron:make -w @mcpjam/inspector; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "::warning::electron:make failed on attempt $attempt; retrying."
+            sleep 15
+          done
 
           sudo diskutil unmountDisk force /Volumes/"MCPJam Inspector" 2>/dev/null || true
           hdiutil detach /Volumes/"MCPJam Inspector" -force 2>/dev/null || true

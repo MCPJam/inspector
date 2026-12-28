@@ -163,7 +163,7 @@ describe("runServerProbes", () => {
       },
     });
     const refs = Object.keys(apps?.checks ?? {});
-    expect(refs).toContain("apps:ui-tools-present");
+    expect(refs).toContain("apps:ui-tool-metadata-valid");
     expect(refs).not.toContain("apps:ui-resources-readable");
     expect(refs).not.toContain("apps:ui-resource-contents-valid");
     expect(Object.values(apps?.checks ?? {})).not.toContain("failed");
@@ -373,7 +373,7 @@ describe("runServerProbes", () => {
       status: "skipped",
       detail: LOCAL_LEGACY_READS_SKIPPED,
       values: { uiResourceCount: 2 },
-      checks: { "apps:ui-tools-present": "passed" },
+      checks: { "apps:ui-tool-metadata-valid": "passed" },
     });
     expect(Object.keys(apps?.checks ?? {})).not.toContain("apps:ui-resources-readable");
     expect(byId(summaries).skills).toMatchObject({

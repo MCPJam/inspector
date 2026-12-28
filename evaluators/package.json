@@ -1,6 +1,6 @@
 {
   "name": "@mcpjam/evaluators",
-  "version": "0.8.0",
+  "version": "0.12.1",
   "description": "Pure evaluator contracts, assertions and trajectory matching",
   "type": "module",
   "main": "./dist/index.js",
@@ -42,6 +42,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@mcpjam/testing": "*",
     "tsup": "^8.0.1",
     "typescript": "^5.3.3",
     "vitest": "^4.1.11"

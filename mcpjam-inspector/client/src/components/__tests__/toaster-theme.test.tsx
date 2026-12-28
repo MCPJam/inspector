@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -104,7 +104,7 @@ describe("Toaster theme", () => {
   // not resolve `var()` (a literal colour resolves; `var(--foreground)` comes
   // back verbatim), so the resolved value is measured in a browser instead —
   // rgb(232, 232, 232) before this fix, `--foreground` after.
-  it("lets our description colour outrank sonner's own", async () => {
+  it("applies the design system description color and close button layout", async () => {
     const styleDir = designSystemStyleDir();
     const style = document.createElement("style");
     style.textContent = [
@@ -123,6 +123,11 @@ describe("Toaster theme", () => {
       const description = document.querySelector("[data-description]");
       expect(description).not.toBeNull();
       expect(getComputedStyle(description!).color).toBe("var(--foreground)");
+
+      const closeButton = screen.getByRole("button", { name: "Close toast" });
+      const closeButtonStyle = getComputedStyle(closeButton);
+      expect(closeButtonStyle.position).toBe("static");
+      expect(closeButtonStyle.transform).toBe("none");
     } finally {
       style.remove();
     }

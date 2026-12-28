@@ -1,7 +1,42 @@
+import type { PluginIconMetadata } from "./plugin-icons.js";
+
+export interface RunAppCatalog {
+  servers: Array<{
+    serverId: string;
+    name: string;
+    icons?: PluginIconMetadata["serverIcons"];
+    failed?: boolean;
+    entries: Array<{
+      kind: "global" | "thread" | "quick-action";
+      toolName: string;
+      title: string;
+      toolIcons?: PluginIconMetadata["toolIcons"];
+      unopenable?: string[];
+    }>;
+  }>;
+}
+
+export type RunAppOpenIntent = { kind: "open-app"; serverId: string; toolName: string; entrypoint: "global" | "thread" };
+export type RunWorkspaceIntent = { kind: "retry-discovery"; serverId: string } | RunAppOpenIntent;
+
+/** The mounted App tab fields the trusted run page receives from its host. */
+export type RunAppTab = {
+  id: string;
+  title: string;
+  serverId: string;
+  serverName: string;
+  kind: "app";
+  loading: boolean;
+  failed: boolean;
+  ambiguous: boolean;
+};
+
 /** Host presentation only. These values never authorize execution or affect a bridge. */
 export interface HarnessPresentation {
   theme?: "light" | "dark";
   hostStyle?: string;
+  appCatalog?: RunAppCatalog;
+  sharedWorkspace?: { id: string };
   messages?: Array<
     { role: "user" | "assistant"; text: string } | { role: "app" }
   >;

@@ -12,6 +12,7 @@ import type { SuiteGatePolicyV1 } from "@mcpjam/sdk/contract";
 import { PREDICATE_KIND_LABELS } from "@/shared/predicate-kinds";
 import { OUTAGE_POLICY_LABELS } from "@/components/settings/github-checks-outage-policy";
 import type { SuiteVerdictPolicyDefaults } from "./suite-settings-draft";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 import type { EvalJudgeConfig, EvalJudgeRubric } from "./types";
 import type {
   GithubCheckConnectionStatus,
@@ -68,7 +69,8 @@ function describeGoalCompletion(
 ): string {
   if (!goal) return "Not configured";
   if (goal.enabled === false) return "Off";
-  const bits = [isRequiredRole(goal.role) ? "Required" : "Advisory"];
+  const role = isRequiredRole(goal.role) ? "required" : "advisory";
+  const bits = [ROLE_LEGEND[role].label];
   if (goal.autoRun) bits.push("runs automatically");
   if (goal.judgeModel) bits.push(goal.judgeModel);
   if (goal.threshold !== undefined) {

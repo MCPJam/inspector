@@ -361,8 +361,8 @@ export async function commitEnvironmentQuickRun(
         startedAt: args.startedAt,
         environment: {
           environmentId: args.resolved.environmentRef.environmentId,
-          ...(args.resolved.runtimeVenue === "local"
-            ? { runtimeVenue: "local" }
+          ...(args.resolved.runtimeVenue
+            ? { runtimeVenue: args.resolved.runtimeVenue }
             : {}),
           expectedRevision: args.resolved.environmentRef.revision,
           ...(args.resolved.hostConfigId

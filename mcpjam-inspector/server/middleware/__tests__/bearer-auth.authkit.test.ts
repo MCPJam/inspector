@@ -7,6 +7,7 @@
  * `services/__tests__/authkit-jwt-gateway.test.ts`, and against a real WorkOS
  * JWKS in `bearer-auth.emulator.test.ts`.
  */
+import "../../test/support/legacy-api-key-backend.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 

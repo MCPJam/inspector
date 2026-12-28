@@ -1,3 +1,4 @@
+import { pinClaudeEvidence } from "../../utils/harness/claude-evidence.js";
 import { managedTurnFailureResponse } from "./managed-turn-error.js";
 import { prepareTurnAuthorization } from "./turn-authorization.js";
 import { TurnResources } from "./resources.js";
@@ -12,15 +13,19 @@ import {
   withGlobalOwnerFallback,
 } from "../../routes/web/chat-v2-global-owner.js";
 import { pluginModelContextPolicy } from "../plugin-host/context-profile.js";
+import { shouldDeliverModelContext } from "@/shared/context-delivery";
 import { pluginModelContextMessage } from "../../../shared/plugin-model-context.js";
 import { toResumeExecutionTarget } from "@/shared/execution-target";
+import { capturesModelDispatch } from "@/shared/harness-descriptors";
 import { toMintedPageToolRecords } from "@/shared/declared-tools";
 import { type Context } from "hono";
 import { HOSTED_MODE } from "../../config.js";
 import { advertisedPageToolsOnly } from "../../utils/chat-v2-orchestration.js";
 import { eventToolsFromBody } from "./event-tools-body.js";
 import { eventAtTurnFromBody } from "./event-at-turn-body.js";
+import { appMessageAtTurnFromBody } from "./app-message-at-turn-body.js";
 import { buildDirectHostConfig } from "../../utils/chat-ingestion.js";
+import { resolveHostTraceContext } from "@mcpjam/sdk";
 import { streamWebChatTurn } from "../../utils/web-chat-turn.js";
 import { captureServerEvent } from "../../utils/analytics.js";
 import {
@@ -39,10 +44,7 @@ import { logger } from "../../utils/logger.js";
 import { resolveManagedTurnSetup } from "./managed-setup.js";
 import { prepareManagedConnections } from "./managed-connections.js";
 import { prepareManagedTools } from "./managed-tools.js";
-import {
-  harnessBoxFirstEnabled,
-  playgroundBoxPlan,
-} from "./playground-box-plan.js";
+import { playgroundBoxPlan } from "./playground-box-plan.js";
 import { startPlaygroundBoxEarly } from "./owned-playground-box.js";
 import { TurnTiming } from "../../utils/turn-timing.js";
 import { harnessTurnEventSink } from "../../utils/harness/harness-turn-event.js";
@@ -157,22 +159,17 @@ export async function handleManagedChatTurn(
       harnessComputerWorkdir,
       executionBound,
     } = setup.value;
-    // The box is the turn's longest wait before the stream: with the switch on
-    // it is booked now, by the same plan the tools stage books it by, and
-    // boots while the turn is authorized and its connections are made. The
-    // turn's resources own it either way, so a turn that fails before the
-    // tools stage still releases it.
-    const boxPlan = harnessBoxFirstEnabled()
-      ? playgroundBoxPlan({ c, bearerToken, timing, setup: setup.value })
-      : undefined;
-    const earlyPlaygroundBox = boxPlan
-      ? startPlaygroundBoxEarly(
-          resources,
-          boxPlan.reason,
-          boxPlan.args,
-          Boolean(c.get("guestId")),
-        )
-      : undefined;
+    // The box is the turn's longest wait before the stream: it is booked now,
+    // by the same plan the tools stage books it by, and boots while the turn
+    // is authorized and its connections are made. The turn's resources own
+    // it, so a turn that fails before the tools stage still releases it.
+    const boxPlan = playgroundBoxPlan({ c, bearerToken, timing, setup: setup.value });
+    const earlyPlaygroundBox = startPlaygroundBoxEarly(
+      resources,
+      boxPlan.reason,
+      boxPlan.args,
+      Boolean(c.get("guestId")),
+    );
 
     const turnAuthorization = await prepareTurnAuthorization(c, {
       projectId: hostedBody.projectId, chatSessionId: body.chatSessionId, executionTarget,
@@ -182,6 +179,7 @@ export async function handleManagedChatTurn(
     timing.mark("turnAuthorization");
     const connections = await prepareManagedConnections({
       c,
+      localIngress,
       rawBody,
       bearerToken,
       rpcCollector,
@@ -194,12 +192,14 @@ export async function handleManagedChatTurn(
     let {
       tasksSeam,
       harnessOwnedInput,
+      playgroundProxyForms,
       scopeStepUpResumeRequest,
       scopeStepUpCancelRequest,
       scopeStepUpEnabled,
       convexBearer,
       mrtrAuthPrincipal,
       elicitationBridge,
+      localElicitationBridge,
       mrtrBridge,
       taskCreatedBridge,
       modelPluginAdmission,
@@ -215,6 +215,7 @@ export async function handleManagedChatTurn(
       validatedAppTools,
       validatedPageTools,
       validatedWidgetModelContext,
+      presentation,
     } = connections;
     timing.mark("connections");
     // What the turn persists under, and so what its binding check validates.
@@ -273,6 +274,7 @@ export async function handleManagedChatTurn(
       const isDirectChat = turnMode === "interactive";
       // The Playground's own conversation only, like `eventTools`.
       const eventAtTurn = isDirectChat ? eventAtTurnFromBody(body.eventAtTurn) : undefined;
+      const appMessageAtTurn = isDirectChat ? appMessageAtTurnFromBody(body.appMessageAtTurn) : undefined;
       // The turn's servers minus the ones a plugin contributed, for the
       // trace's host config (see where it is built below).
       const pluginServerIdSet = new Set(
@@ -364,11 +366,12 @@ export async function handleManagedChatTurn(
           : {}),
       });
 
+      const deliverContext = shouldDeliverModelContext(hostRuntimeConfig?.mcpProfile);
       const contextReferences = pluginContextReferencesSchema.parse(
-        body.pluginContextReferences ?? [],
+        deliverContext ? body.pluginContextReferences ?? [] : [],
       );
       const globalContextReferences = pluginContextReferencesSchema.parse(
-        body.pluginGlobalContextReferences ?? [],
+        deliverContext ? body.pluginGlobalContextReferences ?? [] : [],
       );
       // Global Apps live in their own workspace and bind to this chat's turn.
       const globalPluginAdmission = globalOwnerAdmission(
@@ -466,6 +469,10 @@ export async function handleManagedChatTurn(
                   ) ?? {},
               }
             : {}),
+          // Server-resolved, never from the body, and always set: whether
+          // this client sends trace context. No host resolved is MCPJam's own.
+          traceContextHostSends:
+            resolveHostTraceContext(hostRuntimeConfig).toolCalls,
           customProviders: body.customProviders,
           ...(localIngress &&
           (turnRail === "local" ||
@@ -503,11 +510,11 @@ export async function handleManagedChatTurn(
             : {}),
           appTools: validatedAppTools,
           pageTools: validatedPageTools,
-          // The Playground's own conversation only: a study has no Events pane.
-          ...(isDirectChat
+          // MCP Events tools are the Playground's: a study has no Events pane.
+          ...(presentation.modelTools.playgroundTools
             ? { eventTools: eventToolsFromBody(body.eventTools) }
             : {}),
-          widgetModelContext: validatedWidgetModelContext,
+          widgetModelContext: deliverContext ? validatedWidgetModelContext : [],
           ...(builtInTools ? { builtInTools } : {}),
           // GROW THE TOOL SET AS THE PAGE CHANGES. The model navigates on one
           // step and the tools it needs exist only from the next; a
@@ -574,6 +581,7 @@ export async function handleManagedChatTurn(
             ? { turnProvenance: turnSkills.turnProvenance }
             : {}),
           ...(eventAtTurn ? { eventAtTurn } : {}),
+          ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
           ...(environmentSpec ? { setupEnvironment: environmentSpec } : {}),
           // A study whose Library could not be read ran with unknown skills.
           setupSkillProvenanceIncomplete:
@@ -690,8 +698,17 @@ export async function handleManagedChatTurn(
           respectToolVisibility,
         },
         runtime: {
+          claudeEvidence: ingress === "web" && !normalizedBody &&
+            turnMode === "interactive" && surface === undefined && !scenarioId &&
+            !scenarioParticipant && !externalAccountHarnessTurn && !harnessExecutionTarget &&
+            capturesModelDispatch(resolvedExecution.harness) && boxPlan.reason === "conversation" &&
+            scenarioBox && body.chatSessionId
+            ? pinClaudeEvidence(c, hostedBody.projectId, body.chatSessionId, scenarioBox.binding.sandboxRowId)
+            : undefined,
           turnAuthorization,
           turnTiming: timing,
+          isGuest: Boolean(c.get("guestId")),
+          hostedMode: HOSTED_MODE,
           ...(executionBinding ? { executionBinding } : {}),
           authHeader: c.req.header("authorization"),
           clientIp: getSpendClientIp(c),
@@ -699,6 +716,7 @@ export async function handleManagedChatTurn(
           rpcCollector,
           elicitationBridge,
           harnessOwnedInput,
+          playgroundProxyForms,
           // One-time sandbox notices PEEKED from the control plane above (the
           // stream writer doesn't exist yet at provision time). Flushed once
           // the writer is ready, and acked only for the chunks that actually
@@ -735,7 +753,10 @@ export async function handleManagedChatTurn(
               }
             : {}),
           c,
-          onStreamWriterReady: localMachine?.emitBrowserReadiness,
+          onStreamWriterReady: (writer) => {
+            localElicitationBridge?.attachStreamWriter(writer);
+            localMachine?.emitBrowserReadiness?.(writer);
+          },
           dispose: () => resources.dispose(),
         },
       });

@@ -312,7 +312,7 @@ export async function runExcalidrawQuickstart(
 
   if (createdCases < EXCALIDRAW_QUICKSTART_CASES.length) {
     toast.warning(
-      `Created ${createdCases} of ${EXCALIDRAW_QUICKSTART_CASES.length} cases. The suite is ready — you can fill in the rest manually.`,
+      `Created ${createdCases} of ${EXCALIDRAW_QUICKSTART_CASES.length} cases. The suite is ready. You can add the remaining cases manually.`,
     );
   } else if (hostAttachments.length === 0) {
     toast.success("Excalidraw quickstart ready. Attach a client to run it.");

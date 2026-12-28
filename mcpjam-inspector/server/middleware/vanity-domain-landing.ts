@@ -3,10 +3,11 @@ import { CANIUSE_LANDING_HOSTS, SCORE_LANDING_HOSTS } from "../config.js";
 
 // Exact vanity paths only. Canonical capability links reach the SPA.
 const CANIUSE_REDIRECTS = new Map([
-  ["/", "/compare"],
-  ["/embed/host-compare", "/compare"],
-  ["/embed/host-compare/", "/compare"],
-  ["/capabilities", "/capabilities/event-delivery"],
+  ["/compare", "/"],
+  ["/compare/", "/"],
+  ["/embed/host-compare", "/"],
+  ["/embed/host-compare/", "/"],
+  ["/capabilities", "/capabilities/client-version"],
   ["/events", "/capabilities/event-delivery"],
   ["/apps", "/capabilities/ui-extension"],
   ["/tasks", "/capabilities/mcp-tasks"],

@@ -22,6 +22,7 @@ import type { CursorPosition } from "./types";
 
 interface CodeMirrorJsonEditorProps {
   content: string;
+  ariaLabel?: string;
   onChange?: (content: string) => void;
   onCursorChange?: (position: CursorPosition) => void;
   onUndo?: () => void;
@@ -124,6 +125,7 @@ function formatSize(value: string | number | undefined, fallback: string) {
 
 export function CodeMirrorJsonEditor({
   content,
+  ariaLabel,
   onChange,
   onCursorChange,
   onUndo,
@@ -202,6 +204,12 @@ export function CodeMirrorJsonEditor({
       ]),
     ];
 
+    if (ariaLabel) {
+      nextExtensions.push(
+        EditorView.contentAttributes.of({ "aria-label": ariaLabel }),
+      );
+    }
+
     if (showLineNumbers) {
       nextExtensions.push(lineNumbers(), highlightActiveLineGutter());
     }
@@ -211,7 +219,7 @@ export function CodeMirrorJsonEditor({
     }
 
     return nextExtensions;
-  }, [showLineNumbers, wrapLongLines]);
+  }, [ariaLabel, showLineNumbers, wrapLongLines]);
 
   useEffect(() => {
     if (!hostRef.current) {
@@ -254,8 +262,9 @@ export function CodeMirrorJsonEditor({
 
   return (
     <div
+      data-ph-no-capture
       className={cn(
-        "h-full w-full overflow-hidden bg-muted/30",
+        "ph-no-capture h-full w-full overflow-hidden bg-muted/30",
         !isValid && "border-destructive",
         className,
       )}

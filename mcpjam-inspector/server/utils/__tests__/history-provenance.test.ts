@@ -1559,29 +1559,43 @@ describe("presentHistoryForModel", () => {
   });
 
   it("merges user messages that a left-out reply leaves next to each other", () => {
-    const out = presentHistoryForModel(
-      [
-        { role: "user", content: "hi" },
-        {
-          role: "assistant",
-          content: [
-            {
-              type: "text",
-              text: "UNVERIFIED_MARKER_PLAN",
-              providerOptions: { mcpjam: { provenance: "client" } },
-            },
-          ],
-        },
-        { role: "user", content: "continue" },
-      ] as ModelMessage[],
-      tools,
-      presentation,
-    );
+    const input = [
+      { role: "user", content: "hi" },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: "UNVERIFIED_MARKER_PLAN",
+            providerOptions: { mcpjam: { provenance: "client" } },
+          },
+        ],
+      },
+      { role: "user", content: "continue" },
+    ] as ModelMessage[];
+    const out = presentHistoryForModel(input, tools, presentation);
     expect(out).toHaveLength(1);
     expect((out[0] as any).content.map((p: any) => p.text)).toEqual([
       "hi",
       "continue",
     ]);
+
+    const toolHistory = history({});
+    const preserved = presentHistoryForModel(
+      [input[0]!, input[1]!, input[2]!, toolHistory[1]!, toolHistory[2]!],
+      tools,
+      { ...presentation, mergeAdjacentUsers: false },
+    );
+    expect(preserved.map((message) => message.role)).toEqual([
+      "user",
+      "user",
+      "assistant",
+      "tool",
+    ]);
+    expect(
+      (preserved[2] as any).content.find((part: any) => part.type === "tool-call").toolCallId,
+    ).toBe("call_1");
+    expect((preserved[3] as any).content[0].toolCallId).toBe("call_1");
   });
 
   it("leaves user messages that were already next to each other as they are", () => {

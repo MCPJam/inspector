@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const EVALUATOR_LIBRARY_FEATURE_FLAG = "evaluator-library";
 

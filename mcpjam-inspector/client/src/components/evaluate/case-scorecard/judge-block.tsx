@@ -91,7 +91,7 @@ export function JudgeBlock({
           data-rubric-source={judge.rubricSource}
         >
           {judge.rubricSource === "suite_criteria"
-            ? `No goal sentence or route — the judge grades against the suite's ${judge.suiteCriteriaCount} criteria.`
+            ? `No goal sentence or route. The judge grades against the suite's ${judge.suiteCriteriaCount} criteria.`
             : RUBRIC_SOURCE_HINT[judge.rubricSource]}
         </p>
       </div>

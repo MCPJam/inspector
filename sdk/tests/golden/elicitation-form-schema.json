@@ -1,0 +1,365 @@
+{
+  "source": "selectElicitationFormSchema in sdk/src/mcp-client-manager/elicitation-form-schema.ts",
+  "cases": [
+    {
+      "name": "core form",
+      "input": {
+        "params": {
+          "message": "m",
+          "requestedSchema": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "core",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "core form with extension forms off",
+      "input": {
+        "params": {
+          "requestedSchema": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "options": {
+          "extensionForms": false
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "core",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "empty confirmation",
+      "input": {
+        "params": {
+          "requestedSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "core",
+        "schema": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    },
+    {
+      "name": "no requestedSchema",
+      "input": {
+        "params": {
+          "message": "m"
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "core"
+      }
+    },
+    {
+      "name": "null requestedSchema",
+      "input": {
+        "params": {
+          "requestedSchema": null
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "core",
+        "schema": null
+      }
+    },
+    {
+      "name": "no params",
+      "input": {
+        "params": null,
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "core"
+      }
+    },
+    {
+      "name": "other _meta keys only",
+      "input": {
+        "params": {
+          "requestedSchema": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string"
+              }
+            }
+          },
+          "_meta": {
+            "x": 1
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "core",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "extension form",
+      "input": {
+        "params": {
+          "requestedSchema": {},
+          "_meta": {
+            "openai/elicitation": {
+              "requestedSchema": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "openai/elicitation",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "extension form with extension forms off",
+      "input": {
+        "params": {
+          "requestedSchema": {},
+          "_meta": {
+            "openai/elicitation": {
+              "requestedSchema": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "options": {
+          "extensionForms": false
+        }
+      },
+      "output": {
+        "kind": "unsupported",
+        "reason": "extension-forms-off"
+      }
+    },
+    {
+      "name": "extension without a schema",
+      "input": {
+        "params": {
+          "_meta": {
+            "openai/elicitation": {}
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "unsupported",
+        "reason": "extension-schema-invalid"
+      }
+    },
+    {
+      "name": "extension schema that isn't an object schema",
+      "input": {
+        "params": {
+          "_meta": {
+            "openai/elicitation": {
+              "requestedSchema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "unsupported",
+        "reason": "extension-schema-invalid"
+      }
+    },
+    {
+      "name": "extension schema without properties",
+      "input": {
+        "params": {
+          "_meta": {
+            "openai/elicitation": {
+              "requestedSchema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "unsupported",
+        "reason": "extension-schema-invalid"
+      }
+    },
+    {
+      "name": "extension value that isn't an object",
+      "input": {
+        "params": {
+          "_meta": {
+            "openai/elicitation": "yes"
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "unsupported",
+        "reason": "extension-schema-invalid"
+      }
+    },
+    {
+      "name": "extension key set to null",
+      "input": {
+        "params": {
+          "_meta": {
+            "openai/elicitation": null
+          }
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "unsupported",
+        "reason": "extension-schema-invalid"
+      }
+    },
+    {
+      "name": "_meta that is an array",
+      "input": {
+        "params": {
+          "requestedSchema": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string"
+              }
+            }
+          },
+          "_meta": [
+            "openai/elicitation"
+          ]
+        },
+        "options": {
+          "extensionForms": true
+        }
+      },
+      "output": {
+        "kind": "schema",
+        "source": "core",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

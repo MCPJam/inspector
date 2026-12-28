@@ -16,7 +16,6 @@ import type { MockNotifier } from "./notifier.js";
 import {
   bindingError,
   forwardBlockedError,
-  invalidMockCursorError,
   isRealUnreachable,
   toolNotFoundError,
   unknownMethodError,
@@ -27,13 +26,20 @@ import {
   type MockRealServer,
 } from "./real-server.js";
 import type { MockObserver } from "./mock-observer.js";
-import { pageOf } from "../server/paging.js";
+import { pageOf } from "./paging.js";
 import { callerLogLevel, relayDuringCall } from "./relay.js";
-import { MODERN_REVISION } from "../server/revision.js";
+import { MODERN_REVISION } from "./revision.js";
 import { planToolCall, resolveMockTools } from "./resolve-tools.js";
 import type { MockRecords } from "./record-store.js";
 import { answerItself, toolErrorResult } from "./self-answer.js";
 import { answerFromState } from "./state-answer.js";
+import { mockToolCallChallenge } from "./auth/gate.js";
+import {
+  anonymousLiveCall,
+  anonymousMissResult,
+  withSecuritySchemes,
+} from "./auth/serve.js";
+import type { MockToolAuth } from "./auth/serve.js";
 
 export interface ToolHandlerContext {
   definition: MockDefinition;
@@ -47,6 +53,8 @@ export interface ToolHandlerContext {
   tasks?: MockTasks;
   /** Where the records of `state` tools live; without it such a tool answers with an error. */
   records?: MockRecords;
+  /** The request's sign-in, for a mock with an `auth` section. */
+  auth?: MockToolAuth;
 }
 
 /** The host's answer, or a refusal when the host could not give one. */
@@ -160,17 +168,17 @@ export function registerToolHandlers(
               : tool
           )
         : tools;
-    const page = pageOf(listed, request.params?.cursor, definition.pageSize, {
-      invalidCursor: invalidMockCursorError,
-    });
+    const page = pageOf(listed, request.params?.cursor, definition.pageSize);
     return {
-      tools: page.items,
+      tools: withSecuritySchemes(page.items, c.auth),
       ...(page.nextCursor && { nextCursor: page.nextCursor }),
     };
   });
 
   server.setRequestHandler("tools/call", async (request, ctx) => {
     const name = request.params.name;
+    const challenge = c.auth && mockToolCallChallenge(c.auth, name);
+    if (challenge) return challenge;
     const plan = planToolCall(definition, name, request.params.arguments);
     if (!plan) throw toolNotFoundError(name);
     const entry = definition.tools?.[name];
@@ -196,6 +204,7 @@ export function registerToolHandlers(
         input: request.params.arguments ?? {},
         meta: request.params._meta,
         records: c.records,
+        caller: c.auth?.caller,
         observer,
       });
     }
@@ -209,6 +218,7 @@ export function registerToolHandlers(
         answer,
         input: request.params.arguments ?? {},
         realHasTool: realTools.some((tool) => tool.name === plan.realName),
+        caller: c.auth?.caller,
         observer,
         canAsk: c.revision === "2026-07-28",
         caseCall: {
@@ -233,6 +243,12 @@ export function registerToolHandlers(
         return { content: [] };
       }
       if (answered) return answered;
+    }
+    // An anonymous call no saved answer matched calls the real server only
+    // when an editor listed the tool and the host allows it now.
+    if (c.auth && !c.auth.caller && !(await anonymousLiveCall(c.auth, name))) {
+      observer?.({ tool: name, source: "unmatched" });
+      return anonymousMissResult(name);
     }
     return forwardCall(c, name, plan, ctx, request.params._meta?.progressToken);
   });

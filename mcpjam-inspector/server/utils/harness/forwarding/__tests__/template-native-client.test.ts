@@ -179,7 +179,7 @@ describe.each(TEMPLATES)("the %s template", (templateId, harness, remaining) => 
 });
 
 describe("the OpenCode template", () => {
-  it("starts new clients on OpenCode with tool approval on, pinning nothing", () => {
+  it("starts new clients on OpenCode with tool approval on, pinning its measured identity", () => {
     const template = seedHostTemplate("opencode");
     expect(template).toMatchObject({
       harness: "opencode",
@@ -187,9 +187,12 @@ describe("the OpenCode template", () => {
       clientCapabilities: {},
       mcpProfile: { profileVersion: 1 },
     });
-    // No handshake of OpenCode's own is measured yet, and it has no contract.
+    // Run 96WD-3TDA measured OpenCode's clientInfo, so a connection that
+    // emulates it sends that identity. It still has no forwarding contract.
     expect(getHarnessAdapter("opencode").forwardingRuntime).toBeUndefined();
-    expect(buildHostConnectionPins(template, 0).initializePins).toBeUndefined();
+    expect(buildHostConnectionPins(template, 0).initializePins).toEqual({
+      clientInfo: { name: "opencode", version: "2.5.1" },
+    });
   });
 });
 

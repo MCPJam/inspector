@@ -3,6 +3,7 @@ import type {
   CompareRunRecord,
   EvalIteration,
 } from "../../../evals/types";
+import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
 import { trialVerdict } from "../selected-trial";
 
 /**
@@ -66,5 +67,28 @@ describe("the Quick Run badge shows the stored hosted verdict", () => {
     expect(trialVerdict({ kind: "live", record: liveRecord(iteration) }).word).toBe(
       "Passed",
     );
+  });
+
+  it("uses a live Quick aggregate without changing a selected saved row", () => {
+    const iteration = hostedIteration("passed");
+    const quickRunExecutionSummary: QuickRunExecutionSummary = {
+      total: 2,
+      completed: 1,
+      failed: 1,
+      inProgress: 0,
+      iterations: [
+        { iterationId: iteration._id, status: "completed", result: "passed" },
+        { status: "failed", result: "failed" },
+      ],
+    };
+    const record = {
+      ...liveRecord(iteration),
+      quickRunExecutionSummary,
+    } as CompareRunRecord;
+
+    expect(trialVerdict({ kind: "live", record }).word).toBe("Failed");
+    expect(
+      trialVerdict({ kind: "persisted", iteration, source: "history" }).word,
+    ).toBe("Passed");
   });
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { Badge } from "@mcpjam/design-system/badge";
 import {
   Sheet,
@@ -51,8 +51,6 @@ export function MockMarker({
   projectId?: string | null;
   serverId?: string;
 }) {
-  // A literal, so the flag allowlist ratchet sees this read; the key must stay
-  // in shared/client-feature-flags.ts or /api/web/flags never returns it.
   const enabled = useFeatureFlagEnabled("mock-servers-enabled") === true;
   if (!enabled || !projectId || !serverId) return null;
   return <MockMarkerForServer projectId={projectId} serverId={serverId} />;

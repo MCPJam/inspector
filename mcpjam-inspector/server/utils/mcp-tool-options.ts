@@ -69,6 +69,7 @@ export interface McpToolOptionsInput {
   /** Resolved task seam, or absent for tasks-off. Never re-derived here: the
    *  surface owns its own row in the policy matrix (`task-seam.ts`). */
   tasks?: ToolTaskSeamOptions | undefined;
+  toolCallTimeoutForServer?: McpToolOptions["toolCallTimeoutForServer"];
   /**
    * The host's tool-cancellation setting, resolved for THIS turn.
    *
@@ -101,6 +102,9 @@ export function mcpToolOptionsFor(
     options.modelVisibleMcpToolResults = input.modelVisibleMcpToolResults;
   }
   if (input.tasks !== undefined) options.tasks = input.tasks;
+  if (input.toolCallTimeoutForServer !== undefined) {
+    options.toolCallTimeoutForServer = input.toolCallTimeoutForServer;
+  }
   if (input.toolCallCancellation !== undefined) {
     options.toolCallCancellation = input.toolCallCancellation;
   }

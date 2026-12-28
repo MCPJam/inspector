@@ -25,6 +25,7 @@ import {
   resolveHostTools,
   type TrustedSandboxBinding,
 } from "../../utils/built-in-tools/registry.js";
+import { admitModelTools } from "@/shared/client-presentation/model-tools";
 import {
   advertisesBrowser,
   appendBrowserRefusalContext,
@@ -42,6 +43,7 @@ import {
   canProvisionHarnessBoxes,
 } from "../../utils/harness/harness-box.js";
 import { takeEarly } from "../../utils/early-start.js";
+import { webmcpPolicyFromMcpProfile } from "../../utils/effective-auth.js";
 import {
   acquireOwnedPlaygroundHarnessBox,
   startPlaygroundBoxEarly,
@@ -111,7 +113,7 @@ export async function prepareManagedTools(args: {
   >;
   connections: Pick<
     Awaited<ReturnType<typeof prepareManagedConnections>>,
-    "validatedPageTools"
+    "validatedPageTools" | "presentation"
   >;
   /** The Playground box the route booked right after setup, if it did. */
   earlyPlaygroundBox?: ReturnType<typeof startPlaygroundBoxEarly>;
@@ -138,15 +140,14 @@ export async function prepareManagedTools(args: {
     executionScope,
     scenarioParticipant,
   } = args.setup;
-  let { validatedPageTools } = args.connections;
+  let { validatedPageTools, presentation } = args.connections;
   // The Playground box (see PLAYGROUND FALLBACK below) needs this turn's
   // secrets only to check a member's own credential, so otherwise it is booked
   // while the secrets read is in flight. Booked early only when none of the
   // refusals checked before the booking below could apply.
-  // The route may have booked it already, right after setup
-  // (`MCPJAM_HARNESS_BOX_FIRST`), under the same plan. That booking comes
-  // before the turn's authorization and connections, so a turn they refuse
-  // has woken its box for nothing; the turn's resources release it.
+  // The managed turn books it right after setup, under the same plan. That
+  // booking comes before the turn's authorization and connections, so a turn
+  // they refuse has woken its box for nothing; the turn's resources release it.
   const { reason: playgroundBoxReason, args: playgroundBoxArgs } =
     playgroundBoxPlan({ c, bearerToken, timing, setup: args.setup });
   const earlyPlaygroundBox =
@@ -462,11 +463,6 @@ export async function prepareManagedTools(args: {
           chatSessionId: hostedBody.chatSessionId,
         });
     if (!acquired.ok) {
-      logger.warn("[chat-v2] playground harness box provision failed", {
-        reason: playgroundBoxReason,
-        status: acquired.refusal.status,
-        error: acquired.refusal.error,
-      });
       const described = describePlaygroundBoxRefusal(
         resolvedExecution.harness,
         playgroundBoxReason,
@@ -623,7 +619,7 @@ export async function prepareManagedTools(args: {
       }
     | undefined;
   const browserSuppression = recordBrowserSuppression();
-  const builtInTools = resolveHostTools(
+  const hostTools = resolveHostTools(
     {
       builtInToolIds: turnBuiltInToolIds,
       // Computer comes exclusively from the server-resolved runtime config —
@@ -692,6 +688,11 @@ export async function prepareManagedTools(args: {
       // the chat does not provision a paid desktop.
       ...(browserSessionScope ? { browserSessionScope } : {}),
       ...(pageToolsSnapshot ? { browserPageTools: pageToolsSnapshot } : {}),
+      // The client's WebMCP switch (`mcpProfile.webmcp`); `false` strips page
+      // tools and the `browser_webmcp_*` verbs.
+      ...(webmcpPolicyFromMcpProfile(hostRuntimeConfig?.mcpProfile)
+        ? {}
+        : { browserWebmcp: false }),
       // ONLY WHERE THE SET CAN ACTUALLY GROW. A harness takes its toolset as
       // a constructor argument and never re-reads it, so claiming it here
       // would build a refresher nothing consumes. Not gated on the snapshot:
@@ -710,6 +711,9 @@ export async function prepareManagedTools(args: {
       },
     },
   );
+  // Only the built-in tools the client's surface offers its model.
+  const builtInTools =
+    hostTools && admitModelTools(hostTools, presentation.modelTools).tools;
 
   // Blueprint knowledge/maintenance: when this turn advertises bash, append
   // the pinned image's model-facing context to the system prompt. Tri-state

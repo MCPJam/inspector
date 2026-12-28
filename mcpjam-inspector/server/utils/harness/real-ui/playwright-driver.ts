@@ -27,8 +27,11 @@ import {
   type PageDriver,
 } from "./page-driver.js";
 import { logger } from "../../logger.js";
+import { startScreenRecording } from "./screen-recording.js";
 
 const ACTION_TIMEOUT_MS = 15_000;
+/** How long a control may take to render after the action that opens it. */
+const APPEAR_TIMEOUT_MS = 5_000;
 const READ_TIMEOUT_MS = 2_000;
 const VANISHED = /TimeoutError|Execution context was destroyed|frame was detached/;
 
@@ -163,9 +166,27 @@ export async function createPlaywrightDriver(
   });
 
   const locate = (selector: string) => page.locator(selector).first();
+  // A ref from `accessibilityTree`, which Playwright resolves across frames.
+  const locateRef = (ref: string) => {
+    if (!/^[A-Za-z0-9]+$/.test(ref)) throw new PageDriverError("not_found", `${ref} is not a ref from this page's tree.`);
+    return page.locator(`aria-ref=${ref}`);
+  };
   const act = async (selector: string, run: () => Promise<void>) => {
     stayOnSites();
-    if ((await page.locator(selector).count()) === 0) {
+    // A control a click just opened (a menu item, a dialog's button) renders
+    // a moment later, so it gets a short wait before it counts as missing.
+    const present = await locate(selector)
+      .waitFor({ state: "attached", timeout: APPEAR_TIMEOUT_MS })
+      .then(
+        () => true,
+        (error: unknown) => {
+          // Only the wait running out means missing; a selector that doesn't
+          // parse, or a page that closed, is the caller's failure as it was.
+          if (error instanceof Error && error.name === "TimeoutError") return false;
+          throw error;
+        },
+      );
+    if (!present) {
       throw new PageDriverError("not_found", `Nothing on the page matches ${selector}.`);
     }
     await run();
@@ -223,6 +244,26 @@ export async function createPlaywrightDriver(
         locate(selector).fill(text, { timeout: ACTION_TIMEOUT_MS }),
       );
     },
+    async typeAtEnd(selector, text) {
+      await act(selector, async () => {
+        // The caret goes after everything the field holds, then the text is
+        // inserted there as typing would, which keeps what came before it.
+        await locate(selector).evaluate((field) => {
+          (field as HTMLElement).focus();
+          if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+            field.setSelectionRange(field.value.length, field.value.length);
+            return;
+          }
+          const range = document.createRange();
+          range.selectNodeContents(field);
+          range.collapse(false);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+        }, undefined, { timeout: ACTION_TIMEOUT_MS });
+        await page.keyboard.insertText(text);
+      });
+    },
     async press(key, selector) {
       if (selector) {
         await act(selector, () =>
@@ -247,6 +288,56 @@ export async function createPlaywrightDriver(
         }
         throw error;
       }
+    },
+    async screenshot() {
+      stayOnSites();
+      const data = await page.screenshot({ type: "jpeg", quality: 80, timeout: ACTION_TIMEOUT_MS });
+      return { mediaType: "image/jpeg", data: new Uint8Array(data) };
+    },
+    async pointer(action) {
+      stayOnSites();
+      if ("ref" in action.target) {
+        const target = locateRef(action.target.ref);
+        if (action.verb === "click") await target.click({ timeout: ACTION_TIMEOUT_MS });
+        else await target.hover({ timeout: ACTION_TIMEOUT_MS });
+        if (action.verb === "scroll") await page.mouse.wheel(0, action.deltaY);
+        return;
+      }
+      const { x, y } = action.target;
+      if (action.verb === "scroll") {
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, action.deltaY);
+      } else if (action.verb === "click") await page.mouse.click(x, y);
+      else await page.mouse.move(x, y);
+    },
+    async accessibilityTree() {
+      stayOnSites();
+      return page.locator("body").ariaSnapshot({ mode: "ai", timeout: ACTION_TIMEOUT_MS });
+    },
+    async pressRef(ref, key) {
+      stayOnSites();
+      await locateRef(ref).press(key, { timeout: ACTION_TIMEOUT_MS });
+    },
+    async fillRef(ref, text) {
+      stayOnSites();
+      await locateRef(ref).fill(text, { timeout: ACTION_TIMEOUT_MS });
+    },
+    async choose(selector, label) {
+      await act(selector, async () => {
+        const control = locate(selector);
+        // A native select takes the option; a custom listbox opens on a click.
+        if ((await control.evaluate((element) => element.tagName)) === "SELECT") {
+          await control.selectOption({ label }, { timeout: ACTION_TIMEOUT_MS });
+          return;
+        }
+        await control.click({ timeout: ACTION_TIMEOUT_MS });
+        // In the listbox it opened: a native select's options are options too.
+        await page.getByRole("listbox").getByRole("option", { name: label, exact: true }).first().click({ timeout: ACTION_TIMEOUT_MS });
+      });
+    },
+    recordScreen(options) {
+      // Never a frame of a page off the vendor's sites, whatever the caller allows.
+      return startScreenRecording(page, { ...options, keepFrame: async (takenAt) => !leftFor && (await options.keepFrame(takenAt)) });
     },
   };
 }

@@ -44,8 +44,13 @@ function checkName(value: unknown, path: string, what: string, add: Add): void {
   });
 }
 
-/** Checks one tool's `state`; every issue names its field path. */
-export function checkToolState(value: unknown, path: string, add: Add): void {
+/** Checks one tool's `state`; every issue names its field path. `signIn`: the mock has an `auth` section, so `{{auth.*}}` may be read. */
+export function checkToolState(
+  value: unknown,
+  path: string,
+  add: Add,
+  signIn = false
+): void {
   if (!isObj(value)) {
     add({
       code: "invalid_type",
@@ -123,7 +128,8 @@ export function checkToolState(value: unknown, path: string, add: Add): void {
       });
     }
   }
-  const bound: RefRoot[] = ["input"];
+  const own: RefRoot[] = signIn ? ["auth"] : [];
+  const bound: RefRoot[] = ["input", ...own];
   for (const field of ["key", "where", "value", "set", "limit", "cursor"]) {
     if (field in value) {
       for (const p of refProblems(value[field], at(path, field), bound))
@@ -131,7 +137,11 @@ export function checkToolState(value: unknown, path: string, add: Add): void {
     }
   }
   if ("result" in value) {
-    const roots: RefRoot[] = ["input", kind === "list" ? "records" : "record"];
+    const roots: RefRoot[] = [
+      "input",
+      kind === "list" ? "records" : "record",
+      ...own,
+    ];
     for (const p of refProblems(value.result, at(path, "result"), roots))
       add({ code: "invalid_value", ...p });
   }

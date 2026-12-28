@@ -10,7 +10,7 @@ import type { EvalIteration, EvalSuiteRun } from "../types";
 // it — the mount is what these specs care about.
 vi.mock(
   "@/components/shared/actionable-insights/use-insights-envelope",
-  () => ({ useInsightsEnvelope: () => undefined }),
+  () => ({ useInsightsEnvelope: vi.fn() }),
 );
 
 vi.mock("../use-run-insights", () => ({
@@ -28,21 +28,6 @@ vi.mock("../use-run-import-eligibility", () => ({
   })),
 }));
 
-vi.mock("../use-server-quality", () => ({
-  useServerQuality: vi.fn(() => ({
-    result: null,
-    pending: false,
-    requested: false,
-    failedGeneration: false,
-    error: null,
-    requestServerQuality: vi.fn(),
-    unavailable: true,
-  })),
-}));
-
-// Stub the goal-completion judge hook so the rail stays empty in view tests
-// that aren't about the judge panel. Matches the `unavailable: true` shape
-// used for useServerQuality above so callers see no rendered card.
 vi.mock("../use-groundedness", () => ({
   useGroundedness: vi.fn(() => ({
     result: null,
@@ -74,11 +59,15 @@ vi.mock("../use-goal-completion", () => ({
 
 import { useRunInsights } from "../use-run-insights";
 import { useRunImportEligibility } from "../use-run-import-eligibility";
-import { useServerQuality } from "../use-server-quality";
+import { useInsightsEnvelope } from "@/components/shared/actionable-insights/use-insights-envelope";
 import { RunDetailView, RunIterationsSidebar } from "../run-detail-view";
 
+const { legacyRequest } = vi.hoisted(() => ({ legacyRequest: vi.fn() }));
 vi.mock("convex/react", () => ({
-  useMutation: () => vi.fn().mockResolvedValue(undefined),
+  useMutation: (name: string) =>
+    name === "serverQuality:requestServerQuality"
+      ? legacyRequest
+      : vi.fn().mockResolvedValue(undefined),
   useQuery: () => undefined,
   useAction: () => vi.fn().mockResolvedValue(undefined),
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),
@@ -170,6 +159,8 @@ function defaultRunInsightsReturn() {
 
 describe("RunDetailView", () => {
   beforeEach(() => {
+    legacyRequest.mockReset().mockResolvedValue(undefined);
+    vi.mocked(useInsightsEnvelope).mockReset();
     vi.mocked(useRunInsights).mockReturnValue(defaultRunInsightsReturn());
     vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
       matches: false,
@@ -256,7 +247,7 @@ describe("RunDetailView", () => {
       ).toBeInTheDocument();
     });
 
-    it('describes incomplete evidence as "not gateable", not as a failure', () => {
+    it("says incomplete evidence cannot gate changes, not that a test failed", () => {
       vi.mocked(useRunImportEligibility).mockReturnValue({
         eligibility: {
           status: "incomplete",
@@ -277,7 +268,7 @@ describe("RunDetailView", () => {
 
       renderRun();
       const card = screen.getByTestId("import-evidence-card");
-      expect(within(card).getByText(/not gateable/i)).toBeInTheDocument();
+      expect(within(card).getByText(/cannot gate changes/i)).toBeInTheDocument();
       expect(
         within(card).getByText(/not a test failure/i),
       ).toBeInTheDocument();
@@ -448,7 +439,7 @@ describe("RunDetailView", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("places body KPI strip below the run hero band and above the resizable group", () => {
+  it("keeps the case table full width below the run header when there are no insights", () => {
     vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
       matches: query.includes("min-width: 1024px"),
       media: query,
@@ -484,9 +475,11 @@ describe("RunDetailView", () => {
     expect(kpi.getByText(/^100$/)).toBeInTheDocument();
 
     const runHeading = screen.getByRole("heading", { name: /Run run-1/i });
-    const panelGroup = screen.getByTestId("run-detail-resizable-group");
+    const caseTable = screen.getByText(/Test cases/);
+    expect(screen.queryByTestId("run-detail-resizable-group")).toBeNull();
+    expect(screen.queryByTestId("run-detail-resizable-handle")).toBeNull();
     expect(
-      runHeading.compareDocumentPosition(panelGroup) &
+      runHeading.compareDocumentPosition(caseTable) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
@@ -517,7 +510,7 @@ describe("RunDetailView", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps run-level KPIs visible with the iteration list in a resizable two-column layout", () => {
+  it("keeps run-level KPIs and the resizable case table beside a saved report", () => {
     vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
       matches: query.includes("min-width: 1024px"),
       media: query,
@@ -531,7 +524,16 @@ describe("RunDetailView", () => {
 
     render(
       <RunDetailView
-        selectedRunDetails={makeRun()}
+        selectedRunDetails={makeRun({
+          serverQualityStatus: "completed",
+          serverQuality: {
+            summary: "Clarify the search input.",
+            generatedAt: 1,
+            modelUsed: "example",
+            toolInsights: [],
+            workflowInsights: [],
+          },
+        })}
         caseGroupsForSelectedRun={[makeIteration()]}
         source="ui"
         runDetailSortBy="test"
@@ -541,6 +543,7 @@ describe("RunDetailView", () => {
       />
     );
 
+    expect(screen.getByText("Clarify the search input.")).toBeInTheDocument();
     expect(screen.getByText("Passed")).toBeInTheDocument();
     expect(screen.getByText(/Test cases/)).toBeInTheDocument();
     expect(screen.getByText("P50")).toBeInTheDocument();
@@ -689,7 +692,7 @@ describe("RunDetailView", () => {
 
     expect(
       screen.getByRole("button", {
-        name: /Overview — show in main panel — 86%/,
+        name: /Overview: show in main panel, 86%/,
       })
     ).toBeInTheDocument();
     expect(screen.getByText("86%")).toBeInTheDocument();
@@ -756,7 +759,7 @@ describe("RunDetailView", () => {
 
     expect(
       screen.queryByRole("button", {
-        name: /Overview — show in main panel/,
+        name: /Overview: show in main panel/,
       })
     ).not.toBeInTheDocument();
     expect(
@@ -870,29 +873,11 @@ describe("RunDetailView", () => {
     });
   });
 
-  /**
-   * A findings analysis completes the run's analysis without writing the
-   * legacy per-tool result the triage card reads. Showing the card there
-   * left "Waiting for analysis…" on screen forever.
-   */
-  describe("server quality triage card", () => {
-    function renderWithQuality(
-      run: EvalSuiteRun,
-      result: Record<string, unknown> | null,
-      pending = false,
-    ) {
-      vi.mocked(useServerQuality).mockReturnValue({
-        result,
-        pending,
-        requested: false,
-        failedGeneration: false,
-        error: null,
-        requestServerQuality: vi.fn(),
-        unavailable: false,
-      } as unknown as ReturnType<typeof useServerQuality>);
+  describe("saved server quality reports", () => {
+    function renderRun(overrides: Partial<EvalSuiteRun>) {
       return render(
         <RunDetailView
-          selectedRunDetails={run}
+          selectedRunDetails={makeRun(overrides)}
           caseGroupsForSelectedRun={[makeIteration()]}
           source="ui"
           runDetailSortBy="test"
@@ -904,50 +889,70 @@ describe("RunDetailView", () => {
       );
     }
 
-    it("is hidden when a findings analysis completed the run", () => {
-      renderWithQuality(makeRun({ serverQualityStatus: "completed" }), null);
-      expect(screen.queryByText("Waiting for analysis…")).toBeNull();
-    });
-
-    it("still shows a run whose analysis has not been requested yet", () => {
-      renderWithQuality(makeRun(), null);
-      expect(screen.getAllByText("Waiting for analysis…").length).toBeGreaterThan(
-        0,
-      );
-    });
-
-    const placeholder = {
-      summary:
-        "Server quality analysis was cancelled. Open the run again to generate when you are ready.",
+    const report = {
+      summary: "The search tool could handle errors better.",
       generatedAt: 1,
-      modelUsed: "n/a",
+      modelUsed: "openai/gpt-5.4-mini",
       toolInsights: [],
       workflowInsights: [],
     };
 
-    it("is hidden over cancel's placeholder once a findings analysis completed", () => {
-      renderWithQuality(
-        makeRun({ serverQualityStatus: "completed" }),
-        placeholder,
-      );
-      expect(screen.queryByText(/was cancelled/)).toBeNull();
-    });
+    it.each([undefined, "pending", "failed", "completed"] as const)(
+      "never requests or retries legacy analysis for status %s",
+      (serverQualityStatus) => {
+        renderRun({ serverQualityStatus });
+        expect(legacyRequest).not.toHaveBeenCalled();
+        expect(screen.queryByText("Server quality")).toBeNull();
+        expect(screen.queryByText("Waiting for analysis…")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      },
+    );
 
-    it("shows a real legacy result", () => {
-      renderWithQuality(makeRun({ serverQualityStatus: "completed" }), {
-        ...placeholder,
-        summary: "The search tool could handle errors better.",
-        modelUsed: "openai/gpt-5.4-mini",
+    it("ignores a cancellation placeholder after Findings completes", () => {
+      renderRun({
+        serverQualityStatus: "completed",
+        serverQuality: { ...report, modelUsed: "n/a" },
       });
-      expect(
-        screen.getAllByText(/The search tool could handle errors better/)
-          .length,
-      ).toBeGreaterThan(0);
+      expect(screen.queryByText(report.summary)).toBeNull();
     });
 
-    it("shows a pending analysis", () => {
-      renderWithQuality(makeRun({ serverQualityStatus: "pending" }), null, true);
-      expect(screen.getAllByText("Analyzing…").length).toBeGreaterThan(0);
+    it("still shows saved reports without a generation prompt", () => {
+      renderRun({ serverQualityStatus: "completed", serverQuality: report });
+      expect(screen.getAllByText(report.summary).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Run the analysis again/i)).toBeNull();
+      expect(legacyRequest).not.toHaveBeenCalled();
+    });
+
+    it("keeps a current Findings failure visible without a legacy retry", () => {
+      vi.mocked(useInsightsEnvelope).mockReturnValue({
+        schemaVersion: 1,
+        scope: { kind: "eval_run", id: "run-1" },
+        status: "failed",
+        reasonCode: "no_verified_reports",
+        retryable: false,
+        error: { code: "no_verified_reports", message: "No verified reports" },
+        generatedAt: null,
+        updatedAt: 1,
+        summary: null,
+        coverage: {
+          unit: "iterations",
+          analyzed: 0,
+          total: 1,
+          truncated: false,
+          lowConfidence: true,
+        },
+        findings: [],
+        truncation: {
+          truncated: false,
+          omittedFindings: 0,
+          omittedEvidence: 0,
+          contractTruncated: false,
+        },
+      });
+      renderRun({ serverQualityStatus: "failed" });
+      expect(screen.getAllByText(/No verified reports/).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(legacyRequest).not.toHaveBeenCalled();
     });
   });
 });

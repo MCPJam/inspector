@@ -1,11 +1,21 @@
 import { useEffect, useMemo } from "react";
+import {
+  previewResultOrigin,
+  withPreviewResultOrigin,
+} from "../authoring/preview-result-navigation";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
-import { navigateApp, useCurrentLocationState } from "@/lib/app-navigation";
+import {
+  navigateApp,
+  useCurrentLocationParts,
+  useCurrentLocationState,
+} from "@/lib/app-navigation";
 import type { RunResultPageRoute } from "@/lib/eval-route-types";
 import { evalRunDecisionRevision } from "@/lib/evals/eval-decision-summary-store";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { useRunResultPagesEnabled } from "@/hooks/use-run-result-pages-enabled";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -19,6 +29,7 @@ import {
   BACK_TO_GRID_STATE,
   findTarget,
   openResult,
+  useResultRunRef,
   targetParam,
   viaFromState,
   type MatrixTarget,
@@ -53,6 +64,8 @@ export function RunResultPage({
   projectId,
   decisionSummaryEnabled,
   onEditCase,
+  onEditScripts,
+  onEditJudge,
   onCrumbsChange,
 }: {
   suiteId: string;
@@ -70,11 +83,15 @@ export function RunResultPage({
   projectId: string | null | undefined;
   decisionSummaryEnabled: boolean;
   onEditCase?: (testCaseId: string) => void;
+  /** Opens suite settings from a failed setup or cleanup script's card. */
+  onEditScripts?: () => void;
+  onEditJudge?: () => void;
   onCrumbsChange?: (crumbs: RunResultCrumbs | null) => void;
 }) {
   const enabled = useRunResultPagesEnabled();
   const { caseKey, iterationId } = resultPage;
-  const runRef = useMemo(() => ({ suiteId, runId }), [suiteId, runId]);
+  const runRef = useResultRunRef(suiteId, runId);
+  const { search } = useCurrentLocationParts();
   const surface = iterationId ? "iteration_page" : "case_page";
 
   const rewrite = resultLinkRewrite({
@@ -86,8 +103,13 @@ export function RunResultPage({
     iterations: allIterations,
   });
   useEffect(() => {
-    if (rewrite) navigateApp(rewrite, { replace: true });
-  }, [rewrite]);
+    if (!rewrite) return;
+    // Same-suite replacements can precede access checks. Keep hints out of runRef.
+    const origin = runRef.origin ?? previewResultOrigin(search, suiteId);
+    navigateApp(origin ? withPreviewResultOrigin(rewrite, origin) : rewrite, {
+      replace: true,
+    });
+  }, [rewrite, runRef.origin, search, suiteId]);
 
   const matrix = useMemo(
     () =>
@@ -197,6 +219,29 @@ export function RunResultPage({
     failedRunIds?.has(target.run._id) &&
     !target.cells.get(caseKey)?.length,
   );
+  const share = row && target && (
+    <ProjectLinkShareButton
+      target={{
+        projectId: target.run.projectId ?? run?.projectId ?? projectId,
+        resourceType: iterationNumber === null ? "eval result" : "eval iteration",
+        resourceName:
+          iterationNumber === null
+            ? row.title
+            : `${row.title} · Iteration #${iterationNumber}`,
+        path: buildEvaluatePath({
+          type: "run-detail",
+          ...runRef,
+          resultPage: {
+            ...resultPage,
+            target:
+              (matrix?.targets.length ?? 0) > 1
+                ? targetParam(target)
+                : resultPage.target,
+          },
+        }),
+      }}
+    />
+  );
   return (
     <section
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
@@ -219,6 +264,7 @@ export function RunResultPage({
           key={iteration._id}
           iteration={iteration}
           iterationNumber={iterationNumber}
+          sourceProjectId={target.run.projectId ?? run?.projectId ?? projectId}
           target={target}
           diagnostic={detail.diagnostics.find(
             (item) => item.iterationId === iteration._id,
@@ -235,6 +281,9 @@ export function RunResultPage({
           })}
           onRetryChain={chains.retry}
           onEditCase={editCase}
+          share={share}
+          onEditScripts={onEditScripts}
+          onEditJudge={onEditJudge}
           pager={
             pager && (
               <IterationPager
@@ -265,6 +314,7 @@ export function RunResultPage({
           target={target}
           targets={matrix?.targets ?? []}
           onEditCase={editCase}
+          share={share}
         />
       )}
     </section>

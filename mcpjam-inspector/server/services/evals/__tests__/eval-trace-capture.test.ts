@@ -102,6 +102,14 @@ describe("eval-trace-capture", () => {
     expect(spans.filter((s) => s.category === "error")).toHaveLength(1);
   });
 
+  it("keeps renames when a request is rejected without any billed usage", () => {
+    const spans: EvalTraceSpan[] = [];
+    const toolRenames = [{ originalName: "cart.add", modelName: "cart_add" }];
+    pushBackendStepLlmFailureSpans(spans, runAt, 0, 0, runAt, runAt, runAt + 5, { toolRenames });
+    expect(spans.some((span) => span.category === "llm")).toBe(false);
+    expect(spans.find((span) => span.category === "error")?.toolRenames).toEqual(toolRenames);
+  });
+
   it("backend cost lands on the llm span only, on success and on failures", () => {
     const cost = {
       calculationVersion: 1,
@@ -110,7 +118,8 @@ describe("eval-trace-capture", () => {
       amountUsd: 0.0021,
       source: "provider_reported" as const,
     };
-    const meta = { inputTokens: 10, outputTokens: 4, totalTokens: 14, cost };
+    const toolRenames = [{ originalName: "cart.add", modelName: "cart_add" }];
+    const meta = { inputTokens: 10, outputTokens: 4, totalTokens: 14, cost, toolRenames };
     const llm = { startAbs: runAt, endAbs: runAt + 10 };
     const success: EvalTraceSpan[] = [];
     pushBackendStepSuccessSpans(success, runAt, 0, 0, runAt, llm, undefined, meta);
@@ -123,6 +132,9 @@ describe("eval-trace-capture", () => {
       llmFailure, runAt, 0, 0, runAt, runAt, runAt + 10, meta,
     );
     for (const spans of [success, toolFailure, llmFailure]) {
+      expect(spans.filter((span) => span.toolRenames)).toEqual([
+        expect.objectContaining({ category: "llm", toolRenames }),
+      ]);
       expect(spans.filter((span) => span.cost)).toEqual([
         expect.objectContaining({ category: "llm", cost, inputTokens: 10 }),
       ]);
@@ -790,10 +802,12 @@ describe("eval-trace-capture", () => {
         promptIndex: 0,
         authChallenge: { source: "http_401", requiredScope: "orders:read" },
       });
-      // The persisted span shape is unchanged: the backend validator is closed.
-      expect(Object.keys(JSON.parse(JSON.stringify(tool)))).not.toContain(
-        "authChallenge",
-      );
+      // Persisted, the span carries only the challenge's kind and status; the
+      // challenge itself stays in the in-memory annotation.
+      expect(JSON.parse(JSON.stringify(tool)).authChallenge).toEqual({
+        kind: "http_401",
+        status: 401,
+      });
       // The error span stays a plain error span.
       const err = ctx.recordedSpans.find((s) => s.id === "tool-err-tc401");
       expect(toolAuthChallengeOf(err)).toBeUndefined();

@@ -5,6 +5,7 @@
  * host tools.
  */
 import { describe, expect, it, vi } from "vitest";
+import { DENY_UNANSWERED } from "../auto-approve-harness.js";
 import type {
   HarnessV1,
   HarnessV1PromptControl,
@@ -116,10 +117,7 @@ describe("the gate's answer", () => {
         CLAUDE_WRITE,
         state({ switchOn: true, answerer: "nobody" }),
       ),
-    ).toEqual({
-      kind: "deny",
-      reason: "approval-denied (synthetic session)",
-    });
+    ).toEqual(DENY_UNANSWERED);
   });
 
   it("holds commands in the mode that asks before them and not before edits", () => {

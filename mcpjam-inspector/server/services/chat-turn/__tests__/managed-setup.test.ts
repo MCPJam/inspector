@@ -388,6 +388,7 @@ describe("request-scoped project access", () => {
     m.authorize.mockResolvedValue({
       chatEnvironments: true,
       chatPreparation: true,
+      organizationId: "org_a",
       projectAccess: { projectRole: "editor" },
     });
     m.hostedSetup.mockResolvedValue(hostedSetup("interactive"));
@@ -397,7 +398,8 @@ describe("request-scoped project access", () => {
       return { ids: [], dropped: [] };
     });
     await resolveSetup({});
-    expect(access).toEqual({ projectRole: "editor" });
+    // The organization rides along, so the turn's betas are read for it.
+    expect(access).toEqual({ projectRole: "editor", organizationId: "org_a" });
     expect(m.hostedSetup).toHaveBeenLastCalledWith(
       expect.objectContaining({ prepareChatTurn: true }),
     );

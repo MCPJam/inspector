@@ -7,7 +7,7 @@ import {
 import { useEffect, useMemo } from "react";
 import { z } from "zod";
 import type { WidgetHost } from "@mcpjam/widget-react";
-import { authFetch } from "@/lib/session-token";
+import { useClientPageServices } from "@/components/client-workspace/client-page-services";
 import { HOSTED_HARNESS_INPUT_VERSION } from "@/shared/hosted-elicitation";
 import {
   readMcpWidgetContext,
@@ -21,6 +21,7 @@ export function useBoundWidgetResources(
   context?: McpWidgetExecutionContext | RetainedResourceProof,
 ) {
   const key = JSON.stringify(context);
+  const { authFetch } = useClientPageServices();
   const binding = useMemo(() => {
     if (!key) return undefined;
     const controller = new AbortController();
@@ -115,5 +116,5 @@ export function useBoundWidgetResources(
         },
       };
     };
-  }, [binding]);
+  }, [binding, authFetch]);
 }

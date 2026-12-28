@@ -209,6 +209,9 @@ export function evaluateCompareGates(
     input.base.scoreIntegrity,
     input.compare.scoreIntegrity
   );
+  // Left out of both sides, and said so, as the backend's gate does.
+  const leftRecording =
+    (input.base.leftRecording ?? 0) + (input.compare.leftRecording ?? 0);
 
   // ── deterministic regressions. Exempt from the population rule: these join
   // per caseKey, so a case that regressed under an unchanged definition
@@ -412,5 +415,6 @@ export function evaluateCompareGates(
           : "passed",
     verdicts,
     scoreIntegrity: integrity.label,
+    ...(leftRecording > 0 ? { leftRecording } : {}),
   };
 }

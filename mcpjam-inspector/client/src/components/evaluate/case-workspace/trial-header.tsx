@@ -9,17 +9,14 @@ import { cn } from "@/lib/utils";
 import { summarizeTrialChain } from "../stage-trial-model";
 import { groupCaseIterations } from "../../evals/runs/group-case-iterations";
 import { CaseRunsHistory } from "../../evals/runs/case-runs-history";
-import type {
-  EvalIteration,
-  EvalSuiteRun,
-  EvalSuiteRunListItem,
-} from "../../evals/types";
+import type { EvalIteration, EvalSuiteRunListItem } from "../../evals/types";
 import type { EvalRunDecisionChain } from "@mcpjam/sdk/contract";
 import {
   trialActivity,
   trialVerdict,
   type SelectedTrial,
 } from "./selected-trial";
+import { useIterationGoalJudge } from "../case-scorecard/use-iteration-goal-judge";
 
 const VERDICT_TONE_CLASS: Record<
   ReturnType<typeof trialVerdict>["tone"],
@@ -34,8 +31,6 @@ const VERDICT_TONE_CLASS: Record<
 export function TrialHeader({
   trial,
   chain,
-  run,
-  judgeCase,
   iterations,
   suiteRuns,
   hostNamesById,
@@ -45,8 +40,6 @@ export function TrialHeader({
 }: {
   trial: SelectedTrial | null;
   chain?: EvalRunDecisionChain | null;
-  run?: Pick<EvalSuiteRun, "status" | "goalCompletionStatus"> | null;
-  judgeCase?: { status?: string } | null;
   iterations: EvalIteration[];
   suiteRuns?: EvalSuiteRunListItem[];
   hostNamesById?: Map<string, string | null>;
@@ -55,7 +48,11 @@ export function TrialHeader({
   onSelectIteration: (iteration: EvalIteration) => void;
 }) {
   const verdict = trial ? trialVerdict(trial) : null;
-  const activity = trialActivity({ run, judgeCase });
+  const selectedIterationId =
+    trial?.kind === "persisted"
+      ? trial.iteration._id
+      : (trial?.record.iteration?._id ?? null);
+  const activity = trialActivity(useIterationGoalJudge(selectedIterationId));
   const summary = chain ? summarizeTrialChain(chain) : null;
   // Newest batch first; "N trials complete" describes that batch, not the
   // whole history.
@@ -66,10 +63,6 @@ export function TrialHeader({
       iteration.result === "passed" ||
       iteration.result === "failed",
   ).length;
-  const selectedIterationId =
-    trial?.kind === "persisted"
-      ? trial.iteration._id
-      : (trial?.record.iteration?._id ?? null);
 
   return (
     <header

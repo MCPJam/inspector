@@ -189,7 +189,7 @@ describe("ConformanceSharedPage", () => {
     const header = screen.getByRole("button", {
       name: /^Additional enhancements/,
     });
-    expect(header).toHaveTextContent("Additional enhancements1");
+    expect(header).toHaveTextContent("Additional enhancements1 suggested");
     fireEvent.click(header);
     expect(screen.getByText("Tool order is stable")).toBeInTheDocument();
     expect(

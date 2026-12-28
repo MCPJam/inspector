@@ -30,6 +30,7 @@ const PLATFORM_DIR = join(SDK_SRC, "platform");
 /** Methods no operation calls, each with why. Remove an entry when an
  * operation starts calling the method; the test fails until you do. */
 const CLIENT_METHODS_WITHOUT_OPERATION: Readonly<Record<string, string>> = {
+  submitClimbRound: "Legacy registration only. New rounds use launchClimbRound so registration precedes execution.",
   browserSession:
     "CLI only: `mcpjam browser` drives a browser session directly; agents use the chat session browser operations.",
   syncFileOwnedEvalSuite:
@@ -40,6 +41,12 @@ const CLIENT_METHODS_WITHOUT_OPERATION: Readonly<Record<string, string>> = {
     "Backlog (eval authoring): `cloud eval rerun` calls it directly; no operation yet.",
   listEvalDescriptionExperimentsForRun:
     "Backlog (eval analyzers): get_eval_description_experiment reads one experiment by id; no operation lists a run's experiments yet.",
+  respondToChatTurnApproval:
+    "The application holding the initiating key supplies the reviewed decision. An agent operation cannot grant itself tool approval.",
+  getChatTurnInputs:
+    "The initiating application reads the saved form so it can ask its caller for input.",
+  respondToChatTurnInput:
+    "The initiating application submits the caller's answer in the same turn.",
   getSpendBudget:
     "Backlog (org, billing and keys): spend budgets are organization billing settings; no operation yet.",
   setSpendBudget:

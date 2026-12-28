@@ -1,13 +1,14 @@
 import { serverCheckQueue, isServerCheckQueueError } from "@/lib/server-check-queue";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import { observeDesktopOperation } from "@/lib/desktop-diagnostics";
+import { describeError } from "@mcpjam/sdk/browser";
 import type {
   HttpServerConfig,
   MCPServerConfig,
   NormalizedError,
 } from "@mcpjam/sdk/browser";
 import type { LoggingLevel } from "@modelcontextprotocol/client";
-import posthog from "posthog-js";
+import { isFeatureEnabled } from "@/lib/feature-flags";
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
 import { takeOAuthFlowSummary } from "@/lib/oauth/flow-summary";
@@ -46,6 +47,11 @@ function extractOAuthToken(serverConfig: MCPServerConfig): string | undefined {
     return authHeader.slice("Bearer ".length);
   }
   return undefined;
+}
+
+// Match the reducer's ErrorCard fallback without treating the route as the MCP server.
+function bareInspectorError(message: string, inspectorStatus: number) {
+  return { ...describeError(new Error(message)), inspectorStatus, inspectorOnly: true };
 }
 
 function normalizeHostedValidationError(error: unknown): string {
@@ -145,9 +151,8 @@ function buildHostedValidationContext(
  * flag can still hold the evaluation from before the sign-in refresh.
  */
 function oauthFlowSummaryField(serverName: string | undefined) {
-  // The provider's own client, so this is what `useFeatureFlagEnabled` reads.
   const canvasOn =
-    posthog.isFeatureEnabled("server-canvas", { send_event: false }) === true;
+    isFeatureEnabled("server-canvas", { send_event: false }) === true;
   if (!canvasOn) return {};
   const oauthFlowSummary = takeOAuthFlowSummary(serverName);
   return oauthFlowSummary ? { oauthFlowSummary } : {};
@@ -161,6 +166,7 @@ async function safeValidateHostedServer(
   HostedServerValidateResponse & {
     error?: string;
     normalized?: NormalizedError;
+    oauthServerUrl?: string;
   }
 > {
   try {
@@ -179,13 +185,22 @@ async function safeValidateHostedServer(
     // populated from the existing normalizer; the rich block flows to
     // the ErrorCard via `lastNormalizedError` on the server reducer.
     const normalized =
-      error instanceof WebApiError ? error.normalized : undefined;
+      error instanceof WebApiError && error.normalized
+        ? { ...error.normalized, inspectorStatus: error.status }
+        : error instanceof WebApiError && !readCredentialRefusal(error.details)
+          ? bareInspectorError(normalizeHostedValidationError(error), error.status)
+          : undefined;
     // Thread the tagged-401 escalation flag through so the hosted connect
     // path can detect "needs interactive OAuth" structurally, matching the
     // local envelope's top-level `oauthRequired`.
     const oauthRequired =
       error instanceof WebApiError &&
       error.details?.oauthRequired === true;
+    // Where to sign in, when it is not the row's own address (a mock's hosted address).
+    const oauthServerUrl =
+      oauthRequired && typeof error.details?.serverUrl === "string"
+        ? error.details.serverUrl
+        : undefined;
     // Same threading for a saved credential the backend refused to release
     // (a moved server, or the org's export policy).
     const credentialRefusal =
@@ -197,6 +212,7 @@ async function safeValidateHostedServer(
       error: normalizeHostedValidationError(error),
       ...(normalized ? { normalized } : {}),
       ...(oauthRequired ? { oauthRequired: true } : {}),
+      ...(oauthServerUrl ? { oauthServerUrl } : {}),
       ...(credentialRefusal ? { credentialRefusal } : {}),
     };
   }
@@ -304,6 +320,11 @@ async function localConnectionAttempt(
       setStatus(response.status);
       const result = await response.json();
       if (!response.ok) {
+        if (result.normalized && typeof result.normalized === "object") {
+          result.normalized.inspectorStatus = response.status;
+        } else if (typeof result.error === "string" && result.error && !readCredentialRefusal(result)) {
+          result.normalized = bareInspectorError(result.error, response.status);
+        }
         const error = new WebApiError(
           response.status,
           result.code ?? null,

@@ -211,7 +211,6 @@ export function useWakeAt(at: number, onWake?: () => void) {
 export function ModelRatesPanel({
   title,
   description,
-  emptyText,
   rates,
   loadError,
   canEdit,
@@ -225,7 +224,6 @@ export function ModelRatesPanel({
 }: {
   title: string;
   description: string;
-  emptyText: string;
   /** Undefined while loading. */
   rates: ModelRateRow[] | undefined;
   loadError?: string;
@@ -289,9 +287,7 @@ export function ModelRatesPanel({
         </p>
       ) : !rates ? (
         <p className="text-sm text-muted-foreground">Loading prices...</p>
-      ) : rates.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{emptyText}</p>
-      ) : (
+      ) : rates.length === 0 ? null : (
         <ModelRatesTable
           rates={rates}
           providers={providers}

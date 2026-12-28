@@ -1,0 +1,335 @@
+{
+  "source": "PromptResult accessors in sdk/src/PromptResult.ts",
+  "probes": [
+    "search",
+    "book",
+    "missing"
+  ],
+  "cases": [
+    {
+      "name": "text only",
+      "input": {
+        "prompt": "hi",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hi"
+          },
+          {
+            "role": "assistant",
+            "content": "hello"
+          }
+        ],
+        "text": "hello",
+        "toolCalls": [],
+        "usage": {
+          "inputTokens": 5,
+          "outputTokens": 2,
+          "totalTokens": 7
+        },
+        "latency": {
+          "e2eMs": 120.5,
+          "llmMs": 100,
+          "mcpMs": 0
+        }
+      },
+      "output": {
+        "toolsCalled": [],
+        "hasToolCall": [
+          false,
+          false,
+          false
+        ],
+        "toolArguments": [
+          null,
+          null,
+          null
+        ],
+        "hasError": false,
+        "error": null,
+        "latency": [
+          120.5,
+          100,
+          0
+        ],
+        "tokens": [
+          7,
+          5,
+          2
+        ],
+        "userMessages": 1,
+        "assistantMessages": 1,
+        "toolMessages": 0,
+        "widgetSnapshots": 0
+      }
+    },
+    {
+      "name": "one tool call",
+      "input": {
+        "prompt": "p",
+        "messages": [
+          {
+            "role": "user",
+            "content": "book it"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolName": "book"
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result"
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": "booked"
+          }
+        ],
+        "text": "booked",
+        "toolCalls": [
+          {
+            "toolName": "book",
+            "arguments": {
+              "date": "2026-12-01"
+            }
+          }
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "totalTokens": 0
+        },
+        "latency": {
+          "e2eMs": 300,
+          "llmMs": 200,
+          "mcpMs": 80
+        }
+      },
+      "output": {
+        "toolsCalled": [
+          "book"
+        ],
+        "hasToolCall": [
+          false,
+          true,
+          false
+        ],
+        "toolArguments": [
+          null,
+          {
+            "date": "2026-12-01"
+          },
+          null
+        ],
+        "hasError": false,
+        "error": null,
+        "latency": [
+          300,
+          200,
+          80
+        ],
+        "tokens": [
+          0,
+          0,
+          0
+        ],
+        "userMessages": 1,
+        "assistantMessages": 2,
+        "toolMessages": 1,
+        "widgetSnapshots": 0
+      }
+    },
+    {
+      "name": "same tool twice",
+      "input": {
+        "prompt": "p",
+        "messages": [],
+        "text": "",
+        "toolCalls": [
+          {
+            "toolName": "search",
+            "arguments": {
+              "q": "first"
+            }
+          },
+          {
+            "toolName": "book",
+            "arguments": {}
+          },
+          {
+            "toolName": "search",
+            "arguments": {
+              "q": "second"
+            }
+          }
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "totalTokens": 0
+        },
+        "latency": {
+          "e2eMs": 0,
+          "llmMs": 0,
+          "mcpMs": 0
+        }
+      },
+      "output": {
+        "toolsCalled": [
+          "search",
+          "book",
+          "search"
+        ],
+        "hasToolCall": [
+          true,
+          true,
+          false
+        ],
+        "toolArguments": [
+          {
+            "q": "first"
+          },
+          {},
+          null
+        ],
+        "hasError": false,
+        "error": null,
+        "latency": [
+          0,
+          0,
+          0
+        ],
+        "tokens": [
+          0,
+          0,
+          0
+        ],
+        "userMessages": 0,
+        "assistantMessages": 0,
+        "toolMessages": 0,
+        "widgetSnapshots": 0
+      }
+    },
+    {
+      "name": "error",
+      "input": {
+        "prompt": "p",
+        "messages": [],
+        "text": "",
+        "toolCalls": [],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "totalTokens": 0
+        },
+        "latency": {
+          "e2eMs": 12,
+          "llmMs": 0,
+          "mcpMs": 0
+        },
+        "error": "model unavailable"
+      },
+      "output": {
+        "toolsCalled": [],
+        "hasToolCall": [
+          false,
+          false,
+          false
+        ],
+        "toolArguments": [
+          null,
+          null,
+          null
+        ],
+        "hasError": true,
+        "error": "model unavailable",
+        "latency": [
+          12,
+          0,
+          0
+        ],
+        "tokens": [
+          0,
+          0,
+          0
+        ],
+        "userMessages": 0,
+        "assistantMessages": 0,
+        "toolMessages": 0,
+        "widgetSnapshots": 0
+      }
+    },
+    {
+      "name": "system message and widget snapshot",
+      "input": {
+        "prompt": "p",
+        "messages": [
+          {
+            "role": "system",
+            "content": "be brief"
+          },
+          {
+            "role": "user",
+            "content": "show"
+          }
+        ],
+        "text": "",
+        "toolCalls": [],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "totalTokens": 0
+        },
+        "latency": {
+          "e2eMs": 0,
+          "llmMs": 0,
+          "mcpMs": 0
+        },
+        "widgetSnapshots": [
+          {
+            "toolName": "show",
+            "html": "<div/>"
+          }
+        ]
+      },
+      "output": {
+        "toolsCalled": [],
+        "hasToolCall": [
+          false,
+          false,
+          false
+        ],
+        "toolArguments": [
+          null,
+          null,
+          null
+        ],
+        "hasError": false,
+        "error": null,
+        "latency": [
+          0,
+          0,
+          0
+        ],
+        "tokens": [
+          0,
+          0,
+          0
+        ],
+        "userMessages": 1,
+        "assistantMessages": 0,
+        "toolMessages": 0,
+        "widgetSnapshots": 1
+      }
+    }
+  ]
+}

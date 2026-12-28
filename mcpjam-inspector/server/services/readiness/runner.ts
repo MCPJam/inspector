@@ -34,6 +34,7 @@ import {
   parseOpenAIExperienceObservations,
   xmldomParseXml,
   type ClaudeReadinessResult,
+  type EmulatorWidgetReceipt,
   type DirectoryAnswer,
   type DirectoryDecisionScan,
   type DirectoryObservationEnvelope,
@@ -114,6 +115,7 @@ export interface RunReadinessOptions {
   requestObservations?: ObservationRequester;
   /** Absent ⇒ this run asks no decision questions and cannot spend on them. */
   requestDecisions?: DecisionRequester;
+  observeWidgets?: (path?: DirectoryReviewerPathEvidence) => Promise<EmulatorWidgetReceipt[]>;
   /** Per-request budget. The caller owns the run-level deadline. */
   timeoutMs?: number;
   /**
@@ -523,10 +525,13 @@ export async function runDirectoryReadiness(
     );
     assertNotCancelled(options.signal);
 
+    const widgets = await options.observeWidgets?.(reviewer.reviewerPath);
+    assertNotCancelled(options.signal);
     return {
       result: gradeOpenAIReadiness({
         ...evidence,
         ...reviewer,
+        ...(widgets && evidence.appsUi && { appsUi: { ...evidence.appsUi, emulatorReceipts: widgets } }),
         submissionAnswers: options.submissionAnswers,
         llmObservations: observations,
         decisionScan,

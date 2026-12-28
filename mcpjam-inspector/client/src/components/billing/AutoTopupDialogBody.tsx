@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { isAutoTopupCardConfigured } from "@/lib/auto-topup-stripe";
 import { useAutoTopup, type AutoTopupSetup } from "@/hooks/useAutoTopup";
 import { AutoTopupSettings } from "./AutoTopupSettings";
 import { AutoTopupCardSetup } from "./AutoTopupCardSetup";
@@ -25,7 +26,7 @@ function ConnectedAutoTopupSettings({
     };
   }, []);
   const publishableKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? "";
-  const cardSetupConfigured = /^pk_(test|live)_/.test(publishableKey);
+  const cardSetupConfigured = isAutoTopupCardConfigured(publishableKey);
   if (querySkipped)
     return (
       <p role="status" className="text-sm">

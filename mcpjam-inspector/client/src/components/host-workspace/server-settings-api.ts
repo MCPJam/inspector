@@ -1,3 +1,4 @@
+import { announceReplacement } from "./app-replacement";
 import type { FetchWidgetContentResponse } from "@mcpjam/widget-react";
 import { PLUGIN_APP_REPLY_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
 import { z } from "zod";
@@ -8,8 +9,12 @@ import { PluginSettingsRequestError } from "@/shared/plugin-settings";
 import type { ApproveAppTool, ThreadAppScope } from "./thread-app-api";
 import { appendPluginDiagnostics } from "@/lib/plugin-diagnostics";
 import { withPluginOperationAuthorization } from "@/lib/plugin-operation-authorization";
-import { watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
+import {
+  stopWithOutcome,
+  watchOwnedLegacyInput,
+} from "@/lib/owned-legacy-input";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 
 export type ServerSettingsAction = {
   name: string;
@@ -20,6 +25,8 @@ export function createServerSettingsApi(
   scope: ThreadAppScope,
   serverId: string,
   approve: ApproveAppTool,
+  /** The client Settings runs as, for its form outcomes. */
+  hostProfile?: ExtensionLaunchProfile,
 ) {
   const owner = {
     projectId: scope.projectId,
@@ -93,14 +100,20 @@ export function createServerSettingsApi(
         ),
       ).settings !== null,
     open: async (signal: AbortSignal) => {
-      const opened = accepted(
-        await post(
-          "open",
-          { ...owner, hostId: scope.hostId, serverId },
-          signal,
-        ),
-      );
-      const instanceToken = z.string().min(1).parse(opened.instanceToken);
+      const openControl = async (active: AbortSignal) => {
+        const value = accepted(
+          await post("open", { ...owner, hostId: scope.hostId, serverId }, active),
+        );
+        const instanceToken = z.string().min(1).parse(value.instanceToken);
+        announceReplacement(value.replacedInstanceId);
+        return {
+          instanceToken,
+          instanceId: value.instanceId,
+          generation: value.generation,
+        };
+      };
+      const opened = await openControl(signal);
+      const { instanceToken } = opened;
       const instanceId =
         typeof opened.instanceId === "string" ? opened.instanceId : undefined;
       const generation =
@@ -145,12 +158,17 @@ export function createServerSettingsApi(
                 active,
                 onInputPending,
               );
-              return post(
-                path,
-                { ...next, ...(authorization ? { authorization } : {}) },
-                active,
-              ).finally(stop);
+              return stopWithOutcome(
+                post(
+                  path,
+                  { ...next, ...(authorization ? { authorization } : {}) },
+                  active,
+                ),
+                stop,
+                accepted,
+              );
             },
+            authFetch,
           );
         let reply = await send(body);
         if (
@@ -181,6 +199,7 @@ export function createServerSettingsApi(
               projectId: scope.projectId,
               workspaceId: scope.pluginWorkspace.workspaceId,
             },
+            hostProfile,
             submit: async (resume) => accepted(await send({ ...body, resume })),
           }),
         );
@@ -221,6 +240,9 @@ export function createServerSettingsApi(
         return {
           controller,
           actions,
+          instanceId,
+          isCurrent: async (active: AbortSignal) =>
+            (await openControl(active)).instanceToken === instanceToken,
           openApp: async (name: string, active: AbortSignal) => {
             const openedApp = accepted(
               await post(

@@ -16,6 +16,7 @@
  * Nothing that crosses this module carries a webhook secret. The viewer token
  * is the one credential, and it only ever goes to the inbox's feed URLs.
  */
+import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import { makeFunctionReference } from "convex/server";
 import { authFetch, addTokenToUrl } from "@/lib/session-token";
 import { runByMode } from "@/lib/apis/mode-client";
@@ -26,6 +27,7 @@ import {
   tryResolveProjectServer,
 } from "@/lib/apis/web/context";
 import type {
+  EventsAccess,
   EventDescriptorView,
   EventsCatalogFrame,
   EventsCreateSubscriptionRequest,
@@ -172,6 +174,7 @@ const UNDECLARED_SUPPORT: EventsSupportView = {
 export async function loadEventsCatalog(
   serverName: string,
   cursor?: string,
+  protocolVersion?: McpProtocolVersion,
 ): Promise<EventsListResponse> {
   return runByMode({
     hosted: async () => {
@@ -180,6 +183,10 @@ export async function loadEventsCatalog(
           "/api/web/events/list",
           {
             ...buildServerRequest(serverName),
+            ...(protocolVersion ? {
+              mcpProtocolVersion: protocolVersion,
+              supportedProtocolVersions: [protocolVersion],
+            } : {}),
             ...(cursor !== undefined ? { cursor } : {}),
           },
         );
@@ -191,6 +198,22 @@ export async function loadEventsCatalog(
       }
     },
     local: async () => {
+      const listPage = () =>
+        localEventsRequest<EventsListResponse>(
+          "/api/mcp/events/list",
+          {
+            method: "POST",
+            body: {
+              serverId: serverName,
+              ...(protocolVersion ? { protocolVersion } : {}),
+              ...(cursor !== undefined ? { cursor } : {}),
+            },
+          },
+          "Could not load events. Try again.",
+        );
+      // A pinned list checks support on its own connection. The active
+      // connection may have negotiated a revision with no Events support.
+      if (protocolVersion) return listPage();
       const probe = await localEventsRequest<{
         support: EventsSupportView;
         rawCapabilities?: Record<string, unknown>;
@@ -212,17 +235,7 @@ export async function loadEventsCatalog(
       };
       if (!probe.support?.declared) return undeclared;
       try {
-        const list: EventsListResponse = await localEventsRequest(
-          "/api/mcp/events/list",
-          {
-            method: "POST",
-            body: {
-              serverId: serverName,
-              ...(cursor !== undefined ? { cursor } : {}),
-            },
-          },
-          "Could not load events. Try again.",
-        );
+        const list = await listPage();
         return {
           ...list,
           rawCapabilities: list.rawCapabilities ?? probe.rawCapabilities,
@@ -569,6 +582,16 @@ export type HostedCreateSubscriptionArgs = {
 };
 
 export const EVENT_SUBSCRIPTIONS_API = {
+  get: makeFunctionReference<
+    "query",
+    { subscriptionId: string; forDelivery: true },
+    HostedEventSubscriptionRow | null
+  >("eventSubscriptions:get"),
+  access: makeFunctionReference<
+    "query",
+    { projectId: string },
+    EventsAccess | null
+  >("eventSubscriptions:access"),
   list: makeFunctionReference<
     "query",
     { projectId: string },
@@ -577,7 +600,7 @@ export const EVENT_SUBSCRIPTIONS_API = {
   create: makeFunctionReference<
     "mutation",
     HostedCreateSubscriptionArgs,
-    HostedEventSubscriptionRow
+    HostedEventSubscriptionRow & { resumed?: boolean }
   >("eventSubscriptions:create"),
   setDesiredState: makeFunctionReference<
     "mutation",

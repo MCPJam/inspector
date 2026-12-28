@@ -7,10 +7,11 @@
  * a scenario by interacting with the live app, and assertions are first-class
  * steps interleaved inline.
  *
- * The four authored kinds:
+ * The five authored kinds:
  *   - `prompt`   — a user message; the model decides which tools to call.
  *   - `toolCall` — a deterministic, model-free tool call.
  *   - `interact` — ONE pure widget action (click/type/key/scroll/wait). No assertions.
+ *   - `agent`    — an instruction an agent carries out in an app at run time.
  *   - `assert`   — the ONE place assertions live: a model-level `Predicate`
  *                  (toolCalledWith / widgetRendered / responseContains / …) OR a
  *                  DOM-level `WidgetAssertion` (textVisible / elementVisible / …).
@@ -100,6 +101,7 @@ export const MAX_PROBE_ARGS_CHARS = 100_000;
  */
 export const elementLocatorSchema = z
   .object({
+    scope: z.literal("host").optional(),
     // ARIA role + optional accessible name — getByRole(role, { name, exact }).
     // `role` is the ARIA role string ("button"); `name` is separate.
     role: z
@@ -126,16 +128,45 @@ export const TEST_STEP_KINDS = [
   "prompt",
   "toolCall",
   "interact",
+  "agent",
   "assert",
 ] as const;
 export type TestStepKind = (typeof TEST_STEP_KINDS)[number];
 
 // ── prompt ──────────────────────────────────────────────────────────────────
+export const MAX_RECORDED_TOOL_CALLS = 20;
+
+/**
+ * A tool call the model made for this prompt when it was recorded. A frozen
+ * run replays these instead of asking the model; a live run ignores them.
+ */
+export const recordedToolCallSchema = z
+  .object({
+    serverName: z.string().min(1),
+    toolName: z.string().min(1),
+    arguments: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type RecordedToolCall = z.infer<typeof recordedToolCallSchema>;
+
+/**
+ * How a run executes its cases, stored on the run. Absent is `live`: prompts
+ * go to the model. `frozen` replays each prompt's recorded tool calls instead,
+ * with no model at all.
+ */
+export const EVAL_RUN_MODES = ["live", "frozen"] as const;
+export const evalRunModeSchema = z.enum(EVAL_RUN_MODES);
+export type EvalRunMode = z.infer<typeof evalRunModeSchema>;
+
 export const promptStepSchema = z
   .object({
     id: z.string(),
     kind: z.literal("prompt"),
     prompt: z.string(),
+    recordedToolCalls: z
+      .array(recordedToolCallSchema)
+      .max(MAX_RECORDED_TOOL_CALLS)
+      .optional(),
   })
   .strict();
 export type PromptStep = z.infer<typeof promptStepSchema>;
@@ -167,6 +198,10 @@ export const toolCallStepSchema = z
     // NOT closed, and never should be: this is the tool's OWN argument object,
     // whose keys belong to the server's input schema rather than to ours.
     arguments: toolCallArgumentsSchema,
+    /** An explicit saved client decision for this call. A denial never sends it. */
+    approval: z.enum(["approve", "deny"]).optional(),
+    /** Require this many form questions, answered in the case's reply order. */
+    expectedQuestions: z.number().int().min(1).max(20).optional(),
     /** Per-call render budget override (ms); harness default applies when absent. */
     renderTimeoutMs: z
       .number()
@@ -221,6 +256,39 @@ export const interactStepSchema = z
   })
   .strict();
 export type InteractStep = z.infer<typeof interactStepSchema>;
+
+// ── agent ────────────────────────────────────────────────────────────────────
+export const MAX_AGENT_STEP_INSTRUCTION_CHARS = 2_000;
+export const DEFAULT_AGENT_STEP_MAX_ACTIONS = 10;
+export const MAX_AGENT_STEP_ACTIONS = 20;
+export const DEFAULT_AGENT_STEP_TIMEOUT_MS = 60_000;
+export const MAX_AGENT_STEP_TIMEOUT_MS = 180_000;
+
+/**
+ * An instruction an agent carries out in an app at run time ("Pick the
+ * cheapest flight"). It sees the app's named controls and fields and clicks,
+ * types, finishes or gives up, within its budgets. Questions the case has no
+ * reply for go to it while it runs; approvals go to it only with
+ * `canApprove`, so approving a write is a visible choice.
+ */
+export const agentStepSchema = z
+  .object({
+    id: z.string(),
+    kind: z.literal("agent"),
+    instruction: z.string().min(1).max(MAX_AGENT_STEP_INSTRUCTION_CHARS),
+    /** The app it acts in (the tool that rendered it). Left out, the latest app. */
+    toolName: z.string().min(1).optional(),
+    maxActions: z.number().int().min(1).max(MAX_AGENT_STEP_ACTIONS).optional(),
+    timeoutMs: z
+      .number()
+      .int()
+      .min(1_000)
+      .max(MAX_AGENT_STEP_TIMEOUT_MS)
+      .optional(),
+    canApprove: z.boolean().optional(),
+  })
+  .strict();
+export type AgentStep = z.infer<typeof agentStepSchema>;
 
 // ── assert ───────────────────────────────────────────────────────────────────
 /**
@@ -348,6 +416,7 @@ const actionStepSchemas = [
   promptStepSchema,
   toolCallStepSchema,
   interactStepSchema,
+  agentStepSchema,
 ] as const;
 export const testStepSchema = z.discriminatedUnion("kind", [
   ...actionStepSchemas,
@@ -378,6 +447,8 @@ export const isInteractStep = (s: TestStep): s is InteractStep =>
   s.kind === "interact";
 export const isAssertStep = (s: TestStep): s is AssertStep =>
   s.kind === "assert";
+export const isAgentStep = (s: TestStep): s is AgentStep =>
+  s.kind === "agent";
 
 /** True when `assertion` is a DOM-level WidgetAssertion (vs a transcript Predicate). */
 export function isWidgetAssertion(

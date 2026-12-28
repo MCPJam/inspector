@@ -29,6 +29,7 @@ const gatewayRevoke = vi.fn();
 const gatewayClose = vi.fn(async () => undefined);
 const gatewayHold = vi.fn();
 const gatewayRebind = vi.fn();
+const resetFirstGeneration = vi.fn();
 const startLocalModelGateway = vi.fn(async () => ({
   baseUrl: "http://127.0.0.1:1",
   port: 1,
@@ -37,6 +38,7 @@ const startLocalModelGateway = vi.fn(async () => ({
   close: gatewayClose,
   hold: gatewayHold,
   rebind: gatewayRebind,
+  resetFirstGeneration,
   stats: () => ({ requests: 0, rejected: 0, forwarded: 0, upstreamErrors: 0 }),
 }));
 const resolveNodeLauncher = vi.fn(() => ({ command: "node", args: [] }));
@@ -657,6 +659,7 @@ describe("local Codex", () => {
     expect(result.prepared.auth).toEqual({
       CODEX_API_KEY: "cap",
       OPENAI_BASE_URL: "http://127.0.0.1:1",
+      MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1",
     });
     expect(`${result.prepared.homeDir}/${HARNESS_SKILLS.codex.writeFolder}`).toMatch(/[/\\]\.agents[/\\]skills$/);
     expect(createSupervisedLocalHarnessProvider).toHaveBeenCalledWith(
@@ -672,6 +675,9 @@ describe("local Codex", () => {
     await expect(
       prepareLocalHarnessTurn(codexArgs({ scopedEnv: { CODEX_HOME: "/x" } })),
     ).rejects.toThrow();
+    await expect(
+      prepareLocalHarnessTurn(codexArgs({ scopedEnv: { MCPJAM_CODEX_DIRECT_HOST_TOOLS: "0" } })),
+    ).rejects.toThrow(/conflicts with the local harness runtime/);
     // A Claude Code project may carry an OPENAI_API_KEY for its MCP server.
     const claude = await prepareLocalHarnessTurn({
       ...turnArgs(),
@@ -712,6 +718,11 @@ describe.each(["codex", "claude-code"] as const)("a local %s runtime parked on a
 
   it("is re-adopted for the decision with a FRESH lease on the same gateway", async () => {
     const parked = await parkedSession();
+    expect(getLocalHarnessSession("s_local_1")?.grantId).toBe("grant_1");
+    resolveLocalHarnessAvailability.mockResolvedValueOnce({
+      available: true,
+      plan: { ...parked.plan, grantId: "grant_2" },
+    });
     startLoopbackModelBroker.mockResolvedValueOnce({
       ok: true,
       runId: "run_2",
@@ -734,7 +745,9 @@ describe.each(["codex", "claude-code"] as const)("a local %s runtime parked on a
     expect(adopted.prepared.auth).toEqual(parked.auth);
     expect(startLocalModelGateway).toHaveBeenCalledOnce();
     expect(gatewayRebind).toHaveBeenCalledWith("lease.two.value");
+    expect(resetFirstGeneration).not.toHaveBeenCalled();
     expect(adopted.prepared.brokerRunId).toBe("run_2");
+    expect(getLocalHarnessSession("s_local_1")?.grantId).toBe("grant_2");
     // Teardown after the continuation revokes the CURRENT lease.
     adopted.prepared.unpark();
     await adopted.prepared.teardown();
@@ -920,9 +933,21 @@ describe("a local turn on a runtime login", () => {
     login.install.mockResolvedValueOnce(issued);
     const first = await prepareLocalHarnessTurn(turnArgs());
     if (!first.ok) throw new Error(first.message);
+    const binding = { manager: new MCPClientManager({}), serverIds: ["selected"], turnId: "original-turn" };
+    const firstPlane = await first.prepared.bindMcpPlane(binding);
+    const request = () => fetch(`${firstPlane.strategy.baseUrl}/selected`, {
+      headers: { "X-MCPJam-Proxy-Token": firstPlane.strategy.token },
+    });
     expect(first.prepared.park({ generation: "gen-1", pendingApprovalIds: ["approval-1"] })).not.toBeNull();
+    expect((await request()).status).toBe(403);
     const adopted = await prepareLocalHarnessTurn({ ...turnArgs(), approvalContinuation: { generation: "gen-1", approvalIds: ["approval-1"] } } as never);
     if (!adopted.ok) throw new Error(adopted.message);
+    expect(adopted.prepared.sandbox).toBe(first.prepared.sandbox);
+    expect(adopted.prepared.sandbox.forbidNewProcesses).toHaveBeenCalledOnce();
+    const resumedPlane = await adopted.prepared.bindMcpPlane({ ...binding, turnId: "approval-turn" });
+    expect(resumedPlane.strategy.baseUrl === firstPlane.strategy.baseUrl).toBe(true);
+    expect(resumedPlane.strategy.token === firstPlane.strategy.token).toBe(true);
+    expect((await request()).status).toBe(405);
     expect(adopted.prepared.auth).toEqual(first.prepared.auth);
     expect([login.install.mock.calls.length, login.clear.mock.calls.length]).toEqual([1, 0]);
     expect(startLoopbackModelBroker).not.toHaveBeenCalled();
@@ -1008,6 +1033,7 @@ describe("a local Codex runtime kept between turns", () => {
     expect(parked.sandbox.forbidNewProcesses).toHaveBeenCalledWith(expect.stringMatching(/Send your message again/));
     expect(startLocalModelGateway).toHaveBeenCalledOnce();
     expect(gatewayRebind).toHaveBeenCalledWith("lease.run_2.value");
+    expect(resetFirstGeneration).toHaveBeenCalledOnce();
     expect(startLoopbackModelBroker).toHaveBeenLastCalledWith(expect.objectContaining({ reasoningEffort: "high" }));
     expect(next.prepared.brokerRunId).toBe("run_2");
     expect(supervisorFixture.wallClockRestarts).toEqual(["s_local_1"]);

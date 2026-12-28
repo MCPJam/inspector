@@ -14,6 +14,15 @@ Or run without installing:
 npx -y @mcpjam/cli@latest --help
 ```
 
+## Agent skills
+
+Coding agents should install a skill before driving the CLI. `mcp-inspector` covers the local commands; `mcpjam-cloud` covers `mcpjam cloud`, including hosted eval runs, polling, triage and credit limits.
+
+```bash
+npx skills add mcpjam/inspector --skill mcp-inspector
+npx skills add mcpjam/inspector --skill mcpjam-cloud
+```
+
 ## Commands
 
 Local MCP testing stays at the top level. Most account-bound commands live under `mcpjam cloud`; hosted readiness is the root-level exception. See the [4.0 migration guide](https://docs.mcpjam.com/cli/migration).
@@ -23,39 +32,70 @@ $ mcpjam --help
 
 Usage: mcpjam [options] [command]
 
-Test, debug, and validate MCP servers locally, or manage MCPJam Cloud via `mcpjam cloud`. Health checks, OAuth conformance, tool-surface diffing, and structured triage from the terminal or CI.
+Test, debug, and validate MCP servers locally, or manage MCPJam Cloud via
+`mcpjam cloud`. Health checks, OAuth conformance, tool-surface diffing, and
+structured triage from the terminal or CI.
 
 Options:
-  -v, --version      output the CLI version
-  --timeout <ms>     Request timeout in milliseconds (default: 30000)
-  --rpc              Include RPC logs in JSON output
-  --quiet            Suppress non-result progress output
-  --no-telemetry     Disable anonymous usage telemetry
-  --format <format>  Output format
-  -h, --help         display help for command
+  -v, --version          output the CLI version
+  --timeout <ms>         Request timeout in milliseconds (default: 30000)
+  --rpc                  Include RPC logs in JSON output
+  --quiet                Suppress non-result progress output
+  --no-telemetry         Disable anonymous usage telemetry
+  --format <format>      Output format
+  -h, --help             display help for command
 
 Local MCP testing:
-  server             Inspect MCP server connectivity and capabilities
-  tools              List and invoke MCP server tools
-  resources          List and read MCP resources
-  subscriptions      Open a long-lived MCP subscription and stream its notifications
-  compat             Check whether an MCP server's tools and widgets work on each AI host
-  prompts            List and fetch MCP prompts
-  apps               Validate MCP Apps metadata and resource wiring
-  tasks              Create, inspect and drive MCP Tasks
-  events             List, poll, watch, subscribe to and conformance-check MCP Events
-  oauth              Run MCP OAuth login, proxy, and conformance flows
-  xaa                Run the Cross-App Access (ID-JAG) debugger against an MCP server
-  protocol           MCP protocol inspection and conformance checks
-  readiness          Grade a server or plugin against a publisher's directory
+  test [options] <file>  Run a suite file locally against your MCP servers (BYOK
+                         or MCPJam-hosted inference). Results are never
+                         uploaded.
+  server                 Inspect MCP server connectivity and capabilities
+  tools                  List and invoke MCP server tools
+  resources              List and read MCP resources
+  skills                 Inspect the Agent Skills an MCP server serves
+                         (SEP-2640). For your project's Cloud Skills, see
+                         `mcpjam cloud skills`.
+  subscriptions          Open a long-lived MCP subscription and stream its
+                         notifications (2026-07-28 subscriptions/listen, with a
+                         legacy fallback)
+  compat [options]       Check whether an MCP server's tools and widgets work on
+                         each AI host (Claude, ChatGPT, Cursor, Copilot, Codex,
+                         Goose, …)
+  prompts                List and fetch MCP prompts
+  apps                   Validate MCP Apps metadata and resource wiring
+  tasks                  Create, inspect and drive MCP Tasks (legacy 2025-11-25
+                         and SEP-2663), and validate a server's tasks wire
+                         behavior
+  events                 List, poll, watch, subscribe to and conformance-check
+                         MCP Events (poll, push and webhook)
+  oauth                  Run MCP OAuth login, proxy, and conformance flows
+  xaa                    Run the Cross-App Access (ID-JAG) debugger against an
+                         MCP server
+  protocol               MCP protocol inspection and conformance checks
+  conformance            Run MCPJam conformance suites and optionally upload
+                         results
+  readiness              Grade a server or plugin against a publisher's
+                         directory
 
 MCPJam Cloud:
-  cloud              MCPJam Cloud account commands (login, projects, evals, tunnels)
+  cloud [options]        MCPJam Cloud account commands (login, projects, evals,
+                         tunnels). Local MCP testing stays at the top level —
+                         `mcpjam oauth login` is MCP OAuth; `mcpjam cloud login`
+                         is your MCPJam account.
+  registry               Search MCP directories and curated cards, then install
+                         into a Cloud project
 
 CLI:
-  inspector          Start or attach to the local MCPJam Inspector
-  mcp                Run MCPJam as an MCP server over stdio
-  telemetry          Inspect and configure anonymous CLI telemetry
+  inspector              Start or attach to the local MCPJam Inspector
+  browser                Drive a local or cloud browser and read its session
+                         trace
+  mcp                    Run MCPJam as an MCP server over stdio, so MCP clients
+                         (Claude Desktop, Claude Code, Cursor, ...) can connect
+                         to, exercise, and debug other MCP servers
+  telemetry              Inspect and configure anonymous CLI telemetry
+
+Commands:
+  help [command]         display help for command
 ```
 
 `mcpjam oauth login` authenticates against an MCP server. `mcpjam cloud login` authenticates your MCPJam account. Run `mcpjam cloud --help` for the Cloud groups.
@@ -270,3 +310,37 @@ See the full [CI documentation](https://docs.mcpjam.com/cli/ci) for all authenti
 ## Documentation
 
 Full docs at [docs.mcpjam.com/cli](https://docs.mcpjam.com/cli).
+
+### Choosing an event per conformance check
+
+Existing scripts keep one shared trigger for matching targets. For example, this command calls the tool once when both checks share a webhook subscription.
+
+```sh
+mcpjam events conformance --url https://example.com/mcp --public-url https://hooks.example.com \
+  --checks events-delivery-signature,events-delivery-content-type \
+  --target webhook=order.created --trigger-tool create_order
+```
+
+To run each check independently, save this JSON as `checks.json`.
+
+```json
+{
+  "events-delivery-signature": {
+    "eventName": "order.created",
+    "trigger": {"kind": "tool", "toolName": "create_order"}
+  },
+  "events-delivery-content-type": {
+    "eventName": "order.shipped",
+    "trigger": {"kind": "url", "url": "https://example.com/test/ship", "body": {}}
+  }
+}
+```
+
+```sh
+mcpjam events conformance --url https://example.com/mcp --public-url https://hooks.example.com \
+  --checks events-delivery-signature,events-delivery-content-type --check-inputs @checks.json
+```
+
+The second command calls one tool and sends one POST. Identical triggers also run twice and can create two orders. Forward the public URL to the CLI receiver. Use `"trigger": {"kind": "wait"}` to wait without sending a request. Set subscription `arguments` and `waitForEventMs` beside `eventName`, and `delayMs` inside a tool or URL trigger.
+
+In the SDK, keep the existing `targets` option for shared actions. To migrate, replace it with `checkInputs` using the same JSON object. Keep `checkIds` for the selection. Read each result in `result.byCheck[checkId]`. Missing or blank names need input, even when there is only one compatible event. An empty map disables automatic selection. Do not combine the map with legacy targets, event arguments or shared triggers.

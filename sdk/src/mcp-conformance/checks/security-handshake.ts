@@ -1,9 +1,9 @@
 /**
  * What a client does after the `initialize` it sent by hand was answered.
  *
- * The localhost host-header checks build `initialize` with `node:http`, because
- * `fetch` cannot set `Host`. That makes each one a session of its own, opened
- * outside the normal client, so the rest of the handshake is theirs to finish:
+ * The Origin check builds `initialize` with `node:http`, because
+ * `fetch` cannot set `Host`. That makes it a session of its own, opened outside
+ * the normal client, so the rest of the handshake is the check's to finish:
  * "After successful initialization, the client MUST send an `initialized`
  * notification to indicate it is ready to begin normal operations."
  *

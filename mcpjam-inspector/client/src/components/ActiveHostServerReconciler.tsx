@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { useAutoConnectProjectServers } from "@/hooks/useAutoConnectProjectServers";
 import { useProjectServers } from "@/hooks/useViews";
 import { useSharedAppState } from "@/state/app-state-context";
@@ -96,7 +96,9 @@ export function ActiveHostServerReconciler({
         .map(([name]) => name),
     [sharedAppState.servers],
   );
-  useEffect(() => {
+  // Publish the selection before the composer can accept input on the
+  // newly connected render.
+  useLayoutEffect(() => {
     if (
       !sameNameSet(activeRuntimeNames, sharedAppState.selectedMultipleServers)
     ) {

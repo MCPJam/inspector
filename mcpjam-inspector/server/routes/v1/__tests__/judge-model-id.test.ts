@@ -135,6 +135,20 @@ describe("judgeRunOverride", () => {
     });
   });
 
+  it("names a prefixed hosted selection by its catalog id, with or without model", () => {
+    const prefixed = { source: "hosted", modelId: `mcpjam/${HAIKU}` };
+    for (const model of [undefined, `mcpjam/${HAIKU}`, HAIKU]) {
+      expect(judgeRunOverride(model ?? prefixed.modelId, prefixed)).toEqual({
+        judgeModel: HAIKU,
+        judgeSelection: hosted,
+      });
+    }
+    expect(prefixed.modelId).toBe(`mcpjam/${HAIKU}`);
+    expect(judgeRunOverride(undefined, prefixed)).toEqual({
+      judgeSelection: hosted,
+    });
+  });
+
   it("refuses a selection that names another model", () => {
     expect(() => judgeRunOverride(`mcpjam/${HAIKU}`, org)).toThrow(
       `modelSelection.modelId (llama3) does not match model (mcpjam/${HAIKU}).`,

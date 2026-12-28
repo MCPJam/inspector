@@ -3,8 +3,8 @@ import { useActiveFeatureFlags, usePostHog } from "posthog-js/react";
 
 /**
  * A flag's variant, fixed while mounted; null until flags load (and if they
- * never do). Never commits on a timeout. Callers pass `raw` from a literal-key
- * `useFeatureFlagVariantKey` so the allowlist ratchet sees it.
+ * never do). Never commits on a timeout. Callers pass `raw` from
+ * `useFeatureFlagVariantKey` in @/lib/feature-flags.
  */
 export function useLockedFlagVariant<V extends string>(
   raw: string | boolean | undefined,

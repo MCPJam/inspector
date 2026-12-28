@@ -97,7 +97,7 @@ export function OpenAiSubmit({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="portal-openai max-h-[90vh] overflow-y-auto rounded-2xl bg-popover text-popover-foreground sm:max-w-xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-popover text-popover-foreground sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{step.title}</DialogTitle>
           <DialogDescription className="flex items-center gap-2 text-xs">

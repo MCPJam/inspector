@@ -306,8 +306,12 @@ export function buildEvalDecisionSummaryFromIterations(
   }
 ): EvalDecisionSummary {
   // A trial MCPJam's own infrastructure failed (`infraError`) is stored
-  // `failed` but measured nothing: it is no case and no failure here.
-  const measured = iterations.filter((iteration) => !iteration.infraError);
+  // `failed` but measured nothing: it is no case and no failure here. Nor is
+  // one that left its recording: the journey changed, not the server.
+  const measured = iterations.filter(
+    (iteration) =>
+      !iteration.infraError && iteration.status !== "left_recording"
+  );
   const failedRows = measured.filter((iteration) => iteration.result === "failed");
   const total = input.total ?? measured.length;
   const failed = input.failed ?? failedRows.length;
@@ -532,6 +536,7 @@ export async function readEvalRunDecisionSummary(
  */
 export type FormatEvalRunDecisionSummaryOptions = {
   stages?: boolean;
+  traceUrl?: (item: EvalRunDecisionDiagnostic) => string | undefined;
 };
 
 /**
@@ -857,7 +862,9 @@ function formatDecisionDiagnostic(
     .join(", ");
   const lines = [
     `  ${item.title ?? item.iterationId} (${identity}) — ${
-      item.result ?? item.status
+      item.status === "left_recording"
+        ? "left the recording"
+        : (item.result ?? item.status)
     }`,
   ];
 
@@ -939,7 +946,8 @@ function formatDecisionDiagnostic(
     const stage = evidenceStage ? ` at ${evidenceStage}` : "";
     lines.push(`    Evidence${stage}: ${evidence.join("; ")}`);
   }
-  lines.push(`    Trace: ${item.evidence.tracePath}`);
+  const traceTarget = options.traceUrl?.(item) ?? item.evidence.tracePath;
+  lines.push(`    Trace: ${traceTarget}`);
   lines.push(`    Next action: ${item.nextAction}`);
   return lines;
 }

@@ -542,7 +542,8 @@ export async function handleUiToolCall(
  * Execute a UI tool call the user just APPROVED (or one whose approval
  * request never arrived — the orphaned-defer fallback). `toolName`/`input`
  * fall back to the deferred stash, and callers pass the part's own values
- * for the reload case where the stash is gone.
+ * for the reload case where the stash is gone. Resolves `false` when it
+ * didn't take the call: already settled or running, or no tool to run.
  */
 export async function fulfillApprovedUiToolCall(opts: {
   toolCallId: string;
@@ -552,12 +553,12 @@ export async function fulfillApprovedUiToolCall(opts: {
   onNavigationToolCall?: (toolName: string) => void;
   /** Duplicate-detection scope; falls back to the deferred stash's scope. */
   telemetryScope?: string;
-}): Promise<void> {
+}): Promise<boolean> {
   const { toolCallId, addToolOutput } = opts;
-  if (settledOrInFlightToolCallIds.has(toolCallId)) return;
+  if (settledOrInFlightToolCallIds.has(toolCallId)) return false;
   const stashed = deferredUiToolCalls.get(toolCallId);
   const toolName = opts.toolName ?? stashed?.toolName;
-  if (!toolName) return;
+  if (!toolName) return false;
   const input = opts.input !== undefined ? opts.input : stashed?.input;
 
   // Reload case: the defer (and its started event) happened in a previous
@@ -589,7 +590,7 @@ export async function fulfillApprovedUiToolCall(opts: {
       "approved",
       "tool_unavailable",
     );
-    return;
+    return true;
   }
 
   if (def.mayNavigate) {
@@ -608,7 +609,7 @@ export async function fulfillApprovedUiToolCall(opts: {
         },
         "approved",
       );
-      return;
+      return true;
     }
     try {
       // Best-effort, same as the un-gated path (async rejections included).
@@ -630,4 +631,5 @@ export async function fulfillApprovedUiToolCall(opts: {
     },
     "approved",
   );
+  return true;
 }

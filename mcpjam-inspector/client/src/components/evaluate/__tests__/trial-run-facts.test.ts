@@ -284,6 +284,29 @@ describe("rendered views and clicks", () => {
       label: "Add to cart",
     });
   });
+
+  it("keeps a call whose result has isError: true, which the click invoked", () => {
+    const f = trialFacts(
+      iteration(),
+      blob({
+        browserInteractionSteps: [
+          {
+            authoredStepId: "i1",
+            promptIndex: 0,
+            widgetToolCalls: [
+              {
+                name: "checkout",
+                ok: false,
+                result: { isError: true, content: [] },
+              },
+            ],
+          },
+        ],
+      }) as never,
+      { state: "ok" },
+    );
+    expect(f.clickCalls?.[0]?.calledTools).toEqual(["checkout"]);
+  });
 });
 
 describe("Tier 1 derivations", () => {

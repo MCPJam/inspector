@@ -609,7 +609,7 @@ describe("frictionLineForTrial", () => {
         },
         signals: [],
       } as never),
-    ).toBe("friction signals: not measured — tool results were not retained");
+    ).toBe("friction signals: not measured (tool results were not retained)");
     expect(frictionLineForTrial(measuredFriction() as never)).toBeNull();
     expect(frictionLineForTrial(undefined)).toBeNull();
   });

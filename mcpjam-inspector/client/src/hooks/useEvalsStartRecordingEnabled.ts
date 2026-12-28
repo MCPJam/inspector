@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const EVALS_START_RECORDING_FEATURE_FLAG = "evals-start-recording";
 

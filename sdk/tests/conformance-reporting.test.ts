@@ -156,9 +156,9 @@ function createAppsResult(
     target: "node server.js",
     checks: [
       {
-        id: "ui-tools-present",
+        id: "ui-tool-metadata-valid",
         category: "tools",
-        title: "UI Tools Present",
+        title: "UI Tool Metadata Valid",
         description: "At least one tool advertises UI metadata.",
         status: "passed",
         durationMs: 4,
