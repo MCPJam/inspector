@@ -183,6 +183,7 @@ function tags(input: unknown): Fields {
 
 /** Only the caller's authenticated/minted identity may be supplied here. */
 export interface SentryBoundaryOptions extends TelemetryCatalog {
+  inspectorServer?: boolean;
   actorId?: string;
   release?: string;
   environment?: "dev" | "staging" | "prod" | "preview" | "production" | "local" | "test";
@@ -205,6 +206,24 @@ function envelope(source: Fields, options: SentryBoundaryOptions): Fields {
     ...(options.environment ? { environment: options.environment } : {}),
     tags: tags(source.tags),
   };
+}
+
+// The Node integration captures outside Inspector's logger. Only its exact
+// unhandled mechanism can stand in for the cataloged process event.
+function fatalServerTitle(
+  source: Fields,
+  options: SentryBoundaryOptions,
+  capturedBy: string | undefined,
+): string | undefined {
+  if (!options.inspectorServer || options.platform !== "node" || source.level !== "fatal")
+    return undefined;
+  if (capturedBy) return capturedBy;
+  const values = telemetryRecord(source.exception).values;
+  if (!Array.isArray(values)) return undefined;
+  const mechanism = telemetryRecord(telemetryRecord(values.at(-1)).mechanism);
+  if (mechanism.type !== "auto.node.onuncaughtexception" || mechanism.handled !== false)
+    return undefined;
+  return member("process.uncaught_exception", options.diagnosticFields?.event ?? []);
 }
 
 export function rebuildSentryEvent<T extends object>(
@@ -245,7 +264,12 @@ export function rebuildSentryEvent<T extends object>(
   const last = chain.values.at(-1);
   // Give generic exceptions a searchable title even where the dashboard
   // shows only the final exception value. Never fall back to its raw text.
-  if (last) last.value = code ?? query ?? reporter ?? last.type;
+  if (last) {
+    const title = last.type === "Error" && !ownedFrames.length
+      ? fatalServerTitle(source, options, capturedBy)
+      : undefined;
+    last.value = code ?? query ?? reporter ?? title ?? last.type;
+  }
   return {
     ...envelope(source, options),
     tags: safeTags,
