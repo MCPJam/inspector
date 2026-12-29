@@ -39,3 +39,30 @@ test("listener diagnostics agree with event delivery and restore the target", as
   );
   assert.deepEqual(Object.keys(report.saw).sort(), ["0", "1", "2"]);
 });
+
+test("duplicate registrations keep the first options until removal or dispatch", async () => {
+  await checkProperty(
+    (draw) => {
+      const target = new EventTarget();
+      const stop = watchListeners(target);
+      let calls = 0;
+      const listener = () => calls++;
+      for (let i = 0; i < 3; i++) {
+        const action = draw.pick(["once", "persist", "remove", "dispatch"]);
+        if (action === "dispatch") target.dispatchEvent(new Event("change"));
+        else if (action === "remove")
+          target.removeEventListener("change", listener);
+        else
+          target.addEventListener("change", listener, {
+            once: action === "once",
+          });
+      }
+      const retained = stop();
+      target.dispatchEvent(new Event("change"));
+      calls = 0;
+      target.dispatchEvent(new Event("change"));
+      if (calls !== retained) return "only persistent listeners fire twice";
+    },
+    { everyCase: true, maxCases: 64 },
+  );
+});

@@ -4,7 +4,7 @@ import { it, vi } from "vitest";
 export const itWithClock = it.extend<{
   advance: (ms: number) => Promise<void>;
 }>({
-  advance: async ({}, use) => {
+  advance: async ({}, runTest) => {
     vi.useFakeTimers({
       now: Date.UTC(2024, 1, 28, 12),
       toFake: [
@@ -16,7 +16,7 @@ export const itWithClock = it.extend<{
       ],
     });
     try {
-      await use(async (ms) => {
+      await runTest(async (ms) => {
         await vi.advanceTimersByTimeAsync(ms);
       });
     } finally {
