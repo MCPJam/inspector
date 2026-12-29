@@ -171,4 +171,30 @@ describe("modelResourcesPolicyFromMcpProfile", () => {
       })
     ).toEqual({ ...allOn, omitUiFromLists: false });
   });
+
+  it("lets no part of the setting change another part", async () => {
+    const keys = ["list", "templates", "read", "omitUiFromLists"] as const;
+    const read = (modelResources: unknown) =>
+      modelResourcesPolicyFromMcpProfile({ modelResources });
+    const report = await checkProperty(
+      (draw) => {
+        const setting: Record<string, unknown> = {};
+        for (const key of keys) {
+          const value = draw.pick(["missing", true, false, "true", null]);
+          if (value !== "missing") setting[key] = value;
+        }
+        const policy = read(setting);
+        for (const key of keys) {
+          // Alone, a part gives the same answer as next to any other parts.
+          expect(policy[key]).toBe(read({ [key]: setting[key] })[key]);
+          draw.saw(`${key} ${policy[key] ? "on" : "off"}`);
+        }
+      },
+      { runs: 200, seed: 42, maxMs: 1_000 },
+    );
+    for (const key of keys) {
+      expect(report.saw[`${key} on`]).toBeGreaterThan(0);
+      expect(report.saw[`${key} off`]).toBeGreaterThan(0);
+    }
+  });
 });
