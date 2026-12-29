@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -187,6 +187,55 @@ describe("launch preconditions", () => {
 });
 
 describe("a root that exits while its tree does not", () => {
+  it.skipIf(!canOwnProcesses || process.platform === "win32").each([
+    { lifetime: 100, stopped: true },
+    { lifetime: 2000, stopped: false },
+  ])(
+    "reports stopped=$stopped for a helper living $lifetime ms outside the snapshot",
+    async ({ lifetime, stopped }) => {
+      const marker = join(base, `helper-${lifetime}`);
+      const helper = `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(marker)}, "done"), ${lifetime})`;
+      // Stop can verify the worker's identity, but not a helper it starts
+      // during shutdown, after the root's exit snapshot.
+      await writeFile(
+        join(scripts, "worker.js"),
+        [
+          "process.on('SIGTERM', () => {",
+          `  require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], {stdio:'ignore'}).unref();`,
+          "  process.exit(0);",
+          "});",
+          "process.send('ready');",
+          "setTimeout(() => process.exit(1), 10000);",
+        ].join("\n"),
+      );
+      await writeFile(
+        join(scripts, "root.js"),
+        [
+          "const worker = require('node:child_process').fork('./scripts/worker.js', [], {silent:true});",
+          "worker.once('message', () => process.exit(0));",
+        ].join("\n"),
+      );
+      const sup = supervisor();
+      const id = `s-late-helper-${lifetime}`;
+      const root = await sup.spawnSupervised(request(id, "root.js"));
+      await expect(root.wait()).resolves.toEqual({ exitCode: 0 });
+      await expect(sup.stopSession(id)).resolves.toEqual({
+        stopped,
+        escaped: stopped ? 0 : 1,
+      });
+      expect((await listProcessRecords()).some((r) => r.sessionId === id)).toBe(
+        !stopped,
+      );
+      if (!stopped) {
+        await expect
+          .poll(() => readFile(marker, "utf8"), { timeout: 5000 })
+          .toBe("done");
+        expect((await sup.stopSession(id)).stopped).toBe(true);
+      }
+      expect(await readFile(marker, "utf8")).toBe("done");
+    },
+  );
+
   it.skipIf(!canOwnProcesses)(
     "does not report stopped just because the ROOT is gone",
     async () => {
