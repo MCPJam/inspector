@@ -30136,7 +30136,7 @@
       },
       "SwarmJudgeRetry": {
         "type": "object",
-        "description": "The one retry a grade got after its default judge failed with `judge_context_limit`, `judge_model_limits_unknown` or `judge_output_invalid`. `model` names the retry's model; `skipped` says why no retry call was made.",
+        "description": "The backup judge retry a grade got after its default judge failed with `judge_context_limit`, `judge_model_limits_unknown` or `judge_output_invalid`. Each judge (default and backup) may make up to one automatic correction call on invalid output when budget allows (up to 4 calls total for an unsponsored Swarm grade). `model` names the backup judge's model; `skipped` says why no backup retry was made.",
         "required": [
           "fromModel",
           "fromErrorCode"
