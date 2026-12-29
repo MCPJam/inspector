@@ -125,13 +125,18 @@ export function applyActingServerSkillGate<T extends Record<string, unknown>>(
  * The gate for a runtime that cannot resume after an approval (the local org
  * runtime): each tool this gate wrapped gets its own declaration back, so the
  * gate raises no approval, and its `execute` returns `refusal` instead of
- * running while a server-served skill is in context. The AI SDK hands
- * `execute` the same step messages it hands `needsApproval`, so this covers a
- * skill loaded earlier in the same turn.
+ * running while a server-served skill is in context: a text as `{ error }`, a
+ * function's result as it is. The AI SDK hands `execute` the same step messages
+ * it hands `needsApproval`, so this covers a skill loaded earlier in the same
+ * turn.
  */
 export function replaceActingServerSkillGateWithRefusal<
   T extends Record<string, unknown>,
->(tools: T, refusal: string, names?: readonly string[]): T {
+>(
+  tools: T,
+  refusal: string | (() => unknown),
+  names?: readonly string[],
+): T {
   const allowed = names ? new Set(names) : undefined;
   const out: Record<string, unknown> = { ...tools };
   for (const [name, current] of Object.entries(tools)) {
@@ -149,9 +154,11 @@ export function replaceActingServerSkillGateWithRefusal<
         input: unknown,
         options: { messages?: ReadonlyArray<ModelMessage> } | undefined,
       ): unknown =>
-        mentionsServerSkill(options?.messages)
-          ? { error: refusal }
-          : execute(input, options),
+        !mentionsServerSkill(options?.messages)
+          ? execute(input, options)
+          : typeof refusal === "function"
+            ? refusal()
+            : { error: refusal },
     };
   }
   return out as T;

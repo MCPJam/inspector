@@ -10,10 +10,12 @@ import { needsApprovalFor } from "@/shared/tool-approval";
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import {
   isUiResourceUri,
+  MCP_RESOURCE_TOOL_NAMES,
   modelResourcesPolicyFromMcpProfile,
   truncateMiddleForModel,
   type ModelResourcesPolicy,
 } from "@/shared/mcp-resource-tools";
+import { toolOrigin } from "@/shared/tool-origin";
 import type { ChatOrigin } from "../chat-origin.js";
 import { isScopeStepUpSuspendSignal } from "../scope-step-up-continuation.js";
 import { toToolError } from "./mcpjam.js";
@@ -25,10 +27,22 @@ function isTurnSuspendSignal(error: unknown): boolean {
 const MCP_RESOURCE_TOOL_ORIGINS: ReadonlySet<ChatOrigin> = new Set([
   "playground",
   "swarm",
+  "eval",
 ]);
 
 export const mcpResourceToolsEnabledFor = (origin: ChatOrigin): boolean =>
   MCP_RESOURCE_TOOL_ORIGINS.has(origin);
+
+/**
+ * The names under which MCPJam's own resource tools sit in a prepared tool
+ * set. A server's own tool that shares a name is not one of them.
+ */
+export const builtInMcpResourceToolNames = (
+  tools: Record<string, unknown>,
+): string[] =>
+  MCP_RESOURCE_TOOL_NAMES.filter(
+    (name) => toolOrigin(name, tools[name] as object | undefined) === "builtin",
+  );
 
 export interface McpResourceServerEntry {
   name: string;
