@@ -6,6 +6,7 @@ import {
   isMcpResourceToolName,
   isTruncatedForModel,
   isUiResourceUri,
+  modelResourcesPolicyFromMcpProfile,
   truncateMiddleForModel,
 } from "../mcp-resource-tools";
 
@@ -142,5 +143,58 @@ describe("mcp-resource-tools shared helpers", () => {
     );
     expect(isTruncatedForModel(null)).toBe(false);
     expect(isTruncatedForModel("truncated")).toBe(false);
+  });
+});
+
+describe("modelResourcesPolicyFromMcpProfile", () => {
+  const allOn = { list: true, templates: true, read: true, omitUiFromLists: true };
+
+  it("turns every tool on for a client without the setting", () => {
+    expect(modelResourcesPolicyFromMcpProfile(undefined)).toEqual(allOn);
+    expect(modelResourcesPolicyFromMcpProfile({ profileVersion: 1 })).toEqual(
+      allOn
+    );
+  });
+
+  it("needs an explicit true per operation once set, and hides ui:// by default", () => {
+    expect(
+      modelResourcesPolicyFromMcpProfile({ modelResources: { list: true } })
+    ).toEqual({
+      list: true,
+      templates: false,
+      read: false,
+      omitUiFromLists: true,
+    });
+    expect(
+      modelResourcesPolicyFromMcpProfile({
+        modelResources: { ...allOn, omitUiFromLists: false },
+      })
+    ).toEqual({ ...allOn, omitUiFromLists: false });
+  });
+
+  it("lets no part of the setting change another part", async () => {
+    const keys = ["list", "templates", "read", "omitUiFromLists"] as const;
+    const read = (modelResources: unknown) =>
+      modelResourcesPolicyFromMcpProfile({ modelResources });
+    const report = await checkProperty(
+      (draw) => {
+        const setting: Record<string, unknown> = {};
+        for (const key of keys) {
+          const value = draw.pick(["missing", true, false, "true", null]);
+          if (value !== "missing") setting[key] = value;
+        }
+        const policy = read(setting);
+        for (const key of keys) {
+          // Alone, a part gives the same answer as next to any other parts.
+          expect(policy[key]).toBe(read({ [key]: setting[key] })[key]);
+          draw.saw(`${key} ${policy[key] ? "on" : "off"}`);
+        }
+      },
+      { runs: 200, seed: 42, maxMs: 1_000 },
+    );
+    for (const key of keys) {
+      expect(report.saw[`${key} on`]).toBeGreaterThan(0);
+      expect(report.saw[`${key} off`]).toBeGreaterThan(0);
+    }
   });
 });

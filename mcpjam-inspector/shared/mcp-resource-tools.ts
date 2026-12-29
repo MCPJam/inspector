@@ -16,6 +16,39 @@ export function isMcpResourceToolName(
   return MCP_RESOURCE_TOOL_NAME_SET.has(name);
 }
 
+/** Which MCP resource tools a client's model gets. */
+export interface ModelResourcesPolicy {
+  list: boolean;
+  templates: boolean;
+  read: boolean;
+  omitUiFromLists: boolean;
+}
+
+/**
+ * The client's `mcpProfile.modelResources`. A client without the setting gets
+ * every resource tool, as MCPJam behaves today. Once it is set, each operation
+ * needs an explicit `true`, and `ui://` entries stay hidden unless
+ * `omitUiFromLists` is `false`.
+ */
+export function modelResourcesPolicyFromMcpProfile(
+  mcpProfile: unknown,
+): ModelResourcesPolicy {
+  const setting =
+    mcpProfile !== null && typeof mcpProfile === "object"
+      ? (mcpProfile as { modelResources?: unknown }).modelResources
+      : undefined;
+  if (setting === undefined || setting === null) {
+    return { list: true, templates: true, read: true, omitUiFromLists: true };
+  }
+  const saved = setting as Partial<Record<keyof ModelResourcesPolicy, unknown>>;
+  return {
+    list: saved.list === true,
+    templates: saved.templates === true,
+    read: saved.read === true,
+    omitUiFromLists: saved.omitUiFromLists !== false,
+  };
+}
+
 /** Cap on serialized built-in tool output before it reaches model context. */
 export const MODEL_OUTPUT_CAP = 24_000;
 

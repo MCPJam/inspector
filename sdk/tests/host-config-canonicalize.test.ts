@@ -1291,6 +1291,25 @@ describe("canonicalizeHostConfigV2 — toolListChanged / toolResult probe fields
     expect(() => withValue("no")).toThrow(/mcpProfile\.webmcp must be a boolean/);
   });
 
+  it("keeps mcpProfile.modelResources leaves and drops an empty record", () => {
+    const withValue = (value: unknown) =>
+      canonicalizeHostConfigV2(
+        base({
+          mcpProfile: { profileVersion: 1, modelResources: value as never },
+        })
+      );
+    expect(
+      withValue({ read: false, list: true }).mcpProfile?.modelResources
+    ).toEqual({ list: true, read: false });
+    expect(withValue({}).mcpProfile).toEqual({ profileVersion: 1 });
+    expect(() => withValue({ read: "no" })).toThrow(
+      /modelResources\.read must be a boolean/
+    );
+    expect(() => withValue({ write: true })).toThrow(
+      /modelResources has unknown key "write"/
+    );
+  });
+
   it("keeps apps.appTools leaves and drops an empty record", () => {
     const withValue = (value: unknown) =>
       canonicalizeHostConfigV2(

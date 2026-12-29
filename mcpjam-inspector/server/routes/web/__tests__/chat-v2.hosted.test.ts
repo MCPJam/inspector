@@ -705,6 +705,34 @@ describe("web routes — chat-v2 hosted mode", () => {
     );
   });
 
+  it.each([
+    [undefined, { list: true, templates: true, read: true, omitUiFromLists: true }],
+    [
+      { list: true, read: false },
+      { list: true, templates: false, read: false, omitUiFromLists: true },
+    ],
+  ])("prepares a Playground turn with the client's saved resource setting %j", async (modelResources, expected) => {
+    const { app, token } = createWebTestApp();
+    fetchHostRuntimeConfigMock.mockResolvedValue({
+      ok: true,
+      config: {
+        selectedServerIds: ["server-1"],
+        mcpProfile: { profileVersion: 1, ...(modelResources ? { modelResources } : {}) },
+      },
+    });
+    const response = await postJson(app, "/api/web/chat-v2", {
+      projectId: "project-1", hostId: "host-1", chatSessionId: "host-resources",
+      selectedServerIds: ["server-1"],
+      messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+      model: { id: "anthropic/claude-haiku-4.5", provider: "anthropic", name: "Haiku" },
+    }, token);
+    expect(response.status).toBe(200);
+    expect(prepareChatV2Mock.mock.calls.at(-1)![0]).toMatchObject({
+      mcpResourceTools: true,
+      modelResources: expected,
+    });
+  });
+
   it("enforces a direct conversation's saved discovery requirement after a client edit", async () => {
     const { app, token } = createWebTestApp();
     const originalFetch = global.fetch;

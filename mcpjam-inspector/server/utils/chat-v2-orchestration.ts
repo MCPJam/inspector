@@ -12,6 +12,7 @@ import {
   createMcpResourceTools,
   resolveMcpResourceServers,
 } from "./built-in-tools/mcp-resource-tools.js";
+import type { ModelResourcesPolicy } from "@/shared/mcp-resource-tools";
 /**
  * Shared chat-v2 tool preparation and message scrubbing.
  *
@@ -832,6 +833,11 @@ export interface PrepareChatV2Options {
    * opt in through `mcpResourceToolsEnabledFor(origin)`.
    */
   mcpResourceTools?: boolean;
+  /**
+   * The client's `mcpProfile.modelResources`, resolved server-side. Narrows
+   * `mcpResourceTools`; absent offers all three.
+   */
+  modelResources?: ModelResourcesPolicy;
   /**
    * This turn's engine re-reads the agent browser's page between steps, so
    * `webmcp_*` tools can be added after the set is prepared. Decides whether
@@ -1801,6 +1807,7 @@ export async function prepareChatV2(
     const candidateResourceTools = createMcpResourceTools({
       manager: mcpClientManager,
       servers: resourceServers,
+      policy: options.modelResources,
       requireToolApproval: options.requireToolApproval,
       abortSignal: options.abortSignal,
     });

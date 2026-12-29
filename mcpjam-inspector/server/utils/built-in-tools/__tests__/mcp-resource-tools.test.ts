@@ -331,4 +331,55 @@ describe("createMcpResourceTools", () => {
       ),
     ).rejects.toBe(suspendSignal);
   });
+
+  it("offers only the operations the client's setting allows", () => {
+    const build = (policy: Partial<Record<"list" | "templates" | "read", true>>) =>
+      Object.keys(
+        createMcpResourceTools({
+          manager: makeManager({}),
+          servers: [{ name: "Docs", connectionKey: "docs-id" }],
+          policy: {
+            list: false,
+            templates: false,
+            read: false,
+            omitUiFromLists: true,
+            ...policy,
+          },
+        }),
+      );
+    expect(build({})).toEqual([]);
+    expect(build({ read: true })).toEqual(["read_mcp_resource"]);
+    expect(build({ list: true, templates: true })).toEqual([
+      "list_mcp_resources",
+      "list_mcp_resource_templates",
+    ]);
+  });
+
+  it("lists ui:// entries when the client's setting shows them", async () => {
+    const tools = createMcpResourceTools({
+      manager: makeManager({
+        listResources: vi.fn().mockResolvedValue({
+          resources: [{ uri: "ui://widget/a.html", name: "a" }],
+        }),
+        listResourceTemplates: vi.fn().mockResolvedValue({
+          resourceTemplates: [{ uriTemplate: "ui://widget/{id}", name: "t" }],
+        }),
+      }),
+      servers: [{ name: "Docs", connectionKey: "docs-id" }],
+      policy: {
+        list: true,
+        templates: true,
+        read: true,
+        omitUiFromLists: false,
+      },
+    });
+    expect(
+      await tools.list_mcp_resources!.execute!({}, {} as never),
+    ).toMatchObject({ resources: [{ uri: "ui://widget/a.html" }] });
+    expect(
+      await tools.list_mcp_resource_templates!.execute!({}, {} as never),
+    ).toMatchObject({
+      resourceTemplates: [{ uriTemplate: "ui://widget/{id}" }],
+    });
+  });
 });
