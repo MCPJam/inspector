@@ -102,11 +102,18 @@ describe("StartupStatusTracker", () => {
     (mount, provider, convex, deadline, wait) => {
       vi.spyOn(performance, "now").mockReturnValue(mount);
       const tracker = render(<StartupStatusTracker />);
+      const remaining = Math.max(0, STARTUP_RECOVERY_DEADLINE_MS - mount);
+      if (remaining > 0) {
+        act(() => vi.advanceTimersByTime(remaining - 1));
+      }
+      expect(escalated()).toBe(false);
+      // A delayed callback can observe a much later navigation clock.
       vi.spyOn(performance, "now").mockReturnValue(103_065);
       auth.workOsLoading = provider;
       auth.convexLoading = convex;
       tracker.rerender(<StartupStatusTracker />);
-      act(() => vi.advanceTimersByTime(STARTUP_RECOVERY_DEADLINE_MS));
+      act(() => vi.advanceTimersByTime(remaining > 0 ? 1 : 0));
+      expect(escalated()).toBe(true);
       auth.workOsLoading = !provider;
       tracker.rerender(<StartupStatusTracker />);
       act(() => reportUserReadiness(true, true));
