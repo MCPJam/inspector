@@ -155,12 +155,62 @@ describe("hosted /api/web/servers/validate — unreachable target", () => {
     });
   });
 
+  it.each([
+    ["ENETUNREACH", "network"],
+    ["ENOTFOUND", undefined],
+    ["ECONNREFUSED", undefined],
+  ])("preserves only definitive network evidence for %s", async (code, origin) => {
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+    const cause = Object.assign(new Error("private.invalid"), { code });
+    getToolsForAiSdkMock.mockRejectedValueOnce(
+      new Error('Failed to connect to MCP server "srv_1": fetch failed', { cause }),
+    );
+    const res = await postValidate();
+    const body = await res.json();
+    expect(res.status).toBe(424);
+    expect(body.normalized.connectFailure.origin).toBe(origin);
+    expect(JSON.stringify(body)).not.toContain("private.invalid");
+  });
+
+  it("reports malformed authorization results as MCPJam before contacting the target", async () => {
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      Response.json({ unexpected: "private.invalid" }),
+    );
+    const res = await postValidate();
+    const body = await res.json();
+    expect(mcpClientManagerMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(500);
+    expect(res.headers.get("x-mcpjam-error-origin")).toBe("mcpjam");
+    expect(body.origin).toBe("mcpjam");
+    expect(body.normalized).not.toHaveProperty("connectFailure");
+    expect(JSON.stringify(body)).not.toContain("private.invalid");
+    expect(JSON.stringify(body)).not.toContain("missing batch results");
+  });
+
+  it("preserves the typed transport origin through hosted projection", async () => {
+    vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+    const cause = Object.assign(new Error("private.invalid"), {
+      name: "SdkHttpError",
+      status: 503,
+    });
+    getToolsForAiSdkMock.mockRejectedValueOnce(
+      new Error("Failed to connect to MCP server", { cause }),
+    );
+    const res = await postValidate();
+    const body = await res.json();
+    expect(res.status).toBe(424);
+    expect(body).toHaveProperty("normalized.connectFailure.origin", "user_server");
+    expect(JSON.stringify(body)).not.toContain("private.invalid");
+  });
+
   it("attributes an authorize-batch refusal to setup before contacting the target", async () => {
     vi.mocked(global.fetch).mockResolvedValueOnce(
       Response.json({ code: "FORBIDDEN", message: "Forbidden" }, { status: 403 }),
     );
     const res = await postValidate();
     expect(res.status).toBe(403);
+    expect(res.headers.get("x-mcpjam-error-origin")).not.toBe("mcpjam");
     expect(mcpClientManagerMock).not.toHaveBeenCalled();
     expect(await res.json()).toMatchObject({
       normalized: { rawCode: 403, connectFailure: { step: "setup" } },

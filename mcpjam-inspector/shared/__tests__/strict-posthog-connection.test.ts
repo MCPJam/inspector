@@ -29,6 +29,7 @@ it("keeps a desktop click and its classified failure through the strict relay", 
         http_status: 401,
         error_slug: "auth/http_401",
         failure_step: "sign_in",
+        failure_origin: "unknown",
         error_type: "auth",
       },
     ],
@@ -110,6 +111,7 @@ it("retains only bounded dimensions and rejects invalid outcome or flow", async 
         error_slug: "internal/unknown",
         error_type: "network",
         failure_step: "reach",
+        failure_origin: draw.pick(["user_server", "network", "mcpjam", "unknown"]),
       };
       const field = draw.pick(Object.keys(valid));
       const invalid = draw.pick([

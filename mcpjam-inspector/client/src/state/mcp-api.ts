@@ -1,3 +1,4 @@
+import { stampConnectionOrigin } from "@/lib/connection-origin";
 import { serverCheckQueue, isServerCheckQueueError } from "@/lib/server-check-queue";
 import { composeAbortSignals } from "@/lib/compose-abort-signals";
 import { observeDesktopOperation } from "@/lib/desktop-diagnostics";
@@ -351,6 +352,7 @@ async function localConnectionAttempt(
       if (!response.ok) {
         if (result.normalized && typeof result.normalized === "object") {
           result.normalized.inspectorStatus = response.status;
+          stampConnectionOrigin(url, response, result.normalized);
         } else if (typeof result.error === "string" && result.error && !readCredentialRefusal(result)) {
           result.normalized = bareInspectorError(result.error, response.status);
         }

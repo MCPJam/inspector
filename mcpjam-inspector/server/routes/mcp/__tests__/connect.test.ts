@@ -526,6 +526,44 @@ describe("POST /api/mcp/connect", () => {
 });
 
 describe("connection diagnostic projection", () => {
+  it("requires structured evidence of the failing hop", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        const step = draw.pick(["setup", "list_tools"] as const);
+        const status = draw.pick([401, 403, 404, 429, 500, 502, 503, 504]);
+        const message = "HTTP 500 ENOTFOUND";
+        const transport = Object.assign(new Error(message), {
+          name: "SdkHttpError",
+          status,
+        });
+        const [error, origin] = draw.pick([
+          [
+            new Error(message, { cause: transport }),
+            status === 500 || status === 503 ? "user_server" : undefined,
+          ],
+          [Object.assign(new Error(message), { code: "ENETUNREACH" }), "network"],
+          [Object.assign(new Error(message), { code: "ECONNRESET" }), undefined],
+          [Object.assign(new Error(message), { code: "ECONNREFUSED" }), undefined],
+          [Object.assign(new Error(message), { code: "ETIMEDOUT" }), undefined],
+          [Object.assign(new Error(message), { code: "ENOTFOUND" }), undefined],
+          [Object.assign(new Error(message), { status }), undefined],
+          [
+            Object.assign(new Error(message, { cause: transport }), {
+              streamableCause: new Error("timeout"),
+            }),
+            undefined,
+          ],
+        ] as const);
+        const expected = step === "setup" ? undefined : origin;
+        const result = withConnectFailure(describeError(error), error, step);
+        draw.saw(expected ?? "unknown");
+        expect(result.connectFailure?.origin).toBe(expected);
+      },
+      { everyCase: true, maxCases: 128, maxMs: 100 },
+    );
+    expect(saw).toEqual({ network: 8, user_server: 2, unknown: 118 });
+  });
+
   it("distinguishes a credential refresh from a tool listing failure", () => {
     const normalized = describeError(new Error("opaque"));
     const error = new WebRouteError(503, "INTERNAL_ERROR", "unavailable");

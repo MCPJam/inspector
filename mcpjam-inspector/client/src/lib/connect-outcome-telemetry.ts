@@ -19,6 +19,7 @@ import {
   isNormalizedError,
   type MCPServerConfig,
 } from "@mcpjam/sdk/browser";
+import { connectionOrigin } from "./connection-origin";
 import { track } from "@/lib/analytics";
 import { HOSTED_MODE } from "@/lib/config";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "@/lib/hosted-oauth-resume";
@@ -137,6 +138,7 @@ function resolveTelemetryError(action: Failure) {
     slug = "server/http_error";
   return {
     slug: slug ?? "internal/unknown",
+    origin: connectionOrigin(normalized),
     errorType,
     step,
     status: step === "setup" || normalized?.inspectorOnly
@@ -149,6 +151,7 @@ function resolveTelemetryError(action: Failure) {
 function failureProperties(
   {
     slug,
+    origin,
     step,
     errorType,
     status,
@@ -171,6 +174,7 @@ function failureProperties(
   return {
     error_slug: slug,
     failure_step: phase,
+    failure_origin: origin,
     error_type: timeout ? "timeout" : type,
     ...(status !== undefined ? { http_status: status } : {}),
     ...(inspectorStatus !== undefined

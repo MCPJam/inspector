@@ -25,6 +25,7 @@ import {
   reconnectServer,
   testConnection,
 } from "../mcp-api";
+import { connectionOrigin } from "@/lib/connection-origin";
 import { serverCheckQueue } from "@/lib/server-check-queue";
 import { rememberOAuthFlowSummary } from "@/lib/oauth/flow-summary";
 import { useStdioCommandApprovalStore } from "@/lib/stdio-command-approval";
@@ -43,6 +44,31 @@ describe("mcp-api local-mode resolver-only path", () => {
       new Response(JSON.stringify({ success: true }), { status: 200 }),
     );
   });
+
+  it.each(["user_server", "network", "mcpjam", "private.invalid"])(
+    "validates the Inspector connection diagnostic %s",
+    async (origin) => {
+      authFetchMock.mockResolvedValueOnce(
+        Response.json(
+          {
+            success: false,
+            error: "opaque",
+            normalized: {
+              ...describeError(new Error("opaque")),
+              connectFailure: { origin, errorType: "error" },
+            },
+          },
+          { status: 500 },
+        ),
+      );
+      const result = await testConnection({ url: "https://example.test" }, "srv", {
+        projectId: "project",
+      });
+      expect(connectionOrigin(result.normalized)).toBe(
+        origin === "network" || origin === "user_server" ? origin : "unknown",
+      );
+    },
+  );
 
   it("testConnection always sends the resolver body in local mode", async () => {
     const config = {

@@ -7,6 +7,14 @@ export const CONNECT_OUTCOMES = [
   "cancelled",
 ] as const;
 export const CONNECT_ERROR_SLUGS = Object.keys(ERROR_CATALOG);
+export const CONNECT_FAILURE_ORIGINS = [
+  "mcpjam",
+  "user_server",
+  "network",
+  "unknown",
+] as const;
+export type ConnectFailureOrigin = (typeof CONNECT_FAILURE_ORIGINS)[number];
+
 export const CONNECT_FAILURE_STEPS = [
   "reach",
   "sign_in",
@@ -58,6 +66,7 @@ export type ConnectFailureError = NormalizedError & {
   inspectorOnly?: boolean;
   connectFailure?: {
     errorType: ConnectErrorType;
+    origin?: ConnectFailureOrigin;
     step?: ConnectFailureStep;
     upstreamStatus?: number;
     causeSlug?: string;

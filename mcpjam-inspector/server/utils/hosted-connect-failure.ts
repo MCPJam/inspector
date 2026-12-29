@@ -373,6 +373,14 @@ const MCP_CLIENT_ERROR_NAMES: ReadonlySet<string> = new Set([
   "BlockedEgressTargetError",
 ]);
 
+/** Refused connections, resets and unresolved names have multiple causes. */
+export function hasConnectionNetworkCode(error: unknown): boolean {
+  for (const node of errorChain(error)) {
+    if (read(node, "code") === "ENETUNREACH") return true;
+  }
+  return false;
+}
+
 /** Socket and fetch failure codes: Node's `E…` system codes and undici's. */
 const NETWORK_ERROR_CODE = /^(?:E[A-Z0-9_]+|UND_ERR_[A-Z0-9_]+)$/;
 

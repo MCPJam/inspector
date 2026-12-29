@@ -1,6 +1,7 @@
 import {
   CONNECT_ERROR_SLUGS,
   CONNECT_ERROR_TYPES,
+  CONNECT_FAILURE_ORIGINS,
   CONNECT_FAILURE_STEPS,
   CONNECT_OUTCOMES,
   httpStatus,
@@ -118,6 +119,7 @@ const CATALOG: Readonly<
     duration_ms: "count",
     error_slug: CONNECT_ERROR_SLUGS,
     failure_step: CONNECT_FAILURE_STEPS,
+    failure_origin: CONNECT_FAILURE_ORIGINS,
     error_type: CONNECT_ERROR_TYPES,
     http_status: "http_status",
     inspector_http_status: "http_status",

@@ -84,6 +84,7 @@ describe("connect outcome telemetry", () => {
     });
     expect(lastProps()).toMatchObject({
       outcome: "timeout",
+      failure_origin: "unknown",
       flow: "background",
     });
   });
@@ -95,6 +96,7 @@ describe("connect outcome telemetry", () => {
     const { dispatch } = setup();
     dispatch({ type: "CONNECT_FAILURE", name: "srv", error });
     expect(lastProps()).toMatchObject({ outcome: "cancelled" });
+    expect(lastProps()).not.toHaveProperty("failure_origin");
   });
 
   it("records a disconnect during an attempt as cancelled, and ignores one without", () => {
@@ -377,6 +379,7 @@ describe("connection failure diagnostics", () => {
       flow: "background",
       hosted: true,
       transport: null,
+      failure_origin: "unknown",
       error_slug: "internal/unknown",
       failure_step: "connect",
       error_type: "http",
@@ -406,12 +409,40 @@ describe("connection failure diagnostics", () => {
       flow: "background",
       hosted: true,
       transport: null,
+      failure_origin: "unknown",
       error_slug: "server/http_error",
       failure_step: "list_tools",
       error_type: "http",
       http_status: 415,
       inspector_http_status: 500,
     });
+  });
+
+  it("never trusts origins on an arbitrary failure dispatch", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        const { dispatch } = setup();
+        const origin = draw.pick([
+          "user_server",
+          "mcpjam",
+          "network",
+          "unknown",
+          "private.invalid",
+          undefined,
+        ]);
+        const error = draw.pick(["HTTP 503", "ENOTFOUND", "opaque"]);
+        const normalized = {
+          ...describeError(new Error(error)),
+          inspectorStatus: draw.pick([403, 500]),
+          connectFailure: { errorType: "error", origin },
+        };
+        dispatch({ type: "CONNECT_FAILURE", name: "srv", error, normalized });
+        draw.saw(origin === "mcpjam" ? "forged" : "other");
+        expect(lastProps().failure_origin).toBe("unknown");
+      },
+      { everyCase: true, maxCases: 36, maxMs: 100 },
+    );
+    expect(saw).toEqual({ forged: 6, other: 30 });
   });
 
   it("keeps client normalization when an error name getter throws", () => {
@@ -505,6 +536,7 @@ describe("connection failure diagnostics", () => {
       flow: "background",
       hosted: true,
       transport: null,
+      failure_origin: "unknown",
       error_slug: "transport/econnrefused",
       failure_step: "reach",
       error_type: "network",

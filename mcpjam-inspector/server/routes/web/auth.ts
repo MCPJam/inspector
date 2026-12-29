@@ -1085,10 +1085,15 @@ export async function authorizeBatch(
   }
 
   if (!body?.results || typeof body.results !== "object") {
-    throw new WebRouteError(
-      500,
-      ErrorCode.INTERNAL_ERROR,
-      "Authorization response is missing batch results",
+    // Convex answered successfully but violated its contract. Declare this
+    // hop before the shared route mapper sees the unclassified 500.
+    throw mapRuntimeError(
+      new WebRouteError(
+        500,
+        ErrorCode.INTERNAL_ERROR,
+        "Authorization response is missing batch results",
+      ),
+      { boundary: "mcpjam_internal" },
     );
   }
 
