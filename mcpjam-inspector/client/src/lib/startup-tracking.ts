@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { STARTUP_RECOVERY_DEADLINE_MS } from "@/shared/app-load-stall";
 import { STRICT_COUNT_MAX } from "@/shared/posthog-project";
 import { track } from "./analytics";
 import type { StartupStatus } from "./startup-status";
@@ -7,6 +8,7 @@ import type { StartupStatus } from "./startup-status";
 // effects below, and neither is a new launch or a new block.
 let startedSent = false;
 let readySeen = false;
+let deadlineAtTracker: "elapsed" | "remaining" | undefined;
 let firstBlock:
   | {
       stage: StartupStatus["stage"];
@@ -33,9 +35,18 @@ function elapsedMs(): number {
 export function useStartupTracking(
   status: StartupStatus,
   userReady: boolean,
+  authWait?: "provider_loading" | "convex_loading" | "unresolved",
 ): void {
   useEffect(() => {
     if (startedSent) return;
+    // The clock starts at navigation. Sample the first tracker effect so a
+    // delayed deadline callback cannot be mistaken for a late tracker start.
+    if (!deadlineAtTracker && typeof performance !== "undefined") {
+      deadlineAtTracker =
+        performance.now() >= STARTUP_RECOVERY_DEADLINE_MS
+          ? "elapsed"
+          : "remaining";
+    }
     // PostHogProvider calls posthog.init in its own effect, and React runs a
     // child's effects before its parent's: a capture from here would reach an
     // uninitialized client and be dropped. Send on the next task instead.
@@ -70,9 +81,12 @@ export function useStartupTracking(
     track("app_startup_blocked", {
       location: "app",
       ...firstBlock,
+      ...(stage === "app_load/auth_pending" && !failureKind && authWait
+        ? { auth_wait: authWait, deadline_at_tracker: deadlineAtTracker }
+        : {}),
       elapsed_ms: elapsedMs(),
     });
-  }, [userReady, escalated, stage, failureKind]);
+  }, [userReady, escalated, stage, failureKind, authWait]);
 }
 
 /** Test seam: each test is its own page load. */
@@ -80,4 +94,5 @@ export function resetStartupTrackingForTests(): void {
   startedSent = false;
   readySeen = false;
   firstBlock = undefined;
+  deadlineAtTracker = undefined;
 }

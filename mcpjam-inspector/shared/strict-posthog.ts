@@ -102,7 +102,11 @@ const CATALOG: Readonly<
     platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
   },
-  app_startup_blocked: STARTUP_BLOCK_FIELDS,
+  app_startup_blocked: {
+    ...STARTUP_BLOCK_FIELDS,
+    auth_wait: ["provider_loading", "convex_loading", "unresolved"],
+    deadline_at_tracker: ["elapsed", "remaining"],
+  },
   app_startup_recovered: STARTUP_BLOCK_FIELDS,
   connecting_server: {
     platform: PLATFORMS,
@@ -307,6 +311,13 @@ export function rebuildStrictPostHogEvent(
     } else if (typeof candidate === "string" && rule.includes(candidate)) {
       properties[key] = candidate;
     }
+  }
+  if (
+    event.event === "app_startup_blocked" &&
+    (properties.stage !== "app_load/auth_pending" || properties.trigger !== "deadline")
+  ) {
+    delete properties.auth_wait;
+    delete properties.deadline_at_tracker;
   }
   // Background failures can lack a transport, and only timed attempts have
   // durations. Require just the dimensions that define each count.

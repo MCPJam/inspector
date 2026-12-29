@@ -6,11 +6,12 @@ const auth = vi.hoisted(() => ({
   publicPage: false,
   workOsUser: null as { id: string } | null,
   workOsLoading: false,
+  convexLoading: false,
 }));
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({
-    isLoading: false,
+    isLoading: auth.convexLoading,
     isAuthenticated: auth.isAuthenticated,
   }),
 }));
@@ -67,6 +68,7 @@ describe("StartupStatusTracker", () => {
     auth.publicPage = false;
     auth.workOsUser = null;
     auth.workOsLoading = false;
+    auth.convexLoading = false;
     useSessionRefreshStore.setState({ status: "idle", kind: null });
   });
 
@@ -89,6 +91,47 @@ describe("StartupStatusTracker", () => {
     act(() => vi.advanceTimersByTime(1));
     expect(escalated()).toBe(true);
   });
+
+  it.each([
+    [0, true, true, "remaining", "provider_loading"],
+    [19_999, false, true, "remaining", "convex_loading"],
+    [20_000, false, false, "elapsed", "unresolved"],
+    [41_332, true, false, "elapsed", "provider_loading"],
+  ] as const)(
+    "records deadline at tracker mount (%i ms) and loading flags at the block",
+    (mount, provider, convex, deadline, wait) => {
+      vi.spyOn(performance, "now").mockReturnValue(mount);
+      const tracker = render(<StartupStatusTracker />);
+      vi.spyOn(performance, "now").mockReturnValue(103_065);
+      auth.workOsLoading = provider;
+      auth.convexLoading = convex;
+      tracker.rerender(<StartupStatusTracker />);
+      act(() => vi.advanceTimersByTime(STARTUP_RECOVERY_DEADLINE_MS));
+      auth.workOsLoading = !provider;
+      tracker.rerender(<StartupStatusTracker />);
+      act(() => reportUserReadiness(true, true));
+      const startup = analytics.track.mock.calls.filter(
+        ([event]) => event !== "app_startup_started",
+      );
+      const base = {
+        location: "app",
+        stage: "app_load/auth_pending",
+        trigger: "deadline",
+        elapsed_ms: 103_065,
+      };
+      expect(startup).toEqual([
+        [
+          "app_startup_blocked",
+          {
+            ...base,
+            deadline_at_tracker: deadline,
+            auth_wait: wait,
+          },
+        ],
+        ["app_startup_recovered", base],
+      ]);
+    },
+  );
 
   it("stays escalated while a Retry is in flight and after it clears the failure", () => {
     render(<StartupStatusTracker />);
