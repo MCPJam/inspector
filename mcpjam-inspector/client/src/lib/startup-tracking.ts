@@ -6,7 +6,22 @@ import type { StartupStatus } from "./startup-status";
 // Once per page load each. StrictMode remounts and reconnects re-run the
 // effects below, and neither is a new launch or a new block.
 let startedSent = false;
-let blockedSent = false;
+let readySeen = false;
+let firstBlock:
+  | {
+      stage: StartupStatus["stage"];
+      trigger: "failure" | "deadline";
+    }
+  | undefined;
+
+// Measure both events from navigation, clamping long-lived tabs to the
+// largest count the strict relay will accept.
+function elapsedMs(): number {
+  return Math.min(
+    typeof performance === "undefined" ? 0 : Math.round(performance.now()),
+    STRICT_COUNT_MAX,
+  );
+}
 
 /**
  * Count launches before any actor is known. `app_startup_started` goes out on
@@ -36,19 +51,26 @@ export function useStartupTracking(
   useEffect(() => {
     // Once the app has been usable, a later failure is a broken session, not a
     // stuck launch: it must not count toward the blocked share.
-    if (userReady) blockedSent = true;
-    if (!escalated || blockedSent) return;
-    blockedSent = true;
+    if (readySeen) return;
+    if (userReady) {
+      readySeen = true;
+      // The stage may have changed during a retry. Match the original
+      // block without persisting or transmitting a launch identifier.
+      if (firstBlock) {
+        track("app_startup_recovered", {
+          location: "app",
+          ...firstBlock,
+          elapsed_ms: elapsedMs(),
+        });
+      }
+      return;
+    }
+    if (!escalated || firstBlock) return;
+    firstBlock = { stage, trigger: failureKind ? "failure" : "deadline" };
     track("app_startup_blocked", {
       location: "app",
-      stage,
-      trigger: failureKind ? "failure" : "deadline",
-      // The strict relay drops counts above its cap; a tab left open that
-      // long still belongs in the top bucket, so clamp rather than lose it.
-      elapsed_ms: Math.min(
-        typeof performance === "undefined" ? 0 : Math.round(performance.now()),
-        STRICT_COUNT_MAX,
-      ),
+      ...firstBlock,
+      elapsed_ms: elapsedMs(),
     });
   }, [userReady, escalated, stage, failureKind]);
 }
@@ -56,5 +78,6 @@ export function useStartupTracking(
 /** Test seam: each test is its own page load. */
 export function resetStartupTrackingForTests(): void {
   startedSent = false;
-  blockedSent = false;
+  readySeen = false;
+  firstBlock = undefined;
 }

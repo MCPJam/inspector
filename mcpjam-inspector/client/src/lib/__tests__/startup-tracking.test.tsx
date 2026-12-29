@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import { act, renderHook } from "@testing-library/react";
 import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -130,5 +131,93 @@ describe("useStartupTracking", () => {
     expect(sent("app_startup_blocked")[0]![1]).toMatchObject({
       elapsed_ms: STRICT_COUNT_MAX,
     });
+  });
+  it("reports the original block once when setup eventually finishes", () => {
+    const { rerender } = renderHook(
+      ({ status, ready }: { status: StartupStatus; ready: boolean }) =>
+        useStartupTracking(status, ready),
+      {
+        initialProps: { status: { ...waiting, escalated: true }, ready: false },
+        wrapper: strict,
+      },
+    );
+    rerender({
+      status: {
+        ...waiting,
+        escalated: true,
+        stage: "app_load/user_setup_pending",
+        retrying: true,
+      },
+      ready: false,
+    });
+    vi.spyOn(performance, "now").mockReturnValue(32_500);
+    rerender({ status: waiting, ready: true });
+    expect(sent("app_startup_recovered")).toEqual([
+      [
+        "app_startup_recovered",
+        {
+          location: "app",
+          stage: "app_load/auth_pending",
+          trigger: "deadline",
+          elapsed_ms: 32_500,
+        },
+      ],
+    ]);
+  });
+
+  it("only reports a recovery when the first ready follows a block", async () => {
+    const { cases, saw } = await checkProperty(
+      (draw) => {
+        const choices = ["wait", "block", "ready"] as const;
+        const steps = [
+          draw.pick(choices),
+          draw.pick(choices),
+          draw.pick(choices),
+          draw.pick(choices),
+        ];
+        resetStartupTrackingForTests();
+        state.track.mockClear();
+        const { rerender, unmount } = renderHook(
+          (step: string) =>
+            useStartupTracking(
+              {
+                ...waiting,
+                escalated: step === "block",
+                failureKind: "transient",
+                stage: "app_load/session_refresh_failed",
+              },
+              step === "ready",
+            ),
+          { initialProps: "wait", wrapper: strict },
+        );
+        try {
+          for (const step of steps) rerender(step);
+          const ready = steps.indexOf("ready");
+          const blocked = steps.indexOf("block");
+          const recovered = blocked >= 0 && blocked < ready;
+          draw.saw(recovered ? "recovered" : "unrecovered");
+          expect(sent("app_startup_recovered")).toEqual(
+            recovered
+              ? [
+                  [
+                    "app_startup_recovered",
+                    {
+                      location: "app",
+                      stage: "app_load/session_refresh_failed",
+                      trigger: "failure",
+                      elapsed_ms: 21_400,
+                    },
+                  ],
+                ]
+              : [],
+          );
+        } finally {
+          unmount();
+        }
+      },
+      { everyCase: true, maxCases: 81 },
+    );
+    expect(cases).toBe(81);
+    expect(saw).toEqual({ recovered: 25, unrecovered: 56 });
   });
 });
