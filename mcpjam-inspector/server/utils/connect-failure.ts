@@ -4,10 +4,29 @@ import {
   connectErrorType,
   httpStatus,
   resolveConnectStep,
+  type ConnectFailureOrigin,
   type ConnectFailureStep,
   type ConnectFailureError,
 } from "../../shared/connect-failure.js";
 import { WebRouteError } from "../routes/web/errors.js";
+import {
+  combinedAttempts,
+  hasConnectionNetworkCode,
+  upstreamTransportStatus,
+} from "./hosted-connect-failure.js";
+
+// Classify before projection discards the transport class. A status on an
+// arbitrary wrapper, a message-derived slug or an SSE fallback cannot identify
+// the failing hop.
+function failureOrigin(
+  primary: unknown,
+  status: number | undefined,
+): ConnectFailureOrigin | undefined {
+  // Auth, rate limits and gateway failures do not establish responsibility.
+  if (status !== undefined)
+    return status === 500 || status === 503 ? "user_server" : undefined;
+  return hasConnectionNetworkCode(primary) ? "network" : undefined;
+}
 
 /** Keep the projected error intact. Hosted projection removes the original cause. */
 export function withConnectFailure(
@@ -20,14 +39,33 @@ export function withConnectFailure(
       error instanceof WebRouteError && error.setupFailureSource
         ? "setup"
         : attemptedStep;
+    const upstream =
+      step === "setup" || error instanceof WebRouteError ? undefined : error;
+    const attempts = combinedAttempts(upstream);
+    const primary = attempts ? attempts.streamable : upstream;
+    const status = upstreamTransportStatus(primary);
+    const origin = failureOrigin(primary, status);
+    // The wrapper keeps the SSE fallback in cause. Its status and wording
+    // must never be paired with the primary attempt's origin.
+    if (attempts) {
+      const causeSlug = origin === "network"
+        ? "transport/fetch_failed"
+        : describeError(primary, { surface: "mcpServer" }).slug;
+      return {
+        primaryAttempt: true,
+        origin,
+        upstreamStatus: status,
+        causeSlug,
+        step: origin === "network" ? "reach" : resolveConnectStep(step, causeSlug),
+        errorType: connectErrorType(primary),
+      };
+    }
     const cause =
       step !== "setup" && error instanceof Error ? error.cause : undefined;
     const recovered =
       normalized.slug === "internal/unknown" && cause
         ? describeError(cause, { surface: "mcpServer" })
         : undefined;
-    const upstream =
-      step === "setup" || error instanceof WebRouteError ? undefined : error;
     const upstreamStatus =
       httpStatus(recovered?.rawCode) ??
       (upstream instanceof Error && "statusCode" in upstream
@@ -42,6 +80,7 @@ export function withConnectFailure(
           ? resolveConnectStep(step, recovered?.slug ?? normalized.slug)
           : step,
       errorType: connectErrorType(error),
+      origin,
       upstreamStatus,
       causeSlug: recovered?.slug,
     };

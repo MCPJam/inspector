@@ -1,3 +1,4 @@
+import { stampConnectionOrigin } from "@/lib/connection-origin";
 import type { NormalizedError } from "@mcpjam/sdk/browser";
 import { authFetch } from "@/lib/session-token";
 import { reportServerOAuthRequired } from "@/lib/server-oauth-required";
@@ -218,6 +219,7 @@ async function webPostAttempt<TRequest, TResponse>(
     }
     reportServerOAuthRequired({ details, message, startedAt });
     const requestId = requestIdOfResponse(response);
+    if (normalized) stampConnectionOrigin(path, response, normalized);
     const error = new WebApiError(
       response.status,
       code,
