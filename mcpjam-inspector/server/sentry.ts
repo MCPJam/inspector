@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import { ignoreProjectsRequestSpan } from "./utils/projects-transaction.js";
 import { buildServerSentryConfig } from "../shared/sentry-config.js";
 import {
   withSentryBoundary,
@@ -32,16 +33,14 @@ export function initServerSentry(): void {
   // sets it has said no to telemetry, and crash reports are telemetry.
   const dnt = process.env.DO_NOT_TRACK;
   const enabled = !(dnt === "1" || dnt === "true");
+  const hosted = process.env.VITE_MCPJAM_HOSTED_MODE === "true";
 
   Sentry.init({
     ...buildServerSentryConfig({
       environment: resolveEnvironment(),
       release: resolveAppVersion() ?? undefined,
       dist: serverBuildSurface(),
-      deployment:
-        process.env.VITE_MCPJAM_HOSTED_MODE === "true"
-          ? "hosted"
-          : "self_hosted",
+      deployment: hosted ? "hosted" : "self_hosted",
       enabled,
       // Performance tracing off: this turns on for the first time across
       // every self-hosted install, and spans would multiply the quota
@@ -63,10 +62,18 @@ export function initServerSentry(): void {
       // deliberately swallows the MCP SDK's "Connection closed" rejections
       // (the SDK rejects every pending promise when a connection drops —
       // routine, not a bug). The default integration would capture them all.
-      ...defaults.filter(
-        (i) =>
-          i.name !== "OnUnhandledRejection" && i.name !== "OnUncaughtException",
-      ),
+      ...defaults
+        .filter(
+          (i) =>
+            i.name !== "OnUnhandledRejection" && i.name !== "OnUncaughtException",
+        )
+        .map((integration) =>
+          hosted && integration.name === "Http"
+            ? Sentry.httpIntegration({
+                ignoreIncomingRequests: ignoreProjectsRequestSpan,
+              })
+            : integration,
+        ),
       // Re-added EXPLICITLY with the exit forced on.
       //
       // @sentry/node 8's OnUncaughtException computes

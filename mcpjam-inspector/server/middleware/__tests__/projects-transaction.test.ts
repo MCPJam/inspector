@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { serve } from "@hono/node-server";
+import { initServerSentry } from "../../sentry.js";
 import { checkProperty } from "@mcpjam/testing/property";
 import * as Sentry from "@sentry/node";
 import { Hono } from "hono";
@@ -24,6 +27,19 @@ vi.mock("@axiomhq/js", () => ({
 }));
 
 const wire: string[] = [];
+vi.mock(import("@sentry/node"), async (importOriginal) => {
+  const sdk = await importOriginal();
+  return {
+    ...sdk,
+    makeNodeTransport: (options) =>
+      sdk.createTransport(options, async ({ body }) => {
+        wire.push(
+          typeof body === "string" ? body : new TextDecoder().decode(body),
+        );
+        return { statusCode: 200 };
+      }),
+  };
+});
 const route = "/api/v1/projects";
 const app = new Hono();
 app.use("*", sentryRequestIdentityMiddleware);
@@ -57,12 +73,7 @@ function init(sampleRate = 1) {
     defaultIntegrations: false,
     transport: (options) =>
       withSentryBoundary(
-        Sentry.createTransport(options, async ({ body }) => {
-          wire.push(
-            typeof body === "string" ? body : new TextDecoder().decode(body),
-          );
-          return { statusCode: 200 };
-        }),
+        Sentry.makeNodeTransport(options),
         strictServerSentryOptions,
         () => false,
       ),
@@ -146,4 +157,105 @@ it("respects an explicit server opt-out even though captureEvent only samples er
   await app.request(route);
   await Sentry.flush(1000);
   expect(wire).toHaveLength(0);
+});
+
+it("keeps the handler response and completion row if synchronous capture fails", async () => {
+  init();
+  const client = Sentry.getClient();
+  if (!client) throw new Error("Expected Sentry test client");
+  const capture = vi.spyOn(client, "captureEvent").mockImplementation(() => {
+    throw new Error("PRIVATE");
+  });
+  try {
+    for (const fail of ["0", "1"]) {
+      const response = await app.request(route, { headers: { fail } });
+      expect(response.status).toBe(fail === "0" ? 200 : 503);
+      expect(await response.text()).toBe("PRIVATE");
+      expect(rows.at(-1)?.statusCode).toBe(response.status);
+      expect(JSON.stringify(rows)).not.toContain("PRIVATE");
+    }
+    expect(capture).toHaveBeenCalledTimes(2);
+  } finally {
+    capture.mockRestore();
+  }
+});
+
+// Client reports can flush alongside a request. Count transaction envelopes
+// independently, but check every packet for raw request data.
+function onlyTransaction() {
+  expect(wire.join("")).not.toContain("PRIVATE");
+  const packets = wire.filter(
+    (packet) => JSON.parse(packet.split("\n")[1]).type === "transaction",
+  );
+  expect(packets).toHaveLength(1);
+  return JSON.parse(packets[0].split("\n")[2]);
+}
+
+it("keeps one local root on real HTTP even when the incoming trace was sampled", async () => {
+  vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
+  vi.stubEnv("SENTRY_ERROR_SAMPLE_RATE", "1");
+  initServerSentry();
+  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Expected local port");
+    const origin = "http://127.0.0.1:" + address.port;
+    const remote = "a".repeat(32);
+    const { saw } = await checkProperty(
+      async (draw) => {
+        const parent = draw.pick(["sampled", "unsampled", "absent"]);
+        const path = draw.pick([
+          route,
+          route + "?filter=PRIVATE",
+          "/api/v1/%70rojects",
+        ]);
+        const fail = draw.pick(["0", "1"]);
+        draw.saw(parent);
+        wire.length = 0;
+        rows.length = 0;
+        const headers = new Headers({ fail });
+        if (parent !== "absent") {
+          headers.set(
+            "sentry-trace",
+            remote +
+              "-" +
+              "b".repeat(16) +
+              (parent === "sampled" ? "-1" : "-0"),
+          );
+        }
+        const response = await fetch(origin + path, { headers });
+        expect(await response.text()).toBe("PRIVATE");
+        expect(response.status).toBe(fail === "0" ? 200 : 503);
+        await Sentry.flush(1000);
+        const payload = onlyTransaction();
+        expect(payload.transaction).toBe(route);
+        expect(wire.join("")).not.toContain(remote);
+        expect(wire.join("")).not.toContain("b".repeat(16));
+        expect(rows.at(-1)?.trace_id).not.toBe(remote);
+        expect(rows.at(-1)?.span_id).not.toBe("b".repeat(16));
+        expect(payload.contexts.trace).toMatchObject({
+          trace_id: rows.at(-1)?.trace_id,
+          span_id: rows.at(-1)?.span_id,
+        });
+      },
+      { everyCase: true, maxCases: 18 },
+    );
+    expect(saw).toEqual({ sampled: 6, unsampled: 6, absent: 6 });
+
+    // A sibling route still inherits the caller's sampling decision. The strict
+    // serializer removes the concrete URL and Axiom keeps its local IDs.
+    wire.length = 0;
+    rows.length = 0;
+    const sibling = await fetch(origin + route + "/PRIVATE?filter=PRIVATE", {
+      headers: { "sentry-trace": remote + "-" + "b".repeat(16) + "-1" },
+    });
+    await sibling.text();
+    await Sentry.flush(1000);
+    expect(onlyTransaction().contexts.trace.trace_id).toBe(remote);
+    expect(rows.at(-1)?.trace_id).not.toBe(remote);
+  } finally {
+    server.close();
+  }
 });
