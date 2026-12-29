@@ -560,7 +560,7 @@ export const SENTRY_DSN = {
 
 /** Replay sampling for the browser client. Kept here so tests can assert it. */
 export const CLIENT_REPLAY_SAMPLE_RATES = {
-  replaysSessionSampleRate: 0.1,
+  replaysSessionSampleRate: 1.0,
   replaysOnErrorSampleRate: 1.0,
 } as const;
 
@@ -577,11 +577,8 @@ export function buildClientSentryConfig(
   ctx: Omit<SentryConfigContext, "dsn"> & {
     dsn?: string;
     /**
-     * Whether this surface may record session replays. Same policy as PostHog
-     * (`isErrorCaptureSurface()`): hosted + packaged desktop only. Sentry
-     * Replay captures DOM and text just like rrweb does, so shipping it to
-     * every npx/Docker install would break the same boundary from the other
-     * side. Defaults to false — replay is opt-in, per surface.
+     * Allow hosted browser replay only when the caller explicitly opts in.
+     * The recorder still waits for full session permission.
      */
     replayEnabled?: boolean;
     /**
@@ -607,7 +604,7 @@ export function buildClientSentryConfig(
     // Console arguments are whatever a component logged — often a payload.
     beforeBreadcrumb: <T extends ScrubbableBreadcrumb>(breadcrumb: T) =>
       scrubClientSentryBreadcrumb(breadcrumb, ctx.documentOrigin),
-    ...(ctx.replayEnabled
+    ...(ctx.deployment === "hosted" && ctx.replayEnabled === true
       ? CLIENT_REPLAY_SAMPLE_RATES
       : REPLAY_DISABLED_SAMPLE_RATES),
   };
