@@ -8,6 +8,7 @@ import {
   type RequestLogContext,
 } from "../utils/log-events.js";
 import { HOSTED_MODE } from "../config.js";
+import { captureProjectsTransaction } from "../utils/projects-transaction.js";
 import { createRequestTrace } from "../utils/request-trace.js";
 import { getRequestLogger } from "../utils/request-logger.js";
 import { logger } from "../utils/logger.js";
@@ -304,6 +305,7 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
       : 500
     : status;
 
+  captureProjectsTransaction(enriched, startedAt, durationMs, effectiveStatus);
   recordV1Usage(c, {
     route: targetRoute ?? route,
     status: effectiveStatus,
