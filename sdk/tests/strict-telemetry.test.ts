@@ -232,6 +232,7 @@ describe("strict telemetry reconstruction", () => {
         ...dirty,
         type: "transaction",
         transaction: secret,
+        contexts: { trace: { trace_id: span.trace_id, span_id: "c".repeat(16) } },
         start_timestamp: 3,
         timestamp: 4,
         spans: [span],
@@ -239,7 +240,7 @@ describe("strict telemetry reconstruction", () => {
       catalog
     );
     expect(JSON.stringify(output)).not.toContain(secret);
-    expect(output.transaction).toBe("unknown_operation");
+    expect(output?.transaction).toBe("unknown_operation");
     expect(
       rebuildSentrySpan({ ...span, description: "/api/items/:id" }, catalog)
     ).toMatchObject({ description: "/api/items/:id", data: {} });

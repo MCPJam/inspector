@@ -1,15 +1,26 @@
 import { checkProperty } from "@mcpjam/testing/property";
 import { serializeEnvelope, type Envelope } from "@sentry/core";
-import { expect, it } from "vitest";
-import { withSentryBoundary } from "../src/internal/telemetry.js";
+import { expect, it, vi } from "vitest";
+import {
+  withSentryBoundary,
+  type SentryDropCounter,
+} from "../src/internal/telemetry.js";
 
 const secret = "PRIVATE_SENTINEL";
 const route = "/api/v1/projects/:projectId";
+const headers = {
+  event_id: "d".repeat(32),
+  sent_at: new Date(0).toISOString(),
+};
 const root = "a".repeat(16);
 const parent = "b".repeat(16);
 const trace = "c".repeat(32);
 
-async function wire(input: Envelope, disabled = false) {
+async function wire(
+  input: Envelope,
+  disabled = false,
+  onDrop?: SentryDropCounter
+) {
   const packets: string[] = [];
   const transport = withSentryBoundary(
     {
@@ -25,11 +36,18 @@ async function wire(input: Envelope, disabled = false) {
       },
     },
     () => ({ routes: [route], inspectorServer: true, actorId: "d".repeat(16) }),
-    () => disabled
+    () => disabled,
+    onDrop
   );
   await transport.send(input);
   expect(packets.join("")).not.toContain(secret);
-  return packets.map((packet) => JSON.parse(packet.split("\n")[2]));
+  return packets.flatMap((packet) =>
+    packet
+      .split("\n")
+      .slice(1)
+      .filter((_, index) => index % 2 === 1)
+      .map((line) => JSON.parse(line))
+  );
 }
 
 it("keeps the transaction parent and every supplied child through Sentry serialization", async () => {
@@ -48,7 +66,7 @@ it("keeps the transaction parent and every supplied child through Sentry seriali
     timestamp: 2,
   }));
   const input: Envelope = [
-    {},
+    headers,
     [
       [
         { type: "transaction" },
@@ -157,4 +175,181 @@ it("uses a trusted route template but drops raw URLs and self-references", async
   expect(span.description).toBe(route);
   expect(span.parent_span_id).toBeUndefined();
   expect(span.data).toEqual({ "http.route": route });
+});
+
+it("requires nonzero lowercase IDs on each strict trace family before serialization", async () => {
+  const { saw } = await checkProperty(
+    async (draw) => {
+      const family = draw.pick(["transaction", "span"]);
+      const span_id = draw.pick([root, "0".repeat(16), secret, undefined]);
+      const trace_id = draw.pick([trace, "0".repeat(32), secret, undefined]);
+      const ids = {
+        span_id: span_id ?? root,
+        trace_id: trace_id ?? trace,
+        parent_span_id: parent,
+      };
+      // Model a missing required field on an incoming Sentry payload.
+      if (span_id === undefined) Reflect.deleteProperty(ids, "span_id");
+      if (trace_id === undefined) Reflect.deleteProperty(ids, "trace_id");
+      const drop = vi.fn();
+      const result = await wire(
+        family === "span"
+          ? [{}, [[{ type: "span" }, ids]]]
+          : [
+              headers,
+              [[{ type: "transaction" }, { contexts: { trace: ids } }]],
+            ],
+        false,
+        drop
+      );
+      const valid = span_id === root && trace_id === trace;
+      draw.saw(valid ? "kept" : "rejected");
+      if (valid) {
+        expect(result).toHaveLength(1);
+        expect(
+          family === "span" ? result[0] : result[0].contexts.trace
+        ).toMatchObject(ids);
+        expect(drop).not.toHaveBeenCalled();
+      } else {
+        expect(result).toEqual([]);
+        expect(drop).toHaveBeenCalledWith("before_send", family, 1);
+        expect(drop).toHaveBeenCalledWith("before_send", "span", 1);
+        expect(drop).toHaveBeenCalledTimes(family === "span" ? 1 : 2);
+      }
+    },
+    { everyCase: true, maxCases: 32, maxMs: 100 }
+  );
+  expect(saw).toEqual({ kept: 2, rejected: 30 });
+});
+
+it("preserves valid siblings and late parents after rejecting invalid trace records", async () => {
+  const ids = { span_id: root, trace_id: trace };
+  const fields = { data: {}, start_timestamp: 4 };
+  const late = { ...fields, ...ids, span_id: parent, parent_span_id: root };
+  const child = {
+    ...fields,
+    ...ids,
+    span_id: "d".repeat(16),
+    parent_span_id: parent,
+  };
+  const drop = vi.fn();
+  const output = await wire(
+    [
+      headers,
+      [
+        [
+          { type: "transaction" },
+          {
+            contexts: { trace: { ...ids, trace_id: "0".repeat(32) } },
+            spans: [late],
+          },
+        ],
+        [
+          { type: "transaction" },
+          {
+            contexts: { trace: ids },
+            start_timestamp: 4,
+            timestamp: 7,
+            spans: [
+              { ...late, span_id: secret },
+              child,
+              { ...late, trace_id: "e".repeat(32) },
+              { ...fields, ...ids },
+              late,
+              child,
+            ],
+          },
+        ],
+      ],
+    ],
+    false,
+    drop
+  );
+  const standalone = await wire(
+    [
+      {},
+      [
+        [{ type: "span" }, { ...ids, span_id: "A".repeat(16) }],
+        [{ type: "span" }, late],
+      ],
+    ],
+    false,
+    drop
+  );
+  expect(output).toHaveLength(1);
+  expect(output[0]).toMatchObject({
+    contexts: { trace: ids },
+    start_timestamp: 4,
+    timestamp: 7,
+    spans: [child, late],
+  });
+  expect(standalone).toMatchObject([late]);
+  expect(drop.mock.calls).toEqual([
+    ["before_send", "span", 2],
+    ["before_send", "span", 4],
+    ["before_send", "transaction", 1],
+    ["before_send", "span", 1],
+  ]);
+});
+
+it("counts invalid standalone spans before the Node transport sends the retained records", async () => {
+  const { NodeClient, createTransport, defaultStackParser } =
+    await import("@sentry/node");
+  const requests: string[] = [];
+  const drops = vi.fn();
+  const client = new NodeClient({
+    dsn: "https://public@example.invalid/1",
+    stackParser: defaultStackParser,
+    integrations: [],
+    sendClientReports: true,
+    transport: (options) =>
+      withSentryBoundary(
+        createTransport(options, async ({ body }) => {
+          requests.push(
+            typeof body === "string" ? body : new TextDecoder().decode(body)
+          );
+          return { statusCode: 200 };
+        }),
+        () => ({}),
+        () => false,
+        (reason, category, count) => {
+          drops(reason, category, count);
+          options.recordDroppedEvent(reason, category, count);
+        }
+      ),
+  });
+  client.init();
+  try {
+    const transport = client.getTransport();
+    if (!transport) throw new Error("Expected an in-memory transport");
+    await transport.send([
+      {},
+      [
+        [
+          { type: "span" },
+          { trace_id: trace, span_id: "0".repeat(16), description: secret },
+        ],
+      ],
+    ]);
+    expect(requests).toEqual([]);
+    await transport.send([
+      {},
+      [
+        [
+          { type: "span" },
+          { trace_id: trace, span_id: root, parent_span_id: parent },
+        ],
+      ],
+    ]);
+    expect(requests).toHaveLength(1);
+    expect(JSON.parse(requests[0].split("\n")[2])).toMatchObject({
+      trace_id: trace,
+      span_id: root,
+      parent_span_id: parent,
+    });
+    expect(drops.mock.calls).toEqual([["before_send", "span", 1]]);
+  } finally {
+    await client.close(1000);
+  }
+  expect(requests.join("")).not.toContain(secret);
 });

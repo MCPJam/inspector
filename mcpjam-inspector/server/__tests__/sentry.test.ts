@@ -164,7 +164,12 @@ describe("initServerSentry", () => {
       [{ type: "attachment" }, "PRIVATE_SENTINEL"],
     ]]);
     expect(send).toHaveBeenCalledOnce();
-    await transport.send([{}, [[{ type: "transaction" }, { ...unsafe, spans: [{ description: "PRIVATE_SENTINEL" }] }]]]);
+    const trace_id = "c".repeat(32);
+    await transport.send([{}, [[{ type: "transaction" }, {
+      ...unsafe,
+      contexts: { trace: { trace_id, span_id: "a".repeat(16) } },
+      spans: [{ trace_id, span_id: "b".repeat(16), description: "PRIVATE_SENTINEL" }],
+    }]]]);
     expect(send).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(send.mock.calls)).not.toContain("PRIVATE_SENTINEL");
     expect(JSON.stringify(send.mock.calls)).toContain('"TypeError"');

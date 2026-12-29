@@ -135,8 +135,14 @@ export function withStrictSentryTransport<T extends Transport>(
         }
         const options = { ...browserSentryOptions(), actorId: policy.actorId };
         if (type === "event") { items.push([{ type }, rebuildSentryEvent(payload, options)]); hasEvent = true; }
-        if (type === "span" && "span_id" in payload) items.push([{ type }, rebuildSentrySpan(payload, options)]);
-        if (type === "transaction") { items.push([{ type }, rebuildSentryTransaction(payload, options)]); hasEvent = true; }
+        if (type === "span" || type === "transaction") {
+          const clean = type === "span"
+            ? rebuildSentrySpan(payload, options)
+            : rebuildSentryTransaction(payload, options, onDrop);
+          if (!clean) continue;
+          items.push([{ type }, clean]);
+          hasEvent ||= eventFamily;
+        }
       }
       const kept = items.map(([header]) => String(header.type));
       for (const [header] of envelope[1]) {
