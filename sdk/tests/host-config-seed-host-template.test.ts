@@ -529,11 +529,8 @@ describe("seedHostTemplate", () => {
       expect(profile?.modelResources).toEqual(
         catalog.mcpProfile.modelResources
       );
-      expect(profile?.apps?.appTools).toEqual(
-        "appTools" in catalog.mcpProfile.apps
-          ? catalog.mcpProfile.apps.appTools
-          : undefined
-      );
+      expect(profile?.webmcp).toBe(false);
+      expect(profile?.apps?.appTools).toEqual(catalog.mcpProfile.apps.appTools);
       expect(profile?.apps?.blockModelOnlyCalls).toBe(
         catalog.mcpProfile.apps.blockModelOnlyCalls
       );

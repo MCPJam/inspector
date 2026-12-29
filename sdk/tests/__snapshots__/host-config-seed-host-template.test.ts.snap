@@ -1506,6 +1506,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "mcpProfile": {
       "apps": {
         "appTools": {
+          "mcpApps": false,
           "webmcp": false,
         },
         "blockModelOnlyCalls": true,
@@ -1635,6 +1636,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "listens": true,
       },
       "toolResultAuthChallenge": "prompt",
+      "webmcp": false,
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
@@ -1789,6 +1791,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "mcpProfile": {
       "apps": {
         "appTools": {
+          "mcpApps": false,
           "webmcp": false,
         },
         "blockModelOnlyCalls": true,
@@ -1918,6 +1921,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "listens": true,
       },
       "toolResultAuthChallenge": "prompt",
+      "webmcp": false,
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
@@ -2839,6 +2843,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostStyle": "claude-code-desktop",
     "mcpProfile": {
       "apps": {
+        "appTools": {
+          "mcpApps": false,
+          "webmcp": false,
+        },
         "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
           "availableDisplayModes": [
@@ -2974,6 +2982,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -3243,6 +3252,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostStyle": "claude-code-desktop",
     "mcpProfile": {
       "apps": {
+        "appTools": {
+          "mcpApps": false,
+          "webmcp": false,
+        },
         "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
           "availableDisplayModes": [
@@ -3378,6 +3391,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -4580,6 +4594,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -4989,6 +5004,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -5899,6 +5915,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "apps": {
         "appTools": {
           "mcpApps": true,
+          "webmcp": false,
         },
         "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
@@ -6043,6 +6060,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],
@@ -6309,6 +6327,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "apps": {
         "appTools": {
           "mcpApps": true,
+          "webmcp": false,
         },
         "blockModelOnlyCalls": false,
         "mcpAppsOverrides": {
@@ -6453,6 +6472,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "paginationTraversal": "full",
       "profileVersion": 1,
       "unauthorizedChallengeTrigger": "bearer-header",
+      "webmcp": false,
     },
     "modelId": "anthropic/claude-haiku-5.5",
     "optionalServerIds": [],

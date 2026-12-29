@@ -660,6 +660,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       };
       base.mcpProfile = {
         profileVersion: 1,
+        webmcp: catalog.mcpProfile.webmcp,
         modelResources: { ...catalog.mcpProfile.modelResources },
         // Probed 2026-08-26 on the 2026-07-28 `server/discover` lane: Claude
         // followed `nextCursor` and fetched page two of tools/list.
@@ -916,6 +917,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       };
       base.mcpProfile = {
         profileVersion: 1,
+        webmcp: catalog.mcpProfile.webmcp,
         modelResources: { ...catalog.mcpProfile.modelResources },
         // Probed 2026-08-26 on the 2026-07-28 `server/discover` lane: Claude
         // followed `nextCursor` and fetched page two of tools/list.
@@ -1241,6 +1243,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       };
       base.mcpProfile = {
         profileVersion: 1,
+        webmcp: catalog.mcpProfile.webmcp,
         modelResources: { ...catalog.mcpProfile.modelResources },
         // Same connector stack as Claude Desktop, so the same documented
         // rule: only a 401 with `WWW-Authenticate: Bearer` starts sign-in.
@@ -1288,6 +1291,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               indexedDB: true,
             },
           },
+          appTools: { ...catalog.mcpProfile.apps.appTools },
           blockModelOnlyCalls: catalog.mcpProfile.apps.blockModelOnlyCalls,
           mcpAppsOverrides: {
             safeAreaInsets: true,
@@ -1541,6 +1545,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // an MCP app can never reach a domain ChatGPT itself wouldn't allow.
       base.mcpProfile = {
         profileVersion: 1,
+        webmcp: catalog.mcpProfile.webmcp,
         modelResources: { ...catalog.mcpProfile.modelResources },
         // MCPJam's default delivery policy, independent of the server handshake.
         extensions: {

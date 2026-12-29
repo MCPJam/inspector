@@ -440,6 +440,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
+      unconfirmedTools: ["webmcp", "apps.appTools.webmcp"],
       verifiedAt: 1798502400000,
       modelVisibleMcpToolResults: {
         directContent: {
@@ -646,6 +647,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        webmcp: false,
         modelResources: {
           list: true,
           templates: false,
@@ -706,6 +708,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           },
           appTools: {
             mcpApps: true,
+            webmcp: false,
           },
           blockModelOnlyCalls: false,
           mcpAppsOverrides: {
@@ -776,6 +779,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
+      unconfirmedTools: ["webmcp"],
       verifiedAt: 1798502400000,
       modelVisibleMcpToolResults: {
         directContent: {
@@ -982,6 +986,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        webmcp: false,
         modelResources: {
           list: true,
           templates: false,
@@ -1784,6 +1789,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
+      unconfirmedTools: [
+        "webmcp",
+        "apps.appTools.mcpApps",
+        "apps.appTools.webmcp",
+      ],
       verifiedAt: 1798502400000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
@@ -1965,6 +1975,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        webmcp: false,
         modelResources: {
           list: false,
           templates: false,
@@ -2022,6 +2033,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               sessionStorage: true,
               indexedDB: true,
             },
+          },
+          appTools: {
+            mcpApps: false,
+            webmcp: false,
           },
           blockModelOnlyCalls: false,
           mcpAppsOverrides: {
@@ -2540,6 +2555,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
+      unconfirmedTools: ["webmcp", "apps.appTools.mcpApps"],
       verifiedAt: 1798502400000,
       modelVisibleMcpToolResults: {
         directContent: {
@@ -2717,6 +2733,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        webmcp: false,
         modelResources: {
           list: false,
           templates: false,
@@ -2797,6 +2814,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           },
           blockModelOnlyCalls: true,
           appTools: {
+            mcpApps: false,
             webmcp: false,
           },
           mcpAppsOverrides: {
