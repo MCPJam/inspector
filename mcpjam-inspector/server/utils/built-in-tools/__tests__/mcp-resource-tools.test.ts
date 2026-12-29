@@ -23,7 +23,7 @@ function makeManager(overrides: Partial<Record<keyof MCPClientManager, unknown>>
 }
 
 describe("mcpResourceToolsEnabledFor", () => {
-  it("enables only playground in PR 1", () => {
+  it("enables only Playground and Swarms", () => {
     const origins: ChatOrigin[] = [
       "playground",
       "eval",
@@ -34,9 +34,10 @@ describe("mcpResourceToolsEnabledFor", () => {
       "mcpjam_agent",
       "readiness",
     ];
-    for (const origin of origins) {
-      expect(mcpResourceToolsEnabledFor(origin)).toBe(origin === "playground");
-    }
+    expect(origins.filter(mcpResourceToolsEnabledFor)).toEqual([
+      "playground",
+      "swarm",
+    ]);
   });
 });
 
