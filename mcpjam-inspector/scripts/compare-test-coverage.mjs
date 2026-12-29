@@ -34,7 +34,8 @@ function covered(dir) {
       for (const [id, counts] of Object.entries(file[key])) {
         const location = locations[id];
         for (const [arm, count] of [counts].flat().entries()) {
-          if (!count) continue;
+          // V8 can report negative branch counts after source mapping.
+          if (!(count > 0)) continue;
           const slot = JSON.stringify([path, key, location, arm]);
           hits.set(slot, (hits.get(slot) ?? 0) + 1);
         }

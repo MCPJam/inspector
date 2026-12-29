@@ -47,6 +47,9 @@ test("equal totals cannot hide a different branch or a missing test", (t) => {
   const swapped = compare(report("swapped", [0, 1], ["first", "second"]));
   assert.equal(swapped.status, 1);
   assert.match(swapped.stderr, /a.ts:2 lost covered branch arm 0/);
+  const negative = compare(report("negative", [-1, 1], ["first", "second"]));
+  assert.equal(negative.status, 1);
+  assert.match(negative.stderr, /a.ts:2 lost covered branch arm 0/);
   const fewer = compare(report("fewer", [1, 1], ["first"]));
   assert.equal(fewer.status, 1);
   assert.match(fewer.stderr, /Test names, counts or outcomes changed/);
