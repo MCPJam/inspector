@@ -57,7 +57,6 @@ app.get("/api/:mode", (c) => {
 });
 
 it("keeps one local root through every terminal path and ignores caller IDs", async () => {
-  const seen = new Set<unknown>();
   const version = vi.spyOn(logEvents, "resolveAppVersion");
   const report = await checkProperty(
     async (draw) => {
@@ -77,46 +76,57 @@ it("keeps one local root through every terminal path and ignores caller IDs", as
       const valid = candidate === "3.37.0" || candidate === "3.37.0-rc.1";
       draw.saw(valid ? "retained" : "omitted");
       draw.saw(mode);
-      rows.length = 0;
-      const response = await app.request("/api/" + mode, {
-        headers: { traceparent: incoming, "sentry-trace": incoming },
-      });
-      await response.text();
-      expect(response.headers.has("traceparent")).toBe(false);
-      expect(rows).toHaveLength(mode === "stream" ? 3 : 2);
-      const root = rows[0];
-      expect(root.trace_id).toMatch(/^(?!0{32}$)[a-f0-9]{32}$/);
-      expect(root.span_id).toMatch(/^(?!0{16}$)[a-f0-9]{16}$/);
-      expect(root.trace_id).not.toBe(forged.trace_id);
-      expect(root.span_id).not.toBe(forged.span_id);
-      expect(seen.has(root.trace_id)).toBe(false);
-      seen.add(root.trace_id);
-      for (const row of rows) {
-        expect(row).toMatchObject({
-          trace_id: root.trace_id,
-          span_id: root.span_id,
-          requestId: response.headers.get("x-request-id"),
-          trace_schema_version: 1,
+      const request = async () => {
+        rows.length = 0;
+        const response = await app.request("/api/" + mode, {
+          headers: { traceparent: incoming, "sentry-trace": incoming },
         });
-        expect(row).not.toHaveProperty("parent_span_id");
-        if (valid) expect(row.appVersion).toBe(candidate);
-        else expect(row).not.toHaveProperty("appVersion");
-      }
-      expect(rows.at(-1)).toMatchObject({
-        event:
-          mode === "failed"
-            ? "http.request.failed"
-            : mode === "stream"
-              ? "http.stream.closed"
-              : "http.request.completed",
-        statusCode: response.status,
-        durationMs: expect.any(Number),
-        ...(mode === "stream" ? { outcome: "completed" } : {}),
-      });
+        await response.text();
+        expect(response.headers.has("traceparent")).toBe(false);
+        expect(response.headers.has("sentry-trace")).toBe(false);
+        expect(rows).toHaveLength(mode === "stream" ? 3 : 2);
+        const root = rows[0];
+        expect(root.trace_id).toMatch(/^(?!0{32}$)[a-f0-9]{32}$/);
+        expect(root.span_id).toMatch(/^(?!0{16}$)[a-f0-9]{16}$/);
+        expect(root.trace_id).not.toBe(forged.trace_id);
+        expect(root.span_id).not.toBe(forged.span_id);
+        for (const row of rows) {
+          expect(row).toMatchObject({
+            trace_id: root.trace_id,
+            span_id: root.span_id,
+            requestId: response.headers.get("x-request-id"),
+            trace_schema_version: 1,
+          });
+          expect(row).not.toHaveProperty("parent_span_id");
+          if (valid) expect(row.appVersion).toBe(candidate);
+          else expect(row).not.toHaveProperty("appVersion");
+        }
+        expect(rows.at(-1)).toMatchObject({
+          event:
+            mode === "failed"
+              ? "http.request.failed"
+              : mode === "stream"
+                ? "http.stream.closed"
+                : "http.request.completed",
+          statusCode: response.status,
+          durationMs: expect.any(Number),
+          ...(mode === "stream" ? { outcome: "completed" } : {}),
+        });
+        return root;
+      };
+
+      // A replay must exercise uniqueness without a previous draw.
+      const first = await request();
+      const second = await request();
+      expect(second.trace_id).not.toBe(first.trace_id);
+      expect(second.span_id).not.toBe(first.span_id);
+      expect(second.requestId).not.toBe(first.requestId);
+      draw.saw("distinct pair");
     },
-    { everyCase: true, maxCases: 64 },
+    { everyCase: true, maxCases: 48 },
   );
   expect(report.saw).toEqual({
+    "distinct pair": 48,
     ok: 12,
     denied: 12,
     failed: 12,
