@@ -166,7 +166,7 @@ describe("useStartupTracking", () => {
   });
 
   it("only reports a recovery when the first ready follows a block", async () => {
-    const { cases } = await checkProperty(
+    const { cases, saw } = await checkProperty(
       (draw) => {
         const choices = ["wait", "block", "ready"] as const;
         const steps = [
@@ -195,6 +195,7 @@ describe("useStartupTracking", () => {
           const ready = steps.indexOf("ready");
           const blocked = steps.indexOf("block");
           const recovered = blocked >= 0 && blocked < ready;
+          draw.saw(recovered ? "recovered" : "unrecovered");
           expect(sent("app_startup_recovered")).toEqual(
             recovered
               ? [
@@ -217,5 +218,6 @@ describe("useStartupTracking", () => {
       { everyCase: true, maxCases: 81 },
     );
     expect(cases).toBe(81);
+    expect(saw).toEqual({ recovered: 25, unrecovered: 56 });
   });
 });
