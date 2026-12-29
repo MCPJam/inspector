@@ -17,8 +17,9 @@ const MIN_POLL_MS = 50;
 const DEFAULT_POLL_MS = 1_000;
 /** How often a stream or the in-memory receiver is read again. */
 const LOOK_AGAIN_MS = 50;
-/** Triggers fired before looking again. */
+/** Triggers fired, and time spent on them, before looking again. */
 const TRIGGERS_AT_ONCE = 25;
+const FIRE_FOR_MS = 10_000;
 /** Triggers fired for each wanted event, at most. */
 const TRIGGERS_PER_EVENT = 2;
 
@@ -179,18 +180,21 @@ export async function gather(
       TRIGGERS_AT_ONCE,
       triggersLeft
     );
-    triggersLeft -= round;
-    for (let fired = 0; fired < round && !ctx.signal.aborted; fired += 1) {
+    const lookBy = Date.now() + FIRE_FOR_MS;
+    let fired = 0;
+    while (fired < round && Date.now() < lookBy && !ctx.signal.aborted) {
       await ctx.trigger();
+      fired += 1;
     }
+    triggersLeft -= fired;
     await Promise.all(
-      behind.map((one) =>
-        catchUp(
-          ctx,
-          one,
-          () => one.events().length >= Math.min(wanted, had.get(one)! + round)
-        )
-      )
+      followers.map((one) => {
+        const from = had.get(one);
+        // One that is done still looks, which keeps its subscription alive.
+        if (from === undefined) return one.look();
+        const enough = Math.min(wanted, from + fired);
+        return catchUp(ctx, one, () => one.events().length >= enough);
+      })
     );
     behind = behind.filter((one) => {
       const count = one.events().length;

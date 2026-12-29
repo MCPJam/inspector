@@ -27,6 +27,8 @@ export interface FixtureWebhookOptions {
   deliveryFetch?: typeof fetch;
   /** Waits before the second and later attempts of a delivery, in ms. */
   retryDelaysMs?: readonly number[];
+  /** The lifetime granted to a subscription that suggests none, in ms. */
+  ttlMs?: number;
 }
 
 /** One of the six words `deliveryStatus.lastError` and `data.reason` may be. */
@@ -326,7 +328,10 @@ export class FixtureWebhooks {
       ttlMs === null
         ? null
         : Date.now() +
-          Math.min(MAX_TTL_MS, Math.max(MIN_TTL_MS, ttlMs ?? DEFAULT_TTL_MS));
+          Math.min(
+            MAX_TTL_MS,
+            Math.max(MIN_TTL_MS, ttlMs ?? this.options.ttlMs ?? DEFAULT_TTL_MS)
+          );
     if (!refresh) {
       this.subscriptions.set(key, subscription);
       for (const event of this.events.eventsAfter(start.from)) {

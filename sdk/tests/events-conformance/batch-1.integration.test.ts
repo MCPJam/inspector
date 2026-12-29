@@ -148,7 +148,8 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
   it("events-5 judges a server whose limit is lower than the one given", async () => {
     const result = await runRulesOnFixture({
       query: "?eventsCaller=trusted&eventsReplay=capped",
-      events: { autoEmitMs: 0 },
+      // The check takes longer than one webhook subscription lives.
+      events: { autoEmitMs: 0, ttlMs: 1_000 },
       config: {
         checkIds: ["events-5"],
         checkInputs: {

@@ -73,11 +73,18 @@ export async function subscribe(
     idempotencyKey: crypto.randomUUID(),
   });
   const delivery = { mode: "webhook", url: slot.callbackUrl };
-  const reply = await ctx.request("events/subscribe", {
-    ...ctx.target,
-    delivery: { ...delivery, secret: slot.secret },
-    ...cursor,
-  });
+  let renewAt = Infinity;
+  const ask = async () => {
+    const answer = await ctx.request("events/subscribe", {
+      ...ctx.target,
+      delivery: { ...delivery, secret: slot.secret },
+      ...cursor,
+    });
+    const until = Date.parse(String(answer.ok && answer.result.refreshBefore));
+    renewAt = until > Date.now() ? (Date.now() + until) / 2 : Infinity;
+    return answer;
+  };
+  const reply = await ask();
   let subscribed = reply.ok;
   const stop = async () => {
     if (!subscribed) return;
@@ -92,6 +99,8 @@ export async function subscribe(
     await receiver.reconcile(slot.slotId, reply.result.id);
   }
   const events = async () => {
+    // It ends at `refreshBefore` unless the client asks for it again.
+    if (subscribed && Date.now() >= renewAt) await ask();
     const received = await receiver.getObservations(slot.slotId);
     return seenEvents(
       received
