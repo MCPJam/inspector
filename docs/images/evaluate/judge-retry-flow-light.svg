@@ -36,7 +36,7 @@ text{fill:#1f1e1d;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',
 <text x="632" y="90" class="sm i" text-anchor="middle">Verdict &amp; judge reasoning</text>
 
 <line x1="369" y1="122" x2="369" y2="164" class="ln"/>
-<text x="445" y="148" class="sm i" text-anchor="middle">still invalid (unsponsored Swarm default judge)</text>
+<text x="382" y="148" class="sm i" text-anchor="start">still invalid (unsponsored Swarm default judge)</text>
 
 <rect x="130" y="166" width="480" height="96" rx="4" class="b dash"/>
 <text x="370" y="190" class="h" text-anchor="middle">Backup judge (calls 3–4 · Swarm default judge only)</text>

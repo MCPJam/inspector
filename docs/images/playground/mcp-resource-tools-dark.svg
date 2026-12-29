@@ -32,14 +32,14 @@ text{fill:#ecebe7;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',
 <text x="350" y="158" class="sm i" text-anchor="middle">Allows direct ui:// reads</text>
 <text x="350" y="174" class="sm i" text-anchor="middle">Local error if unknown or no capability</text>
 
-<line x1="470" y1="58" x2="518" y2="88" class="ln"/>
-<line x1="470" y1="152" x2="518" y2="118" class="ln"/>
+<line x1="470" y1="58" x2="503" y2="88" class="ln"/>
+<line x1="470" y1="152" x2="503" y2="118" class="ln"/>
 
-<rect x="520" y="58" width="220" height="92" rx="4" class="s"/>
-<text x="630" y="80" class="h" text-anchor="middle">Output cap &amp; Logs</text>
-<text x="630" y="100" class="sm" text-anchor="middle">&gt;24,000 chars → middle-truncated</text>
-<text x="630" y="116" class="sm i" text-anchor="middle">(first 12,000 + last 12,000 chars)</text>
-<text x="630" y="136" class="sm" text-anchor="middle">Logs → Resources filter · truncated badge</text>
+<rect x="505" y="58" width="240" height="92" rx="4" class="s"/>
+<text x="625" y="80" class="h" text-anchor="middle">Output cap &amp; Logs</text>
+<text x="625" y="100" class="sm" text-anchor="middle">&gt;24,000 chars → middle-truncated</text>
+<text x="625" y="116" class="sm i" text-anchor="middle">(first 12,000 + last 12,000 chars)</text>
+<text x="625" y="136" class="sm" text-anchor="middle">Logs → Resources · truncated badge</text>
 
 <line x1="350" y1="190" x2="350" y2="216" class="ln"/>
 <rect x="145" y="218" width="470" height="48" rx="4" class="b dash"/>
