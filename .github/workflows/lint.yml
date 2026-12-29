@@ -85,8 +85,8 @@ jobs:
       - name: Verify Docker workspace dependency manifests
         run: node --test .github/scripts/docker-workspaces.test.mjs
 
-      - name: Verify MCP deploy workflow path filters
-        run: node --test .github/scripts/mcp-workflow-paths.test.mjs
+      - name: Verify MCP deploy and dogfood workflows
+        run: node --test .github/scripts/mcp-workflow-paths.test.mjs .github/scripts/mcp-dogfood-evals.test.mjs
 
       - name: Verify the node_modules cache warmer matches its consumers
         run: node --test .github/scripts/warm-node-modules.test.mjs
