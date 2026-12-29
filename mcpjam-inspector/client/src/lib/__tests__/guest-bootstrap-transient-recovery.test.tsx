@@ -91,11 +91,14 @@ describe("transient guest bootstrap recovery", () => {
       );
       return controller.signal;
     });
-    const { cases } = await checkProperty(
+    const { cases, saw } = await checkProperty(
       async (draw) => {
         const phase = draw.pick(["headers", "body"]);
         const callers = draw.pick([0, 1, 3]);
         const persistent = draw.pick([false, true]);
+        draw.saw(phase);
+        draw.saw(persistent ? "outage" : "recovered");
+        draw.saw(`callers-${callers}`);
         clearGuestSession();
         reportCaught.mockClear();
         useSessionRefreshStore.getState().clear();
@@ -155,6 +158,15 @@ describe("transient guest bootstrap recovery", () => {
       { everyCase: true, maxCases: 12 },
     );
     expect(cases).toBe(12);
+    expect(saw).toEqual({
+      headers: 6,
+      body: 6,
+      outage: 6,
+      recovered: 6,
+      "callers-0": 4,
+      "callers-1": 4,
+      "callers-3": 4,
+    });
   });
 
   it("exposes Retry and recovers automatically without reloading", async () => {

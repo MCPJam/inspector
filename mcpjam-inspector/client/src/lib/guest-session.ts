@@ -421,7 +421,7 @@ async function requestGuestSession(
     // A partial 200 is a transport timeout, not a malformed session.
     if (signal.aborted) {
       throw new GuestSessionRequestError(
-        "Guest session request timed out",
+        "Couldn't start your guest session because the request timed out. Try again.",
         undefined,
         undefined,
         signal.reason,
