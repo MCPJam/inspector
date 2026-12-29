@@ -109,7 +109,7 @@ export function printForOperator(message: string): void {
  * import-time `Sentry.init` a no-op. `analytics.ts` reads it lazily for this
  * reason too.
  */
-function isTrackingDisabled(): boolean {
+export function isTrackingDisabled(): boolean {
   if (embedded) return true;
   const dnt = process.env.DO_NOT_TRACK;
   return dnt === "1" || dnt === "true";
