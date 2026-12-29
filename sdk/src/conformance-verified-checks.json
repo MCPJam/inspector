@@ -68,7 +68,7 @@
       "advice": false,
       "model": "sdk/verification/Conformance/Events5.lean",
       "table": "sdk/verification/fixtures/events-5.json",
-      "tableSha256": "2d4a9c7ba32efb6a1d17724862ef182a06b28386b08454b8ea06a4b6b5a35bf8",
+      "tableSha256": "3cf7ecfd6dc3874ae222b579ba5aec8a01d5af1952673aaf0a0d6234073b2f8e",
       "fixtures": 16,
       "contested": 0,
       "rules": [

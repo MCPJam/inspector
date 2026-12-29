@@ -20,13 +20,6 @@
       "repo": "modelcontextprotocol/ext-events",
       "commit": "537c03d0815f422ce2b347651185164d53abbd32",
       "path": "specification/beta/events/events.mdx",
-      "lines": "697",
-      "excerptSha256": "9575f1211efdf622a032e95e626d54ce073347d532e4c045f07c1f938e6a9fd2"
-    },
-    {
-      "repo": "modelcontextprotocol/ext-events",
-      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
-      "path": "specification/beta/events/events.mdx",
       "lines": "676",
       "excerptSha256": "ce14290777c3ccf3a76203c5976f5da2b569b24cce2b28c05c5483ac63ee95d7"
     }

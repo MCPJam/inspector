@@ -231,7 +231,6 @@ def table : RuleTable :=
     json := tableJson "events-5" [
         eventsSpec "688" "7c059e2169485891637d0a90480c08893976a5a63b4d5e99f5aee4719560f957",
         eventsSpec "691" "9045892043cecfcccaf2f5a09c685d696f217133104ea47351122e4d2e181d2c",
-        eventsSpec "697" "9575f1211efdf622a032e95e626d54ce073347d532e4c045f07c1f938e6a9fd2",
         eventsSpec "676" "ce14290777c3ccf3a76203c5976f5da2b569b24cce2b28c05c5483ac63ee95d7"
       ] [] (fixtures.map Fixture.json) }
 

@@ -145,6 +145,26 @@ describe.concurrent("batch 1 of the Events rule checks", () => {
     expect(result.triggers).toHaveLength(2);
   });
 
+  it("events-5 judges a server whose limit is lower than the one given", async () => {
+    const result = await runRulesOnFixture({
+      query: "?eventsCaller=trusted&eventsReplay=capped",
+      events: { autoEmitMs: 0 },
+      config: {
+        checkIds: ["events-5"],
+        checkInputs: {
+          "events-5": { ...EVENTS_5, replayLimit: 10, waitForEventMs: 500 },
+        },
+      },
+    });
+    const [check] = result.checks;
+    expect(rubricStatus(check!)).toBe("Pass");
+    // The server sends the two newest, so only those are not left out.
+    const counts = [
+      ...check!.message!.matchAll(/left out the (\d+) oldest of (\d+)/g),
+    ].map(([, missing, all]) => Number(all) - Number(missing));
+    expect(counts).toEqual([2, 2]);
+  }, 20_000);
+
   it("events-5 goes past a limit of 100 without waiting for each event", async () => {
     const started = Date.now();
     const result = await runRulesOnFixture({

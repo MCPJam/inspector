@@ -141,11 +141,6 @@ export function comparableModes(ctx: RuleContext): DeliveryMode[] {
   return modes;
 }
 
-/** MCPJam's normal request, for an event to compare with when only webhook is offered. */
-export function subscribeFromNow(ctx: RuleContext): Promise<CursorCall> {
-  return call(ctx, "webhook", CONTROL);
-}
-
 /**
  * Send both requests in one mode. A refused probe says something about the
  * missing `cursor` only while `cursor: null` works, so both are sent again.
