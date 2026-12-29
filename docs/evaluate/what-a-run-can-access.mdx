@@ -120,8 +120,11 @@ A hosted run started from the CLI uses the same models and credits as one starte
 
 Before sending evidence to a Goal or Swarm judge:
 
-- **Image validation:** MCPJam checks the decoded bytes of each inline image for PNG, JPEG, GIF, and WebP regardless of its declared MIME type. Unreadable or mislabeled images (such as SVGs or truncated files) are stripped and replaced with a note to the judge instead of failing the grade.
-- **Input token budgeting:** Judge input text is sized against each judge model's input token limit minus a 32,000-token reserve (capped at 25% of the limit on small models).
+- **Image validation**
+  - Checks decoded bytes of each inline image for PNG, JPEG, GIF, and WebP regardless of declared MIME type.
+  - Strips unreadable or mislabeled images (such as SVGs or truncated files) and inserts a note to the judge instead of failing the grade.
+- **Input token budgeting**
+  - Sizes judge input text against each judge model's input token limit minus a 32,000-token reserve (capped at 25% of the limit on small models).
 
 ## Turn grading off
 

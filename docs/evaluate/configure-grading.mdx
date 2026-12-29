@@ -207,10 +207,15 @@ To turn the judge off, clear the **Goal completion judge** checkbox and save. **
 
 ### How the judge grades
 
-- **Structured output:** Judges request a provider-enforced JSON schema and fall back to prompt-described JSON when a provider refuses the format.
-- **Transient retries:** Brief `429` and `5xx` responses are retried inside the judge call.
-- **Automatic correction call:** On malformed JSON or rule-breaking output (such as an invalid citation), MCPJam makes one automatic correction call to the same model when budget allows. Grades paid by a flat prompt fee and capped Benchmark runs stay at one call.
-- **Thinking-model output budget:** Judge models that think by default (or use a saved reasoning effort) get a 16,384-token output budget instead of 4,096.
+- **Structured output**
+  - Requests a provider-enforced JSON schema; falls back to prompt-described JSON when a provider refuses the format.
+- **Transient retries**
+  - Retries brief `429` and `5xx` responses inside the judge call.
+- **Automatic correction call**
+  - On malformed JSON or rule-breaking output (such as an invalid citation), sends one correction call to the same model when budget allows.
+  - Flat prompt-fee grades and capped Benchmark runs stay at one call.
+- **Thinking-model output budget**
+  - Judge models that think by default (or use a saved reasoning effort) get a 16,384-token output budget instead of 4,096.
 
 ### Rubric checks
 
