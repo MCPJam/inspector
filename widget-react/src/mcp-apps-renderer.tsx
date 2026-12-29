@@ -4715,7 +4715,7 @@ function MCPAppsRendererSurfaceAttempt({
       } : undefined}
       // A new bridge always gets a freshly loaded guest to initialize it.
       reloadKey={bridgeGeneration}
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
       // Browser-enforced CSP / Permission Policy MUST receive the resolved
       // values, not the raw resource declaration. `effectiveSandbox` runs the
       // shared resolver (mode → restrictTo intersect → hosted-mode clamp);
