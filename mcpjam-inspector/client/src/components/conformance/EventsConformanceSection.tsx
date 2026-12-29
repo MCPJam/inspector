@@ -153,13 +153,16 @@ function EventsSection({
       ? { ...saved, trigger: undefined }
       : saved;
     const draft = defaultModeDraft(true, input, undefined, undefined);
-    // Going past a limit takes many new events, so the check makes them itself.
     const makesEvents = EVENTS_RULE_CHECK_CATALOG.some(
       (check) => check.id === id && check.takesReplayLimit,
     );
-    return makesEvents && draft.triggerKind === "wait"
-      ? { ...draft, triggerKind: "tool", waitForEventMs: "5000" }
-      : draft;
+    if (!makesEvents) return draft;
+    // Going past a limit takes many new events, so the check makes them itself,
+    // one right after the other. The card has no box for a wait or a delay.
+    const now = { ...draft, triggerDelayMs: "" };
+    return draft.triggerKind === "wait"
+      ? { ...now, triggerKind: "tool", waitForEventMs: "5000" }
+      : now;
   };
   const [localCallbackBase, setLocalCallbackBase] = useState<string>();
   const receiverSetupId = useId();
@@ -300,10 +303,12 @@ function EventsSection({
     if (takesReplayLimit) {
       // A saved trigger that is still loading is not missing.
       const savedPost = Boolean(posts && (!posts.saved || savedFor(id)));
-      const missing = replayLimitNeeds(draft, savedPost && !draft.replacingPost);
+      const hasPost = savedPost && !draft.replacingPost;
+      const missing = replayLimitNeeds(draft, hasPost);
       if (Object.keys(missing).length) needs.set(id, missing);
     }
-    // A replay limit reaches the check even while it picks its own event.
+    // A limit is sent even with no event picked, so the result says what is
+    // missing.
     const named = Boolean(draft.eventName.trim());
     if (!enabled || !(named || (takesReplayLimit && draft.replayLimit.trim())))
       continue;

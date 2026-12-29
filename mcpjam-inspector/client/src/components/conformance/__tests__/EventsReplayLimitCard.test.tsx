@@ -203,6 +203,13 @@ it("saves the limit, and stops a run on one that is out of range", async () => {
   expect(limit()).toHaveValue(1000);
 });
 
+it("drops a saved delay, which the card has no box for", async () => {
+  const trigger = { ...publish, delayMs: 500 };
+  await open({ eventName: "order", replayLimit: 2, trigger });
+  tick();
+  expect((await sent())[id].trigger).toEqual(publish);
+});
+
 it("does not ask for a saved URL while it is still loading", async () => {
   hosted.mockReturnValue(true);
   const saved = { eventName: "order", replayLimit: 2 };
