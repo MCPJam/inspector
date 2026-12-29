@@ -58,14 +58,17 @@ import {
   extractServerDeliveryModes,
   initialModesFromInput,
   MODE_LABELS,
+  replayLimitNeeds,
   resolveCompatibleDeliveryModes,
   type DeliveryModeKey,
+  type InputNeeds,
   type ModeDraft,
 } from "./events-conformance-draft";
 import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts";
 import { savedPostUrl, savedPostOrigin } from "@/shared/conformance-events-input";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
+import { NeedsInputTag } from "./ConformanceCheckRows";
 import {
   eventsCheckSelection,
   eventsTriggerActions,
@@ -149,7 +152,14 @@ function EventsSection({
     const input = !hosted && saved?.trigger?.kind === "url"
       ? { ...saved, trigger: undefined }
       : saved;
-    return defaultModeDraft(true, input, undefined, undefined);
+    const draft = defaultModeDraft(true, input, undefined, undefined);
+    // Going past a limit takes many new events, so the check makes them itself.
+    const makesEvents = EVENTS_RULE_CHECK_CATALOG.some(
+      (check) => check.id === id && check.takesReplayLimit,
+    );
+    return makesEvents && draft.triggerKind === "wait"
+      ? { ...draft, triggerKind: "tool", waitForEventMs: "5000" }
+      : draft;
   };
   const [localCallbackBase, setLocalCallbackBase] = useState<string>();
   const receiverSetupId = useId();
@@ -272,6 +282,7 @@ function EventsSection({
 
   const checkInputs: EventsCheckInputs = {};
   const savedChecks: NonNullable<EventsConformanceInput["checkInputs"]> = {};
+  const needs = new Map<string, InputNeeds>();
   let inputError: string | undefined;
   for (const check of EVENTS_RULE_CHECK_CATALOG) {
     const { id, title, usesTrigger, takesReplayLimit } = check;
@@ -285,6 +296,12 @@ function EventsSection({
       if (!usesTrigger || (!hosted && draft.triggerKind === "url")) {
         delete savedChecks[id].trigger;
       }
+    }
+    if (takesReplayLimit) {
+      // A saved trigger that is still loading is not missing.
+      const savedPost = Boolean(posts && (!posts.saved || savedFor(id)));
+      const missing = replayLimitNeeds(draft, savedPost && !draft.replacingPost);
+      if (Object.keys(missing).length) needs.set(id, missing);
     }
     // A replay limit reaches the check even while it picks its own event.
     const named = Boolean(draft.eventName.trim());
@@ -306,10 +323,11 @@ function EventsSection({
     const masked = stored && !draft.replacingPost && draft.triggerKind === "url"
       ? { ...draft, triggerUrl: savedPostUrl(id, stored.version), triggerUrlBodyJson: "" }
       : draft;
+    // With an input missing, the check is skipped and the run goes ahead.
+    const fires = usesTrigger && !needs.has(id);
     const built = buildEventsModeTargets({
       activeModes: [mode],
-      triggerModes:
-        named && usesTrigger && !(check.needsReceiver && blocked) ? [mode] : [],
+      triggerModes: fires && !(check.needsReceiver && blocked) ? [mode] : [],
       modes: { ...initialModesFromInput(hosted, undefined), [mode]: masked },
     });
     if (!built.ok) {
@@ -318,6 +336,7 @@ function EventsSection({
     }
     checkInputs[id] = built.targets[mode];
   }
+  const isPicked = (id: string) => checkIds.some((check) => check === id);
   const actions = eventsTriggerActions(checkIds, checkInputs);
   const triggering = actions.filter((action) => action.sendsRequest).length;
   const handleStop = useCallback(() => {
@@ -458,7 +477,8 @@ function EventsSection({
           // Selection filters unavailable IDs before preview and execution.
           setPicked(new Set(enabled ? catalog.map(({ id }) => id) : []));
         }}
-        isPicked={(id) => checkIds.some((check) => check === id)}
+        isPicked={isPicked}
+        needsInputCount={checkIds.filter((id) => needs.has(id)).length}
         isDisabled={(id) => disabled.has(id)}
         notApplicableReason={({ id }) => disabled.get(id)}
         onCheckChange={(id, value) => {
@@ -473,6 +493,15 @@ function EventsSection({
         }}
         renderTag={({ id }) => {
           if (disabled.has(id)) return null;
+          if (needs.has(id)) {
+            return (
+              <NeedsInputTag
+                status="missing"
+                picked={isPicked(id)}
+                title="Fill in the event, the replay limit and the trigger before this check can run."
+              />
+            );
+          }
           return (
             <span className="text-xs text-muted-foreground">
               {draftFor(id).eventName.trim()}
@@ -506,7 +535,8 @@ function EventsSection({
                 },
               }}
               showTrigger={entry.usesTrigger}
-              showReplayLimit={entry.takesReplayLimit}
+              takesReplayLimit={entry.takesReplayLimit}
+              needs={isPicked(id) ? needs.get(id) : undefined}
               catalogStatus={catalogStatus}
               catalogEvents={catalogEvents}
               serverTools={serverTools}

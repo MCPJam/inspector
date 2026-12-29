@@ -155,8 +155,8 @@ test("--replay-limit reaches events-5, and stays within its bounds", async () =>
   try {
     for (const [extra, message] of [
       [[], /no replay limit was given/],
-      [["--replay-limit", "100"], /no trigger was picked, and it takes 101 /],
-      [ownLimit(7), /no trigger was picked, and it takes 8 /],
+      [["--replay-limit", "100"], /no event with a trigger .* takes 101 /],
+      [ownLimit(7), /no event with a trigger .* takes 8 /],
     ] as const) {
       const result = jsonOf(await run(["--checks", "events-5", ...extra], on));
       const [check] = result.checks as Array<{ message: string }>;

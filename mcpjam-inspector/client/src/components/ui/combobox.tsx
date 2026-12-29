@@ -26,6 +26,8 @@ export interface ComboboxItem {
 
 interface ComboboxProps {
   "aria-label"?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
   disabled?: boolean;
   items: ComboboxItem[];
   placeholder?: string;
@@ -38,6 +40,8 @@ interface ComboboxProps {
 
 export function Combobox({
   "aria-label": ariaLabel,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
   disabled,
   items,
   placeholder = "Select item...",
@@ -74,6 +78,8 @@ export function Combobox({
           variant="outline"
           role="combobox"
           aria-label={ariaLabel}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
           disabled={disabled}
           aria-expanded={open}
           className={cn("w-[200px] justify-between bg-background", className)}

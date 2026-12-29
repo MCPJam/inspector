@@ -152,7 +152,7 @@ export const events5: EventsRuleCheck<Events5Observation> = {
     }
     if (!trigger) {
       return skipped(
-        `no trigger was picked, and it takes ${limit + 1} new events to go past a limit of ${limit}`
+        `no event with a trigger was picked, and it takes ${limit + 1} new events to go past a limit of ${limit}`
       );
     }
     return combineGrades(legs.map((leg) => gradeLeg(limit, leg)));

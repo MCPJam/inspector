@@ -33,7 +33,6 @@ export const eventsRuleCatalog: typeof EVENTS_RULE_CHECK_CATALOG = [
     description: "The event must happen during the check.",
     modes: ["poll"],
     usesTrigger: true,
-    takesReplayLimit: true,
   },
   {
     ...plain,

@@ -93,7 +93,7 @@ const ROWS: Row[] = [
     "S4",
     "?eventsReplay=capped",
     "Skip",
-    /no trigger was picked/,
+    /no event with a trigger was picked/,
     { replayLimit: 2 },
   ],
   [
