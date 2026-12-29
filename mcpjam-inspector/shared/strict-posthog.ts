@@ -46,6 +46,15 @@ const AUTO_OAUTH_PROMPT = {
   location: ["auto_oauth_authorization_dialog"],
 } as const satisfies Record<string, Rule>;
 
+const STARTUP_BLOCK_FIELDS = {
+  location: ["app"],
+  platform: PLATFORMS,
+  deployment: ["hosted", "self_hosted"],
+  stage: APP_LOAD_STALL_CODES,
+  trigger: ["failure", "deadline"],
+  elapsed_ms: "count",
+} as const satisfies Record<string, Rule>;
+
 // A new client outcome needs a strict schema or desktop counts silently vanish.
 type OutcomeEvent = Extract<ClientAnalyticsEventName, `${string}_outcome`>;
 type EventRules = Readonly<Record<string, Rule>>;
@@ -93,14 +102,8 @@ const CATALOG: Readonly<
     platform: PLATFORMS,
     deployment: ["hosted", "self_hosted"],
   },
-  app_startup_blocked: {
-    location: ["app"],
-    platform: PLATFORMS,
-    deployment: ["hosted", "self_hosted"],
-    stage: APP_LOAD_STALL_CODES,
-    trigger: ["failure", "deadline"],
-    elapsed_ms: "count",
-  },
+  app_startup_blocked: STARTUP_BLOCK_FIELDS,
+  app_startup_recovered: STARTUP_BLOCK_FIELDS,
   connecting_server: {
     platform: PLATFORMS,
     location: [

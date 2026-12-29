@@ -225,6 +225,7 @@ export const ANALYTICS_EVENTS = {
   // Sent before any actor is known; see the strict catalog entries.
   app_startup_started: { source: "client" },
   app_startup_blocked: { source: "client" },
+  app_startup_recovered: { source: "client" },
   cancel_button_clicked: { source: "client" },
   chat_attachment_button_clicked: { source: "client" },
   chat_cleared: { source: "client" },
