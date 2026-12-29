@@ -3,7 +3,7 @@ import type { MrtrInputCollector } from "@mcpjam/sdk";
 type ManagedMrtrCollectorSources = {
   model: (serverId: string) => MrtrInputCollector | undefined;
   inlineForm: (serverId: string) => MrtrInputCollector | undefined;
-  hosted: (
+  hosted?: (
     serverId: string,
     connectionKey: string,
   ) => MrtrInputCollector | undefined;
@@ -37,7 +37,7 @@ export function createManagedMrtrCollectorSelection(
         urlCapabilityByConnection.set(key, false);
         return inlineCollector;
       }
-      const hostedCollector = sources.hosted(serverId, key);
+      const hostedCollector = sources.hosted?.(serverId, key);
       if (hostedCollector) {
         urlCapabilityByConnection.set(key, true);
         return hostedCollector;
