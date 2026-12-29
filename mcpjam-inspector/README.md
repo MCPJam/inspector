@@ -47,10 +47,10 @@ npx @mcpjam/inspector@latest
 
 ### Requirements
 
-[![Node.js](https://img.shields.io/badge/Node.js-22.23.4+-green.svg?style=for-the-badge&logo=node.js)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-22+-green.svg?style=for-the-badge&logo=node.js)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5+-blue.svg?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 
-The terminal install (`npx`) requires Node.js `^22.23.4 || ^24.22.1 || >=26.12.1`. The packaged desktop apps include their own runtime.
+The `@mcpjam/inspector` package declares Node.js `>=22.0.0` in its package metadata. Its transitive dependency runtime requirements have not been independently audited. The packaged desktop apps include their own runtime.
 
 ## Install MCPJam
 
