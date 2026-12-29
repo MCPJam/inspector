@@ -128,8 +128,11 @@ it("says at each box what is missing, until it is filled in", async () => {
 
   type(limit(), "2");
   expect(redTexts()).toEqual([noTool]);
+  // No tool yet, so no arguments to ask for.
+  expect(screen.queryByText("Tool arguments")).toBeNull();
   type(screen.getByPlaceholderText(/Tool name/), "publish");
   expect(redTexts()).toEqual([]);
+  expect(screen.getByText("Tool arguments")).toBeVisible();
   expect(screen.queryByText(/needs input/i)).toBeNull();
   expect(await sent()).toEqual({
     [id]: {

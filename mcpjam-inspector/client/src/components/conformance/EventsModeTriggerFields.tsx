@@ -209,16 +209,18 @@ export function EventsModeTriggerFields({
             </FieldError>
           </div>
 
-          <SchemaOrJsonArgsField
-            label="Tool arguments"
-            schema={
-              selectedTool?.inputSchema as Record<string, unknown> | undefined
-            }
-            valueJson={draft.triggerToolArgsJson}
-            onChangeJson={(triggerToolArgsJson) =>
-              onChange({ triggerToolArgsJson })
-            }
-          />
+          {draft.triggerToolName.trim() && (
+            <SchemaOrJsonArgsField
+              label="Tool arguments"
+              schema={
+                selectedTool?.inputSchema as Record<string, unknown> | undefined
+              }
+              valueJson={draft.triggerToolArgsJson}
+              onChangeJson={(triggerToolArgsJson) =>
+                onChange({ triggerToolArgsJson })
+              }
+            />
+          )}
         </div>
       )}
 

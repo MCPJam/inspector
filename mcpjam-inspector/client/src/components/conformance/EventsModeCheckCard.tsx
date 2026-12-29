@@ -85,7 +85,7 @@ export function EventsModeCheckCard({
             aria-label="Event"
             aria-invalid={Boolean(eventNeed)}
             aria-describedby={eventNeed && `${id}-event`}
-            className="h-8 w-full text-xs"
+            className={`h-8 w-full text-xs ${takesReplayLimit && !draft.eventName ? "text-muted-foreground" : ""}`}
             items={[
               ...(takesReplayLimit ? [] : [{ value: "", label: unset }]),
               ...modeEvents.map(({ name, description }) => ({

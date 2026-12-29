@@ -82,7 +82,11 @@ export function Combobox({
           aria-describedby={ariaDescribedBy}
           disabled={disabled}
           aria-expanded={open}
-          className={cn("w-[200px] justify-between bg-background", className)}
+          className={cn(
+            // In dark mode the outline button's own border hides the red one.
+            "w-[200px] justify-between bg-background dark:aria-invalid:border-destructive",
+            className,
+          )}
         >
           <span className="truncate">{getDisplayValue()}</span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
