@@ -12,6 +12,7 @@ import type {
   EventsConformanceProfileInput,
   EventsConformanceTriggerInput,
 } from "@/shared/conformance-events-input";
+import type { EventDescriptorView } from "@/shared/events-api";
 
 export type DeliveryModeKey = "webhook" | "poll" | "push";
 export type TriggerKind = "wait" | "tool" | "url";
@@ -175,6 +176,17 @@ export function parseOptionalReplayLimit(
     };
   }
   return { ok: true, value: parsed };
+}
+
+/** The events that a check can use: those sent in one of its modes. */
+export function eventsInModes(
+  events: readonly EventDescriptorView[],
+  modes: readonly DeliveryModeKey[],
+): EventDescriptorView[] {
+  return events.filter(
+    ({ delivery }) =>
+      Array.isArray(delivery) && modes.some((mode) => delivery.includes(mode)),
+  );
 }
 
 /** What a check with a replay limit still needs, as the text at each box. */

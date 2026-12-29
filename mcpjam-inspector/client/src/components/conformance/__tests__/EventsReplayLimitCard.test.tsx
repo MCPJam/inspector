@@ -7,10 +7,11 @@ import type {
 } from "@/shared/conformance-events-input";
 import { EventsConformanceSection } from "../EventsConformanceSection";
 
-const { run, hosted, listTools, savedPosts } = vi.hoisted(() => ({
+const { run, hosted, listTools, listEvents, savedPosts } = vi.hoisted(() => ({
   run: vi.fn(),
   hosted: vi.fn(),
   listTools: vi.fn(),
+  listEvents: vi.fn(),
   savedPosts: vi.fn(),
 }));
 vi.mock("@/lib/apis/mode-client", () => ({ isHostedMode: hosted }));
@@ -35,9 +36,7 @@ vi.mock("@/lib/apis/mcp-conformance-api", () => ({
 vi.mock("@/lib/apis/mcp-tools-api", () => ({ listTools }));
 vi.mock("@/lib/apis/mcp-events-api", () => ({
   loadEventsCatalog: async () => ({
-    events: [
-      { name: "order", delivery: ["poll"], inputSchema: { type: "object" } },
-    ],
+    events: listEvents(),
     support: { declared: true, handshakeObserved: true, listChanged: false },
   }),
 }));
@@ -69,7 +68,9 @@ async function open(
   fireEvent.click(screen.getByText("Events"));
   fireEvent.click(screen.getByText(title));
   await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "Event" })).toBeEnabled(),
+    expect(
+      screen.getByRole("combobox", { name: "Event" }),
+    ).not.toHaveTextContent("Loading"),
   );
   return view;
 }
@@ -92,6 +93,9 @@ async function sent() {
 beforeEach(() => {
   hosted.mockReturnValue(false);
   listTools.mockResolvedValue({ tools: [] });
+  listEvents.mockReturnValue([
+    { name: "order", delivery: ["poll"], inputSchema: { type: "object" } },
+  ]);
   savedPosts.mockReset();
   run.mockReset().mockResolvedValue({
     result: {
@@ -181,6 +185,19 @@ it.each([
   tick();
   expect(redTexts()).toHaveLength(1);
   expect(await sent()).toEqual({ [id]: target });
+});
+
+it.each([
+  ["no events", []],
+  ["an event it cannot use", [{ name: "order", delivery: [] }]],
+])("asks for nothing on a server with %s", async (_, events) => {
+  listEvents.mockReturnValue(events);
+  await open({ eventName: "order", replayLimit: 2 });
+  tick();
+  expect(redTexts()).toEqual([]);
+  expect(screen.queryByText(/needs input/i)).toBeNull();
+  // The result says why the check does not apply.
+  expect(await sent()).toEqual({});
 });
 
 it("saves the limit, and stops a run on one that is out of range", async () => {

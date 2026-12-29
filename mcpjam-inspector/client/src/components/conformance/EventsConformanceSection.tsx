@@ -55,6 +55,7 @@ import {
   buildEventsModeTargets,
   defaultModeDraft,
   savedCheckDraft,
+  eventsInModes,
   extractServerDeliveryModes,
   initialModesFromInput,
   MODE_LABELS,
@@ -300,7 +301,10 @@ function EventsSection({
         delete savedChecks[id].trigger;
       }
     }
+    const events = eventsInModes(catalogEvents, check.modes);
     if (takesReplayLimit) {
+      // With no event to choose, the result says why the check does not apply.
+      if (catalogStatus === "ready" && !events.length) continue;
       // A saved trigger that is still loading is not missing.
       const savedPost = Boolean(posts && (!posts.saved || savedFor(id)));
       const hasPost = savedPost && !draft.replacingPost;
@@ -315,11 +319,7 @@ function EventsSection({
     if (
       named &&
       catalogEvents.length &&
-      !catalogEvents.some(
-        (e) =>
-          e.name === draft.eventName &&
-          check.modes.some((offered) => e.delivery.includes(offered)),
-      )
+      !events.some((event) => event.name === draft.eventName)
     ) {
       inputError ??= `${title} needs a compatible event.`;
       continue;

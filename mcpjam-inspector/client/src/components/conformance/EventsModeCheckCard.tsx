@@ -5,10 +5,11 @@ import { Input } from "@mcpjam/design-system/input";
 import { MAX_REPLAY_LIMIT } from "@mcpjam/sdk/browser";
 import { Combobox } from "@/components/ui/combobox";
 import type { EventDescriptorView } from "@/shared/events-api";
-import type {
-  DeliveryModeKey,
-  InputNeeds,
-  ModeDraft,
+import {
+  eventsInModes,
+  type DeliveryModeKey,
+  type InputNeeds,
+  type ModeDraft,
 } from "./events-conformance-draft";
 import { modeLabels } from "./events-check-selection";
 import { EventsModeTriggerFields, type PostControls } from "./EventsModeTriggerFields";
@@ -45,12 +46,7 @@ export function EventsModeCheckCard({
   onChange,
 }: EventsModeCheckCardProps) {
   const modeEvents = useMemo(
-    () =>
-      catalogEvents.filter(
-        (event) =>
-          Array.isArray(event.delivery) &&
-          modes.some((mode) => event.delivery.includes(mode)),
-      ),
+    () => eventsInModes(catalogEvents, modes),
     [catalogEvents, modes],
   );
   const selectedDescriptor = modeEvents.find(
