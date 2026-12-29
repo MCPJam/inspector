@@ -20,6 +20,11 @@
  */
 
 import assert from "node:assert/strict";
+import {
+  cleanTelemetryEnv,
+  createRecordingClient,
+  createStatePath,
+} from "./support/telemetry-harness.js";
 import { createServer, type Server } from "node:http";
 import test, { describe } from "node:test";
 import {
@@ -2648,11 +2653,22 @@ describe("eval run --file", () => {
           VALID_SUITE_FILE.replace("id: c_refund", 'id: "not a valid id"'),
           "utf8"
         );
+        const recorder = createRecordingClient();
+        const statePath = await createStatePath();
         const run = await captureProcessOutput(() =>
           main(runFileArgv(fixture.baseUrl, "--file", file), {
-            telemetry: telemetryDisabled,
+            telemetry: {
+              statePath,
+              env: cleanTelemetryEnv(),
+              createId: () => "11111111-1111-4111-8111-111111111111",
+              createClient: recorder.createClient,
+            },
           })
         );
+        const commands = recorder.events.filter((e) => e.event === "cli_command");
+        assert.equal(commands.length, 1);
+        assert.equal(commands[0].properties.error_code, "SUITE_FILE_INVALID");
+        assert.ok(!JSON.stringify(commands).includes(file));
         assert.equal(run.result.exitCode, 2, run.stderr);
         assert.ok(
           fixture.authHeaders.length > 0,

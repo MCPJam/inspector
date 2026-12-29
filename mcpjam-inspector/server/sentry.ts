@@ -48,8 +48,7 @@ export function initServerSentry(): void {
       // exposure of a change whose whole point is to see ERRORS.
       tracesSampleRate: 0,
     }),
-    // Quota kill-knob. If a self-hosted noise pattern floods the project,
-    // this can be dialed down by env var without a deploy.
+    // Keep the existing server opt-out without discarding a fraction of errors.
     sampleRate: resolveErrorSampleRate(),
     beforeSend: undefined,
     beforeSendTransaction: undefined,
@@ -93,33 +92,8 @@ export function initServerSentry(): void {
   }
 }
 
-/**
- * Read an env var, treating an empty string as unset.
- *
- * Container platforms (Railway, Docker Compose, GitHub Actions) routinely
- * materialize a declared-but-unset variable as `""`, which `??` does not
- * catch. That distinction is load-bearing below: `Number("")` is `0`, so
- * without this an empty `SENTRY_ERROR_SAMPLE_RATE` would silently drop 100%
- * of error events.
- */
-function blankToUndefined(value: string | undefined): string | undefined {
-  // `trim()` matters as much as the empty check: `Number(" ")` is 0, so a
-  // whitespace-only value would otherwise sample 0% of errors.
-  return value === undefined || value.trim() === "" ? undefined : value;
-}
-
-function readEnv(name: string): string | undefined {
-  return blankToUndefined(process.env[name]);
-}
-
-/**
- * `SENTRY_ERROR_SAMPLE_RATE` in [0,1]. Anything unparseable or out of range
- * falls back to 1 — a typo must not silently turn reporting off.
- */
 function resolveErrorSampleRate(): number {
-  const raw = readEnv("SENTRY_ERROR_SAMPLE_RATE");
-  if (raw === undefined) return 1;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) return 1;
-  return parsed;
+  // Container platforms can supply blank values. Only explicit zero opts out.
+  const raw = process.env.SENTRY_ERROR_SAMPLE_RATE?.trim();
+  return raw && Number(raw) === 0 ? 0 : 1;
 }

@@ -84,3 +84,50 @@ test("tool failures keep approved codes, never a code with private text attached
   );
   assert.deepEqual({ ...report.saw }, { known: 10, unknown: 10 });
 });
+
+test("suite refusal codes survive only as exact matches on cloud eval run", async () => {
+  const report = await checkProperty(
+    async (draw) => {
+      const code = draw.pick([
+        "CASE_SYNC_FAILED",
+        "NO_ENABLED_CASES",
+        "TOOL_POLICY_UNSUPPORTED",
+        "REPETITIONS_CAP",
+        "SUITE_FILE_INVALID",
+        "IMPORT_REFERENCE_UNRESOLVED",
+        "IMPORT_APPROVAL_INVALID",
+        "IMPORT_APPROVAL_UNMAPPED",
+        "CASE_DISABLED",
+        "CASE_NOT_IN_FILE",
+        "ENVIRONMENT_SERVERS_NOT_OVERRIDABLE",
+      ]);
+      const isRun = draw.pick([true, false]);
+      const exact = draw.pick([true, false]);
+      const recorder = createRecordingClient();
+      const program = new Command().name("mcpjam").exitOverride();
+      initTelemetry(program, "0.0.0-test", {
+        statePath: await createStatePath(),
+        env: cleanTelemetryEnv({ CI: "true" }),
+        createId: () => "11111111-1111-4111-8111-111111111111",
+        createClient: recorder.createClient,
+      });
+      const name = isRun ? "run" : "validate";
+      program.command("cloud").command("eval").command(name).action(() => {
+        captureCommandEvent(2, "error", exact ? code : code + "_PRIVATE");
+      });
+      await program.parseAsync(["node", "mcpjam", "cloud", "eval", name]);
+      assert.equal(recorder.events.length, 1);
+      const [event] = recorder.events;
+      const preserve = exact && isRun;
+      draw.saw(preserve ? "preserved" : "redacted");
+      // Other commands and nonmatches still use the historical server bucket.
+      const fallback = code === "ENVIRONMENT_SERVERS_NOT_OVERRIDABLE"
+        ? "SERVER_ERROR"
+        : "UNKNOWN_ERROR";
+      assert.equal(event.properties.error_code, preserve ? code : fallback);
+      assert.ok(!JSON.stringify(event).includes("PRIVATE"));
+    },
+    { everyCase: true, maxCases: 48, maxMs: 5000 },
+  );
+  assert.deepEqual({ ...report.saw }, { preserved: 11, redacted: 33 });
+});

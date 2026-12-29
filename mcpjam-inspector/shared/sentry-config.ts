@@ -543,7 +543,7 @@ export function buildSentryConfig(ctx: SentryConfigContext): SentryConfig {
     ...(ctx.dist ? { dist: ctx.dist } : {}),
     enabled: ctx.enabled ?? true,
     sendDefaultPii: false,
-    tracesSampleRate: ctx.tracesSampleRate ?? 0.1,
+    tracesSampleRate: ctx.tracesSampleRate === 0 ? 0 : 1,
     tracePropagationTargets: TRACE_PROPAGATION_TARGETS,
     initialScope: { tags: { deployment: ctx.deployment } },
   };
