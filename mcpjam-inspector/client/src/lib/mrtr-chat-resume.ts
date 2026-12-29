@@ -20,6 +20,7 @@
  */
 
 import type { UIMessage } from "@ai-sdk/react";
+import type { HostedMrtrRound } from "@/stores/hosted-mrtr-store";
 import type {
   MrtrContinuationOutcome,
   MrtrElicitationResponse,
@@ -42,6 +43,7 @@ interface ToolPartLike {
   type: string;
   toolCallId?: unknown;
   toolName?: unknown;
+  input?: unknown;
   state?: unknown;
   errorText?: unknown;
   output?: unknown;
@@ -108,6 +110,37 @@ export function findUnresolvedMrtrToolCallId(
     }
   }
   return fallback;
+}
+
+/**
+ * Find the open `read_mcp_resource` call a suspended `resources/read` round
+ * belongs to when the round, from an older server, does not name the call. The
+ * round is labelled with the URI (a long one is cut and ends in `…`), never a
+ * tool name, and every read shares one tool name, so match each call's input:
+ * by URI and server, else by URI alone. The newest wins a tie.
+ */
+export function findSuspendedReadToolCallId(
+  messages: readonly UIMessage[],
+  round: Pick<HostedMrtrRound, "method" | "operationLabel" | "serverId" | "serverName" | "toolCallId">,
+): string | undefined {
+  const { method, operationLabel: label, serverId, serverName } = round;
+  if (round.toolCallId || method !== "resources/read" || !label) return undefined;
+  const isRoundUri = (uri: unknown) =>
+    uri === label || (label.endsWith("…") && String(uri).startsWith(label.slice(0, -1)));
+  // The names `resolveMcpResourceServers` can give this server.
+  const servers: unknown[] = [serverName, serverId, `${serverName} (${serverId})`];
+  const reads = messages
+    .flatMap((message): unknown[] => (message.role === "assistant" ? message.parts : []))
+    .filter(isToolPart)
+    .filter((part) => toolNameOf(part) === "read_mcp_resource")
+    .filter((part) => UNRESOLVED_TOOL_STATES.has(String(part.state)))
+    .map((part) => ({
+      ...(part.input as { server?: unknown; uri?: unknown } | undefined),
+      toolCallId: String(part.toolCallId),
+    }))
+    .filter((read) => isRoundUri(read.uri))
+    .reverse();
+  return (reads.find((read) => servers.includes(read.server)) ?? reads[0])?.toolCallId;
 }
 
 /** The `mrtrResume` descriptor a resuming chat request carries. */

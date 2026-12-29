@@ -4,12 +4,95 @@ import {
   buildMrtrChatResumeBody,
   createInlineFormOutcomes,
   createMrtrResumeOutcomes,
+  findSuspendedReadToolCallId,
   findUnresolvedMrtrToolCallId,
 } from "../mrtr-chat-resume";
 
 function assistant(parts: unknown[]): UIMessage {
   return { id: "m", role: "assistant", parts } as unknown as UIMessage;
 }
+
+describe("findSuspendedReadToolCallId", () => {
+  const read = (
+    toolCallId: string,
+    server: string,
+    uri: string,
+    state = "input-available"
+  ) => ({
+    type: "tool-read_mcp_resource",
+    toolCallId,
+    state,
+    input: { server, uri },
+  });
+  const round = {
+    method: "resources/read" as const,
+    operationLabel: "manual://setup",
+    serverId: "srv-1",
+    serverName: "Docs",
+  };
+
+  it("matches the read by its URI, not the newest open call", () => {
+    const messages = [
+      assistant([
+        read("call-setup", "Docs", "manual://setup"),
+        read("call-billing", "Docs", "manual://billing"),
+      ]),
+    ];
+    expect(findSuspendedReadToolCallId(messages, round)).toBe("call-setup");
+  });
+
+  it.each(["Docs", "srv-1", "Docs (srv-1)"])(
+    "tells two servers with the same URI apart (%s)",
+    (server) => {
+      const messages = [
+        assistant([
+          read("call-mine", server, "manual://setup"),
+          read("call-other", "Wiki", "manual://setup"),
+        ]),
+      ];
+      expect(findSuspendedReadToolCallId(messages, round)).toBe("call-mine");
+    }
+  );
+
+  it("matches a URI longer than the round's capped label", () => {
+    const uri = `manual://${"a".repeat(300)}`;
+    const messages = [
+      assistant([
+        read("call-long", "Docs", uri),
+        read("call-billing", "Docs", "manual://billing"),
+      ]),
+    ];
+    expect(
+      findSuspendedReadToolCallId(messages, {
+        ...round,
+        operationLabel: `${uri.slice(0, 256)}…`,
+      })
+    ).toBe("call-long");
+  });
+
+  it("finds nothing for an answered read, another URI or a tool call round", () => {
+    const answered = [
+      assistant([
+        read("call-1", "Docs", "manual://setup", "output-available"),
+        read("call-2", "Docs", "manual://billing"),
+      ]),
+    ];
+    expect(findSuspendedReadToolCallId(answered, round)).toBeUndefined();
+    expect(
+      findSuspendedReadToolCallId(
+        [assistant([read("call-1", "Docs", "manual://setup")])],
+        { ...round, method: "tools/call" }
+      )
+    ).toBeUndefined();
+  });
+
+  it("leaves a round that names its call to that name", () => {
+    const messages = [assistant([read("call-1", "Docs", "manual://setup")])];
+    expect(
+      findSuspendedReadToolCallId(messages, { ...round, toolCallId: "call-2" })
+    ).toBeUndefined();
+  });
+});
 
 describe("findUnresolvedMrtrToolCallId", () => {
   it("finds the open tool call a suspended round belongs to", () => {

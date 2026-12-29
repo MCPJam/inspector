@@ -362,6 +362,7 @@ import {
   buildOwnedMrtrChatResumeBody,
   createInlineFormOutcomes,
   createMrtrResumeOutcomes,
+  findSuspendedReadToolCallId,
   findUnresolvedMrtrToolCallId,
 } from "@/lib/mrtr-chat-resume";
 import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
@@ -5602,6 +5603,7 @@ export function useChatSession(
       refuseIfPolicyBlocks();
       const toolCallId =
         round.pluginModelOperation?.toolCallId ??
+        findSuspendedReadToolCallId(messagesRef.current, round) ??
         findUnresolvedMrtrToolCallId(
           messagesRef.current,
           round.operationLabel,
