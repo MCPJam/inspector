@@ -46,13 +46,20 @@ app.use("*", sentryRequestIdentityMiddleware);
 app.use("*", requestLogContextMiddleware);
 app.use("*", async (c, next) => {
   c.set("workosUserId", "user_PRIVATE");
+  if (c.req.header("outcome") === "429") return c.text("PRIVATE", 429);
   await next();
 });
-app.get(route, (c) =>
-  c.text("PRIVATE", c.req.header("fail") === "1" ? 503 : 200),
-);
+app.get(route, (c) => {
+  for (const status of [401, 403, 404] as const) {
+    if (c.req.header("outcome") === String(status))
+      return c.text("PRIVATE", status);
+  }
+  return c.text("PRIVATE", c.req.header("fail") === "1" ? 503 : 200);
+});
 app.post(route, (c) => c.text("PRIVATE"));
-app.get(route + "/:id", (c) => c.text("PRIVATE"));
+app.get(route + "/:id", (c) =>
+  c.text("PRIVATE", c.req.header("outcome") === "403" ? 403 : 200),
+);
 app.get("/api/web/guest-session", (c) => c.text("PRIVATE"));
 
 beforeEach(() => {
@@ -182,11 +189,15 @@ it("keeps the handler response and completion row if synchronous capture fails",
 
 // Client reports can flush alongside a request. Count transaction envelopes
 // independently, but check every packet for raw request data.
-function onlyTransaction() {
+function transactions() {
   expect(wire.join("")).not.toContain("PRIVATE");
-  const packets = wire.filter(
+  return wire.filter(
     (packet) => JSON.parse(packet.split("\n")[1]).type === "transaction",
   );
+}
+
+function onlyTransaction() {
+  const packets = transactions();
   expect(packets).toHaveLength(1);
   return JSON.parse(packets[0].split("\n")[2]);
 }
@@ -244,6 +255,27 @@ it("keeps one local root on real HTTP even when the incoming trace was sampled",
     );
     expect(saw).toEqual({ sampled: 6, unsampled: 6, absent: 6 });
 
+    for (const status of [401, 403, 404, 429]) {
+      wire.length = 0;
+      rows.length = 0;
+      const response = await fetch(origin + route, {
+        headers: {
+          outcome: String(status),
+          "sentry-trace": remote + "-" + "b".repeat(16) + "-1",
+        },
+      });
+      expect(response.status).toBe(status);
+      await response.text();
+      await Sentry.flush(1000);
+      const payload = onlyTransaction();
+      expect(payload.transaction).toBe(route);
+      expect(payload).not.toHaveProperty("sdkProcessingMetadata");
+      expect(payload.contexts.trace).toMatchObject({
+        trace_id: rows.at(-1)?.trace_id,
+        span_id: rows.at(-1)?.span_id,
+        data: { "http.response.status_code": status },
+      });
+    }
     // A sibling route still inherits the caller's sampling decision. The strict
     // serializer removes the concrete URL and Axiom keeps its local IDs.
     wire.length = 0;
@@ -254,6 +286,18 @@ it("keeps one local root on real HTTP even when the incoming trace was sampled",
     await sibling.text();
     await Sentry.flush(1000);
     expect(onlyTransaction().contexts.trace.trace_id).toBe(remote);
+    expect(rows.at(-1)?.trace_id).not.toBe(remote);
+    wire.length = 0;
+    const denied = await fetch(origin + route + "/PRIVATE", {
+      headers: {
+        outcome: "403",
+        "sentry-trace": remote + "-" + "b".repeat(16) + "-1",
+      },
+    });
+    expect(denied.status).toBe(403);
+    await denied.text();
+    await Sentry.flush(1000);
+    expect(transactions()).toHaveLength(0);
     expect(rows.at(-1)?.trace_id).not.toBe(remote);
   } finally {
     server.close();

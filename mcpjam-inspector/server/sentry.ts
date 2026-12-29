@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/node";
-import { ignoreProjectsRequestSpan } from "./utils/projects-transaction.js";
+import { projectsHttpIntegration } from "./utils/projects-transaction.js";
 import { buildServerSentryConfig } from "../shared/sentry-config.js";
 import {
   withSentryBoundary,
@@ -69,9 +69,7 @@ export function initServerSentry(): void {
         )
         .map((integration) =>
           hosted && integration.name === "Http"
-            ? Sentry.httpIntegration({
-                ignoreIncomingRequests: ignoreProjectsRequestSpan,
-              })
+            ? projectsHttpIntegration()
             : integration,
         ),
       // Re-added EXPLICITLY with the exit forced on.

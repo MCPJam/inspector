@@ -10,15 +10,30 @@ const PROJECTS_ROUTE = "/api/v1/projects";
 
 // A sampled parent can override tracesSampleRate: 0. Keep the HTTP integration's
 // request isolation, but let the matched handler alone supply this local root.
-export function ignoreProjectsRequestSpan(
-  url: string,
-  request: { method?: string },
-) {
+function ignoreProjectsRequestSpan(url: string, request: { method?: string }) {
   return (
     HOSTED_MODE &&
     request.method === "GET" &&
     tryDecodeURI(url.split(/[?#]/, 1)[0]) === PROJECTS_ROUTE
   );
+}
+
+// The SDK also filters 401–404 on manually captured HTTP transactions.
+// Preserve only our marked root. All other events keep the SDK's own policy.
+export function projectsHttpIntegration() {
+  const http = Sentry.httpIntegration({
+    ignoreIncomingRequests: ignoreProjectsRequestSpan,
+  });
+  const process = http.processEvent?.bind(http);
+  if (process) {
+    http.processEvent = (event, hint, client) =>
+      event.type === "transaction" &&
+      event.transaction === PROJECTS_ROUTE &&
+      event.sdkProcessingMetadata?.projectsListRoot === true
+        ? event
+        : process(event, hint, client);
+  }
+  return http;
 }
 
 // The matched handler pattern and method limit volume to the list operation.
@@ -32,7 +47,7 @@ export function captureProjectsTransaction(
   if (
     !HOSTED_MODE ||
     context.method !== "GET" ||
-    context.route !== PROJECTS_ROUTE ||
+    (context.targetRoute ?? context.route) !== PROJECTS_ROUTE ||
     isTrackingDisabled()
   )
     return;
@@ -51,6 +66,7 @@ export function captureProjectsTransaction(
         Sentry.captureEvent({
           type: "transaction",
           transaction: PROJECTS_ROUTE,
+          sdkProcessingMetadata: { projectsListRoot: true },
           start_timestamp: startedAt / 1000,
           timestamp: (startedAt + durationMs) / 1000,
           contexts: {
