@@ -311,13 +311,34 @@ export function rebuildSentryEvent<T extends object>(
   } as T;
 }
 
+const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+
+// Only literal templates from the application catalog. Never infer a template
+// from a URL or strip a query string to make an untrusted name match.
+function spanName(value: unknown, routes: readonly string[] = []) {
+  if (typeof value !== "string") return undefined;
+  if (routes.includes(value)) return value;
+  const space = value.indexOf(" ");
+  return space > 0 && HTTP_METHODS.includes(value.slice(0, space)) &&
+    routes.includes(value.slice(space + 1)) ? value : undefined;
+}
+
 export function rebuildSentrySpan<T extends object>(
   input: T,
   options: TelemetryCatalog = {}
 ): T {
   const source = telemetryRecord(input);
-  const description =
-    member(source.description, options.routes ?? []) ?? "unknown_operation";
+  const data = telemetryRecord(source.data);
+  const method = member(data["http.request.method"], HTTP_METHODS);
+  const code = bounded(data["http.response.status_code"], 599);
+  const route = member(data["http.route"], options.routes ?? []);
+  const description = spanName(source.description, options.routes) ?? route ?? "unknown_operation";
+  const status = member(source.status, [
+    "ok", "cancelled", "unknown_error", "invalid_argument", "deadline_exceeded",
+    "not_found", "already_exists", "permission_denied", "resource_exhausted",
+    "failed_precondition", "aborted", "out_of_range", "unimplemented",
+    "internal_error", "unavailable", "data_loss", "unauthenticated",
+  ]);
   const spanId = token(source.span_id, /^[0-9a-f]{16}$/);
   const traceId = token(source.trace_id, /^[0-9a-f]{32}$/);
   const parentId = token(source.parent_span_id, /^[0-9a-f]{16}$/);
@@ -331,14 +352,27 @@ export function rebuildSentrySpan<T extends object>(
         "http.client",
         "function",
         "navigation",
+        "pageload",
+        "resource.script",
+        "resource.css",
+        "resource.img",
+        "ui.long-task",
+        "ui.interaction.click",
         "ui.action",
       ]) ?? "function",
     span_id: spanId ?? "0000000000000000",
     trace_id: traceId ?? "00000000000000000000000000000000",
-    ...(parentId ? { parent_span_id: parentId } : {}),
+    ...(parentId && parentId !== "0000000000000000" && parentId !== spanId
+      ? { parent_span_id: parentId } : {}),
+    ...(status ? { status } : {}),
     start_timestamp: start,
     timestamp: Math.max(start, end),
-    data: {},
+    data: {
+      ...(method ? { "http.request.method": method } : {}),
+      ...(code !== undefined && code >= 100 && Number.isInteger(code)
+        ? { "http.response.status_code": code } : {}),
+      ...(route ? { "http.route": route } : {}),
+    },
   } as T;
 }
 
@@ -353,16 +387,24 @@ export function rebuildSentryTransaction<T extends object>(
     options
   );
   return {
-    ...envelope(source, options),
+    // Hosted request spans correlate through trace IDs, never actor identity.
+    ...envelope(source, options.inspectorServer ? { ...options, actorId: undefined } : options),
     type: "transaction",
     transaction:
-      member(source.transaction, options.routes ?? []) ?? "unknown_operation",
+      spanName(source.transaction, options.routes) ?? trace.description,
     start_timestamp: span.start_timestamp,
     timestamp: span.timestamp,
     contexts: {
-      trace: { trace_id: trace.trace_id, span_id: trace.span_id, op: trace.op },
+      trace: {
+        trace_id: trace.trace_id, span_id: trace.span_id, op: trace.op,
+        ...(trace.parent_span_id ? { parent_span_id: trace.parent_span_id } : {}),
+        ...(trace.status ? { status: trace.status } : {}),
+        data: trace.data,
+      },
     },
-    spans: (Array.isArray(source.spans) ? source.spans.slice(0, 100) : []).map(
+    // The SDK already bounds transaction children. A second silent cutoff
+    // loses late failures and can leave the retained children without parents.
+    spans: (Array.isArray(source.spans) ? source.spans : []).map(
       (value) => rebuildSentrySpan(telemetryRecord(value), options)
     ),
   } as T;
