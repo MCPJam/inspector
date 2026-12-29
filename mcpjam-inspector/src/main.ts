@@ -72,6 +72,15 @@ import {
   ELECTRON_HOSTED_AUTH_STATE_KEY,
   isElectronMcpCallbackUrl,
 } from "./oauth-callback-routing.js";
+import {
+  evaluateWindowOpen,
+  isSafeExternalUrl,
+  lockDownDefaultSession,
+  lockDownDenyAllSession,
+  OAUTH_POPUP_PARTITION,
+  OAuthPopupAuthorizationStore,
+  registerOAuthPopupAuthHandler,
+} from "./electron-security.js";
 // The one string the renderer's `<webview partition>`, this process's
 // `will-attach-webview` guard, and the server provider's ownership check all
 // have to agree on exactly. Three literals would drift; one constant cannot.
@@ -257,15 +266,6 @@ function findOAuthCallbackUrl(args: string[]): string | undefined {
   return args.find((arg) => arg.startsWith("mcpjam://oauth/callback"));
 }
 
-function isSafeExternalUrl(url: string): boolean {
-  try {
-    const urlObj = new URL(url);
-    return urlObj.protocol === "http:" || urlObj.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
 function isHostedAuthNavigation(url: string): boolean {
   try {
     const urlObj = new URL(url);
@@ -387,17 +387,23 @@ function installSafeOAuthCallbackRouting(
  * only consults `navigator.permissions` would otherwise be told yes by the
  * default handler and go on to use an API it never actually got.
  */
-function lockDownWebviewPartition(): void {
-  const guestSession = session.fromPartition(WEBMCP_BROWSER_PARTITION);
-  guestSession.setPermissionRequestHandler((_contents, _permission, callback) =>
-    callback(false),
-  );
-  guestSession.setPermissionCheckHandler(() => false);
+const oauthPopupAuthorizations = new OAuthPopupAuthorizationStore();
+
+function lockDownSessions(): void {
+  lockDownDefaultSession(session.defaultSession, {
+    getMainWindowContents: () =>
+      mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+    getRendererBaseUrl: () =>
+      serverPort > 0 || rendererDevServerUrl ? getRendererBaseUrl() : null,
+  });
+  lockDownDenyAllSession(session.fromPartition(WEBMCP_BROWSER_PARTITION));
+  lockDownDenyAllSession(session.fromPartition(OAUTH_POPUP_PARTITION));
 }
 
 function createSafeOAuthWindow(
   options: BrowserWindowConstructorOptions = {},
   source = "Electron fallback",
+  { isolateSession = false }: { isolateSession?: boolean } = {},
 ): BrowserWindow {
   const { webPreferences: _unsafeWebPreferences, ...safeOptions } = options;
   const authWindow = new BrowserWindow({
@@ -411,6 +417,9 @@ function createSafeOAuthWindow(
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      ...(isolateSession ? { partition: OAUTH_POPUP_PARTITION } : {}),
     },
   });
 
@@ -433,6 +442,7 @@ function openSafeOAuthWindow(
       parent: parent ?? undefined,
     },
     source,
+    { isolateSession: true },
   );
 
   void authWindow.loadURL(url).catch((error) => {
@@ -699,7 +709,10 @@ function createMainWindow(serverUrl: string): BrowserWindow {
 
   // Load the app
   setAgentBrowserRendererOrigin(rendererDevServerUrl ?? serverUrl);
-  window.on("closed", () => mcpCallbackDelivery.setReady(false));
+  window.on("closed", () => {
+    mcpCallbackDelivery.setReady(false);
+    oauthPopupAuthorizations.clear();
+  });
   const accessUrl = new URL(rendererDevServerUrl ?? serverUrl);
   if (localHarnessSessionToken)
     accessUrl.hash = new URLSearchParams({
@@ -1203,9 +1216,8 @@ app.whenReady().then(async () => {
       log.warn("pruneStaleCachesOnVersionChange threw; continuing:", err);
     }
 
-    // Before any guest can exist. The partition's session is created on first
-    // reference, so this both makes it and locks it down in one step.
-    lockDownWebviewPartition();
+    // Lock down default, WebMCP, and OAuth sessions before any window or guest exists.
+    lockDownSessions();
 
     // Start the embedded Hono server
     serverPort = await startHonoServer();
@@ -1348,13 +1360,32 @@ app.on("open-url", (event, url) => {
   void handleOAuthCallbackUrl(url);
 });
 
-// Security: Prevent new window creation, but allow OAuth popups
+registerOAuthPopupAuthHandler(ipcMain, oauthPopupAuthorizations, {
+  getMainWindowContents: () =>
+    mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+  getRendererBaseUrl: () =>
+    serverPort > 0 || rendererDevServerUrl ? getRendererBaseUrl() : null,
+  onRejected: () =>
+    log.warn("Refusing OAuth popup authorization from untrusted frame"),
+});
+
+// Security: Prevent new window creation, allowing only main-frame-authorized OAuth popups
 app.on("web-contents-created", (_, contents) => {
   contents.setWindowOpenHandler(({ url, frameName }) => {
     try {
-      // The OAuth debugger popup explicitly names its window with the
-      // `oauth_authorization_` prefix so it can keep window.opener semantics.
-      if (frameName.startsWith("oauth_authorization_")) {
+      const decision = evaluateWindowOpen({
+        contentsId: contents.id,
+        mainWindowContentsId:
+          mainWindow && !mainWindow.isDestroyed()
+            ? mainWindow.webContents.id
+            : null,
+        url,
+        frameName,
+        consumeOAuthGrant: (name, targetUrl) =>
+          oauthPopupAuthorizations.consume(name, targetUrl),
+      });
+
+      if (decision.kind === "allow-oauth-popup") {
         return {
           action: "allow",
           createWindow: (options) => {
@@ -1371,10 +1402,10 @@ app.on("web-contents-created", (_, contents) => {
         };
       }
 
-      if (isSafeExternalUrl(url)) {
-        void shell.openExternal(url);
+      if (decision.kind === "open-external") {
+        void shell.openExternal(decision.url);
       } else {
-        log.warn("Refusing to open non-HTTP URL from window.open");
+        log.warn(`Refusing window.open (${decision.reason})`);
       }
       return { action: "deny" };
     } catch (error) {
