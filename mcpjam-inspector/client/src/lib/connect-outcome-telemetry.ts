@@ -110,6 +110,19 @@ function resolveTelemetryError(action: Failure) {
   );
   const inspectorStatus = httpStatus(normalized?.inspectorStatus);
   const upstreamStatus = httpStatus(info?.upstreamStatus);
+  // For a combined failure the outer code, slug and messages can all
+  // describe the fallback. Even an absent primary status is meaningful.
+  if (info?.primaryAttempt === true) {
+    return {
+      slug: knownSlug(info.causeSlug) ?? "internal/unknown",
+      origin: connectionOrigin(normalized),
+      errorType,
+      step,
+      status:
+        step === "setup" || normalized?.inspectorOnly ? undefined : upstreamStatus,
+      inspectorStatus,
+    };
+  }
   const status = httpStatus(normalized?.rawCode) ?? upstreamStatus;
   let slug = knownSlug(normalized?.slug) ?? knownSlug(info?.causeSlug);
   let derivedStatus: number | undefined;

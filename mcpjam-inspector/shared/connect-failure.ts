@@ -67,6 +67,8 @@ export type ConnectFailureError = NormalizedError & {
   connectFailure?: {
     errorType: ConnectErrorType;
     origin?: ConnectFailureOrigin;
+    /** The UI can describe both transports. These diagnostics refer only to the primary. */
+    primaryAttempt?: boolean;
     step?: ConnectFailureStep;
     upstreamStatus?: number;
     causeSlug?: string;
