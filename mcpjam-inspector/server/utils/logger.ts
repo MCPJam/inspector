@@ -1,5 +1,6 @@
 import { buildLegacyLogRow, buildStrictLogRow } from "../../shared/strict-log.js";
 import * as Sentry from "@sentry/node";
+import { readRequestTrace } from "./request-trace.js";
 import { Axiom } from "@axiomhq/js";
 import { resolveEnvironment } from "./log-events.js";
 import type {
@@ -375,7 +376,8 @@ function emit(
 
   const axiom = getAxiom();
   if (axiom) {
-    axiom.ingest(dataset(), [fullPayload]);
+    const trace = readRequestTrace(base);
+    axiom.ingest(dataset(), [trace ? { ...fullPayload, ...trace } : fullPayload]);
   }
 
   if (HOSTED_MODE && eventName === "telemetry_canary" && !isTrackingDisabled()) {
