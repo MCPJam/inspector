@@ -10,8 +10,8 @@ import {
 } from "../../shared/connect-failure.js";
 import { WebRouteError } from "../routes/web/errors.js";
 import {
+  combinedAttempts,
   hasConnectionNetworkCode,
-  onlyFallbackAnswered,
   upstreamTransportStatus,
 } from "./hosted-connect-failure.js";
 
@@ -22,17 +22,16 @@ function failureOrigin(
   error: unknown,
   step: ConnectFailureStep,
 ): ConnectFailureOrigin | undefined {
-  if (
-    error instanceof WebRouteError ||
-    step === "setup" ||
-    onlyFallbackAnswered(error)
-  )
-    return undefined;
+  if (error instanceof WebRouteError || step === "setup") return undefined;
+  // The combined error stores the SSE fallback in cause, which the usual
+  // traversal visits first. Inspect only the primary attempt for attribution.
+  const attempts = combinedAttempts(error);
+  const primary = attempts ? attempts.streamable : error;
   // Auth, rate limits and gateway failures do not establish responsibility.
-  const status = upstreamTransportStatus(error);
+  const status = upstreamTransportStatus(primary);
   if (status !== undefined)
     return status === 500 || status === 503 ? "user_server" : undefined;
-  return hasConnectionNetworkCode(error) ? "network" : undefined;
+  return hasConnectionNetworkCode(primary) ? "network" : undefined;
 }
 
 /** Keep the projected error intact. Hosted projection removes the original cause. */

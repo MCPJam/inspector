@@ -163,7 +163,7 @@ export function onlyFallbackAnswered(error: unknown): boolean {
  * A combined connect failure's two attempts: the Streamable HTTP request
  * (`streamableCause`) and the SSE fallback (`cause`) beside it.
  */
-function combinedAttempts(
+export function combinedAttempts(
   error: unknown,
 ): { streamable: unknown; fallback: unknown } | undefined {
   for (const node of errorChain(error)) {

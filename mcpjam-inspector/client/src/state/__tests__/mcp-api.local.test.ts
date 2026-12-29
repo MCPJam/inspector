@@ -1,3 +1,4 @@
+import { checkProperty } from "@mcpjam/testing/property";
 import {
   afterEach,
   beforeEach,
@@ -45,11 +46,12 @@ describe("mcp-api local-mode resolver-only path", () => {
     );
   });
 
-  it.each(["user_server", "network", "mcpjam", "private.invalid"])(
-    "validates the Inspector connection diagnostic %s",
-    async (origin) => {
-      authFetchMock.mockResolvedValueOnce(
-        Response.json(
+  it("accepts only local connection diagnostics from a direct response", async () => {
+    const { saw } = await checkProperty(
+      async (draw) => {
+        const origin = draw.pick(["user_server", "network", "mcpjam", "private.invalid"]);
+        const redirected = draw.pick([false, true]);
+        const response = Response.json(
           {
             success: false,
             error: "opaque",
@@ -59,16 +61,23 @@ describe("mcp-api local-mode resolver-only path", () => {
             },
           },
           { status: 500 },
-        ),
-      );
-      const result = await testConnection({ url: "https://example.test" }, "srv", {
-        projectId: "project",
-      });
-      expect(connectionOrigin(result.normalized)).toBe(
-        origin === "network" || origin === "user_server" ? origin : "unknown",
-      );
-    },
-  );
+        );
+        Object.defineProperty(response, "redirected", { value: redirected });
+        authFetchMock.mockResolvedValueOnce(response);
+        const result = await testConnection({ url: "https://example.test" }, "srv", {
+          projectId: "project",
+        });
+        const expected =
+          !redirected && (origin === "network" || origin === "user_server")
+            ? origin
+            : "unknown";
+        draw.saw(expected);
+        expect(connectionOrigin(result.normalized)).toBe(expected);
+      },
+      { everyCase: true, maxCases: 8, maxMs: 100 },
+    );
+    expect(saw).toEqual({ network: 1, user_server: 1, unknown: 6 });
+  });
 
   it("testConnection always sends the resolver body in local mode", async () => {
     const config = {

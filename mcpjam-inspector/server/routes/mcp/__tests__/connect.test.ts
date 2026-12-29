@@ -526,6 +526,30 @@ describe("POST /api/mcp/connect", () => {
 });
 
 describe("connection diagnostic projection", () => {
+  it("attributes combined failures to the Streamable HTTP attempt regardless of the SSE fallback", async () => {
+    const { saw } = await checkProperty(
+      (draw) => {
+        const attempts = [
+          [Object.assign(new Error(), { name: "SdkHttpError", status: 401 }), undefined],
+          [Object.assign(new Error(), { name: "SdkHttpError", status: 503 }), "user_server"],
+          [Object.assign(new Error(), { code: "ENETUNREACH" }), "network"],
+          [new Error("timeout"), undefined],
+        ] as const;
+        const [streamableCause, expected] = draw.pick(attempts);
+        const [cause] = draw.pick(attempts);
+        const combined = Object.assign(new Error("combined", { cause }), {
+          streamableCause,
+        });
+        const error = draw.pick([combined, new Error("wrapped", { cause: combined })]);
+        const result = withConnectFailure(describeError(error), error, "connect");
+        draw.saw(expected ?? "unknown");
+        expect(result.connectFailure?.origin).toBe(expected);
+      },
+      { everyCase: true, maxCases: 32, maxMs: 100 },
+    );
+    expect(saw).toEqual({ user_server: 8, network: 8, unknown: 16 });
+  });
+
   it("requires structured evidence of the failing hop", async () => {
     const { saw } = await checkProperty(
       (draw) => {

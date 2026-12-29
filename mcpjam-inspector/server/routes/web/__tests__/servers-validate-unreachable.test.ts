@@ -155,21 +155,26 @@ describe("hosted /api/web/servers/validate — unreachable target", () => {
     });
   });
 
-  it.each([
-    ["ENETUNREACH", "network"],
-    ["ENOTFOUND", undefined],
-    ["ECONNREFUSED", undefined],
-  ])("preserves only definitive network evidence for %s", async (code, origin) => {
+  it("preserves only definitive network evidence through hosted projection", async () => {
     vi.stubEnv("VITE_MCPJAM_HOSTED_MODE", "true");
-    const cause = Object.assign(new Error("private.invalid"), { code });
-    getToolsForAiSdkMock.mockRejectedValueOnce(
-      new Error('Failed to connect to MCP server "srv_1": fetch failed', { cause }),
+    const { saw } = await checkProperty(
+      async (draw) => {
+        const code = draw.pick(["ENETUNREACH", "ENOTFOUND", "ECONNREFUSED"]);
+        const cause = Object.assign(new Error("private.invalid"), { code });
+        getToolsForAiSdkMock.mockRejectedValueOnce(
+          new Error('Failed to connect to MCP server "srv_1": fetch failed', { cause }),
+        );
+        const res = await postValidate();
+        const body = await res.json();
+        const expected = code === "ENETUNREACH" ? "network" : undefined;
+        draw.saw(expected ?? "unknown");
+        expect(res.status).toBe(424);
+        expect(body.normalized.connectFailure.origin).toBe(expected);
+        expect(JSON.stringify(body)).not.toContain("private.invalid");
+      },
+      { everyCase: true, maxCases: 3, maxMs: 100 },
     );
-    const res = await postValidate();
-    const body = await res.json();
-    expect(res.status).toBe(424);
-    expect(body.normalized.connectFailure.origin).toBe(origin);
-    expect(JSON.stringify(body)).not.toContain("private.invalid");
+    expect(saw).toEqual({ network: 1, unknown: 2 });
   });
 
   it("reports malformed authorization results as MCPJam before contacting the target", async () => {
