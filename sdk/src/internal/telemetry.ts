@@ -323,11 +323,24 @@ function spanName(value: unknown, routes: readonly string[] = []) {
     routes.includes(value.slice(space + 1)) ? value : undefined;
 }
 
+function spanTiming(source: Fields) {
+  const start = bounded(source.start_timestamp, 100000000000) ?? 0;
+  const end = bounded(source.timestamp, 100000000000) ?? start;
+  return { start_timestamp: start, timestamp: Math.max(start, end) };
+}
+
+const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/;
+const TRACE_ID = /^(?!0{32}$)[0-9a-f]{32}$/;
+
 export function rebuildSentrySpan<T extends object>(
   input: T,
   options: TelemetryCatalog = {}
-): T {
+): T | null {
   const source = telemetryRecord(input);
+  const spanId = token(source.span_id, SPAN_ID);
+  const traceId = token(source.trace_id, TRACE_ID);
+  if (!spanId || !traceId) return null;
+  const parentId = token(source.parent_span_id, SPAN_ID);
   const data = telemetryRecord(source.data);
   const method = member(data["http.request.method"], HTTP_METHODS);
   const code = bounded(data["http.response.status_code"], 599);
@@ -339,11 +352,6 @@ export function rebuildSentrySpan<T extends object>(
     "failed_precondition", "aborted", "out_of_range", "unimplemented",
     "internal_error", "unavailable", "data_loss", "unauthenticated",
   ]);
-  const spanId = token(source.span_id, /^[0-9a-f]{16}$/);
-  const traceId = token(source.trace_id, /^[0-9a-f]{32}$/);
-  const parentId = token(source.parent_span_id, /^[0-9a-f]{16}$/);
-  const start = bounded(source.start_timestamp, 100000000000) ?? 0;
-  const end = bounded(source.timestamp, 100000000000) ?? start;
   return {
     description,
     op:
@@ -360,13 +368,12 @@ export function rebuildSentrySpan<T extends object>(
         "ui.interaction.click",
         "ui.action",
       ]) ?? "function",
-    span_id: spanId ?? "0000000000000000",
-    trace_id: traceId ?? "00000000000000000000000000000000",
-    ...(parentId && parentId !== "0000000000000000" && parentId !== spanId
+    span_id: spanId,
+    trace_id: traceId,
+    ...(parentId && parentId !== spanId
       ? { parent_span_id: parentId } : {}),
     ...(status ? { status } : {}),
-    start_timestamp: start,
-    timestamp: Math.max(start, end),
+    ...spanTiming(source),
     data: {
       ...(method ? { "http.request.method": method } : {}),
       ...(code !== undefined && code >= 100 && Number.isInteger(code)
@@ -379,21 +386,29 @@ export function rebuildSentrySpan<T extends object>(
 export function rebuildSentryTransaction<T extends object>(
   input: T,
   options: SentryBoundaryOptions = {}
-): T {
+): T | null {
   const source = telemetryRecord(input);
-  const span = rebuildSentrySpan(source, options);
   const trace = rebuildSentrySpan(
     telemetryRecord(telemetryRecord(source.contexts).trace),
     options
   );
+  const children = Array.isArray(source.spans) ? source.spans : [];
+  if (!trace) return null;
+  const seen = new Set([trace.span_id]);
+  const spans: Fields[] = [];
+  for (const child of children) {
+    const span = rebuildSentrySpan(telemetryRecord(child), options);
+    if (!span || span.trace_id !== trace.trace_id || seen.has(span.span_id)) continue;
+    seen.add(span.span_id);
+    spans.push(span);
+  }
   return {
     // Hosted request spans correlate through trace IDs, never actor identity.
     ...envelope(source, options.inspectorServer ? { ...options, actorId: undefined } : options),
     type: "transaction",
     transaction:
       spanName(source.transaction, options.routes) ?? trace.description,
-    start_timestamp: span.start_timestamp,
-    timestamp: span.timestamp,
+    ...spanTiming(source),
     contexts: {
       trace: {
         trace_id: trace.trace_id, span_id: trace.span_id, op: trace.op,
@@ -402,11 +417,7 @@ export function rebuildSentryTransaction<T extends object>(
         data: trace.data,
       },
     },
-    // The SDK already bounds transaction children. A second silent cutoff
-    // loses late failures and can leave the retained children without parents.
-    spans: (Array.isArray(source.spans) ? source.spans : []).map(
-      (value) => rebuildSentrySpan(telemetryRecord(value), options)
-    ),
+    spans,
   } as T;
 }
 
@@ -431,16 +442,51 @@ export function restrictSentryEnvelope(
       Array.isArray(item[1])
     )
       return [];
-    if (type !== "span") hasEvent = true;
     const value =
       type === "event"
         ? rebuildSentryEvent(item[1], options)
-        : type === "transaction" ? rebuildSentryTransaction(item[1], options) : rebuildSentrySpan(item[1], options);
+        : type === "transaction"
+          ? rebuildSentryTransaction(item[1], options)
+          : rebuildSentrySpan(item[1], options);
+    if (!value) return [];
+    if (type !== "span") hasEvent = true;
     return [[{ type }, value]];
   });
   envelope[1].splice(0, envelope[1].length, ...items);
   const event = items.find((item) => ["event", "transaction"].includes(String(telemetryRecord(item[0]).type)));
   envelope[0] = sentryEnvelopeHeaders(telemetryRecord(event?.[1]).event_id);
+}
+
+function itemType(item: unknown) {
+  return Array.isArray(item) ? telemetryRecord(item[0]).type : undefined;
+}
+
+function transactionSpans(items: unknown[]) {
+  let count = 0;
+  for (const item of items) {
+    if (!Array.isArray(item) || itemType(item) !== "transaction") continue;
+    const spans = telemetryRecord(item[1]).spans;
+    count += 1 + (Array.isArray(spans) ? spans.length : 0);
+  }
+  return count;
+}
+
+export function recordSentryDrops(
+  before: unknown[],
+  after: unknown[],
+  onDrop: SentryDropCounter
+) {
+  // Sentry counts a rejected transaction and all its spans, including the root.
+  // Compare totals because a later transaction may have taken an invalid one's slot.
+  const dropped = transactionSpans(before) - transactionSpans(after);
+  if (dropped > 0) onDrop("before_send", "span", Math.min(1_000_000, dropped));
+  const kept = after.map(itemType);
+  for (const item of before) {
+    const type = itemType(item);
+    const index = kept.indexOf(type);
+    if (index >= 0) kept.splice(index, 1);
+    else if (type !== "client_report") onDrop("before_send", sentryDropCategory(type), 1);
+  }
 }
 
 /** The only serializer before a vendor transport; all other families are denied. */
@@ -452,14 +498,9 @@ export function withSentryBoundary<T extends {
     ...transport,
     send: async (value: { 0: unknown; 1: unknown[] }) => {
       if (disabled()) return {};
-      const before = value[1].map((item) => Array.isArray(item) ? telemetryRecord(item[0]).type : undefined);
+      const before = onDrop ? value[1].slice() : [];
       restrictSentryEnvelope(value, options());
-      const kept = value[1].map((item) => Array.isArray(item) ? telemetryRecord(item[0]).type : undefined);
-      for (const type of before) {
-        const index = kept.indexOf(type);
-        if (index >= 0) kept.splice(index, 1);
-        else if (type !== "client_report") onDrop?.("before_send", sentryDropCategory(type), 1);
-      }
+      if (onDrop) recordSentryDrops(before, value[1], onDrop);
       return value[1].length ? transport.send(value as never) : {};
     },
     flush: (timeout?: number) => transport.flush(timeout),
