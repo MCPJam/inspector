@@ -2600,6 +2600,30 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     });
   });
 
+  it("gives the model a swarm server's name, and still saves its id", async () => {
+    createBrowserSessionContextMock.mockReturnValue(
+      buildFakeBrowserContext({ computerUse: false }),
+    );
+    const args = baseAdapter();
+
+    await runSyntheticHostSession({
+      ...args,
+      // A swarm reports its servers' names here, not with the manager.
+      startupServerLabels: () => ["Harbor Docs"],
+      managerFactory: async () => ({
+        ...(await args.managerFactory()),
+        connectedServerNames: undefined,
+      }),
+    } as never);
+
+    expect(prepareChatV2Mock.mock.calls[0]![0]).toMatchObject({
+      serverNames: { "server-1": "Harbor Docs" },
+    });
+    expect(persistChatSessionToConvexMock.mock.calls[0]![0]).toMatchObject({
+      resumeConfig: { selectedServers: ["server-1"] },
+    });
+  });
+
   it("wires Cloud Skills on the emulated synthetic path (member, no harness)", async () => {
     const fake = buildFakeBrowserContext({ computerUse: false });
     createBrowserSessionContextMock.mockReturnValue(fake);

@@ -1274,7 +1274,7 @@ export async function runSyntheticHostSession(
       selectedServerIds.map(id => readinessNames?.[id] ?? id), () => prepareChatV2({
       mcpClientManager: built.manager,
       selectedServers: selectedServerIds,
-      ...(serverNames ? { serverNames } : {}),
+      ...(readinessNames ? { serverNames: readinessNames } : {}),
       modelDefinition,
       systemPrompt,
       temperature,
