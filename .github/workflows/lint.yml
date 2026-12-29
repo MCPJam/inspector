@@ -137,6 +137,9 @@ jobs:
         if: steps.node-modules.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
 
+      - name: Verify dogfood promotion properties
+        run: node --test .github/scripts/mcp-dogfood-evals.property.test.mjs
+
       - name: Test telemetry catalog generation
         run: node --test scripts/__tests__/telemetry-route-catalog.test.mjs scripts/__tests__/telemetry-catalogs.test.mjs
 

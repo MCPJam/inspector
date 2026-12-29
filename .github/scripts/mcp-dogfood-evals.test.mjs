@@ -5,12 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-const workflow = (name) =>
-  readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), "utf8");
-const source = workflow("mcp-dogfood-evals");
-const step = (name) =>
-  source.split(`      - name: ${name}\n`)[1].split("\n      - ")[0];
-const script = (name) => step(name).split("        run: |\n")[1];
+import {
+  gateCodes,
+  runCodes,
+  runIds,
+  runVerdict,
+  script,
+  source,
+  step,
+  workflow,
+} from "./mcp-dogfood-fixture.mjs";
+
 const launch = "Sync the suite file and run it";
 const requireKey = "Require the API key";
 const gate = "Gate the run and write JUnit";
@@ -262,36 +267,24 @@ test("missing or rejected run IDs cannot pass on a successful CLI exit", () => {
 
 test("promotion requires a measured run with an ID and explicit gate approval", () => {
   const decide = "Decide the verdict";
-  const finish = script("Fail unless the verdict is a pass");
   const failures = [];
-  for (const RUN_ID of ["run1", ""]) {
-    for (const RUN_CODE of ["0", "1", "2", "3", "4", "5", "127", ""]) {
-      for (const GATE_CODE of ["", "0", "1", "2", "3", "127"]) {
+  for (const RUN_ID of runIds) {
+    for (const RUN_CODE of runCodes) {
+      for (const GATE_CODE of gateCodes) {
         let expected = RUN_CODE ? "no-verdict" : "not-run";
         if (RUN_ID && ["0", "1"].includes(RUN_CODE)) {
           if (GATE_CODE === "0") expected = "pass";
           if (GATE_CODE === "1") expected = "fail";
         }
-        const shell = spawnSync(
-          "bash",
-          ["-ec", script(decide) + '\nVERDICT="$verdict"\n' + finish],
-          {
-            env: { RUN_ID, RUN_CODE, GATE_CODE, GITHUB_OUTPUT: "/dev/null" },
-            encoding: "utf8",
-          },
-        );
-        const verdict = shell.stdout.match(/^Verdict: (.+)$/m)?.[1];
-        if (
-          verdict !== expected ||
-          shell.status !== (expected === "pass" ? 0 : 1)
-        ) {
+        const { verdict, status } = runVerdict(RUN_ID, RUN_CODE, GATE_CODE);
+        if (verdict !== expected || status !== (expected === "pass" ? 0 : 1)) {
           failures.push({
             RUN_ID,
             RUN_CODE,
             GATE_CODE,
             expected,
             verdict,
-            status: shell.status,
+            status,
           });
         }
       }
