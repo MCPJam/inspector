@@ -336,38 +336,31 @@ describe("useChatSession hosted MRTR", () => {
     expect(useHostedMrtrStore.getState().rounds).toHaveLength(0);
   });
 
-  it.each([
-    ["the first read", "cont-setup", "call-setup"],
-    ["the second read", "cont-billing", "call-billing"],
-  ])("answers %s of two paused resource reads into its own call", async (_label, continuationId, toolCallId) => {
-    const read = (id: string, uri: string) => ({
-      type: "tool-read_mcp_resource",
-      toolCallId: id,
-      state: "input-available",
-      input: { server: "GitHub", uri },
-    });
+  it.each(["work", "personal"])("sends the %s account's answer back to that account and its own call", async (account) => {
+    const accounts = ["work", "personal"];
     mockState.messages = [
       {
         id: "assistant-1",
         role: "assistant",
-        parts: [
-          read("call-setup", "manual://setup"),
-          read("call-billing", "manual://billing"),
-        ],
+        parts: accounts.map((name) => ({
+          type: "tool-read_mcp_resource",
+          toolCallId: `call-${name}`,
+          state: "input-available",
+          input: { server: `GitHub (${name})`, uri: "manual://setup" },
+        })),
       },
     ];
     await renderChatSession();
     act(() => {
-      for (const [id, uri] of [
-        ["cont-setup", "manual://setup"],
-        ["cont-billing", "manual://billing"],
-      ]) {
+      for (const name of accounts) {
         mockState.chatOnData?.(
           mrtrPart(
             inputRequired({
-              continuationId: id,
+              continuationId: `cont-${name}`,
+              connectionId: name,
+              toolCallId: `call-${name}`,
               method: "resources/read",
-              operationLabel: uri,
+              operationLabel: "manual://setup",
             })
           )
         );
@@ -375,12 +368,16 @@ describe("useChatSession hosted MRTR", () => {
     });
 
     await act(async () => {
-      await useHostedMrtrStore.getState().submit(`${continuationId}:0`, answers);
+      await useHostedMrtrStore.getState().submit(`cont-${account}:0`, answers);
     });
 
     expect(mockState.sendMessage).toHaveBeenCalledWith(undefined, {
       body: {
-        mrtrResume: expect.objectContaining({ continuationId, toolCallId }),
+        mrtrResume: expect.objectContaining({
+          continuationId: `cont-${account}`,
+          connectionId: account,
+          toolCallId: `call-${account}`,
+        }),
       },
     });
   });

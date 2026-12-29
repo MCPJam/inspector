@@ -6,6 +6,7 @@ import {
   isMrtrContinuationDataPart,
   isMrtrContinuationEvent,
   isMrtrResumeSubmission,
+  parseMrtrChatResumeRequest,
   type MrtrInputRequiredEvent,
 } from "../mrtr-continuation";
 
@@ -154,5 +155,25 @@ describe("isMrtrResumeSubmission", () => {
         responses: {},
       }),
     ).toBe(false);
+  });
+});
+
+describe("parseMrtrChatResumeRequest", () => {
+  const request = {
+    toolCallId: "call-1",
+    serverId: "srv-1",
+    continuationId: "cont-1",
+    round: 0,
+    responses: { q1: { action: "decline" } },
+  };
+
+  it("keeps the account that asked, when the answer names one", () => {
+    const named = { ...request, connectionId: "work" };
+    expect(parseMrtrChatResumeRequest(named)).toEqual(named);
+    expect(parseMrtrChatResumeRequest(request)).toEqual(request);
+  });
+
+  it.each([null, 7, "", "a".repeat(513)])("refuses %j as an account", (connectionId) => {
+    expect(parseMrtrChatResumeRequest({ ...request, connectionId })).toBeNull();
   });
 });
