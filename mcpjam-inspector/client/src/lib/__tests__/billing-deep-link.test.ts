@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { itWithClock } from "@/test/clock";
 import {
   clearBillingSignInReturnPath,
   clearPersistedCheckoutIntent,
@@ -73,23 +74,18 @@ describe("sessionStorage persistence", () => {
     });
   });
 
-  it("drops an intent older than the TTL, and clears it", () => {
-    vi.useFakeTimers();
-    try {
-      persistCheckoutIntent({ plan: "team", interval: "annual" });
-      vi.advanceTimersByTime(29 * 60 * 1000);
-      expect(readPersistedCheckoutIntent()).toEqual({
-        plan: "team",
-        interval: "annual",
-      });
+  itWithClock("drops an intent older than the TTL, and clears it", async ({ advance }) => {
+    persistCheckoutIntent({ plan: "team", interval: "annual" });
+    await advance(29 * 60 * 1000);
+    expect(readPersistedCheckoutIntent()).toEqual({
+      plan: "team",
+      interval: "annual",
+    });
 
-      vi.advanceTimersByTime(2 * 60 * 1000);
-      expect(readPersistedCheckoutIntent()).toBeNull();
-      // Reading an expired intent removes it, so it cannot resurrect later.
-      expect(sessionStorage.getItem("mcpjam:checkout-intent")).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    await advance(2 * 60 * 1000);
+    expect(readPersistedCheckoutIntent()).toBeNull();
+    // Reading an expired intent removes it, so it cannot resurrect later.
+    expect(sessionStorage.getItem("mcpjam:checkout-intent")).toBeNull();
   });
 
   it("drops an intent stored without a timestamp", () => {
