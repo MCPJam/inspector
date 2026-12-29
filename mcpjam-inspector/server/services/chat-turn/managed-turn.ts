@@ -36,9 +36,9 @@ import { createHostedRpcLogCollector } from "../../routes/web/hosted-rpc-logs.js
 import { getSpendClientIp } from "../../utils/client-ip.js";
 import {
   authChallengeFromMcpProfile,
-  modelResourcesPolicyFromMcpProfile,
   toolCallCancellationFromMcpProfile,
 } from "../../utils/effective-auth.js";
+import { modelResourcesPolicyFromMcpProfile } from "@/shared/mcp-resource-tools";
 import { harnessSupportsSkills } from "../../utils/harness/registry.js";
 import { runtimeServersAreOverridden } from "../environments/runtime.js";
 import { logger } from "../../utils/logger.js";

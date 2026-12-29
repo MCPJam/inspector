@@ -33,7 +33,7 @@ import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
 import { mcpResourceToolsEnabledFor } from "./built-in-tools/mcp-resource-tools.js";
-import type { ModelResourcesPolicy } from "./effective-auth.js";
+import type { ModelResourcesPolicy } from "@/shared/mcp-resource-tools";
 import {
   createUiChunkProvenanceSigner,
   historyVerificationFor,

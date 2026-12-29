@@ -12,7 +12,7 @@ import {
   createMcpResourceTools,
   resolveMcpResourceServers,
 } from "./built-in-tools/mcp-resource-tools.js";
-import type { ModelResourcesPolicy } from "./effective-auth.js";
+import type { ModelResourcesPolicy } from "@/shared/mcp-resource-tools";
 /**
  * Shared chat-v2 tool preparation and message scrubbing.
  *

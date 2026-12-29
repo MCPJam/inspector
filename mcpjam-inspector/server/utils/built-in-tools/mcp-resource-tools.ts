@@ -10,13 +10,11 @@ import { needsApprovalFor } from "@/shared/tool-approval";
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import {
   isUiResourceUri,
+  modelResourcesPolicyFromMcpProfile,
   truncateMiddleForModel,
+  type ModelResourcesPolicy,
 } from "@/shared/mcp-resource-tools";
 import type { ChatOrigin } from "../chat-origin.js";
-import {
-  modelResourcesPolicyFromMcpProfile,
-  type ModelResourcesPolicy,
-} from "../effective-auth.js";
 import { isScopeStepUpSuspendSignal } from "../scope-step-up-continuation.js";
 import { toToolError } from "./mcpjam.js";
 
