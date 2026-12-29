@@ -108,10 +108,8 @@ function run({
     );
     assert.equal(summary.status, 0, summary.stderr);
     const verdict = readFileSync(output, "utf8").match(/^verdict=(.+)$/m)[1];
-    assert.equal(
-      verdict,
-      code === 1 ? "fail" : code === 0 ? "pass" : "no-verdict",
-    );
+    // This helper exercises launch and summary without a gate result.
+    assert.equal(verdict, "no-verdict");
     return {
       outputs,
       logs: shell.stdout + shell.stderr,
@@ -243,4 +241,93 @@ test("the gate writes only the exit status to logs and retains its report option
   assert.equal(shell.status, 0);
   assert.equal(shell.stdout.trim(), "Gate exited 3");
   assert.equal(shell.stderr, "");
+});
+
+test("missing or rejected run IDs cannot pass on a successful CLI exit", () => {
+  for (const runId of [
+    undefined,
+    42,
+    "invalid id",
+    "x".repeat(129),
+    "run1\n",
+  ]) {
+    const { outputs, summary } = run({
+      code: 0,
+      result: { launch: { targets: [{ runId }] } },
+    });
+    assert.match(outputs, /^run_id=$/m);
+    assert.match(summary, /no-verdict/);
+  }
+});
+
+test("promotion requires a measured run with an ID and explicit gate approval", () => {
+  const decide = "Decide the verdict";
+  const finish = script("Fail unless the verdict is a pass");
+  const failures = [];
+  for (const RUN_ID of ["run1", ""]) {
+    for (const RUN_CODE of ["0", "1", "2", "3", "4", "5", "127", ""]) {
+      for (const GATE_CODE of ["", "0", "1", "2", "3", "127"]) {
+        let expected = RUN_CODE ? "no-verdict" : "not-run";
+        if (RUN_ID && ["0", "1"].includes(RUN_CODE)) {
+          if (GATE_CODE === "0") expected = "pass";
+          if (GATE_CODE === "1") expected = "fail";
+        }
+        const shell = spawnSync(
+          "bash",
+          ["-ec", script(decide) + '\nVERDICT="$verdict"\n' + finish],
+          {
+            env: { RUN_ID, RUN_CODE, GATE_CODE, GITHUB_OUTPUT: "/dev/null" },
+            encoding: "utf8",
+          },
+        );
+        const verdict = shell.stdout.match(/^Verdict: (.+)$/m)?.[1];
+        if (
+          verdict !== expected ||
+          shell.status !== (expected === "pass" ? 0 : 1)
+        ) {
+          failures.push({
+            RUN_ID,
+            RUN_CODE,
+            GATE_CODE,
+            expected,
+            verdict,
+            status: shell.status,
+          });
+        }
+      }
+    }
+  }
+  assert.deepEqual(failures, []);
+  assert.match(step(decide), /RUN_ID: \$\{\{ steps\.run\.outputs\.run_id \}\}/);
+});
+
+test("recovery text can precede the credit stop, but budget and wallet stops stay distinct", () => {
+  const credit = "Out of MCPJam credits.";
+  for (const [cause, id] of [
+    [credit, "run1"],
+    [credit, "other"],
+    ["This organization's spend budget is reached.", "run1"],
+    ["This organization's MCPJam wallet is locked.", "run1"],
+  ]) {
+    const notes = `Check with the owner. ${cause} Completed results are saved; remaining iterations were skipped.`;
+    const { outputs, summary } = run({
+      code: 5,
+      result: {
+        launch: { targets: [{ runId: "run1" }] },
+        runs: [{ id, result: "inconclusive", notes }],
+      },
+    });
+    assert.equal(
+      /^reason=credits$/m.test(outputs),
+      cause === credit && id === "run1",
+    );
+    assert.doesNotMatch(summary, /Check with the owner/);
+  }
+});
+
+test("an npx exit without a valid run ID has no measured result", () => {
+  for (const code of [0, 1]) {
+    const { summary } = run({ code, stderr: "npx setup" });
+    assert.doesNotMatch(summary, /measured eval failure|Run: passed/);
+  }
 });

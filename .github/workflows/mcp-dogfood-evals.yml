@@ -163,14 +163,18 @@ jobs:
 
           # `launch.targets[].runId` is present even when a wait times out and
           # `runs` comes back empty, so it is the reliable handle.
-          run_id="$(jq -r '.launch.targets[0].runId // empty' "$RUNNER_TEMP/eval-result.json" 2>/dev/null)"
-          # Only a single identifier may reach the gate or the job summary.
-          if [[ ! "$run_id" =~ ^[a-zA-Z0-9_-]{1,128}$ ]]; then run_id=""; fi
+          # Validate before shell substitution can strip trailing newlines.
+          run_id="$(jq -sr '
+            select(length == 1) | .[0].launch.targets[0].runId |
+            strings | select(test("^[a-zA-Z0-9_-]{1,128}\\z"))
+          ' "$RUNNER_TEMP/eval-result.json" 2>/dev/null)"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           # The pinned CLI puts project names in its stderr envelope. Keep
           # the names out of logs and publish only fixed diagnostic labels.
           reason=""
-          if [ "$code" -gt 1 ]; then
+          if [ -z "$run_id" ] && [ "$code" -le 1 ]; then
+            reason=missing-id
+          elif [ "$code" -gt 1 ]; then
             reason="$(jq -Rr --arg project "$MCPJAM_PROJECT" '
               fromjson? | .error? | select(type == "object") |
               if .code == "NOT_FOUND" and
@@ -186,7 +190,7 @@ jobs:
             if [ "$code" = 5 ] && [ -n "$run_id" ] &&
               jq -e --arg id "$run_id" 'any(.runs[]?;
                 .id == $id and .result == "inconclusive" and
-                (.notes // "" | startswith("Out of MCPJam credits. Completed results are saved; remaining iterations were skipped.")))' \
+                (.notes // "" | endswith("Out of MCPJam credits. Completed results are saved; remaining iterations were skipped.")))' \
                 "$RUNNER_TEMP/eval-result.json" > /dev/null 2>&1; then
               reason=credits
             fi
@@ -235,23 +239,20 @@ jobs:
         id: verdict
         if: ${{ always() }}
         env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
           RUN_CODE: ${{ steps.run.outputs.code }}
           GATE_CODE: ${{ steps.gate.outputs.code }}
         run: |
-          case "$RUN_CODE" in
-            0) verdict=pass ;;
-            1) verdict=fail ;;
-            "") verdict=not-run ;;
-            *) verdict=no-verdict ;;
-          esac
-          # A measured failure the gate's policy forgives is still a pass; the
-          # gate is where the threshold and any waiver live.
-          if [ "$verdict" = "fail" ] && [ "$GATE_CODE" = "0" ]; then
-            verdict=pass
-          fi
-          # A gate that itself failed its policy overrides a green run.
-          if [ "$verdict" = "pass" ] && [ "$GATE_CODE" = "1" ]; then
-            verdict=fail
+          # Only the gate can approve a measured run, including a waiver.
+          # Missing evidence or an incomplete gate must block promotion.
+          verdict=no-verdict
+          if [ -z "$RUN_CODE" ]; then
+            verdict=not-run
+          elif [ -n "$RUN_ID" ]; then
+            case "$RUN_CODE:$GATE_CODE" in
+              0:0|1:0) verdict=pass ;;
+              0:1|1:1) verdict=fail ;;
+            esac
           fi
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
           echo "Verdict: $verdict"
@@ -281,10 +282,11 @@ jobs:
             if [ -n "$RUN_ID" ]; then
               echo "Run \`$RUN_ID\`, in the **$MCPJAM_PROJECT** project — open it from Evaluate → Runs."
             else
-              echo "No run was started."
+              echo "No valid run ID was returned."
             fi
             echo
             case "${REASON:-$RUN_CODE}" in
+              missing-id) echo "- Run: unable to verify the result. Check CLI setup and the eval report before retrying." ;;
               project) echo "- Run: the dogfood project is unavailable. Check the organization and project access for MCPJAM_DOGFOOD_API_KEY." ;;
               credits) echo "- Run: insufficient platform credits. Check the dogfood organization’s credit balance before retrying." ;;
               0) echo "- Run: passed." ;;
