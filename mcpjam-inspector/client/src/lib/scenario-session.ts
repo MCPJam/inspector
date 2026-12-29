@@ -680,10 +680,11 @@ export function clearScenarioSignInReturnPath(): void {
 }
 
 export function buildScenarioLink(token: string, scenarioName: string): string {
-  // Testers can't use the terminal access link required by a local Inspector.
+  // Local Inspector requires a terminal link. Send testers to its hosted backend.
   const origin = HOSTED_MODE
     ? getShareableAppOrigin()
-    : MCPJAM_HOSTED_APP_ORIGIN;
+    : import.meta.env.VITE_MCPJAM_HOSTED_ORIGIN?.replace(/\/+$/, "") ||
+      MCPJAM_HOSTED_APP_ORIGIN;
   return `${origin}/${TESTER_LINK_PATH_SEGMENT}/${slugify(
     scenarioName,
   )}/${encodeURIComponent(token)}`;

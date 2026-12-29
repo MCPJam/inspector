@@ -398,11 +398,25 @@ describe("scenario-session", () => {
     );
   });
 
-  it("builds hosted tester links from npx", () => {
+  it("builds hosted tester links from npx", ({ onTestFinished }) => {
     setHostedModeForTest(false);
+    vi.stubEnv("VITE_MCPJAM_HOSTED_ORIGIN", undefined);
+    onTestFinished(() => vi.unstubAllEnvs());
 
     expect(buildScenarioLink("token 123", "Demo Scenario")).toBe(
       "https://app.mcpjam.com/user-testing/demo-scenario/token%20123",
+    );
+  });
+
+  it("uses the configured hosted origin for local staging studies", ({
+    onTestFinished,
+  }) => {
+    setHostedModeForTest(false);
+    vi.stubEnv("VITE_MCPJAM_HOSTED_ORIGIN", "https://staging.mcpjam.com/");
+    onTestFinished(() => vi.unstubAllEnvs());
+
+    expect(buildScenarioLink("token", "Demo")).toBe(
+      "https://staging.mcpjam.com/user-testing/demo/token",
     );
   });
 
