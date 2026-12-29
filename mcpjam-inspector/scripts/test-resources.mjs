@@ -36,8 +36,16 @@ export function watchListeners(target) {
           });
           entry.detach = () => remove.call(target, type, forget, { capture });
         }
+        let result;
+        try {
+          result = previous.apply(this, arguments);
+        } catch (error) {
+          entry.detach?.();
+          throw error;
+        }
         entries.set(callback, entry);
         active.set(key, entries);
+        return result;
       }
       return previous.apply(this, arguments);
     };

@@ -41,14 +41,17 @@ test("listener diagnostics agree with event delivery and restore the target", as
 });
 
 test("duplicate registrations keep the first options until removal or dispatch", async () => {
-  await checkProperty(
+  const report = await checkProperty(
     (draw) => {
       const target = new EventTarget();
       const stop = watchListeners(target);
       let calls = 0;
       const listener = () => calls++;
-      for (let i = 0; i < 3; i++) {
-        const action = draw.pick(["once", "persist", "remove", "dispatch"]);
+      const actions = Array.from({ length: 3 }, () =>
+        draw.pick(["once", "persist", "remove", "dispatch"]),
+      );
+      draw.saw(actions.join("/"));
+      for (const action of actions) {
         if (action === "dispatch") target.dispatchEvent(new Event("change"));
         else if (action === "remove")
           target.removeEventListener("change", listener);
@@ -65,4 +68,18 @@ test("duplicate registrations keep the first options until removal or dispatch",
     },
     { everyCase: true, maxCases: 64 },
   );
+  assert.equal(report.saw["once/persist/dispatch"], 1);
+  assert.equal(report.saw["persist/once/dispatch"], 1);
+  assert.equal(report.saw["once/remove/persist"], 1);
+  assert.equal(report.saw["once/dispatch/persist"], 1);
+});
+
+test("rejected registrations do not leave a diagnostic listener", () => {
+  const target = new EventTarget();
+  const stop = watchListeners(target);
+  assert.throws(
+    () => target.addEventListener("change", () => {}, { signal: {} }),
+    TypeError,
+  );
+  assert.equal(stop(), 0);
 });
