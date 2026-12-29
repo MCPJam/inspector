@@ -61,6 +61,7 @@ it("keeps the validation phase and error class without guessing an upstream caus
         transport: "http",
         duration_ms: 0,
         failure_step: step,
+        failure_origin: "unknown",
         error_type: typed ? "type_error" : "error",
         error_slug: "internal/unknown",
       });
