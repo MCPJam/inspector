@@ -8,6 +8,7 @@ import type {
   ModelVisibleMcpToolResults,
 } from "@/lib/client-config-v2";
 import { DEFAULT_HOST_STYLE, type ChatUiOverride } from "@/lib/client-styles";
+import { HOSTED_MODE } from "@/lib/config";
 import { MCPJAM_HOSTED_APP_ORIGIN } from "@/lib/oauth/constants";
 import {
   extractTesterLinkToken,
@@ -679,7 +680,10 @@ export function clearScenarioSignInReturnPath(): void {
 }
 
 export function buildScenarioLink(token: string, scenarioName: string): string {
-  const origin = getShareableAppOrigin();
+  // Testers can't use the terminal access link required by a local Inspector.
+  const origin = HOSTED_MODE
+    ? getShareableAppOrigin()
+    : MCPJAM_HOSTED_APP_ORIGIN;
   return `${origin}/${TESTER_LINK_PATH_SEGMENT}/${slugify(
     scenarioName,
   )}/${encodeURIComponent(token)}`;
