@@ -30,7 +30,7 @@
  * request), so there is no end-of-turn dispose/cancel here.
  */
 import type { UIMessageChunk } from "ai";
-import type { MCPClientManager, MrtrInputCollector } from "@mcpjam/sdk";
+import type { MrtrInputCollector } from "@mcpjam/sdk";
 import {
   HOSTED_MRTR_DATA_PART_TYPE,
   type MrtrContinuationEvent,
@@ -39,12 +39,11 @@ import {
   createHostedMrtrCollector,
   computeMrtrBindingFingerprintFromManager,
   resolveMrtrNegotiatedEra,
+  type MrtrFingerprintManager,
 } from "./mrtr-hosted-collector.js";
 import { MRTR_CONTINUATION_TTL_MS } from "../config.js";
 import { logger } from "./logger.js";
-import { getManagerConnections } from "./mcp-connections.js";
 import type { BearerSource } from "./run-bearer.js";
-import { runningToolCallId } from "./running-tool-call.js";
 
 type ChunkWriter = { write: (chunk: UIMessageChunk) => void };
 
@@ -65,7 +64,7 @@ export interface HostedMrtrBridgeOptions {
 
 export class HostedMrtrBridge {
   private writer: ChunkWriter | null = null;
-  private manager: MCPClientManager | null = null;
+  private manager: MrtrFingerprintManager | null = null;
 
   constructor(private readonly options: HostedMrtrBridgeOptions) {}
 
@@ -77,19 +76,17 @@ export class HostedMrtrBridge {
    * Inject the live manager once `createAuthorizedManager` has returned. The
    * collector's fingerprint/era thunks read it at suspend time (post-connect).
    */
-  setManager(manager: MCPClientManager): void {
+  setManager(manager: MrtrFingerprintManager): void {
     this.manager = manager;
   }
 
   /**
    * The `mrtrInputCollectorForServer` factory passed to
    * `createAuthorizedManager`. Runs synchronously before connect; returns a
-   * collector whose fingerprint/era are resolved lazily. Each account of a
-   * server has its own connection, and its questions are bound to that one.
+   * collector whose fingerprint/era are resolved lazily.
    */
   readonly mrtrInputCollectorForServer = (
     serverId: string,
-    connectionKey: string,
   ): MrtrInputCollector | undefined => {
     return createHostedMrtrCollector({
       bearer: this.options.bearer,
@@ -101,23 +98,14 @@ export class HostedMrtrBridge {
       ...(this.options.chatSessionId
         ? { chatSessionId: this.options.chatSessionId }
         : {}),
-      negotiatedEra: () => this.resolveNegotiatedEra(connectionKey),
-      bindingFingerprint: () => this.resolveBindingFingerprint(connectionKey),
-      emit: (event) => {
-        const connection = getManagerConnections(this.requireManager())?.[
-          serverId
-        ]?.find(({ key }) => key === connectionKey);
-        this.emit({
-          ...event,
-          connectionId: connection?.connectionId,
-          toolCallId: runningToolCallId(),
-        });
-      },
+      negotiatedEra: () => this.resolveNegotiatedEra(serverId),
+      bindingFingerprint: () => this.resolveBindingFingerprint(serverId),
+      emit: (event) => this.emit(event),
       ttlMs: this.options.ttlMs ?? MRTR_CONTINUATION_TTL_MS,
     });
   };
 
-  private requireManager(): MCPClientManager {
+  private requireManager(): MrtrFingerprintManager {
     if (!this.manager) {
       // Reached only if a collector fires before setManager — a wiring bug.
       throw new Error(
@@ -127,15 +115,15 @@ export class HostedMrtrBridge {
     return this.manager;
   }
 
-  private resolveNegotiatedEra(connectionKey: string): string {
-    return resolveMrtrNegotiatedEra(this.requireManager(), connectionKey);
+  private resolveNegotiatedEra(serverId: string): string {
+    return resolveMrtrNegotiatedEra(this.requireManager(), serverId);
   }
 
-  private resolveBindingFingerprint(connectionKey: string): string {
+  private resolveBindingFingerprint(serverId: string): string {
     const manager = this.requireManager();
     return computeMrtrBindingFingerprintFromManager(manager, {
-      serverId: connectionKey,
-      negotiatedEra: resolveMrtrNegotiatedEra(manager, connectionKey),
+      serverId,
+      negotiatedEra: resolveMrtrNegotiatedEra(manager, serverId),
       authPrincipal: this.options.authPrincipal,
     });
   }

@@ -567,7 +567,7 @@ export async function prepareManagedConnections(args: {
       pluginFormPlan?.inlineServerIds?.includes(serverId)
         ? modelFormDispatch?.inlineCollectorForServer(serverId)
         : undefined,
-    hosted: mrtrBridge?.mrtrInputCollectorForServer,
+    hosted: (serverId) => mrtrBridge?.mrtrInputCollectorForServer(serverId),
     harness: (serverId) => harnessInput?.collectMrtrForServer(serverId),
     harnessUrlCapable: harnessInputModes.includes("url"),
     localForm: localMrtrCollector,
@@ -699,7 +699,6 @@ export async function prepareManagedConnections(args: {
                 manager,
                 bearer: later,
                 serverId: mrtrResumeRequest.serverId,
-                connectionId: mrtrResumeRequest.connectionId,
                 ...(resumeServerName ? { serverName: resumeServerName } : {}),
                 toolCallId: mrtrResumeRequest.toolCallId,
                 submission: {

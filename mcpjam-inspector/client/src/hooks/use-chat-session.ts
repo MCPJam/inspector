@@ -2832,8 +2832,6 @@ export function useChatSession(
         round: event.round,
         serverId: event.serverId,
         ...(event.serverName ? { serverName: event.serverName } : {}),
-        connectionId: event.connectionId,
-        toolCallId: event.toolCallId,
         method: event.method,
         ...(event.operationLabel
           ? { operationLabel: event.operationLabel }
@@ -5604,11 +5602,7 @@ export function useChatSession(
       const toolCallId =
         round.pluginModelOperation?.toolCallId ??
         findSuspendedReadToolCallId(messagesRef.current, round) ??
-        findUnresolvedMrtrToolCallId(
-          messagesRef.current,
-          round.operationLabel,
-          round.toolCallId,
-        );
+        findUnresolvedMrtrToolCallId(messagesRef.current, round.operationLabel);
       if (!toolCallId) {
         // Nothing to splice the driven result into (history was reset/forked
         // under the dialog). Withdraw rather than send a resume the server
@@ -5653,7 +5647,6 @@ export function useChatSession(
         body: buildMrtrChatResumeBody({
           toolCallId,
           serverId: round.serverId,
-          connectionId: round.connectionId,
           continuationId: round.continuationId,
           round: round.round,
           responses,

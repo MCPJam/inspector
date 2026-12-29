@@ -85,13 +85,6 @@ describe("findSuspendedReadToolCallId", () => {
       )
     ).toBeUndefined();
   });
-
-  it("leaves a round that names its call to that name", () => {
-    const messages = [assistant([read("call-1", "Docs", "manual://setup")])];
-    expect(
-      findSuspendedReadToolCallId(messages, { ...round, toolCallId: "call-2" })
-    ).toBeUndefined();
-  });
 });
 
 describe("findUnresolvedMrtrToolCallId", () => {
@@ -108,18 +101,6 @@ describe("findUnresolvedMrtrToolCallId", () => {
     expect(findUnresolvedMrtrToolCallId(messages, "create_issue")).toBe(
       "call-1"
     );
-  });
-
-  it("fills only the call the round names, while that call is open", () => {
-    const read = (toolCallId: string, state = "input-available") => ({
-      type: "tool-read_mcp_resource",
-      toolCallId,
-      state,
-    });
-    const find = (...parts: unknown[]) =>
-      findUnresolvedMrtrToolCallId([assistant(parts)], "docs://page", "call-a");
-    expect(find(read("call-a"), read("call-b"))).toBe("call-a");
-    expect(find(read("call-a", "output-available"), read("call-b"))).toBeUndefined();
   });
 
   it("skips calls that already have output", () => {

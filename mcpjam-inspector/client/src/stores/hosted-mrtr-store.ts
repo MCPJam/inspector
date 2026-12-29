@@ -48,9 +48,6 @@ export interface HostedMrtrRound {
   /** Trusted anchor; `serverName` is a display label only. */
   serverId: string;
   serverName?: string;
-  /** The account that asked and the chat call that paused, for a chat round. */
-  connectionId?: string;
-  toolCallId?: string;
   method: MrtrOperationMethod;
   operationLabel?: string;
   requests: MrtrInputRequestDisplay[];

@@ -71,7 +71,6 @@ import {
   type ResumeMrtrOutcome,
 } from "./mrtr-hosted-collector.js";
 import { logger } from "./logger.js";
-import { getManagerConnections } from "./mcp-connections.js";
 import type { BearerSource } from "./run-bearer.js";
 
 /**
@@ -259,8 +258,6 @@ export interface ResolveMrtrChatResumeDeps {
   manager: MCPClientManager;
   bearer: BearerSource;
   serverId: string;
-  /** The account that asked, as its question named it. */
-  connectionId?: string;
   serverName?: string;
   toolCallId: string;
   submission: MrtrResumeSubmission;
@@ -289,7 +286,6 @@ export async function buildMrtrToolResultMessage(
   result: CallToolResult,
   modelVisibleMcpToolResults: ModelVisibleMcpToolResults | undefined,
   manager: MCPClientManager,
-  connectionKey = serverId,
 ): Promise<ModelMessage> {
   // Resource-link hydration parity with `executeToolCallsFromMessages`: the
   // non-MRTR tool path reads embedded resource links so the model sees image /
@@ -297,7 +293,7 @@ export async function buildMrtrToolResultMessage(
   // resumed call preserves that behavior instead of emitting bare links.
   const readResource: McpLinkedResourceReader = ({ uri, options: readOptions }) =>
     manager.readResource(
-      connectionKey,
+      serverId,
       { uri },
       readOptions?.abortSignal ? { signal: readOptions.abortSignal } : undefined,
     );
@@ -405,37 +401,13 @@ export async function resolveMrtrChatResume(
   deps: ResolveMrtrChatResumeDeps,
 ): Promise<MrtrChatResumeResolution> {
   const resume = deps.resume ?? resumeMrtrContinuationLeg;
-  const { serverId, connectionId, toolCallId } = deps;
-
-  // Only the account that asked may get the answer. MCP 2026-07-28
-  // (basic/patterns/mrtr, client requirement 4): `inputRequests` and
-  // `requestState` "MUST NOT be used for any other request". An answer that
-  // names no account runs on the server's own connection, whose binding the
-  // store then checks.
-  const connectionKey =
-    connectionId === undefined
-      ? serverId
-      : getManagerConnections(deps.manager)?.[serverId]?.find(
-          (connection) => connection.connectionId === connectionId,
-        )?.key;
-  if (connectionKey === undefined) {
-    const reason = "The account that asked is no longer connected.";
-    return {
-      kind: "recover",
-      reason,
-      toolResultMessage: buildErrorToolResultMessage(
-        toolCallId,
-        deps.call?.toolName ?? "tool",
-        `The tool call could not be completed: ${reason}`,
-      ),
-    };
-  }
+  const { serverId, toolCallId } = deps;
 
   // Warm the connection: the client (and its negotiated identity, needed for
   // the binding fingerprint) must exist before the leg runs. `listTools` is not
   // an MRTR verb, so it can never itself return input_required.
-  await deps.manager.listTools(connectionKey);
-  const client = deps.manager.getManagedClient(connectionKey);
+  await deps.manager.listTools(serverId);
+  const client = deps.manager.getManagedClient(serverId);
   if (!client) {
     return {
       kind: "halted",
@@ -444,14 +416,10 @@ export async function resolveMrtrChatResume(
     };
   }
 
-  const negotiatedEra = resolveMrtrNegotiatedEra(deps.manager, connectionKey);
+  const negotiatedEra = resolveMrtrNegotiatedEra(deps.manager, serverId);
   const bindingFingerprint = computeMrtrBindingFingerprintFromManager(
     deps.manager,
-    {
-      serverId: connectionKey,
-      negotiatedEra,
-      authPrincipal: deps.authPrincipal,
-    },
+    { serverId, negotiatedEra, authPrincipal: deps.authPrincipal },
   );
 
   // Capture the tool name + the completed result across the leg so
@@ -496,11 +464,7 @@ export async function resolveMrtrChatResume(
         ?.arguments;
       const paramHeaders =
         state.method === "tools/call" && toolName !== undefined
-          ? await deps.manager.mrtrToolParamHeaders(
-              connectionKey,
-              toolName,
-              args,
-            )
+          ? await deps.manager.mrtrToolParamHeaders(serverId, toolName, args)
           : {};
       const resumeWith = (headers: Record<string, string>) =>
         resumeInputRequiredOperation(
@@ -522,7 +486,7 @@ export async function resolveMrtrChatResume(
         const retryHeaders =
           state.method === "tools/call" && toolName !== undefined
             ? await deps.manager.mrtrToolParamHeadersAfterMismatch(
-                connectionKey,
+                serverId,
                 toolName,
                 args,
                 { error, headers: paramHeaders },
@@ -538,11 +502,7 @@ export async function resolveMrtrChatResume(
   const emitContinuation = (event: MrtrContinuationEvent) => {
     deps.emit({
       type: HOSTED_MRTR_DATA_PART_TYPE,
-      // A further question comes from the same account and call.
-      data:
-        event.kind === "input_required"
-          ? { ...event, connectionId, toolCallId }
-          : event,
+      data: event,
       transient: true,
     } as unknown as UIMessageChunk);
   };
@@ -593,7 +553,7 @@ export async function resolveMrtrChatResume(
       // indeterminate wire.
       try {
         await deps.manager.assertMrtrToolOutputSchema(
-          connectionKey,
+          serverId,
           resolvedName,
           result,
         );
@@ -620,7 +580,6 @@ export async function resolveMrtrChatResume(
           result,
           deps.modelVisibleMcpToolResults,
           deps.manager,
-          connectionKey,
         ),
       };
     }

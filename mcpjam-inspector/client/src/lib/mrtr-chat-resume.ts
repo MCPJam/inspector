@@ -9,14 +9,15 @@
  * drives the retry leg, splices the real tool result into that tool-call slot,
  * and resumes the agent loop.
  *
- * The descriptor names WHICH tool-call slot the driven result fills and which
- * account asked, both as the data part named them. The browser checks that the
- * call is still open in its own message history — which is exactly the history
- * it will resend — using the same "unresolved tool-call" rule the server
- * re-validates with (`hasUnresolvedToolCall`). A wrong id cannot escalate: the
- * continuation binding is enforced server-side, so it only mis-slots the
- * caller's own history, and the server rejects an id that is absent or already
- * answered.
+ * The descriptor names WHICH tool-call slot the driven result fills, but the
+ * data part deliberately does NOT carry a `toolCallId`: the suspend happens
+ * deep inside `tool.execute`, and the part is a safe display of the round, not
+ * a transcript pointer. The browser therefore resolves the slot from its own
+ * message history — which is exactly the history it will resend — using the
+ * same "unresolved tool-call" rule the server re-validates with
+ * (`hasUnresolvedToolCall`). A wrong id cannot escalate: the continuation
+ * binding is enforced server-side, so it only mis-slots the caller's own
+ * history, and the server rejects an id that is absent or already answered.
  */
 
 import type { UIMessage } from "@ai-sdk/react";
@@ -67,10 +68,9 @@ function toolNameOf(part: ToolPartLike): string | undefined {
 }
 
 /**
- * Find the tool-call slot a suspended MRTR round belongs to: the call the
- * round names. A round from an older server names none, and gets the most
- * recent unresolved tool call in the transcript, preferring one whose tool
- * name matches the round's `operationLabel`.
+ * Find the tool-call slot a suspended MRTR round belongs to: the most recent
+ * unresolved tool call in the transcript, preferring one whose tool name
+ * matches the round's `operationLabel`.
  *
  * Returns `undefined` when nothing matches — the caller must then fail fast
  * (withdraw the continuation) rather than send a resume the server would
@@ -79,7 +79,6 @@ function toolNameOf(part: ToolPartLike): string | undefined {
 export function findUnresolvedMrtrToolCallId(
   messages: readonly UIMessage[],
   operationLabel?: string,
-  toolCallId?: string,
 ): string | undefined {
   let fallback: string | undefined;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -96,10 +95,6 @@ export function findUnresolvedMrtrToolCallId(
       ) {
         continue;
       }
-      if (toolCallId) {
-        if (part.toolCallId === toolCallId) return toolCallId;
-        continue;
-      }
       if (operationLabel && toolNameOf(part) === operationLabel) {
         return part.toolCallId;
       }
@@ -114,17 +109,16 @@ export function findUnresolvedMrtrToolCallId(
 
 /**
  * Find the open `read_mcp_resource` call a suspended `resources/read` round
- * belongs to when the round, from an older server, does not name the call. The
- * round is labelled with the URI (a long one is cut and ends in `…`), never a
- * tool name, and every read shares one tool name, so match each call's input:
- * by URI and server, else by URI alone. The newest wins a tie.
+ * belongs to. The round is labelled with the URI (a long one is cut and ends in
+ * `…`), never a tool name, and every read shares one tool name, so match each
+ * call's input: by URI and server, else by URI alone. The newest wins a tie.
  */
 export function findSuspendedReadToolCallId(
   messages: readonly UIMessage[],
-  round: Pick<HostedMrtrRound, "method" | "operationLabel" | "serverId" | "serverName" | "toolCallId">,
+  round: Pick<HostedMrtrRound, "method" | "operationLabel" | "serverId" | "serverName">,
 ): string | undefined {
   const { method, operationLabel: label, serverId, serverName } = round;
-  if (round.toolCallId || method !== "resources/read" || !label) return undefined;
+  if (method !== "resources/read" || !label) return undefined;
   const isRoundUri = (uri: unknown) =>
     uri === label || (label.endsWith("…") && String(uri).startsWith(label.slice(0, -1)));
   // The names `resolveMcpResourceServers` can give this server.
@@ -147,7 +141,6 @@ export function findSuspendedReadToolCallId(
 export interface MrtrChatResumeBody {
   toolCallId: string;
   serverId: string;
-  connectionId?: string;
   continuationId: string;
   round: number;
   responses: Record<string, MrtrElicitationResponse>;
@@ -156,7 +149,6 @@ export interface MrtrChatResumeBody {
 export function buildMrtrChatResumeBody(args: {
   toolCallId: string;
   serverId: string;
-  connectionId?: string;
   continuationId: string;
   round: number;
   responses: Record<string, MrtrElicitationResponse>;
@@ -165,7 +157,6 @@ export function buildMrtrChatResumeBody(args: {
     mrtrResume: {
       toolCallId: args.toolCallId,
       serverId: args.serverId,
-      ...(args.connectionId ? { connectionId: args.connectionId } : {}),
       continuationId: args.continuationId,
       round: args.round,
       responses: args.responses,
