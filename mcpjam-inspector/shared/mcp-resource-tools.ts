@@ -58,6 +58,14 @@ export function isUiResourceUri(uri: string): boolean {
   return uri.toLowerCase().startsWith("ui://");
 }
 
+/** Whether the model's lists show this URI. A hidden one can still be read. */
+export function isListedForModel(
+  uri: string,
+  policy: ModelResourcesPolicy,
+): boolean {
+  return !policy.omitUiFromLists || !isUiResourceUri(uri);
+}
+
 export interface TruncatedModelOutput {
   truncated: true;
   totalChars: number;

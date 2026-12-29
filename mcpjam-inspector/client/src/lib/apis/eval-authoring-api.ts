@@ -26,6 +26,8 @@ export type AuthoringStatus = {
     description?: string;
     inputSchema?: unknown;
     serverId?: string;
+    /** One of MCPJam's own tools: a case can check it, not call it directly. */
+    source?: "system";
   }>;
   suiteServers?: string[];
   /** How the job was started. An import is followed on its own surface. */

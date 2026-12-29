@@ -9,7 +9,7 @@ import {
 import { needsApprovalFor } from "@/shared/tool-approval";
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import {
-  isUiResourceUri,
+  isListedForModel,
   MCP_RESOURCE_TOOL_NAMES,
   modelResourcesPolicyFromMcpProfile,
   truncateMiddleForModel,
@@ -161,8 +161,7 @@ export function createMcpResourceTools(
   const { manager, servers, requireToolApproval, abortSignal } = options;
   if (servers.length === 0) return {};
   const policy = options.policy ?? modelResourcesPolicyFromMcpProfile(undefined);
-  const isListed = (uri: string) =>
-    !policy.omitUiFromLists || !isUiResourceUri(uri);
+  const isListed = (uri: string) => isListedForModel(uri, policy);
 
   const sortedServers = [...servers].sort((a, b) =>
     a.name.localeCompare(b.name),
