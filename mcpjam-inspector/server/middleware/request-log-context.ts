@@ -7,6 +7,8 @@ import {
   resolveRelease,
   type RequestLogContext,
 } from "../utils/log-events.js";
+import { HOSTED_MODE } from "../config.js";
+import { createRequestTrace } from "../utils/request-trace.js";
 import { getRequestLogger } from "../utils/request-logger.js";
 import { logger } from "../utils/logger.js";
 import { legacyLogContext } from "../utils/legacy-log-context.js";
@@ -155,6 +157,7 @@ export async function requestLogContextMiddleware(c: Context, next: Next) {
     release: resolveRelease(),
     component: "http",
     requestId,
+    ...(HOSTED_MODE ? createRequestTrace() : {}),
     route: "pending",
     method: c.req.method,
     authType: "unknown",
