@@ -53,17 +53,21 @@ vi.mock("electron", async () => {
       h.windows.push(this);
     }
   }
-  const guestSession = {
+  const createMockSession = () => ({
     setPermissionRequestHandler: vi.fn(),
     setPermissionCheckHandler: vi.fn(),
-  };
+    setDisplayMediaRequestHandler: vi.fn(),
+    setDevicePermissionHandler: vi.fn(),
+  });
+  const guestSession = createMockSession();
+  const defaultSession = createMockSession();
   return {
     app,
     BrowserWindow,
     dialog: { showMessageBoxSync: h.dialog },
     ipcMain: new EventEmitter(),
     Menu: { buildFromTemplate: vi.fn(), setApplicationMenu: vi.fn() },
-    session: { fromPartition: () => guestSession },
+    session: { defaultSession, fromPartition: () => guestSession },
     shell: { openPath: vi.fn(async () => ""), openExternal: vi.fn() },
   };
 });
