@@ -236,6 +236,8 @@ it("skips invalid strict trace records without consuming the event slot", async 
     [{ type: "span" }, invalid],
     [{ type: "transaction" }, { contexts: { trace: root }, spans: [invalid, child] }],
     [{ type: "span" }, child],
+    [{ type: "transaction" }, { contexts: { trace: invalid }, spans: [child] }],
+    [{ type: "transaction" }, null],
   ]]);
   expect(send).toHaveBeenCalledOnce();
   const output = send.mock.calls[0][0];
@@ -245,5 +247,6 @@ it("skips invalid strict trace records without consuming the event slot", async 
   ]);
   expect(JSON.stringify(output)).not.toContain("SENTINEL");
   expect(drop).toHaveBeenCalledWith("before_send", "transaction", 1);
-  expect(drop).toHaveBeenCalledTimes(4);
+  expect(drop).toHaveBeenCalledWith("before_send", "span", 5);
+  expect(drop).toHaveBeenCalledTimes(5);
 });

@@ -285,11 +285,35 @@ it("preserves valid siblings and late parents after rejecting invalid trace reco
   });
   expect(standalone).toMatchObject([late]);
   expect(drop.mock.calls).toEqual([
-    ["before_send", "span", 2],
-    ["before_send", "span", 4],
+    ["before_send", "span", 6],
     ["before_send", "transaction", 1],
     ["before_send", "span", 1],
   ]);
+});
+
+it("counts the root and children even when an earlier event took the slot", async () => {
+  const drop = vi.fn();
+  const ids = { span_id: root, trace_id: trace };
+  const output = await wire(
+    [
+      headers,
+      [
+        [{ type: "transaction" }, { contexts: { trace: ids } }],
+        [
+          { type: "transaction" },
+          {
+            contexts: { trace: { ...ids, span_id: secret } },
+            spans: [{ ...ids, data: {}, start_timestamp: 4 }],
+          },
+        ],
+      ],
+    ],
+    false,
+    drop
+  );
+  expect(output).toHaveLength(1);
+  expect(drop).toHaveBeenCalledWith("before_send", "transaction", 1);
+  expect(drop).toHaveBeenCalledWith("before_send", "span", 2);
 });
 
 it("counts invalid standalone spans before the Node transport sends the retained records", async () => {

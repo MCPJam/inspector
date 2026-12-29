@@ -385,8 +385,7 @@ export function rebuildSentrySpan<T extends object>(
 
 export function rebuildSentryTransaction<T extends object>(
   input: T,
-  options: SentryBoundaryOptions = {},
-  onDrop?: SentryDropCounter
+  options: SentryBoundaryOptions = {}
 ): T | null {
   const source = telemetryRecord(input);
   const trace = rebuildSentrySpan(
@@ -394,12 +393,7 @@ export function rebuildSentryTransaction<T extends object>(
     options
   );
   const children = Array.isArray(source.spans) ? source.spans : [];
-  // As in Sentry's beforeSendTransaction, a rejected transaction costs one
-  // transaction (counted by the transport) and its root plus child spans.
-  if (!trace) {
-    onDrop?.("before_send", "span", Math.min(1_000_000, 1 + children.length));
-    return null;
-  }
+  if (!trace) return null;
   const seen = new Set([trace.span_id]);
   const spans: Fields[] = [];
   for (const child of children) {
@@ -408,8 +402,6 @@ export function rebuildSentryTransaction<T extends object>(
     seen.add(span.span_id);
     spans.push(span);
   }
-  const dropped = children.length - spans.length;
-  if (dropped) onDrop?.("before_send", "span", Math.min(1_000_000, dropped));
   return {
     // Hosted request spans correlate through trace IDs, never actor identity.
     ...envelope(source, options.inspectorServer ? { ...options, actorId: undefined } : options),
@@ -432,8 +424,7 @@ export function rebuildSentryTransaction<T extends object>(
 /** The final transport serializer denies unrelated envelope families. */
 export function restrictSentryEnvelope(
   envelope: { 0: unknown; 1: unknown[] },
-  options: SentryBoundaryOptions = {},
-  onDrop?: SentryDropCounter
+  options: SentryBoundaryOptions = {}
 ): void {
   let hasEvent = false;
   const items = envelope[1].flatMap((item) => {
@@ -455,7 +446,7 @@ export function restrictSentryEnvelope(
       type === "event"
         ? rebuildSentryEvent(item[1], options)
         : type === "transaction"
-          ? rebuildSentryTransaction(item[1], options, onDrop)
+          ? rebuildSentryTransaction(item[1], options)
           : rebuildSentrySpan(item[1], options);
     if (!value) return [];
     if (type !== "span") hasEvent = true;
@@ -464,6 +455,38 @@ export function restrictSentryEnvelope(
   envelope[1].splice(0, envelope[1].length, ...items);
   const event = items.find((item) => ["event", "transaction"].includes(String(telemetryRecord(item[0]).type)));
   envelope[0] = sentryEnvelopeHeaders(telemetryRecord(event?.[1]).event_id);
+}
+
+function itemType(item: unknown) {
+  return Array.isArray(item) ? telemetryRecord(item[0]).type : undefined;
+}
+
+function transactionSpans(items: unknown[]) {
+  let count = 0;
+  for (const item of items) {
+    if (!Array.isArray(item) || itemType(item) !== "transaction") continue;
+    const spans = telemetryRecord(item[1]).spans;
+    count += 1 + (Array.isArray(spans) ? spans.length : 0);
+  }
+  return count;
+}
+
+export function recordSentryDrops(
+  before: unknown[],
+  after: unknown[],
+  onDrop: SentryDropCounter
+) {
+  // Sentry counts a rejected transaction and all its spans, including the root.
+  // Compare totals because a later transaction may have taken an invalid one's slot.
+  const dropped = transactionSpans(before) - transactionSpans(after);
+  if (dropped > 0) onDrop("before_send", "span", Math.min(1_000_000, dropped));
+  const kept = after.map(itemType);
+  for (const item of before) {
+    const type = itemType(item);
+    const index = kept.indexOf(type);
+    if (index >= 0) kept.splice(index, 1);
+    else if (type !== "client_report") onDrop("before_send", sentryDropCategory(type), 1);
+  }
 }
 
 /** The only serializer before a vendor transport; all other families are denied. */
@@ -475,14 +498,9 @@ export function withSentryBoundary<T extends {
     ...transport,
     send: async (value: { 0: unknown; 1: unknown[] }) => {
       if (disabled()) return {};
-      const before = value[1].map((item) => Array.isArray(item) ? telemetryRecord(item[0]).type : undefined);
-      restrictSentryEnvelope(value, options(), onDrop);
-      const kept = value[1].map((item) => Array.isArray(item) ? telemetryRecord(item[0]).type : undefined);
-      for (const type of before) {
-        const index = kept.indexOf(type);
-        if (index >= 0) kept.splice(index, 1);
-        else if (type !== "client_report") onDrop?.("before_send", sentryDropCategory(type), 1);
-      }
+      const before = onDrop ? value[1].slice() : [];
+      restrictSentryEnvelope(value, options());
+      if (onDrop) recordSentryDrops(before, value[1], onDrop);
       return value[1].length ? transport.send(value as never) : {};
     },
     flush: (timeout?: number) => transport.flush(timeout),
