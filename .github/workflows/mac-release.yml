@@ -65,8 +65,9 @@ jobs:
       - name: Stamp desktop build time
         run: node .github/scripts/stamp-mcpjam-build-time.mjs
 
+      # Electron consumes JS. The npm package build still emits SDK and launcher types.
       - name: Build application
-        run: npm run build -w @mcpjam/inspector
+        run: npm run build:desktop -w @mcpjam/inspector
         env:
           NODE_OPTIONS: --max-old-space-size=8192
           # Sentry `dist` for the bundle this job ships. Must match the
@@ -76,7 +77,7 @@ jobs:
 
       # ONLY dist/client here. The packaged app serves its UI from
       # dist/client via the embedded Hono server (server/app.ts
-      # serveStatic root + forge extraResource), and `npm run build`
+      # serveStatic root + forge extraResource), and `npm run build:desktop`
       # produces it — so this is both the bundle desktop users execute
       # and the one that exists at this point in the job.
       #
