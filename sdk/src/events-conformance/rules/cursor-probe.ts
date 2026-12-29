@@ -14,8 +14,8 @@ import {
 } from "./reading.js";
 import { RuleCouldNotRun, type RuleContext, type RuleReply } from "./types.js";
 
-/** `cursor: null`, or no `cursor` at all. */
-type CursorParam = { cursor: null } | Record<string, never>;
+/** A saved cursor, `cursor: null`, or no `cursor` at all. */
+type CursorParam = { cursor: string | null } | Record<string, never>;
 const CONTROL: CursorParam = { cursor: null };
 const PROBE: CursorParam = {};
 
@@ -53,12 +53,21 @@ function answered(reply: RuleReply, events: CursorCall["events"]): CursorCall {
   return reply.ok ? accepted(reply.result.cursor, events) : refusal(reply.code);
 }
 
-async function subscribe(
+export interface WebhookSubscription {
+  reply: RuleReply;
+  /** The events delivered so far, in the order they arrived. */
+  events(): Promise<SeenEvent[]>;
+  /** Unsubscribe now. It happens after the check in any case, and only once. */
+  stop(): Promise<void>;
+}
+
+/** Subscribe a new receiver URL. Undefined when the run has no receiver. */
+export async function subscribe(
   ctx: RuleContext,
   cursor: CursorParam
-): Promise<CursorCall> {
+): Promise<WebhookSubscription | undefined> {
   const { receiver } = ctx;
-  if (!receiver) return refusal(undefined);
+  if (!receiver) return undefined;
   const slot = await receiver.allocateSlot({
     logicalSubscriptionId: `conformance_${crypto.randomUUID()}`,
     idempotencyKey: crypto.randomUUID(),
@@ -69,16 +78,20 @@ async function subscribe(
     delivery: { ...delivery, secret: slot.secret },
     ...cursor,
   });
+  let subscribed = reply.ok;
+  const stop = async () => {
+    if (!subscribed) return;
+    subscribed = false;
+    await ctx.request("events/unsubscribe", { ...ctx.target, delivery });
+  };
   ctx.addCleanup(async () => {
-    if (reply.ok) {
-      await ctx.request("events/unsubscribe", { ...ctx.target, delivery });
-    }
+    await stop();
     await receiver.removeSlot?.(slot.slotId);
   });
   if (reply.ok && typeof reply.result.id === "string") {
     await receiver.reconcile(slot.slotId, reply.result.id);
   }
-  return answered(reply, async () => {
+  const events = async () => {
     const received = await receiver.getObservations(slot.slotId);
     return seenEvents(
       received
@@ -88,7 +101,8 @@ async function subscribe(
           timestamp: eventTimestamp,
         }))
     );
-  });
+  };
+  return { reply, events, stop };
 }
 
 /** Make one call that starts a subscription in `mode`. */
@@ -97,7 +111,12 @@ async function call(
   mode: DeliveryMode,
   cursor: CursorParam
 ): Promise<CursorCall> {
-  if (mode === "webhook") return subscribe(ctx, cursor);
+  if (mode === "webhook") {
+    const subscription = await subscribe(ctx, cursor);
+    return subscription
+      ? answered(subscription.reply, subscription.events)
+      : refusal(undefined);
+  }
   const params = { ...ctx.target, ...cursor };
   if (mode === "poll") {
     const reply = await ctx.request("events/poll", params);

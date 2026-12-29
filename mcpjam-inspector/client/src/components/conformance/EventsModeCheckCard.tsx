@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
+import { Input } from "@mcpjam/design-system/input";
+import { MAX_REPLAY_LIMIT } from "@mcpjam/sdk/browser";
 import { Combobox } from "@/components/ui/combobox";
 import type { EventDescriptorView } from "@/shared/events-api";
 import type { DeliveryModeKey, ModeDraft } from "./events-conformance-draft";
@@ -12,6 +14,8 @@ export interface EventsModeCheckCardProps {
   draft: ModeDraft;
   post?: PostControls;
   showTrigger?: boolean;
+  /** The check needs the server's replay limit, which only the user knows. */
+  showReplayLimit?: boolean;
   catalogStatus: "loading" | "ready" | "error";
   catalogEvents: readonly EventDescriptorView[];
   serverTools: readonly Tool[];
@@ -26,6 +30,7 @@ export function EventsModeCheckCard({
   draft,
   post,
   showTrigger = true,
+  showReplayLimit = false,
   catalogStatus,
   catalogEvents,
   serverTools,
@@ -111,6 +116,24 @@ export function EventsModeCheckCard({
             valueJson={draft.argumentsJson}
             onChangeJson={(argumentsJson) => onChange({ argumentsJson })}
           />
+        )}
+
+        {showReplayLimit && (
+          <div className="space-y-1">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Replay limit
+            </span>
+            <Input
+              type="number"
+              min={1}
+              max={MAX_REPLAY_LIMIT}
+              placeholder="Empty = check is skipped"
+              aria-label="Replay limit"
+              value={draft.replayLimit}
+              onChange={(e) => onChange({ replayLimit: e.target.value })}
+              className="h-8 text-xs"
+            />
+          </div>
         )}
 
         {showTrigger && draft.eventName.trim() && (

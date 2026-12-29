@@ -20,6 +20,13 @@
       "repo": "modelcontextprotocol/ext-events",
       "commit": "537c03d0815f422ce2b347651185164d53abbd32",
       "path": "specification/beta/events/events.mdx",
+      "lines": "697",
+      "excerptSha256": "9575f1211efdf622a032e95e626d54ce073347d532e4c045f07c1f938e6a9fd2"
+    },
+    {
+      "repo": "modelcontextprotocol/ext-events",
+      "commit": "537c03d0815f422ce2b347651185164d53abbd32",
+      "path": "specification/beta/events/events.mdx",
       "lines": "676",
       "excerptSha256": "ce14290777c3ccf3a76203c5976f5da2b569b24cce2b28c05c5483ac63ee95d7"
     }
@@ -28,6 +35,8 @@
     {
       "id": "limited-and-announced",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
@@ -41,7 +50,7 @@
           "truncated": true
         },
         {
-          "mode": "push",
+          "mode": "webhook",
           "replay": true,
           "answered": true,
           "returned": [
@@ -58,6 +67,8 @@
     {
       "id": "limited-and-says-false",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
@@ -77,9 +88,11 @@
     {
       "id": "limited-and-says-nothing",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
-          "mode": "push",
+          "mode": "webhook",
           "replay": true,
           "answered": true,
           "returned": [
@@ -96,12 +109,15 @@
     {
       "id": "limited-to-nothing-and-says-false",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
           "replay": true,
           "answered": true,
           "returned": [
+            false,
             false,
             false
           ],
@@ -114,12 +130,15 @@
     {
       "id": "limited-to-nothing-and-announced",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
           "replay": true,
           "answered": true,
           "returned": [
+            false,
             false,
             false
           ],
@@ -130,8 +149,10 @@
       "expected": "passed"
     },
     {
-      "id": "only-the-stream-is-silent-about-it",
+      "id": "only-the-webhook-is-silent-about-it",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
@@ -139,16 +160,18 @@
           "answered": true,
           "returned": [
             false,
+            true,
             true
           ],
           "truncated": true
         },
         {
-          "mode": "push",
+          "mode": "webhook",
           "replay": true,
           "answered": true,
           "returned": [
             false,
+            true,
             true
           ],
           "truncated": null
@@ -160,6 +183,8 @@
     {
       "id": "every-event-came-back",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
@@ -177,15 +202,75 @@
       "expected": "not-applicable"
     },
     {
+      "id": "too-few-events-to-reach-the-limit",
+      "observation": {
+        "limit": 2,
+        "trigger": true,
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            true,
+            true
+          ],
+          "truncated": false
+        }
+      ]
+      },
+      "expected": "could-not-run"
+    },
+    {
+      "id": "too-few-events-but-a-lower-limit-shows",
+      "observation": {
+        "limit": 100,
+        "trigger": true,
+        "legs": [
+        {
+          "mode": "poll",
+          "replay": true,
+          "answered": true,
+          "returned": [
+            false,
+            true
+          ],
+          "truncated": false
+        }
+      ]
+      },
+      "expected": "failed"
+    },
+    {
+      "id": "no-limit-given",
+      "observation": {
+        "limit": null,
+        "trigger": true,
+        "legs": []
+      },
+      "expected": "not-applicable"
+    },
+    {
+      "id": "no-trigger-picked",
+      "observation": {
+        "limit": 2,
+        "trigger": false,
+        "legs": []
+      },
+      "expected": "not-applicable"
+    },
+    {
       "id": "no-replay-for-this-type",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
           "replay": false,
           "answered": true,
           "returned": [],
-          "truncated": false
+          "truncated": null
         }
       ]
       },
@@ -194,6 +279,8 @@
     {
       "id": "one-event-missing-from-the-middle",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
@@ -213,13 +300,15 @@
     {
       "id": "no-event-to-replay",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
           "replay": true,
           "answered": true,
           "returned": [],
-          "truncated": false
+          "truncated": null
         }
       ]
       },
@@ -228,6 +317,8 @@
     {
       "id": "replay-not-answered",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": [
         {
           "mode": "poll",
@@ -245,6 +336,8 @@
     {
       "id": "no-mode-could-be-tried",
       "observation": {
+        "limit": 2,
+        "trigger": true,
         "legs": []
       },
       "expected": "could-not-run"

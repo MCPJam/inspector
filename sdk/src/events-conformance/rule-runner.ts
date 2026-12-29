@@ -267,12 +267,15 @@ export async function runEventsRuleConformance(
         (config.triggerEvent
           ? { kind: "callback" as const, fn: config.triggerEvent }
           : undefined);
+      const replayLimit = input?.replayLimit ?? config.replayLimit;
       const ctx: RuleContext = {
         target,
         modes: usable.filter((mode) => chosen.delivery.includes(mode)),
         eventTypes: catalog.eventTypes,
         ...(input ? { input } : {}),
         ...(config.receiver ? { receiver: config.receiver } : {}),
+        ...(replayLimit !== undefined ? { replayLimit } : {}),
+        canTrigger: trigger !== undefined && trigger.kind !== "wait",
         eventWaitMs:
           input?.waitForEventMs ??
           config.waitForEventMs ??

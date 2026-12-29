@@ -1449,6 +1449,7 @@ export {
   EVENTS_RULE_CHECK_CATALOG,
   type EventsRuleCheckId,
 } from "./events-conformance/rule-checks.js";
+export { MAX_REPLAY_LIMIT } from "./events-conformance/types.js";
 // Pure Events conformance action preview & auto-selection (browser-safe).
 export {
   previewEventsConformanceActions,

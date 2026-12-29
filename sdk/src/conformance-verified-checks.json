@@ -68,8 +68,8 @@
       "advice": false,
       "model": "sdk/verification/Conformance/Events5.lean",
       "table": "sdk/verification/fixtures/events-5.json",
-      "tableSha256": "666628a4cfef3d656b5aa0668ad370b635148e8a1e2386139e1f325724f8b051",
-      "fixtures": 12,
+      "tableSha256": "2d4a9c7ba32efb6a1d17724862ef182a06b28386b08454b8ea06a4b6b5a35bf8",
+      "fixtures": 16,
       "contested": 0,
       "rules": [
         "events-beta/specification/beta/events/events:7727f4d6",

@@ -138,3 +138,43 @@ test("the flag makes the command run only the rule checks", async () => {
     await fixture.close();
   }
 });
+
+test("--replay-limit reaches events-5, and stays within its bounds", async () => {
+  const fixture = await startEventsFixture({ beta: true });
+  const run = (extra: string[], env: Record<string, string>) =>
+    runCli(
+      ["events", "conformance", ...extra, ...httpTarget(fixture.url)],
+      undefined,
+      { env },
+    );
+  const on = { [CONFORMANCE_EVENTS_ENV]: "1" };
+  const ownLimit = (replayLimit: number) => [
+    "--check-inputs",
+    JSON.stringify({ "events-5": { eventName: "", replayLimit } }),
+  ];
+  try {
+    for (const [extra, message] of [
+      [[], /no replay limit was given/],
+      [["--replay-limit", "100"], /no trigger was picked, and it takes 101 /],
+      [ownLimit(7), /no trigger was picked, and it takes 8 /],
+    ] as const) {
+      const result = jsonOf(await run(["--checks", "events-5", ...extra], on));
+      const [check] = result.checks as Array<{ message: string }>;
+      assert.match(check!.message, message);
+    }
+    for (const extra of [
+      ["--replay-limit", "0"],
+      ["--replay-limit", "1001"],
+      ownLimit(1001),
+    ]) {
+      assert.equal((await run(extra, on)).exitCode, 2);
+    }
+    const off = await run(
+      ["--checks", "events-list-shape", "--replay-limit", "5"],
+      { [CONFORMANCE_EVENTS_ENV]: "0" },
+    );
+    assert.match(off.stderr, /--replay-limit has no effect/);
+  } finally {
+    await fixture.close();
+  }
+});

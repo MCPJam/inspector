@@ -43,6 +43,7 @@ export const EVENTS_RULE_CHECK_CATALOG = EVENTS_RULE_CHECKS.map((check) => ({
   needsReceiver: check.needsReceiver === true,
   usesReceiver: check.needsReceiver === true || check.usesReceiver === true,
   usesTrigger: check.usesTrigger === true,
+  takesReplayLimit: check.takesReplayLimit === true,
 }));
 
 /** Every id a run may name: the original checks, or the rule checks when the flag is on. */

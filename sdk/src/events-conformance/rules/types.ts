@@ -100,6 +100,10 @@ export interface RuleContext {
   input?: EventsConformanceModeTarget;
   /** Where webhook deliveries land, when the run has a receiver. */
   receiver?: EventsConformanceReceiverPort;
+  /** How many missed events the user says the server replays at most. */
+  replayLimit?: number;
+  /** The run names a trigger, so the check can make the server publish events. */
+  canTrigger: boolean;
   /** How long to wait for one event before giving up, in ms. */
   eventWaitMs: number;
   signal: AbortSignal;
@@ -133,6 +137,8 @@ export interface EventsRuleCheck<Observation = unknown> {
   usesReceiver?: boolean;
   /** The check waits for a fresh event, so the run's trigger helps it. */
   usesTrigger?: boolean;
+  /** The check tests the server's replay limit, which only the user can tell it. */
+  takesReplayLimit?: boolean;
   observe(ctx: RuleContext): Promise<Observation>;
   grade(observation: Observation): RuleGrade;
 }

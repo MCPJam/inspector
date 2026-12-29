@@ -3,20 +3,18 @@
  * signal it with `truncated: true` when they do." Lean model:
  * `sdk/verification/Conformance/Events5.lean`.
  */
-import { readHistory, type EventHistory } from "./history.js";
+import { comparableModes, subscribe } from "./cursor-probe.js";
+import { follow, gatherPast, receiverPollMs, type Follower } from "./follow.js";
 import {
   combineGrades,
-  isKind,
   METHOD_OF,
-  openStream,
   polledEvents,
-  streamedEvents,
   type SeenEvent,
 } from "./reading.js";
 import type { EventsRuleCheck, RuleContext, RuleGrade } from "./types.js";
 
 export interface ReplayLeg {
-  mode: "poll" | "push";
+  mode: Follower["mode"];
   /** The server answered with a cursor, so the event type supports replay. */
   replay: boolean;
   /** The replay was answered and read to its end. */
@@ -28,18 +26,25 @@ export interface ReplayLeg {
 }
 
 export interface Events5Observation {
+  /** How many missed events the server replays at most, when the user says. */
+  limit: number | null;
+  /** The run can make the server publish events. */
+  trigger: boolean;
   legs: ReplayLeg[];
 }
 
-/** Enough events to go past a limit of one or two. */
-const EVENTS_TO_REPLAY = 3;
-const MAX_REPLAY_PAGES = 20;
+/** Replay pages read besides one page for each event. */
+const SPARE_REPLAY_PAGES = 20;
+/** How long the rest of an announced webhook replay may trail its last event. */
+const SETTLE_MS = 500;
 
 interface Replay {
   events: SeenEvent[];
   answered: boolean;
   truncated: boolean | null;
 }
+
+const NO_REPLAY: Replay = { events: [], answered: false, truncated: null };
 
 /** `truncated` as sent; a later `true` still tells the client about the gap. */
 function readTruncated(values: readonly unknown[]): boolean | null {
@@ -50,13 +55,15 @@ function readTruncated(values: readonly unknown[]): boolean | null {
 async function replayByPoll(
   ctx: RuleContext,
   from: string,
-  newest: string
+  before: readonly SeenEvent[]
 ): Promise<Replay> {
+  const newest = before.at(-1)?.id;
+  const maxPages = before.length + SPARE_REPLAY_PAGES;
   const events: SeenEvent[] = [];
   const truncated: unknown[] = [];
   let cursor = from;
   let answered = false;
-  for (let page = 0; page < MAX_REPLAY_PAGES && !answered; page += 1) {
+  for (let page = 0; page < maxPages && !answered; page += 1) {
     const reply = await ctx.request("events/poll", { ...ctx.target, cursor });
     if (!reply.ok) break;
     events.push(...polledEvents(reply.result));
@@ -70,65 +77,68 @@ async function replayByPoll(
   return { events, answered, truncated: readTruncated(truncated) };
 }
 
-async function replayByStream(
+/**
+ * Subscribe a new URL from the old cursor. A URL that is still subscribed keeps
+ * its place, and the server ignores the cursor.
+ */
+async function replayByWebhook(
   ctx: RuleContext,
-  cursor: string,
+  from: string,
   before: readonly SeenEvent[]
 ): Promise<Replay> {
-  const { stream, active } = await openStream(ctx, { ...ctx.target, cursor });
-  if (!active) return { events: [], answered: false, truncated: null };
-  // A stream keeps its order, so the newest event seen before, or any event
-  // not seen before, means the replay is over.
-  const older = new Set(before.slice(0, -1).map(({ id }) => id));
+  const subscription = await subscribe(ctx, { cursor: from });
+  if (!subscription?.reply.ok) return NO_REPLAY;
+  const truncated = readTruncated([subscription.reply.result.truncated]);
+  // With nothing replayed, only a fresh event shows that deliveries arrive.
   await ctx.trigger();
-  const last = await stream.waitFor(
-    (message) =>
-      isKind("event")(message) && !older.has(String(message.params.eventId)),
-    ctx.eventWaitMs
-  );
-  const result: Replay = {
-    events: streamedEvents(stream),
-    answered: last !== undefined,
-    truncated: readTruncated(
-      stream.messages
-        .filter(isKind("active"))
-        .map((message) => message.params.truncated)
-    ),
-  };
-  await stream.close();
-  return result;
+  const known = new Set(before.map(({ id }) => id));
+  const lookAgainMs = receiverPollMs(ctx);
+  // A slow POST looks like an event left out, which is a failure only when the
+  // server did not announce it. So that case gets the full wait.
+  const settleMs =
+    truncated === true ? Math.max(SETTLE_MS, 2 * lookAgainMs) : ctx.eventWaitMs;
+  let events: SeenEvent[] = [];
+  let back = 0;
+  let deadline = Date.now() + ctx.eventWaitMs;
+  while (back < known.size && Date.now() < deadline && !ctx.signal.aborted) {
+    await ctx.sleep(lookAgainMs);
+    const heard = events.length > 0;
+    events = await subscription.events();
+    const came = events.filter(({ id }) => known.has(id)).length;
+    if (came > back || (!heard && events.length > 0)) {
+      back = came;
+      deadline = Date.now() + settleMs;
+    }
+  }
+  return { events, answered: events.length > 0, truncated };
 }
 
-async function replayIn(
+/** Come back with the cursor the follower started from. */
+async function replayAfter(
   ctx: RuleContext,
-  mode: ReplayLeg["mode"]
+  follower: Follower
 ): Promise<ReplayLeg> {
-  const nothing = { mode, returned: [], truncated: null };
-  const history: EventHistory | undefined = await readHistory(
-    ctx,
-    mode,
-    EVENTS_TO_REPLAY
-  );
-  if (!history) return { ...nothing, replay: true, answered: false };
-  if (history.cursor === null)
-    return { ...nothing, replay: false, answered: true };
-  const newest = history.events.at(-1);
-  if (!newest) return { ...nothing, replay: true, answered: true };
+  const { mode, cursor } = follower;
+  const before = follower.events();
+  const nothing = { mode, answered: true, returned: [], truncated: null };
+  if (cursor === null) return { ...nothing, replay: false };
+  if (before.length === 0) return { ...nothing, replay: true };
+  await follower.stop();
   const { events, answered, truncated } =
     mode === "poll"
-      ? await replayByPoll(ctx, history.cursor, newest.id)
-      : await replayByStream(ctx, history.cursor, history.events);
+      ? await replayByPoll(ctx, cursor, before)
+      : await replayByWebhook(ctx, cursor, before);
   const back = new Set(events.map(({ id }) => id));
   return {
     mode,
     replay: true,
     answered,
-    returned: history.events.map(({ id }) => back.has(id)),
+    returned: before.map(({ id }) => back.has(id)),
     truncated,
   };
 }
 
-function gradeLeg(leg: ReplayLeg): RuleGrade {
+function gradeLeg(limit: number, leg: ReplayLeg): RuleGrade {
   const method = METHOD_OF[leg.mode];
   const { returned } = leg;
   if (!leg.replay) {
@@ -147,10 +157,15 @@ function gradeLeg(leg: ReplayLeg): RuleGrade {
   }
   const missing = returned.filter((came) => !came).length;
   if (missing === 0) {
-    return {
-      verdict: "not-applicable",
-      message: `${method} returned every event after the old cursor, so no limit was used`,
-    };
+    return returned.length <= limit
+      ? {
+          verdict: "could-not-run",
+          message: `only ${returned.length} events arrived with ${method}, and it takes ${limit + 1} to go past a limit of ${limit}`,
+        }
+      : {
+          verdict: "not-applicable",
+          message: `${method} returned every event after the old cursor (${returned.length}), so it used no limit of ${limit}`,
+        };
   }
   // A limit leaves out the oldest events and nothing after them.
   if (returned.slice(missing).includes(false)) {
@@ -170,19 +185,61 @@ function gradeLeg(leg: ReplayLeg): RuleGrade {
 
 export const events5: EventsRuleCheck<Events5Observation> = {
   id: "events-5",
-  title: "A replay limit is reported with truncated: true",
+  title: "Server says when it leaves out missed events",
+  description:
+    "When a client comes back with an old cursor, the server may limit how many missed events it sends. If it leaves some out, it must say truncated: true.",
   specLines: "688",
-  modes: ["poll", "push"],
+  modes: ["poll", "webhook"],
+  usesReceiver: true,
   usesTrigger: true,
+  takesReplayLimit: true,
 
   async observe(ctx) {
-    const modes = (["poll", "push"] as const).filter((mode) =>
-      ctx.modes.includes(mode)
+    const limit = ctx.replayLimit ?? null;
+    const setup = { limit, trigger: ctx.canTrigger };
+    if (limit === null || !ctx.canTrigger) return { ...setup, legs: [] };
+    const modes = (["poll", "webhook"] as const).filter((mode) =>
+      comparableModes(ctx).includes(mode)
     );
+    const starts = await Promise.all(
+      modes.map(async (mode) => ({ mode, follower: await follow(ctx, mode) }))
+    );
+    const followers = starts.flatMap(({ follower }) =>
+      follower && follower.cursor !== null ? [follower] : []
+    );
+    await gatherPast(ctx, followers, limit);
     return {
-      legs: await Promise.all(modes.map((mode) => replayIn(ctx, mode))),
+      ...setup,
+      legs: await Promise.all(
+        starts.map(({ mode, follower }) =>
+          follower
+            ? replayAfter(ctx, follower)
+            : {
+                mode,
+                replay: true,
+                answered: false,
+                returned: [],
+                truncated: null,
+              }
+        )
+      ),
     };
   },
 
-  grade: ({ legs }) => combineGrades(legs.map(gradeLeg)),
+  grade({ limit, trigger, legs }) {
+    if (limit === null) {
+      return {
+        verdict: "not-applicable",
+        message:
+          "no replay limit was given: say how many missed events the server sends at most",
+      };
+    }
+    if (!trigger) {
+      return {
+        verdict: "not-applicable",
+        message: `no trigger was picked, and it takes ${limit + 1} new events to go past a limit of ${limit}`,
+      };
+    }
+    return combineGrades(legs.map((leg) => gradeLeg(limit, leg)));
+  },
 };
