@@ -12,6 +12,7 @@ import {
 import type {
   ServerToolSnapshot,
   ServerToolSnapshotServer,
+  SnapshotListing,
 } from "../../utils/export-helpers.js";
 import { createMcpResourceTools } from "../../utils/built-in-tools/mcp-resource-tools.js";
 import { snapshotCaptureError } from "../../utils/listing-refusal.js";
@@ -28,6 +29,22 @@ function withinChars(chars: number): (entry: object) => boolean {
     return true;
   };
 }
+
+/**
+ * MCP's `title` is for display and `name` for programs, so a case written
+ * around a `name` like "refund-policy" would look for a word that no answer
+ * says.
+ */
+const asPeopleReadIt = ({
+  name,
+  title,
+  description,
+  mimeType,
+}: SnapshotListing & { title?: string }): SnapshotListing => ({
+  name: title ?? name,
+  description,
+  mimeType,
+});
 
 async function listForGeneration(
   manager: MCPClientManager,
@@ -62,22 +79,13 @@ async function listForGeneration(
   return {
     resources: resources
       .filter((entry) => isListedForModel(entry.uri, policy))
-      .map(({ uri, name, title, description, mimeType }) => ({
-        uri,
-        name,
-        title,
-        description,
-        mimeType,
-      }))
+      .map((entry) => ({ uri: entry.uri, ...asPeopleReadIt(entry) }))
       .filter(fits),
     resourceTemplates: templates
       .filter((entry) => isListedForModel(entry.uriTemplate, policy))
-      .map(({ uriTemplate, name, title, description, mimeType }) => ({
-        uriTemplate,
-        name,
-        title,
-        description,
-        mimeType,
+      .map((entry) => ({
+        uriTemplate: entry.uriTemplate,
+        ...asPeopleReadIt(entry),
       }))
       .filter(fits),
   };

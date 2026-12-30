@@ -77,7 +77,7 @@ describe("addResourcesForGeneration", () => {
     });
     const result = await add();
     expect(result.servers[0]!.resources).toEqual([
-      { ...REFUNDS, title: "Refund policy" },
+      { ...REFUNDS, name: "Refund policy" },
     ]);
     expect(result.servers[0]!.resourceTemplates).toEqual([ORDER]);
     expect(toolNames(result)).toEqual([...MCP_RESOURCE_TOOL_NAMES]);

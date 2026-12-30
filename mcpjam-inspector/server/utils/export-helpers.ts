@@ -48,9 +48,8 @@ export type ServerToolSnapshotInitialize = {
   instructions?: string;
 };
 
-type SnapshotListing = {
+export type SnapshotListing = {
   name: string;
-  title?: string;
   description?: string;
   mimeType?: string;
 };
