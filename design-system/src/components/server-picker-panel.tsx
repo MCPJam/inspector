@@ -5,7 +5,7 @@
  * `{ label, indicatorClassName }`, so it imports nothing from the app.
  */
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Search, Trash2, X } from "lucide-react";
 import { Badge } from "./badge";
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
@@ -140,6 +140,49 @@ function AddServerButton({
   );
 }
 
+function PickerSearchInput({
+  value,
+  onValueChange,
+  placeholder,
+  disabled = false,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  placeholder: string;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="relative">
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute left-2.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+        placeholder={placeholder}
+        type="search"
+        role="searchbox"
+        aria-label={placeholder}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+        className="h-8 w-full border-border bg-background pl-7 pr-8 text-xs leading-4 text-foreground placeholder:text-muted-foreground/70 md:text-xs [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+      />
+      {value && !disabled ? (
+        <button
+          type="button"
+          onClick={() => onValueChange("")}
+          aria-label="Clear search"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <X className="size-3.5" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function SelectionDot() {
   // The design marks the current row with a brand-orange dot on the right.
   // `aria-current` on the row carries the meaning; this is only its paint.
@@ -165,6 +208,12 @@ export type ServerPickerServerListProps = Pick<
    * catalog; a surface with nowhere else to add one keeps it under the list.
    */
   addServer?: "when-empty" | "always";
+  /**
+   * Show an inline search field above the server rows. Defaults true; callers
+   * that render their own search input (e.g. with a custom ref) pass false.
+   */
+  searchable?: boolean;
+  searchPlaceholder?: string;
 };
 
 /**
@@ -180,12 +229,25 @@ export function ServerPickerServerList({
   busy = false,
   onAddServer,
   addServer = "when-empty",
+  searchable = true,
+  searchPlaceholder = "Search servers…",
 }: ServerPickerServerListProps) {
+  const [query, setQuery] = useState("");
+  const normalizedQuery = searchable ? query.trim().toLowerCase() : "";
+  const visibleServers = useMemo(
+    () =>
+      normalizedQuery
+        ? servers.filter((server) =>
+            server.name.toLowerCase().includes(normalizedQuery),
+          )
+        : servers,
+    [servers, normalizedQuery],
+  );
   const offerAddServer =
     servers.length === 0 && catalogKnown && Boolean(onAddServer);
   const addServerBelow =
     addServer === "always" && servers.length > 0 && Boolean(onAddServer);
-  return (
+  const listBody = (
     <>
       {servers.length === 0 ? (
         <p className="px-2 py-1.5 text-xs italic text-muted-foreground">
@@ -193,11 +255,15 @@ export function ServerPickerServerList({
             ? "No servers in this project yet."
             : "Loading servers…"}
         </p>
+      ) : visibleServers.length === 0 ? (
+        <p className="px-2 py-2 text-xs text-muted-foreground">
+          No servers match your search.
+        </p>
       ) : null}
       {offerAddServer && onAddServer ? (
         <AddServerButton onAddServer={onAddServer} busy={busy} />
       ) : null}
-      {servers.map((server) => {
+      {visibleServers.map((server) => {
         const selected = server.id === selectedServerId;
         return (
           <div key={server.id} className={ROW_WRAP}>
@@ -241,8 +307,28 @@ export function ServerPickerServerList({
           </div>
         );
       })}
+    </>
+  );
+  return (
+    <>
+      {searchable && servers.length > 0 ? (
+        <div className="p-1 pb-1.5">
+          <PickerSearchInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder={searchPlaceholder}
+          />
+        </div>
+      ) : null}
+      {searchable && servers.length > 0 ? (
+        <div className="max-h-64 space-y-0.5 overflow-y-auto">{listBody}</div>
+      ) : (
+        listBody
+      )}
       {addServerBelow && onAddServer ? (
-        <AddServerButton onAddServer={onAddServer} busy={busy} />
+        <div className={cn(searchable && "mt-1 border-t border-border pt-1")}>
+          <AddServerButton onAddServer={onAddServer} busy={busy} />
+        </div>
       ) : null}
     </>
   );
@@ -275,6 +361,34 @@ export function ServerPickerPanel({
   const [draftIds, setDraftIds] = useState<Set<string>>(new Set());
   const [draftName, setDraftName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
+  const [groupQuery, setGroupQuery] = useState("");
+  const [groupServerQuery, setGroupServerQuery] = useState("");
+
+  const normalizedGroupQuery = groupQuery.trim().toLowerCase();
+  const visibleGroups = useMemo(
+    () =>
+      normalizedGroupQuery
+        ? groups.filter(
+            (group) =>
+              group.name.toLowerCase().includes(normalizedGroupQuery) ||
+              group.serverNames.some((name) =>
+                name.toLowerCase().includes(normalizedGroupQuery),
+              ),
+          )
+        : groups,
+    [groups, normalizedGroupQuery],
+  );
+
+  const normalizedGroupServerQuery = groupServerQuery.trim().toLowerCase();
+  const visibleFormServers = useMemo(
+    () =>
+      normalizedGroupServerQuery
+        ? servers.filter((server) =>
+            server.name.toLowerCase().includes(normalizedGroupServerQuery),
+          )
+        : servers,
+    [servers, normalizedGroupServerQuery],
+  );
 
   /**
    * `draftIds` can outlive the rows it names — nothing closes the form when
@@ -328,6 +442,7 @@ export function ServerPickerPanel({
     setDraftIds(new Set());
     setDraftName("");
     setNameEdited(false);
+    setGroupServerQuery("");
   };
   return (
     <Tabs
@@ -399,6 +514,14 @@ export function ServerPickerPanel({
               <Label className="text-[11px]">
                 {`Servers (${draftServers.length} picked)`}
               </Label>
+              {servers.length > 0 ? (
+                <PickerSearchInput
+                  value={groupServerQuery}
+                  onValueChange={setGroupServerQuery}
+                  placeholder="Search servers…"
+                  disabled={submitting || busy}
+                />
+              ) : null}
               {/* Scrolls internally so a long pool never pushes Create out of
                   reach — the reason the old picker resorted to committing on
                   click-away. Here only Create submits. */}
@@ -407,29 +530,36 @@ export function ServerPickerPanel({
                 aria-label="Pick servers for this group"
                 className="max-h-48 space-y-0.5 overflow-y-auto pr-1"
               >
-                {servers.map((server) => (
-                  <Label
-                    key={server.id}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm font-normal hover:bg-accent/30"
-                  >
-                    <Checkbox
-                      checked={draftIds.has(server.id)}
-                      disabled={submitting || busy}
-                      aria-label={server.name}
-                      onCheckedChange={(next) =>
-                        setDraftIds((prev) => {
-                          const copy = new Set(prev);
-                          if (next === true) copy.add(server.id);
-                          else copy.delete(server.id);
-                          return copy;
-                        })
-                      }
-                    />
-                    <span className="min-w-0 flex-1 truncate">
-                      {server.name}
-                    </span>
-                  </Label>
-                ))}
+                {visibleFormServers.length === 0 &&
+                normalizedGroupServerQuery ? (
+                  <p className="px-2 py-2 text-xs text-muted-foreground">
+                    No servers match your search.
+                  </p>
+                ) : (
+                  visibleFormServers.map((server) => (
+                    <Label
+                      key={server.id}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm font-normal hover:bg-accent/30"
+                    >
+                      <Checkbox
+                        checked={draftIds.has(server.id)}
+                        disabled={submitting || busy}
+                        aria-label={server.name}
+                        onCheckedChange={(next) =>
+                          setDraftIds((prev) => {
+                            const copy = new Set(prev);
+                            if (next === true) copy.add(server.id);
+                            else copy.delete(server.id);
+                            return copy;
+                          })
+                        }
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {server.name}
+                      </span>
+                    </Label>
+                  ))
+                )}
               </div>
             </div>
             <div className="flex gap-2">
@@ -458,9 +588,25 @@ export function ServerPickerPanel({
             </div>
           </div>
         ) : null}
+        {!showForm && groups.length > 0 ? (
+          <div className="p-1 pb-1.5">
+            <PickerSearchInput
+              value={groupQuery}
+              onValueChange={setGroupQuery}
+              placeholder="Search groups…"
+            />
+          </div>
+        ) : null}
+        {!showForm && visibleGroups.length === 0 && normalizedGroupQuery ? (
+          <p className="px-2 py-2 text-xs text-muted-foreground">
+            No server groups match your search.
+          </p>
+        ) : null}
         {showForm
           ? null
-          : groups.map((group) => {
+          : (
+            <div className={cn(groups.length > 0 && "max-h-64 space-y-0.5 overflow-y-auto")}>
+              {visibleGroups.map((group) => {
               const selected = group.id === selectedGroupId;
               // As many as FIT, per the design: two `excalidraw` chips and
               // `+4`, but three short names all show. No ResizeObserver — the
@@ -568,6 +714,8 @@ export function ServerPickerPanel({
                 </div>
               );
             })}
+            </div>
+          )}
         {!showForm && groups.length === 0 && !busy ? (
           <p className="px-2 py-1.5 text-xs italic text-muted-foreground">
             {servers.length === 0 && catalogKnown
