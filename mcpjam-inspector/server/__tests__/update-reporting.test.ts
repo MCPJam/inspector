@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newAttempt } from "../../src/ipc/update/update-attempt.js";
+import { restrictSentryEnvelope } from "../../shared/strict-sentry.js";
 
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
@@ -142,6 +143,7 @@ it("keeps the diagnostic timeline readable through Sentry normalization and remo
     "../../src/ipc/update/update-diagnostics.js"
   );
   const a = newAttempt("3.14.0");
+  a.targetVersion = "3.15.0";
   recordUpdateDiagnostic(a.id, "attempt_started", { trigger: "startup" });
   recordUpdateDiagnostic(a.id, "native_error", {
     code: "ETIMEDOUT",
@@ -163,4 +165,25 @@ it("keeps the diagnostic timeline readable through Sentry normalization and remo
     ]),
   );
   expect(JSON.stringify(event)).not.toContain("private-host");
+  const envelope: [object, unknown[]] = [
+    {},
+    [[{ type: "event" }, { ...event, contexts: normalized }]],
+  ];
+  restrictSentryEnvelope(envelope, { dist: "electron-mac" });
+  expect(envelope[1]).toMatchObject([
+    [
+      { type: "event" },
+      {
+        message: "Desktop update: updater_error",
+        tags: {
+          update_attempt_id: a.id,
+          update_reason: "updater_error",
+          update_stage: "downloading",
+          update_target_version: "3.15.0",
+          update_native_code: "ETIMEDOUT",
+        },
+      },
+    ],
+  ]);
+  expect(JSON.stringify(envelope)).not.toContain("timeline");
 });

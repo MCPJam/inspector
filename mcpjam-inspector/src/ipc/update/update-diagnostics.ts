@@ -348,9 +348,14 @@ export class UpdateDiagnostics {
     if (!row) return { history: "unavailable", byte_progress: "unavailable" };
     this.save();
     const end = row.timestamps.download_completed ?? Date.now();
+    const nativeError = row.timeline.findLast(
+      (entry) => entry.step === "native_error",
+    );
     return JSON.parse(
       JSON.stringify({
         ...row,
+        last_native_code: nativeError?.code,
+        last_native_domain: nativeError?.domain,
         history: row.started_at === null ? "partial" : "recorded",
         byte_progress: "unavailable",
         attempt_elapsed_ms:

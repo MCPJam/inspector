@@ -465,20 +465,23 @@ function restoreAttempt(): void {
     return;
   }
   if (attempt.phase === "failed") {
-    setStatus({
-      kind: "failed",
-      attemptId: attempt.id,
-      reason: attempt.failure!,
-      action: ["updater_error", "download_timeout"].includes(attempt.failure!)
-        ? "retry-download"
-        : "instructions",
-      version: attempt.targetVersion,
-    });
-    // A deliberate later launch can check again, but never auto-install from
-    // this failed attempt. The stored error remains available via the snapshot.
     if (!removeAttempt(markerPath())) {
-      terminal = true;
+      finishFailure("marker_write_failed");
       return;
+    }
+    // Relaunch already fulfilled the quit instructions. Only restore actions
+    // the user can still take while the fresh startup check runs.
+    if (
+      attempt.failure === "updater_error" ||
+      attempt.failure === "download_timeout"
+    ) {
+      setStatus({
+        kind: "failed",
+        attemptId: attempt.id,
+        reason: attempt.failure,
+        action: "retry-download",
+        version: attempt.targetVersion,
+      });
     }
     attempt = undefined;
     return;

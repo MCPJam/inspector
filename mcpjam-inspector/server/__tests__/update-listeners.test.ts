@@ -237,6 +237,14 @@ describe("update recovery", () => {
       reason: "version_unchanged",
     });
     expect(mocks.relaunch).toHaveBeenCalledTimes(1);
+    await boot();
+    expect(status()).toEqual({ kind: "idle" });
+    expect(mocks.files.has(file)).toBe(false);
+    mod.startUpdatePolling();
+    expect(mocks.check).toHaveBeenCalledTimes(1);
+    downloaded();
+    expect(status().kind).toBe("downloaded");
+    expect(mocks.install).toHaveBeenCalledTimes(2);
   });
 
   it("does not call the native installer twice after duplicate clicks or a throw", async () => {
@@ -617,20 +625,19 @@ describe("persisted attempts", () => {
       expect(mocks.install).not.toHaveBeenCalled();
     },
   );
-  it("preserves an expired failed marker without reporting another failure", async () => {
+  it("consumes expired force-quit instructions without reporting another failure", async () => {
     downloaded();
     click();
     emit("error", new Error("failure"));
     await settle();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(status().reason).toBe("shutdown_stuck");
-    const failure = status();
     const data = marker();
     data.at -= 16 * 60_000;
     mocks.files.set(file, JSON.stringify(data));
     mocks.capture.mockClear();
     await boot();
-    expect(status()).toEqual(failure);
+    expect(status()).toEqual({ kind: "idle" });
     expect(mocks.capture).not.toHaveBeenCalled();
     expect(mocks.files.has(file)).toBe(false);
   });
