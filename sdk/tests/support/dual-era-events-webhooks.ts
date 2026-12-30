@@ -348,8 +348,14 @@ export class FixtureWebhooks {
   }
 
   /** Random for each event and subscription, unless a switch breaks it. */
-  private webhookIdFor({ eventId }: StoredFixtureEvent): string {
+  private webhookIdFor(
+    { eventId }: StoredFixtureEvent,
+    subscription: Subscription
+  ): string {
     if (this.brokenDelivery === "id-from-event") return eventId;
+    if (this.brokenDelivery === "id-event-changed") {
+      return `${eventId.replaceAll("-", "")}_${subscription.id}`;
+    }
     return this.brokenDelivery === "id-event-hash"
       ? `msg_${createHash("sha256").update(eventId).digest("base64url")}`
       : `msg_${randomBytes(18).toString("base64url")}`;
@@ -360,7 +366,7 @@ export class FixtureWebhooks {
     subscription: Subscription,
     event: StoredFixtureEvent
   ): Promise<void> {
-    const webhookId = this.webhookIdFor(event);
+    const webhookId = this.webhookIdFor(event, subscription);
     const { position, ...occurrence } = event;
     const delays = this.options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
     let first: SignedPost | undefined;
