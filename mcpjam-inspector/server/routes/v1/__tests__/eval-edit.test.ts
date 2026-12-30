@@ -3285,6 +3285,38 @@ cases:
     }
   });
 
+  it("an import covers the server's resources, also next to tools", async () => {
+    const backend = authoringBackend();
+    backend.capture.mockResolvedValue({
+      toolSnapshot: {
+        servers: [
+          {
+            serverId: "srv_shop",
+            tools: [{ name: "find_order" }],
+            initialize: { capabilities: { resources: {} } },
+          },
+        ],
+      },
+    } as any);
+    const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+    createAuthorizedManagerMock.mockResolvedValueOnce({
+      manager: {
+        listResources: vi.fn().mockResolvedValue({ resources: [resource] }),
+        listResourceTemplates: vi
+          .fn()
+          .mockResolvedValue({ resourceTemplates: [] }),
+        disconnectAllServers: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+    try {
+      await importWith({});
+      const { toolSnapshot } = backend.sent();
+      expect(toolSnapshot.servers[0].resources).toEqual([resource]);
+    } finally {
+      backend.restore();
+    }
+  });
+
   it("answers 202 with a job id when the wait runs out", async () => {
     // The caller disconnecting is what ends the wait early here; a real slow
     // job ends it by the clock. Either way the job is NOT cancelled — the id

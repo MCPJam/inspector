@@ -10494,8 +10494,11 @@ async function startAuthoringJobAndAwait(
       manager,
       args.serverIds,
     ));
-    toolSnapshot = await addResourcesForGeneration(toolSnapshot, manager, () =>
-      loadSuiteHostConfig(args.readClient, args.suiteId, args.hostId),
+    toolSnapshot = await addResourcesForGeneration(
+      toolSnapshot,
+      manager,
+      () => loadSuiteHostConfig(args.readClient, args.suiteId, args.hostId),
+      args.job.source === "import" ? "import" : "generate",
     );
   } finally {
     await manager.disconnectAllServers();

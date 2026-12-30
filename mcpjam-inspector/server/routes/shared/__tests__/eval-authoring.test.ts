@@ -241,6 +241,42 @@ it("drafts read-only cases for a server that only has resources", async () => {
   ).toEqual(["list_mcp_resources", "read_mcp_resource"]);
 });
 
+it.each([
+  ["generation", false],
+  ["markdown", true],
+])("next to tools, a %s job covers resources: %s", async (source, covered) => {
+  const resource = { uri: "harbor://policies/refunds", name: "refunds" };
+  mocks.captureToolSnapshot.mockResolvedValue({
+    toolSnapshot: {
+      servers: [
+        {
+          serverId: "srv_shop",
+          tools: [{ name: "find_order" }],
+          initialize: { capabilities: { resources: {} } },
+        },
+      ],
+    },
+  });
+  mocks.createAuthorizedManager.mockResolvedValueOnce({
+    manager: {
+      listResources: async () => ({ resources: [resource] }),
+      listResourceTemplates: async () => ({ resourceTemplates: [] }),
+      disconnectAllServers: async () => {},
+    } as never,
+  });
+  mocks.fetch.mockResolvedValue(
+    Response.json({ jobId: "job" }, { status: 202 }),
+  );
+  const response = await post(
+    JSON.stringify({ ...start, input: { ...start.input, source } }),
+  );
+  expect(response.status).toBe(202);
+  const { toolSnapshot } = JSON.parse(mocks.fetch.mock.calls[0]![1].body);
+  expect(toolSnapshot.servers[0].resources).toEqual(
+    covered ? [resource] : undefined,
+  );
+});
+
 it("skips read-only filtering on markdown import when tool capture failed so backend returns the refusal", async () => {
   mocks.fetchSuiteRunServerSelection.mockResolvedValue({
     serverIds: ["srv_broken"],
