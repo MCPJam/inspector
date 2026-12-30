@@ -4,18 +4,14 @@ import { useShownSelectionRef } from "./use-shown-selection-ref";
 /** Run state, scores, and OAuth authorization for the five conformance suites. */
 import { useConformanceOAuthSession } from "./use-conformance-oauth-session";
 import { useConformanceDeadline } from "./use-conformance-deadline";
+import { useConformanceScores } from "./use-conformance-scores";
+import { useEventsConformance } from "./use-events-conformance";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // The browser entry excludes Node-only dependencies.
 import {
   type McpProtocolVersion,
   type MCPOAuthReadinessId,
-  pooledConformanceScore,
-  scoreFromAppsResult,
-  scoreFromEventsResult,
   scorableOAuthIds,
-  scoreFromOAuthResult,
-  scoreFromProtocolResult,
-  scoreFromTasksResult,
   type ConformanceScore,
 } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -26,7 +22,6 @@ import {
 import {
   completeOAuthConformance,
   runAppsConformance,
-  runEventsConformanceApi,
   runProtocolConformance,
   startOAuthConformance,
   submitOAuthConformanceCode,
@@ -348,29 +343,7 @@ export function useConformanceRun({
     [isRunActive, runBudget],
   );
 
-  const runEvents = useCallback(
-    async (
-      runToken: number,
-      serverName: string,
-      options: Parameters<typeof runEventsConformanceApi>[1],
-    ) => {
-      if (!isRunActive(runToken, serverName)) return;
-      setEvents({ status: "running" });
-      try {
-        const response = await runEventsConformanceApi(serverName, { ...options, ...runBudget() });
-        if (!isRunActive(runToken, serverName)) return;
-        // Hosted answers with a run of its own, which its page follows.
-        if (!("result" in response))
-          throw new Error("The Events checks returned no results.");
-        const { result } = response;
-        setEvents({ status: "done", result, verdict: verdictOf(result) });
-      } catch (err) {
-        if (!isRunActive(runToken, serverName)) return;
-        setEvents({ status: "error", error: suiteErrorMessage(err) });
-      }
-    },
-    [isRunActive, runBudget],
-  );
+  const runEvents = useEventsConformance({ isRunActive, runBudget, setEvents });
 
   const pollOAuthComplete = useCallback(
     async (sessionId: string, runToken: number, serverName: string) => {
@@ -768,33 +741,14 @@ export function useConformanceRun({
     versionPin,
   ]);
 
-  // Pool counts across suites rather than averaging their percentages.
-  const protocolScore = useMemo(
-    () =>
-      protocol.result ? scoreFromProtocolResult(protocol.result) : undefined,
-    [protocol.result],
-  );
-  const appsScore = useMemo(
-    () => (apps.result ? scoreFromAppsResult(apps.result) : undefined),
-    [apps.result],
-  );
-  const tasksScore = useMemo(
-    () => (tasks.result ? scoreFromTasksResult(tasks.result) : undefined),
-    [tasks.result],
-  );
-  const eventsScore = useMemo(
-    () => (events.result ? scoreFromEventsResult(events.result) : undefined),
-    [events.result],
-  );
-  const oauthScore = useMemo(
-    () =>
-      oauth.result
-        ? scoreFromOAuthResult(oauth.result, {
-            unscoredCheckIds: oauthUnscored,
-          })
-        : undefined,
-    [oauth.result, oauthUnscored],
-  );
+  const { oauthScore, ...scores } = useConformanceScores({
+    protocol,
+    apps,
+    tasks,
+    events,
+    oauth,
+    oauthUnscored,
+  });
   // The suite's badge follows its score once steps are left out of it: a
   // failure in an unscored step must not read FAILED beside a passing score.
   // A not-applicable flow is "unavailable" and keeps its own treatment.
@@ -805,16 +759,6 @@ export function useConformanceRun({
         : oauth,
     [oauth, oauthUnscored, oauthScore],
   );
-  const pooledScore = useMemo(() => {
-    const parts = [protocolScore, appsScore, tasksScore, eventsScore, oauthScore].filter(
-      (part): part is ConformanceScore => part !== undefined,
-    );
-    const incomplete = [protocol, apps, tasks, events, oauth].some((suite) => suite.verdict === "incomplete" && !suite.result);
-    if (!parts.length && !incomplete) return undefined;
-    const pooled = pooledConformanceScore(parts);
-    return incomplete && pooled.outcome !== "failed" ? { ...pooled, outcome: "incomplete" as const } : pooled;
-  }, [protocolScore, appsScore, tasksScore, eventsScore, oauthScore, protocol, apps, tasks, events, oauth]);
-
   const isRunning =
     protocol.status === "running" ||
     apps.status === "running" ||
@@ -842,12 +786,8 @@ export function useConformanceRun({
     authorizeOAuth,
     openAuthorizationWindow,
     skipOAuth,
-    protocolScore,
-    appsScore,
-    tasksScore,
-    eventsScore,
+    ...scores,
     oauthScore,
-    pooledScore,
     oauthUnscored,
     isRunning,
   };

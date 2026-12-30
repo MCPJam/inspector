@@ -14,7 +14,6 @@ import {
 import type { Tool } from "@modelcontextprotocol/client";
 import {
   EVENTS_RULE_CHECK_CATALOG,
-  type EventsRuleCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
 import { CallbackField } from "../events/CallbackField";
@@ -31,6 +30,7 @@ import {
   needsEventsReceiver,
   savedPostOrigin,
   type EventsConformanceInput,
+  type EventsConformanceProfileInput,
 } from "@/shared/conformance-events-input";
 import type {
   EventDescriptorView,
@@ -122,7 +122,7 @@ function EventsSection({
   const [catalogEvents, setCatalogEvents] = useState<EventDescriptorView[]>([]);
   const [serverTools, setServerTools] = useState<Tool[]>([]);
   const [serverBeta, setServerBeta] = useState<boolean>();
-  const profile = serverBeta
+  const profile: EventsConformanceProfileInput = serverBeta
     ? "beta"
     : savedInput?.profile === "chatgpt"
       ? "chatgpt"

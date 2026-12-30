@@ -11,23 +11,15 @@ import {
   useConformanceInputs,
 } from "@/hooks/use-conformance-inputs";
 import { Button } from "@mcpjam/design-system/button";
-import type { BrowserSuite, EventsStart } from "@/lib/apis/mcp-conformance-api";
-import { isHostedMode } from "@/lib/apis/mode-client";
+import type { EventsStart } from "@/lib/apis/mcp-conformance-api";
 import type { McpProtocolVersion } from "@mcpjam/sdk/browser";
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type {
   ConformanceSelection,
   ProtocolVersionPin,
 } from "@/hooks/use-conformance-run";
-import {
-  isHttpServer,
-  isSelected,
-  runnableSelection,
-} from "@/hooks/conformance-suite-state";
-import {
-  hasNewProtocolInputs,
-  withoutTaskAnswersCheck,
-} from "@/shared/conformance-settings";
+import { runnableSelection } from "@/hooks/conformance-suite-state";
+import { hasNewProtocolInputs } from "@/shared/conformance-settings";
 import {
   CONFORMANCE_RUN_PARAM,
   CONFORMANCE_SETUP_PARAM,
@@ -56,12 +48,7 @@ import { ConformanceDefaultsError } from "./ConformanceDefaultsError";
 import { ConformanceSettings } from "./ConformanceSettings";
 import { ConformanceSetup } from "./ConformanceSetup";
 import { useDropSetupParam } from "./use-drop-setup-param";
-import {
-  useEventsConformanceEnabled,
-  useEventsPushAndShouldsEnabled,
-  useTasksUpdateCheckEnabled,
-} from "./conformance-catalogs";
-import { savedEventsRequest, useHostedEventsLaunch } from "./events-request";
+import { useOtherSuites, useSavedEventsStart } from "./use-saved-events-start";
 import { track } from "@/lib/analytics";
 import { ConformanceRunRequestContext } from "./conformance-run-request";
 import {
@@ -176,10 +163,6 @@ export function ConformanceTab({
   } | null>(() =>
     new URLSearchParams(location.search).has(CONFORMANCE_SETUP_PARAM) ? {} : null,
   );
-  const tasksUpdateCheckEnabled = useTasksUpdateCheckEnabled();
-  const eventsEnabled = useEventsConformanceEnabled();
-  const pushAndShoulds = useEventsPushAndShouldsEnabled();
-  const launchEvents = useHostedEventsLaunch();
   useDropSetupParam(location, navigate);
   const [start, setStart] = useState<{
     id: number;
@@ -320,29 +303,7 @@ export function ConformanceTab({
     useConformanceServerSelection(server, servers, onSelectServer);
   useTaskServerRecovery(start || setupTarget ? undefined : findPendingTask, onSelectServer, server?.name);
 
-  /** The suites besides Events that have a check to run on this version. */
-  const otherSuitesFor = (
-    serverName: string,
-    selection: ConformanceSelection,
-    version: ProtocolVersionPin,
-  ): BrowserSuite[] => {
-    const target = servers?.find((offered) => offered.name === serverName);
-    const hasHttpSuites = !target || isHttpServer(target);
-    const checks = runnableSelection(
-      tasksUpdateCheckEnabled ? selection : withoutTaskAnswersCheck(selection),
-      version,
-    );
-    return [
-      ...(hasHttpSuites && isSelected(checks?.protocol)
-        ? (["protocol"] as const)
-        : []),
-      ...(isSelected(checks?.apps) ? (["apps"] as const) : []),
-      ...(isSelected(checks?.tasks) ? (["tasks"] as const) : []),
-      ...(hasHttpSuites && checks?.oauth !== false
-        ? (["oauth"] as const)
-        : []),
-    ];
-  };
+  const otherSuitesFor = useOtherSuites(servers);
   /** False when the run opened on its own page instead of this one. */
   const beginRun = (
     serverName: string,
@@ -439,34 +400,7 @@ export function ConformanceTab({
             (start?.serverName === name ? start.selection : {}),
           inputs: probesFor(name),
         });
-  /** The Events part of a run that starts from the saved picks. */
-  const savedEventsStart = async (
-    name: string,
-    pin: ProtocolVersionPin,
-    defaults: ConformanceDefaults,
-  ): Promise<EventsStart | undefined> => {
-    if (!eventsEnabled) return undefined;
-    // The last run here may hold what is not saved, such as a POST trigger.
-    if (
-      start?.serverName === name &&
-      start.events &&
-      "checkIds" in start.events
-    )
-      return start.events;
-    const request = savedEventsRequest({
-      projectId: persist?.projectId,
-      serverName: name,
-      input: defaults.inputs.eventsInput,
-      posts: defaults.eventPosts,
-      pushAndShoulds,
-    });
-    if (!request || !isHostedMode()) return request;
-    return launchEvents(name, request, {
-      ...(pin === "auto" ? {} : { protocolVersion: pin }),
-      otherSuites: otherSuitesFor(name, defaults.selection, pin),
-      runTimeoutSeconds: timeoutFor(name),
-    });
-  };
+  const savedEventsStart = useSavedEventsStart(persist?.projectId, otherSuitesFor);
   const mounted = useRef(true);
   const requestId = useRef(0);
   useEffect(() => {
@@ -503,11 +437,13 @@ export function ConformanceTab({
       )
         setSetupTarget({ serverName: name, version: resolvedVersion, defaults });
       else if (pin) {
-        const events = await savedEventsStart(
-          name,
-          resolvedVersion ?? pin,
+        const events = await savedEventsStart({
+          serverName: name,
+          version: resolvedVersion ?? pin,
           defaults,
-        ).catch((error: unknown) => {
+          runTimeoutSeconds: timeoutFor(name),
+          last: start?.serverName === name ? start.events : undefined,
+        }).catch((error: unknown) => {
           message = error instanceof Error ? error.message : String(error);
           throw error;
         });
