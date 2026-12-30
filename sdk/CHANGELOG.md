@@ -1,5 +1,11 @@
 # `@mcpjam/sdk` changelog
 
+## 12.12.3
+
+### Patch Changes
+
+- [#9854](https://github.com/MCPJam/inspector/pull/9854) [`d939f0e`](https://github.com/MCPJam/inspector/commit/d939f0e7e7649c8f8f047901c4c90baefbb3f821) Thanks [@ignaciojimenezr](https://github.com/ignaciojimenezr)! - Show MCP Events delivery methods in client comparisons and filter support by Poll, Push, or Webhooks. The bundled catalog now includes Claude Code and OpenCode delivery methods.
+
 ## 12.12.2
 
 ### Patch Changes
