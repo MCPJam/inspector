@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import { SearchableSelect } from "../components/searchable-select";
@@ -80,5 +80,65 @@ describe("SearchableSelect", () => {
     expect(
       screen.getByRole("searchbox", { name: "Search servers…" }),
     ).toHaveValue("");
+  });
+
+  it("opens on ArrowDown from trigger and navigates options with arrow keys", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+
+    render(
+      <SearchableSelect
+        options={OPTIONS}
+        value="all"
+        onValueChange={onValueChange}
+        ariaLabel="Server"
+        searchPlaceholder="Search servers…"
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Server" });
+    trigger.focus();
+    await user.keyboard("{ArrowDown}");
+
+    const search = screen.getByRole("searchbox", { name: "Search servers…" });
+    await user.type(search, "a"); // matches All servers, Alpha, Beta, Gamma
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+
+    expect(onValueChange).toHaveBeenCalledWith("srv_2");
+  });
+
+  it("prevents form submission on Enter when search has no matches and ignores IME composition Enter", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onSubmit = vi.fn((event) => event.preventDefault());
+
+    render(
+      <form onSubmit={onSubmit}>
+        <SearchableSelect
+          options={OPTIONS}
+          value="srv_1"
+          onValueChange={onValueChange}
+          ariaLabel="Server"
+          searchPlaceholder="Search servers…"
+          emptyMessage="No servers match your search."
+        />
+        <button type="submit">Submit</button>
+      </form>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Server" }));
+    const search = screen.getByRole("searchbox", { name: "Search servers…" });
+
+    // IME composition Enter must not commit a selection.
+    fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("searchbox", { name: "Search servers…" }),
+    ).toBeInTheDocument();
+
+    // Unmatched search + Enter must not submit the enclosing form.
+    await user.type(search, "zzz{Enter}");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 });
