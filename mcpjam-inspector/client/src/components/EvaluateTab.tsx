@@ -15,6 +15,11 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { useConvex, useConvexAuth, useMutation } from "convex/react";
 import { FlaskConical, Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import {
+  clearEvalRunError,
+  EvalRunErrorBanner,
+  reportEvalRunError,
+} from "./evals/EvalRunErrorBanner";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Sheet,
@@ -371,7 +376,7 @@ function EvaluateTabContent({
       });
       return false;
     }
-    toast.error(evalRunsDisabledReason);
+    reportEvalRunError("Eval iteration limit reached", evalRunsDisabledReason);
     return false;
   }, [evalIterationQuota, evalRunsDisabledReason, organizationId]);
 
@@ -557,7 +562,10 @@ function EvaluateTabContent({
   const handleExcalidrawQuickstart = useCallback(async () => {
     if (!handleConnect || isQuickstartRunning) return;
     if (!projectId) {
-      toast.error("Select or create a project before running the quickstart.");
+      reportEvalRunError(
+        "Project required",
+        "Select or create a project before running the quickstart.",
+      );
       return;
     }
     setIsQuickstartRunning(true);
@@ -635,7 +643,9 @@ function EvaluateTabContent({
           suiteId: createdSuite._id,
         });
       } catch (error) {
-        toast.error(getBillingErrorMessage(error, "Failed to create suite"));
+        toast.error(
+          getBillingErrorMessage(error, "Couldn't create the suite. Try again."),
+        );
         throw error;
       }
     },
@@ -690,11 +700,13 @@ function EvaluateTabContent({
     setRunReviewSuiteId,
   );
   const handleSelectSuite = useCallback((suiteId: string) => {
+    clearEvalRunError();
     navigatePlaygroundEvalsRoute({ type: "suite-overview", suiteId });
   }, []);
 
   const handleSelectRunFromAllRuns = useCallback(
     ({ suiteId, runId }: { suiteId: string; runId: string }) => {
+      clearEvalRunError();
       navigatePlaygroundEvalsRoute({ type: "run-detail", suiteId, runId });
     },
     [],
@@ -736,12 +748,13 @@ function EvaluateTabContent({
         environmentId ?? generateConfig.environmentId,
       );
       if (environmentTarget.kind === "none") {
-        toast.error(environmentTarget.reason);
+        reportEvalRunError("Couldn't generate cases", environmentTarget.reason);
         return;
       }
       if (environmentTarget.kind === "choose") {
-        toast.error(
-          "This suite’s environments connect different servers. Choose the one to generate from in Generate.",
+        reportEvalRunError(
+          "Choose an environment",
+          "This suite's environments connect different servers. Choose the one to generate from in Generate.",
         );
         return;
       }
@@ -1517,12 +1530,18 @@ function EvaluateTabContent({
     }
 
     if (visibleSuites.length === 0) {
-      return landingEmpty;
+      return (
+        <div className="flex h-full min-h-0 flex-col">
+          <EvalRunErrorBanner className="px-4 pt-4 sm:px-6" />
+          <div className="min-h-0 flex-1">{landingEmpty}</div>
+        </div>
+      );
     }
 
     if (hasDetailRoute) {
       return (
         <div className="flex h-full min-h-0 flex-col">
+          <EvalRunErrorBanner />
           {queries.isSuiteDetailsLoading ? (
             <div className="flex min-h-0 flex-1 items-center justify-center">
               <div className="text-center">
@@ -1544,6 +1563,7 @@ function EvaluateTabContent({
         className="min-h-0 flex-1 overflow-auto px-4 py-6 sm:px-6"
         data-testid="evals-suites-landing"
       >
+        <EvalRunErrorBanner className="pb-4" />
         <div>
           <SuitesOverview
             projectId={projectId}

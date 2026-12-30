@@ -6,7 +6,9 @@ import {
   isAwaitingFirstRunAfterTour,
   takeFirstRunAfterTour,
 } from "@/components/evaluate/tour/tour-attribution";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
+import { clearEvalRunError, reportEvalRunError } from "./EvalRunErrorBanner";
+import { formatUserError } from "@/lib/user-error";
 import { convexErrMessage } from "@/lib/convex-error";
 import {
   EvalServerConnectionError,
@@ -493,7 +495,8 @@ export function useEvalHandlers({
       suite: EvalSuite,
       // Where "not ready" reasons go; a caller that shows them inline passes
       // its own.
-      report: (message: string) => void = toast.error,
+      report: (message: string) => void = (message) =>
+        reportEvalRunError("Couldn't start run", message),
     ) => {
       const testCases = (await getTestCasesForRerun(suite._id)) as any[];
       if (!testCases || testCases.length === 0) {
@@ -658,9 +661,10 @@ export function useEvalHandlers({
           throw new Error("Another suite run is already starting.");
         return;
       }
+      clearEvalRunError();
       const fail = (message: string) => {
         if (options?.throwOnFailure) throw new Error(message);
-        toast.error(message);
+        reportEvalRunError("Couldn't replay run", message);
       };
 
       if (!run.hasServerReplayConfig) {
@@ -761,11 +765,10 @@ export function useEvalHandlers({
             getBillingErrorMessage(error, "Failed to replay eval run"),
           );
         } else {
-          toast.error(
-            getBillingErrorMessage(error, "Failed to replay eval run"),
-            {
-              id: replayToastId,
-            },
+          toast.dismiss(replayToastId);
+          reportEvalRunError(
+            "Couldn't replay run",
+            getBillingErrorMessage(error, "Try replaying the run again."),
           );
         }
       } finally {
@@ -843,7 +846,7 @@ export function useEvalHandlers({
     ) => {
       const fail = (message: string) => {
         if (options?.throwOnFailure) throw new Error(message);
-        toast.error(message);
+        reportEvalRunError("Couldn't start run", message);
       };
       if (rerunningSuiteId) {
         if (options?.stayOnPage || options?.throwOnFailure)
@@ -1095,9 +1098,8 @@ export function useEvalHandlers({
           if (options?.stayOnPage || options?.throwOnFailure)
             throw caseNotInSuite;
           setRerunningSuiteId(null);
-          toast.error(caseNotInSuite.message, {
-            id: runStartedToastId,
-          });
+          toast.dismiss(runStartedToastId);
+          reportEvalRunError("Couldn't start run", caseNotInSuite.message);
           return;
         }
 
@@ -1287,11 +1289,12 @@ export function useEvalHandlers({
           const conflict = failures
             .map((failure) => getEnvironmentConflictMessage(failure.reason))
             .find((message): message is string => message !== null);
-          toast.error(
+          toast.dismiss(runStartedToastId);
+          reportEvalRunError(
+            "Some runs couldn't start",
             conflict
               ? `${failures.length} of ${runPlans.length} ${targetNoun} runs failed (${failedHostNames}): ${conflict}`
               : `${failures.length} of ${runPlans.length} ${targetNoun} runs failed: ${failedHostNames}`,
-            { id: runStartedToastId },
           );
         } else {
           // All failed — surface one error for actionable detail. Prefer an
@@ -1367,7 +1370,8 @@ export function useEvalHandlers({
             if (policyRefusal || error instanceof EvalServerConnectionError) throw error;
             throw withLaunchReason(new Error(message), error);
           }
-          toast.error(message, { id: runStartedToastId });
+          toast.dismiss(runStartedToastId);
+          reportEvalRunError("Couldn't start run", message);
         }
         if (options?.stayOnPage) throw error;
       } finally {
@@ -1404,6 +1408,7 @@ export function useEvalHandlers({
         return;
       }
       rerunInFlightRef.current = true;
+      clearEvalRunError();
       try {
         return await runSuiteRerun(...args);
       } finally {
@@ -1434,6 +1439,7 @@ export function useEvalHandlers({
       if (runningTestCaseId || rerunningSuiteId || replayingRunId) {
         return null;
       }
+      clearEvalRunError();
 
       // Widget probes have no single-case quick-run path yet: the
       // run-test-case endpoints only execute model-driven cases, and probes
@@ -1454,7 +1460,10 @@ export function useEvalHandlers({
       > | null = null;
       if (environmentSuite) {
         if (isDirectGuest || !projectId) {
-          toast.error("Sign in to run this suite's environments.");
+          reportEvalRunError(
+            "Sign in required",
+            "Sign in to run this suite's environments.",
+          );
           return null;
         }
         try {
@@ -1465,10 +1474,12 @@ export function useEvalHandlers({
             namedHostId: options?.namedHostId,
           });
         } catch (error) {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : "Couldn't prepare this suite's environments.",
+          reportEvalRunError(
+            "Couldn't prepare environments",
+            formatUserError(
+              error,
+              "Couldn't prepare this suite's environments. Try again.",
+            ),
           );
           return null;
         }
@@ -1484,7 +1495,7 @@ export function useEvalHandlers({
         (modelValuesToRun.length === 0 ||
           !getDefaultTestCaseModelValue(testCase))
       ) {
-        toast.error("Add a model first");
+        reportEvalRunError("Model required", "Add a model before running this case.");
         return null;
       }
 
@@ -1504,7 +1515,10 @@ export function useEvalHandlers({
         );
 
         if (suiteServers.length === 0) {
-          toast.error("Attach a client to this suite before running it.");
+          reportEvalRunError(
+            "Client required",
+            "Attach a client to this suite before running it.",
+          );
           return null;
         }
 
@@ -1512,7 +1526,8 @@ export function useEvalHandlers({
           if (ensureServersReady != null) {
             const readiness = await ensureServersReady(suiteServers);
             if (hasUnavailableServers(readiness)) {
-              toast.error(
+              reportEvalRunError(
+                "Servers unavailable",
                 formatEnsureServersReadyError(
                   readiness,
                   "run this test case",
@@ -1522,7 +1537,8 @@ export function useEvalHandlers({
               return null;
             }
           } else {
-            toast.error(
+            reportEvalRunError(
+              "Servers not connected",
               formatMcpConnectServerPrompt(disconnectedSuiteServers, {
                 remoteServers: projectServers,
                 kind: "test-case",
@@ -1564,7 +1580,8 @@ export function useEvalHandlers({
               ensureServersReady,
             });
             if (blocked) {
-              toast.error(
+              reportEvalRunError(
+                "Servers unavailable",
                 formatEnsureServersReadyError(
                   blocked,
                   "run this test case",
@@ -1641,10 +1658,11 @@ export function useEvalHandlers({
         }
 
         if (preparedRuns.length === 0) {
-          toast.error(
+          reportEvalRunError(
+            "Couldn't run test case",
             getBillingErrorMessage(
               preparationFailures[0]?.error,
-              "Failed to run test case",
+              "Try running the test case again.",
             ),
           );
           return isMultiModelRun
@@ -1807,7 +1825,7 @@ export function useEvalHandlers({
             const message = isMultiModelRun
               ? `${successfulRuns.length} completed, ${activeRuns.length} in progress, ${totalFailedRuns.length} failed.`
               : "The quick run is still in progress.";
-            if (totalFailedRuns.length) toast.error(message);
+            if (totalFailedRuns.length) reportEvalRunError("Some runs failed", message);
             else toast.info(message);
           } else if (successfulRuns.length === totalModelsRequested) {
             toast.success(
@@ -1818,24 +1836,27 @@ export function useEvalHandlers({
           } else if (successfulRuns.length > 0) {
             // Kept even when the wall opened: it reports how many models did
             // land, which the wall doesn't say.
-            toast.error(
+            reportEvalRunError(
+              "Some models failed",
               `${successfulRuns.length}/${totalModelsRequested} model${
                 totalModelsRequested === 1 ? "" : "s"
               } completed successfully.`,
             );
           } else if (!evalIterationWallOpened) {
-            toast.error(
+            reportEvalRunError(
+              "Couldn't run test case",
               getBillingErrorMessage(
                 totalFailedRuns[0]?.error,
-                "Failed to run test case",
+                "Try running the test case again.",
               ),
             );
           }
         } else if (totalFailedRuns.length && successfulRuns.length === 0 && !evalIterationWallOpened) {
-          toast.error(
+          reportEvalRunError(
+            "Couldn't run test case",
             getBillingErrorMessage(
               totalFailedRuns[0]?.error,
-              "Failed to run test case",
+              "Try running the test case again.",
             ),
           );
         }
@@ -1863,7 +1884,10 @@ export function useEvalHandlers({
       } catch (error) {
         console.error("Failed to run test case:", error);
         if (!openEvalIterationWall(error)) {
-          toast.error(getBillingErrorMessage(error, "Failed to run test case"));
+          reportEvalRunError(
+            "Couldn't run test case",
+            getBillingErrorMessage(error, "Try running the test case again."),
+          );
         }
         return null;
       } finally {
@@ -1960,7 +1984,10 @@ export function useEvalHandlers({
       } catch (error) {
         console.error("Failed to duplicate suite:", error);
         toast.error(
-          getBillingErrorMessage(error, "Failed to duplicate test suite"),
+          getBillingErrorMessage(
+            error,
+            "Couldn't duplicate the test suite. Try again.",
+          ),
         );
       } finally {
         setDuplicatingSuiteId(null);
@@ -2013,6 +2040,7 @@ export function useEvalHandlers({
       if (runIds.length === 0) return;
 
       setCancellingRunId(runIds[0]);
+      clearEvalRunError();
 
       try {
         const outcomes = await Promise.allSettled(
@@ -2037,8 +2065,12 @@ export function useEvalHandlers({
           );
         } else {
           console.error("Failed to cancel run:", stillRunning[0]);
-          toast.error(
-            getBillingErrorMessage(stillRunning[0], "Failed to cancel run"),
+          reportEvalRunError(
+            "Couldn't cancel run",
+            getBillingErrorMessage(
+              stillRunning[0],
+              "Try cancelling the run again.",
+            ),
           );
         }
       } finally {
@@ -2263,6 +2295,7 @@ export function useEvalHandlers({
           throw new Error("Generation is already running.");
         return;
       }
+      clearEvalRunError();
 
       const environmentId = postOptions?.environmentId;
       const suiteServers = normalizeSuiteServerRefs(serverIds);
@@ -2271,7 +2304,8 @@ export function useEvalHandlers({
           throw new Error(
             "Attach servers to this suite before generating cases.",
           );
-        toast.error(
+        reportEvalRunError(
+          "Server required",
           "Add at least one server to this suite before generating cases.",
         );
         return;
@@ -2295,7 +2329,8 @@ export function useEvalHandlers({
                     projectServers,
                   ),
                 );
-              toast.error(
+              reportEvalRunError(
+                "Servers unavailable",
                 formatEnsureServersReadyError(
                   readiness,
                   "generate test cases",
@@ -2309,7 +2344,8 @@ export function useEvalHandlers({
               throw new Error(
                 "Connect the suite servers before generating cases.",
               );
-            toast.error(
+            reportEvalRunError(
+              "Servers not connected",
               formatMcpConnectServerPrompt(disconnected, {
                 remoteServers: projectServers,
                 kind: "suite",
@@ -2344,7 +2380,7 @@ export function useEvalHandlers({
               projectServers,
             );
             if (postOptions?.stageCase) throw new Error(message);
-            toast.error(message);
+            reportEvalRunError("Couldn't generate cases", message);
             return;
           }
         }

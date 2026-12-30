@@ -6,6 +6,7 @@ import { supportsLiveSkillCases } from "@/lib/evals/case-run-steps";
 import type { EvalSuite, EvalCase } from "../../evals/types";
 import { toast } from "sonner";
 import { useCaseLaunches } from "../case-workspace/pending-case-launches";
+import { useEvalRunErrorStore } from "../../evals/EvalRunErrorBanner";
 vi.mock("sonner", () => ({ toast: { loading: vi.fn(), error: vi.fn() } }));
 const suite = {
   _id: "suite",
@@ -201,7 +202,9 @@ describe("suite run review", () => {
       onStart={vi.fn().mockRejectedValue(new Error("Eval iteration limit reached."))}
       onClose={onClose} />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Run test case" }));
-    expect(toast.error).toHaveBeenCalledWith("Eval iteration limit reached.", { id: expect.any(String) });
+    expect(useEvalRunErrorStore.getState().error?.message).toBe(
+      "Eval iteration limit reached.",
+    );
     expect(onClose).toHaveBeenCalledOnce();
     expect(useCaseLaunches.getState().launches).toEqual([]);
   });

@@ -1,4 +1,5 @@
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
+import { reportEvalRunError } from "@/components/evals/EvalRunErrorBanner";
 import { mintCaseId } from "@mcpjam/sdk/contract";
 import { track } from "@/lib/analytics";
 import type { ConvexReactClient } from "convex/react";
@@ -219,8 +220,9 @@ export async function runExcalidrawQuickstart(
   // "pick one" on the new suite. Poll until the row materializes.
   const excalidrawServerId = await waitForExcalidrawServerId(convex, projectId);
   if (!excalidrawServerId) {
-    toast.error(
-      "Could not connect to the Excalidraw server in time. Try again in a moment.",
+    reportEvalRunError(
+      "Couldn't connect to Excalidraw",
+      "The Excalidraw server didn't respond in time. Try again in a moment.",
     );
     return;
   }
@@ -235,7 +237,10 @@ export async function runExcalidrawQuickstart(
     );
   } catch (error) {
     console.error("Excalidraw quickstart: server attachment failed", error);
-    toast.error("Could not prepare the Excalidraw quickstart. Try again.");
+    reportEvalRunError(
+      "Couldn't prepare quickstart",
+      "MCPJam couldn't prepare the Excalidraw quickstart. Try again.",
+    );
     return;
   }
 
@@ -272,12 +277,18 @@ export async function runExcalidrawQuickstart(
     createdSuiteId = created?._id ?? null;
   } catch (error) {
     console.error("Excalidraw quickstart: create suite failed", error);
-    toast.error("Could not create the Excalidraw quickstart. Try again.");
+    reportEvalRunError(
+      "Couldn't create quickstart",
+      "MCPJam couldn't create the Excalidraw quickstart. Try again.",
+    );
     return;
   }
 
   if (!createdSuiteId) {
-    toast.error("Could not create the Excalidraw quickstart. Try again.");
+    reportEvalRunError(
+      "Couldn't create quickstart",
+      "MCPJam couldn't create the Excalidraw quickstart. Try again.",
+    );
     return;
   }
 
