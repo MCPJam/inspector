@@ -1,3 +1,4 @@
+import type { SignInReason } from "@/shared/connect-failure";
 import type { MCPServerConfig, NormalizedError } from "@mcpjam/sdk/browser";
 import { OauthTokens } from "@/shared/types.js";
 import type {
@@ -250,6 +251,7 @@ export type AppAction =
   | {
       type: "CONNECT_FAILURE";
       failureStep?: "sign_in" | "setup";
+      signInReason?: SignInReason;
       name: string;
       error: string;
       /**

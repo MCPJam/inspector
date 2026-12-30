@@ -39,7 +39,9 @@ jobs:
           node-version-file: mcpjam-inspector/.nvmrc
           cache: npm
       - run: npm ci --legacy-peer-deps
-      - run: npm run sdk:build -w @mcpjam/inspector
+      # The browser smoke uses esbuild and runs the emitted JavaScript.
+      # Type declarations belong to the full SDK builds in test.yml.
+      - run: npm run build:js -w @mcpjam/sdk
       - name: Add a regional Ubuntu mirror for browser packages
         if: runner.os == 'Linux'
         run: |
