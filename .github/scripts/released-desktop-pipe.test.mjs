@@ -95,7 +95,7 @@ test("a broken pipe terminates pending requests without exposing diagnostics", a
   const pending = probe.evaluate("true");
   output.emit("error", new Error("PRIVATE"));
   await assert.rejects(pending, /^Error: Desktop pipe unavailable$/);
-  assert.equal(await probe.stage(), "probe_unavailable");
+  assert.equal(await probe.stage(), "targets_closed");
   probe.close();
 });
 
@@ -145,8 +145,148 @@ test("startup diagnostic reports bounded stages and never follows a redirect", a
   location.pathname = "/p/abc/tools";
   assert.equal(await probe.evaluate("true"), true);
   location.pathname = "/oauth";
-  assert.equal(await probe.stage(), "probe_unavailable");
+  assert.equal(await probe.stage(), "scope_blocked");
   location.href = "https://other.invalid/tools";
   await assert.rejects(probe.evaluate("true"), /Invalid desktop response/);
+  probe.close();
+});
+
+test("only fixed diagnostic outcomes escape a private channel", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const steps = ["targets", "attach", "evaluate"];
+  const result = await checkProperty(
+    async (draw) => {
+      const step = draw.pick(steps);
+      const reason = draw.pick(["timeout", "rejected", "closed", "invalid"]);
+      const input = new PassThrough(),
+        output = new PassThrough();
+      const probe = openDesktopPipe({ stdio: [, , , input, output] }, 6543);
+      let calls = 0;
+      input.on("data", (bytes) => {
+        calls++;
+        const req = JSON.parse(bytes.toString().slice(0, -1));
+        const reply = (body) =>
+          output.write(
+            JSON.stringify({
+              id: req.id,
+              sessionId: req.sessionId,
+              ...body,
+            }) + "\0",
+          );
+        if (steps[req.id - 1] === step) {
+          if (reason === "timeout") return t.mock.timers.tick(2501);
+          if (reason === "closed")
+            return output.emit("error", new Error("PRIVATE"));
+          if (reason === "invalid") return output.write("PRIVATE\0");
+          return reply({ error: { message: "PRIVATE" } });
+        }
+        reply({
+          result:
+            req.id === 1
+              ? {
+                  targetInfos: [
+                    {
+                      url: app + "#token=PRIVATE",
+                      type: "page",
+                      targetId: "PRIVATE",
+                    },
+                  ],
+                }
+              : { sessionId: "PRIVATE" },
+        });
+      });
+      assert.equal(await probe.stage(), step + "_" + reason);
+      assert.equal(await probe.stage(), step + "_" + reason);
+      await assert.rejects(probe.evaluate("true"));
+      assert.equal(calls, steps.indexOf(step) + 1);
+      draw.saw(reason);
+      probe.close();
+    },
+    { everyCase: true, maxCases: 12 },
+  );
+  assert.equal(result.cases, 12);
+  assert.deepEqual(
+    { ...result.saw },
+    { timeout: 3, closed: 3, invalid: 3, rejected: 3 },
+  );
+});
+
+test("unavailable and disallowed pages are distinct and never attached", async () => {
+  const local = { url: app + "#token=PRIVATE", type: "page", targetId: "a" };
+  for (const [targetInfos, expected] of [
+    [[], "page_absent"],
+    [[{ ...local, url: "https://private.invalid/" }], "page_blocked"],
+    [[local, local], "page_ambiguous"],
+    [["PRIVATE"], "targets_invalid"],
+  ]) {
+    const { probe } = fixture((req) => {
+      assert.equal(req.method, "Target.getTargets");
+      return { targetInfos };
+    });
+    assert.equal(await probe.stage(), expected);
+    probe.close();
+  }
+});
+
+test("only inspected macOS builds use short private scratch paths", async () => {
+  const { scratchPrefix } = await import("./released-desktop.mjs");
+  for (const mac of [false, true]) {
+    for (const diagnose of [false, true]) {
+      const prefix = scratchPrefix(mac, diagnose, "ordinary");
+      if (mac && diagnose) assert.equal(prefix, "/private/tmp/mj-");
+      else assert.ok(prefix.startsWith("ordinary"));
+    }
+  }
+});
+
+test("synchronous write errors never reach workflow output", async () => {
+  const input = new PassThrough(),
+    output = new PassThrough();
+  input.write = () => {
+    throw new Error("PRIVATE");
+  };
+  const probe = openDesktopPipe({ stdio: [, , , input, output] }, 6543);
+  assert.equal(await probe.stage(), "targets_closed");
+  await assert.rejects(
+    probe.evaluate("true"),
+    /^Error: Desktop pipe unavailable$/,
+  );
+});
+
+test("the workflow snapshot preserves a tool probe rejection even if a new page would be mounted", async () => {
+  const { exerciseTools } = await import("./released-desktop-tools.mjs");
+  const input = new PassThrough(),
+    output = new PassThrough();
+  const probe = openDesktopPipe({ stdio: [, , , input, output] }, 6543);
+  const calls = [];
+  input.on("data", (bytes) => {
+    const { id, sessionId, method, params } = JSON.parse(
+      bytes.toString().slice(0, -1),
+    );
+    calls.push(method);
+    const reply = (body) =>
+      output.write(JSON.stringify({ id, sessionId, ...body }) + "\0");
+    if (calls.length === 1) return reply({ error: { message: "PRIVATE" } });
+    if (method === "Target.getTargets")
+      return reply({
+        result: { targetInfos: [{ type: "page", url: app, targetId: "new" }] },
+      });
+    if (method === "Target.attachToTarget")
+      return reply({ result: { sessionId: "new" } });
+    return reply({
+      result: {
+        result: { value: !params.expression.includes("startup-recovery-card") },
+      },
+    });
+  });
+  await assert.rejects(exerciseTools(probe), {
+    message: "Desktop tools probe failed at tools",
+  });
+  assert.equal(await probe.stage(), "targets_rejected");
+  await assert.rejects(
+    probe.evaluate("true"),
+    /^Error: Desktop pipe unavailable$/,
+  );
+  assert.deepEqual(calls, ["Target.getTargets"]);
   probe.close();
 });
