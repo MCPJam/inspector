@@ -53,6 +53,7 @@ export const SHARED_PACK_INPUTS = [
   'mcpjam-inspector/scripts/build-local-harness-pack.mjs',
   'mcpjam-inspector/scripts/check-local-harness-inputs.mjs',
   'mcpjam-inspector/scripts/local-harness-pack-harnesses.mjs',
+  'mcpjam-inspector/scripts/local-harness-pack-zip.mjs',
   'mcpjam-inspector/scripts/local-harness-toolchain.json',
   'mcpjam-inspector/scripts/read-local-harness-toolchain.mjs',
   'mcpjam-inspector/server/utils/harness/local/tree-digest.ts',

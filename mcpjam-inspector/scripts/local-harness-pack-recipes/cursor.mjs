@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractPackZip } from "../local-harness-pack-zip.mjs";
 
 export const harnessId = "cursor";
 
@@ -131,13 +132,7 @@ function extract(file, into) {
     execFileSync("tar", ["-xzf", file, "-C", into], { stdio: "inherit" });
     return;
   }
-  // bsdtar reads zip (Windows 10+ and macOS ship it) and handles the package's
-  // deep tree, which is why Cursor's own installer uses it too.
-  try {
-    execFileSync("tar", ["-xf", file, "-C", into], { stdio: "inherit" });
-  } catch {
-    execFileSync("unzip", ["-q", file, "-d", into], { stdio: "inherit" });
-  }
+  extractPackZip(file, into);
 }
 
 /** Nothing to drop: the pack is Cursor's package and nothing else. */
