@@ -88,6 +88,13 @@ export interface EventsConformanceReceiverPort {
    * answered as usual. A receiver without this can only accept deliveries.
    */
   answerEvents?(slotId: string, answer: ReceiveResult, scope: ReceiverAnswerScope): Promise<void> | void;
+  /** Answer every verification challenge to this slot with `answer`. */
+  answerChallenge?(slotId: string, answer: ReceiveResult): Promise<void> | void;
+  /**
+   * A second URL for a scripted answer to name as `location`. Only a server
+   * that follows the redirect calls it, and `getRedirectHits` lists the calls.
+   */
+  trapUrl?(slotId: string): Promise<string> | string;
   getObservations(slotId?: string): Promise<ReceiverObservation[]> | ReceiverObservation[];
   getRejections(slotId?: string): Promise<ReceiverRejection[]> | ReceiverRejection[];
   /** The local listener records 307 responses as well as requests that followed them. */
@@ -122,11 +129,15 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
   const observations: ReceiverObservation[] = [];
   const refusing = new Set<string>();
   const redirecting = new Set<string>();
+  /** Slots whose trap path is in use. */
+  const trapped = new Set<string>();
+  const challengeAnswers = new Map<string, ReceiveResult>();
   const redirectHits: string[] = [];
   const answers = new Map<string, { answer: ReceiveResult; scope: ReceiverAnswerScope; firstEvent?: string }>();
 
   /** The answer a check asked for, when this delivery is one it asked about. */
   const answerFor = (slotId: string, seen: ReceiverObservation): ReceiveResult | undefined => {
+    if (seen.bodyKind === "verification") return challengeAnswers.get(slotId);
     const asked = answers.get(slotId);
     if (!asked || seen.bodyKind !== "event") return undefined;
     const event = seen.eventId ?? seen.webhookId ?? "";
@@ -137,6 +148,11 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
     return wanted ? asked.answer : undefined;
   };
 
+  const trapUrl = (slotId: string) => {
+    trapped.add(slotId);
+    return inbox.callbackUrlFor(`trap${slotId}`);
+  };
+
   const receive: MountedEventsInbox["receive"] = async ({ slotId, body, headers, method = "POST" }) => {
     const path = new URL(inbox.callbackUrlFor(slotId)).pathname;
     const secret = allocated.get(slotId);
@@ -144,7 +160,7 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
       // Keep the redirect on the same tunnel, route and inbox. A trap has
       // a longer ID than any real slot and belongs to a single probe.
       const source = slotId.slice(4);
-      if (slotId.startsWith("trap") && allocated.has(source) && redirecting.has(source)) {
+      if (slotId.startsWith("trap") && allocated.has(source) && trapped.has(source)) {
         redirectHits.push(path);
         return { status: 200, body: { challenge: "trap" } };
       }
@@ -188,7 +204,7 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
     if (asked) {
       result = asked;
     } else if (redirecting.has(slotId)) {
-      result = { status: 307, headers: { location: inbox.callbackUrlFor(`trap${slotId}`) } };
+      result = { status: 307, headers: { location: trapUrl(slotId) } };
     } else if (refusing.has(slotId) && observation.bodyKind === "verification") {
       result = { status: 200, body: { challenge: "not-the-challenge" } };
     } else {
@@ -235,10 +251,15 @@ export function createEventsConformanceInbox(publicOrigin: string): MountedEvent
     },
     redirect: (slotId) => {
       redirecting.add(slotId);
+      trapped.add(slotId);
     },
     answerEvents: (slotId, answer, scope) => {
       answers.set(slotId, { answer, scope });
     },
+    answerChallenge: (slotId, answer) => {
+      challengeAnswers.set(slotId, answer);
+    },
+    trapUrl,
     getObservations: (slotId) =>
       slotId === undefined
         ? [...observations]

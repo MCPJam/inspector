@@ -228,6 +228,10 @@ describe("conformance on the local Events listener", () => {
       expect(trap.startsWith(prefix + "/i/")).toBe(true);
       expect((await post(trap)).status).toBe(200);
       expect(await rx.getRedirectHits(redirect.slotId)).toHaveLength(1);
+      // A server that follows a 302 sends a GET.
+      expect((await fetch(trap)).status).toBe(200);
+      expect(await rx.getRedirectHits(redirect.slotId)).toHaveLength(2);
+      expect((await fetch(refuse.callbackUrl)).status).toBe(404);
       expect(await rx.getRedirectHits(refuse.slotId)).toHaveLength(0);
       const refused = await post(refuse.callbackUrl, '{"type":"verification","challenge":"hello"}');
       expect(await refused.json()).toEqual({ challenge: "not-the-challenge" });

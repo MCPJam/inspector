@@ -129,6 +129,15 @@ export async function unsubscribe(
   await ctx.request("events/unsubscribe", { ...target, delivery });
 }
 
+/** Did the server ask this endpoint to confirm its URL? */
+export async function wasChallenged(
+  ctx: RuleContext,
+  { slotId }: Callback
+): Promise<boolean> {
+  const seen = (await ctx.receiver?.getObservations(slotId)) ?? [];
+  return seen.some(({ bodyKind }) => bodyKind === "verification");
+}
+
 /** Why a probe shows nothing when the normal request got no result either. */
 export function controlProblem(control: ProbeReply): RuleGrade | undefined {
   if (control.kind === "accepted") return undefined;
@@ -169,7 +178,8 @@ export function gradeRefusal(
 
 /**
  * One verdict for a rule that several requests must all keep: one failure
- * decides, and a pass needs every part. Lean model: `gradeAll`.
+ * decides, and a pass needs every part. The rule does not apply when it does
+ * not apply to any part that is left. Lean model: `gradeAll`.
  */
 export function gradeAll(
   grades: readonly RuleGrade[],
@@ -181,9 +191,17 @@ export function gradeAll(
   if (deciding.length === 0 && grades.length > 0) {
     return { verdict: "passed", message: passed };
   }
+  const beside =
+    open.length > 0 &&
+    open.every((grade) => grade.verdict === "not-applicable");
+  const messages = new Set(deciding.map((grade) => grade.message));
   return {
-    verdict: failed.length > 0 ? "failed" : "could-not-run",
-    message:
-      deciding.map((grade) => grade.message).join("; ") || "nothing was sent",
+    verdict:
+      failed.length > 0
+        ? "failed"
+        : beside
+          ? "not-applicable"
+          : "could-not-run",
+    message: [...messages].join("; ") || "nothing was sent",
   };
 }

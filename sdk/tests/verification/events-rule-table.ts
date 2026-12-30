@@ -76,6 +76,9 @@ export const leanDeliveryStatus = <Shape extends z.ZodRawShape>(error: Shape) =>
     z.strictObject({ kind: z.literal("error"), ...error }),
   ]);
 
+/** `Code.wire` in `sdk/verification/Conformance/EventsRedirect.lean`. */
+export const LeanRedirectCode = z.union([z.literal(302), z.literal(307)]);
+
 /** One comparison of the two requests, with the answers a table grades. */
 export const leanCursorLegs = <T extends z.ZodType>(answer: T) =>
   z.strictObject({

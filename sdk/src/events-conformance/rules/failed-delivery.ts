@@ -34,9 +34,10 @@ export interface FailingEndpoint {
 export async function subscribeFailing(
   ctx: RuleContext,
   answer: ReceiveResult,
-  scope: ReceiverAnswerScope
+  scope: ReceiverAnswerScope,
+  ownCallback?: Callback
 ): Promise<FailingEndpoint> {
-  const callback = await openCallback(ctx);
+  const callback = ownCallback ?? (await openCallback(ctx));
   if (!ctx.receiver?.answerEvents) {
     throw new RuleCouldNotRun(
       "this check answers a delivery with an error, and the run's webhook receiver can only accept deliveries"
@@ -57,7 +58,7 @@ export async function subscribeFailing(
 /** The events POSTed to this endpoint, once `enough`, or what came in time. */
 export function deliveriesWhen(
   ctx: RuleContext,
-  { callback }: FailingEndpoint,
+  { callback }: Pick<FailingEndpoint, "callback">,
   enough: (events: readonly ReceiverObservation[]) => boolean,
   timeoutMs: number
 ): Promise<ReceiverObservation[]> {
