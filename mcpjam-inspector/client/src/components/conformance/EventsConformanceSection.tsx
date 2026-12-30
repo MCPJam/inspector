@@ -36,6 +36,7 @@ import type {
   EventDescriptorView,
   EventsSupportView,
 } from "@/shared/events-api";
+import { isLocalOnlyMcpServerConfig } from "@/shared/local-only-mcp";
 import type { ConformancePersistConfig } from "./PersistConformanceRun";
 import {
   savedCheckDraft,
@@ -47,9 +48,11 @@ import {
 import { SavedEventPosts, preparePosts, type PostStore } from "./SavedEventPosts";
 import { EventsModeCheckCard } from "./EventsModeCheckCard";
 import { SuiteChecks } from "./ConformanceCheckPicker";
+import { NeedsInputTag } from "./ConformanceCheckRows";
 import { useEventsPushAndShouldsEnabled } from "./conformance-catalogs";
 import {
   eventsCheckSelection,
+  eventsMissingInput,
   eventsTriggerActions,
 } from "./events-check-selection";
 import {
@@ -229,13 +232,20 @@ function EventsSection({
   const localReceiver = !hosted && usesReceiver;
   const callback = useCallbackForm(
     persist?.projectId,
-    localReceiver ? serverName : undefined,
+    hosted ? undefined : serverName,
     false,
   );
   const savedHttps = httpsReceiverOf(callback.saved);
   const { plainHttp } = callback.fields;
   const receiver = localReceiver ? callback.receiver : undefined;
   const blocked = localReceiver && !receiver;
+  // A server on the internet cannot send to this machine's own address.
+  const noWebhookUrl =
+    !hosted &&
+    (!callback.receiver ||
+      (callback.receiver.kind === "local" &&
+        Boolean(server.config) &&
+        !isLocalOnlyMcpServerConfig(server.config)));
   const hasChecks = checkIds.length > 0;
   useEffect(() => {
     onSelectionChange?.(hasChecks);
@@ -261,6 +271,19 @@ function EventsSection({
     noReceiver: blocked,
     events: catalogEvents,
   });
+  // As in the other suites, a picked check with no input shows unticked. It
+  // still goes in the run, which says what it needs and takes no points for it.
+  const missingInput = new Map<string, string>();
+  for (const check of EVENTS_RULE_CHECK_CATALOG) {
+    const hint = eventsMissingInput(check, draftFor(check.id), {
+      events: catalogEvents,
+      modes: compatibleModes,
+      noWebhookUrl,
+    });
+    if (hint && !disabled.has(check.id)) missingInput.set(check.id, hint);
+  }
+  const needsInputCount = checkIds.filter((id) => missingInput.has(id)).length;
+  const readyCount = checkIds.length - needsInputCount;
   const actions = eventsTriggerActions(checkIds, checkInputs);
   const triggering = actions.filter((action) => action.sendsRequest).length;
 
@@ -337,6 +360,10 @@ function EventsSection({
         }}
         isPicked={(id) => checkIds.some((check) => check === id)}
         isDisabled={(id) => disabled.has(id)}
+        needsInput={(id) => missingInput.has(id)}
+        needsInputCount={needsInputCount}
+        // Which checks need an event's arguments is known once events are listed.
+        countPending={checkIds.length > 0 && catalogStatus === "loading"}
         notApplicableReason={({ id }) => disabled.get(id)}
         onCheckChange={(id, value) => {
           const check = catalog.find((entry) => entry.id === id);
@@ -350,6 +377,9 @@ function EventsSection({
         }}
         renderTag={({ id }) => {
           if (disabled.has(id)) return null;
+          const hint = missingInput.get(id);
+          if (hint)
+            return <NeedsInputTag status="missing" picked={false} hint={hint} />;
           return (
             <span className="text-xs text-muted-foreground">
               {draftFor(id).eventName.trim()}
@@ -416,7 +446,7 @@ function EventsSection({
                     localCallbackBase={localCallbackBase}
                     showWatchFlags={false}
                   />
-                  {blocked && (
+                  {noWebhookUrl && (
                     <p className="text-muted-foreground">
                       Checks that need a receiver will show “Needs setup” and
                       won’t affect your score. Other checks can still run.
@@ -434,8 +464,8 @@ function EventsSection({
               data-testid="conformance-events-trigger-preview"
             >
               {hosted && "Runs in the background · "}
-              {checkIds.length} check
-              {checkIds.length === 1 ? "" : "s"} selected
+              {readyCount} check
+              {readyCount === 1 ? "" : "s"} selected
               {triggering === 0
                 ? ", 0 trigger requests"
                 : `, ${triggering} will fire ${triggering === 1 ? "its" : "their"} trigger, maybe more than once`}

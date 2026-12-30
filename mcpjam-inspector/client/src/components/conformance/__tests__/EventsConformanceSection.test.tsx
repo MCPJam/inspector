@@ -10,7 +10,10 @@ import {
 import type { ServerWithName } from "@/hooks/use-app-state";
 import type { BrowserSuite } from "@/lib/apis/mcp-conformance-api";
 import { loadEventsCatalog } from "@/lib/apis/mcp-events-api";
-import type { EventsConformanceInput } from "@/shared/conformance-events-input";
+import type {
+  EventsConformanceInput,
+  EventsConformanceModeInput,
+} from "@/shared/conformance-events-input";
 import {
   EventsConformanceSection,
   type EventsFormHandle,
@@ -56,13 +59,13 @@ const Form = (
   props: Omit<
     ComponentProps<typeof EventsConformanceSection>,
     "server" | "formRef"
-  > & { name?: string },
+  > & { name?: string; url?: string },
 ) => {
-  const { name = "Shop", ...rest } = props;
+  const { name = "Shop", url, ...rest } = props;
   return (
     <EventsConformanceSection
       {...rest}
-      server={{ name } as ServerWithName}
+      server={{ name, ...(url ? { config: { url } } : {}) } as ServerWithName}
       formRef={formRef}
     />
   );
@@ -157,7 +160,9 @@ describe("Push-only and SHOULD Events checks", () => {
 
 describe("What Run takes from the Events form", () => {
   const picked = (...ids: string[]): EventsConformanceInput => ({
-    checkInputs: Object.fromEntries(ids.map((id) => [id, { enabled: true }])),
+    checkInputs: Object.fromEntries(
+      ids.map((id) => [id, { enabled: true, replayLimit: 100 }]),
+    ),
   });
 
   it("starts with the saved picks ticked, and saves them back", async () => {
@@ -212,6 +217,134 @@ describe("What Run takes from the Events form", () => {
         "2026-07-28",
       ),
     );
+  });
+});
+
+describe("Events checks that still need input", () => {
+  const everyMode = "Run Reads every mode";
+  const saved = (
+    id: string,
+    input: Omit<EventsConformanceModeInput, "enabled"> = {},
+  ): EventsConformanceInput => ({
+    checkInputs: { [id]: { enabled: true, ...input } },
+  });
+  const flights = {
+    ...catalog,
+    events: [
+      {
+        name: "flight.changed",
+        delivery: ["webhook", "poll"],
+        inputSchema: {
+          type: "object",
+          properties: { tripId: { type: "string" } },
+          required: ["tripId"],
+        },
+      },
+    ],
+  };
+  const eventsListed = () =>
+    waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
+  const expectWaiting = async (label: string) => {
+    await eventsListed();
+    expect(screen.getByText(/check needs input/)).toBeVisible();
+    expect(screen.getByText("Needs input")).toBeVisible();
+    expect(screen.getByLabelText(label)).not.toBeChecked();
+    expect(
+      screen.getByTestId("conformance-events-trigger-preview"),
+    ).toHaveTextContent("0 checks selected");
+  };
+  const expectReady = async (label: string) => {
+    await eventsListed();
+    expect(screen.getByLabelText(label)).toBeChecked();
+    expect(screen.queryByText(/check needs input/)).toBeNull();
+    expect(
+      screen.getByTestId("conformance-events-trigger-preview"),
+    ).toHaveTextContent("1 check selected");
+  };
+
+  it("unticks a check until its event has the arguments it requires", async () => {
+    vi.mocked(loadEventsCatalog).mockResolvedValue(flights);
+    const waiting = render(<Form savedInput={saved("events-2")} />);
+    fireEvent.click(screen.getByText("Events"));
+    await expectWaiting(everyMode);
+    // The pick is kept, so the run can say what the check needs.
+    const collected = await collect();
+    expect(collected?.events).toMatchObject({ checkIds: ["events-2"] });
+    expect(collected?.input?.checkInputs?.["events-2"]?.enabled).toBe(true);
+    waiting.unmount();
+
+    const named = (tripId: string) => (
+      <Form
+        savedInput={saved("events-2", {
+          eventName: "flight.changed",
+          arguments: { tripId },
+        })}
+      />
+    );
+    const empty = render(named(""));
+    fireEvent.click(screen.getByText("Events"));
+    await expectWaiting(everyMode);
+    empty.unmount();
+    render(named("t1"));
+    fireEvent.click(screen.getByText("Events"));
+    await expectReady(everyMode);
+  });
+
+  it("asks for no arguments when another event needs none", async () => {
+    vi.mocked(loadEventsCatalog).mockResolvedValue({
+      ...flights,
+      events: [...flights.events, ...catalog.events],
+    });
+    render(<Form savedInput={saved("events-2")} />);
+    fireEvent.click(screen.getByText("Events"));
+    await expectReady(everyMode);
+  });
+
+  it("unticks a webhook check when the server cannot reach this machine", async () => {
+    const remote = render(
+      <Form url="https://shop.example/mcp" savedInput={saved("events-4")} />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    await expectWaiting(webhook);
+    fireEvent.click(screen.getByRole("radio", { name: "Custom URL" }));
+    fireEvent.change(screen.getByLabelText("Webhook URL"), {
+      target: { value: "https://tunnel.example/events" },
+    });
+    await expectReady(webhook);
+    remote.unmount();
+
+    render(
+      <Form url="http://localhost:3000/mcp" savedInput={saved("events-4")} />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    await expectReady(webhook);
+  });
+
+  it("needs no webhook URL on hosted, which has its own", async () => {
+    hosted.mockReturnValue(true);
+    render(
+      <Form url="https://shop.example/mcp" savedInput={saved("events-4")} />,
+    );
+    fireEvent.click(screen.getByText("Events"));
+    await expectReady(webhook);
+  });
+
+  it.each([
+    ["a replay limit", "events-3", poll, { replayLimit: 5 }],
+    [
+      "an off-limits event",
+      "events-6",
+      "Run Asks for what is off limits",
+      { eventName: "order" },
+    ],
+  ])("unticks a check with no %s", async (_input, id, label, input) => {
+    const waiting = render(<Form savedInput={saved(id)} />);
+    fireEvent.click(screen.getByText("Events"));
+    await expectWaiting(label);
+    waiting.unmount();
+    render(<Form savedInput={saved(id, input)} />);
+    fireEvent.click(screen.getByText("Events"));
+    await expectReady(label);
   });
 });
 
@@ -353,6 +486,7 @@ describe("Events receiver setup", () => {
     const target = {
       enabled: true,
       eventName: "order",
+      replayLimit: 100,
       trigger: { kind: "tool" as const, toolName: "create" },
     };
     render(
