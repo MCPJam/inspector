@@ -10,6 +10,7 @@ import {
 import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import { orgKeyHarnessName } from "@/shared/org-key-surfaces";
+import { modelResourcesPolicyFromMcpProfile } from "@/shared/mcp-resource-tools";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import {
   createSwarmWebAccounts,
@@ -1699,6 +1700,7 @@ async function runJourneyFanOut(
                 sessionId: chatSessionId,
               },
               modelVisibleMcpToolResults: target.modelVisibleMcpToolResults,
+              modelResources: modelResourcesPolicyFromMcpProfile(target.mcpProfile),
               mcpToolResultImageRendering: target.mcpToolResultImageRendering,
               computer: target.computer,
               harness: target.harness,
