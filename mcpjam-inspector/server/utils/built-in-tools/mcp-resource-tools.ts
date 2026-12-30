@@ -26,6 +26,7 @@ function isTurnSuspendSignal(error: unknown): boolean {
 
 const MCP_RESOURCE_TOOL_ORIGINS: ReadonlySet<ChatOrigin> = new Set([
   "playground",
+  "scenario",
   "swarm",
   "eval",
 ]);
