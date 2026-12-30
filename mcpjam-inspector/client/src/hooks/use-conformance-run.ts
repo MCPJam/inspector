@@ -759,6 +759,7 @@ export function useConformanceRun({
         : oauth,
     [oauth, oauthUnscored, oauthScore],
   );
+
   const isRunning =
     protocol.status === "running" ||
     apps.status === "running" ||
