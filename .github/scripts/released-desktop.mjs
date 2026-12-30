@@ -16,6 +16,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import {
+  stageReader,
+  directorySize,
+  rendererAtFailure,
+} from "./released-desktop-stages.mjs";
+
+import { openDesktopPipe } from "./released-desktop-pipe.mjs";
+import { exerciseTools } from "./released-desktop-tools.mjs";
+
 const repo = "MCPJam/inspector";
 
 export function assertHostedRunner(env) {
@@ -140,7 +149,9 @@ export async function waitForRenderer(
   child,
   start,
   pause = sleep,
+  onPending,
 ) {
+  let seenClient = false;
   let seenServer = false;
   const observeHealth = startupObserver(version);
   const deadline = start + 90_000;
@@ -174,6 +185,10 @@ export async function waitForRenderer(
     seenServer = true;
     const result = observeHealth(body, Math.round(observedAt - start));
     if (result) return result;
+    if (body.hasActiveClient === true) {
+      seenClient = true;
+      onPending?.("active_too_briefly");
+    } else onPending?.(seenClient ? "disconnected" : "never_active");
   }
   throw new Error(
     !seenServer
@@ -182,25 +197,82 @@ export async function waitForRenderer(
   );
 }
 
+export function launchOptions(profile, mac, diagnose) {
+  const args = ["--user-data-dir=" + profile];
+  const stdio = ["ignore", mac ? "pipe" : "ignore", mac ? "pipe" : "ignore"];
+  if (diagnose) {
+    args.push("--remote-debugging-pipe");
+    stdio.push("pipe", "pipe");
+  }
+  return { args, stdio };
+}
+
 async function observe(binary, home, version) {
   const port = await freePort();
+  const mac = process.platform === "darwin";
+  const diagnose = process.env.INSPECT_RENDERER === "true";
+  const { args, stdio } = launchOptions(join(home, "profile"), mac, diagnose);
   const start = performance.now();
-  const child = spawn(binary, ["--user-data-dir=" + join(home, "profile")], {
+  const child = spawn(binary, args, {
     env: desktopEnvironment(process.env, home, port),
     cwd: home,
-    stdio: "ignore",
+    stdio,
   });
+  const probe = diagnose ? openDesktopPipe(child, port) : null;
+  const output = mac ? stageReader(child.stdout) : null;
+  const errors = mac ? stageReader(child.stderr) : null;
   await once(child, "spawn");
   const exited = once(child, "exit");
+  let started = false;
+  let subscription = "no_valid_health_sample";
   try {
-    return await waitForRenderer(port, version, child, start);
+    const timings = await waitForRenderer(
+      port,
+      version,
+      child,
+      start,
+      sleep,
+      (stage) => {
+        subscription = stage;
+      },
+    );
+    started = true;
+    if (!probe) return timings;
+    return { ...timings, ...(await exerciseTools(probe)) };
+  } catch (error) {
+    if (probe)
+      process.stderr.write(
+        JSON.stringify({
+          event: "renderer_probe_failed",
+          stage: await probe.stage(),
+        }) + "\n",
+      );
+    if (mac && !started)
+      process.stderr.write(
+        JSON.stringify({
+          event: "mac_startup_failed",
+          subscription,
+          rendererAtFailure: rendererAtFailure(child),
+          tempPathBytes: directorySize(home),
+          profilePathBytes: directorySize(join(home, "profile")),
+          stdoutHints: output(),
+          stderrHints: errors(),
+        }) + "\n",
+      );
+    throw error;
   } finally {
+    probe?.close();
     if (child.exitCode === null && child.signalCode === null) child.kill();
     const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
     try {
       await exited;
     } finally {
       clearTimeout(timer);
+      // A surviving helper may still own the other end of an inherited pipe.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.stdio[3]?.destroy();
+      child.stdio[4]?.destroy();
     }
   }
 }

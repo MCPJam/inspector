@@ -1,8 +1,10 @@
 import { executeToolApi, type TaskOptions } from "@/lib/apis/mcp-tools-api";
-import { startToolRequest } from "@/lib/request-outcomes";
+import { startToolRequest, type ToolRequestSource } from "./request-outcomes";
 
-// Only a manual Run owns telemetry. A setup refusal never reaches dispatch.
-export async function executeManualTool(
+// A setup refusal never reaches dispatch. Retries within a call and hosted
+// continuations share the first dispatch and its single terminal outcome.
+export async function executeTrackedTool(
+  source: ToolRequestSource,
   serverId: string,
   toolName: string,
   parameters: Record<string, unknown>,
@@ -18,7 +20,7 @@ export async function executeManualTool(
       taskOptions,
       allowTaskResult,
       (phase) => {
-        if (phase === "dispatch") finish = startToolRequest();
+        if (phase === "dispatch") finish ??= startToolRequest(source);
         else finish?.({ status: "cancelled" });
       },
     );

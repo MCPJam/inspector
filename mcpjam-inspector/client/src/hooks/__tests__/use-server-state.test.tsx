@@ -2256,6 +2256,7 @@ describe("useServerState OAuth callback failures", () => {
         type: "CONNECT_FAILURE",
         failureStep: "sign_in",
         name: "demo-server",
+        signInReason: "access_denied",
         error: "access_denied: User denied access",
         normalized: expect.objectContaining({ slug: expect.any(String) }),
       });
@@ -2307,6 +2308,7 @@ describe("useServerState OAuth callback failures", () => {
         type: "CONNECT_FAILURE",
         failureStep: "sign_in",
         name: "demo-server",
+        signInReason: "callback",
         error: "Token exchange failed",
         normalized: expect.objectContaining({ slug: expect.any(String) }),
       });
@@ -3560,8 +3562,40 @@ describe("useServerState OAuth callback failures", () => {
     });
     expect(analyticsTrackMock).toHaveBeenCalledWith(
       "server_connect_outcome",
-      expect.objectContaining({ outcome: "failure", failure_step: "sign_in" }),
+      expect.objectContaining({
+        outcome: "failure",
+        failure_step: "sign_in",
+        sign_in_reason: "authorize",
+      }),
     );
+  });
+
+  it("counts an unprompted Auto challenge separately from its successful retry", async () => {
+    const appState = createAppState();
+    for (const servers of [appState.servers, appState.projects.default.servers]) {
+      servers["demo-server"].authMethod = "auto";
+    }
+    reconnectServerMock
+      .mockResolvedValueOnce({ success: false, oauthRequired: true })
+      .mockResolvedValueOnce({ success: true, initInfo: null });
+    analyticsTrackMock.mockClear();
+    const { result } = renderUseServerState(vi.fn(), appState);
+    await act(async () => {
+      const challenge = await result.current.reconnectServerWithResult(
+        "demo-server",
+        { allowInteractiveOAuthFlow: false, suppressErrors: true },
+      );
+      expect(challenge.status).toBe("reauth");
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(0);
+      await result.current.handleReconnect("demo-server");
+    });
+    const outcomes = analyticsTrackMock.mock.calls
+      .filter(([event]) => event === "server_connect_outcome")
+      .map(([, props]) => [props.outcome, props.sign_in_reason]);
+    expect(outcomes).toEqual([
+      ["failure", "consent_required"],
+      ["success", undefined],
+    ]);
   });
 
   it("reports superseded when a stale reconnect ends in reauth_required", async () => {
@@ -4319,6 +4353,7 @@ describe("useServerState OAuth callback failures", () => {
       type: "CONNECT_FAILURE",
       failureStep: "sign_in",
       name: "demo-server",
+      signInReason: "start",
       error: "cleanup failed",
       normalized: expect.objectContaining({ slug: expect.any(String) }),
     });

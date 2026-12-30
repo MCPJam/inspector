@@ -28,6 +28,7 @@ import {
   CONNECT_ERROR_TYPES,
   CONNECT_FAILURE_STEPS,
   CONNECT_OUTCOMES,
+  SIGN_IN_REASONS,
   addConnectDiagnostics,
   connectErrorType,
   httpStatus,
@@ -229,11 +230,13 @@ export function classifyConnectFailure(
   const error = action.error ?? "";
   if (
     error === OAUTH_AUTHORIZATION_CANCELLED_MESSAGE ||
-    DECLINED_AUTHORIZATION.test(error)
+    // A callback description can end with the same text as our prompt.
+    (!action.signInReason && DECLINED_AUTHORIZATION.test(error))
   )
     return "cancelled";
   const slug = resolvedSlug ?? action.normalized?.slug;
   if (
+    (action.failureStep === "sign_in" && action.signInReason === "expired") ||
     (slug && TIMEOUT_SLUGS.has(slug)) ||
     CLIENT_TIMEOUT.test(error)
   )
@@ -263,8 +266,13 @@ export function createConnectOutcomeTracker(now: () => number = Date.now) {
         const outcome = isSuccess
           ? "success"
           : classifyConnectFailure(action, resolved?.slug);
+        const signInReason =
+          !isSuccess && action.failureStep === "sign_in" && outcome !== "cancelled"
+            ? SIGN_IN_REASONS.find((reason) => reason === action.signInReason)
+            : undefined;
         track("server_connect_outcome", {
           outcome,
+          ...(signInReason ? { sign_in_reason: signInReason } : {}),
           flow: attempt?.flow ?? "background",
           hosted: HOSTED_MODE,
           transport: isSuccess
