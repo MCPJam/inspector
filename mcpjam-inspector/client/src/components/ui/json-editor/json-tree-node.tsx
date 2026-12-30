@@ -100,6 +100,11 @@ const CopyableValue = memo(function CopyableValue({
   const [copied, setCopied] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
 
+  const startCopyFeedback = useCallback(() => {
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, []);
+
   const handleCopy = useCallback(
     async (e: React.MouseEvent) => {
       e.stopPropagation();
@@ -116,7 +121,6 @@ const CopyableValue = memo(function CopyableValue({
       if (success) {
         setCopied(true);
         onCopy?.(text);
-        setTimeout(() => setCopied(false), 1500);
       }
     },
     [value, onCopy],
@@ -142,7 +146,7 @@ const CopyableValue = memo(function CopyableValue({
         style={{ verticalAlign: "middle" }}
       >
         {copied ? (
-          <Check className="h-3 w-3 text-green-500" />
+          <Check ref={startCopyFeedback} className="h-3 w-3 text-green-500" />
         ) : (
           <Copy className="h-3 w-3 text-muted-foreground/60 hover:text-muted-foreground" />
         )}
